@@ -89,6 +89,37 @@ tree. They are also in the command palette and can be given a shortcut in
    the Scene view sees. Each is one Undo step, and both wait for Stop
    during Play.
 
+## Edit several objects at once
+
+Select several objects and the Inspector shows the components they share.
+A field whose values differ reads **Mixed**. Type a value to set it on
+every object, or type `+=1` to add to each one's own value. Each edit is
+one Undo step, and fields you leave alone keep each object's own value.
+Drag a number's label to scrub it on every object; the change is saved
+when you let go. A number out of range is refused, and the field names
+the range, such as "Enter 0 to 16."
+
+A multi-selection can edit these components:
+
+- **Transform**, **Collider**, **Rigid Body**, **Light** (not
+  Directional), **Audio Source**, **Particle System** with Noise and the
+  Trigger and Count of each Sub Emitter, and the Game UI **Canvas**,
+  **Text**, **Image** and **Button**.
+- **Camera**: Priority, Projection, Vertical FOV or Size, and the
+  orthographic clip planes.
+- **Sprite Renderer**: Texture, Color, Flip X and Y, Sorting Layer and
+  Sorting Order.
+- **Animator**: Playback Speed, Apply Root Motion and Include Height.
+- **Animation Player**, **Character Controller** and **Nav Agent**: their
+  numbers and switches.
+- **Script**, when every object runs the same script at the same place in
+  its component list. Numbers, switches, text, choices, vectors and
+  references are shared; a property an object never changed shows the
+  script's default. Lists, curves and groups say **Edit one object at a
+  time**.
+
+Other components, and scripts that differ, show only their Enabled switch.
+
 ## Drop assets into the Scene view
 
 Drag a model, mesh or prefab from **Assets** and release it over the

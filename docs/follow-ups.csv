@@ -242,7 +242,7 @@ Build and platforms,not verified,The left-out-scenes line on the Build result ca
 Scenes and game flow,flaw,Scenes made before this change still lack another scene's input actions; nothing copies actions between two existing scenes,P5B-118,small,done
 Physics,not verified,Physical keyboard walkthrough of the Walk Controller in focused Play and the relocated build,P5B-GUIDANCE-WALK,user,open
 AI workflow,flaw,"The flattened tools/list merges every edit operation's fields into one list, so it shows name and property_name without saying which operation takes which",P5B-120,small,open
-Inspector,flaw,"The Inspector status line cuts a long refusal at 1280 px, so range messages were shortened to 'Enter 0 to 16.'; multi-object and LOD fields still show no range",P5B-120,small,open
+Inspector,flaw,"The Inspector status line cuts a long refusal at 1280 px, so range messages were shortened to 'Enter 0 to 16.'; LOD fields still show no range",P5B-120,small,open
 Prefabs,left out,Save as Prefab takes exactly one selected object; Unity saves several roots at once,P5B-120,small,open
 AI workflow,not verified,"The new refusal texts with a real AI client; the five malformed calls were rebuilt from the brief, not replayed from the dry-run transcripts",P5B-120,small,open
 Game view and Play,left out,"A failed check on a script's state reports its tick but no position, because it names no object",P5B-120,small,open
@@ -529,7 +529,7 @@ Prefabs,not verified,Prefab Variants with a real AI client and by hand; checks w
 Prefabs,left out,"A variant cannot add or remove objects or components, or change lights, colliders or other fields",P5B-178,package,open
 Prefabs,flaw,"Find Uses on a base lists a placed variant root as ""Blue Stall · Scene Root · inside Blue Stall"" rather than naming it a variant",P5B-178,small,open
 Prefabs,left out,"The nested-prefabs sample variant changes tints only; the sample has no scripts, so no Script value override is shown",P5B-178,small,open
-Particles and effects,left out,Multi-object editing leaves out Noise and Sub Emitters; the Inspector shows both for one Particle System at a time,P5B-177,small,open
+Particles and effects,left out,"Multi-object editing leaves out Noise and Sub Emitters; P5B-221 added Noise and each Sub Emitter's Trigger and Count",P5B-177,small,done
 Particles and effects,left out,"Noise has one octave and drifts position only: no damping, per-axis strength, octaves, or noise on rotation and size as in Unity",P5B-177,package,open
 Particles and effects,left out,"Sub emitters have no birth trigger, no emit probability and pass no velocity, colour, size or lifetime from the parent particle",P5B-177,package,open
 Particles and effects,flaw,"The noise scroll offset wraps every 4,096 swirls (about 68 minutes at scroll speed 1), a jump in the field",P5B-177,small,open
@@ -807,3 +807,9 @@ Scripting,not verified,"A group's dropped fields leave the scene file only when 
 Scripting,not verified,"Editing one group field with several objects selected was not tried; group rows follow the single-field rule by reasoning",P5B-217,small,open
 Scenes and game flow,left out,"on_carry data does not travel with a scene the network session host chooses, as kept objects do not",P5B-217,small,open
 Scenes and game flow,not verified,"The group foldout and on_carry were checked with injected events and tests, not by a person in the editor",P5B-217,user,open
+Inspector,left out,"Multi-selection still shows only Enabled for Directional Light, Tilemap, Water, Decal, Line and Trail Renderers, probes, Joints, Vehicle and the other remaining kinds",P5B-221,medium,open
+Inspector,left out,"Multi-selection leaves out the Animator controller, Start Playback, Sprite size, Text font and localization key, and Camera output and layers",P5B-221,small,open
+Inspector,flaw,"Scrubbing a component number on several objects updates the field live but the Scene view only on release",P5B-221,small,open
+Inspector,left out,"Perspective clip planes stay read-only with several cameras selected, as with one",P5B-221,small,open
+Inspector,flaw,"Shared script properties drop their layout headings and show as one flat list",P5B-221,small,open
+Inspector,not verified,"Shared script and Camera fields were checked with tests and ui_drive.py screenshots, not by a person in the editor",P5B-221,user,open
