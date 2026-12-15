@@ -235,7 +235,7 @@ fn vertex_offset(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, wa
 static SHADER: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from(WATER_SHADER));
 
 /// Grid cells across the shortest of the three waves, along each side.
-const CELLS_PER_WAVE: f32 = 8.0;
+const CELLS_PER_WAVE: f32 = 4.0;
 
 /// Surface grids by their cell counts, shared by every water of that grid.
 static GRIDS: Mutex<Vec<([u32; 2], Arc<Mesh>)>> = Mutex::new(Vec::new());
@@ -297,9 +297,9 @@ impl Water {
     pub const MAX_DRAG: f32 = 20.0;
     pub const DEFAULT_DRAG: f32 = 1.0;
     pub const MAX_FOAM: f32 = 10.0;
-    /// Most grid cells along each side of a moving surface: 256 by 256
-    /// cells, 131,072 triangles, whatever the size.
-    pub const MAX_GRID_CELLS: u32 = 256;
+    /// Most grid cells along each side of a moving surface: 128 by 128
+    /// cells, 32,768 triangles, whatever the size.
+    pub const MAX_GRID_CELLS: u32 = 128;
 
     pub fn validate(&self, id: &str) -> Result<(), SceneError> {
         let invalid = |field| SceneError::Invalid(format!("Water {id} has invalid {field}."));
@@ -407,7 +407,7 @@ impl Water {
         DMat4::from_scale(DVec3::new(width, 1.0, depth))
     }
 
-    /// Grid cells along X and Z for a surface whose waves move it: eight
+    /// Grid cells along X and Z for a surface whose waves move it: four
     /// across the shortest wave, at most [`Self::MAX_GRID_CELLS`] a side.
     /// `None` at Wave Height 0, which draws the built-in Plane.
     pub fn grid_cells(&self) -> Option<[u32; 2]> {
@@ -711,16 +711,16 @@ mod tests {
 
     #[test]
     fn the_surface_grid_shows_the_shortest_wave_and_is_bounded() {
-        // A 20 by 20 pond whose shortest wave is 0.37 of 4: eight cells
-        // across it is 0.185 a cell, 109 cells a side.
+        // A 20 by 20 pond whose shortest wave is 0.37 of 4: four cells
+        // across it is 0.37 a cell, 55 cells a side.
         let water = Water::default();
-        assert_eq!(water.grid_cells(), Some([109, 109]));
+        assert_eq!(water.grid_cells(), Some([55, 55]));
         let mesh = water.surface_mesh().unwrap();
-        assert_eq!(mesh.vertices.len(), 110 * 110);
-        assert_eq!(mesh.indices.len(), 109 * 109 * 6);
+        assert_eq!(mesh.vertices.len(), 56 * 56);
+        assert_eq!(mesh.indices.len(), 55 * 55 * 6);
         let shortest = water.wave_length * 0.37;
-        let cell = water.size[0] / 109.0;
-        assert!(shortest / cell >= 8.0, "{} cells a wave", shortest / cell);
+        let cell = water.size[0] / 55.0;
+        assert!(shortest / cell >= 4.0, "{} cells a wave", shortest / cell);
         // Shared by every water of that grid.
         assert!(Arc::ptr_eq(
             &mesh,
@@ -737,9 +737,9 @@ mod tests {
             wave_length: Water::MIN_WAVE_LENGTH,
             ..Water::default()
         };
-        assert_eq!(ocean.grid_cells(), Some([256, 256]));
+        assert_eq!(ocean.grid_cells(), Some([128, 128]));
         let huge = ocean.surface_mesh().unwrap();
-        assert_eq!(huge.indices.len() / 3, 131_072);
+        assert_eq!(huge.indices.len() / 3, 32_768);
         let puddle = Water {
             size: [0.01, 0.01],
             wave_length: Water::MAX_WAVE_LENGTH,

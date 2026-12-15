@@ -911,8 +911,8 @@ rise and fall, lit by the sun, reflecting the sky and see-through.
    [buoy](../../examples/content/terrain/Assets/buoy.lua) in the terrain
    sample's pond does this.
 
-The surface is a grid with eight cells across its shortest wave, at most
-256 by 256 cells whatever its size, so on a very large surface the
+The surface is a grid with four cells across its shortest wave, at most
+128 by 128 cells whatever its size, so on a very large surface the
 shortest waves show only in its shading. Objects do not part it, and it
 does not reflect other objects. Buoyancy treats each body as the box
 around its colliders: a ball floats like a cube of its size.

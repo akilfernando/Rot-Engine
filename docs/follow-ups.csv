@@ -794,6 +794,7 @@ Shaders,not verified,"scene_color, time and the Color parameter ran on the Intel
 Shaders,not verified,"No human walkthrough of the Color parameter, nested functions or the outline scene; only injected ui_drive input and in-process tests",P5B-215,user,open
 Shaders,not verified,"A 9-tap scene_color blur at 1080p cost less than the run-to-run noise of whole-frame time on Intel (debug build under load); the composite pass has no GPU timer",P5B-215,small,open
 "Terrain, foliage, water",flaw,"Buoyancy treats a body as the box around its colliders, so a ball floats like a cube and turns toward its own level",P5B-220,small,open
-"Terrain, foliage, water",left out,"The water grid stops at 256 by 256 cells, so a large surface shows its shortest waves only in its shading; chunks or LOD would fix it",P5B-220,package,open
+"Terrain, foliage, water",left out,"The water grid stops at 128 by 128 cells, so a large surface shows its shortest waves only in its shading; chunks or LOD would fix it",P5B-220,package,open
 "Terrain, foliage, water",left out,"Grid density is set from Size before the object's scale, so a scaled-up pond has coarser cells than its waves need",P5B-220,small,open
 "Terrain, foliage, water",left out,"Picking and the Scene view's vertex snap use the water at rest, not the moved surface",P5B-220,small,open
+"Terrain, foliage, water",flaw,"A moving water grid at its 128 by 128 cap costs about 4 ms more GPU time at 1080p on an Intel iGPU, noisy debug-build run",P5B-220,small,open
