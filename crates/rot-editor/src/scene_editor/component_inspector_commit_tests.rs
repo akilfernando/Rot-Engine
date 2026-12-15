@@ -998,7 +998,8 @@ fn animator_root_motion_rows_commit_one_undo_step_per_edit() {
         root_motion(&rig),
         Some(rot_scene::RootMotion {
             node: "Fig/Root".into(),
-            target: None
+            target: None,
+            include_height: false,
         })
     );
     let steps = |rig: &Rig, count, label: Text| {

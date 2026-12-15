@@ -68,7 +68,7 @@ impl Engine {
                     AnimatorStart::OnButtonPress { action_id } => Some(action_id.clone()),
                 };
                 let mode = if let Some(sm) = state_machine {
-                    let resolved_sm = animator::resolve_state_machine(
+                    let mut resolved_sm = animator::resolve_state_machine(
                         &object.id,
                         sm,
                         binding,
@@ -82,6 +82,7 @@ impl Engine {
                     .map_err(|message| {
                         diag(DiagnosticCode::InvalidAuthoring, Phase::Setup, &message)
                     })?;
+                    resolved_sm.root_height = root.as_ref().is_some_and(|(_, root)| root.height);
                     for &target_index in &resolved_sm.touched_objects {
                         animated_objects.insert(target_index);
                     }
@@ -236,6 +237,7 @@ fn resolve_root_motion(
         target,
         controller,
         single: None,
+        height: root.include_height,
     })
 }
 

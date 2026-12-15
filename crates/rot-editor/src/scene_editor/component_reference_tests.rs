@@ -105,7 +105,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("start_playback", &[T::AnimatorStartPlayback, T::AnimatorButton]),
             f("playback_speed", &[T::AnimatorPlaybackSpeed]),
             w("state_machine", &[T::AnimatorStateMachine, T::AnimatorEntryState, T::AnimatorParameters, T::AnimatorLayers, T::AnimatorStates, T::AnimatorTransitions], "a state machine is added with Add State Machine"),
-            f("root_motion", &[T::AnimatorRootMotion, T::AnimatorRootNode, T::AnimatorRootTarget]),
+            f("root_motion", &[T::AnimatorRootMotion, T::AnimatorRootNode, T::AnimatorRootTarget, T::AnimatorRootHeight]),
         ],
     },
     Entry {

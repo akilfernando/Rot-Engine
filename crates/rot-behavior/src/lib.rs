@@ -2669,6 +2669,10 @@ mod physics_lock_tests;
 #[cfg(test)]
 mod ragdoll_tests;
 #[cfg(test)]
+mod root_motion_height_tests;
+#[cfg(test)]
+mod root_motion_layer_tests;
+#[cfg(test)]
 mod root_motion_tests;
 #[cfg(test)]
 mod scene_load_tests;

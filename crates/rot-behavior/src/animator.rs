@@ -6,12 +6,12 @@ use std::sync::Arc;
 use rot_scene::blend_space::BlendSpace;
 use rot_scene::{apply_layered_motion_poses_with, AnimatorLayerBlending, LayerPoseSample};
 use rot_scene::{
-    hold_in_place, AnimatorCondition, AnimatorEvent, AnimatorParam, AnimatorStateMachine,
-    BlendedPoseScratch, Clip, MotionPoseSample, Planar, PoseSample, RootClip, SceneError,
-    Transform, MAX_TRANSITION_DURATION_SECS,
+    hold_height, hold_in_place, AnimatorCondition, AnimatorEvent, AnimatorParam,
+    AnimatorStateMachine, BlendedPoseScratch, Clip, MotionPoseSample, PoseSample, RootClip,
+    SceneError, Transform, MAX_TRANSITION_DURATION_SECS,
 };
 
-use super::root_motion::ResolvedRootMotion;
+use super::root_motion::{ResolvedRootMotion, RootMove};
 
 /// Runtime value stored for a single [`AnimatorParam`] during Play.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -108,14 +108,22 @@ struct ResolvedClip {
 }
 
 impl ResolvedClip {
-    fn root_between(&self, from: f64, to: f64, looping: bool) -> Planar {
-        self.root.as_ref().map_or(Planar::IDENTITY, |root| {
-            root.between(&self.clip, from, to, looping)
+    fn root_between(&self, from: f64, to: f64, looping: bool) -> RootMove {
+        self.root.as_ref().map_or(RootMove::IDENTITY, |root| {
+            RootMove::new(root.step(&self.clip, from, to, looping))
         })
     }
 
-    fn root_start(&self) -> Option<Planar> {
-        self.root.as_ref().map(RootClip::start)
+    fn root_start(&self) -> Option<RootMove> {
+        self.root.as_ref().map(root_rest)
+    }
+}
+
+/// Where a clip holds the root bone: its first frame's ground frame and height.
+fn root_rest(root: &RootClip) -> RootMove {
+    RootMove {
+        ground: root.start(),
+        rise: root.start_height(),
     }
 }
 
@@ -202,8 +210,8 @@ impl<'a> MotionWeights<'a> {
     }
 
     /// The root's move between two phases, blended with the pose's weights.
-    fn root_between(&self, from: f64, to: f64, looping: bool) -> Planar {
-        let mut out = Planar::IDENTITY;
+    fn root_between(&self, from: f64, to: f64, looping: bool) -> RootMove {
+        let mut out = RootMove::IDENTITY;
         if !self.many.is_empty() {
             for (clip, weight) in &self.many {
                 out.add_weighted(clip.root_between(from, to, looping), *weight);
@@ -219,7 +227,7 @@ impl<'a> MotionWeights<'a> {
     }
 
     /// Where the root bone is held, blended with the pose's weights.
-    fn root_start(&self, out: &mut Planar, weight: f64) {
+    fn root_start(&self, out: &mut RootMove, weight: f64) {
         if !self.many.is_empty() {
             for (clip, blend) in &self.many {
                 if let Some(start) = clip.root_start() {
@@ -387,16 +395,36 @@ struct ResolvedLayer {
     weight_parameter: Option<usize>,
     /// Additive layers: the reference time in clip seconds.
     additive_reference: Option<f64>,
+    /// The root bone's tracks when the Animator uses Root Motion and the
+    /// mask holds the root bone.
+    root: Option<RootClip>,
 }
 
 impl ResolvedLayer {
-    fn sample(&self, state: &RuntimeAnimatorState) -> Option<LayerPoseSample<'_>> {
-        let weight = self.weight_parameter.map_or(self.weight, |parameter| {
+    fn weight(&self, state: &RuntimeAnimatorState) -> f64 {
+        self.weight_parameter.map_or(self.weight, |parameter| {
             let RuntimeParamValue::Float(multiplier) = state.params[parameter] else {
                 unreachable!("validated Float layer parameter");
             };
             (self.weight * f64::from(multiplier)).clamp(0.0, 1.0)
-        });
+        })
+    }
+
+    /// Combine this layer's root `value` into `out` as its pose combines:
+    /// an override layer moves the channels it keys toward its own, an
+    /// additive one adds them, each scaled by the layer's weight.
+    fn root_into(&self, root: &RootClip, weight: f64, value: RootMove, out: &mut RootMove) {
+        let translation = if root.keys_translation() { weight } else { 0.0 };
+        let rotation = if root.keys_rotation() { weight } else { 0.0 };
+        if self.additive_reference.is_some() {
+            out.add_channels(value, translation, rotation);
+        } else {
+            out.blend_toward(value, translation, rotation);
+        }
+    }
+
+    fn sample(&self, state: &RuntimeAnimatorState) -> Option<LayerPoseSample<'_>> {
+        let weight = self.weight(state);
         (state.started && weight > 0.0).then_some(LayerPoseSample {
             sample: PoseSample {
                 clip: &self.clip,
@@ -424,6 +452,8 @@ pub(super) struct ResolvedStateMachine {
     pub(super) object_to_local: HashMap<usize, usize>,
     /// Object index of the Root Motion bone.
     pub(super) root_node: Option<usize>,
+    /// Root Motion's Include Height: the bone holds its starting height.
+    pub(super) root_height: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -455,14 +485,14 @@ impl TimelineClipPose {
 
     /// The root's travel from clip seconds `from` to `to`, unwrapped
     /// across repeats.
-    pub(super) fn root_travel(&self, from: f64, to: f64) -> Planar {
+    pub(super) fn root_travel(&self, from: f64, to: f64) -> RootMove {
         let (Some(root), duration) = (&self.root, f64::from(self.clip.duration())) else {
-            return Planar::IDENTITY;
+            return RootMove::IDENTITY;
         };
         if duration <= 0.0 {
-            return Planar::IDENTITY;
+            return RootMove::IDENTITY;
         }
-        root.between(&self.clip, from / duration, to / duration, true)
+        RootMove::new(root.step(&self.clip, from / duration, to / duration, true))
     }
 }
 
@@ -709,6 +739,13 @@ pub(super) fn resolve_state_machine(
     root: Option<(&str, &Transform)>,
 ) -> Result<ResolvedStateMachine, String> {
     sm.validate(owner_id).map_err(|error| error.to_string())?;
+    let root_node = root.and_then(|(node, _)| {
+        binding
+            .targets
+            .get(node)
+            .and_then(|id| object_indices.get(id))
+            .copied()
+    });
     let mut param_names = Vec::with_capacity(sm.parameters.len());
     let mut param_indices = HashMap::with_capacity(sm.parameters.len());
     let mut param_defaults = Vec::with_capacity(sm.parameters.len());
@@ -812,6 +849,12 @@ pub(super) fn resolve_state_machine(
         });
         tracks.shrink_to_fit();
         touched_set.extend(tracks.iter().map(|&(_, target)| target));
+        // The layer moves the root only when its mask holds the root bone.
+        let layer_root = root
+            .zip(root_node)
+            .filter(|&(_, node)| tracks.iter().any(|&(_, target)| target == node))
+            .map(|((node, authored), _)| RootClip::resolve(clip, node, authored))
+            .filter(RootClip::keyed);
         layers.push(ResolvedLayer {
             clip: Arc::clone(clip),
             mask_root,
@@ -823,6 +866,7 @@ pub(super) fn resolve_state_machine(
                 .map(|name| param_indices[name]),
             additive_reference: (layer.blending == AnimatorLayerBlending::Additive)
                 .then(|| f64::from(layer.reference_time.unwrap_or(0.0))),
+            root: layer_root,
         });
     }
     let mut touched_objects: Vec<usize> = touched_set.into_iter().collect();
@@ -886,13 +930,8 @@ pub(super) fn resolve_state_machine(
         layers,
         touched_objects,
         object_to_local,
-        root_node: root.and_then(|(node, _)| {
-            binding
-                .targets
-                .get(node)
-                .and_then(|id| object_indices.get(id))
-                .copied()
-        }),
+        root_node,
+        root_height: false,
     })
 }
 
@@ -1062,9 +1101,9 @@ pub(super) fn step_state_machine<'a>(
     state: &mut RuntimeAnimatorState,
     dt: f64,
     events: &mut Vec<AnimationEvent<'a>>,
-) -> Result<Planar, SceneError> {
+) -> Result<RootMove, SceneError> {
     if !state.started {
-        return Ok(Planar::IDENTITY);
+        return Ok(RootMove::IDENTITY);
     }
     let root = advance_state_machine(sm, owner, state, dt, events, state.root_motion)?;
     evaluate_transitions(sm, state);
@@ -1094,7 +1133,7 @@ fn advance_state_machine<'a>(
     dt: f64,
     events: &mut Vec<AnimationEvent<'a>>,
     root_motion: bool,
-) -> Result<Planar, SceneError> {
+) -> Result<RootMove, SceneError> {
     let rooted = sm.root_node.is_some() && root_motion;
     let target = &sm.states[state.current_state];
     let target_weights = target.motion.weights(&state.params);
@@ -1114,9 +1153,10 @@ fn advance_state_machine<'a>(
     let mut root = if rooted {
         target_weights.root_between(state.state_time, next_phase, target.looping)
     } else {
-        Planar::IDENTITY
+        RootMove::IDENTITY
     };
     state.state_time = next_phase;
+    let layer_from = state.layer_time;
     if !sm.layers.is_empty() {
         state.layer_time += delta;
     }
@@ -1132,12 +1172,33 @@ fn advance_state_machine<'a>(
             let outgoing =
                 source_weights.root_between(from_phase, blend.from_phase, source.looping);
             let incoming = root;
-            root = Planar::IDENTITY;
+            root = RootMove::IDENTITY;
             root.add_weighted(incoming, alpha);
             root.add_weighted(outgoing, 1.0 - alpha);
         }
         if blend.elapsed >= blend.duration {
             state.blend = None;
+        }
+    }
+    if rooted {
+        // Layers whose mask holds the root move it as they move its pose,
+        // in list order over the base motion.
+        for layer in &sm.layers {
+            let Some(layer_root) = &layer.root else {
+                continue;
+            };
+            let weight = layer.weight(state);
+            let duration = f64::from(layer.clip.duration());
+            if weight <= 0.0 || duration <= 0.0 {
+                continue;
+            }
+            let travel = RootMove::new(layer_root.step(
+                &layer.clip,
+                layer_from / duration,
+                state.layer_time / duration,
+                true,
+            ));
+            layer.root_into(layer_root, weight, travel, &mut root);
         }
     }
     Ok(root)
@@ -1176,8 +1237,8 @@ pub(super) fn sample_state_machine(
     if let Some(node) = sm.root_node.filter(|_| state.root_motion) {
         // The bone stays where the blended clips start; its travel and turn
         // move the Root Motion target instead.
-        let mut rest = Planar::IDENTITY;
-        let weigh = |index: usize, weight: f64, rest: &mut Planar| {
+        let mut rest = RootMove::IDENTITY;
+        let weigh = |index: usize, weight: f64, rest: &mut RootMove| {
             sm.states[index]
                 .motion
                 .weights(&state.params)
@@ -1187,7 +1248,22 @@ pub(super) fn sample_state_machine(
         if let Some(blend) = state.blend {
             weigh(blend.from_state, 1.0 - alpha, &mut rest);
         }
-        hold_in_place(&mut out[node], rest);
+        // An override layer over the root moves where it is held as well;
+        // an additive one adds travel only.
+        for layer in sm.layers.iter().filter(|_| state.started) {
+            let Some(layer_root) = layer.root.as_ref().filter(|_| layer.additive_reference.is_none())
+            else {
+                continue;
+            };
+            let weight = layer.weight(state);
+            if weight > 0.0 {
+                layer.root_into(layer_root, weight, root_rest(layer_root), &mut rest);
+            }
+        }
+        hold_in_place(&mut out[node], rest.ground);
+        if sm.root_height {
+            hold_height(&mut out[node], rest.rise);
+        }
         out[node].validate()?;
     }
     Ok(())
@@ -1202,6 +1278,9 @@ pub(super) fn hold_single_clip_root(
     if let Some(root) = resolved.root_motion.as_ref().filter(|_| state.root_motion) {
         if let Some(clip) = &root.single {
             hold_in_place(&mut out[root.node], clip.start());
+            if root.height {
+                hold_height(&mut out[root.node], clip.start_height());
+            }
         }
     }
 }
