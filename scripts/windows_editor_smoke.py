@@ -200,7 +200,7 @@ def verify_replay(result: subprocess.CompletedProcess, count: int, frames: int) 
     counter = [float(match[1]) for line in logs if (match := re.fullmatch(r"\[Script\]\[counter\] (\d+(?:\.\d+)?)", line))]
     check(counter == list(range(1, count + 1)), f"unexpected Counter log values for {count} presses")
     if tally:
-        check("[Script][counter] Door open" in logs and "[Script][marker] Marker kept at 2.50" in logs,
+        check("[Script][counter] Door open" in logs and "[Script][marker] Marker kept at 2.50 after 3 rises" in logs,
               "Tally did not log the carried Marker and Counter transition")
         values = [line.removeprefix("[Script][tally] ") for line in logs if line.startswith("[Script][tally] ")]
         check(len(values) == 2 and values[0] == "Presses carried over" and float(values[1]) == 3,

@@ -1877,7 +1877,7 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
 def seed_agent_fault(fixture):
     source = fixture / agent_fixture.FAULT_SOURCE
     original = source.read_bytes()
-    callback = b"        -- The Tally scene has no Press action."
+    callback = b"        -- The Tally scene has no Press action, so host.button fails there."
     assert original.count(callback) == 1
     line = original[:original.index(callback)].count(b"\n") + 1
     # Let Play accept the authored frame, then fault on its first update.
@@ -2704,12 +2704,14 @@ def exercise_agent_prefab(editor, verifier, provider_directory, expected):
 def seed_lua_repair(fixture):
     source = fixture / agent_fixture.FAULT_SOURCE
     repaired = source.read_bytes()
-    assert repaired.count(b"host.button(") == 1
-    typo = repaired.replace(b"host.button(", b"host.buton(")
+    # Marker reads its action inside pcall, so a misspelt host call is caught.
+    # Misspell pcall itself: the first update then calls a missing global.
+    assert repaired.count(agent_fixture.LUA_TYPO_FIXED) == 1
+    typo = repaired.replace(agent_fixture.LUA_TYPO_FIXED, agent_fixture.LUA_TYPO)
     source.write_bytes(typo)
     sidecar = json.loads(source.with_suffix(".lua.rotmeta").read_text(encoding="utf-8"))
     return {
-        "line": repaired[:repaired.index(b"host.button(")].count(b"\n") + 1,
+        "line": repaired[:repaired.index(agent_fixture.LUA_TYPO_FIXED)].count(b"\n") + 1,
         "source": {"asset_id": sidecar["id"], "source": agent_fixture.FAULT_SOURCE,
                    "accepted_hash": sha256(typo).hexdigest()},
         "repaired_hash": sha256(repaired).hexdigest(),
@@ -2858,7 +2860,7 @@ def exercise_agent_lua_review(editor, verifier, provider_directory, fixture, exp
     editor.call({"Resize": {"width": 1280, "height": 800}})
     agent_composer(editor) or open_agent(editor)
     editor.click("Play")
-    select_agent_fault(editor, "'buton'", location)
+    select_agent_fault(editor, agent_fixture.LUA_TYPO_NAME, location)
     editor.shot("lua-review-console")
     editor.click("Draft in Agent")
     editor.wait_for(caption)

@@ -65,9 +65,9 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-GAME-ID](briefs/P5A-GAME-ID.md) | Separate player progress for unrelated games | Repair | in progress — Sol, 2026-12-13 |
 | [P5A-OPEN-PROJECT](briefs/P5A-OPEN-PROJECT.md) | Browse to a project folder and open its startup scene | UX | in progress — Sol, 2026-12-13 |
 | [P5B-218](briefs/P5B-218.md) | 2D: layers inside a Tilemap; polygon colliders | Play | in progress — Opus helper, 2026-12-15 |
-| [P5B-219](briefs/P5B-219.md) | Script debugger: step into and out, watches, stops in called scripts | Play | ready |
+| [P5B-219](briefs/P5B-219.md) | Script debugger: step into and out, watches, stops in called scripts | Play | in progress — Opus helper, 2026-12-15 |
 | [P5B-220](briefs/P5B-220.md) | Water: waves that move the surface; floating bodies that right themselves | Play | in progress — Opus helper, 2026-12-15 |
-| [P5B-221](briefs/P5B-221.md) | Inspector: multi-object editing for the remaining common components | Play | ready |
+| [P5B-221](briefs/P5B-221.md) | Inspector: multi-object editing for the remaining common components | Play | in progress — Opus helper, 2026-12-15 |
 | [P5B-222](briefs/P5B-222.md) | Game UI: a caret, selection and the clipboard in the Input Field | Play | ready |
 | [P5B-223](briefs/P5B-223.md) | Audio: a bus equaliser and compressor; reverb and echo you can tune | Play | in progress — Opus helper, 2026-12-15 |
 | [P5B-224](briefs/P5B-224.md) | Physics: an engine curve, gears and a handbrake for the Vehicle | Play | ready |
