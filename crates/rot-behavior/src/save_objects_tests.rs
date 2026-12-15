@@ -570,3 +570,211 @@ local STEPS = {
         ]
     );
 }
+
+/// A static post, a Dynamic bob hung 2 m below it on a Ball joint, a
+/// plain child of the bob 1 m to its side, a floor and a Dynamic crate
+/// resting 3 m above it, with the driver running `steps`.
+fn rig(steps: &str) -> ComponentScene {
+    use rot_scene::component_scene::{ComponentInstance, JointKind};
+    let mut scene = crate::physics::tests::base_scene();
+    scene.id = "save-rig".into();
+    let mut bob = box_object(
+        "bob",
+        [0.0, 3.0, 0.0],
+        [0.25; 3],
+        Some(rb_component("bob-rb", RigidBodyType::Dynamic)),
+    );
+    bob.components.push(ComponentInstance {
+        id: "bob-joint".into(),
+        enabled: true,
+        kind: Component::Joint {
+            kind: JointKind::Ball,
+            connected_body: Some("post".into()),
+            anchor: [0.0, 2.0, 0.0],
+            connected_anchor: [0.0; 3],
+            axis: [0.0, 0.0, 1.0],
+            limits: None,
+            rest_length: 0.0,
+            stiffness: 0.0,
+            damping: 0.0,
+            collide_connected: false,
+            motor: None,
+        },
+    });
+    let mut side = simple_object("side", Some("bob"));
+    side.transform.translation = [1.0, 0.0, 0.0];
+    scene.objects.extend([
+        simple_object("driver", None),
+        box_object(
+            "post",
+            [0.0, 5.0, 0.0],
+            [0.1; 3],
+            Some(rb_component("post-rb", RigidBodyType::Static)),
+        ),
+        bob,
+        side,
+        box_object("floor", [20.0, -0.5, 0.0], [5.0, 0.5, 5.0], None),
+        box_object(
+            "crate",
+            [20.0, 3.0, 0.0],
+            [0.5; 3],
+            Some(rb_component("crate-rb", RigidBodyType::Dynamic)),
+        ),
+    ]);
+    attach_file_script(
+        &mut scene,
+        "driver",
+        "driver-script",
+        "driver",
+        "Assets/Driver.lua",
+        &DRIVER.replace("--STEPS--", steps),
+        BTreeMap::new(),
+    );
+    scene
+}
+
+fn world_position(runtime: &Runtime, id: &str) -> glam::DVec3 {
+    let scene = runtime.component_scene().unwrap();
+    let index = scene.objects.iter().position(|o| o.id == id).unwrap();
+    runtime.world_matrices().unwrap()[index].w_axis.truncate()
+}
+
+/// The bob is saved swinging, thrown far from the post, and restored:
+/// the joint holds it 2 m from the post and its child keeps its side.
+/// The crate saved in the air is restored after it has landed and gone
+/// to sleep, and falls again.
+#[test]
+fn joints_children_and_sleeping_bodies_work_after_a_restore() {
+    const STEPS: &str = r#"
+local STEPS = {
+  [1] = function(h) h.find("bob"):component("RigidBody"):set_velocity({ 3, 0, 0 }) end,
+  [10] = function(h) h.save.objects("rig", { h.find("bob"), h.find("crate") }) end,
+  [300] = function(h) h.find("bob"):set_transform(pose(0, -6, 4)) end,
+  [301] = function(h) h.save.restore("rig") end,
+}"#;
+    let (_temp, store) = store();
+    let mut game = start(&rig(STEPS), &store);
+    game.step(299);
+    let rested = world_position(&game.runtime, "crate");
+    assert!((rested.y - 0.5).abs() < 0.05, "the crate landed: {rested}");
+    game.step(1);
+    let thrown =
+        world_position(&game.runtime, "bob").distance(world_position(&game.runtime, "post"));
+    assert!(thrown > 4.0, "{thrown}");
+    game.step(1);
+    let saved = game.saved(&store, "rig");
+    let height = saved["objects"][1]["position"][1].as_f64().unwrap();
+    assert!(height > 2.5, "saved in the air at {height}");
+    // Just after the restore the crate is back up and falling.
+    let back = world_position(&game.runtime, "crate");
+    assert!((back.y - height).abs() < 0.05, "{back}");
+    game.step(20);
+    let fallen = world_position(&game.runtime, "crate");
+    assert!(
+        fallen.y < back.y - 0.1,
+        "woken and falling: {back} then {fallen}"
+    );
+    for _ in 0..120 {
+        game.step(1);
+        let bob = world_position(&game.runtime, "bob");
+        let post = world_position(&game.runtime, "post");
+        let side = world_position(&game.runtime, "side");
+        assert!(
+            (bob.distance(post) - 2.0).abs() < 0.05,
+            "the joint holds: {}",
+            bob.distance(post)
+        );
+        assert!(
+            (side.distance(bob) - 1.0).abs() < 1e-4,
+            "the child keeps its side"
+        );
+    }
+}
+
+/// A child saved without its parent comes back to its local pose under
+/// wherever the parent is now.
+#[test]
+fn a_child_saved_without_its_parent_keeps_its_local_pose() {
+    const STEPS: &str = r#"
+local STEPS = {
+  function(h) h.save.objects("child", { h.find("side") }) end,
+  function(h) h.find("side"):set_transform(pose(0, 0, 3)) end,
+  function(h) h.save.restore("child") end,
+}"#;
+    let (_temp, store) = store();
+    let mut game = start(&rig(STEPS), &store);
+    game.step(3);
+    let scene = game.runtime.component_scene().unwrap();
+    let index = scene.objects.iter().position(|o| o.id == "side").unwrap();
+    assert_eq!(
+        game.runtime.component_transforms().unwrap()[index].translation,
+        [1.0, 0.0, 0.0]
+    );
+    let bob = world_position(&game.runtime, "bob");
+    assert!((world_position(&game.runtime, "side").distance(bob) - 1.0).abs() < 1e-4);
+}
+
+/// Save and restore 1,000 tagged Dynamic boxes, each with a counting
+/// script: the save's size and the time of the save tick, the restore
+/// tick and the tick that hands out `on_load`, beside a plain tick.
+#[test]
+#[ignore = "release timing; run once with --release -- --ignored --nocapture"]
+fn bench_save_and_restore_1000_objects() {
+    const STEPS: &str = r#"
+local STEPS = {
+  [3] = function(h) h.save.objects("level", "level") end,
+  [5] = function(h) h.save.restore("level") end,
+}"#;
+    let mut scene = crate::physics::tests::base_scene();
+    scene.id = "save-bench".into();
+    scene.objects.push(simple_object("driver", None));
+    for i in 0..1_000 {
+        let mut object = box_object(
+            &format!("box-{i:04}"),
+            [(i % 40) as f32 * 2.0, 10.0 + (i / 40) as f32 * 2.0, 0.0],
+            [0.4; 3],
+            Some(rb_component(
+                &format!("box-{i:04}-rb"),
+                RigidBodyType::Dynamic,
+            )),
+        );
+        object.tags = vec!["level".into()];
+        scene.objects.push(object);
+    }
+    attach_file_script(
+        &mut scene,
+        "driver",
+        "driver-script",
+        "driver",
+        "Assets/Driver.lua",
+        &DRIVER.replace("--STEPS--", STEPS),
+        BTreeMap::new(),
+    );
+    for i in 0..1_000 {
+        attach_file_script(
+            &mut scene,
+            &format!("box-{i:04}"),
+            &format!("box-{i:04}-count"),
+            "counter",
+            "Assets/Counter.lua",
+            COUNTER,
+            BTreeMap::new(),
+        );
+    }
+    let (_temp, store) = store();
+    let mut game = start(&scene, &store);
+    let mut times = Vec::new();
+    for _ in 0..6 {
+        let started = std::time::Instant::now();
+        game.engine.step(&mut game.runtime).unwrap();
+        times.push(started.elapsed());
+        game.logs();
+    }
+    let bytes = serde_json::to_vec(&game.saved(&store, "level"))
+        .unwrap()
+        .len();
+    println!(
+        "1,000 objects: {bytes} bytes; plain tick {:?}, save tick {:?}, restore tick {:?}, on_load tick {:?}",
+        times[1], times[2], times[4], times[5]
+    );
+}
