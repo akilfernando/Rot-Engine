@@ -64,8 +64,9 @@ impl GridSlice {
 }
 
 /// One rectangle around each island of pixels whose alpha is above zero,
-/// joined along edges and corners, ordered top to bottom, then left to
-/// right. Islands narrower and shorter than `min_size` are left out, and
+/// joined along edges and corners, in rows of islands whose heights
+/// overlap, top row first, each row left to right. Islands narrower and
+/// shorter than `min_size` are left out, and
 /// at most `SpriteRenderer::MAX_FRAMES` are kept. `rgba` holds
 /// `width × height` pixels, four bytes each, top row first.
 pub fn islands(size: [u32; 2], rgba: &[u8], min_size: u32) -> Vec<[u32; 4]> {
@@ -106,9 +107,34 @@ pub fn islands(size: [u32; 2], rgba: &[u8], min_size: u32) -> Vec<[u32; 4]> {
             rects.push([left as u32, top as u32, w as u32, h as u32]);
         }
     }
-    rects.sort_by_key(|rect| (rect[1], rect[0]));
     rects.truncate(SpriteRenderer::MAX_FRAMES);
-    rects
+    in_rows(rects)
+}
+
+/// Order rectangles in rows: by top edge, an island starts a new row when
+/// its top is at or below the bottom of every island in the current row;
+/// each row then runs left to right. Figures of different heights standing
+/// in one row of a sheet stay in reading order.
+fn in_rows(mut rects: Vec<[u32; 4]>) -> Vec<[u32; 4]> {
+    rects.sort_by_key(|rect| (rect[1], rect[0]));
+    let mut ordered = Vec::with_capacity(rects.len());
+    let mut row: Vec<[u32; 4]> = Vec::new();
+    let mut row_bottom = 0;
+    for rect in rects {
+        if !row.is_empty() && rect[1] >= row_bottom {
+            row.sort_by_key(|rect| rect[0]);
+            ordered.append(&mut row);
+        }
+        row_bottom = if row.is_empty() {
+            rect[1] + rect[3]
+        } else {
+            row_bottom.max(rect[1] + rect[3])
+        };
+        row.push(rect);
+    }
+    row.sort_by_key(|rect| rect[0]);
+    ordered.append(&mut row);
+    ordered
 }
 
 #[cfg(test)]
@@ -177,5 +203,28 @@ mod tests {
         assert_eq!(rects, [[1, 1, 3, 2], [6, 1, 4, 4], [1, 5, 2, 3]]);
         assert_eq!(islands([12, 8], &rgba, 1).len(), 4, "the speck");
         assert!(islands([12, 8], &rgba[..8], 1).is_empty(), "short pixels");
+    }
+
+    #[test]
+    fn islands_in_one_row_keep_reading_order_whatever_their_tops() {
+        // Two rows of figures; in each row the left figure is the shorter,
+        // so its top edge is lower than its right neighbour's.
+        let rects = vec![
+            [10, 4, 6, 12],
+            [0, 6, 6, 10],
+            [20, 3, 6, 13],
+            [10, 20, 6, 12],
+            [0, 22, 6, 10],
+        ];
+        assert_eq!(
+            in_rows(rects),
+            [
+                [0, 6, 6, 10],
+                [10, 4, 6, 12],
+                [20, 3, 6, 13],
+                [0, 22, 6, 10],
+                [10, 20, 6, 12],
+            ]
+        );
     }
 }

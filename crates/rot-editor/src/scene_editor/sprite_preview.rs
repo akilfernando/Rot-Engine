@@ -164,6 +164,9 @@ impl ScenePreview {
         if !rect.is_positive() {
             return None;
         }
+        // The bar sits on the Foreground layer: an open dialog, such as the
+        // Sprite Editor or Recover Unfinished Work, must still disable it.
+        let blocked = blocked || ui.ctx().memory(egui::Memory::top_modal_layer).is_some();
         let shown = egui::Area::new(ui.scope_id().with("sprite-preview-controls"))
             .order(egui::Order::Foreground)
             .pivot(egui::Align2::CENTER_BOTTOM)
