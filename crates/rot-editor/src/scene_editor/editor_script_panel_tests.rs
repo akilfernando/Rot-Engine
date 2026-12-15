@@ -363,8 +363,8 @@ fn window_menu_shows_the_hidden_pane() {
 
 #[test]
 fn the_sample_scene_report_lists_meshes_without_colliders_and_selects_them() {
-    let sample = include_str!("../../../../examples/rot-yard/Editor/scene_report.lua");
-    let (_folder, mut editor) = project_with(&[("scene_report.lua", sample)], 40);
+    let sample = super::super::tests::sample_script("scene_report.lua");
+    let (_folder, mut editor) = project_with(&[("scene_report.lua", &sample)], 40);
     assert!(editor.session.scene().objects.len() > 32, "three pages");
     let scene = editor.session.scene();
     let expected: Vec<String> = scene
@@ -398,7 +398,24 @@ fn the_sample_scene_report_lists_meshes_without_colliders_and_selects_them() {
         .report("scene_report.lua")
         .unwrap();
     assert_eq!(error, None);
-    assert_eq!(lines.len(), expected.len() + 1, "{lines:?}");
+    // A heading, three rows and a separator, then one line per object.
+    assert_eq!(lines.len(), expected.len() + 5, "{lines:?}");
+    assert_eq!(lines[0], "Meshes Without Colliders");
+    assert_eq!(lines[1], "Objects checked");
+    let order = &editor.editor_scripts.panel.order;
+    assert_eq!(
+        order[..5],
+        [
+            "heading:Meshes Without Colliders".to_owned(),
+            format!(
+                "row:Objects checked={}",
+                editor.session.scene().objects.len()
+            ),
+            format!("row:Without a collider={}", expected.len()),
+            "progress:Objects not listed".to_owned(),
+            "separator".to_owned(),
+        ]
+    );
     assert_eq!(editor.session.history_position(), (0, 0));
 
     pane.click(&mut editor, "Select Them");
@@ -410,4 +427,53 @@ fn the_sample_scene_report_lists_meshes_without_colliders_and_selects_them() {
     assert_eq!(selected, wanted);
     assert_eq!(scene_bytes(&editor), before);
     assert_eq!(editor.session.history_position(), (0, 0));
+}
+
+const LAID_OUT: &str = r#"
+return {
+    name = "Laid Out",
+    panel = { buttons = { "Refresh" } },
+    run = function(editor)
+        editor.report_heading("Summary")
+        editor.report_row("Objects", 12)
+        editor.report_separator()
+        editor.report_progress("Checked", 0.25)
+        editor.report("after")
+        for n = 1, 600 do editor.report("row " .. n) end
+    end,
+}
+"#;
+
+#[test]
+fn a_report_draws_a_heading_a_row_a_separator_and_a_progress_bar_in_order_within_the_cap() {
+    let (_folder, mut editor) = project(&[("laid_out.lua", LAID_OUT)]);
+    let mut pane = PaneFrames::new();
+    pane.frame(&mut editor, vec![]);
+    pane.frame(&mut editor, vec![]);
+    pane.click(&mut editor, "Refresh");
+    assert!(errors(&editor).is_empty(), "{:?}", errors(&editor));
+    pane.frame(&mut editor, vec![]);
+    let order = &editor.editor_scripts.panel.order;
+    assert_eq!(
+        order[..5],
+        [
+            "heading:Summary",
+            "row:Objects=12",
+            "separator",
+            "progress:Checked",
+            "text:after",
+        ]
+    );
+    // The new rows count toward the same 500-line cap, then one note.
+    assert_eq!(
+        order.len(),
+        rot_behavior::MAX_EDITOR_SCRIPT_REPORT_LINES + 1
+    );
+    assert_eq!(
+        order.last().unwrap(),
+        "text:Report truncated after 500 lines."
+    );
+    // The progress bar is a real widget with its label and percentage.
+    let bar = pane.control(&editor, "progress:Checked");
+    assert!(bar.rect.width() > 100.0, "{:?}", bar.rect);
 }

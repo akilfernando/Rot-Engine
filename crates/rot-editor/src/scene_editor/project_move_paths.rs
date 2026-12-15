@@ -164,6 +164,19 @@ pub(in crate::scene_editor) fn check_move(
     destination: &str,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<MoveCheck, String> {
+    check_move_except(project, store, source, destination, cancelled, &|_| false)
+}
+
+/// As [`check_move`], ignoring the files `ignored` names. An editor
+/// script's move ignores `Editor/` scripts, which name the paths they move.
+pub(in crate::scene_editor) fn check_move_except(
+    project: &ProjectDirectory,
+    store: &rot_assets::AssetStore,
+    source: &str,
+    destination: &str,
+    cancelled: &dyn Fn() -> bool,
+    ignored: &dyn Fn(&str) -> bool,
+) -> Result<MoveCheck, String> {
     // Project imports can name a file outside Assets, including a root
     // glTF whose image URI starts with Assets/. Never walk unrelated trees.
     let mut sources = std::collections::BTreeMap::new();
@@ -189,6 +202,7 @@ pub(in crate::scene_editor) fn check_move(
         sources.into_iter().collect(),
         cancelled,
     )?;
+    let named: Vec<_> = named.into_iter().filter(|file| !ignored(file)).collect();
     if !named.is_empty() {
         return Err(format!(
             "{} {} this asset by its path. Update the listed files first.",

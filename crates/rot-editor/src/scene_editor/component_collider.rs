@@ -7,6 +7,8 @@ mod outlines;
 pub(super) mod physics_debug_overlay;
 #[path = "script_gizmos_paint.rs"]
 pub(super) mod script_gizmos_paint;
+#[path = "script_handles.rs"]
+pub(super) mod script_handles;
 #[cfg(target_os = "linux")]
 #[path = "terrain_sculpt.rs"]
 pub(super) mod terrain_sculpt;
@@ -137,12 +139,30 @@ impl Projector {
         ))
     }
 
-    fn axis_at(self, cursor: egui::Pos2, origin: DVec3, axis: DVec3) -> Option<f64> {
+    /// The world ray under `cursor`: a point on the near plane and a unit
+    /// direction into the view.
+    fn ray(self, cursor: egui::Pos2) -> Option<(DVec3, DVec3)> {
         let x = 2.0 * f64::from((cursor.x - self.rect.left()) / self.rect.width()) - 1.0;
         let y = 1.0 - 2.0 * f64::from((cursor.y - self.rect.top()) / self.rect.height());
         let near = self.inverse.project_point3(DVec3::new(x, y, 0.0));
         let far = self.inverse.project_point3(DVec3::new(x, y, 0.99));
-        let ray = (far - near).try_normalize()?;
+        Some((near, (far - near).try_normalize()?))
+    }
+
+    /// Where the ray under `cursor` meets the plane through `origin` with
+    /// unit `normal`, or None when it runs along the plane.
+    fn plane_at(self, cursor: egui::Pos2, origin: DVec3, normal: DVec3) -> Option<DVec3> {
+        let (near, ray) = self.ray(cursor)?;
+        let facing = ray.dot(normal);
+        if facing.abs() < 0.01 {
+            return None;
+        }
+        let point = near + ray * ((origin - near).dot(normal) / facing);
+        point.is_finite().then_some(point)
+    }
+
+    fn axis_at(self, cursor: egui::Pos2, origin: DVec3, axis: DVec3) -> Option<f64> {
+        let (near, ray) = self.ray(cursor)?;
         let cosine = ray.dot(axis);
         let denominator = 1.0 - cosine * cosine;
         if denominator < 0.01 {

@@ -12,7 +12,7 @@ use super::{dialog, Arguments, ComponentWorkspace, EditorScriptContext, EditorSc
 use crate::console::Level;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
-use rot_behavior::EditorScriptReportLine;
+use rot_behavior::{EditorScriptReportKind, EditorScriptReportLine};
 use std::collections::HashMap;
 
 /// What the pane remembers for this session.
@@ -28,6 +28,10 @@ pub(super) struct Panel {
     /// The ids of the controls drawn last frame, by label, for tests.
     #[cfg(test)]
     pub(super) drawn: HashMap<String, egui::Id>,
+    /// The report lines drawn last frame, in order, for tests: a heading,
+    /// row, separator or progress bar by kind, other lines by their text.
+    #[cfg(test)]
+    pub(super) order: Vec<String>,
 }
 
 #[derive(Default)]
@@ -258,25 +262,75 @@ impl ComponentWorkspace {
                     ui_kit::status_warning(ui, error);
                 }
                 for (index, line) in report.lines.iter().enumerate() {
-                    ui.push_id(("script-panel-line", index), |ui| match &line.object {
-                        Some(id) => {
-                            let response = ui.link(&line.text).on_hover_text(
-                                Text::ScriptPanelsSelect.plain().replace("{id}", id),
-                            );
-                            #[cfg(test)]
-                            drawn.push((line.text.clone(), response.id));
-                            if response.clicked() {
-                                clicked = Some(id.clone());
+                    ui.push_id(("script-panel-line", index), |ui| {
+                        match (&line.kind, &line.object) {
+                            (EditorScriptReportKind::Heading, _) => {
+                                ui.add_space(ui_kit::tokens::SPACE_XS);
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(line.text.as_str()).strong(),
+                                    )
+                                    .selectable(true),
+                                );
+                                #[cfg(test)]
+                                drawn.push((format!("heading:{}", line.text), ui.scope_id()));
                             }
-                        }
-                        None => {
-                            ui.add(egui::Label::new(line.text.as_str()).selectable(true));
+                            (EditorScriptReportKind::Row { value }, _) => {
+                                ui.horizontal(|ui| {
+                                    let label = ui.available_width() * 0.38;
+                                    ui.add_sized(
+                                        [label, ui.spacing().interact_size.y],
+                                        egui::Label::new(
+                                            egui::RichText::new(line.text.as_str()).weak(),
+                                        )
+                                        .truncate(),
+                                    );
+                                    ui.add(egui::Label::new(value.as_str()).selectable(true));
+                                });
+                                #[cfg(test)]
+                                drawn.push((format!("row:{}={value}", line.text), ui.scope_id()));
+                            }
+                            (EditorScriptReportKind::Separator, _) => {
+                                ui.separator();
+                                #[cfg(test)]
+                                drawn.push(("separator".into(), ui.scope_id()));
+                            }
+                            (EditorScriptReportKind::Progress { fraction }, _) => {
+                                let response =
+                                    ui.add(egui::ProgressBar::new(*fraction as f32).text(format!(
+                                        "{} {:.0}%",
+                                        line.text,
+                                        fraction * 100.0
+                                    )));
+                                #[cfg(test)]
+                                drawn.push((format!("progress:{}", line.text), response.id));
+                                let _ = response;
+                            }
+                            (EditorScriptReportKind::Text, Some(id)) => {
+                                let response = ui.link(&line.text).on_hover_text(
+                                    Text::ScriptPanelsSelect.plain().replace("{id}", id),
+                                );
+                                #[cfg(test)]
+                                drawn.push((line.text.clone(), response.id));
+                                if response.clicked() {
+                                    clicked = Some(id.clone());
+                                }
+                            }
+                            (EditorScriptReportKind::Text, None) => {
+                                ui.add(egui::Label::new(line.text.as_str()).selectable(true));
+                                #[cfg(test)]
+                                drawn.push((format!("text:{}", line.text), ui.scope_id()));
+                            }
                         }
                     });
                 }
             });
         #[cfg(test)]
-        self.editor_scripts.panel.drawn.extend(drawn);
+        {
+            self.editor_scripts.panel.order =
+                drawn.iter().map(|(label, _)| label.clone()).collect();
+            self.editor_scripts.panel.drawn.extend(drawn);
+        }
         clicked
     }
 
@@ -298,6 +352,7 @@ impl ComponentWorkspace {
                 button: Some(button),
             },
             panel: true,
+            handle: None,
         });
         ctx.request_repaint();
     }

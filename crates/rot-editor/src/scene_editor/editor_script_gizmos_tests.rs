@@ -6,6 +6,7 @@ use rot_scene::component_scene::{ComponentScene, ComponentSession};
 use rot_scene::debug_draw::DebugShapeKind;
 use rot_scene::{Scene, Session};
 use serde_json::json;
+use std::path::Path;
 
 const LABELS: &str = r#"
 return {
@@ -300,11 +301,19 @@ fn limits_warn_once_per_file_text() {
 
 #[test]
 fn the_sample_gate_gizmos_draw_a_line_to_the_beacon_and_its_label() {
-    let sample = include_str!("../../../../examples/rot-yard/Editor/gate_gizmos.lua");
-    let (_folder, mut editor, _, _) = project(
-        &[("gate_gizmos.lua", sample)],
+    let sample = super::super::tests::sample_script("gate_gizmos.lua");
+    let (folder, mut editor, _, _) = project(
+        &[("gate_gizmos.lua", &sample)],
         ("Sliding Gate Motion.lua", "5"),
     );
+    // The sample's own gameplay script declares open_x = 3.
+    let gameplay = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/rot-yard/Assets/Sliding Gate Motion.lua")
+        .canonicalize()
+        .unwrap();
+    std::fs::copy(gameplay, folder.path().join("Sliding Gate Motion.lua")).unwrap();
+    let store = editor.assets.as_mut().unwrap();
+    store.refresh("door").unwrap();
     assert!(editor.script_gizmos_frame());
     assert!(errors(&editor).is_empty(), "{:?}", errors(&editor));
     let shapes = editor.script_gizmo_shapes();
@@ -315,4 +324,20 @@ fn the_sample_gate_gizmos_draw_a_line_to_the_beacon_and_its_label() {
         "{shapes:?}"
     );
     assert_eq!(labels(&editor), ["Gate Beacon"]);
+    // The Open handle slides along local X from the closed panel.
+    let handles = editor.script_gizmo_handles();
+    assert_eq!(handles.len(), 1);
+    assert_eq!(handles[0].1.id, "open");
+    match &handles[0].1.kind {
+        rot_behavior::EditorHandleKind::Slider {
+            origin,
+            axis,
+            value,
+        } => {
+            assert!((origin[0] - 6.0).abs() < 1e-6 && (origin[1] - 1.2).abs() < 1e-6);
+            assert!((axis[0] - 1.0).abs() < 1e-9);
+            assert!((value - 2.0).abs() < 1e-9, "{value}");
+        }
+        kind => panic!("{kind:?}"),
+    }
 }

@@ -54,6 +54,15 @@ fn project(scripts: &[(&str, &str)]) -> (tempfile::TempDir, ComponentWorkspace) 
     (folder, editor)
 }
 
+/// A file from the Rot Yard sample's `Editor/` folder, read at run time.
+pub(super) fn sample_script(file: &str) -> String {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/rot-yard/Editor")
+        .canonicalize()
+        .unwrap();
+    std::fs::read_to_string(folder.join(file)).unwrap()
+}
+
 pub(super) fn scene_bytes(editor: &ComponentWorkspace) -> Vec<u8> {
     serde_json::to_vec(editor.session.scene()).unwrap()
 }
@@ -420,8 +429,8 @@ fn the_guide_example_raises_the_selection() {
 
 #[test]
 fn the_sample_scatter_copies_places_twenty_copies_in_one_step() {
-    let sample = include_str!("../../../../examples/rot-yard/Editor/scatter_copies.lua");
-    let (_folder, mut editor) = project(&[("scatter_copies.lua", sample)]);
+    let sample = sample_script("scatter_copies.lua");
+    let (_folder, mut editor) = project(&[("scatter_copies.lua", &sample)]);
     let source = editor.session.scene().objects[0].clone();
     editor.select(Some(source.id.clone()));
     let before = scene_bytes(&editor);
@@ -1229,6 +1238,7 @@ fn an_argument_with_a_range_or_options_refuses_a_value_outside_it() {
             arguments,
             context: Default::default(),
             panel: false,
+            handle: None,
         });
         editor.run_queued_editor_script();
         assert_eq!(scene_bytes(&editor), before);
