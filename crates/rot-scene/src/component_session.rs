@@ -273,6 +273,14 @@ pub enum ProjectFileEdit {
         before: Arc<[u8]>,
         after: Arc<[u8]>,
     },
+    /// One edit of a Physics Material file: its whole bytes before and
+    /// after. Every Collider that names it changes in the same step.
+    PhysicsMaterial {
+        asset: String,
+        path: String,
+        before: Arc<[u8]>,
+        after: Arc<[u8]>,
+    },
 }
 
 impl ProjectFileEdit {
@@ -283,7 +291,8 @@ impl ProjectFileEdit {
             Self::Strings(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
             Self::Terrain { before, after, .. }
             | Self::AnimationClip { before, after, .. }
-            | Self::MaterialFunction { before, after, .. } => std::mem::swap(before, after),
+            | Self::MaterialFunction { before, after, .. }
+            | Self::PhysicsMaterial { before, after, .. } => std::mem::swap(before, after),
             Self::TimelineFile { before, after, .. } => std::mem::swap(before, after),
         }
         self

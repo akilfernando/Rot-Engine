@@ -552,6 +552,8 @@ pub(super) struct ComponentControls<'a> {
     pub(super) timeline_files: &'a BTreeMap<String, rot_assets::TimelineFile>,
     pub(super) timeline_sequences:
         &'a BTreeMap<String, rot_scene::timeline_sequence::TimelineSequence>,
+    /// Physics Material files in Assets by asset ID, for the Collider.
+    pub(super) physics_material_files: &'a BTreeMap<String, rot_assets::PhysicsMaterialFile>,
 }
 use super::component_workspace::editor_scripts::buttons::{
     self as editor_script_buttons, Buttons as EditorScriptButtons, Click as EditorScriptClick,
@@ -620,6 +622,7 @@ pub(super) fn components(
         animation_clips,
         timeline_files,
         timeline_sequences,
+        physics_material_files,
     } = controls;
     use super::component_workspace::component_material::{Intent, Request};
     use super::component_workspace::component_sound::Request as SoundCueRequest;
@@ -900,7 +903,7 @@ pub(super) fn components(
                 friction,
                 bounciness,
                 one_way,
-                material: _,
+                material,
             } => {
                 if matches!(
                     shape,
@@ -955,7 +958,19 @@ pub(super) fn components(
                         ui.weak(hint.plain());
                     }
                 }
-                submit |= collider_fields(ui, role, offset, shape, friction, bounciness, one_way);
+                submit |= collider_fields(
+                    ui,
+                    role,
+                    offset,
+                    shape,
+                    one_way,
+                    collider_inspector::Surface {
+                        friction,
+                        bounciness,
+                        material,
+                        files: physics_material_files,
+                    },
+                );
                 if let ColliderShape::Mesh { convex } = shape {
                     if !has_mesh_renderer {
                         collider_warning(ui, Text::MeshColliderNeedsRenderer);

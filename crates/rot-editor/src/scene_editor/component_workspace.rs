@@ -206,6 +206,8 @@ pub(super) mod music_composer;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_music_mcp.rs"]
 pub(super) mod music_mcp;
+#[path = "physics_material_files.rs"]
+pub(super) mod physics_material_files;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "project_uses.rs"]
 #[cfg_attr(windows, allow(dead_code))]
@@ -605,6 +607,9 @@ pub(super) struct ComponentWorkspace {
     timeline_sequences: BTreeMap<String, rot_scene::timeline_sequence::TimelineSequence>,
     /// Material Function files in Assets by asset ID, refreshed with the clips.
     material_function_files: BTreeMap<String, rot_assets::MaterialFunctionFile>,
+    /// Physics Material files in Assets by asset ID, refreshed with the
+    /// clips.
+    physics_material_files: BTreeMap<String, rot_assets::PhysicsMaterialFile>,
     /// The readable Material Function files, with their digests.
     material_functions: rot_scene::MaterialFunctionLibrary,
     /// Material Function problems already told in the Console.
@@ -1065,6 +1070,10 @@ impl ComponentWorkspace {
             .as_deref_mut()
             .map(|prior| std::mem::take(&mut prior.material_function_files))
             .unwrap_or_default();
+        let physics_material_files = prior
+            .as_deref_mut()
+            .map(|prior| std::mem::take(&mut prior.physics_material_files))
+            .unwrap_or_default();
         let material_functions = prior
             .as_deref_mut()
             .map(|prior| std::mem::take(&mut prior.material_functions))
@@ -1164,6 +1173,7 @@ impl ComponentWorkspace {
             timeline_files,
             timeline_sequences,
             material_function_files,
+            physics_material_files,
             material_functions,
             material_function_warnings: Default::default(),
             material_resolved,

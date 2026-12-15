@@ -766,3 +766,6 @@ Documentation,left out,"The tooltip audit allows Hierarchy object rows (tip is t
 Documentation,not verified,"Opening a component scene newer than version 23 was not tried; rot-scene's version error reads supported versions are 1 through 22, the legacy limit",P5B-208,small,open
 Documentation,not verified,"The Documentation window and the new tips were checked with injected events and screenshots at 1280x800, not by a person; panes outside the core six were not audited",P5B-208,user,open
 Documentation,left out,"The tooltip audit covers six core panes; Timeline, Profiler, Project Settings, Agent and the other windows have no such test",P5B-208,small,open
+Physics,left out,"Mesh-shaped and cone overlap volumes, overlap in Visual Scripts, and a raycast that returns every hit",P5B-212,package,open
+Physics,not verified,"Physics Material Inspector editing driven by injected input only; dragging Friction and choosing a combine rule by hand, then Undo, not walked through by a person",P5B-212,user,open
+Physics,left out,"Physics Material files have no rename-safe picker search; the Collider's Material list shows every file by name, which gets long in big projects",P5B-212,small,open

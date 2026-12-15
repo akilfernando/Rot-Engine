@@ -32,6 +32,9 @@ pub(super) enum FileDialog {
     /// The name of a new, empty Material Function file.
     #[cfg(target_os = "linux")]
     MaterialFunction { parent: PathBuf, name: String },
+    /// The name of a new Physics Material file.
+    #[cfg(target_os = "linux")]
+    PhysicsMaterial { parent: PathBuf, name: String },
     /// The name of a new Prefab Variant of `base`, whose file is `source`.
     #[cfg(target_os = "linux")]
     PrefabVariant {
@@ -206,6 +209,8 @@ impl Browser {
                     #[cfg(target_os = "linux")]
                     MaterialFunction(PathBuf),
                     #[cfg(target_os = "linux")]
+                    PhysicsMaterial(PathBuf),
+                    #[cfg(target_os = "linux")]
                     PrefabVariant(String),
                 }
                 let name_format = match &dialog {
@@ -222,6 +227,10 @@ impl Browser {
                     #[cfg(target_os = "linux")]
                     FileDialog::MaterialFunction { parent, .. } => {
                         Some(NameFormat::MaterialFunction(parent.clone()))
+                    }
+                    #[cfg(target_os = "linux")]
+                    FileDialog::PhysicsMaterial { parent, .. } => {
+                        Some(NameFormat::PhysicsMaterial(parent.clone()))
                     }
                     #[cfg(target_os = "linux")]
                     FileDialog::PrefabVariant { source, .. } => {
@@ -261,6 +270,12 @@ impl Browser {
                     #[cfg(target_os = "linux")]
                     FileDialog::MaterialFunction { name, .. } => (
                         Text::MaterialFunctionCreate.plain(),
+                        Text::ComponentCreate.plain(),
+                        Some(name),
+                    ),
+                    #[cfg(target_os = "linux")]
+                    FileDialog::PhysicsMaterial { name, .. } => (
+                        Text::PhysicsMaterialCreate.plain(),
                         Text::ComponentCreate.plain(),
                         Some(name),
                     ),
@@ -337,6 +352,24 @@ impl Browser {
                             match crate::scene_editor::project_assets::text_asset_filename(
                                 name,
                                 rot_assets::MATERIAL_FUNCTION_EXTENSION,
+                            ) {
+                                Ok(filename) => {
+                                    ui.label(parent.join(filename).display().to_string());
+                                    true
+                                }
+                                Err(error) => {
+                                    if !name.trim().is_empty() {
+                                        ui.colored_label(ui.visuals().error_fg_color, error);
+                                    }
+                                    false
+                                }
+                            }
+                        }
+                        #[cfg(target_os = "linux")]
+                        Some(NameFormat::PhysicsMaterial(parent)) => {
+                            match crate::scene_editor::project_assets::text_asset_filename(
+                                name,
+                                rot_assets::PHYSICS_MATERIAL_EXTENSION,
                             ) {
                                 Ok(filename) => {
                                     ui.label(parent.join(filename).display().to_string());
@@ -480,6 +513,10 @@ impl Browser {
                 name: name.trim().to_owned(),
             },
             FileDialog::MaterialFunction { parent, name } => FileAction::CreateMaterialFunction {
+                parent,
+                name: name.trim().to_owned(),
+            },
+            FileDialog::PhysicsMaterial { parent, name } => FileAction::CreatePhysicsMaterial {
                 parent,
                 name: name.trim().to_owned(),
             },

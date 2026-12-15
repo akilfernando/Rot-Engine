@@ -524,6 +524,28 @@ mod tests {
     }
 
     #[test]
+    fn find_uses_of_a_physics_material_counts_each_collider() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/debug-draw")
+            .canonicalize()
+            .unwrap();
+        let found = find(
+            &root,
+            &Query {
+                id: "physmat-debug-draw-bouncy",
+                source: "Assets/Bouncy.physmat.json",
+            },
+            &|| false,
+        );
+        let rows: Vec<_> = found
+            .uses
+            .iter()
+            .map(|row| (row.kind, row.file.as_str(), row.count))
+            .collect();
+        assert_eq!(rows, [(FileKind::Scene, "scanner.scene.json", 2)]);
+    }
+
+    #[test]
     fn find_lists_saved_files_in_order_and_names_unreadable_ones() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
