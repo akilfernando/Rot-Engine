@@ -22,6 +22,11 @@ const STRIP_WIDTH: f32 = 150.0;
 /// volume and Mute and Solo show without scrolling where they fit.
 const FADER_LENGTH: std::ops::RangeInclusive<f32> = 60.0..=160.0;
 const METER_WIDTH: f32 = 8.0;
+/// How far a compressor's reduction reading falls for each Play frame
+/// received, in decibels, and the reduction a full bar shows.
+const REDUCTION_FALL: f32 = 0.5;
+const REDUCTION_FULL_SCALE: f32 = 24.0;
+const REDUCTION_HEIGHT: f32 = 6.0;
 
 #[derive(Default)]
 pub(in crate::scene_editor) struct MixerPane {
@@ -29,6 +34,9 @@ pub(in crate::scene_editor) struct MixerPane {
     seen: Option<Arc<AudioMix>>,
     /// Each bus's meter level, falling from its last peak.
     meters: BTreeMap<String, f32>,
+    /// Each compressor's reduction in decibels, falling from its last
+    /// reading.
+    reductions: BTreeMap<String, f32>,
     /// What the last frame drew per bus.
     #[cfg(test)]
     pub(in crate::scene_editor) drawn: BTreeMap<String, Drawn>,
@@ -43,6 +51,8 @@ pub(in crate::scene_editor) struct Drawn {
     pub solo: Option<egui::Id>,
     pub volume: f32,
     pub meter: f32,
+    /// The compressor's reduction shown, for a bus with a compressor.
+    pub reduction: Option<f32>,
 }
 
 impl MixerPane {
@@ -51,6 +61,7 @@ impl MixerPane {
         let Some(mix) = mix else {
             self.seen = None;
             self.meters.clear();
+            self.reductions.clear();
             return;
         };
         if self
@@ -69,6 +80,14 @@ impl MixerPane {
             *level = level.max(peak.clamp(0.0, 1.0));
         }
         self.meters.retain(|_, level| *level > 0.0);
+        for reduction in self.reductions.values_mut() {
+            *reduction = (*reduction - REDUCTION_FALL).max(0.0);
+        }
+        for (bus, reading) in &mix.reductions {
+            let shown = self.reductions.entry(bus.clone()).or_default();
+            *shown = shown.max(reading.clamp(0.0, REDUCTION_FULL_SCALE));
+        }
+        self.reductions.retain(|_, reduction| *reduction > 0.0);
     }
 }
 
@@ -108,6 +127,15 @@ impl ComponentWorkspace {
                             .as_ref()
                             .map_or(bus.volume, |mix| mix.mixer.level(&bus.id));
                         let meter = self.audio_mixer.meters.get(&bus.id).copied();
+                        // A bus with a compressor shows its reduction, 0
+                        // while stopped.
+                        let reduction = bus.compressor.is_some().then(|| {
+                            self.audio_mixer
+                                .reductions
+                                .get(&bus.id)
+                                .copied()
+                                .unwrap_or(0.0)
+                        });
                         ui.push_id(&bus.id, |ui| {
                             ui_kit::section_card(ui).show(ui, |ui| {
                                 ui.set_width(STRIP_WIDTH);
@@ -116,6 +144,7 @@ impl ComponentWorkspace {
                                         ui,
                                         bus,
                                         [volume, meter.unwrap_or(0.0)],
+                                        reduction,
                                         editable,
                                         &mut monitor,
                                         &mut mute_audio,
@@ -130,6 +159,7 @@ impl ComponentWorkspace {
                                             solo: found.3,
                                             volume,
                                             meter: meter.unwrap_or(0.0),
+                                            reduction,
                                         },
                                     );
                                     if found.0.is_some() {
@@ -162,6 +192,7 @@ fn strip(
     ui: &mut egui::Ui,
     bus: &AudioBus,
     [volume, meter]: [f32; 2],
+    reduction: Option<f32>,
     editable: bool,
     monitor: &mut rot_app::audio::BusMonitor,
     mute_audio: &mut bool,
@@ -183,6 +214,9 @@ fn strip(
             .inner
         })
         .inner;
+    if let Some(reduction) = reduction {
+        reduction_bar(ui, &bus.name, reduction);
+    }
     ui.add_enabled_ui(editable, |ui| {
         if let Some(volume) = volume_number(ui, volume) {
             edit = Some(volume);
@@ -279,6 +313,41 @@ fn meter_bar(ui: &mut egui::Ui, name: &str, level: f32, length: f32) {
     let label = Text::AudioMixerPeak.plain().replace("{name}", name);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Meter, true, &label));
     response.on_hover_text(format!("{label}: {level:.2}"));
+}
+
+/// How far the bus's compressor is turning it down, as a bar that grows
+/// from the right and the number of decibels.
+fn reduction_bar(ui: &mut egui::Ui, name: &str, reduction: f32) {
+    let label = Text::AudioMixerReduction.plain().replace("{name}", name);
+    let response = ui
+        .horizontal(|ui| {
+            let width = (ui.available_width() - 56.0).max(24.0);
+            let (rect, response) =
+                ui.allocate_exact_size(egui::vec2(width, REDUCTION_HEIGHT), egui::Sense::hover());
+            let palette = crate::editor_theme::palette(ui.ctx());
+            let painter = ui.painter();
+            painter.rect_filled(rect, 2.0, palette.field);
+            let share = (reduction / REDUCTION_FULL_SCALE).clamp(0.0, 1.0);
+            if share > 0.0 {
+                let mut filled = rect;
+                filled.set_left(rect.right() - rect.width() * share);
+                painter.rect_filled(filled, 2.0, palette.warning);
+            }
+            painter.rect_stroke(
+                rect,
+                2.0,
+                egui::Stroke::new(1.0, palette.divider),
+                egui::StrokeKind::Inside,
+            );
+            ui.weak(format!("-{reduction:.1} dB"));
+            response
+        })
+        .inner;
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Meter, true, &label));
+    response.on_hover_text(format!(
+        "{label}: {reduction:.1} dB. {}",
+        Text::AudioMixerReductionHint.plain()
+    ));
 }
 
 #[cfg(test)]

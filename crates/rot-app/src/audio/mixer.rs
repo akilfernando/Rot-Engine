@@ -1,3 +1,6 @@
+use super::bus_effects::{
+    BusEqBuilder, BusEqHandle, CompressorBuilder, CompressorHandle, EchoBuilder, EchoHandle,
+};
 use super::gain::{BusGainBuilder, Curve, GainSound, LevelControl};
 use super::meter::{BusMeterBuilder, Peak};
 use super::BusMonitor;
@@ -16,13 +19,15 @@ use kira::{
     AudioManager, AudioManagerSettings, Decibels, Frame, Panning, PlaybackRate, Tween,
 };
 use kira::{
-    effect::delay::{DelayBuilder, DelayHandle},
     effect::filter::{FilterBuilder, FilterHandle, FilterMode},
     effect::reverb::{ReverbBuilder, ReverbHandle},
     Mix,
 };
 use rot_assets::{AssetError, ResolvedSound, SoundDecoder, SoundStream};
-use rot_scene::audio_mixer::LOW_PASS_RANGE;
+use rot_scene::audio_mixer::{
+    BusCompressor, BusEq, DEFAULT_ECHO_FEEDBACK_DB, DEFAULT_ECHO_MS, DEFAULT_REVERB_DAMPING,
+    DEFAULT_REVERB_SIZE, LOW_PASS_RANGE,
+};
 use rot_scene::{
     audio_mixer::{AudioMixerState, BusFade, MASTER_BUS, UI_BUS},
     component_audio::{AudioFrame, AudioPose, AudioSource, Variation},
@@ -342,10 +347,14 @@ struct BusHandles {
     high_filter: FilterHandle,
     /// A low-pass filter, mixed in when the bus has a cutoff.
     filter: FilterHandle,
+    /// The equaliser, flat when the bus has none.
+    eq: BusEqHandle,
     /// An echo, mixed in by the bus's echo amount.
-    echo: DelayHandle,
+    echo: EchoHandle,
     /// A reverb, mixed in by the bus's reverb amount.
     reverb: ReverbHandle,
+    /// The compressor, off when the bus has none.
+    compressor: CompressorHandle,
 }
 
 struct BusTrack {
@@ -361,6 +370,8 @@ struct BusTrack {
     heard: bool,
     /// The bus's peak after its volume and Mute or Solo.
     meter: Arc<Peak>,
+    /// The largest reduction its compressor made since the last read, in dB.
+    reduction: Arc<Peak>,
 }
 
 /// How long a bus takes to reach a plain new volume, so it does not click.
@@ -409,26 +420,58 @@ impl BusVolume {
 }
 
 /// The effect settings of one bus.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct BusEffects {
     low_pass: Option<f32>,
     high_pass: Option<f32>,
+    eq: Option<BusEq>,
     reverb: f32,
+    reverb_size: f32,
+    reverb_damping: f32,
     echo: f32,
+    echo_ms: f32,
+    echo_feedback_db: f32,
+    compressor: Option<BusCompressor>,
 }
 
-/// How long after a sound its echo is heard. Fixed: the delay line cannot
-/// change length on a live track.
-const ECHO_TIME: Duration = Duration::from_millis(330);
-/// How much quieter each repeat is than the one before.
-const ECHO_FEEDBACK_DB: f32 = -7.0;
+impl Default for BusEffects {
+    fn default() -> Self {
+        Self {
+            low_pass: None,
+            high_pass: None,
+            eq: None,
+            reverb: 0.0,
+            reverb_size: DEFAULT_REVERB_SIZE,
+            reverb_damping: DEFAULT_REVERB_DAMPING,
+            echo: 0.0,
+            echo_ms: DEFAULT_ECHO_MS,
+            echo_feedback_db: DEFAULT_ECHO_FEEDBACK_DB,
+            compressor: None,
+        }
+    }
+}
 
-/// A bus track with its filters, its echo and its reverb, each unheard
-/// until the bus asks for it.
+/// The reverb's feedback for a Size from 0 to 1. The default Size, 0.5,
+/// gives Kira's own 0.9, so a bus without a Size rings as it always has;
+/// 0 is a small room and 1 a long hall.
+pub(super) fn reverb_feedback(size: f32) -> f32 {
+    if size <= 0.5 {
+        0.9 - (0.5 - size) * 0.8
+    } else {
+        0.9 + (size - 0.5) * 0.16
+    }
+}
+
+fn echo_seconds(ms: f32) -> f64 {
+    f64::from(ms) / 1000.0
+}
+
+/// A bus track with its filters, equaliser, echo, reverb and compressor,
+/// each unheard until the bus asks for it.
 fn bus_track_builder(
     gain: &Arc<LevelControl>,
     monitor: &Arc<LevelControl>,
-    meter: &Arc<Peak>,
+    [meter, reduction]: [&Arc<Peak>; 2],
     effects: BusEffects,
 ) -> (TrackBuilder, BusHandles) {
     let low_pass = effects.low_pass;
@@ -455,13 +498,22 @@ fn bus_track_builder(
                 Mix::DRY
             }),
     );
-    let echo = builder.add_effect(
-        DelayBuilder::new()
-            .delay_time(ECHO_TIME)
-            .feedback(Decibels(ECHO_FEEDBACK_DB))
-            .mix(Mix(effects.echo)),
+    let eq = builder.add_effect(BusEqBuilder(effects.eq));
+    let echo = builder.add_effect(EchoBuilder {
+        seconds: echo_seconds(effects.echo_ms),
+        feedback: Decibels(effects.echo_feedback_db),
+        mix: Mix(effects.echo),
+    });
+    let reverb = builder.add_effect(
+        ReverbBuilder::new()
+            .feedback(f64::from(reverb_feedback(effects.reverb_size)))
+            .damping(f64::from(effects.reverb_damping))
+            .mix(Mix(effects.reverb)),
     );
-    let reverb = builder.add_effect(ReverbBuilder::new().mix(Mix(effects.reverb)));
+    let compressor = builder.add_effect(CompressorBuilder {
+        compressor: effects.compressor,
+        reduction: Arc::clone(reduction),
+    });
     // After the effects, so the bus volume and its fades scale what they
     // give; then Mute and Solo, and the meter last.
     builder.add_effect(BusGainBuilder(Arc::clone(gain)));
@@ -472,8 +524,10 @@ fn bus_track_builder(
         BusHandles {
             high_filter,
             filter,
+            eq,
             echo,
             reverb,
+            compressor,
         },
     )
 }
@@ -485,9 +539,9 @@ impl BusTrack {
         volume: BusVolume,
         effects: BusEffects,
         paused: bool,
-        monitor: (Arc<LevelControl>, bool, Arc<Peak>),
+        monitor: (Arc<LevelControl>, bool, [Arc<Peak>; 2]),
     ) -> Self {
-        let (monitor, heard, meter) = monitor;
+        let (monitor, heard, [meter, reduction]) = monitor;
         let mut bus = Self {
             track,
             handles,
@@ -498,6 +552,7 @@ impl BusTrack {
             monitor,
             heard,
             meter,
+            reduction,
         };
         bus.configure(effects, paused);
         bus
@@ -511,9 +566,44 @@ impl BusTrack {
                 .set_mix(Mix(effects.reverb), VOLUME_TWEEN);
             self.effects.reverb = effects.reverb;
         }
+        if self.effects.reverb_size != effects.reverb_size {
+            self.handles.reverb.set_feedback(
+                f64::from(reverb_feedback(effects.reverb_size)),
+                VOLUME_TWEEN,
+            );
+            self.effects.reverb_size = effects.reverb_size;
+        }
+        if self.effects.reverb_damping != effects.reverb_damping {
+            self.handles
+                .reverb
+                .set_damping(f64::from(effects.reverb_damping), VOLUME_TWEEN);
+            self.effects.reverb_damping = effects.reverb_damping;
+        }
         if self.effects.echo != effects.echo {
             self.handles.echo.set_mix(Mix(effects.echo), VOLUME_TWEEN);
             self.effects.echo = effects.echo;
+        }
+        if self.effects.echo_ms != effects.echo_ms {
+            self.handles.echo.set_time(echo_seconds(effects.echo_ms));
+            self.effects.echo_ms = effects.echo_ms;
+        }
+        if self.effects.echo_feedback_db != effects.echo_feedback_db {
+            self.handles
+                .echo
+                .set_feedback(Decibels(effects.echo_feedback_db), VOLUME_TWEEN);
+            self.effects.echo_feedback_db = effects.echo_feedback_db;
+        }
+        if self.effects.eq != effects.eq {
+            self.handles
+                .eq
+                .set(effects.eq.as_ref(), self.effects.eq.is_some(), VOLUME_TWEEN);
+            self.effects.eq = effects.eq;
+        }
+        if self.effects.compressor != effects.compressor {
+            self.handles
+                .compressor
+                .set(effects.compressor.as_ref(), VOLUME_TWEEN);
+            self.effects.compressor = effects.compressor;
         }
         if self.effects.low_pass != low_pass {
             // Fade the filter in and out so a change does not click; a new
@@ -602,18 +692,36 @@ impl BusTrack {
     }
 }
 
+/// A bus track's effects. Master's equaliser and compressor are on the
+/// main track, so a source routed to Master has a track without them.
 fn bus_effects(mixer: &AudioMixerState, id: &str) -> BusEffects {
     mixer
         .settings
         .buses
         .iter()
-        .find(|bus| bus.id == id)
+        .find(|bus| bus.id == id && id != MASTER_BUS)
         .map_or_else(BusEffects::default, |bus| BusEffects {
             low_pass: bus.low_pass_hz,
             high_pass: bus.high_pass_hz,
+            eq: bus.eq,
             reverb: bus.reverb,
+            reverb_size: bus.reverb_size,
+            reverb_damping: bus.reverb_damping,
             echo: bus.echo,
+            echo_ms: bus.echo_ms,
+            echo_feedback_db: bus.echo_feedback_db,
+            compressor: bus.compressor,
         })
+}
+
+/// Master's equaliser and compressor.
+fn master_effects(mixer: &AudioMixerState) -> (Option<BusEq>, Option<BusCompressor>) {
+    mixer
+        .settings
+        .buses
+        .iter()
+        .find(|bus| bus.id == MASTER_BUS)
+        .map_or((None, None), |bus| (bus.eq, bus.compressor))
 }
 
 /// A bus's effects with the reverb Audio Reverb Zones give it now.
@@ -667,6 +775,12 @@ pub(super) struct Device<B: Backend = OutputStream> {
     muted: bool,
     /// Master's peak, after Master volume and before Mute Audio.
     master_meter: Arc<Peak>,
+    /// Master's equaliser and compressor on the main track, and what they
+    /// were last set to.
+    master_eq: BusEqHandle,
+    master_compressor: CompressorHandle,
+    master_reduction: Arc<Peak>,
+    master_effects: (Option<BusEq>, Option<BusCompressor>),
     /// The editor's Mute and Solo per bus.
     monitor: BusMonitor,
     /// Whether Master has heard the mixer yet.
@@ -711,7 +825,15 @@ impl<B: Backend> Device<B> {
         let master = BusVolume::new(1.0, 1.0, None);
         let mute = LevelControl::new(1.0);
         let master_meter = Peak::new();
+        let master_reduction = Peak::new();
         let mut main_track_builder = MainTrackBuilder::new().sound_capacity(0);
+        // Master's equaliser and compressor come before its volume, as a
+        // bus's do.
+        let master_eq = main_track_builder.add_effect(BusEqBuilder(None));
+        let master_compressor = main_track_builder.add_effect(CompressorBuilder {
+            compressor: None,
+            reduction: Arc::clone(&master_reduction),
+        });
         main_track_builder.add_effect(BusGainBuilder(Arc::clone(&master.gain)));
         main_track_builder.add_effect(BusMeterBuilder(Arc::clone(&master_meter)));
         main_track_builder.add_effect(BusGainBuilder(Arc::clone(&mute)));
@@ -737,6 +859,10 @@ impl<B: Backend> Device<B> {
             mute,
             muted: false,
             master_meter,
+            master_eq,
+            master_compressor,
+            master_reduction,
+            master_effects: (None, None),
             monitor: BusMonitor::default(),
             master_heard: false,
             zones: BTreeMap::new(),
@@ -781,6 +907,16 @@ impl<B: Backend> Device<B> {
             );
             self.mixer = Arc::clone(mixer);
             self.zones = self.zone_reverbs();
+            let (eq, compressor) = master_effects(mixer);
+            if eq != self.master_effects.0 {
+                let was_on = self.master_effects.0.is_some();
+                self.master_eq.set(eq.as_ref(), was_on, VOLUME_TWEEN);
+            }
+            if compressor != self.master_effects.1 {
+                self.master_compressor
+                    .set(compressor.as_ref(), VOLUME_TWEEN);
+            }
+            self.master_effects = (eq, compressor);
         }
         // Master's fade waits while the host holds every bus.
         self.master.gain.hold(hard_paused);
@@ -843,6 +979,23 @@ impl<B: Backend> Device<B> {
         peaks
     }
 
+    /// How far each compressor pulled its bus down since the last read, in
+    /// decibels, by bus ID: Master and each bus with a compressor and a
+    /// track. Reading starts each over.
+    pub(super) fn reductions(&self) -> BTreeMap<String, f32> {
+        let mut reductions: BTreeMap<String, f32> = self
+            .buses
+            .iter()
+            .filter(|(id, bus)| id.as_str() != MASTER_BUS && bus.effects.compressor.is_some())
+            .map(|(id, bus)| (id.clone(), bus.reduction.take()))
+            .collect();
+        let master = self.master_reduction.take();
+        if self.master_effects.1.is_some() {
+            reductions.insert(MASTER_BUS.into(), master);
+        }
+        reductions
+    }
+
     /// Each zoned bus's reverb for the frame and listener now.
     fn zone_reverbs(&self) -> BTreeMap<String, f32> {
         let zones = self.frame.as_deref().map_or(&[][..], |frame| &frame.zones);
@@ -878,7 +1031,9 @@ impl<B: Backend> Device<B> {
         let heard = self.monitor.heard(id);
         let monitor = LevelControl::new(if heard { 1.0 } else { 0.0 });
         let meter = Peak::new();
-        let (builder, handles) = bus_track_builder(&volume.gain, &monitor, &meter, effects);
+        let reduction = Peak::new();
+        let (builder, handles) =
+            bus_track_builder(&volume.gain, &monitor, [&meter, &reduction], effects);
         let Ok(track) = self.manager.add_sub_track(builder) else {
             return false;
         };
@@ -891,7 +1046,7 @@ impl<B: Backend> Device<B> {
                 volume,
                 effects,
                 paused,
-                (monitor, heard, meter),
+                (monitor, heard, [meter, reduction]),
             ),
         );
         true
@@ -1938,4 +2093,6 @@ mod tests {
     mod meter;
 
     mod start;
+
+    mod effects;
 }
