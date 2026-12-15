@@ -530,7 +530,10 @@ impl ComponentWorkspace {
             .collider_tool
             .release
             .suppress(frame, down, pressed, released);
-        if escape || !focused || blocked && owned {
+        // An unfocused window still shows the handles, but a gesture in
+        // progress is cancelled and nothing is hovered or grabbed.
+        let pressed = pressed && focused;
+        if escape || !focused && owned || blocked && owned {
             if owned {
                 self.collider_tool.cancel();
             } else if escape {
@@ -565,7 +568,8 @@ impl ComponentWorkspace {
         let camera = Projector::new(viewport);
         let hover = cursor
             .filter(|point| {
-                !blocked
+                focused
+                    && !blocked
                     && !suppressed
                     && viewport.rect.contains(*point)
                     && viewport.response.contains_pointer()
