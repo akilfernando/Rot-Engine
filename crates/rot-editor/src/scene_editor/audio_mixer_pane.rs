@@ -143,8 +143,7 @@ impl ComponentWorkspace {
                                     let found = strip(
                                         ui,
                                         bus,
-                                        [volume, meter.unwrap_or(0.0)],
-                                        reduction,
+                                        (volume, meter.unwrap_or(0.0), reduction),
                                         editable,
                                         &mut monitor,
                                         &mut mute_audio,
@@ -191,8 +190,7 @@ impl ComponentWorkspace {
 fn strip(
     ui: &mut egui::Ui,
     bus: &AudioBus,
-    [volume, meter]: [f32; 2],
-    reduction: Option<f32>,
+    (volume, meter, reduction): (f32, f32, Option<f32>),
     editable: bool,
     monitor: &mut rot_app::audio::BusMonitor,
     mute_audio: &mut bool,

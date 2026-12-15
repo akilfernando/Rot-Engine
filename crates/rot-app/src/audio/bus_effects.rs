@@ -442,7 +442,7 @@ impl Effect for Compressor {
             let reduction = self.envelope * on;
             most = most.max(reduction);
             let gain = 10f32.powf((makeup * on - reduction) / 20.0);
-            *frame = *frame * gain;
+            *frame *= gain;
         }
         self.reduction.record(most);
     }
