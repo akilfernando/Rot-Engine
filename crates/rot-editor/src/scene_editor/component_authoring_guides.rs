@@ -30,8 +30,15 @@ impl ComponentWorkspace {
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| dialog.content(ui));
         let (path, close) = response.inner;
+        // A guide opens in the Documentation window; the dialog is modal and
+        // would cover it, so it closes.
         if let Some(path) = path {
-            self.url_request = Some(format!("{}/blob/main/{path}", env!("CARGO_PKG_REPOSITORY")));
+            let (page, anchor) = match path.split_once('#') {
+                Some((page, anchor)) => (page, Some(anchor)),
+                None => (path, None),
+            };
+            self.documentation.open_at(page, anchor);
+            return true;
         }
         if !close && !response.should_close() {
             self.authoring_guides = Some(dialog);

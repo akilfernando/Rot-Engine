@@ -1225,8 +1225,10 @@ pub struct ViewportWording {
     pub orthographic: &'static str,
     pub projection_hint: &'static str,
     pub presets: &'static str,
+    pub presets_hint: &'static str,
     pub reset: &'static str,
     pub fit: &'static str,
+    pub fit_hint: &'static str,
     pub shading_hint: &'static str,
     pub shading_labels: [&'static str; 11],
     pub stats: &'static str,
@@ -1257,8 +1259,10 @@ static DEFAULT_VIEWPORT_WORDING: ViewportWording = ViewportWording {
     orthographic: "Orthographic",
     projection_hint: "Toggle perspective and orthographic projection.",
     presets: "View Presets",
+    presets_hint: "Look along an axis, reset the camera or show view options",
     reset: "Reset Camera",
     fit: "Fit",
+    fit_hint: "Frame the whole scene in the view",
     shading_hint: "Choose viewport shading or debug visualization mode.",
     shading_labels: [
         "Lit",
@@ -2585,7 +2589,7 @@ pub fn allocate_viewport_with_menus(
             if changed == Some(true) {
                 camera.orthographic = !camera.orthographic;
             }
-            ui.menu_button(wording.presets, |ui| {
+            let presets_menu = ui.menu_button(wording.presets, |ui| {
                 let presets = [
                     ViewPreset::Front,
                     ViewPreset::Back,
@@ -2640,8 +2644,10 @@ pub fn allocate_viewport_with_menus(
                     (menus.view_commands)(ui);
                 }
             });
+            presets_menu.response.on_hover_text(wording.presets_hint);
             if ui
                 .add_enabled(navigation_enabled, egui::Button::new(wording.fit))
+                .on_hover_text(wording.fit_hint)
                 .clicked()
             {
                 selected_fit = false;

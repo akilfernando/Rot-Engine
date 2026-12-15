@@ -1142,7 +1142,11 @@ impl Browser {
                 if folder != Path::new("") {
                     ui.label("/");
                 }
-                if ui.button(folder_name(folder)).clicked() {
+                if ui
+                    .button(folder_name(folder))
+                    .on_hover_text(Text::AssetFolderTip.plain())
+                    .clicked()
+                {
                     opened_folder = Some(folder.to_owned());
                 }
             }
@@ -1154,6 +1158,13 @@ impl Browser {
                         .hint_text(Text::AssetSearch.plain())
                         .desired_width(128.0),
                 );
+                crate::ui_kit::name_control(
+                    &search,
+                    egui::Role::TextInput,
+                    Text::AssetSearch.plain(),
+                    Some(&self.query),
+                );
+                let search = search.on_hover_text(Text::AssetSearchTip.plain());
                 if std::mem::take(&mut self.focus_search) {
                     search.request_focus();
                 }
@@ -1217,7 +1228,10 @@ impl Browser {
                         }
                     });
                 focus.restore(ui, &combo.response, selected);
-                combo.response.labelled_by(label.id).on_hover_text(current);
+                combo
+                    .response
+                    .labelled_by(label.id)
+                    .on_hover_text(Text::AssetTypeFilterTip.plain());
                 if prior != self.type_filter {
                     filter_changed = true;
                     preserve_selection = false;
@@ -1231,7 +1245,8 @@ impl Browser {
                 egui::Slider::new(&mut self.size, 40.0..=112.0)
                     .show_value(false)
                     .text(Text::ThumbnailSize.plain()),
-            );
+            )
+            .on_hover_text(Text::ThumbnailSizeTip.plain());
         });
         ui.separator();
         let mut selected = None;
@@ -1257,7 +1272,7 @@ impl Browser {
                                         )
                                         .truncate(),
                                     )
-                                    .on_hover_text(folder.display().to_string());
+                                    .on_hover_text(folder_tip(folder));
                                 if row.clicked() {
                                     opened_folder = Some(folder.clone());
                                 }
@@ -2029,6 +2044,17 @@ fn find_uses_action(ui: &mut egui::Ui, row: &AssetRow, unique: bool) -> Option<C
 /// Lua and Visual Script rows are both Script assets.
 fn is_script_row(kind: &str) -> bool {
     kind == Text::ComponentScript.plain() || kind == Text::AssetVisualScript.plain()
+}
+
+/// A folder row's tip: its path, which a narrow column cuts short, and
+/// what selecting it does.
+fn folder_tip(folder: &Path) -> String {
+    let path = folder.display().to_string();
+    if path.is_empty() {
+        Text::AssetFolderTip.plain().to_owned()
+    } else {
+        format!("{path}\n{}", Text::AssetFolderTip.plain())
+    }
 }
 
 fn folder_name(folder: &Path) -> &str {

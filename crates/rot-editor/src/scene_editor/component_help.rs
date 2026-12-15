@@ -4,11 +4,8 @@ use super::component_inspector::component_label;
 use crate::strings::Text;
 use rot_scene::component_scene::Component;
 
-/// Where the component reference lives. Opened like Help → Documentation.
-pub(super) const REFERENCE_URL: &str = concat!(
-    env!("CARGO_PKG_REPOSITORY"),
-    "/blob/main/docs/guide/components.md"
-);
+/// The component reference, as the Documentation window names it.
+pub(super) const REFERENCE_PATH: &str = "docs/guide/components.md";
 
 /// The catalog type of a component, as `rot_tools` `topic:components` names it.
 /// Tests use it to match each Inspector header to its catalog entry.
@@ -74,24 +71,9 @@ pub(super) fn heading(component: &Component) -> Text {
     }
 }
 
-/// The fragment GitHub gives a Markdown heading: lower case, punctuation other
-/// than `-` and `_` dropped, spaces turned into `-`.
-pub(super) fn anchor(heading: &str) -> String {
-    heading
-        .trim()
-        .chars()
-        .flat_map(char::to_lowercase)
-        .filter_map(|c| match c {
-            ' ' => Some('-'),
-            c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
-            _ => None,
-        })
-        .collect()
-}
-
-/// The address **Open Help** opens for this component.
-pub(super) fn url(component: &Component) -> String {
-    format!("{REFERENCE_URL}#{}", anchor(heading(component).plain()))
+/// The heading **Open Help** opens for this component.
+pub(super) fn anchor(component: &Component) -> String {
+    rot_support::docs::anchor(heading(component).plain())
 }
 
 #[cfg(test)]

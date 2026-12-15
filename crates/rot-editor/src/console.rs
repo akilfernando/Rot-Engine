@@ -361,7 +361,10 @@ impl Console {
     pub fn ui(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         let mut request = None;
         ui.horizontal_wrapped(|ui| {
-            if crate::ui_kit::button(ui, Text::Clear.plain()).clicked() {
+            if crate::ui_kit::button(ui, Text::Clear.plain())
+                .on_hover_text(Text::ConsoleClearTip.plain())
+                .clicked()
+            {
                 self.clear();
             }
             ui.toggle_value(&mut self.collapse, Text::ConsoleCollapse.plain())
@@ -389,14 +392,19 @@ impl Console {
             if std::mem::take(&mut self.focus_query) {
                 ui.memory_mut(|memory| memory.request_focus(id));
             }
-            let search = ui
-                .add(
-                    egui::TextEdit::singleline(&mut self.query)
-                        .id(id)
-                        .hint_text(Text::ConsoleSearch.plain())
-                        .desired_width(120.0),
-                )
-                .on_hover_text(Text::ConsoleSearchHint.plain());
+            let search = ui.add(
+                egui::TextEdit::singleline(&mut self.query)
+                    .id(id)
+                    .hint_text(Text::ConsoleSearch.plain())
+                    .desired_width(120.0),
+            );
+            crate::ui_kit::name_control(
+                &search,
+                egui::Role::TextInput,
+                Text::ConsoleSearch.plain(),
+                Some(&self.query),
+            );
+            let search = search.on_hover_text(Text::ConsoleSearchTip.plain());
             if search.lost_focus()
                 && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
                 && !self.query.is_empty()

@@ -759,3 +759,10 @@ Timeline and cinematics,not verified,"Sound clip trim and fades have not been he
 2D,not verified,Edit Frames… and the clip rows in Play Values during Play were not tried,P5B-209,small,open
 2D,flaw,Clearing frames or slicing fewer drops clip frames past the new count without asking; a clip left empty keeps frame 0,P5B-209,small,open
 Particles and effects,flaw,"The particle Preview overlay in the Scene view may stay clickable under an open dialog, as the sprite Preview bar did before P5B-209 disabled it; not checked",P5B-209,small,open
+Documentation,left out,"The Documentation window has no Back or history: following a link replaces the page, and the way back is the contents list or the search",P5B-208,small,open
+Documentation,not verified,"Documentation search and page drawing were timed only in debug builds (search 0.5 to 2 ms; Lua API page 16 ms to open, 21 to 23 ms per scrolled frame at load 11); release was not timed",P5B-208,small,open
+Documentation,flaw,"A Markdown table is laid out as one block, so the Lua API's longest table took up to 129 ms in one debug frame while the page measured in the background",P5B-208,small,open
+Documentation,left out,"The tooltip audit allows Hierarchy object rows (tip is the full name), the Inspector scroll bar and the Assets panel divider; egui has no tooltip hook for the last two",P5B-208,small,open
+Documentation,not verified,"Opening a component scene newer than version 23 was not tried; rot-scene's version error reads supported versions are 1 through 22, the legacy limit",P5B-208,small,open
+Documentation,not verified,"The Documentation window and the new tips were checked with injected events and screenshots at 1280x800, not by a person; panes outside the core six were not audited",P5B-208,user,open
+Documentation,left out,"The tooltip audit covers six core panes; Timeline, Profiler, Project Settings, Agent and the other windows have no such test",P5B-208,small,open

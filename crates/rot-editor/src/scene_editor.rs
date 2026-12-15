@@ -46,6 +46,7 @@ mod component_view;
 mod component_workspace;
 mod connection;
 mod display_ui;
+mod documentation;
 mod frame_debugger;
 #[cfg(test)]
 mod gpu_shutdown_tests;

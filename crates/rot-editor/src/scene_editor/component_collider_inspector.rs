@@ -116,7 +116,10 @@ pub(super) fn collider_fields(
             component_field::note(ui, Text::ComponentColliderRole);
         }
         focus.restore(ui, &response.response, response.inner.unwrap_or(false));
-        response.response.labelled_by(label);
+        response
+            .response
+            .labelled_by(label)
+            .on_hover_text(Text::ColliderRoleTip.plain());
     });
     ui_kit::property_row_with_label(ui, Text::ComponentColliderShape.plain(), |ui, label| {
         let selected = ColliderKind::of(*shape);
@@ -139,7 +142,10 @@ pub(super) fn collider_fields(
             });
         let choice = response.inner.flatten();
         focus.restore(ui, &response.response, choice.is_some());
-        response.response.labelled_by(label);
+        response
+            .response
+            .labelled_by(label)
+            .on_hover_text(Text::ColliderShapeTip.plain());
         if let Some(choice) = choice.filter(|choice| *choice != selected) {
             *shape = choice.initial_shape();
             component_field::note(ui, Text::ComponentColliderShape);

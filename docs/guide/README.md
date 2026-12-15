@@ -1,5 +1,8 @@
 # Rot Engine creator guide
 
+In the editor, choose **Help → Documentation** to read and search this
+guide, the Lua API and the Visual Script reference without leaving it.
+
 In an open project, choose **Help → Authoring Guides…** to search for
 starting points for movement, camera framing and lighting. Read the
 suggested Play check and select the guide title for the full steps.
@@ -29,3 +32,4 @@ suggested Play check and select the guide title for the full steps.
 23. [Add your own Tools commands](editor-scripts.md) — editor scripts that edit the open scene as one Undo step.
 24. [Compose a music cue](music.md) — arrange patterns, audition a score and export Sound or MIDI.
 25. [Component reference](components.md) — every component's Inspector settings, ranges and defaults.
+26. [Upgrade a project](upgrading.md) — what opens, what is upgraded and what is refused in each version.

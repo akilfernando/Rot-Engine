@@ -365,6 +365,24 @@ fn transform_vector(
                 },
             )
             .inner;
+        let tip = match label {
+            Text::ComponentPosition => Some(Text::TransformPositionTip),
+            Text::ComponentRotation => Some(Text::TransformRotationTip),
+            Text::ComponentScale => Some(Text::TransformScaleTip),
+            _ => None,
+        };
+        let response = match tip {
+            Some(tip) => {
+                ui_kit::name_control(
+                    &response,
+                    egui::Role::SpinButton,
+                    &format!("{} {axis_label}", label.plain()),
+                    Some(&values[axis].to_string()),
+                );
+                response.on_hover_text(tip.plain())
+            }
+            None => response,
+        };
         component_field::remember_input(&response);
         let drag_end = scrub.released || response.drag_stopped();
         if drag_end || (values[axis] != original && !response.dragged()) {
@@ -730,7 +748,7 @@ pub(super) fn components(
                 }
                 let enabled = ui
                     .checkbox(&mut component.enabled, "")
-                    .on_hover_text(Text::ComponentEnabled.plain());
+                    .on_hover_text(Text::ComponentEnabledTip.plain());
                 #[cfg(test)]
                 component_field::remember_test_field(ui, Text::ComponentEnabled, enabled.id);
                 if enabled.changed() {
@@ -814,6 +832,7 @@ pub(super) fn components(
                             allow_new_material,
                             egui::Button::new(Text::MaterialNew.plain()),
                         )
+                        .on_hover_text(Text::MaterialNewTip.plain())
                         .on_disabled_hover_text(Text::ComponentPrefabMaterialSource.plain())
                         .clicked()
                     {
@@ -827,6 +846,7 @@ pub(super) fn components(
                             material.is_some(),
                             egui::Button::new(Text::MaterialEdit.plain()),
                         )
+                        .on_hover_text(Text::MaterialEditTip.plain())
                         .clicked()
                     {
                         material_request = material.clone().map(|id| Request {
@@ -839,6 +859,7 @@ pub(super) fn components(
                             material.is_some(),
                             egui::Button::new(Text::MaterialMakeUnique.plain()),
                         )
+                        .on_hover_text(Text::MaterialMakeUniqueTip.plain())
                         .on_disabled_hover_text(Text::MaterialAssignBeforeCopy.plain())
                         .clicked()
                     {
@@ -853,6 +874,7 @@ pub(super) fn components(
                     if ui
                         .color_edit_button_rgba_unmultiplied(&mut color)
                         .labelled_by(label)
+                        .on_hover_text(Text::ComponentTintTip.plain())
                         .changed()
                     {
                         *tint = color;
@@ -1574,7 +1596,13 @@ pub(super) fn components(
                 skin_fields(ui, joints, scene_objects);
             }
         };
-        let (_, title, _) = header.body_unindented(|ui| ui.scope_builder(body, fields));
+        let (toggle, title, _) = header.body_unindented(|ui| ui.scope_builder(body, fields));
+        ui_kit::name_control(&toggle, egui::Role::Button, heading.as_ref(), None);
+        toggle.on_hover_text(Text::ComponentToggleTip.plain());
+        title
+            .inner
+            .clone()
+            .on_hover_text(Text::ComponentTitleTip.plain());
         drop(card_scope);
         card.end(ui);
         if title.inner.clicked() {
@@ -2685,7 +2713,7 @@ fn mesh_fields(
     material_files: &BTreeMap<String, rot_assets::MaterialFile>,
     allow_reveal: bool,
 ) -> Option<String> {
-    ui_kit::property_row(ui, Text::ComponentGeometry.plain(), |ui| {
+    ui_kit::property_row_with_label(ui, Text::ComponentGeometry.plain(), |ui, label| {
         let prior = geometry.clone();
         let field = egui::ComboBox::from_id_salt("geometry")
             .width(ui.available_width())
@@ -2698,7 +2726,12 @@ fn mesh_fields(
                 }
             })
             .response
-            .on_hover_text(geometry_name(geometry, asset_browser));
+            .labelled_by(label)
+            .on_hover_text(format!(
+                "{}\n{}",
+                geometry_name(geometry, asset_browser),
+                Text::ComponentGeometryTip.plain()
+            ));
         use super::component_workspace::asset_panel::AssetDrag;
         if let Some(choice) = field
             .dnd_hover_payload::<AssetDrag>()
@@ -2722,7 +2755,7 @@ fn mesh_fields(
     } else {
         None
     };
-    ui_kit::property_row(ui, Text::ComponentMaterial.plain(), |ui| {
+    ui_kit::property_row_with_label(ui, Text::ComponentMaterial.plain(), |ui, label| {
         let prior = material.clone();
         let selected: std::borrow::Cow<'_, str> = material.as_deref().map_or_else(
             || Text::ComponentNoMaterial.plain().into(),
@@ -2739,10 +2772,11 @@ fn mesh_fields(
                 }
             },
         );
+        let tip = format!("{selected}\n{}", Text::ComponentMaterialTip.plain());
         let field = egui::ComboBox::from_id_salt("material")
             .width(ui.available_width())
             .truncate()
-            .selected_text(selected.as_ref())
+            .selected_text(selected.into_owned())
             .show_ui(ui, |ui| {
                 ui.selectable_value(material, None, Text::ComponentNoMaterial.plain());
                 for (id, surface) in materials {
@@ -2767,7 +2801,9 @@ fn mesh_fields(
                     }
                 }
             })
-            .response;
+            .response
+            .labelled_by(label)
+            .on_hover_text(tip);
         use super::component_workspace::asset_panel::AssetDrag;
         if let Some(choice) = field
             .dnd_hover_payload::<AssetDrag>()
@@ -2794,7 +2830,7 @@ pub(super) fn light_fields(
         if ui
             .color_edit_button_rgb(&mut picked)
             .labelled_by(label)
-            .on_hover_text(Text::Color.plain())
+            .on_hover_text(Text::LightColorTip.plain())
             .changed()
         {
             *color = picked;
@@ -2879,29 +2915,31 @@ fn shadow_fields(ui: &mut egui::Ui, shadow: &mut SunShadow) -> bool {
             .on_hover_text(Text::LightingUiHigherQualityShowsFiner.plain());
     });
     let softness = super::component_shadows::softness_field(ui, &mut shadow.softness);
-    softness
-        | egui::CollapsingHeader::new(Text::ComponentAdvancedShadows.plain())
-            .show(ui, |ui| {
-                let depth = number_field(
-                    ui,
-                    Text::ComponentShadowDepthBias,
-                    &mut shadow.depth_bias_texels,
-                    0.01,
-                    0.0..=4.0,
-                    Text::ComponentShadowTexels,
-                );
-                let normal = number_field(
-                    ui,
-                    Text::ComponentShadowNormalOffset,
-                    &mut shadow.normal_bias_texels,
-                    0.01,
-                    0.0..=4.0,
-                    Text::ComponentShadowTexels,
-                );
-                depth || normal
-            })
-            .body_returned
-            .unwrap_or(false)
+    let advanced =
+        egui::CollapsingHeader::new(Text::ComponentAdvancedShadows.plain()).show(ui, |ui| {
+            let depth = number_field(
+                ui,
+                Text::ComponentShadowDepthBias,
+                &mut shadow.depth_bias_texels,
+                0.01,
+                0.0..=4.0,
+                Text::ComponentShadowTexels,
+            );
+            let normal = number_field(
+                ui,
+                Text::ComponentShadowNormalOffset,
+                &mut shadow.normal_bias_texels,
+                0.01,
+                0.0..=4.0,
+                Text::ComponentShadowTexels,
+            );
+            depth || normal
+        });
+    advanced
+        .header_response
+        .clone()
+        .on_hover_text(Text::ComponentAdvancedShadowsTip.plain());
+    softness | advanced.body_returned.unwrap_or(false)
 }
 
 fn local_shadow_fields(ui: &mut egui::Ui, shadow: &mut LocalShadow) -> bool {
@@ -2930,9 +2968,12 @@ fn local_shadow_fields(ui: &mut egui::Ui, shadow: &mut LocalShadow) -> bool {
                 Text::ComponentShadowTexels,
             );
             depth || normal
-        })
-        .body_returned
-        .unwrap_or(false);
+        });
+    advanced
+        .header_response
+        .clone()
+        .on_hover_text(Text::ComponentAdvancedShadowsTip.plain());
+    let advanced = advanced.body_returned.unwrap_or(false);
     toggle || softness || advanced
 }
 

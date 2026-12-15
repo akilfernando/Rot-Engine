@@ -529,7 +529,7 @@ pub(super) fn object_layer(
             })
             .response
             .labelled_by(label_id)
-            .on_hover_text(Text::PhysicsLayer.plain());
+            .on_hover_text(Text::PhysicsLayerTip.plain());
     });
     if layer == current {
         return None;

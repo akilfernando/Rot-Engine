@@ -975,52 +975,25 @@ fn component_reference_matches_the_catalog() {
     );
 }
 
-/// Headings as GitHub numbers them: a repeated heading gains `-1`, `-2`.
-pub(crate) fn page_anchors(page: &str) -> Vec<String> {
-    let mut anchors: Vec<String> = Vec::new();
-    let mut bases: Vec<String> = Vec::new();
-    let mut fenced = false;
-    for line in page.lines() {
-        if line.starts_with("```") {
-            fenced = !fenced;
-        }
-        let Some(title) = line.strip_prefix('#').filter(|_| !fenced) else {
-            continue;
-        };
-        let base = anchor(title.trim_start_matches('#'));
-        let repeats = bases.iter().filter(|seen| **seen == base).count();
-        bases.push(base.clone());
-        anchors.push(if repeats == 0 {
-            base
-        } else {
-            format!("{base}-{repeats}")
-        });
-    }
-    anchors
-}
-
 #[test]
 fn component_reference_open_help_reaches_every_heading() {
-    assert_eq!(anchor("Two Bone IK"), "two-bone-ik");
-    assert_eq!(anchor("AI Controller"), "ai-controller");
-    assert_eq!(anchor("Color over Lifetime (2D)"), "color-over-lifetime-2d");
     let page = std::fs::read_to_string(page_path()).expect("generated reference");
-    let anchors = page_anchors(&page);
+    let anchors = rot_support::docs::heading_anchors(&page);
     let mut unique = anchors.clone();
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), anchors.len(), "no heading repeats");
+    let corpus = rot_support::docs::corpus();
+    let embedded = rot_support::docs::page_index(REFERENCE_PATH).expect("an embedded page");
     for sample in samples() {
-        let url = url(&sample);
-        let (page_url, fragment) = url.split_once('#').unwrap();
-        assert_eq!(page_url, REFERENCE_URL);
+        let fragment = anchor(&sample);
         assert!(
-            anchors.iter().any(|anchor| anchor == fragment),
+            anchors.contains(&fragment),
             "{} opens #{fragment}, which {PAGE} lacks",
             type_key(&sample)
         );
+        assert!(corpus.find(embedded, &fragment).is_some(), "{fragment}");
     }
-    assert!(REFERENCE_URL.starts_with("https://"));
     assert!(Text::ComponentOpenHelp.plain().chars().count() <= 80);
 }
 

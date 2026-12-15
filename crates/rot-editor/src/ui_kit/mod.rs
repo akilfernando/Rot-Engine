@@ -106,6 +106,32 @@ pub fn striped_row(
     response
 }
 
+/// Column widths for a text table whose longest cells hold `column_chars`
+/// characters: each column at least four characters wide, sharing what is
+/// left in proportion to its longest cell. The flag says the minimum widths
+/// do not fit in `available`.
+pub fn table_column_widths(
+    column_chars: &[usize],
+    available: f32,
+    font_size: f32,
+) -> (Vec<f32>, bool) {
+    let columns = column_chars.len();
+    let minimum = font_size * 4.0;
+    let spacing = columns.saturating_sub(1) as f32 * SPACE_S;
+    let minimum_total = columns as f32 * minimum + spacing;
+    let mut widths: Vec<_> = column_chars
+        .iter()
+        .map(|&count| (count as f32 * font_size * 0.6).max(minimum))
+        .collect();
+    let desired_total = widths.iter().sum::<f32>() + spacing;
+    let fraction =
+        ((available - minimum_total) / (desired_total - minimum_total).max(1.0)).clamp(0.0, 1.0);
+    for width in &mut widths {
+        *width = minimum + (*width - minimum) * fraction;
+    }
+    (widths, available < minimum_total)
+}
+
 /// A standard text button at control height.
 pub fn button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     ui.add(egui::Button::new(label).min_size(egui::vec2(MIN_HIT, CONTROL_HEIGHT)))
@@ -239,6 +265,21 @@ pub fn icon_button(
     shortcut: Option<&str>,
     selected: bool,
 ) -> egui::Response {
+    let tip = match shortcut {
+        Some(keys) => format!("{name} ({keys})"),
+        None => name.to_owned(),
+    };
+    icon_button_with_tip(ui, icon, name, &tip, selected)
+}
+
+/// An icon button named `name` whose tooltip says what it does.
+pub fn icon_button_with_tip(
+    ui: &mut egui::Ui,
+    icon: &str,
+    name: &str,
+    tip: &str,
+    selected: bool,
+) -> egui::Response {
     let response = ui.add(
         egui::Button::selectable(selected, RichText::new(icon).size(ICON))
             .min_size(egui::vec2(MIN_HIT, CONTROL_HEIGHT)),
@@ -246,11 +287,19 @@ pub fn icon_button(
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, response.enabled(), selected, name)
     });
-    let tip = match shortcut {
-        Some(keys) => format!("{name} ({keys})"),
-        None => name.to_owned(),
-    };
-    response.on_hover_text(&tip).on_disabled_hover_text(tip)
+    response.on_hover_text(tip).on_disabled_hover_text(tip)
+}
+
+/// Name a control that shows no words of its own, such as a combo box that
+/// shows only its value. Call it before `on_hover_text`, which otherwise
+/// names the control by its tip.
+pub fn name_control(response: &egui::Response, role: egui::Role, name: &str, value: Option<&str>) {
+    let enabled = response.enabled();
+    response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(role, enabled, name);
+        info.current_text_value = value.map(str::to_owned);
+        info
+    });
 }
 
 /// A single-line status label with space reserved for adjacent controls.
@@ -591,7 +640,21 @@ pub fn reference_field(
 pub fn search_field(ui: &mut egui::Ui, text: &mut String, hint: &str) -> egui::Response {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_XXS;
-        let clear_width = if text.is_empty() { 0.0 } else { MIN_HIT };
+        // Leave exactly the clear button's width: a field that overshoots
+        // widens a resizable window a little every frame. The button follows
+        // the text as it was before this frame's typing, so it always fits.
+        let clear = !text.is_empty();
+        let clear_width = if !clear {
+            0.0
+        } else {
+            let font = egui::FontId::proportional(ICON);
+            let glyph = ui
+                .ctx()
+                .fonts_mut(|fonts| fonts.layout_no_wrap("×".into(), font, egui::Color32::WHITE))
+                .size()
+                .x;
+            (glyph + 2.0 * ui.spacing().button_padding.x).max(MIN_HIT) + SPACE_XXS
+        };
         let response = ui.add_sized(
             [
                 (ui.available_width() - clear_width).max(MIN_HIT * 2.0),
@@ -604,11 +667,12 @@ pub fn search_field(ui: &mut egui::Ui, text: &mut String, hint: &str) -> egui::R
             text.clear();
             response.request_focus();
         }
-        if !text.is_empty()
-            && icon_button(ui, "×", Text::ClearSearch.plain(), None, false).clicked()
-        {
+        if clear && icon_button(ui, "×", Text::ClearSearch.plain(), None, false).clicked() {
             text.clear();
             response.request_focus();
+        }
+        if clear == text.is_empty() {
+            ui.ctx().request_repaint();
         }
         response
     })
