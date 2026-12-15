@@ -136,8 +136,8 @@ its up is `+Y`, so model or turn the body to face `-Z`.
 1. Give the car's object a **Rigid Body** (Dynamic, with its real mass)
    and a box **Collider** for the body, then choose
    **Add Component → Vehicle**. It starts with four wheels for a car about
-   1.6 m wide with a 2.6 m wheelbase: the front pair steers and the rear
-   pair drives.
+   1.6 m wide with a 2.6 m wheelbase, the front pair steering and the rear
+   pair driving, and an **Engine** with five gears.
 2. Each wheel's **Position** is the top of its spring, in the object's own
    space. The tyre hangs **Rest Length** below it. **Stiffness** (N/m) and
    **Damping** (N·s/m) set the spring; the defaults suit a 1,000 kg car.
@@ -158,16 +158,45 @@ its up is `+Y`, so model or turn the body to face `-Z`.
    car.brake = host.button("brake").held and 1 or 0
    ```
 
-**Max Engine Force** is shared between the driving wheels; with nothing to
-hold it back the car speeds up for as long as you press. The Rigid Body's
-**Linear Damping** gives the car a top speed: the engine force divided by
-mass times damping, 6 m/s for the defaults with damping 1. A parked car
-falls asleep, and any throttle wakes it.
+### Engine and gears
+
+With **Engine** on, the car pulls with an engine's torque through a
+gearbox, as Unreal's Chaos Vehicle does:
+
+- **Torque Curve** is the engine's torque in newton-metres (value) at each
+  RPM (time); click it to edit its keys. The revs follow the driving
+  wheels' speed through the current gear, held between **Idle RPM** and
+  **Max RPM**, and the engine stops pushing at Max RPM.
+- The force at each driving wheel is the torque times the gear's ratio
+  times **Final Drive**, shared between the driving wheels and divided by
+  the wheel's radius. **Add Gear** and **Remove Gear** change the forward
+  gears, up to eight; **Reverse Ratio** is the reverse gear's.
+- Shifting is automatic: up a gear at **Shift Up RPM**, down at **Shift
+  Down RPM**, and the engine does not push for **Shift Time** after each
+  change. A shift only happens when the new gear's revs land between the
+  two, so it does not hunt. Negative throttle near a standstill selects
+  reverse, positive selects first, and throttle against the gear brakes.
+- The top speed is set by Max RPM in the top gear: Max RPM times 2π / 60
+  divided by the top gear ratio and Final Drive, times the wheel radius.
+  The default engine gives about 6,000 N in first gear, like the default
+  Max Engine Force, and tops out near 80 m/s on a 0.35 m wheel.
+
+Scripts read `car.rpm` and `car.gear` (to pitch an engine sound, for
+example), hold `car.handbrake = true` to lock the wheels that do not
+steer, and can set `car.automatic = false` and call `car:shift(gear)` to
+shift by hand.
+
+Without an Engine, **Max Engine Force** is shared between the driving
+wheels and the car speeds up for as long as you press. The Rigid Body's
+**Linear Damping** then gives the car its top speed: the engine force
+divided by mass times damping, 6 m/s for the defaults with damping 1. A
+parked car falls asleep, and any throttle wakes it.
 
 Open the [vehicle sample](../../examples/content/vehicle/README.md): a
-buggy on a course with a ramp and bumps, driven with the keys or a
-gamepad, with a camera that follows it. There are no gears, engine curve,
-differentials, anti-roll bars or tyre models yet.
+buggy with a four-gear engine on a course with a ramp and bumps, driven
+with the keys or a gamepad, with an engine sound that follows the revs
+and a camera that follows the car. There are no clutch, differentials,
+anti-roll bars or tyre models yet.
 
 ## Set up a character or a sensor
 

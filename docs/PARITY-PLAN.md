@@ -81,7 +81,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Post-processing | 2 | 18 of 18 done, 0 partial | Motion vectors for transparent objects and particles; bokeh shapes and exposure metering choices; a camera's own anti-aliasing | 5B |
 | Rendering at scale | 2 | 7 of 9 done, 1 partial | Occlusion by meshes other than large cubes, static batching (measured small gain), streaming, an attributed mixed-scene tail | 5A, 5B |
 | Scripting | 2 | 18 of 20 done, 2 partial | Per-frame callbacks, completion checked in a language server, lists of groups, error values that are tables | Future scripting work |
-| Physics | 2 | 16 of 17 done, 1 partial | Vehicle gears, an engine curve, anti-roll, drift tuning and wheel effects; getting up from a ragdoll, partial ragdolls, self-collision control | 5A, 5B |
+| Physics | 2 | 17 of 17 done, 0 partial | Vehicle anti-roll, engine braking, drift tuning and wheel effects; getting up from a ragdoll, partial ragdolls, self-collision control | 5A, 5B |
 | Animation | 2 | 16 of 17 done, 1 partial | A graph view of the state machine, foot placement on ground, look-at and longer IK chains, retargeting beyond humanoids | 5B |
 | Audio | 2 | 17 of 17 done, 0 partial | Mixer snapshots, ducking, more EQ bands and a free effect order, and Windows listening | 5A, 5B |
 | Input | 2 | 13 of 15 done, 2 partial | Two real gamepads at once, a join flow and a keyboard-only player, rumble in the editor's Play view, physical controller and Windows coverage | 5A, 5B |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 15 of 17 done, 2 partial | A node canvas, drag to reorder, breakpoints, more component properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 13 of 14 done, 1 partial | The system language on Windows, right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 478 done, 37 partial and 9 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 479 done, 36 partial and 9 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine
