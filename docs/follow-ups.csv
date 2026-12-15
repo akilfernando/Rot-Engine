@@ -798,4 +798,4 @@ Shaders,not verified,"A 9-tap scene_color blur at 1080p cost less than the run-t
 2D,left out,"Polygon points and depth are not edited across a multi-selection; only switching the shape is",P5B-218,small,open
 2D,flaw,"With friction 0.5 a rotation-locked dynamic box creeps down a 14-degree slope, rotated Box and Polygon alike; friction 1 holds it",P5B-218,small,open
 2D,left out,"One Way on a Polygon Collider is not tested; it goes through the same per-collider contact rule as other shapes",P5B-218,small,open
-2D,not verified,"Four full 256x256 layers were timed in a debug build under load 14 (Intel): 154 ms plan and mesh build, 4.3 s first draw, 148 ms per later draw with readback against 81 ms empty; no release or quiet-machine figure",P5B-218,small,open
+2D,not verified,"Four full 256x256 layers timed only in debug at load 14 (Intel): 154 ms mesh build, 148 ms per draw vs 81 ms empty; no release or quiet figure",P5B-218,small,open
