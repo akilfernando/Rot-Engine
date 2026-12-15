@@ -53,6 +53,7 @@ fn body(id: &str) -> [ComponentInstance; 2] {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         },
         ComponentInstance {

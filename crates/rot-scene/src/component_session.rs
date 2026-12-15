@@ -3451,6 +3451,7 @@ mod tests {
             friction: crate::DEFAULT_COLLIDER_FRICTION,
             bounciness: 0.0,
             one_way: None,
+            material: None,
         };
         session.put_object(5, changed).unwrap();
         assert!(session.scene().gameplay_camera.is_none());

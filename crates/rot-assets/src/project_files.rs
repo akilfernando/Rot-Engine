@@ -42,10 +42,11 @@ mod materials;
 mod prefabs;
 pub use clips::{
     publish_project_animation_clip, publish_project_material_function,
-    publish_project_timeline_file, verify_project_animation_clip_sidecar, AnimationClipFile,
-    MaterialFunctionFile, TimelineFile, ANIMATION_CLIP_EXTENSION, MATERIAL_FUNCTION_EXTENSION,
-    MAX_ANIMATION_CLIP_BYTES, MAX_MATERIAL_FUNCTION_BYTES, MAX_TIMELINE_FILE_BYTES,
-    TIMELINE_FILE_EXTENSION,
+    publish_project_physics_material, publish_project_timeline_file,
+    verify_project_animation_clip_sidecar, AnimationClipFile, MaterialFunctionFile,
+    PhysicsMaterialFile, TimelineFile, ANIMATION_CLIP_EXTENSION, MATERIAL_FUNCTION_EXTENSION,
+    MAX_ANIMATION_CLIP_BYTES, MAX_MATERIAL_FUNCTION_BYTES, MAX_PHYSICS_MATERIAL_BYTES,
+    MAX_TIMELINE_FILE_BYTES, PHYSICS_MATERIAL_EXTENSION, TIMELINE_FILE_EXTENSION,
 };
 pub use materials::{
     publish_project_material, verify_project_material, verify_project_material_sidecar,
@@ -233,6 +234,9 @@ fn project_source_limit(source: &str) -> Option<usize> {
     }
     if source.ends_with(MATERIAL_FUNCTION_EXTENSION) {
         return Some(MAX_MATERIAL_FUNCTION_BYTES);
+    }
+    if source.ends_with(PHYSICS_MATERIAL_EXTENSION) {
+        return Some(MAX_PHYSICS_MATERIAL_BYTES);
     }
     match Importer::from_path(source)? {
         Importer::Asset(kind) => Some(kind.source_limit(source)),
@@ -1059,6 +1063,9 @@ impl AssetStore {
         if source.ends_with(TIMELINE_FILE_EXTENSION) {
             return clips::verify_timeline_sidecar(id, sidecar);
         }
+        if let Some(result) = clips::verify_json_file_sidecar(source, id, sidecar) {
+            return result;
+        }
         let accepted = self.registered_interpretations(source);
         if !accepted.iter().any(|entry| entry.id == id) {
             return Err(error("The selected asset no longer belongs to this file."));
@@ -1698,6 +1705,7 @@ impl AssetStore {
                             || stem.ends_with(ANIMATION_CLIP_EXTENSION)
                             || stem.ends_with(TIMELINE_FILE_EXTENSION)
                             || stem.ends_with(MATERIAL_FUNCTION_EXTENSION)
+                            || stem.ends_with(PHYSICS_MATERIAL_EXTENSION)
                     })
                 {
                     if let Ok(entries) = load_metadata(&other) {

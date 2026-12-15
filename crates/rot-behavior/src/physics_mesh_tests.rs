@@ -65,6 +65,7 @@ fn set_collider(
         friction,
         bounciness,
         one_way: None,
+        material: None,
     };
 }
 

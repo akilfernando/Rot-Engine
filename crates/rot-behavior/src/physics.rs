@@ -28,6 +28,7 @@ use rapier3d_f64::prelude::{ActiveCollisionTypes, SoftBodySet, SoftBodyTearEvent
 use rot_scene::component_scene::{
     Component, ComponentScene, JointKind, ObjectHierarchy, ObjectNode,
 };
+use rot_scene::physics_material::{collider_surface, ColliderSurface, CombineRule};
 use rot_scene::physics_settings::{LayerAssignment, PhysicsSettings};
 use rot_scene::{ColliderRole, ResolvedShape, RigidBodyType, Transform};
 
@@ -495,6 +496,42 @@ impl CollisionLayers<'_> {
     }
 }
 
+/// Rapier's rule for a Physics Material combine rule. Rapier, like Unity
+/// and Unreal, uses the higher of two different rules in this same order.
+pub(crate) fn combine_rule(rule: CombineRule) -> CoefficientCombineRule {
+    match rule {
+        CombineRule::Average => CoefficientCombineRule::Average,
+        CombineRule::Minimum => CoefficientCombineRule::Min,
+        CombineRule::Multiply => CoefficientCombineRule::Multiply,
+        CombineRule::Maximum => CoefficientCombineRule::Max,
+    }
+}
+
+/// What a collider's contacts use: its Physics Material when it names one,
+/// else its own values. A named file Play does not hold stops Play with an
+/// error naming the collider and the file.
+pub(crate) fn slot_surface(
+    scene: &ComponentScene,
+    slot: &ComponentColliderSlot,
+) -> Result<ColliderSurface, Diagnostic> {
+    collider_surface(
+        slot.friction,
+        slot.bounciness,
+        slot.material.as_deref(),
+        &scene.physics_materials,
+    )
+    .map_err(|message| {
+        Diagnostic::plain(
+            DiagnosticCode::InvalidAuthoring,
+            Phase::Setup,
+            &format!(
+                "Collider {} on {}: {message}",
+                slot.component_id, slot.owner_id
+            ),
+        )
+    })
+}
+
 fn layer_groups(object: &ObjectNode, layers: CollisionLayers<'_>) -> InteractionGroups {
     let layer = layers.effective_layer(object);
     InteractionGroups::new(
@@ -795,12 +832,13 @@ impl PhysicsState {
                     };
                     (pose, builder, None)
                 };
+            let surface = slot_surface(scene, slot)?;
             let mut cb = builder
                 .sensor(slot.collider.role == ColliderRole::Sensor)
-                .friction(f64::from(slot.friction))
-                .friction_combine_rule(CoefficientCombineRule::Min)
-                .restitution(f64::from(slot.bounciness))
-                .restitution_combine_rule(CoefficientCombineRule::Max)
+                .friction(f64::from(surface.friction))
+                .friction_combine_rule(combine_rule(surface.friction_combine))
+                .restitution(f64::from(surface.bounciness))
+                .restitution_combine_rule(combine_rule(surface.bounce_combine))
                 .active_events(active_events)
                 .collision_groups(layer_groups(&scene.objects[slot.owner_index], layers))
                 .user_data(slot.owner_index as u128);
@@ -1713,24 +1751,30 @@ impl PhysicsState {
         Ok(())
     }
 
-    pub(crate) fn set_collider_material(
-        &mut self,
-        component_id: &str,
-        friction: f32,
-        bounciness: f32,
-    ) {
+    pub(crate) fn set_collider_material(&mut self, component_id: &str, surface: ColliderSurface) {
         let Some(&handle) = self.component_to_collider.get(component_id) else {
             return;
         };
         let Some(collider) = self.world.colliders.get_mut(handle) else {
             return;
         };
-        let (friction, bounciness) = (f64::from(friction), f64::from(bounciness));
-        if (collider.friction(), collider.restitution()) == (friction, bounciness) {
+        let (friction, bounciness) = (f64::from(surface.friction), f64::from(surface.bounciness));
+        let rules = (
+            combine_rule(surface.friction_combine),
+            combine_rule(surface.bounce_combine),
+        );
+        if (collider.friction(), collider.restitution()) == (friction, bounciness)
+            && (
+                collider.friction_combine_rule(),
+                collider.restitution_combine_rule(),
+            ) == rules
+        {
             return;
         }
         collider.set_friction(friction);
         collider.set_restitution(bounciness);
+        collider.set_friction_combine_rule(rules.0);
+        collider.set_restitution_combine_rule(rules.1);
         // Invalidate Rapier's cached solver contacts while reusing the cooked geometry.
         collider.set_shape(collider.shared_shape().clone());
     }
@@ -2330,6 +2374,9 @@ mod water;
 pub(crate) use net::BodyVelocity;
 
 #[cfg(test)]
+#[path = "physics_material_tests.rs"]
+mod material_tests;
+#[cfg(test)]
 #[path = "physics_mesh_tests.rs"]
 mod mesh_tests;
 #[cfg(test)]
@@ -2383,6 +2430,7 @@ pub(crate) mod tests {
             shadow_distance: None,
             wind: None,
             baked_lighting: None,
+            physics_materials: Default::default(),
         }
     }
 
@@ -2415,6 +2463,7 @@ pub(crate) mod tests {
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
                     one_way: None,
+                    material: None,
                 },
             },
         ];
@@ -3979,6 +4028,7 @@ return {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         });
         pair.components.push(ComponentInstance {
@@ -3993,6 +4043,7 @@ return {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         });
         pair.components.push(ComponentInstance {

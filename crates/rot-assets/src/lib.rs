@@ -82,10 +82,11 @@ pub use project_files::{
 };
 pub use project_files::{
     publish_project_animation_clip, publish_project_material_function,
-    publish_project_timeline_file, verify_project_animation_clip_sidecar, AnimationClipFile,
-    MaterialFunctionFile, TimelineFile, ANIMATION_CLIP_EXTENSION, MATERIAL_FUNCTION_EXTENSION,
-    MAX_ANIMATION_CLIP_BYTES, MAX_MATERIAL_FUNCTION_BYTES, MAX_TIMELINE_FILE_BYTES,
-    TIMELINE_FILE_EXTENSION,
+    publish_project_physics_material, publish_project_timeline_file,
+    verify_project_animation_clip_sidecar, AnimationClipFile, MaterialFunctionFile,
+    PhysicsMaterialFile, TimelineFile, ANIMATION_CLIP_EXTENSION, MATERIAL_FUNCTION_EXTENSION,
+    MAX_ANIMATION_CLIP_BYTES, MAX_MATERIAL_FUNCTION_BYTES, MAX_PHYSICS_MATERIAL_BYTES,
+    MAX_TIMELINE_FILE_BYTES, PHYSICS_MATERIAL_EXTENSION, TIMELINE_FILE_EXTENSION,
 };
 pub use terrain::{
     publish_project_terrain, read_project_terrain, Terrain, TerrainBrush, TerrainBrushMode,

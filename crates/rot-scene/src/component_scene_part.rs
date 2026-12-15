@@ -113,6 +113,7 @@ pub fn scene_part_document(
         script_modules: BTreeMap::new(),
         animation_clips: scene.animation_clips,
         timeline_sequences: scene.timeline_sequences,
+        physics_materials: scene.physics_materials,
         actions: BTreeMap::new(),
         hud: Default::default(),
         gameplay_camera: None,

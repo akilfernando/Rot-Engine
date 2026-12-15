@@ -1,6 +1,6 @@
 //! Project-local Animation Clip files (`.anim.json`), Timeline files
-//! (`.timeline.json`) and Material Function files (`.matfn.json`) with their
-//! stable sidecar IDs. `rot-scene` reads the content itself.
+//! (`.timeline.json`), Material Function files (`.matfn.json`) and Physics
+//! Material files (`.physmat.json`) with their stable sidecar IDs. `rot-scene` reads the content itself.
 use super::*;
 use std::sync::Arc;
 
@@ -10,6 +10,8 @@ pub const MAX_TIMELINE_FILE_BYTES: usize = 4 * 1024 * 1024;
 pub const TIMELINE_FILE_EXTENSION: &str = ".timeline.json";
 pub const MAX_MATERIAL_FUNCTION_BYTES: usize = 1024 * 1024;
 pub const MATERIAL_FUNCTION_EXTENSION: &str = ".matfn.json";
+pub const MAX_PHYSICS_MATERIAL_BYTES: usize = 64 * 1024;
+pub const PHYSICS_MATERIAL_EXTENSION: &str = ".physmat.json";
 
 /// A kind of keyed-motion JSON file in `Assets/`.
 struct Kind {
@@ -40,6 +42,13 @@ const MATERIAL_FUNCTION: Kind = Kind {
     max_bytes: MAX_MATERIAL_FUNCTION_BYTES,
 };
 
+const PHYSICS_MATERIAL: Kind = Kind {
+    extension: PHYSICS_MATERIAL_EXTENSION,
+    prefix: "physmat",
+    label: "Physics Material file",
+    max_bytes: MAX_PHYSICS_MATERIAL_BYTES,
+};
+
 /// A clip or Timeline file's ID, path and bytes as read from `Assets/`.
 #[derive(Clone, Debug)]
 pub struct AnimationClipFile {
@@ -54,6 +63,9 @@ pub type TimelineFile = AnimationClipFile;
 
 /// A Material Function file's ID, path and bytes, held as a clip file's are.
 pub type MaterialFunctionFile = AnimationClipFile;
+
+/// A Physics Material file's ID, path and bytes, held as a clip file's are.
+pub type PhysicsMaterialFile = AnimationClipFile;
 
 impl PartialEq for AnimationClipFile {
     fn eq(&self, other: &Self) -> bool {
@@ -80,6 +92,13 @@ impl AssetStore {
         &self,
     ) -> (Vec<MaterialFunctionFile>, Vec<ProjectFileIssue>) {
         self.read_motion_files(&MATERIAL_FUNCTION)
+    }
+
+    /// Every Physics Material file in `Assets/`, read as clip files are.
+    pub fn read_project_physics_materials(
+        &self,
+    ) -> (Vec<PhysicsMaterialFile>, Vec<ProjectFileIssue>) {
+        self.read_motion_files(&PHYSICS_MATERIAL)
     }
 
     fn read_motion_files(&self, kind: &Kind) -> (Vec<AnimationClipFile>, Vec<ProjectFileIssue>) {
@@ -202,6 +221,24 @@ pub(super) fn verify_timeline_sidecar(id: &str, bytes: &[u8]) -> Result<(), Asse
     Ok(())
 }
 
+/// Check a Material Function or Physics Material file's sidecar before
+/// the file moves; `None` for any other source.
+pub(super) fn verify_json_file_sidecar(
+    source: &str,
+    id: &str,
+    bytes: &[u8],
+) -> Option<Result<(), AssetError>> {
+    let kind = [&MATERIAL_FUNCTION, &PHYSICS_MATERIAL]
+        .into_iter()
+        .find(|kind| source.ends_with(kind.extension))?;
+    Some((|| {
+        if clip_metadata(&parse_metadata(bytes)?, kind)?.id != id {
+            return Err(error(format!("The {} sidecar ID has changed.", kind.label)));
+        }
+        Ok(())
+    })())
+}
+
 fn validate_source_path(source: &str, kind: &Kind) -> Result<(), AssetError> {
     if !source.starts_with("Assets/")
         || !source.ends_with(kind.extension)
@@ -250,6 +287,18 @@ pub fn publish_project_material_function(
     after: Option<&[u8]>,
 ) -> Result<(), AssetError> {
     publish_motion_file(&MATERIAL_FUNCTION, project_root, source, id, before, after)
+}
+
+/// Write, replace or remove a Physics Material file and its sidecar,
+/// guarded as [`publish_project_animation_clip`] is.
+pub fn publish_project_physics_material(
+    project_root: &Path,
+    source: &str,
+    id: &str,
+    before: Option<&[u8]>,
+    after: Option<&[u8]>,
+) -> Result<(), AssetError> {
+    publish_motion_file(&PHYSICS_MATERIAL, project_root, source, id, before, after)
 }
 
 fn publish_motion_file(
@@ -448,5 +497,43 @@ mod tests {
             Some(b"{}")
         )
         .is_err());
+    }
+
+    #[test]
+    fn physics_material_files_are_read_written_and_moved_with_their_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("Assets")).unwrap();
+        fs::write(root.join("Assets/Bouncy.physmat.json"), b"{}").unwrap();
+        fs::write(root.join("Assets/Belt.matfn.json"), b"{}").unwrap();
+        let store = AssetStore::open(root).unwrap();
+        let (materials, issues) = store.read_project_physics_materials();
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(materials.len(), 1);
+        assert_eq!(materials[0].source, "Assets/Bouncy.physmat.json");
+        assert!(materials[0].id.starts_with("physmat-"));
+        assert_eq!(store.read_project_material_functions().0.len(), 1);
+
+        let (source, id) = ("Assets/Bouncy.physmat.json", materials[0].id.clone());
+        assert!(
+            publish_project_physics_material(root, source, &id, Some(b"stale"), Some(b"[]"))
+                .is_err()
+        );
+        publish_project_physics_material(root, source, &id, Some(b"{}"), Some(b"[]")).unwrap();
+        assert_eq!(fs::read(root.join(source)).unwrap(), b"[]");
+        assert!(publish_project_physics_material(
+            root,
+            "Assets/Ice.matfn.json",
+            "physmat-ice",
+            None,
+            Some(b"{}")
+        )
+        .is_err());
+
+        let sidecar = fs::read(root.join("Assets/Bouncy.physmat.json.rotmeta")).unwrap();
+        store.verify_move_sidecar(&id, source, &sidecar).unwrap();
+        assert!(store
+            .verify_move_sidecar("physmat-other", source, &sidecar)
+            .is_err());
     }
 }

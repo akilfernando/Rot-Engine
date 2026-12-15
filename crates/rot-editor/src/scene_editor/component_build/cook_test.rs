@@ -125,6 +125,7 @@ f 1/1 2/2 3/3
                     friction: 0.5,
                     bounciness: 0.0,
                     one_way: None,
+                    material: None,
                 },
             },
         ],

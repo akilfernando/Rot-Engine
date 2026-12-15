@@ -188,6 +188,7 @@ impl AddComponent {
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
                     one_way: None,
+                    material: None,
                 },
                 Self::RigidBody => Component::RigidBody {
                     body_type: RigidBodyType::Dynamic,
@@ -899,6 +900,7 @@ pub(super) fn components(
                 friction,
                 bounciness,
                 one_way,
+                material: _,
             } => {
                 if matches!(
                     shape,
