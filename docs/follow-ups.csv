@@ -759,3 +759,9 @@ Timeline and cinematics,not verified,"Sound clip trim and fades have not been he
 2D,not verified,Edit Frames… and the clip rows in Play Values during Play were not tried,P5B-209,small,open
 2D,flaw,Clearing frames or slicing fewer drops clip frames past the new count without asking; a clip left empty keeps frame 0,P5B-209,small,open
 Particles and effects,flaw,"The particle Preview overlay in the Scene view may stay clickable under an open dialog, as the sprite Preview bar did before P5B-209 disabled it; not checked",P5B-209,small,open
+Timeline and cinematics,left out,"A curve shapes all of a key's channels together; no separate tangents per channel, weighted or broken tangents (brief: not now)",P5B-211,package,open
+Timeline and cinematics,left out,"The Curves view has no zoom or pan, no multi-key selection and no automatic smooth curve through keys (brief: not now)",P5B-211,package,open
+Timeline and cinematics,left out,The Animation Player card's clip sheet moves keys only; a clip key's ease and curve are set on a Timeline then saved as a clip,P5B-211,small,open
+Timeline and cinematics,left out,Lua UI tweens (set_position and similar) still take linear/smooth/step only; ease_in/ease_out/curve are not offered there,P5B-211,small,open
+Timeline and cinematics,not verified,"The Curves view and key curve plot were driven by injected events and tests; no person has dragged them, and the Curves keyboard path was not checked",P5B-211,user,open
+Timeline and cinematics,not verified,The new MCP-visible curve field was tested through ai_command in-process; no real AI client authored a curve in this package,P5B-211,small,open

@@ -8,9 +8,13 @@ use rot_scene::component_audio::{AudioCommand, SourceAction};
 use rot_scene::component_scene::{ComponentScene, ScriptFile};
 use std::{fs, path::Path};
 
-/// A player of the sample built from a copy of its project files, reset.
-fn sample_player() -> (tempfile::TempDir, rot_app::Runtime<PlayerApp>) {
-    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/timeline");
+/// The sample's scene with its scripts baked in, and its assets, read from
+/// a copy of its project files.
+fn sample_scene() -> (tempfile::TempDir, ComponentScene, rot_assets::AssetStore) {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/timeline")
+        .canonicalize()
+        .unwrap();
     let temp = tempfile::tempdir().unwrap();
     copy_dir(&example.join("Assets"), &temp.path().join("Assets"));
     let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
@@ -31,6 +35,12 @@ fn sample_player() -> (tempfile::TempDir, rot_app::Runtime<PlayerApp>) {
         })
         .collect();
     scene.bake_script_assets(sources).unwrap();
+    (temp, scene, assets)
+}
+
+/// A player of the sample built from a copy of its project files, reset.
+fn sample_player() -> (tempfile::TempDir, rot_app::Runtime<PlayerApp>) {
+    let (temp, scene, assets) = sample_scene();
     let dt = rot_behavior::DEFAULT_FIXED_TICK;
     let mut app = PlayerApp::from_component_scene(
         "Timeline".into(),
@@ -115,6 +125,10 @@ fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
     );
     // The door: closed for a second, open by 2.5 s, shut again by 6 s.
     assert!(close(door[59], 1.5) && close(door[150], 4.3) && close(door[270], 4.3));
+    // Its opening is an Overshoot curve: it rises past 4.3 and settles back.
+    let peak = door[60..=150].iter().copied().fold(f32::MIN, f32::max);
+    assert!(peak > 4.4, "the door passes its open height: {peak}");
+    assert!(door[140] > door[150] && door[150] >= 4.3 - 1e-4);
     assert!(close(door[359], 1.5) && close(door[360 + 150], 4.3));
     // The script hears lift_up at 2.5 s and lift_down as each loop ends,
     // and raises the Director between them.
@@ -280,4 +294,33 @@ fn timeline_sample_dims_the_sun_and_fades_the_title_in_with_no_script() {
     }
     // A second player gives exactly the same values.
     assert_eq!(sun_and_title(), seen);
+}
+
+/// The door the player shows is the door the editor's Play shows: the same
+/// rot-behavior engine, at the tick editor Play uses, runs the same baked
+/// scene tick by tick.
+#[test]
+fn timeline_sample_door_overshoots_the_same_in_editor_play_and_the_player() {
+    let (_temp, mut player) = sample_player();
+    let (_scene_temp, scene, assets) = sample_scene();
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits {
+        fixed_dt: rot_behavior::DEFAULT_FIXED_TICK.as_secs_f64(),
+        ..rot_behavior::Limits::default()
+    })
+    .unwrap();
+    engine.set_clips(rot_behavior::decode_clips(&assets.clip_snapshots()).unwrap());
+    let mut play = engine.reset_component(&scene, 0).unwrap();
+    let mut peak: f32 = 0.0;
+    for tick in 0..180 {
+        player.step().unwrap();
+        engine.step(&mut play).unwrap();
+        let shown = player.app().object_translation("door").unwrap();
+        assert_eq!(
+            shown,
+            play.object_translation("door").unwrap(),
+            "tick {tick}"
+        );
+        peak = peak.max(shown[1]);
+    }
+    assert!(peak > 4.4, "{peak}");
 }

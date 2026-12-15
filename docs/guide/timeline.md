@@ -32,7 +32,9 @@ key, with no script.
    its **Time**. **Use Target's Pose** copies the object's present pose
    into a key you already have.
 4. Set a key's **Ease** to shape the stretch to the next key: **Linear**,
-   **Smooth** to start and stop gently, or **Step** to hold and jump.
+   **Smooth** to start and stop gently, **Ease In** to start slowly,
+   **Ease Out** to stop gently, **Step** to hold and jump, or **Curve**
+   to shape it yourself (see [Shape motion with curves](#shape-motion-with-curves)).
 5. The sheet under the settings shows when things happen: a ruler in
    seconds, a row for each track and for each list below, a diamond for
    every key and entry, and a bar for each activation, trimmed sound and
@@ -123,6 +125,45 @@ two events, a lamp switched on while the lift is up, a trimmed chime
 that fades, a cut to a second camera and a walker the timeline switches
 from idling to walking and back, then plays a clip on it with no state.
 
+## Shape motion with curves
+
+A key whose **Ease** is **Curve** follows a curve you shape, like a key
+with tangents in Unity's Curves view or Unreal's Curve Editor. The
+sample's door opens on an **Overshoot** curve: it rises past its open
+height and settles back.
+
+1. Open a key in the Inspector and set **Ease** to **Curve**. A plot of
+   the stretch to the next key appears under it, from its start at the
+   bottom left to its end at the top right. The curve starts with the
+   shape of the key's old ease, so the motion does not change yet.
+2. Drag either handle. Left and right is time, up and down is how far
+   along the change it is: above the top line the value passes the next
+   key's and comes back, below the bottom line it first moves the other
+   way. Escape during a drag puts the handle back.
+3. **Preset** sets both handles at once: **Ease In**, **Ease Out**,
+   **Ease In Out**, **Overshoot** or **Anticipate**.
+
+To see a whole track, choose **Curves** in the **Window → Timeline**
+pane. It replaces the sheet with a plot of one track over the Timeline's
+length: a line for each of position, rotation (in degrees) and scale X,
+Y and Z, or for a property track's value or colour channels. Pick the
+track in the menu at its top, and click a channel's name to hide or show
+its line.
+
+- Drag a key's point up or down to change that channel's value at the
+  key, or sideways to move the key in time.
+- On the line you last dragged, a **Curve** stretch shows its two
+  handles; drag one to reshape the stretch.
+- Click elsewhere in the plot to move the playhead.
+
+Each drag is one **Undo** step, and Escape during a drag cancels it. The
+plot fits the track's time and values. A Timeline file's keys are shown
+but not edited here.
+
+Each handle's time stays in 0 to 1 of the stretch and its value in -1
+to 2. Toggles and whole numbers still hold until the next key. Animation
+Clip and Timeline files use the same eases and curves.
+
 ## Record keys by moving objects
 
 **Record** in the **Window → Timeline** pane keys objects as you pose
@@ -137,7 +178,7 @@ them, like Unity's Record button or Unreal's Auto Key.
    Local Transform menu's pastes and **Reset Local Transform**, or
    **Place Selection on Ground**. Its key
    at the Playhead is updated, or a new key is added there. A new key
-   takes the ease of the key before it.
+   takes the ease and curve of the key before it.
 4. **Undo** reverses the move and the key in one step.
 
 The Scene view keeps showing the objects as they are saved, not as they
@@ -259,6 +300,10 @@ How a clip moves an object:
   such as its first Light. When the object has none, that track is
   skipped with one Console warning. A player whose clip file is missing
   plays nothing and warns once.
+- Each key keeps its **Ease** and, for **Curve**, its two handles, so a
+  clip shapes each stretch as a Timeline does. The card's sheet moves
+  keys only; shape the curve on a Timeline track and choose **Save as
+  Animation Clip**, or edit the file.
 - Events reach `on_animation_event` on the player's object.
 - A clip with no keys does nothing.
 - On an object whose **Net Sync** follows another game, the received pose
@@ -334,8 +379,10 @@ from before Timeline files: that editor refuses fields it does not know.
 
 - Property tracks key numbers, whole numbers, toggles and colours of the
   fields Play can change, listed above. Text, vectors, references to
-  assets and fields inside lists cannot be keyed. There is no curve
-  editor; keys are shaped only by their ease.
+  assets and fields inside lists cannot be keyed.
+- A curve shapes all of a key's channels together: there are no
+  separate tangents per channel, and no weighted or broken tangents. The
+  Curves view does not zoom or pan, and does not select several keys.
 - **Preview** shows a keyed sound's volume, pitch and looping nowhere,
   and the Game view does not show a keyed sprite frame.
 - Keys are moved one at a time: there is no multi-select.

@@ -5218,7 +5218,7 @@ mod tests {
         };
         let tracks = json!([
             {"target":"door", "keys":[
-                {"time":0, "translation":[0, 0, 0]},
+                {"time":0, "translation":[0, 0, 0], "ease":"curve", "curve":[0.34, 1.56, 0.64, 1]},
                 {"time":2, "translation":[0, 3, 0], "ease":"smooth"}]},
             {"target":"lift", "keys":[{"time":1, "rotation":[0, 1.5, 0], "scale":[2, 2, 2]}]}
         ]);
@@ -5248,6 +5248,7 @@ mod tests {
             (2.0, true, 2)
         );
         assert_eq!(made.tracks[0].keys[1].translation, [0.0, 3.0, 0.0]);
+        assert_eq!(made.tracks[0].keys[0].curve, Some([0.34, 1.56, 0.64, 1.0]));
         let events: Vec<_> = made
             .events
             .iter()
@@ -5271,6 +5272,13 @@ mod tests {
         let component = &inspected["result"]["component"];
         assert_eq!(component["type"], "timeline", "{inspected}");
         assert_eq!(component["tracks"][0]["keys"][1]["ease"], "smooth");
+        assert_eq!(component["tracks"][0]["keys"][0]["ease"], "curve");
+        assert_eq!(
+            serde_json::from_value::<[f32; 4]>(component["tracks"][0]["keys"][0]["curve"].clone())
+                .unwrap(),
+            [0.34, 1.56, 0.64, 1.0]
+        );
+        assert!(component["tracks"][0]["keys"][1].get("curve").is_none());
         assert_eq!(component["tracks"][1]["target"], "lift");
         assert_eq!(
             component["events"],
@@ -5287,6 +5295,11 @@ mod tests {
             json!({"duration":2, "tracks":[
                 {"target":"door", "keys":[{"time":0}]}, {"target":"door", "keys":[{"time":1}]}]}),
             json!({"duration":2, "tracks":[{"target":"door", "keys":[{"time":0, "ease":"bounce"}]}]}),
+            json!({"duration":2, "tracks":[{"target":"door", "keys":[
+                {"time":0, "ease":"curve", "curve":[1.5, 0, 1, 1]}]}]}),
+            json!({"duration":2, "tracks":[{"target":"door", "keys":[
+                {"time":0, "ease":"smooth", "curve":[0.5, 0, 0.5, 1]}]}]}),
+            json!({"duration":2, "tracks":[{"target":"door", "keys":[{"time":0, "ease":"curve"}]}]}),
             json!({"curve":"linear"}),
             json!({"duration":2, "events":[{"time":2.5, "name":"late"}]}),
             json!({"duration":2, "events":[{"time":1, "name":""}]}),

@@ -281,7 +281,7 @@ fn old_scenes_timeline_files_and_clip_files_save_unchanged() {
         let bytes = std::fs::read(&path).unwrap();
         if name.ends_with(".timeline.json") {
             let text = TimelineSequence::read_json(&bytes).unwrap().to_json();
-            assert!(!text.contains(r#""curve""#), "{}", path.display());
+            assert!(!text.contains(r#""curve":"#), "{}", path.display());
             let again = TimelineSequence::read_json(text.as_bytes())
                 .unwrap()
                 .to_json();
@@ -289,7 +289,7 @@ fn old_scenes_timeline_files_and_clip_files_save_unchanged() {
             sequences += 1;
         } else if name.ends_with(".anim.json") {
             let text = AnimationClip::read_json(&bytes).unwrap().to_json();
-            assert!(!text.contains(r#""curve""#), "{}", path.display());
+            assert!(!text.contains(r#""curve":"#), "{}", path.display());
             let again = AnimationClip::read_json(text.as_bytes()).unwrap().to_json();
             assert_eq!(again, text, "{}", path.display());
             clips += 1;
@@ -318,7 +318,7 @@ fn old_scenes_timeline_files_and_clip_files_save_unchanged() {
                 .count();
             let raw = String::from_utf8_lossy(&bytes);
             assert_eq!(
-                raw.matches(r#""curve""#).count(),
+                raw.matches(r#""curve":"#).count(),
                 curved,
                 "{}",
                 path.display()
@@ -326,7 +326,7 @@ fn old_scenes_timeline_files_and_clip_files_save_unchanged() {
             let mut saved = Vec::new();
             scene.write_json(&mut saved).unwrap();
             let written = String::from_utf8_lossy(&saved)
-                .matches(r#""curve""#)
+                .matches(r#""curve":"#)
                 .count();
             assert_eq!(written, curved, "{}", path.display());
             let mut again = Vec::new();
