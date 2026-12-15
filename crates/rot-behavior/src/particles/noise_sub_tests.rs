@@ -276,9 +276,9 @@ fn the_preview_bursts_the_same_as_play() {
     assert!(preview.matches_object(&scene, 0, |_| true));
     let worlds = scene.world_matrices().unwrap();
     let poses: Vec<glam::DMat4> = preview.objects().iter().map(|&i| worlds[i]).collect();
-    preview.advance_objects(&poses, None, 0.0);
+    preview.advance_objects(&poses, None, 0.0, None);
     for (tick, expected) in frames.iter().enumerate() {
-        let frame = preview.advance_objects(&poses, None, TICK);
+        let frame = preview.advance_objects(&poses, None, TICK, None);
         let shown = frame
             .map(|frame| frame.particles.clone())
             .unwrap_or_default();

@@ -43,9 +43,11 @@ fn scenes_with_particles_save_the_same_bytes_as_before() {
 }
 
 /// The three levels were re-recorded when their Input Actions moved to the
-/// project (P5B-194); nothing else in them changed.
+/// project (P5B-194); nothing else in them changed. The fountain was
+/// re-recorded when it gained a size curve, a hit-counting script and its
+/// count (P5B-214); before that it still saved as 0xa339c0f1208c6646.
 const SAVED: [u64; 4] = [
-    0xa339c0f1208c6646,
+    0xd989d1196b950fdf,
     0x7d0e21b33e30d1d8,
     0x088472ef0e8e357d,
     0xe9f593934a26bd06,
