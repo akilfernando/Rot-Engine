@@ -104,6 +104,7 @@ fn fade(level: f32, seconds: f32, equal_power: bool) -> SourceAction {
         seconds,
         equal_power,
         start: None,
+        position: 0.0,
     })
 }
 
@@ -207,8 +208,8 @@ fn a_crossfade_moves_both_sources_on_equal_power_curves() {
     let starts: Vec<_> = run.of("b");
     assert!(matches!(
         starts[0],
-        (2, SourceAction::Fade(SourceFade { level, seconds, equal_power: true, start: Some(_) }))
-            if level == 0.5 && seconds == 1.0
+        (2, SourceAction::Fade(SourceFade { level, seconds, equal_power: true, start: Some(_), position }))
+            if level == 0.5 && seconds == 1.0 && position == 0.0
     ));
     assert_eq!(run.of("a")[1], (2, fade(0.0, 1.0, true)));
 }

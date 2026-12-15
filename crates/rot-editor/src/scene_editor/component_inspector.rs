@@ -1552,9 +1552,12 @@ pub(super) fn components(
                 .or(preview_edit.take());
             }
             Component::Timeline(value) => {
-                // The sheet scrubs the tracks in the Scene view without Play.
+                // The sheet scrubs the tracks and clips in the Scene view
+                // without Play.
                 let preview = (
-                    allow_animation_preview && component.enabled && !value.tracks.is_empty(),
+                    allow_animation_preview
+                        && component.enabled
+                        && !(value.tracks.is_empty() && value.clips.is_empty()),
                     animation_preview.filter(|preview| preview.component_id == component.id),
                 );
                 preview_edit = super::component_workspace::component_timeline::timeline_fields(
@@ -1562,6 +1565,7 @@ pub(super) fn components(
                     &component.id,
                     value,
                     scene_objects,
+                    assets,
                     preview,
                 )
                 .or(preview_edit.take());

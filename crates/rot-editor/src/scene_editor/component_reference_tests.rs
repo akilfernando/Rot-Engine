@@ -522,7 +522,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry {
         key: "timeline",
         headers: &[],
-        purpose: "Plays keyed motion, events, sounds, camera cuts and Animator states over time, with no script.",
+        purpose: "Plays keyed motion, events, sounds, camera cuts, Animator states and model clips over time, with no script.",
         fields: &[
             f("duration", &[T::TimelineDuration]),
             f("speed", &[T::NavSpeed]),
@@ -531,9 +531,10 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("tracks", &[T::TimelineAddTrack, T::TimelineTrackTarget, T::TimelineKeyTime, T::TimelineEase]),
             f("events", &[T::TimelineEvents, T::TimelineAddEvent, T::TimelineEventName, T::TimelineEventTime, T::TimelineEventValue]),
             f("activations", &[T::TimelineActivations, T::TimelineActivationTarget, T::TimelineActivationStart, T::TimelineActivationEnd]),
-            f("audio", &[T::TimelineAudio, T::TimelineAudioSource, T::TimelineCueTime, T::TimelineAudioVolume]),
+            f("audio", &[T::TimelineAudio, T::TimelineAudioSource, T::TimelineCueTime, T::TimelineAudioVolume, T::TimelineAudioTrim, T::TimelineClipLength, T::TimelineClipIn, T::TimelineFadeIn, T::TimelineFadeOut]),
             f("camera_cuts", &[T::TimelineCameraCuts, T::TimelineCutCamera, T::TimelineCueTime, T::TimelineCutBlend]),
             f("animations", &[T::TimelineAnimations, T::TimelineAnimationAnimator, T::TimelineAnimationState, T::TimelineCueTime, T::TimelineAnimationCrossfade]),
+            f("clips", &[T::TimelineClips, T::TimelineAnimationAnimator, T::TimelineClipClip, T::TimelineCueTime, T::TimelineClipLength, T::TimelineClipIn, T::TimelineClipSpeed]),
             f("property_tracks", &[T::TimelinePropertyTracks, T::TimelinePropertyComponent, T::TimelinePropertyField, T::TimelineAddPropertyTrack]),
             w("sequence", &[T::TimelineFile, T::TimelineSaveAsFile], "playing a Timeline file"),
             w("bindings", &[T::TimelineSlots], "playing a Timeline file"),

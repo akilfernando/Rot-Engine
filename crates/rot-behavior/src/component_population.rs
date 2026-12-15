@@ -19,6 +19,8 @@ impl Engine {
         let mut animations = Vec::new();
         let mut animator_states = Vec::new();
         let mut animated_objects = HashSet::new();
+        // Clips Timelines play, by Animator, found once for the scene.
+        let mut timeline_uses = None;
         for owner_index in owners {
             let object = &scene.objects[owner_index];
             if !hierarchy.effectively_enabled[owner_index] {
@@ -113,6 +115,39 @@ impl Engine {
                         looping: binding.looping,
                     }
                 };
+                // A Timeline clip this Animator's targets cannot show, or
+                // one not loaded, is left out; the Timeline warns of it.
+                let uses = timeline_uses.get_or_insert_with(|| {
+                    rot_scene::timeline_sequence::clips_by_animator(
+                        &scene.objects,
+                        &scene.timeline_sequences,
+                    )
+                });
+                let mut timeline_clips = BTreeMap::new();
+                for id in uses.get(&component.id).into_iter().flatten() {
+                    let Some(clip) = self.clips.get(id) else {
+                        continue;
+                    };
+                    let Ok(tracks) = clip.resolve_indexed_tracks(binding, object_indices) else {
+                        continue;
+                    };
+                    animated_objects.extend(tracks.iter().map(|&(_, index)| index));
+                    let root_clip = root.as_ref().map(|(node, resolved)| {
+                        rot_scene::RootClip::resolve(
+                            clip,
+                            node,
+                            &scene.objects[resolved.node].transform,
+                        )
+                    });
+                    timeline_clips.insert(
+                        id.clone(),
+                        animator::TimelineClipPose {
+                            clip: Arc::clone(clip),
+                            tracks,
+                            root: root_clip,
+                        },
+                    );
+                }
                 let root_motion = root.map(|(node, mut resolved)| {
                     if let ResolvedAnimatorMode::SingleClip { clip, .. } = &mode {
                         resolved.single = Some(rot_scene::RootClip::resolve(
@@ -129,6 +164,7 @@ impl Engine {
                     button,
                     mode,
                     root_motion,
+                    timeline_clips,
                 };
                 let state =
                     RuntimeAnimatorState::from_resolved(&resolved, f64::from(*playback_speed));

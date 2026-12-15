@@ -336,9 +336,10 @@ pub fn catalog() -> Value {
             "tracks": optional("array", json!([]), "At most 64 of {target: object ID, keys: [...]}, one per target. 1..256 keys in rising time within the duration: {time, translation:[x,y,z] default 0, rotation:[x,y,z] Euler radians default 0, scale:[x,y,z] default 1, ease: linear (default), smooth or step, shaping the stretch to the next key}. Values between keys are interpolated per component. Plays without a script; scripts use the Timeline handle."),
             "events": optional("array", json!([]), "At most 64 of {time: seconds within the duration, name: 1..128 bytes, value?: a finite number or text of 0..128 bytes}. When playback reaches one, scripts on this object get on_animation_event with the name and the value (nil when absent)."),
             "activations": optional("array", json!([]), "At most 64 of {target: object ID, start, end: seconds, 0 <= start < end <= duration}. While the timeline plays, the target is switched on when any of its ranges holds the time (start <= t < end) and off otherwise. Not the Timeline's own object or a parent of it. Scripts on the target get on_enable and on_disable."),
-            "audio": optional("array", json!([]), "At most 64 of {time: seconds within the duration, source: Audio Source component ID, volume: 0..1 default 1}. Plays the source as a one-shot when playback reaches the time, once per pass; a seek skips it. A disabled source is skipped."),
+            "audio": optional("array", json!([]), "At most 64 of {time: seconds within the duration, source: Audio Source component ID, volume: 0..1 default 1, length?, offset?, fade_in?, fade_out?: seconds}. Without length, plays the source as a one-shot when playback reaches the time, once per pass; a seek skips it. With length (0.01.., ending within the duration) it is a clip: it sounds from time for length seconds, offset seconds into the sound, rising over fade_in and falling over the last fade_out (fades fit within length); pause, stop and seek reach it, and a seek into it starts it at that point. A disabled source is skipped."),
             "camera_cuts": optional("array", json!([]), "At most 64 of {time: seconds within the duration, camera: Camera component ID, blend: seconds default 0}. Makes the camera the active gameplay camera when playback reaches the time, blending over blend seconds (0 cuts); a seek skips it. A disabled camera is skipped."),
-            "animations": optional("array", json!([]), "At most 64 of {time: seconds within the duration, animator: ID of an Animator component with a state machine, state: one of its state names, crossfade: seconds 0..10 default 0}. Starts the state from its beginning when playback reaches the time, cross-fading from the current state; once per pass, a seek skips it. Two for one Animator in one tick: the later wins. A disabled Animator or a state it does not have is skipped; a script's Animator:play in the same tick wins.")
+            "animations": optional("array", json!([]), "At most 64 of {time: seconds within the duration, animator: ID of an Animator component with a state machine, state: one of its state names, crossfade: seconds 0..10 default 0}. Starts the state from its beginning when playback reaches the time, cross-fading from the current state; once per pass, a seek skips it. Two for one Animator in one tick: the later wins. A disabled Animator or a state it does not have is skipped; a script's Animator:play in the same tick wins."),
+            "clips": optional("array", json!([]), "At most 64 of {time, length: seconds, length 0.01.. ending within the duration, animator: Animator component ID, clip: asset ID of one of its model's clips, offset: seconds into the clip default 0, speed: 0.01..10 default 1}. Poses the Animator's bones with the clip from time for length seconds, repeating past the clip's end; no state machine needed. Overlapping clips on one Animator: the later start shows. Paused or stopped inside, the pose holds; after it the Animator carries on. With Root Motion the clip's travel moves the object. A clip the model lacks shows nothing. Omitted when empty.")
         },
         "ui_layout": {
             "direction": optional("enum", "vertical", "vertical stacks direct children from the top down; horizontal from the left; grid fills equal cells left to right, then down."),
@@ -977,6 +978,14 @@ mod tests {
                         value: crate::timeline_property::TimelineValue::Number(1.0),
                         ease: Default::default(),
                     }],
+                }],
+                clips: vec![crate::timeline::TimelineClip {
+                    time: 0.0,
+                    length: 1.0,
+                    animator: "walker-animator".into(),
+                    clip: "walk".into(),
+                    offset: 0.0,
+                    speed: 1.0,
                 }],
                 // Written only when set.
                 sequence: "timeline-lift".into(),

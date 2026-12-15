@@ -3783,6 +3783,10 @@ mod canopy_test;
 mod fbx_build_test;
 
 #[cfg(test)]
+#[path = "component_build/timeline_clip_build_test.rs"]
+mod timeline_clip_build_test;
+
+#[cfg(test)]
 #[path = "component_build/cook_test.rs"]
 mod cook_test;
 

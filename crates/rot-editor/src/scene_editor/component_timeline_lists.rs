@@ -1,6 +1,6 @@
 //! Inspector lists under a Timeline's Events: objects switched on for a
-//! stretch of time, sounds played, camera cuts and Animator states started,
-//! each with Add and Remove.
+//! stretch of time, sounds played, camera cuts, Animator states started and
+//! model clips played, each with Add and Remove.
 use crate::scene_editor::combo_focus::ComboFocus;
 use crate::scene_editor::component_field;
 use crate::{strings::Text, ui_kit};
@@ -8,7 +8,7 @@ use eframe::egui;
 use rot_scene::component_scene::{Component, ObjectNode};
 use rot_scene::timeline::{
     Timeline, TimelineActivation, TimelineAnimation, TimelineAudio, TimelineCameraCut,
-    MAX_TIMELINE_DURATION, MAX_TIMELINE_ENTRIES,
+    TimelineClip, MAX_TIMELINE_CLIP_SPEED, MAX_TIMELINE_DURATION, MAX_TIMELINE_ENTRIES,
 };
 use rot_scene::{AnimatorStateMachine, MAX_TRANSITION_DURATION_SECS};
 
@@ -119,6 +119,38 @@ fn picker_or_missing(
     });
 }
 
+/// The clips of an Animator's model that its bones can play: name, asset
+/// ID and seconds long, as the state machine's clip picker lists them.
+fn model_clips(
+    objects: &[ObjectNode],
+    animator: &str,
+    assets: Option<&rot_assets::AssetStore>,
+) -> Vec<(String, String, f32)> {
+    let binding = objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .find(|component| component.id == animator)
+        .and_then(|component| match &component.kind {
+            Component::Animator { binding, .. } => Some(binding),
+            _ => None,
+        });
+    let Some((binding, (model, _))) =
+        binding.and_then(|binding| Some((binding, assets?.clip_owner(&binding.clip)?)))
+    else {
+        return Vec::new();
+    };
+    model
+        .clips
+        .iter()
+        .filter(|(_, clip)| {
+            clip.targets
+                .iter()
+                .all(|target| binding.targets.contains_key(&target.node))
+        })
+        .map(|(name, clip)| (name.clone(), clip.id.clone(), clip.duration))
+        .collect()
+}
+
 fn seconds(ui: &mut egui::Ui, label: Text, value: &mut f32, range: std::ops::RangeInclusive<f32>) {
     ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
         component_field::number_with_suffix(ui, value, label, 0.05, range, " s").labelled_by(id);
@@ -172,6 +204,7 @@ pub(super) fn timeline_lists(
     component_id: &str,
     value: &mut Timeline,
     objects: &[ObjectNode],
+    assets: Option<&rot_assets::AssetStore>,
 ) {
     let duration = value.duration;
     let targets = switchable(objects, component_id);
@@ -220,11 +253,9 @@ pub(super) fn timeline_lists(
     );
 
     let sources = components_of(objects, |kind| matches!(kind, Component::AudioSource(_)));
-    let new_cue = sources.first().map(|(id, _)| TimelineAudio {
-        time: 0.0,
-        source: id.clone(),
-        volume: 1.0,
-    });
+    let new_cue = sources
+        .first()
+        .map(|(id, _)| TimelineAudio::one_shot(0.0, id.clone(), 1.0));
     list(
         ui,
         Text::TimelineAudio,
@@ -246,7 +277,13 @@ pub(super) fn timeline_lists(
                 &sources,
                 &mut cue.source,
             );
-            seconds(ui, Text::TimelineCueTime, &mut cue.time, 0.0..=duration);
+            let length = cue.length.unwrap_or(0.0);
+            seconds(
+                ui,
+                Text::TimelineCueTime,
+                &mut cue.time,
+                0.0..=(duration - length).max(0.0),
+            );
             ui_kit::property_row_with_label(ui, Text::TimelineAudioVolume.plain(), |ui, id| {
                 component_field::number(
                     ui,
@@ -257,6 +294,7 @@ pub(super) fn timeline_lists(
                 )
                 .labelled_by(id);
             });
+            sound_clip_fields(ui, cue, duration);
         },
     );
 
@@ -366,6 +404,165 @@ pub(super) fn timeline_lists(
             );
         },
     );
+
+    clip_list(ui, component_id, value, objects, assets);
+}
+
+/// A sound's Trim: off plays it once in full; on gives it a Length, a Clip
+/// In and fades, which always fit within the Length.
+fn sound_clip_fields(ui: &mut egui::Ui, cue: &mut TimelineAudio, duration: f32) {
+    let mut trimmed = cue.length.is_some();
+    ui_kit::property_row_with_label(ui, Text::TimelineAudioTrim.plain(), |ui, id| {
+        let response = ui
+            .checkbox(&mut trimmed, "")
+            .on_hover_text(Text::TimelineAudioTrimHelp.plain());
+        if response.changed() {
+            if trimmed {
+                // A new clip runs to the end, but at least its shortest.
+                cue.time = cue.time.min(duration - 0.01).max(0.0);
+                cue.length = Some((duration - cue.time).max(0.01));
+            } else {
+                (cue.length, cue.offset, cue.fade_in, cue.fade_out) = (None, None, None, None);
+            }
+        }
+        response.labelled_by(id);
+    });
+    let Some(length) = cue.length.as_mut() else {
+        return;
+    };
+    let longest = (duration - cue.time).max(0.01);
+    seconds(ui, Text::TimelineClipLength, length, 0.01..=longest);
+    let length = *length;
+    let optional = |ui: &mut egui::Ui, label, value: &mut Option<f32>, most: f32| {
+        let mut set = value.unwrap_or(0.0);
+        seconds(ui, label, &mut set, 0.0..=most.max(0.0));
+        *value = (set > 0.0).then_some(set);
+    };
+    optional(
+        ui,
+        Text::TimelineClipIn,
+        &mut cue.offset,
+        MAX_TIMELINE_DURATION,
+    );
+    // Shortening the Length shortens the fades with it.
+    let fade_out = cue.fade_out.unwrap_or(0.0).min(length);
+    cue.fade_out = (fade_out > 0.0).then_some(fade_out);
+    optional(
+        ui,
+        Text::TimelineFadeIn,
+        &mut cue.fade_in,
+        length - fade_out,
+    );
+    let fade_in = cue.fade_in.unwrap_or(0.0);
+    optional(
+        ui,
+        Text::TimelineFadeOut,
+        &mut cue.fade_out,
+        length - fade_in,
+    );
+}
+
+/// The Clips list: a model clip on an Animator, which needs no states.
+fn clip_list(
+    ui: &mut egui::Ui,
+    component_id: &str,
+    value: &mut Timeline,
+    objects: &[ObjectNode],
+    assets: Option<&rot_assets::AssetStore>,
+) {
+    let duration = value.duration;
+    let animators = components_of(objects, |kind| matches!(kind, Component::Animator { .. }));
+    // The first Animator whose model has a clip, from the start to the
+    // clip's end or the Timeline's.
+    let new_clip = animators.iter().find_map(|(id, _)| {
+        let (_, clip, seconds) = model_clips(objects, id, assets).into_iter().next()?;
+        Some(TimelineClip {
+            time: 0.0,
+            length: seconds.clamp(0.01, duration.max(0.01)),
+            animator: id.clone(),
+            clip,
+            offset: 0.0,
+            speed: 1.0,
+        })
+    });
+    list(
+        ui,
+        Text::TimelineClips,
+        format!("timeline_clips_{component_id}"),
+        &mut value.clips,
+        (
+            Text::TimelineAddClip,
+            Text::TimelineAddClipHelp,
+            Text::TimelineAddClipNone,
+        ),
+        Text::TimelineRemoveClip,
+        new_clip,
+        |ui, index, entry| {
+            let salt = format!("timeline_clip_{component_id}_{index}");
+            let before = entry.animator.clone();
+            picker(
+                ui,
+                Text::TimelineAnimationAnimator,
+                format!("{salt}_animator"),
+                &animators,
+                &mut entry.animator,
+            );
+            let clips = model_clips(objects, &entry.animator, assets);
+            let known = |id: &str| clips.iter().any(|(_, clip, _)| clip == id);
+            // Another Animator: keep the clip when its model has it too.
+            if entry.animator != before && !known(&entry.clip) {
+                if let Some((_, clip, _)) = clips.first() {
+                    entry.clip.clone_from(clip);
+                }
+            }
+            let choices: Vec<Choice> = clips
+                .iter()
+                .map(|(name, id, _)| (id.clone(), name.clone()))
+                .collect();
+            // Without the project's assets a clip cannot be checked.
+            let missing = (assets.is_some() && !known(&entry.clip)).then(|| {
+                Text::TimelineClipMissing
+                    .plain()
+                    .replace("{name}", &entry.clip)
+            });
+            picker_or_missing(
+                ui,
+                Text::TimelineClipClip,
+                format!("{salt}_clip"),
+                &choices,
+                &mut entry.clip,
+                missing,
+            );
+            seconds(
+                ui,
+                Text::TimelineCueTime,
+                &mut entry.time,
+                0.0..=(duration - entry.length).max(0.0),
+            );
+            seconds(
+                ui,
+                Text::TimelineClipLength,
+                &mut entry.length,
+                0.01..=(duration - entry.time).max(0.01),
+            );
+            seconds(
+                ui,
+                Text::TimelineClipIn,
+                &mut entry.offset,
+                0.0..=MAX_TIMELINE_DURATION,
+            );
+            ui_kit::property_row_with_label(ui, Text::TimelineClipSpeed.plain(), |ui, id| {
+                component_field::number(
+                    ui,
+                    &mut entry.speed,
+                    Text::TimelineClipSpeed,
+                    0.01,
+                    0.01..=MAX_TIMELINE_CLIP_SPEED,
+                )
+                .labelled_by(id);
+            });
+        },
+    );
 }
 
 #[cfg(test)]
@@ -380,6 +577,57 @@ mod tests {
             "components": components,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn the_clip_picker_lists_the_clips_of_the_animators_model() {
+        use crate::scene_editor::component_workspace::ComponentWorkspace;
+        use rot_assets::fixtures::{animated_glb, AnimatedFixture};
+        use rot_scene::component_scene::{ComponentScene, ComponentSession};
+        use rot_scene::{Scene, Session};
+
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("clips")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        std::fs::write(
+            folder.path().join("rig.glb"),
+            animated_glb(AnimatedFixture {
+                second_clip_name: Some("Raise"),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        let mut assets = rot_assets::AssetStore::open(folder.path()).unwrap();
+        let rig = assets.import_glb_at(0, "rig", "rig.glb").unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.meshes = assets.mesh_snapshots();
+        editor.assets = Some(assets.project_snapshot());
+        let owner = editor.place_model("rig", None, None).unwrap();
+        let objects = &editor.session.scene().objects;
+        let animator = objects
+            .iter()
+            .find(|object| object.id == owner)
+            .unwrap()
+            .components
+            .iter()
+            .find(|component| matches!(component.kind, Component::Animator { .. }))
+            .unwrap()
+            .id
+            .clone();
+        let store = editor.assets.as_ref();
+        let listed = model_clips(objects, &animator, store);
+        let names: Vec<&str> = listed.iter().map(|(name, _, _)| name.as_str()).collect();
+        assert_eq!(names, ["Raise", "Swing"]);
+        let (_, id, seconds) = &listed[1];
+        assert_eq!(*id, rig.clips["Swing"].id);
+        assert_eq!(*seconds, rig.clips["Swing"].duration);
+        // Nothing to list without the project's assets or the Animator.
+        assert!(model_clips(objects, &animator, None).is_empty());
+        assert!(model_clips(objects, "missing", store).is_empty());
     }
 
     #[test]

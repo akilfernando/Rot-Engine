@@ -51,7 +51,7 @@ fn level(edit: impl FnOnce(&mut Timeline)) -> ComponentScene {
     scene
 }
 
-fn script(scene: &mut ComponentScene, object: &str, text: &str) {
+pub(crate) fn script(scene: &mut ComponentScene, object: &str, text: &str) {
     let source = format!("{object}-src");
     scene.script_files.insert(
         source.clone(),
@@ -683,11 +683,7 @@ fn an_audio_entry_plays_once_per_crossing_and_per_loop_and_a_seek_skips_it() {
     use rot_scene::timeline::TimelineAudio;
     let chime = |timeline: &mut Timeline| {
         timeline.activations.clear();
-        timeline.audio = vec![TimelineAudio {
-            time: 0.505,
-            source: "bell-audio".into(),
-            volume: 0.7,
-        }];
+        timeline.audio = vec![TimelineAudio::one_shot(0.505, "bell-audio", 0.7)];
     };
     let heard = |scene: &ComponentScene, ticks: usize| {
         let mut engine = Engine::new(Limits::default()).unwrap();
@@ -728,6 +724,147 @@ fn an_audio_entry_plays_once_per_crossing_and_per_loop_and_a_seek_skips_it() {
     let mut quiet = cutscene(chime);
     quiet.objects[1].components[0].enabled = false;
     assert!(heard(&quiet, 90).is_empty(), "a disabled source is skipped");
+}
+
+/// A sound clip on the bell: 0.5 s from 0.255, starting 0.3 s into the
+/// sound, fading in over 0.1 s and out over the last 0.2 s.
+fn trimmed_chime(timeline: &mut Timeline) {
+    timeline.activations.clear();
+    timeline.audio = vec![rot_scene::timeline::TimelineAudio {
+        length: Some(0.5),
+        offset: Some(0.3),
+        fade_in: Some(0.1),
+        fade_out: Some(0.2),
+        ..rot_scene::timeline::TimelineAudio::one_shot(0.255, "bell-audio", 0.7)
+    }];
+}
+
+/// What the mixer is told about the bell each tick, with times to the
+/// tenth of a millisecond.
+fn bell_log(scene: &ComponentScene, ticks: usize) -> Vec<(usize, String)> {
+    use rot_scene::component_audio::SourceAction;
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(scene, 0).unwrap();
+    let mut log = Vec::new();
+    for tick in 0..ticks {
+        engine.step(&mut runtime).unwrap();
+        let Some(batch) = runtime.audio_batch() else {
+            continue;
+        };
+        for command in batch
+            .commands
+            .iter()
+            .filter(|command| command.source_id == "bell-audio")
+        {
+            let said = match command.action {
+                SourceAction::Fade(fade) if fade.start.is_some() => format!(
+                    "start at {:.4} rising to {:.2} over {:.4}",
+                    fade.position, fade.level, fade.seconds
+                ),
+                SourceAction::Fade(fade) => {
+                    format!("fade to {:.2} over {:.4}", fade.level, fade.seconds)
+                }
+                SourceAction::SetVolume(volume) => format!("volume {volume:.2}"),
+                other => format!("{other:?}"),
+            };
+            log.push((tick, said));
+        }
+    }
+    log
+}
+
+#[test]
+fn a_sound_clip_starts_at_its_offset_fades_and_stops_at_its_end_tick_by_tick() {
+    let log = bell_log(&cutscene(trimmed_chime), 70);
+    assert_eq!(
+        log,
+        [
+            // Tick 16 shows 0.2667, 0.0117 into the clip: the sound starts
+            // that far past its 0.3 s clip in, with the rest of the fade in.
+            (16, "start at 0.3117 rising to 0.70 over 0.0883".to_owned()),
+            // Tick 34 shows 0.5667, past 0.555 where the fade out begins;
+            // it ends with the clip at 0.755.
+            (34, "fade to 0.00 over 0.1883".to_owned()),
+            // Tick 46 shows 0.7667: the fade out has ended and stopped the
+            // source, giving the mixer its Volume back, and the clip ends.
+            (46, "Stop".to_owned()),
+            (46, "volume 1.00".to_owned()),
+            (46, "Stop".to_owned()),
+        ],
+        "{log:?}"
+    );
+    // A loop restarts the clip on each pass; no one-shot plays.
+    let looping = bell_log(
+        &cutscene(|timeline| {
+            trimmed_chime(timeline);
+            timeline.looping = true;
+        }),
+        130,
+    );
+    let starts: Vec<usize> = looping
+        .iter()
+        .filter(|(_, said)| said.starts_with("start at 0.3117"))
+        .map(|(tick, _)| *tick)
+        .collect();
+    assert_eq!(starts, [16, 76], "{looping:?}");
+    // Without a length the same entry is the one-shot it always was.
+    let one_shot = bell_log(
+        &cutscene(|timeline| {
+            trimmed_chime(timeline);
+            let cue = &mut timeline.audio[0];
+            (cue.length, cue.offset, cue.fade_in, cue.fade_out) = (None, None, None, None);
+        }),
+        70,
+    );
+    assert_eq!(one_shot, [(16, "OneShot(0.7)".to_owned())]);
+}
+
+#[test]
+fn pausing_resuming_seeking_and_stopping_the_timeline_reach_the_clip_voice() {
+    let mut scene = cutscene(trimmed_chime);
+    script(
+        &mut scene,
+        "director",
+        r#"return { on_update = function(o, p, dt, host)
+            local timeline = host.self:component("Timeline")
+            local frame = host.frame()
+            if frame == 21 then timeline:pause()
+            elseif frame == 31 then timeline:play()
+            elseif frame == 41 then timeline:set_time(0.6)
+            elseif frame == 46 then timeline:stop()
+            elseif frame == 51 then timeline:set_time(0.3)
+            elseif frame == 56 then timeline:play()
+            end
+        end }"#,
+    );
+    let log = bell_log(&scene, 60);
+    let tail: Vec<(usize, String)> = log.iter().skip(1).cloned().collect();
+    assert_eq!(
+        log[0],
+        (16, "start at 0.3117 rising to 0.70 over 0.0883".to_owned())
+    );
+    assert_eq!(
+        tail,
+        [
+            // Paused in the tick after the request, and resumed.
+            (21, "Pause".to_owned()),
+            (31, "Play".to_owned()),
+            // A seek into the clip stops it and starts it again at 0.6:
+            // 0.345 into the clip, so 0.645 into the sound, past its fade
+            // in and inside its fade out, which ends with the clip.
+            (41, "Stop".to_owned()),
+            (41, "volume 1.00".to_owned()),
+            (41, "start at 0.6450 rising to 0.70 over 0.0000".to_owned()),
+            (41, "fade to 0.00 over 0.1550".to_owned()),
+            // Stop rewinds the Timeline and stops the sound.
+            (46, "Stop".to_owned()),
+            (46, "volume 1.00".to_owned()),
+            // A seek while stopped plays nothing; Play starts the clip where
+            // the Timeline is, 0.045 in with 0.055 of its fade in left.
+            (56, "start at 0.3450 rising to 0.70 over 0.0550".to_owned()),
+        ],
+        "{log:?}"
+    );
 }
 
 #[test]
@@ -801,11 +938,7 @@ fn a_camera_cut_makes_its_camera_active_with_a_blend_without_a_script() {
 fn a_failed_tick_takes_back_what_the_timeline_staged() {
     use rot_scene::timeline::{TimelineAudio, TimelineCameraCut};
     let mut scene = cutscene(|timeline| {
-        timeline.audio = vec![TimelineAudio {
-            time: 0.2583,
-            source: "bell-audio".into(),
-            volume: 1.0,
-        }];
+        timeline.audio = vec![TimelineAudio::one_shot(0.2583, "bell-audio", 1.0)];
         timeline.camera_cuts = vec![TimelineCameraCut {
             time: 0.2583,
             camera: "close-camera".into(),
@@ -1041,11 +1174,9 @@ fn sequencer_preview_matches_committed_moving_cameras_and_interruptions() {
             name: "opening".into(),
             value: None,
         });
-        timeline.audio.push(TimelineAudio {
-            time: 0.25,
-            source: "bell-audio".into(),
-            volume: 1.0,
-        });
+        timeline
+            .audio
+            .push(TimelineAudio::one_shot(0.25, "bell-audio", 1.0));
     });
     let close = scene
         .objects

@@ -1,7 +1,7 @@
 # Direct with a timeline
 
-A **Timeline** component plays keyed motion, events, sounds, camera cuts and
-**Animator** states over time, with no script. Each section below says which
+A **Timeline** component plays keyed motion, events, sounds, camera cuts,
+**Animator** states and a model's clips over time, with no script. Each section below says which
 sample to open.
 
 ## Preview the lift and door
@@ -35,14 +35,17 @@ key, with no script.
    **Smooth** to start and stop gently, or **Step** to hold and jump.
 5. The sheet under the settings shows when things happen: a ruler in
    seconds, a row for each track and for each list below, a diamond for
-   every key and entry, and a bar for each activation. Click or drag in
+   every key and entry, and a bar for each activation, trimmed sound and
+   clip. Click or drag in
    the ruler, or choose **Preview**, to see the objects at that moment in
    the Scene view. **Previous Key** and **Next Key** jump between keys.
    The scene is not changed, and physics does not run, so only the
    timeline's targets and their children move. **Exit Preview** or
    Escape ends it.
 6. Drag a mark to change its time; a key stays between its neighbours.
-   Drag an activation bar to move it, or one of its ends to resize it.
+   Drag a bar to move it, or one of its ends to resize it. Dragging the
+   start of a sound or clip bar trims what it plays: the rest stays
+   where it was in time.
    Escape during a drag puts the mark back, and **Undo** reverses a drag
    in one step. The preview stays open while you edit the timeline.
 7. Press **Play**. A timeline plays from the start unless **Play On
@@ -71,7 +74,7 @@ end,
 script that takes four arguments still runs. Text holds at most 128
 bytes.
 
-Four more lists under **Events** cover the rest of a cutscene, with no
+Five more lists under **Events** cover the rest of a cutscene, with no
 script:
 
 - **Activation** switches an object on from **Start** until **End** and
@@ -80,7 +83,11 @@ script:
   `on_enable` and `on_disable`. It cannot switch the Timeline's own
   object or a parent of it.
 - **Audio** plays an **Audio Source** once at its **Time**, at its
-  **Volume**.
+  **Volume**. Tick **Trim** to play part of it instead: it sounds for
+  **Length** seconds from **Clip In** seconds into the sound, rising over
+  **Fade In** and falling over the last **Fade Out**. A trimmed sound
+  follows the timeline: pausing pauses it, stopping stops it, and a seek
+  into it starts it at that point.
 - **Camera Cuts** makes a **Camera** the active one at its **Time**.
   **Blend** is how many seconds the view takes to move to it; 0 cuts.
 - **Animations** starts an **Animator**'s **State** from its beginning
@@ -88,9 +95,18 @@ script:
   Animator needs a [state machine](animation.md#switch-clips-with-a-state-machine).
   **Cross-Fade** is how many seconds it blends from the state it was in;
   0 switches at once. The Animator's own transitions carry on from there.
+- **Clips** plays one of a model's clips on its **Animator** from
+  **Time** for **Length** seconds, with no state needed. **Clip In** is
+  where in the clip it starts and **Speed** how fast it plays; a clip
+  shorter than its **Length** repeats. While it plays it replaces what
+  the Animator shows, and the Animator carries on afterwards. Paused or
+  stopped inside a clip, the pose holds. With **Apply Root Motion** the
+  clip's travel moves the object. **Clip** lists the clips of the
+  Animator's model.
 
 Sounds, cuts and animations happen when playback passes them, once per
-loop. A seek from a script skips them, as it skips events. A disabled
+loop; trimmed sounds and clips play wherever the playhead is in them.
+A seek from a script skips the others, as it skips events. A disabled
 Audio Source, Camera or Animator is skipped. If you rename or remove a
 state, entries naming it show their **State** in the warning colour and
 are skipped until you pick another.
@@ -103,9 +119,9 @@ stands on it. A [script](scripting.md) can play, pause, stop and seek a
 timeline through the [Timeline API](../LUA-API.md#timeline). Open the
 [timeline sample](../../examples/content/timeline/lift-and-door.scene.json)
 for a lift that carries a ball, a door that opens, a script that hears
-two events, a lamp switched on while the lift is up, a chime, a cut to
-a second camera and a walker the timeline switches from idling to
-walking and back.
+two events, a lamp switched on while the lift is up, a trimmed chime
+that fades, a cut to a second camera and a walker the timeline switches
+from idling to walking and back, then plays a clip on it with no state.
 
 ## Record keys by moving objects
 
@@ -324,9 +340,13 @@ from before Timeline files: that editor refuses fields it does not know.
   and the Game view does not show a keyed sprite frame.
 - Keys are moved one at a time: there is no multi-select.
 - **Preview** does not run physics, scripts or sounds, and does not preview
-  Animator states.
-- An **Animations** entry needs an **Animator** with a state machine; a clip
-  without a state cannot be placed.
+  Animator states. It shows **Clips** poses; sounds are not heard while
+  scrubbing.
+- An **Animations** entry needs an **Animator** with a state machine; use
+  **Clips** for a clip without a state.
+- Clips that overlap on one Animator do not blend: the one that started
+  last shows. A clip saved as an Animation Clip file cannot go on the
+  **Clips** row.
 - An event carries a name and at most one number or text. An Animation
   Clip is the reusable form for one object's keys; a Timeline file for a
   whole sequence.

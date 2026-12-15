@@ -11,7 +11,8 @@ use crate::animation_clip::first_of_kind;
 use crate::component_scene::ObjectNode;
 use crate::timeline::{
     Timeline, TimelineActivation, TimelineAnimation, TimelineAudio, TimelineCameraCut,
-    TimelineEvent, TimelineScene, TimelineTrack, MAX_TIMELINE_DURATION, MAX_TIMELINE_TRACKS,
+    TimelineClip, TimelineEvent, TimelineScene, TimelineTrack, MAX_TIMELINE_DURATION,
+    MAX_TIMELINE_TRACKS,
 };
 use crate::timeline_property::TimelinePropertyTrack;
 use crate::SceneError;
@@ -50,6 +51,9 @@ pub struct TimelineSequence {
     /// `animator` is a slot; its object's first Animator is started.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub animations: Vec<TimelineAnimation>,
+    /// `animator` is a slot; the clip plays on its object's first Animator.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<TimelineClip>,
     /// `target` is a slot and `component` a component kind.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub property_tracks: Vec<TimelinePropertyTrack>,
@@ -65,6 +69,7 @@ impl Default for TimelineSequence {
             audio: Vec::new(),
             camera_cuts: Vec::new(),
             animations: Vec::new(),
+            clips: Vec::new(),
             property_tracks: Vec::new(),
         }
     }
@@ -150,6 +155,7 @@ impl TimelineSequence {
             audio: self.audio.clone(),
             camera_cuts: self.camera_cuts.clone(),
             animations: self.animations.clone(),
+            clips: self.clips.clone(),
             property_tracks: self.property_tracks.clone(),
             ..Timeline::default()
         }
@@ -220,6 +226,7 @@ impl TimelineSequence {
             .chain(self.audio.iter().map(|cue| cue.source.as_str()))
             .chain(self.camera_cuts.iter().map(|cut| cut.camera.as_str()))
             .chain(self.animations.iter().map(|entry| entry.animator.as_str()))
+            .chain(self.clips.iter().map(|clip| clip.animator.as_str()))
             .chain(
                 self.property_tracks
                     .iter()
@@ -350,6 +357,14 @@ impl TimelineSequence {
                 });
             }
         }
+        for clip in &timeline.clips {
+            if let Some(object) = carrier.get(clip.animator.as_str()) {
+                sequence.clips.push(TimelineClip {
+                    animator: slot(object),
+                    ..clip.clone()
+                });
+            }
+        }
         (sequence, bindings)
     }
 
@@ -477,6 +492,14 @@ impl TimelineSequence {
                 });
             }
         }
+        for clip in &self.clips {
+            if let Some((_, animator)) = first(&clip.animator, "animator") {
+                timeline.clips.push(TimelineClip {
+                    animator,
+                    ..clip.clone()
+                });
+            }
+        }
         for track in &self.property_tracks {
             let Some(object) = bound(&track.target) else {
                 continue;
@@ -583,6 +606,50 @@ pub fn sequence_ids(objects: &[ObjectNode]) -> BTreeSet<&str> {
             _ => None,
         })
         .collect()
+}
+
+/// The animation clip IDs a Timeline plays: its own clips', or those of
+/// the Timeline file it names when `sequences` holds it.
+pub fn timeline_clip_ids<'a>(
+    component: &'a Timeline,
+    sequences: &'a BTreeMap<String, TimelineSequence>,
+) -> impl Iterator<Item = &'a str> {
+    let clips = if component.sequence.is_empty() {
+        component.clips.as_slice()
+    } else {
+        sequences
+            .get(&component.sequence)
+            .map_or(&[][..], |sequence| sequence.clips.as_slice())
+    };
+    clips.iter().map(|clip| clip.clip.as_str())
+}
+
+/// For each Animator component ID, the clip IDs the Timelines in `objects`
+/// play on it, with Timeline files bound to their objects.
+pub fn clips_by_animator(
+    objects: &[ObjectNode],
+    sequences: &BTreeMap<String, TimelineSequence>,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for object in objects {
+        for component in &object.components {
+            let crate::component_scene::Component::Timeline(timeline) = &component.kind else {
+                continue;
+            };
+            if timeline.clips.is_empty()
+                && sequences
+                    .get(&timeline.sequence)
+                    .is_none_or(|sequence| sequence.clips.is_empty())
+            {
+                continue;
+            }
+            let resolved = resolve_timeline(timeline, sequences, objects, &object.id).timeline;
+            for clip in resolved.clips {
+                found.entry(clip.animator).or_default().insert(clip.clip);
+            }
+        }
+    }
+    found
 }
 
 /// Whether binding `slot` to `object` is allowed for a Timeline on `owner`:

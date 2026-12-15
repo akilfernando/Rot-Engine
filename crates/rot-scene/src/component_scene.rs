@@ -1623,7 +1623,9 @@ impl ComponentScene {
         refs
     }
 
-    /// Clip IDs required by active Animator components on effectively-enabled objects.
+    /// Clip IDs required by active Animator components on effectively-enabled
+    /// objects, and by the clips of active Timelines there, their Timeline
+    /// files' among them once embedded.
     pub fn active_animation_clip_ids(&self, hierarchy: &ObjectHierarchy) -> BTreeSet<&str> {
         let mut clips = BTreeSet::new();
         for component in self
@@ -1645,11 +1647,18 @@ impl ComponentScene {
                     clips.extend(sm.clip_ids());
                 }
             }
+            if let Component::Timeline(timeline) = &component.kind {
+                clips.extend(crate::timeline_sequence::timeline_clip_ids(
+                    timeline,
+                    &self.timeline_sequences,
+                ));
+            }
         }
         clips
     }
 
-    /// Clip IDs referenced by any Animator component in the scene (including disabled ones).
+    /// Clip IDs referenced by any Animator or Timeline component in the scene
+    /// (including disabled ones).
     pub fn all_animation_clip_ids(&self) -> BTreeSet<&str> {
         let mut clips = BTreeSet::new();
         for component in self.objects.iter().flat_map(|object| &object.components) {
@@ -1663,6 +1672,12 @@ impl ComponentScene {
                 if let Some(sm) = state_machine {
                     clips.extend(sm.clip_ids());
                 }
+            }
+            if let Component::Timeline(timeline) = &component.kind {
+                clips.extend(crate::timeline_sequence::timeline_clip_ids(
+                    timeline,
+                    &self.timeline_sequences,
+                ));
             }
         }
         clips.extend(
