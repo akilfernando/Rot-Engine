@@ -366,6 +366,12 @@ the RGB color for that pixel. The editor starts with an identity function
 you can edit. Source is limited to 8 KiB and one straight-line
 `screen_color` function with `let` statements and a `return`.
 
+Add a third argument, `time: f32`, to read the seconds of game time. In
+Edit, time holds still unless **Animate Materials** is ticked in the
+Scene view. Call `scene_color(uv)` to read the tonemapped scene at another
+point, for a blur or an outline. A point past the edge reads the edge
+pixel. A shader may call `scene_color` at most 16 times.
+
 Choose **Compile and Apply** or press Ctrl+Enter in the source field.
 Enter inserts a new line and Tab moves to the next control. A compiler
 error keeps the last applied look. Press Escape to discard a pending
@@ -378,6 +384,10 @@ as a project to see a cool and warm split across an empty backdrop. Use
 **Next View** in the sample game to switch to the scene with the default
 color. The gold HUD badge keeps its color in both. The WGSL
 source also appears in [screen-color.wgsl](../../examples/content/screen-color.wgsl).
+Open `outline.scene.json` in the same project for an outline: the shader
+reads `scene_color` two pixels to each side, draws a line where the
+brightness changes, and pulses it with `time`. Tick **Animate Materials**
+to see it pulse in the Scene view; the Game view pulses in Play.
 
 ## Reflect a room with a Reflection Probe
 
@@ -490,6 +500,12 @@ results and pass the sum through **Fract**. Connect that value to **Step**
 with an edge of 0.5. Connect Step to the **Weight** of **Mix**, and connect
 charcoal and amber **Color** nodes to Mix’s **A** and **B**. Connect Mix
 to **Output**. **Apply Graph** updates the material in one Undo step.
+
+A **Color** node also has a **Parameter Name**. With a name, the colour
+shows under **Shader Parameters** as a colour picker, and a Material
+Instance can override it by that name. A graph exposes at most four Float
+and Color parameters in all; each takes one slot, in the order of their
+names. Clear the name to make the colour a constant again.
 Escape cancels the graph draft. If Apply finds a missing or circular wire,
 check the node and input named in the message.
 
@@ -648,8 +664,14 @@ add, rename and remove inputs and set each to Float or Color. **Add
 Node…** offers a **Function Input** node for each one; it reads what the
 material connects. Set **Output Type**, and **Output Source** to the node
 the function returns. Node Preview reads each input as 0 here. A function
-cannot hold **Output**, a Float with a **Parameter Name**, or another
-Function.
+cannot hold **Output** or a Float or Color with a **Parameter Name**.
+
+A function can place another function file, up to three levels deep
+counting the one a material places. A file cannot reach itself; the
+message names each file on the way round. The 128-node and 8 KiB limits
+count every level, and a refusal names the function that adds the most.
+Editing an inner function updates the materials that reach it through
+other functions.
 
 **Apply Function** writes the file and updates every material in the
 scene that uses it, in one Undo step. **Cancel** returns to the material
@@ -657,6 +679,10 @@ without writing. Apply stops when the file changed on disk after it was
 opened, when a material connects an input you renamed or removed (the
 message names the material), or when a material would no longer compile.
 Undo restores the file and the materials.
+
+In Belt Crossing, the crates' **Stripe Mask** function places **Belt
+Scroll** and steps its phase into bands. Their graph, `Crate Paint`, names
+its **Color** `paint`; the `Red Crate` and `Teal Crate` instances set it.
 
 Each Function node keeps a copy of the file, so the material renders,
 plays and builds without the project. When a scene opens, a copy that

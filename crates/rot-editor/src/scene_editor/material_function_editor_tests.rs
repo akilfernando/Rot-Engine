@@ -24,8 +24,17 @@ fn belt_crossing(root: &Path, function: bool) -> ComponentWorkspace {
         "Assets/courier.lua.rotmeta".to_owned(),
     ];
     if function {
-        files.push(FUNCTION.to_owned());
-        files.push(format!("{FUNCTION}.rotmeta"));
+        // The crates' Stripe Mask, which places Belt Scroll, and their paint.
+        for file in [
+            FUNCTION,
+            "Assets/Stripe Mask.matfn.json",
+            "Assets/Crate Paint.material.json",
+            "Assets/Red Crate.material.json",
+            "Assets/Teal Crate.material.json",
+        ] {
+            files.push(file.to_owned());
+            files.push(format!("{file}.rotmeta"));
+        }
     }
     for file in files {
         std::fs::copy(sample.join(&file), root.join(&file)).unwrap();
@@ -279,7 +288,9 @@ fn a_missing_function_file_keeps_the_stored_copy_and_warns_once() {
         warnings,
         [
             "Function file \"matfn-belt-crossing-belt-scroll\" is missing. Stored copies render \
-          in: \"Eastbound Arrows\", \"Westbound Hazard Stripes\""
+          in: \"Eastbound Arrows\", \"Westbound Hazard Stripes\"",
+            "Function file \"matfn-belt-crossing-stripe-mask\" is missing. Stored copies render \
+          in: \"Red Crate\", \"Teal Crate\""
         ],
         "one warning, told once"
     );
@@ -371,7 +382,16 @@ fn material_function_tools_edit_both_belts_in_one_undo_step_and_refuse_a_stale_d
         json!({"function_id": "matfn-belt-crossing-belt-scroll"}),
     );
     let read = &read["result"];
-    assert_eq!(read["scene_materials"], json!(["belt-east", "belt-west"]));
+    // The crates reach it through Stripe Mask.
+    assert_eq!(
+        read["scene_materials"],
+        json!([
+            "belt-east",
+            "belt-west",
+            "material-belt-crossing-red-crate",
+            "material-belt-crossing-teal-crate"
+        ])
+    );
     let digest = read["digest"].as_str().unwrap().to_owned();
     assert_eq!(digest, rot_scene::material_function_digest(&original));
     let mut function = read["function"].clone();

@@ -19,6 +19,9 @@ pub const MAX_MATERIAL_FUNCTION_BYTES: usize = rot_assets::MAX_MATERIAL_FUNCTION
 /// Named inputs one function may declare.
 pub const MAX_MATERIAL_FUNCTION_INPUTS: usize = 16;
 pub const MAX_MATERIAL_FUNCTION_INPUT_NAME_BYTES: usize = 64;
+/// How deep Function nodes nest: a material's Function node is the first
+/// level, a Function node inside its file the second, and so on.
+pub const MAX_MATERIAL_FUNCTION_DEPTH: usize = 3;
 
 /// One named input of a function and the type it takes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -166,6 +169,16 @@ impl MaterialFunction {
     /// Check the function on its own: its shape, then its nodes as a graph
     /// whose Function Input nodes give their inputs' types, and the output.
     pub fn validate(&self) -> Result<(), MaterialGraphError> {
+        self.check_shape()?;
+        if self
+            .nodes
+            .iter()
+            .any(|node| matches!(node.kind, MaterialNodeKind::Function { .. }))
+        {
+            // Checked as the nodes it expands to, as a material compiles it.
+            let flat = flattened_nodes(self, &mut Vec::new())?;
+            return flat.validate();
+        }
         let by_id = self.check_shape()?;
         let source =
             self.output.source.as_deref().ok_or_else(|| {
@@ -262,10 +275,10 @@ impl MaterialFunction {
                             .into(),
                     ));
                 }
-                MaterialNodeKind::Function { .. } => {
-                    return Err(error("A function cannot hold another function.".into()));
-                }
                 MaterialNodeKind::Float {
+                    parameter: Some(_), ..
+                }
+                | MaterialNodeKind::Color {
                     parameter: Some(_), ..
                 } => {
                     return Err(error(
@@ -340,6 +353,37 @@ impl MaterialGraph {
     /// the outer sources. Expanding checks the authored IDs, each stored
     /// function and the node count after expansion.
     pub fn expanded(&self) -> Result<ExpandedGraph, MaterialGraphError> {
+        // Each function's own Function nodes are expanded first, so the
+        // copies placed here hold plain nodes only.
+        let mut nested = None;
+        for (index, node) in self.nodes.iter().enumerate() {
+            let MaterialNodeKind::Function { function, body, .. } = &node.kind else {
+                continue;
+            };
+            if !holds_functions(body) {
+                continue;
+            }
+            let mut chain = vec![function.clone()];
+            let flat = flattened_nodes(body, &mut chain).map_err(|error| MaterialGraphError {
+                node: Some(node.id.clone()),
+                port: None,
+                input: None,
+                message: format!("Its function cannot be used: {}", error.message),
+            })?;
+            let nodes = nested.get_or_insert_with(|| self.nodes.clone());
+            if let MaterialNodeKind::Function { body, .. } = &mut nodes[index].kind {
+                *body = Arc::new(flat);
+            }
+        }
+        match nested {
+            Some(nodes) => MaterialGraph { nodes }.expand(false),
+            None => self.expand(false),
+        }
+    }
+
+    /// [`Self::expanded`] for a graph whose functions hold no Function
+    /// nodes. Inside a function file, Function Input nodes stay as they are.
+    fn expand(&self, inside_function: bool) -> Result<ExpandedGraph, MaterialGraphError> {
         let mut ids = BTreeSet::new();
         let mut functions = BTreeMap::new();
         for (index, node) in self.nodes.iter().enumerate() {
@@ -356,7 +400,7 @@ impl MaterialGraph {
                 return Err(error("Canvas position must be finite.".into()));
             }
             match &node.kind {
-                MaterialNodeKind::FunctionInput { .. } => {
+                MaterialNodeKind::FunctionInput { .. } if !inside_function => {
                     return Err(error(
                         "A Function Input belongs inside a function. Edit the function to use it."
                             .into(),
@@ -388,11 +432,19 @@ impl MaterialGraph {
                 .values()
                 .map(|&index| &self.nodes[index])
                 .max_by_key(|node| inner_count(node));
+            let named = largest
+                .and_then(|node| match &node.kind {
+                    MaterialNodeKind::Function { function, .. } => Some(function.as_str()),
+                    _ => None,
+                })
+                .map_or_else(String::new, |file| {
+                    format!(" Function {file:?} adds the most.")
+                });
             return Err(MaterialGraphError::new(
                 largest.map(|node| node.id.as_str()),
                 None,
                 format!(
-                    "With its functions the graph has {total} nodes; a material graph supports at most {MAX_MATERIAL_GRAPH_NODES}."
+                    "With its functions the graph has {total} nodes; a material graph supports at most {MAX_MATERIAL_GRAPH_NODES}.{named}"
                 ),
             ));
         }
@@ -555,24 +607,16 @@ impl MaterialGraph {
 
     /// Replace the stored copy in each Function node that uses `function`.
     /// Returns whether a copy changed.
+    /// A function placed inside another function's copy is replaced there,
+    /// so an edit to an inner file reaches every material that uses it.
     pub fn refresh_function(&mut self, function: &str, loaded: &LoadedMaterialFunction) -> bool {
-        let mut changed = false;
-        for node in &mut self.nodes {
-            if let MaterialNodeKind::Function {
-                function: id,
-                digest,
-                body,
-                ..
-            } = &mut node.kind
-            {
-                if id == function && (*digest != loaded.digest || **body != *loaded.body) {
-                    digest.clone_from(&loaded.digest);
-                    *body = Arc::clone(&loaded.body);
-                    changed = true;
-                }
-            }
-        }
-        changed
+        refresh_nodes(&mut self.nodes, function, loaded)
+    }
+
+    /// Whether a Function node places `function`, directly or inside the
+    /// copy of another function.
+    pub fn reaches_function(&self, function: &str) -> bool {
+        nodes_reach(&self.nodes, function)
     }
 
     /// Refresh every Function node whose digest differs from its file in
@@ -632,6 +676,198 @@ impl MaterialGraph {
     }
 }
 
+fn holds_functions(function: &MaterialFunction) -> bool {
+    function
+        .nodes
+        .iter()
+        .any(|node| matches!(node.kind, MaterialNodeKind::Function { .. }))
+}
+
+fn refresh_nodes(
+    nodes: &mut [MaterialNode],
+    function: &str,
+    loaded: &LoadedMaterialFunction,
+) -> bool {
+    let mut changed = false;
+    for node in nodes {
+        if let MaterialNodeKind::Function {
+            function: id,
+            digest,
+            body,
+            ..
+        } = &mut node.kind
+        {
+            if id == function {
+                if *digest != loaded.digest || **body != *loaded.body {
+                    digest.clone_from(&loaded.digest);
+                    *body = Arc::clone(&loaded.body);
+                    changed = true;
+                }
+            } else if nodes_reach(&body.nodes, function) {
+                let mut inner = (**body).clone();
+                if refresh_nodes(&mut inner.nodes, function, loaded) {
+                    *body = Arc::new(inner);
+                    changed = true;
+                }
+            }
+        }
+    }
+    changed
+}
+
+fn nodes_reach(nodes: &[MaterialNode], function: &str) -> bool {
+    nodes.iter().any(|node| match &node.kind {
+        MaterialNodeKind::Function {
+            function: id, body, ..
+        } => id == function || nodes_reach(&body.nodes, function),
+        _ => false,
+    })
+}
+
+/// Step into `function` from the files in `chain`: refused when it is
+/// already on the way, or nests deeper than [`MAX_MATERIAL_FUNCTION_DEPTH`].
+fn enter(chain: &mut Vec<String>, function: &str) -> Result<(), MaterialGraphError> {
+    let path = |chain: &[String]| {
+        chain
+            .iter()
+            .map(|id| format!("{id:?}"))
+            .chain([format!("{function:?}")])
+            .collect::<Vec<_>>()
+            .join(" → ")
+    };
+    if chain.iter().any(|id| id == function) {
+        return Err(MaterialGraphError::new(
+            None,
+            None,
+            format!("Function {function:?} uses itself: {}.", path(chain)),
+        ));
+    }
+    if chain.len() >= MAX_MATERIAL_FUNCTION_DEPTH {
+        return Err(MaterialGraphError::new(
+            None,
+            None,
+            format!(
+                "Functions nest at most {MAX_MATERIAL_FUNCTION_DEPTH} deep: {}.",
+                path(chain)
+            ),
+        ));
+    }
+    chain.push(function.to_owned());
+    Ok(())
+}
+
+/// `function` with each Function node it holds replaced by that function's
+/// own nodes, at every level, under IDs `<node>.<inner node>`. `chain` names
+/// the files already entered, for the depth and cycle checks.
+fn flattened_nodes(
+    function: &MaterialFunction,
+    chain: &mut Vec<String>,
+) -> Result<MaterialFunction, MaterialGraphError> {
+    if !holds_functions(function) {
+        return Ok(function.clone());
+    }
+    let mut nodes = function.nodes.clone();
+    for node in &mut nodes {
+        let MaterialNodeKind::Function {
+            function: id, body, ..
+        } = &mut node.kind
+        else {
+            continue;
+        };
+        enter(chain, id)?;
+        if holds_functions(body) {
+            *body = Arc::new(flattened_nodes(body, chain)?);
+        }
+        chain.pop();
+    }
+    let expanded = MaterialGraph { nodes }.expand(true)?;
+    // The output reads what its source holds: an inner node, or nothing
+    // when an inner function passes an unconnected input straight through.
+    let source = function.output.source.as_deref().and_then(|source| {
+        let index = function.nodes.iter().position(|node| node.id == source)?;
+        expanded.shown[index].clone().ok()
+    });
+    Ok(MaterialFunction {
+        inputs: function.inputs.clone(),
+        nodes: expanded.graph.nodes,
+        output: MaterialFunctionOutput {
+            value_type: function.output.value_type,
+            source,
+        },
+    })
+}
+
+impl MaterialFunction {
+    /// Give each Function node this file holds, at every level, the current
+    /// copy of its file in `library`; a file not in `library` keeps the copy
+    /// it carries. `own` is this file's ID: a file that reaches it, or that
+    /// nests deeper than [`MAX_MATERIAL_FUNCTION_DEPTH`] counting this file,
+    /// is refused naming the files on the way.
+    pub fn link(
+        &mut self,
+        library: &MaterialFunctionLibrary,
+        own: Option<&str>,
+    ) -> Result<(), MaterialGraphError> {
+        let mut chain: Vec<String> = own.map(str::to_owned).into_iter().collect();
+        for node in &mut self.nodes {
+            let id = node.id.clone();
+            link_node(node, library, &mut chain).map_err(|error| MaterialGraphError {
+                node: Some(id),
+                ..error
+            })?;
+        }
+        Ok(())
+    }
+}
+
+fn link_node(
+    node: &mut MaterialNode,
+    library: &MaterialFunctionLibrary,
+    chain: &mut Vec<String>,
+) -> Result<(), MaterialGraphError> {
+    let MaterialNodeKind::Function {
+        function,
+        digest,
+        body,
+        ..
+    } = &mut node.kind
+    else {
+        return Ok(());
+    };
+    enter(chain, function)?;
+    let (mut inner, read) = match library.get(function.as_str()) {
+        Some(loaded) => ((*loaded.body).clone(), Some(&loaded.digest)),
+        None => ((**body).clone(), None),
+    };
+    for inner_node in &mut inner.nodes {
+        link_node(inner_node, library, chain)?;
+    }
+    chain.pop();
+    if let Some(read) = read {
+        digest.clone_from(read);
+    }
+    if **body != inner {
+        *body = Arc::new(inner);
+    }
+    Ok(())
+}
+
+/// Give each file in `library` the current copies of the files it places,
+/// at every level. A file that uses itself or nests too deep keeps the
+/// copies it was read with.
+pub fn link_material_functions(library: &mut MaterialFunctionLibrary) {
+    let snapshot = library.clone();
+    for (id, loaded) in library.iter_mut() {
+        if !holds_functions(&loaded.body) {
+            continue;
+        }
+        let mut body = (*loaded.body).clone();
+        if body.link(&snapshot, Some(id)).is_ok() && body != *loaded.body {
+            loaded.body = Arc::new(body);
+        }
+    }
+}
+
 impl ExpandedGraph {
     /// Each Function node's connected inputs take the types the function
     /// declares, even an input no node reads. An unconnected input that a
@@ -670,6 +906,31 @@ impl ExpandedGraph {
             return Err(self.wire_error(number, message));
         }
         Ok(())
+    }
+
+    /// The 8 KiB refusal of a graph with functions, naming the Function
+    /// node whose nodes take up most of the expanded graph.
+    pub(super) fn too_much_wgsl(&self) -> MaterialGraphError {
+        let mut counts = vec![0_usize; self.authored.len()];
+        for &origin in &self.origin {
+            counts[origin] += 1;
+        }
+        let largest = (0..self.authored.len())
+            .filter(|&index| self.authored[index].1)
+            .max_by_key(|&index| counts[index]);
+        let Some(index) = largest else {
+            return MaterialGraphError::new(None, None, super::TOO_MUCH_WGSL);
+        };
+        let id = &self.authored[index].0;
+        MaterialGraphError::new(
+            Some(id),
+            None,
+            format!(
+                "With this function the connected graph produces more than 8 KiB of WGSL; it adds {} of the {} nodes. Simplify the function or the connections feeding the Output.",
+                counts[index],
+                self.graph.nodes.len()
+            ),
+        )
     }
 
     fn wire_error(&self, number: usize, message: String) -> MaterialGraphError {

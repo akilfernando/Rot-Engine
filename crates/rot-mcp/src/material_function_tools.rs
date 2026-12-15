@@ -27,7 +27,7 @@ fn function_schema() -> Value {
                 "description":"Named inputs a function node connects."},
             "nodes":{"type":"array","maxItems":rot_scene::MAX_MATERIAL_GRAPH_NODES,
                 "items":{"type":"object"},
-                "description":"Material graph nodes as in scene_material_set, plus {type: function_input, name, value_type} to read an input. No output, function or Float parameter node."},
+                "description":"Material graph nodes as in scene_material_set, plus {type: function_input, name, value_type} to read an input. A function node places another function file (3 levels deep from a material at most, never this file). No output node and no Float or Color parameter."},
             "output":object_schema(json!({
                 "type":value_type,
                 "source":{"type":["string","null"],"description":"The node ID the function returns."},

@@ -787,3 +787,9 @@ Particles and effects,not verified,"Preview collision and the Size Curve editor 
 Particles and effects,not verified,"on_particle_hit was not tried from a real AI client or in a packaged build on Windows; covered by player and engine tests",P5B-214,small,open
 Particles and effects,flaw,"In the Size Curve editor the value-axis labels 0.4 and 0 overlap at the bottom left of the plot",P5B-214,small,open
 Particles and effects,not verified,"100,000 particle bench read 2.09 ms before and 2.22 ms after the size curve with other builds running (load 7 to 13); not rerun on a quiet machine",P5B-214,small,open
+Shaders,left out,"Edit Function… is hidden while editing a function file, so an inner function is opened from Assets rather than from its card",P5B-215,small,open
+Shaders,left out,"A function file on disk keeps the nested copy it was saved with; the editor relinks it in memory and the file changes only when written again",P5B-215,small,open
+Shaders,left out,"After an inner function edit, function files that no open material places are not rechecked for the depth and size limits until they are next placed",P5B-215,small,open
+Shaders,not verified,"scene_color, time and the Color parameter ran on the Intel adapter only; the NVIDIA driver here reports a library version mismatch",P5B-215,small,open
+Shaders,not verified,"No human walkthrough of the Color parameter, nested functions or the outline scene; only injected ui_drive input and in-process tests",P5B-215,user,open
+Shaders,not verified,"A 9-tap scene_color blur at 1080p cost less than the run-to-run noise of whole-frame time on Intel (debug build under load); the composite pass has no GPU timer",P5B-215,small,open

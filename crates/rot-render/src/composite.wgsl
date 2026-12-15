@@ -26,6 +26,7 @@ struct Display {
     post_flags: vec4<f32>, // x: tonemapper (0 PBR Neutral, 1 ACES, 2 Reinhard, 3 None), y: bloom_intensity, z: ssao_enabled, w: fxaa_enabled
     grading_a: vec4<f32>,  // x: saturation, y: contrast, z: temperature, w: tint
     grading_b: vec4<f32>,  // x: vignette, y: inv_width, z: inv_height, w: debug_bypass (0 lit, 1 debug, 2 ao)
+    effect: vec4<f32>,     // x: seconds of game time for a screen color shader that takes them
 };
 @group(0) @binding(2) var<uniform> display: Display;
 @group(0) @binding(3) var selection_mask: texture_2d<f32>;

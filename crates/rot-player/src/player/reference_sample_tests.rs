@@ -428,6 +428,49 @@ fn screen_color_sample_switch_asks_for_the_stock_view() {
 }
 
 #[test]
+fn screen_color_sample_outline_reads_neighbours_and_time_then_switches() {
+    use rot_app::creation::{BuildScene, SceneCatalog};
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/screen-color");
+    let catalog = SceneCatalog::new(vec![
+        BuildScene {
+            scene_id: "outline-preview".into(),
+            file: "outline.scene.json".into(),
+            manifest: "app.json".into(),
+        },
+        BuildScene {
+            scene_id: "stock-preview".into(),
+            file: "stock.scene.json".into(),
+            manifest: "scenes/1/app.json".into(),
+        },
+    ])
+    .unwrap();
+    let root = rot_app::ResourceRoot::new(example.canonicalize().unwrap()).unwrap();
+    let mut run = play_with("screen-color", "outline.scene.json", |app| {
+        app.set_catalog(root, catalog)
+    });
+    step(&mut run, 1);
+    // The game plays the outline shader: four neighbour taps and the clock.
+    let scene = game(&run).component_scene().unwrap();
+    let source = scene
+        .screen_color
+        .as_deref()
+        .expect("the outline view has a shader");
+    assert!(source.contains("time: f32) -> vec3<f32>"), "{source}");
+    assert_eq!(source.matches("scene_color(uv").count(), 4, "{source}");
+    let shapes = scene
+        .objects
+        .iter()
+        .filter(|object| ["Crate", "Ball", "Pillar"].contains(&object.name.as_str()))
+        .count();
+    assert_eq!(shapes, 3, "the shapes the outline traces");
+    run.app_mut()
+        .dispatch_game_ui(UiInput::Click("switch".into()), Default::default())
+        .unwrap();
+    run.app_mut().collect_scene_request();
+    assert_eq!(run.app().queued_load.as_deref(), Some("stock.scene.json"));
+}
+
+#[test]
 fn beacon_workshop_sample_rolls_the_cart_into_the_kiln_room() {
     // The kiln's baked Light Probe, as the built game draws it.
     let kiln_light = |run: &Run, point: [f32; 3]| {
@@ -497,6 +540,59 @@ fn belt_crossing_sample_courier_crosses_both_conveyors_to_receiving() {
         text(&run, "status-ui_text").as_deref(),
         Some("Delivery received")
     );
+}
+
+#[test]
+fn belt_crossing_sample_crates_share_one_graph_in_two_colours() {
+    use rot_scene::MaterialNodeKind;
+    let run = play("belt-crossing", "loading-bay.scene.json");
+    let scene = game(&run).component_scene().unwrap();
+    let material = |id: &str| &scene.materials[id];
+    let (red, teal) = (
+        material("material-belt-crossing-red-crate"),
+        material("material-belt-crossing-teal-crate"),
+    );
+    // One graph and one shader, with a Color parameter each instance sets.
+    assert_eq!(red.surface_shader, teal.surface_shader);
+    let shader = red.surface_shader.as_deref().expect("the graph compiles");
+    assert!(shader.contains("paint: vec3<f32>"), "{shader}");
+    assert_eq!(red.shader_parameters["paint"], [0.72, 0.12, 0.08, 0.0]);
+    assert_eq!(teal.shader_parameters["paint"], [0.08, 0.48, 0.52, 0.0]);
+    // Its Stripe Mask function places Belt Scroll.
+    let graph = red.material_graph.as_ref().unwrap().authored();
+    let inner: Vec<_> = graph
+        .nodes
+        .iter()
+        .filter_map(|node| match &node.kind {
+            MaterialNodeKind::Function { function, body, .. }
+                if function == "matfn-belt-crossing-stripe-mask" =>
+            {
+                Some(body)
+            }
+            _ => None,
+        })
+        .flat_map(|body| &body.nodes)
+        .filter_map(|node| match &node.kind {
+            MaterialNodeKind::Function { function, .. } => Some(function.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(inner, ["matfn-belt-crossing-belt-scroll"]);
+    let painted = |id: &str| {
+        scene
+            .objects
+            .iter()
+            .filter(|object| {
+                object.components.iter().any(|component| {
+                    matches!(&component.kind,
+                        rot_scene::component_scene::Component::MeshRenderer { material, .. }
+                            if material.as_deref() == Some(id))
+                })
+            })
+            .count()
+    };
+    assert_eq!(painted("material-belt-crossing-red-crate"), 1);
+    assert_eq!(painted("material-belt-crossing-teal-crate"), 2);
 }
 
 #[test]

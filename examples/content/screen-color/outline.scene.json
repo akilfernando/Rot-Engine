@@ -1,0 +1,480 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "outline-preview",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Display Camera",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            2.4,
+            6.2
+          ],
+          "rotation": [
+            -0.34,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "type": "camera",
+            "enabled": true,
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 46.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            -0.9,
+            -0.55,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "type": "light",
+            "enabled": true,
+            "color": [
+              1,
+              0.96,
+              0.88
+            ],
+            "intensity": 1.6,
+            "kind": {
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "standard",
+                "depth_bias_texels": 0.8,
+                "normal_bias_texels": 0.7
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            -0.25,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            9,
+            0.5,
+            7
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh_renderer",
+            "type": "mesh_renderer",
+            "enabled": true,
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.44,
+              0.46,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "crate",
+        "name": "Crate",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            -1.8,
+            0.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0.5,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-mesh_renderer",
+            "type": "mesh_renderer",
+            "enabled": true,
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.38,
+              0.2,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ball",
+        "name": "Ball",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0.6,
+            0.4
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.2,
+            1.2,
+            1.2
+          ]
+        },
+        "components": [
+          {
+            "id": "ball-mesh_renderer",
+            "type": "mesh_renderer",
+            "enabled": true,
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              0.2,
+              0.52,
+              0.78,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pillar",
+        "name": "Pillar",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            1.9,
+            0.9,
+            -0.3
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.7,
+            0.9,
+            0.7
+          ]
+        },
+        "components": [
+          {
+            "id": "pillar-mesh_renderer",
+            "type": "mesh_renderer",
+            "enabled": true,
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              0.55,
+              0.7,
+              0.35,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "overlay",
+        "name": "HUD Canvas",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "overlay-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true,
+            "reference_height": 720
+          }
+        ]
+      },
+      {
+        "id": "badge",
+        "name": "HUD Gold Badge",
+        "parent": "overlay",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "badge-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "offset_min": [
+              26,
+              30
+            ],
+            "offset_max": [
+              118,
+              103
+            ]
+          },
+          {
+            "id": "badge-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.91,
+              0.62,
+              0.15,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "switch",
+        "name": "Next View Button",
+        "parent": "overlay",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "switch-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -120,
+              -34
+            ],
+            "offset_max": [
+              120,
+              34
+            ]
+          },
+          {
+            "id": "switch-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.32,
+              0.32,
+              0.38,
+              1.0
+            ]
+          },
+          {
+            "id": "switch-ui_button",
+            "type": "ui_button",
+            "enabled": true
+          },
+          {
+            "id": "switch-script",
+            "type": "script",
+            "enabled": true,
+            "binding": {
+              "object_id": "switch",
+              "source_id": "switch-source",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "switch-label",
+        "name": "Next View Label",
+        "parent": "switch",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "switch-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "switch-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Next View",
+            "font_size": 25
+          }
+        ]
+      }
+    ],
+    "gameplay_camera": "camera-camera",
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0
+    },
+    "background": [
+      0.2,
+      0.27,
+      0.34
+    ],
+    "ambient": {
+      "color": [
+        0.85,
+        0.92,
+        1
+      ],
+      "intensity": 0.55
+    },
+    "screen_color": "// Outline: compare the scene two pixels left and right, above and below.\n// Where the brightness changes sharply, draw a line that pulses with time.\nfn screen_color(rgb: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32> {\n    let step_x = vec2<f32>(0.0016, 0.0);\n    let step_y = vec2<f32>(0.0, 0.0028);\n    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);\n    let left = dot(scene_color(uv - step_x), luma);\n    let right = dot(scene_color(uv + step_x), luma);\n    let above = dot(scene_color(uv - step_y), luma);\n    let below = dot(scene_color(uv + step_y), luma);\n    let edge = abs(left - right) + abs(above - below);\n    let pulse = 0.65 + 0.35 * sin(time * 3.0);\n    let line = vec3<f32>(1.0, 0.86, 0.32) * pulse;\n    return mix(rgb, line, smoothstep(0.06, 0.18, edge));\n}\n"
+  }
+}

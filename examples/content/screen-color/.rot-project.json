@@ -11,6 +11,10 @@
     {
       "file": "stock.scene.json",
       "scene_id": "stock-preview"
+    },
+    {
+      "file": "outline.scene.json",
+      "scene_id": "outline-preview"
     }
   ],
   "player": {

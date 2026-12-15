@@ -131,7 +131,7 @@ fn shape(field: &str) -> Value {
         "fog" => fog_schema(),
         "post_process" => post_process_schema(),
         "screen_color" => {
-            json!({"type":["string","null"],"maxLength":rot_scene::MAX_SCREEN_COLOR_BYTES,"description":"Scene WGSL source (8 KiB UTF-8 maximum), or null to clear."})
+            json!({"type":["string","null"],"maxLength":rot_scene::MAX_SCREEN_COLOR_BYTES,"description":"Scene WGSL source (8 KiB UTF-8 maximum), or null to clear: fn screen_color(rgb: vec3<f32>, uv: vec2<f32>[, time: f32]) -> vec3<f32> with only lets and one return. rgb is the tone-mapped pixel at uv (0..1, y down); time is seconds of game time (still in Edit unless Animate Materials is on). scene_color(uv) -> vec3<f32> returns the tone-mapped scene at another uv, held at the screen edge; at most 16 calls."})
         }
         "shadow_distance" => json!({"type":["number","null"],
             "minimum":rot_scene::SHADOW_DISTANCE_RANGE.start(),
