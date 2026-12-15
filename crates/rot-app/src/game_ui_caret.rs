@@ -86,8 +86,7 @@ fn is_word(segment: &str) -> bool {
 /// The start of the word before `at`: Ctrl+Left.
 pub(crate) fn previous_word(text: &str, at: usize) -> usize {
     text.split_word_bound_indices()
-        .filter(|(start, segment)| *start < at && is_word(segment))
-        .last()
+        .rfind(|(start, segment)| *start < at && is_word(segment))
         .map_or(0, |(start, _)| start)
 }
 

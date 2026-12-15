@@ -55,7 +55,7 @@ fn input_sample_takes_a_letter_fixed_in_the_middle_of_the_name() {
     let mut runtime = start();
     let context = egui::Context::default();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
-    let mut pass = |runtime: &mut rot_app::Runtime<PlayerApp>, events| {
+    let pass = |runtime: &mut rot_app::Runtime<PlayerApp>, events| {
         let mut output = context.run_ui(
             egui::RawInput {
                 screen_rect: Some(screen),
