@@ -772,3 +772,9 @@ Timeline and cinematics,left out,The Animation Player card's clip sheet moves ke
 Timeline and cinematics,left out,Lua UI tweens (set_position and similar) still take linear/smooth/step only; ease_in/ease_out/curve are not offered there,P5B-211,small,open
 Timeline and cinematics,not verified,"The Curves view and key curve plot were driven by injected events and tests; no person has dragged them, and the Curves keyboard path was not checked",P5B-211,user,open
 Timeline and cinematics,not verified,The new MCP-visible curve field was tested through ai_command in-process; no real AI client authored a curve in this package,P5B-211,small,open
+Particles and effects,left out,"Curves only for size: speed, rotation, colour and noise have none, and there is no random value between two curves as in Unity",P5B-214,package,open
+Particles and effects,flaw,"Collision casts a ray, not a sphere: a resting particle that grows sinks into the surface, and a fast large one can clip an edge",P5B-214,package,open
+Particles and effects,flaw,"A particle resting on a surface hits it every tick, so on_particle_hit hears it every tick until Lifetime Loss ends it",P5B-214,small,open
+Particles and effects,left out,"Scene preview colliders stay where the scene places them; bodies that move in Play, and scripts, do not move them",P5B-214,small,open
+Particles and effects,not verified,"Preview collision and the Size Curve editor were checked with injected events and screenshots, not by a person in the editor",P5B-214,user,open
+Particles and effects,not verified,"on_particle_hit was not tried from a real AI client or in a packaged build on Windows; covered by player and engine tests",P5B-214,small,open

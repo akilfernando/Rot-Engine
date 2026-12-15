@@ -107,6 +107,7 @@ TEST_INPUTS = (
         "Planter", "Railing", "Roof", "Stairs", "Wall", "Wall Door", "Wall Window",
     ) for suffix in ("", ".rotmeta")),
     "examples/content/navigation/Assets/patrol.lua",
+    "examples/content/particle-collision/Assets/floor-hits.lua",
     "examples/content/terrain/Assets/Hills.terrain",
     "examples/rot-platformer/Assets/runner.glb",
     "examples/rot-platformer/Assets/runner.glb.rotmeta",

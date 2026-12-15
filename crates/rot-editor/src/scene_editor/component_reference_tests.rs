@@ -400,6 +400,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             w("shape", &[T::ParticleShape, T::ParticleAngle, T::ComponentRadius, T::ComponentSize], "the Shape section is open"),
             w("color_over_lifetime", &[T::ParticleColorKey, T::ParticleTime], COLOR_LIFE),
             w("size_over_lifetime", &[T::ParticleStart, T::ParticleEnd], SIZE_LIFE),
+            w("size_curve", &[T::ParticleSizeCurve, T::ParticleSizeMultiplier, T::ScriptCurvePreset, T::ScriptCurveTime, T::ScriptCurveValue, T::ScriptCurveEase], SIZE_LIFE),
             w("texture", &[T::UiTexture], RENDERER),
             w("blend", &[T::ParticleBlend, T::ParticleAlpha, T::ParticleAdditive], RENDERER),
             w("collision", &[T::ParticleCollisionEnabled, T::ParticleBounce, T::ParticleLifetimeLoss, T::ParticleRadiusScale], "the Collision section is open"),

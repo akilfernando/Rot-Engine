@@ -3137,13 +3137,85 @@ mod tests {
         assert_eq!(hint(&runtime), "Drag the list or its bar");
     }
 
+    /// The fountain scene with its hit-counting script, as a build holds it.
+    fn baked_fountain() -> ComponentScene {
+        let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/particle-collision")
+            .canonicalize()
+            .unwrap();
+        let mut scene =
+            ComponentScene::read_project_scene(&example.join("fountain.scene.json")).unwrap();
+        let path = "Assets/floor-hits.lua";
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                assert_eq!(id, "particle-collision-floor-hits-lua");
+                let file = rot_scene::component_scene::ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: path.into(),
+                    text: std::fs::read_to_string(example.join(path)).unwrap(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
+        scene
+    }
+
+    #[test]
+    fn fountain_sample_counts_floor_hits_the_same_in_the_player_and_editor_play() {
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let app = PlayerApp::from_component_scene(
+            "Fountain".into(),
+            Box::new(baked_fountain()),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        let shown = |game: &rot_behavior::Runtime| {
+            game.draw_frame()
+                .ui()
+                .and_then(|ui| ui.overrides.get("floor-hits-text"))
+                .and_then(|text| text.text.clone())
+                .unwrap_or_else(|| "Floor hits: 0".into())
+        };
+        let count = |text: &str| {
+            text.strip_prefix("Floor hits: ")
+                .and_then(|count| count.parse::<u64>().ok())
+                .unwrap_or_else(|| panic!("{text}"))
+        };
+        let mut texts = Vec::new();
+        for _ in 0..240 {
+            runtime.step().unwrap();
+            texts.push(shown(runtime.app().runtime.as_ref().unwrap()));
+        }
+        let counts: Vec<u64> = texts.iter().map(|text| count(text)).collect();
+        eprintln!("floor hits after 1, 2.5 and 4 s: {} {} {}", counts[59], counts[149], counts[239]);
+        // Drops rise and fall for about 1.3 s before the first lands.
+        assert_eq!(counts[60], 0, "{counts:?}");
+        assert!(counts.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert!(counts[239] > counts[150] && counts[150] > 0, "{counts:?}");
+        // Editor Play steps the same scene in the behaviour engine and shows
+        // the same count tick by tick.
+        let mut engine = rot_behavior::Engine::new(rot_behavior::Limits {
+            fixed_dt: dt.as_secs_f64(),
+            ..Default::default()
+        })
+        .unwrap();
+        let mut editor = engine.reset_component(&baked_fountain(), 0).unwrap();
+        for (tick, text) in texts.iter().enumerate() {
+            engine.step(&mut editor).unwrap();
+            assert_eq!(shown(&editor), *text, "editor Play tick {tick}");
+        }
+    }
+
     #[test]
     fn collision_sample_keeps_its_sparks_above_the_floor() {
-        use std::path::Path;
-        let example =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/particle-collision");
-        let scene =
-            ComponentScene::read_project_scene(&example.join("fountain.scene.json")).unwrap();
+        let scene = baked_fountain();
         let dt = rot_behavior::DEFAULT_FIXED_TICK;
         let app = PlayerApp::from_component_scene(
             "Fountain".into(),

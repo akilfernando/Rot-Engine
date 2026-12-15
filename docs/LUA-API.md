@@ -81,6 +81,7 @@ Return a table with at least one callback or a `functions` table of functions ot
 | `on_collision_exit(transform, properties, other, host)` | Runs when solid collider contact with `other` ends. |
 | `on_trigger_enter(transform, properties, other, host)` | Runs when a sensor overlap with `other` begins. |
 | `on_trigger_exit(transform, properties, other, host)` | Runs when a sensor overlap with `other` ends. |
+| `on_particle_hit(transform, properties, hit, host)` | Runs on scripts on a Particle System's object for each hit of one of its particles on a solid collider. `hit` is `{position, normal, object, object_id}`. See [Particle System](#particle-system). |
 
 `on_late_update` is Unity's `LateUpdate`. In it, `Object.transform`,
 `Object.world_transform` and `host.self` read the local poses that
@@ -1261,8 +1262,36 @@ The system's Max Particles and the scene-wide safety ceiling of 1,000,000
 live particles apply to both scripted and automatic emission. Emission
 time and particle ages use scaled simulation time. Explicit calls can
 emit during a paused UI callback. Particles a script emits fire the
-system's sub emitters like any others; scripts get no callback when a
-particle dies or hits.
+system's sub emitters like any others. Scripts get no callback when a
+particle dies.
+
+A script on the object of a Particle System with **Collide With World**
+on may define `on_particle_hit(transform, properties, hit, host)`. It runs
+once for each hit, before `on_update` of the tick after the hit, in a
+fixed order: systems by component ID, then particles in the order they
+were emitted, then the object's scripts in their order. `hit.position`
+is the world-space point the particle hit and `hit.normal` the surface
+normal there, each a 1-based sequence of three numbers. `hit.object` is
+an Object handle for what was hit and `hit.object_id` its ID; both are
+`nil` if that object is gone. A particle resting on a surface hits it
+every tick, so give the system some **Lifetime Loss** when only first
+contacts matter.
+
+```lua
+return {
+  on_particle_hit = function(transform, properties, hit, host)
+    if hit.object_id == "floor" then
+      host.log("splash at " .. hit.position[1] .. ", " .. hit.position[3])
+    end
+  end,
+}
+```
+
+A scene delivers at most 4,096 hits a tick across all systems. Further
+hits that tick are dropped and counted, and the Console warns once a Play.
+A system whose object has no `on_particle_hit` keeps no hits and costs
+nothing more. Editor Play and built games deliver the same hits in the
+same order.
 
 ### Line Renderer
 
