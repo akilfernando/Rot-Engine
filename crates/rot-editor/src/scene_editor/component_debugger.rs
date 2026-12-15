@@ -263,10 +263,9 @@ impl ComponentWorkspace {
                     .script_stop_page(args, offset)
                     .map_err(runtime_failure)?;
                 // Watches read the pinned stop's own copy, in its stopped frame.
-                let stop = self
-                    .runtime
-                    .debug_snapshot()
-                    .filter(|stop| page["stop_id"] == stop.stop.get().to_string());
+                let stop = self.runtime.debug_snapshot().filter(|stop| {
+                    page["stop_id"].as_str().and_then(|id| id.parse().ok()) == Some(stop.stop.get())
+                });
                 page["watches"] = self.watch_report(stop.as_deref(), 0);
                 page
             }

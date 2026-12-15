@@ -811,4 +811,4 @@ Profiling and debugging,left out,"Watches read the picked frame's locals only: u
 Profiling and debugging,left out,"MCP reports watch values for the stopped frame only; script_debugger_inspect has no frame argument",P5B-219,small,open
 Profiling and debugging,not verified,"Rot Yard has no Lua function of its own to step into; the recorded run used a copy of the Lift scene with a helper added to Sliding Gate Motion.lua",P5B-219,small,open
 Profiling and debugging,not verified,"Step Into, Step Out and watches were checked with tests and injected events, not by a person in the editor",P5B-219,user,open
-Profiling and debugging,not verified,"F10, F11 and Shift+F11 were checked with injected key events in a test; in the ui_drive window on workspace 2, Play Ctrl+P and the debugger keys did not act (the window was unfocused), so the recorded run used the buttons",P5B-219,small,open
+Profiling and debugging,not verified,"F10, F11 and Shift+F11 were checked by injected key events; in the unfocused ui_drive window no shortcut acted, so the recorded run used the buttons",P5B-219,small,open
