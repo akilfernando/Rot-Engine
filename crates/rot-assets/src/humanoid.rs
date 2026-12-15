@@ -1,7 +1,7 @@
-//! The standard humanoid skeleton: 22 bones, named as Unity's Humanoid
-//! avatar names them, and an automatic map from the bone names common rigs
-//! use. Clip retargeting reads a model's whole map; Create Ragdoll reads
-//! single names through [`bone_of`].
+//! The standard humanoid skeleton: 22 body bones and 30 finger bones, named
+//! as Unity's Humanoid avatar names them, and an automatic map from the bone
+//! names common rigs use. Clip retargeting reads a model's whole map; Create
+//! Ragdoll reads single names through [`bone_of`].
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -40,13 +40,53 @@ pub enum HumanBone {
     RightLowerLeg,
     RightFoot,
     RightToes,
+    LeftThumbProximal,
+    LeftThumbIntermediate,
+    LeftThumbDistal,
+    LeftIndexProximal,
+    LeftIndexIntermediate,
+    LeftIndexDistal,
+    LeftMiddleProximal,
+    LeftMiddleIntermediate,
+    LeftMiddleDistal,
+    LeftRingProximal,
+    LeftRingIntermediate,
+    LeftRingDistal,
+    LeftLittleProximal,
+    LeftLittleIntermediate,
+    LeftLittleDistal,
+    RightThumbProximal,
+    RightThumbIntermediate,
+    RightThumbDistal,
+    RightIndexProximal,
+    RightIndexIntermediate,
+    RightIndexDistal,
+    RightMiddleProximal,
+    RightMiddleIntermediate,
+    RightMiddleDistal,
+    RightRingProximal,
+    RightRingIntermediate,
+    RightRingDistal,
+    RightLittleProximal,
+    RightLittleIntermediate,
+    RightLittleDistal,
+}
+
+/// A finger of a hand, thumb first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Finger {
+    Thumb,
+    Index,
+    Middle,
+    Ring,
+    Little,
 }
 
 /// Standard bone to node path, as a model's `humanoid` map stores it.
 pub type HumanoidMap = BTreeMap<HumanBone, String>;
 
 impl HumanBone {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 52] = [
         Self::Hips,
         Self::Spine,
         Self::Chest,
@@ -69,6 +109,36 @@ impl HumanBone {
         Self::RightLowerLeg,
         Self::RightFoot,
         Self::RightToes,
+        Self::LeftThumbProximal,
+        Self::LeftThumbIntermediate,
+        Self::LeftThumbDistal,
+        Self::LeftIndexProximal,
+        Self::LeftIndexIntermediate,
+        Self::LeftIndexDistal,
+        Self::LeftMiddleProximal,
+        Self::LeftMiddleIntermediate,
+        Self::LeftMiddleDistal,
+        Self::LeftRingProximal,
+        Self::LeftRingIntermediate,
+        Self::LeftRingDistal,
+        Self::LeftLittleProximal,
+        Self::LeftLittleIntermediate,
+        Self::LeftLittleDistal,
+        Self::RightThumbProximal,
+        Self::RightThumbIntermediate,
+        Self::RightThumbDistal,
+        Self::RightIndexProximal,
+        Self::RightIndexIntermediate,
+        Self::RightIndexDistal,
+        Self::RightMiddleProximal,
+        Self::RightMiddleIntermediate,
+        Self::RightMiddleDistal,
+        Self::RightRingProximal,
+        Self::RightRingIntermediate,
+        Self::RightRingDistal,
+        Self::RightLittleProximal,
+        Self::RightLittleIntermediate,
+        Self::RightLittleDistal,
     ];
 
     pub fn label(self) -> &'static str {
@@ -95,24 +165,88 @@ impl HumanBone {
             Self::RightLowerLeg => "Right Lower Leg",
             Self::RightFoot => "Right Foot",
             Self::RightToes => "Right Toes",
+            Self::LeftThumbProximal => "Left Thumb Proximal",
+            Self::LeftThumbIntermediate => "Left Thumb Intermediate",
+            Self::LeftThumbDistal => "Left Thumb Distal",
+            Self::LeftIndexProximal => "Left Index Proximal",
+            Self::LeftIndexIntermediate => "Left Index Intermediate",
+            Self::LeftIndexDistal => "Left Index Distal",
+            Self::LeftMiddleProximal => "Left Middle Proximal",
+            Self::LeftMiddleIntermediate => "Left Middle Intermediate",
+            Self::LeftMiddleDistal => "Left Middle Distal",
+            Self::LeftRingProximal => "Left Ring Proximal",
+            Self::LeftRingIntermediate => "Left Ring Intermediate",
+            Self::LeftRingDistal => "Left Ring Distal",
+            Self::LeftLittleProximal => "Left Little Proximal",
+            Self::LeftLittleIntermediate => "Left Little Intermediate",
+            Self::LeftLittleDistal => "Left Little Distal",
+            Self::RightThumbProximal => "Right Thumb Proximal",
+            Self::RightThumbIntermediate => "Right Thumb Intermediate",
+            Self::RightThumbDistal => "Right Thumb Distal",
+            Self::RightIndexProximal => "Right Index Proximal",
+            Self::RightIndexIntermediate => "Right Index Intermediate",
+            Self::RightIndexDistal => "Right Index Distal",
+            Self::RightMiddleProximal => "Right Middle Proximal",
+            Self::RightMiddleIntermediate => "Right Middle Intermediate",
+            Self::RightMiddleDistal => "Right Middle Distal",
+            Self::RightRingProximal => "Right Ring Proximal",
+            Self::RightRingIntermediate => "Right Ring Intermediate",
+            Self::RightRingDistal => "Right Ring Distal",
+            Self::RightLittleProximal => "Right Little Proximal",
+            Self::RightLittleIntermediate => "Right Little Intermediate",
+            Self::RightLittleDistal => "Right Little Distal",
         }
     }
 
-    /// The fifteen bones Unity's Humanoid avatar requires.
+    /// The fifteen bones Unity's Humanoid avatar requires. Every finger
+    /// bone is optional.
     pub fn required(self) -> bool {
-        !matches!(
-            self,
-            Self::Chest
-                | Self::UpperChest
-                | Self::Neck
-                | Self::LeftShoulder
-                | Self::RightShoulder
-                | Self::LeftToes
-                | Self::RightToes
-        )
+        self.finger().is_none()
+            && !matches!(
+                self,
+                Self::Chest
+                    | Self::UpperChest
+                    | Self::Neck
+                    | Self::LeftShoulder
+                    | Self::RightShoulder
+                    | Self::LeftToes
+                    | Self::RightToes
+            )
+    }
+
+    /// A finger bone's finger and segment, 0 nearest the hand.
+    pub fn finger(self) -> Option<(Finger, u8)> {
+        let finger = (self as usize).checked_sub(22)? % 15;
+        let which = [
+            Finger::Thumb,
+            Finger::Index,
+            Finger::Middle,
+            Finger::Ring,
+            Finger::Little,
+        ][finger / 3];
+        Some((which, (finger % 3) as u8))
+    }
+
+    /// The finger bone of `side`, `finger` and `segment` (0 to 2).
+    pub fn of_finger(side: Side, finger: Finger, segment: u8) -> Option<Self> {
+        if segment > 2 {
+            return None;
+        }
+        let hand = match side {
+            Side::Left => 22,
+            Side::Right => 37,
+        };
+        Some(Self::ALL[hand + finger as usize * 3 + usize::from(segment)])
     }
 
     pub fn side(self) -> Option<Side> {
+        if self.finger().is_some() {
+            return Some(if (self as usize) < 37 {
+                Side::Left
+            } else {
+                Side::Right
+            });
+        }
         match self {
             Self::LeftShoulder
             | Self::LeftUpperArm
@@ -165,6 +299,11 @@ pub fn bone_of(name: &str) -> Option<HumanBone> {
             }
         }
     }
+    if let Some(side) = side {
+        if let Some((finger, segment)) = finger_of(&core) {
+            return HumanBone::of_finger(side, finger, segment);
+        }
+    }
     let core = core.trim_end_matches(|c: char| c.is_ascii_digit());
     let sided = |left, right| match side {
         Some(Side::Left) => Some(left),
@@ -193,6 +332,61 @@ pub fn bone_of(name: &str) -> Option<HumanBone> {
         (Some(_), "toe" | "toes" | "toebase" | "ball") => sided(LeftToes, RightToes),
         _ => None,
     }
+}
+
+/// A finger and segment from a name's core, its side already taken off:
+/// Mixamo `HandIndex1`, Unreal `index_01`, Blender `f_index.01` and
+/// `thumb.01`, 3ds Max Biped `Finger0`, `Finger01` and `Finger12` (finger,
+/// then segment), and Unity `IndexProximal`. Segments count from 1 except
+/// in Biped names; a fourth segment or an `_end` node is not a bone.
+fn finger_of(core: &str) -> Option<(Finger, u8)> {
+    let rest = core.strip_prefix("hand").unwrap_or(core);
+    if let Some(digits) = rest.strip_prefix("finger") {
+        let digits = digits.as_bytes();
+        if !(1..=2).contains(&digits.len()) || !digits.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        let finger = [
+            Finger::Thumb,
+            Finger::Index,
+            Finger::Middle,
+            Finger::Ring,
+            Finger::Little,
+        ]
+        .get(usize::from(digits[0] - b'0'))
+        .copied()?;
+        let segment = digits.get(1).map_or(0, |digit| digit - b'0');
+        return (segment <= 2).then_some((finger, segment));
+    }
+    const WORDS: [(&str, Finger); 7] = [
+        ("thumb", Finger::Thumb),
+        ("index", Finger::Index),
+        ("middle", Finger::Middle),
+        ("ring", Finger::Ring),
+        ("pinky", Finger::Little),
+        ("pinkie", Finger::Little),
+        ("little", Finger::Little),
+    ];
+    let rest = rest
+        .strip_prefix('f')
+        .filter(|after| WORDS.iter().any(|(word, _)| after.starts_with(word)))
+        .unwrap_or(rest);
+    let (finger, segment) = WORDS
+        .iter()
+        .find_map(|(word, finger)| rest.strip_prefix(word).map(|segment| (*finger, segment)))?;
+    let segment = match segment {
+        "proximal" => 0,
+        "intermediate" => 1,
+        "distal" => 2,
+        digits if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) => {
+            match digits.parse::<u8>().ok()? {
+                number @ 1..=3 => number - 1,
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    Some((finger, segment))
 }
 
 /// A model's nodes depth first, parents before children and siblings in
@@ -224,16 +418,8 @@ pub fn hierarchy_order(info: &ModelInfo) -> Vec<&str> {
 /// order wins each bone; numbered spine bones fill Spine, Chest and Upper
 /// Chest in turn.
 pub fn auto_map(info: &ModelInfo) -> HumanoidMap {
-    let joints: Vec<&str> = info
-        .skins
-        .iter()
-        .flat_map(|skin| skin.joints.iter().map(String::as_str))
-        .collect();
     let mut map = HumanoidMap::new();
-    for path in hierarchy_order(info) {
-        if !joints.is_empty() && !joints.contains(&path) {
-            continue;
-        }
+    for path in candidates(info) {
         let Some(bone) = bone_of(&info.nodes[path].name) else {
             continue;
         };
@@ -253,7 +439,8 @@ pub fn auto_map(info: &ModelInfo) -> HumanoidMap {
 
 /// What the Humanoid list shows: the automatic map with the model's edited
 /// entries over it, the required bones nothing maps, and why an edited
-/// entry was not used.
+/// entry was not used. An edited entry with an empty path maps the bone to
+/// no node.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Humanoid {
     pub bones: HumanoidMap,
@@ -261,12 +448,42 @@ pub struct Humanoid {
     pub problems: Vec<String>,
 }
 
+/// The nodes a bone can map to, in hierarchy order: the skin's joints in a
+/// skinned model, else every node.
+pub fn candidates(info: &ModelInfo) -> Vec<&str> {
+    let joints: Vec<&str> = info
+        .skins
+        .iter()
+        .flat_map(|skin| skin.joints.iter().map(String::as_str))
+        .collect();
+    hierarchy_order(info)
+        .into_iter()
+        .filter(|path| joints.is_empty() || joints.contains(path))
+        .collect()
+}
+
+/// Check edited entries for `info` before they are written: each names a
+/// node of the model, or is empty for no node.
+pub fn validate_edits(info: &ModelInfo, edits: &HumanoidMap) -> Result<(), AssetError> {
+    for (bone, path) in edits {
+        if !path.is_empty() && !info.nodes.contains_key(path) {
+            return Err(error(format!(
+                "Humanoid {} names {path:?}, which is not a node of this model.",
+                bone.label()
+            )));
+        }
+    }
+    Ok(())
+}
+
 impl Humanoid {
     pub fn of(info: &ModelInfo) -> Self {
         let mut bones = auto_map(info);
         let mut problems = Vec::new();
         for (bone, path) in &info.humanoid {
-            if info.nodes.contains_key(path) {
+            if path.is_empty() {
+                bones.remove(bone);
+            } else if info.nodes.contains_key(path) {
                 bones.insert(*bone, path.clone());
             } else {
                 problems.push(format!(

@@ -1,17 +1,104 @@
 //! A model's Humanoid list and Take Clips From in the asset Inspector. The
-//! list shows the node each standard bone maps to; Take Clips From names
-//! the models whose clips this one gets retargeted copies of. The setting
-//! is written to the model's sidecar through project history, so Edit →
-//! Undo restores it, and the Assets watcher re-imports the model.
+//! list shows the node each standard bone maps to, with a picker to change
+//! it; Take Clips From names the models whose clips this one gets
+//! retargeted copies of. Both are written to the model's sidecar through
+//! project history, so Edit → Undo restores them, and the Assets watcher
+//! re-imports the model.
 use super::ComponentWorkspace;
 use crate::{editor_theme, strings::Text};
 use eframe::egui;
 use rot_assets::{AssetStore, ModelInfo};
 use rot_scene::{
     component_scene::ProjectPlayerEdit,
-    humanoid::{HumanBone, Humanoid},
+    humanoid::{HumanBone, Humanoid, HumanoidMap},
     SceneError,
 };
+
+/// One side of a Humanoid map Undo step: the model's edited bones.
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ModelHumanoidHistory {
+    humanoid_model: String,
+    source: String,
+    #[serde(default, skip_serializing_if = "HumanoidMap::is_empty")]
+    humanoid: HumanoidMap,
+}
+
+impl ModelHumanoidHistory {
+    pub(super) fn edit(
+        id: &str,
+        source: &str,
+        before: &HumanoidMap,
+        after: &HumanoidMap,
+    ) -> Result<Option<ProjectPlayerEdit>, SceneError> {
+        if before == after {
+            return Ok(None);
+        }
+        let encode = |humanoid: &HumanoidMap| {
+            serde_json::to_vec(&Self {
+                humanoid_model: id.into(),
+                source: source.into(),
+                humanoid: humanoid.clone(),
+            })
+            .map(Into::into)
+            .map_err(|failure| SceneError::Invalid(failure.to_string()))
+        };
+        Ok(Some(ProjectPlayerEdit {
+            before: encode(before)?,
+            after: encode(after)?,
+        }))
+    }
+
+    /// Undo or Redo: write `after` to the sidecar if it still holds `self`.
+    pub(super) fn publish(
+        &self,
+        after: &Self,
+        store: Option<&AssetStore>,
+    ) -> Result<(), SceneError> {
+        if self.humanoid_model != after.humanoid_model || self.source != after.source {
+            return Err(SceneError::Invalid(
+                "Humanoid history identity changed.".into(),
+            ));
+        }
+        store
+            .ok_or_else(|| SceneError::Invalid(Text::AssetsLoading.plain().into()))?
+            .edit_model_humanoid(
+                &self.humanoid_model,
+                &self.source,
+                &self.humanoid,
+                &after.humanoid,
+            )
+            .map_err(|failure| SceneError::Invalid(failure.to_string()))
+    }
+}
+
+/// A change asked for in the Humanoid list.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum HumanoidPick {
+    /// Map the bone to the node at this path, or to none when empty.
+    Set(HumanBone, String),
+    /// Clear every edited bone: the automatic map again.
+    Reset,
+}
+
+impl HumanoidPick {
+    /// The model's edited bones after the pick.
+    pub(super) fn apply(&self, model: &ModelInfo) -> HumanoidMap {
+        match self {
+            Self::Reset => HumanoidMap::new(),
+            Self::Set(bone, path) => {
+                let mut edits = model.humanoid.clone();
+                edits.insert(*bone, path.clone());
+                // An entry that agrees with the automatic map is not kept.
+                let automatic = rot_scene::humanoid::auto_map(model);
+                if automatic.get(bone).map_or("", String::as_str) == path {
+                    edits.remove(bone);
+                }
+                edits
+            }
+        }
+    }
+}
 
 /// One side of a Take Clips From Undo step. Its field names differ from the
 /// other import histories', so each entry reads back as its own kind.
@@ -101,35 +188,129 @@ fn shows_humanoid(model: &ModelInfo, humanoid: &Humanoid) -> bool {
     !humanoid.bones.is_empty() || !model.retarget_from.is_empty()
 }
 
-/// The read-only Humanoid list: each standard bone and the node it maps
-/// to, the required bones nothing maps, and edited entries that were not
-/// used.
-pub(super) fn humanoid_list(ui: &mut egui::Ui, model: &ModelInfo, humanoid: &Humanoid) {
+/// One bone's row: its label and a picker of the model's nodes.
+fn bone_row(
+    ui: &mut egui::Ui,
+    model: &ModelInfo,
+    humanoid: &Humanoid,
+    candidates: &[&str],
+    bone: HumanBone,
+    pick: &mut Option<HumanoidPick>,
+) {
     let palette = editor_theme::colors(ui);
-    egui::Grid::new(("model-humanoid", &model.id))
-        .num_columns(2)
-        .striped(true)
-        .show(ui, |ui| {
-            for bone in HumanBone::ALL {
-                ui.label(bone.label());
-                match humanoid.bones.get(&bone) {
-                    Some(path) => {
-                        let name = model
-                            .nodes
-                            .get(path)
-                            .map_or(path.as_str(), |node| node.name.as_str());
-                        ui.label(name).on_hover_text(path);
-                    }
-                    None if bone.required() => {
-                        ui.colored_label(palette.warning, Text::ModelHumanoidMissing.plain());
-                    }
-                    None => {
-                        ui.weak(Text::ModelHumanoidNone.plain());
-                    }
-                }
-                ui.end_row();
+    let name_of = |path: &str| {
+        model
+            .nodes
+            .get(path)
+            .map_or(path.to_owned(), |node| node.name.clone())
+    };
+    let label = ui.label(bone.label());
+    let current = humanoid.bones.get(&bone);
+    let shown = match current {
+        Some(path) => egui::RichText::new(name_of(path)),
+        None if bone.required() => {
+            egui::RichText::new(Text::ModelHumanoidMissing.plain()).color(palette.warning)
+        }
+        None => egui::RichText::new(Text::ModelHumanoidNone.plain()).weak(),
+    };
+    let response = egui::ComboBox::from_id_salt(("model-humanoid-bone", bone))
+        .width(ui.available_width().max(160.0))
+        .wrap_mode(egui::TextWrapMode::Truncate)
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            if ui
+                .selectable_label(current.is_none(), Text::ModelHumanoidNoNode.plain())
+                .on_hover_text(Text::ModelHumanoidNoNodeTip.plain())
+                .clicked()
+                && current.is_some()
+            {
+                *pick = Some(HumanoidPick::Set(bone, String::new()));
             }
-        });
+            for path in candidates {
+                let chosen = current.is_some_and(|current| current == path);
+                if ui
+                    .selectable_label(chosen, name_of(path))
+                    .on_hover_text(*path)
+                    .clicked()
+                    && !chosen
+                {
+                    *pick = Some(HumanoidPick::Set(bone, (*path).to_owned()));
+                }
+            }
+        })
+        .response
+        .labelled_by(label.id);
+    let edited = model.humanoid.contains_key(&bone);
+    response.on_hover_text(match current {
+        Some(path) if edited => Text::ModelHumanoidEditedTip.plain().replace("{path}", path),
+        Some(path) => path.clone(),
+        None => Text::ModelHumanoidPickTip.plain().to_owned(),
+    });
+    ui.end_row();
+}
+
+/// The Humanoid list: each standard bone and the node it maps to, with a
+/// picker when `editable`, the required bones nothing maps, and edited
+/// entries that were not used. Returns the change the creator picked.
+pub(super) fn humanoid_list(
+    ui: &mut egui::Ui,
+    model: &ModelInfo,
+    humanoid: &Humanoid,
+    editable: bool,
+) -> Option<HumanoidPick> {
+    let palette = editor_theme::colors(ui);
+    let candidates = rot_scene::humanoid::candidates(model);
+    let mut pick = None;
+    ui.add_enabled_ui(editable, |ui| {
+        egui::Grid::new(("model-humanoid", &model.id))
+            .num_columns(2)
+            .striped(true)
+            .show(ui, |ui| {
+                for bone in HumanBone::ALL
+                    .into_iter()
+                    .filter(|bone| bone.finger().is_none())
+                {
+                    bone_row(ui, model, humanoid, &candidates, bone, &mut pick);
+                }
+            });
+        for (side, title) in [
+            (
+                rot_scene::humanoid::Side::Left,
+                Text::ModelHumanoidLeftFingers,
+            ),
+            (
+                rot_scene::humanoid::Side::Right,
+                Text::ModelHumanoidRightFingers,
+            ),
+        ] {
+            egui::CollapsingHeader::new(title.plain())
+                .id_salt(("model-humanoid-fingers", side))
+                .show(ui, |ui| {
+                    egui::Grid::new(("model-humanoid-fingers-grid", &model.id, side))
+                        .num_columns(2)
+                        .striped(true)
+                        .show(ui, |ui| {
+                            for bone in HumanBone::ALL
+                                .into_iter()
+                                .filter(|bone| bone.finger().is_some() && bone.side() == Some(side))
+                            {
+                                bone_row(ui, model, humanoid, &candidates, bone, &mut pick);
+                            }
+                        });
+                })
+                .header_response
+                .on_hover_text(Text::ModelHumanoidFingersTip.plain());
+        }
+        let reset = ui
+            .add_enabled(
+                !model.humanoid.is_empty(),
+                egui::Button::new(Text::ModelHumanoidReset.plain()),
+            )
+            .on_hover_text(Text::ModelHumanoidResetTip.plain());
+        if reset.clicked() {
+            pick = Some(HumanoidPick::Reset);
+        }
+    });
     if !humanoid.missing.is_empty() {
         let names: Vec<&str> = humanoid.missing.iter().map(|bone| bone.label()).collect();
         ui.colored_label(
@@ -142,9 +323,124 @@ pub(super) fn humanoid_list(ui: &mut egui::Ui, model: &ModelInfo, humanoid: &Hum
     for problem in &humanoid.problems {
         ui.colored_label(palette.warning, problem);
     }
+    pick
 }
 
 impl ComponentWorkspace {
+    /// Replace the edited humanoid bones of model `id`, as one Undo step.
+    /// An empty map returns it to its automatic map.
+    pub(super) fn set_model_humanoid(
+        &mut self,
+        id: &str,
+        edits: &HumanoidMap,
+    ) -> Result<(), String> {
+        if self.runtime.in_play_mode() {
+            return Err(Text::ModelRetargetStopPlay.plain().into());
+        }
+        let store = self.assets.as_ref().ok_or(Text::AssetsLoading.plain())?;
+        let model = store.model(id).ok_or(Text::ModelLodsNoModel.plain())?;
+        let source = model.source.clone();
+        if !source.starts_with("Assets/") {
+            return Err(Text::ModelRetargetNotInAssets.plain().into());
+        }
+        rot_scene::humanoid::validate_edits(model, edits).map_err(|error| error.to_string())?;
+        let before = model.humanoid.clone();
+        let Some(history) = ModelHumanoidHistory::edit(id, &source, &before, edits)
+            .map_err(|error| error.to_string())?
+        else {
+            return Ok(());
+        };
+        self.session
+            .edit_project_player(
+                self.session.revision(),
+                Text::ModelHumanoid.plain(),
+                history,
+                || {
+                    store
+                        .edit_model_humanoid(id, &source, &before, edits)
+                        .map_err(|error| SceneError::Invalid(error.to_string()))
+                },
+            )
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+
+    /// The MCP `humanoid` argument of `asset_import_scale`: an object of
+    /// bone to node path or unique node name ("" for no node, null for
+    /// automatic) merged over the edited bones, `{}` to only read, or null
+    /// to reset every bone. Returns the map after the change.
+    pub(super) fn set_model_humanoid_from_agent(
+        &mut self,
+        id: &str,
+        value: &serde_json::Value,
+    ) -> Result<serde_json::Value, (&'static str, String)> {
+        let invalid = |message: String| ("invalid_arguments", message);
+        let store = self
+            .assets
+            .as_ref()
+            .ok_or(("assets_unavailable", Text::AssetsLoading.plain().to_owned()))?;
+        let model = store
+            .model(id)
+            .ok_or(("unknown_asset", Text::ModelLodsNoModel.plain().to_owned()))?;
+        let mut edits = model.humanoid.clone();
+        let automatic = rot_scene::humanoid::auto_map(model);
+        match value {
+            serde_json::Value::Null => edits.clear(),
+            serde_json::Value::Object(bones) => {
+                for (name, node) in bones {
+                    let bone: HumanBone = serde_json::from_value(serde_json::json!(name))
+                        .map_err(|_| invalid(format!("{name:?} is not a humanoid bone.")))?;
+                    let Some(node) = node.as_str() else {
+                        edits.remove(&bone);
+                        continue;
+                    };
+                    let path = if node.is_empty() || model.nodes.contains_key(node) {
+                        node.to_owned()
+                    } else {
+                        let mut named = model
+                            .nodes
+                            .iter()
+                            .filter(|(_, found)| found.name == node)
+                            .map(|(path, _)| path);
+                        match (named.next(), named.next()) {
+                            (Some(path), None) => path.clone(),
+                            (Some(_), Some(_)) => {
+                                return Err(invalid(format!(
+                                    "Several nodes are named {node:?}; give the node's path."
+                                )))
+                            }
+                            _ => {
+                                return Err(invalid(format!(
+                                    "{node:?} is not a node of this model."
+                                )))
+                            }
+                        }
+                    };
+                    // An entry that agrees with the automatic map is not kept.
+                    if automatic.get(&bone).map_or("", String::as_str) == path {
+                        edits.remove(&bone);
+                    } else {
+                        edits.insert(bone, path);
+                    }
+                }
+            }
+            _ => return Err(invalid("humanoid must be an object or null.".into())),
+        }
+        let preview = rot_assets::ModelInfo {
+            humanoid: edits.clone(),
+            ..model.clone()
+        };
+        self.set_model_humanoid(id, &edits)
+            .map_err(|message| ("asset_error", message))?;
+        let report = Humanoid::of(&preview);
+        Ok(serde_json::json!({
+            "humanoid": report.bones,
+            "humanoid_edited": edits.keys().collect::<Vec<_>>(),
+            "humanoid_missing": report.missing.iter().map(|bone| bone.label()).collect::<Vec<_>>(),
+            "reimport": "The Assets watcher re-imports the model and bakes its copies.",
+        }))
+    }
+
     /// Set the models `id` takes clips from, as one Undo step. Removing a
     /// model is refused while the open scene plays one of its copies.
     pub(super) fn set_model_retarget(
@@ -225,11 +521,14 @@ impl ComponentWorkspace {
             !blocked && !self.runtime.in_play_mode() && model.source.starts_with("Assets/");
         let palette = editor_theme::colors(ui);
         let mut next = None;
+        let mut pick = None;
         ui.separator();
         ui.push_id(("model-retarget", &id), |ui| {
             egui::CollapsingHeader::new(Text::ModelHumanoid.plain())
                 .id_salt("model-humanoid")
-                .show(ui, |ui| humanoid_list(ui, model, &humanoid))
+                .show(ui, |ui| {
+                    pick = humanoid_list(ui, model, &humanoid, editable)
+                })
                 .header_response
                 .on_hover_text(Text::ModelHumanoidHint.plain());
             ui.add_enabled_ui(editable, |ui| {
@@ -299,8 +598,12 @@ impl ComponentWorkspace {
                 ui.colored_label(palette.warning, problem);
             }
         });
+        let edits = pick.map(|pick| pick.apply(model));
         if let Some(next) = next {
             self.asset_import_error = self.set_model_retarget(&id, &next).err();
+        }
+        if let Some(edits) = edits {
+            self.asset_import_error = self.set_model_humanoid(&id, &edits).err();
         }
     }
 }
@@ -488,7 +791,9 @@ mod tests {
                     )),
                     ..Default::default()
                 },
-                |ui| humanoid_list(ui, model, &Humanoid::of(model)),
+                |ui| {
+                    humanoid_list(ui, model, &Humanoid::of(model), true);
+                },
             );
             output.textures_delta.clear();
             output
@@ -537,6 +842,171 @@ mod tests {
                 .any(|drawn| drawn == "Missing required bones: Left Lower Arm."),
             "{runner:?}"
         );
+    }
+
+    fn mannequin(workspace: &ComponentWorkspace) -> &ModelInfo {
+        workspace
+            .assets
+            .as_ref()
+            .unwrap()
+            .model("mannequin")
+            .unwrap()
+    }
+
+    /// The baked "Run (Runner)" copy's bytes and animated nodes.
+    fn run_copy(workspace: &ComponentWorkspace) -> (Vec<u8>, Vec<String>) {
+        let clip = &mannequin(workspace).clips["Run (Runner)"];
+        let bytes = workspace.assets.as_ref().unwrap().clip(&clip.id).unwrap();
+        let nodes = clip
+            .targets
+            .iter()
+            .map(|target| target.node.clone())
+            .collect();
+        (bytes.as_ref().clone(), nodes)
+    }
+
+    fn node_path(model: &ModelInfo, name: &str) -> String {
+        model
+            .nodes
+            .iter()
+            .find(|(_, node)| node.name == name)
+            .unwrap()
+            .0
+            .clone()
+    }
+
+    #[test]
+    fn a_humanoid_remap_rebakes_the_copies_and_one_undo_restores_file_and_pose() {
+        let (project, mut workspace) = project(true);
+        let sidecar = project.path().join("Assets/Mannequin.glb.rotmeta");
+        let original = fs::read(&sidecar).unwrap();
+        let (before, _) = run_copy(&workspace);
+        let spine_04 = node_path(mannequin(&workspace), "spine_04");
+        let spine_03 = node_path(mannequin(&workspace), "spine_03");
+        let upper_chest = |workspace: &ComponentWorkspace| {
+            Humanoid::of(mannequin(workspace)).bones[&HumanBone::UpperChest].clone()
+        };
+        assert_eq!(upper_chest(&workspace), spine_03);
+
+        // Map Upper Chest to the extra spine bone the automatic map skips.
+        let pick = HumanoidPick::Set(HumanBone::UpperChest, spine_04.clone());
+        let edits = pick.apply(mannequin(&workspace));
+        workspace.set_model_humanoid("mannequin", &edits).unwrap();
+        assert_eq!(workspace.session.revision(), 1);
+        let written = fs::read_to_string(&sidecar).unwrap();
+        assert!(written.contains("\"upper_chest\""), "{written}");
+        reimport(&mut workspace, project.path());
+        let (remapped, _) = run_copy(&workspace);
+        assert_ne!(remapped, before, "the copy is baked again");
+        assert_eq!(upper_chest(&workspace), spine_04);
+
+        // One Undo restores the sidecar and the copy.
+        assert!(workspace.history_step(1, true).is_ok());
+        let json = |bytes: &[u8]| serde_json::from_slice::<serde_json::Value>(bytes).unwrap();
+        assert_eq!(json(&fs::read(&sidecar).unwrap()), json(&original));
+        reimport(&mut workspace, project.path());
+        assert_eq!(run_copy(&workspace).0, before);
+        assert_eq!(upper_chest(&workspace), spine_03);
+        let revision = workspace.session.revision();
+        assert!(workspace.history_step(revision, false).is_ok());
+        reimport(&mut workspace, project.path());
+        assert_eq!(run_copy(&workspace).0, remapped);
+
+        // No node for a required bone: the model is reported by name and
+        // takes no copies.
+        let mut edits = mannequin(&workspace).humanoid.clone();
+        edits.insert(HumanBone::LeftHand, String::new());
+        workspace.set_model_humanoid("mannequin", &edits).unwrap();
+        reimport(&mut workspace, project.path());
+        let model = mannequin(&workspace);
+        assert_eq!(Humanoid::of(model).missing, [HumanBone::LeftHand]);
+        assert!(copy_names(&workspace).is_empty());
+        assert!(
+            model
+                .retarget_problems
+                .iter()
+                .any(|problem| problem.contains("Left Hand")),
+            "{:?}",
+            model.retarget_problems
+        );
+
+        // Reset to Automatic clears every pick and bakes the first copy again.
+        let edits = HumanoidPick::Reset.apply(mannequin(&workspace));
+        workspace.set_model_humanoid("mannequin", &edits).unwrap();
+        assert!(!fs::read_to_string(&sidecar).unwrap().contains("humanoid"));
+        reimport(&mut workspace, project.path());
+        let model = mannequin(&workspace);
+        assert!(model.humanoid.is_empty());
+        assert_eq!(
+            Humanoid::of(model).bones,
+            rot_scene::humanoid::auto_map(model)
+        );
+        assert_eq!(run_copy(&workspace).0, before);
+    }
+
+    #[test]
+    fn picking_the_automatic_node_keeps_no_edited_entry() {
+        let (_project, workspace) = project(true);
+        let model = mannequin(&workspace);
+        let spine_03 = node_path(model, "spine_03");
+        assert!(HumanoidPick::Set(HumanBone::UpperChest, spine_03)
+            .apply(model)
+            .is_empty());
+        let none = HumanoidPick::Set(HumanBone::Neck, String::new()).apply(model);
+        assert_eq!(none.get(&HumanBone::Neck).map(String::as_str), Some(""));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_mcp_call_reads_sets_and_resets_the_humanoid_map() {
+        use serde_json::json;
+        let (project, mut workspace) = project(true);
+        let call =
+            |workspace: &mut ComponentWorkspace, revision: u64, humanoid: serde_json::Value| {
+                let args = json!({
+                    "expected_session_token": "token",
+                    "expected_revision": revision.to_string(),
+                    "asset_id": "mannequin",
+                    "humanoid": humanoid,
+                });
+                workspace.dispatch_asset_project_op("token", "asset_import_scale", &args)
+            };
+        let read = call(&mut workspace, 0, json!({}));
+        assert_eq!(read["ok"], true, "{read}");
+        assert_eq!(read["result"]["humanoid_edited"], json!([]));
+        assert_eq!(
+            read["result"]["humanoid"]["upper_chest"],
+            json!(node_path(mannequin(&workspace), "spine_03"))
+        );
+        assert_eq!(workspace.session.revision(), 0, "a read changes nothing");
+        // A unique node name is enough.
+        let set = call(
+            &mut workspace,
+            0,
+            json!({"upper_chest": "spine_04", "neck": ""}),
+        );
+        assert_eq!(set["ok"], true, "{set}");
+        assert_eq!(
+            set["result"]["humanoid_edited"],
+            json!(["upper_chest", "neck"])
+        );
+        assert!(set["result"]["humanoid"].get("neck").is_none());
+        assert_eq!(workspace.session.revision(), 1);
+        reimport(&mut workspace, project.path());
+        assert_eq!(mannequin(&workspace).humanoid.len(), 2);
+        for bad in [
+            json!({"tail": "spine_04"}),
+            json!({"neck": "nowhere"}),
+            json!(["neck"]),
+        ] {
+            let response = call(&mut workspace, 1, bad.clone());
+            assert_eq!(response["ok"], false, "{bad}: {response}");
+        }
+        assert_eq!(workspace.session.revision(), 1);
+        let reset = call(&mut workspace, 1, json!(null));
+        assert_eq!(reset["ok"], true, "{reset}");
+        assert_eq!(reset["result"]["humanoid_edited"], json!([]));
+        assert_eq!(workspace.session.revision(), 2);
     }
 
     #[cfg(target_os = "linux")]
