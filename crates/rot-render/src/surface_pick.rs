@@ -1,5 +1,5 @@
 //! Shared clipped ray queries for object picking, capture grounding and surface placement.
-use super::{mesh_lod, model, DrawScene};
+use super::{mesh_lod, DrawScene};
 use glam::{DMat3, DMat4, DVec3, Mat4, Vec3};
 use rot_assets::Mesh;
 use std::{collections::BTreeMap, sync::Arc};
@@ -342,9 +342,7 @@ pub(super) fn support(
     let mut support = f64::INFINITY;
     for row in rows {
         let object = &draw.scene.objects[row];
-        let matrix = draw
-            .matrices
-            .map_or_else(|| model(object), |matrices| matrices[row]);
+        let matrix = draw.row_matrix(row);
         let (geometry, _) =
             draw.geometry_at(row, object, matrix, meshes, view_projection, &mut lod);
         let world = matrix.as_dmat4();
@@ -425,6 +423,7 @@ pub(super) fn ray_triangle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model;
     use rot_scene::{Object, OpaqueMaterial, Scene};
     use std::collections::BTreeSet;
 

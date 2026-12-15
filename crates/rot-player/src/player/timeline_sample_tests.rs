@@ -1,8 +1,8 @@
 //! The Timeline sample runs in a player built from its project files: a
 //! lift and a door move, a script hears the events, and with no script a
-//! lamp switches on, a chime plays, the view cuts between cameras, a
-//! walker switches between two Animator states, the sun dims and a title
-//! fades in.
+//! lamp switches on, a trimmed chime plays and fades, the view cuts between
+//! cameras, a walker switches between two Animator states and then plays a
+//! clip that has no state, the sun dims and a title fades in.
 use super::PlayerApp;
 use rot_scene::component_audio::{AudioCommand, SourceAction};
 use rot_scene::component_scene::{ComponentScene, ScriptFile};
@@ -57,7 +57,7 @@ fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
     let mut door = Vec::new();
     let mut signal = Vec::new();
     let (mut lamp, mut camera, mut chimes) = (Vec::new(), Vec::new(), Vec::new());
-    let mut walker = Vec::new();
+    let (mut walker, mut feet) = (Vec::new(), Vec::new());
     for tick in 0..720 {
         runtime.step().unwrap();
         lift.push(y(&runtime, "lift"));
@@ -74,16 +74,23 @@ fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
                 .clone(),
         );
         let batch = game.audio_batch().map_or(&[][..], |batch| &batch.commands);
-        let one_shot = |c: &&AudioCommand| {
-            c.source_id == "chime-audio" && matches!(c.action, SourceAction::OneShot(_))
-        };
-        chimes.extend(batch.iter().filter(one_shot).map(|_| tick));
+        let chime = |c: &&AudioCommand| c.source_id == "chime-audio";
+        chimes.extend(batch.iter().filter(chime).map(|c| (tick, c.action)));
         let snapshots = game.animator_snapshots();
         let snapshot = snapshots
             .iter()
             .find(|snapshot| snapshot.component_id == WALKER_ANIMATOR)
             .expect("the walker's Animator is active");
         walker.push((snapshot.current_state.clone(), snapshot.is_transitioning));
+        // The leg's pose as drawn.
+        let frame = game.draw_frame();
+        let leg = frame
+            .scene()
+            .objects
+            .iter()
+            .position(|o| o.id == WALKER_LEFT_LEG)
+            .unwrap();
+        feet.push(frame.hierarchy().unwrap().matrices()[leg].to_cols_array());
         // The ball rests on the lift all the way up and down: its centre
         // is half the lift's thickness plus its radius above the lift.
         let gap = y(&runtime, "ball") - y(&runtime, "lift");
@@ -121,11 +128,46 @@ fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
     // at 1 s and back at 4 s.
     let on = |tick: usize| lamp[tick];
     assert!(!on(140) && on(152) && on(205) && !on(215) && on(360 + 180) && !on(719));
-    assert!(
-        chimes.len() == 2 && (150..=151).contains(&chimes[0]),
-        "{chimes:?}"
-    );
-    assert_eq!(chimes[1], chimes[0] + 360, "{chimes:?}");
+    // The chime is trimmed: it starts 0.05 s into the sound, rising over
+    // 0.05 s to 0.8 of its volume, fades out over its last 0.15 s and stops
+    // 0.3 s after it started, once a loop. The batch holds the commands as
+    // the mixer gets them: a start is a fade from silence at a position.
+    let kinds: Vec<(usize, String)> = chimes
+        .iter()
+        .map(|(tick, action)| {
+            let kind = match action {
+                SourceAction::Fade(fade) if fade.start.is_some() => {
+                    let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+                    assert!(near(fade.position, 0.05) && near(fade.seconds, 0.05));
+                    assert!(near(fade.level, 0.8), "{fade:?}");
+                    "play".to_owned()
+                }
+                SourceAction::Fade(fade) if fade.level == 0.0 => {
+                    assert!((fade.seconds - 0.15).abs() < 0.02, "{fade:?}");
+                    "fade out".to_owned()
+                }
+                SourceAction::Stop => "stop".to_owned(),
+                other => format!("{other:?}"),
+            };
+            (*tick, kind)
+        })
+        .collect();
+    let first = kinds[0].0;
+    assert!((150..=151).contains(&first), "{kinds:?}");
+    // At the end the voice stops and the source gets its own volume back
+    // for its next play; the second stop is the fade's own end.
+    let pass = [
+        (0, "play"),
+        (9, "fade out"),
+        (18, "stop"),
+        (18, "SetVolume(1.0)"),
+        (18, "stop"),
+    ];
+    let expected: Vec<(usize, String)> = [0, 360]
+        .into_iter()
+        .flat_map(|start| pass.map(|(after, kind)| (first + start + after, kind.to_owned())))
+        .collect();
+    assert_eq!(kinds, expected);
     let at = |tick: usize| camera[tick].as_str();
     assert_eq!(
         (at(30), at(65), at(235), at(245)),
@@ -151,10 +193,31 @@ fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
         );
         assert!(walker[start + 62].1, "fading into Walk");
         assert!(!walker[start + 90].1, "the fade is done");
+        // From 4.5 s to 5.5 s it jumps, a clip with no state, while its
+        // Animator stays in Idle underneath. The half-second jump repeats
+        // within the second; Idle, two thirds of a second, would not.
+        assert_eq!(state(start + 300), "Idle");
+        for tick in start + 272..start + 298 {
+            assert!(near(&feet[tick], &feet[tick + 30]), "tick {tick}");
+        }
+        assert!(
+            (start + 272..start + 298).any(|tick| !near(&feet[tick], &feet[tick + 20])),
+            "the leg moves while it jumps"
+        );
+    }
+    // Each loop jumps the same, within the loop clock's rounding.
+    for tick in 270..330 {
+        assert!(near(&feet[tick], &feet[tick + 360]), "tick {tick}");
     }
 }
 
+/// Two drawn poses the same within float rounding.
+fn near(a: &[f32; 16], b: &[f32; 16]) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4)
+}
+
 const WALKER_ANIMATOR: &str = "model-18ed79ecd0733854-0-animator";
+const WALKER_LEFT_LEG: &str = "model-18ed79ecd0733854-0-node-2";
 
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir(to).unwrap();

@@ -355,7 +355,9 @@ next package.
   in-process (see the `workspace.rs` tests). Screenshots taken after
   key-only input can be stale frames. `click:` matches the first control
   with that exact label (use `LABEL#2`); menu items' labels include their
-  shortcut text. Pointer drags use `down:`, `move:` and `up:`; the
+  shortcut text. A field with an accessible name is found by that name
+  ("Position Y"), not by the number it shows; the Windows smokes click by
+  label too, so check them when you name a control. Pointer drags use `down:`, `move:` and `up:`; the
   window is never focused, so code that cancels on `!input.focused`
   cancels every injected drag. The driver starts the editor with Mute Audio
   on, so Play makes no sound; leave it on.

@@ -788,7 +788,11 @@
               {
                 "time": 2.5,
                 "source": "chime-audio",
-                "volume": 0.8
+                "volume": 0.8,
+                "length": 0.3,
+                "offset": 0.05,
+                "fade_in": 0.05,
+                "fade_out": 0.15
               }
             ],
             "camera_cuts": [
@@ -815,6 +819,14 @@
                 "animator": "model-18ed79ecd0733854-0-animator",
                 "state": "Idle",
                 "crossfade": 0.25
+              }
+            ],
+            "clips": [
+              {
+                "time": 4.5,
+                "length": 1.0,
+                "animator": "model-18ed79ecd0733854-0-animator",
+                "clip": "glb-clip-9b4bf56677e5163742fe512500adcb9ebe499510ef27457451dca071a63a85d6"
               }
             ],
             "property_tracks": [

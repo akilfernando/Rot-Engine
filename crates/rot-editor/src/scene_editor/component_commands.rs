@@ -22,12 +22,6 @@ impl ObjectClipboard {
     }
 }
 
-/// Where the documentation lives. Opened with the platform's URL opener.
-pub(super) const DOCUMENTATION_URL: &str = concat!(
-    env!("CARGO_PKG_REPOSITORY"),
-    "/blob/main/docs/guide/README.md"
-);
-
 /// What `ComponentWorkspace::command` did with a command. Every registered
 /// command is `Done` or names the package that will build it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

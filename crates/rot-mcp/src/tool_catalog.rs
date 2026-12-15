@@ -17,6 +17,8 @@ const WALK_CONTROLLER_TOPIC: &str = "topic:walk_controller";
 const HARBOR_BELL_LIGHTING_TOPIC: &str = "topic:harbor_bell_lighting";
 const CAMERA_FRAMING_TOPIC: &str = "topic:camera_framing";
 const AUTHORING_GUIDES_TOPIC: &str = "topic:authoring_guides";
+const DOCS_TOPIC: &str = "topic:docs";
+const DOCS_MATCH_LIMIT: usize = 10;
 const COMMAND_QUERY_LIMIT: usize = 120;
 const COMMAND_MATCH_LIMIT: usize = 12;
 
@@ -165,6 +167,42 @@ fn describe_authoring_guides(args: &Map<String, Value>) -> Option<Value> {
     }
     Some(json!({"ok":true,"result":{
         "name":AUTHORING_GUIDES_TOPIC,"format":"json","content":{"entries":search(query)}
+    }}))
+}
+
+/// Search the guide and references the editor's Documentation window shows.
+fn describe_docs(args: &Map<String, Value>) -> Option<Value> {
+    if !exact_keys(args, &["action", "name", "arguments"], &[]) || args["action"] != "describe" {
+        return None;
+    }
+    let arguments = args["arguments"].as_object()?;
+    if !exact_keys(arguments, &["query"], &[]) {
+        return None;
+    }
+    let query = arguments["query"]
+        .as_str()
+        .filter(|query| !query.trim().is_empty())?;
+    if query.chars().take(QUERY_LIMIT + 1).count() > QUERY_LIMIT {
+        return None;
+    }
+    let corpus = rot_support::docs::corpus();
+    let entries: Vec<_> = corpus
+        .search(query)
+        .into_iter()
+        .take(DOCS_MATCH_LIMIT)
+        .map(|hit| {
+            let section = &corpus.sections()[hit.section];
+            json!({
+                "page":rot_support::docs::PAGES[section.page].path,
+                "page_title":corpus.page_title(section.page),
+                "heading":section.title,
+                "anchor":section.anchor,
+                "snippet":hit.snippet,
+            })
+        })
+        .collect();
+    Some(json!({"ok":true,"result":{
+        "name":DOCS_TOPIC,"format":"json","content":{"entries":entries}
     }}))
 }
 
@@ -419,7 +457,8 @@ pub(super) fn handle(
             {"name":HARBOR_BELL_LIGHTING_TOPIC,"description":"Compare cool overcast and warm low sun in Harbor Bell, then tune stone roughness."},
             {"name":WALK_CONTROLLER_TOPIC,"description":"Create a Walk Controller in Basic 3D, then bind controls, fit collision and test a third-person route."},
             {"name":CAMERA_FRAMING_TOPIC,"description":"Follow-camera framings to try: arm distances, trade-offs and the guarded edit."},
-            {"name":AUTHORING_GUIDES_TOPIC,"description":"Find guides for movement, camera framing and lighting. Describe with optional arguments.query."}
+            {"name":AUTHORING_GUIDES_TOPIC,"description":"Find guides for movement, camera framing and lighting. Describe with optional arguments.query."},
+            {"name":DOCS_TOPIC,"description":"Search the user guide, Lua API and Visual Script references. Describe with arguments.query."}
         ]}});
     }
     let Some(name) = args["name"].as_str() else {
@@ -438,6 +477,16 @@ pub(super) fn handle(
             domain_error(
                 "invalid_arguments",
                 &format!("Use describe with an optional arguments.query string up to {QUERY_LIMIT} characters."),
+            )
+        });
+    }
+    if name == DOCS_TOPIC {
+        return describe_docs(map).unwrap_or_else(|| {
+            domain_error(
+                "invalid_arguments",
+                &format!(
+                    "Describe topic:docs with arguments.query, 1 to {QUERY_LIMIT} characters."
+                ),
             )
         });
     }
@@ -1057,10 +1106,24 @@ mod tests {
             WALK_CONTROLLER_TOPIC,
             CAMERA_FRAMING_TOPIC,
             AUTHORING_GUIDES_TOPIC,
+            DOCS_TOPIC,
         ] {
             assert!(topics.iter().any(|topic| topic["name"] == name));
             let refused = catalog(json!({"action":"call","name":name,"arguments":{}}));
             assert_eq!(refused["error"]["code"], "invalid_arguments");
+        }
+        let docs = catalog(json!({"action":"describe","name":DOCS_TOPIC,
+            "arguments":{"query":"rigid body"}}));
+        let first = &docs["result"]["content"]["entries"][0];
+        assert_eq!(first["page"], "docs/guide/components.md");
+        assert_eq!(first["anchor"], "rigid-body");
+        assert!(!first["snippet"].as_str().unwrap().is_empty());
+        for refused in [
+            json!({"action":"describe","name":DOCS_TOPIC}),
+            json!({"action":"describe","name":DOCS_TOPIC,"arguments":{"query":" "}}),
+            json!({"action":"describe","name":DOCS_TOPIC,"arguments":{"page":"x"}}),
+        ] {
+            assert_eq!(catalog(refused)["error"]["code"], "invalid_arguments");
         }
         let context = catalog(json!({"action":"describe","name":EDITOR_CONTEXT_TOPIC}));
         assert_eq!(context["result"]["format"], "markdown");

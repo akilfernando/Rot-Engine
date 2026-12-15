@@ -66,6 +66,9 @@ pub(super) struct VoiceRequest {
     pub variation: Variation,
     /// Start silent, for a fade in.
     pub silent: bool,
+    /// Seconds into the clip the voice starts at: a Timeline sound clip's
+    /// clip in and the time it has already played.
+    pub start_position: f64,
 }
 
 impl VoiceRequest {
@@ -1074,11 +1077,12 @@ impl<B: Backend> Device<B> {
         };
         let level = if request.silent { 0.0 } else { request.level() };
         let gains = VoiceGains::new(level, dry, wet);
-        let Ok(dry_sound) = data.sound(&request, &gains, &gains.dry, 0.0, pan) else {
+        let start = request.start_position;
+        let Ok(dry_sound) = data.sound(&request, &gains, &gains.dry, start, pan) else {
             return OutputStatus::Unavailable;
         };
         let mut spatial = if spatial_enabled(&request.route, self.frame.as_deref()) {
-            let Ok(wet_sound) = data.sound(&request, &gains, &gains.wet, 0.0, None) else {
+            let Ok(wet_sound) = data.sound(&request, &gains, &gains.wet, start, None) else {
                 return OutputStatus::Unavailable;
             };
             let Some(voice) = bus.play_spatial(&self.listener, position, wet_sound) else {
@@ -1247,6 +1251,7 @@ mod tests {
             },
             variation: Variation::NONE,
             silent: false,
+            start_position: 0.0,
         }
     }
 
@@ -1744,6 +1749,7 @@ mod tests {
                             },
                             variation: Variation::NONE,
                             silent: false,
+                            start_position: 0.0,
                         }
                     ),
                     OutputStatus::Ready
@@ -1846,6 +1852,7 @@ mod tests {
                     },
                     variation: Variation::NONE,
                     silent: false,
+                    start_position: 0.0,
                 }
             ),
             OutputStatus::Ready
@@ -1892,6 +1899,7 @@ mod tests {
                     },
                     variation: Variation::NONE,
                     silent: false,
+                    start_position: 0.0,
                 },
             )
         };
@@ -1928,4 +1936,6 @@ mod tests {
     mod mute;
 
     mod meter;
+
+    mod start;
 }

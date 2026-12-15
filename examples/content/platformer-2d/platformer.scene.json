@@ -111,13 +111,21 @@
             "texture": "asset-bb14d9c66e40a88c44561737",
             "columns": 4,
             "rows": 2,
-            "animation": {
-              "fps": 8.0,
-              "first": 0,
-              "last": 3,
-              "looping": true,
-              "play_on_start": true
-            }
+            "clips": [
+              {
+                "name": "idle",
+                "frames": [0, 1, 2, 3],
+                "fps": 4.0,
+                "mode": "ping_pong"
+              },
+              {
+                "name": "run",
+                "frames": [4, 5, 6, 7],
+                "fps": 12.0,
+                "mode": "loop"
+              }
+            ],
+            "default_clip": "idle"
           },
           {
             "id": "runner-collider",

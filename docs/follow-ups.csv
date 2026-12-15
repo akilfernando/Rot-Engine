@@ -55,7 +55,7 @@ Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Pref
 2D,left out,Rule tiles and animated tiles,,package,open
 2D,left out,Tilemap layers inside one Tilemap,,package,open
 2D,left out,Sorting layers,,package,done
-2D,left out,Named sprite clips and an edit-mode animation preview,,package,open
+2D,left out,Named sprite clips and an edit-mode animation preview,,package,done
 2D,left out,A Character Controller plane lock,,small,open
 2D,flaw,`paint_tiles` arguments appear only in `rot_tools describe`,,small,open
 2D,not verified,Tilemap strokes were exercised by tests only,,user,open
@@ -740,3 +740,29 @@ Cameras,flaw,"A Camera Area tests only its target's origin, not its collider or 
 Cameras,left out,"2D follow bounds are typed in the Inspector and not drawn in the Scene view; there are no handles for them or for the Camera Area box",P5B-206,small,open
 Cameras,flaw,"2D follow damps on the unscaled tick, as Third Person Follow and Look At do, so a slower time scale does not slow the camera (the helper's choice)",P5B-206,small,open
 Cameras,not verified,"Camera Area blends and 2D follow have not been watched by a person in a running game; tests checked poses, active cameras and blend lengths tick by tick",P5B-206,user,open
+Timeline and cinematics,left out,"A Timeline switched off or removed mid sound clip leaves the clip's voice playing to its own end; only pause, stop and seek reach it",P5B-210,small,open
+Timeline and cinematics,not verified,A sound clip whose Length runs past the end of its sound was not tried with a looping or a one-shot source,P5B-210,small,open
+Timeline and cinematics,left out,Timeline clips that overlap on one Animator do not blend; the later start shows (brief: not now),P5B-210,package,open
+Timeline and cinematics,left out,The Clips row takes model clips only; an Animation Clip file (.anim.json) cannot be placed on it (brief: not now),P5B-210,small,open
+Timeline and cinematics,left out,Scrubbing a Timeline with sound clips in Edit mode is silent (brief: not now),P5B-210,small,open
+Timeline and cinematics,left out,The Timeline pane draws no fade ramps on sound clip bars; Fade In and Fade Out are set in the Inspector only,P5B-210,small,open
+Timeline and cinematics,not verified,A Timeline clip on an Animator whose bones also take Two Bone IK or Look At was not tried,P5B-210,small,open
+Timeline and cinematics,not verified,"A Timeline clip on a Net Sync follower shows the pose but its travel was reasoned about, not run across two games",P5B-210,small,open
+Timeline and cinematics,flaw,"The timeline sample had no README and no saved Play Check, though the P5B-210 brief asked to keep both current",P5B-210,small,open
+Timeline and cinematics,not verified,"Sound clip trim and fades have not been heard, nor a clip's pose watched, by a person; tests checked mixer commands, an offline render and bone values",P5B-210,user,open
+2D,not verified,"The Sprite Editor, clip rows and the Scene view Preview bar were driven by tests and injected input only; no person has cut a sheet or watched a preview",P5B-209,user,open
+2D,left out,The Sprite Editor has no zoom or pan and snaps to whole pixels; frames on a large sheet are small to drag,P5B-209,small,open
+2D,left out,Auto Slice reads uncompressed RGBA sheets only and joins pixels touching at corners; it has no alpha threshold,P5B-209,small,open
+2D,flaw,A Clip Frames entry that does not parse shows its message under the row until a valid entry replaces it,P5B-209,small,open
+2D,flaw,"The Scene view Preview plays only the first Sprite Renderer with clips or an Animation on the selected object, and starts paused",P5B-209,small,open
+2D,not verified,"The Preview reaches the renderer through set_preview_sprite in the Scene view; tests checked the table it draws and picking, not a GPU frame",P5B-209,small,open
+2D,not verified,Edit Frames… and the clip rows in Play Values during Play were not tried,P5B-209,small,open
+2D,flaw,Clearing frames or slicing fewer drops clip frames past the new count without asking; a clip left empty keeps frame 0,P5B-209,small,open
+Particles and effects,flaw,"The particle Preview overlay in the Scene view may stay clickable under an open dialog, as the sprite Preview bar did before P5B-209 disabled it; not checked",P5B-209,small,open
+Documentation,left out,"The Documentation window has no Back or history: following a link replaces the page, and the way back is the contents list or the search",P5B-208,small,open
+Documentation,not verified,"Documentation search and page drawing were timed only in debug builds (search 0.5 to 2 ms; Lua API page 16 ms to open, 21 to 23 ms per scrolled frame at load 11); release was not timed",P5B-208,small,open
+Documentation,flaw,"A Markdown table is laid out as one block, so the Lua API's longest table took up to 129 ms in one debug frame while the page measured in the background",P5B-208,small,open
+Documentation,left out,"The tooltip audit allows Hierarchy object rows (tip is the full name), the Inspector scroll bar and the Assets panel divider; egui has no tooltip hook for the last two",P5B-208,small,open
+Documentation,not verified,"Opening a component scene newer than version 23 was not tried; rot-scene's version error reads supported versions are 1 through 22, the legacy limit",P5B-208,small,open
+Documentation,not verified,"The Documentation window and the new tips were checked with injected events and screenshots at 1280x800, not by a person; panes outside the core six were not audited",P5B-208,user,open
+Documentation,left out,"The tooltip audit covers six core panes; Timeline, Profiler, Project Settings, Agent and the other windows have no such test",P5B-208,small,open

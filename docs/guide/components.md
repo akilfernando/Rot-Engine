@@ -509,21 +509,26 @@ Lets a player drag or step a value between a minimum and a maximum. Inspector he
 
 ## Sprite Renderer
 
-Draws a flat, unlit picture, or one cell of a sprite sheet, in the object's XY plane. Inspector header: **Sprite Renderer**. Catalog type: `sprite_renderer`.
+Draws a flat, unlit picture, or one frame of a sprite sheet, in the object's XY plane, and plays its named clips. Inspector header: **Sprite Renderer**. Catalog type: `sprite_renderer`.
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
 | Texture | `texture` | ID or null | Base Color texture asset ID. Where it is transparent the sprite is too. null draws a plain rectangle. | None |
 | Color | `color` | RGBA | Multiplies the texture, alpha included. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
-| Width, Height | `size` | number[2] | Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane, unlit; nearer sprites draw over farther ones. | `[1.0,1.0]` |
+| Width, Height (when no frames are cut) | `size` | number[2] | Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane, unlit; nearer sprites draw over farther ones. Unused once frames are cut: each frame draws at its pixels over pixels_per_unit. | `[1.0,1.0]` |
 | Flip X | `flip_x` | boolean | Mirror left to right. | `false` |
 | Flip Y | `flip_y` | boolean | Mirror top to bottom. | `false` |
-| Columns | `columns` | integer | 1..256: the texture is a grid sheet this many cells across | `1` |
-| Rows | `rows` | integer | 1..256 cells down the sheet | `1` |
-| Frame | `frame` | integer | The cell shown, below columns*rows, counted left to right then top to bottom from 0 | `0` |
+| Columns (when no frames are cut) | `columns` | integer | 1..256: the texture is a grid sheet this many cells across | `1` |
+| Rows (when no frames are cut) | `rows` | integer | 1..256 cells down the sheet | `1` |
+| Frame | `frame` | integer | The frame shown from 0: an index into frames, or without frames a cell below columns*rows, counted left to right then top to bottom | `0` |
 | Sorting Layer | `sorting_layer` | integer | Sorting Layer ID from scene_inspect project_physics.sorting_layers; layers draw in list order before sorting_order. 0 is Default; a removed layer's draws draw on Default | `0` |
 | Sorting Order | `sorting_order` | integer | -32768..32767, like Unity's Order in Layer: a higher order draws over a lower one whatever their distance; equal orders draw nearer over farther | `0` |
-| Animation, Frames per Second, First Frame, Last Frame, Loop, Play on Start | `animation` | object or null | {fps:0.1..240 default 12, first:cell default 0, last:cell or omitted for the sheet's last, looping default true, play_on_start default true}: plays cells first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off. | None |
+| Animation, Frames per Second, First Frame, Last Frame, Loop, Play on Start | `animation` | object or null | {fps:0.1..240 default 12, first:frame default 0, last:frame or omitted for the last, looping default true, play_on_start default true}: plays frames first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off. | None |
+| Not a row. Set by Apply Frames in the Sprite Editor from the sheet's pixel size. | `sheet_size` | integer[2] | The sheet's [width, height] in pixels, 1..16384, that frames are cut from; required with frames, [0,0] without | `[0,0]` |
+| Not a row. Cut in the Sprite Editor, opened with Edit Frames…: Slice Grid, Auto Slice, dragged rectangles and Pivot. | `frames` | array | Up to 4096 {rect:[left,top,width,height] pixels from the sheet's top-left, inside sheet_size, pivot?:[x,y] default [0.5,0.5]}. The pivot is a fraction of the frame from its bottom-left, -10..10, placed on the object's origin. Empty uses the columns by rows grid. | `[]` |
+| Pixels Per Unit (when frames are cut) | `pixels_per_unit` | number | 0.01..100000 sheet pixels per scene unit for cut frames | `100.0` |
+| Clips, Name, Clip Frames, Clip Frames per Second, Mode, Add Clip, Remove Clip | `clips` | array | Up to 256 {name:1..64 bytes, unique, frames:[frame,...] 1..4096 in play order, fps?:0.1..240 default 12, mode?:loop\|ping_pong\|once default loop}. Lua play(name) plays one; once holds its last frame. | `[]` |
+| Default Clip (when the sprite has a clip) | `default_clip` | string or null | A clip name that plays when Play starts, before any animation | None |
 
 ## Text
 
@@ -562,7 +567,7 @@ Draws a grid of tiles from a tile sheet, painted in the Scene view, with optiona
 
 ## Timeline
 
-Plays keyed motion, events, sounds, camera cuts and Animator states over time, with no script. Inspector header: **Timeline**. Catalog type: `timeline`.
+Plays keyed motion, events, sounds, camera cuts, Animator states and model clips over time, with no script. Inspector header: **Timeline**. Catalog type: `timeline`.
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
@@ -573,9 +578,10 @@ Plays keyed motion, events, sounds, camera cuts and Animator states over time, w
 | Add Track, Track Target, Time, Ease | `tracks` | array | At most 64 of {target: object ID, keys: [...]}, one per target. 1..256 keys in rising time within the duration: {time, translation:[x,y,z] default 0, rotation:[x,y,z] Euler radians default 0, scale:[x,y,z] default 1, ease: linear (default), smooth or step, shaping the stretch to the next key}. Values between keys are interpolated per component. Plays without a script; scripts use the Timeline handle. | `[]` |
 | Events, Add Event, Event Name, Event Time, Event Value | `events` | array | At most 64 of {time: seconds within the duration, name: 1..128 bytes, value?: a finite number or text of 0..128 bytes}. When playback reaches one, scripts on this object get on_animation_event with the name and the value (nil when absent). | `[]` |
 | Activation, Object, Start, End | `activations` | array | At most 64 of {target: object ID, start, end: seconds, 0 <= start < end <= duration}. While the timeline plays, the target is switched on when any of its ranges holds the time (start <= t < end) and off otherwise. Not the Timeline's own object or a parent of it. Scripts on the target get on_enable and on_disable. | `[]` |
-| Audio, Audio Source, Time, Volume | `audio` | array | At most 64 of {time: seconds within the duration, source: Audio Source component ID, volume: 0..1 default 1}. Plays the source as a one-shot when playback reaches the time, once per pass; a seek skips it. A disabled source is skipped. | `[]` |
+| Audio, Audio Source, Time, Volume, Trim, Length, Clip In, Fade In, Fade Out | `audio` | array | At most 64 of {time: seconds within the duration, source: Audio Source component ID, volume: 0..1 default 1, length?, offset?, fade_in?, fade_out?: seconds}. Without length, plays the source as a one-shot when playback reaches the time, once per pass; a seek skips it. With length (0.01.., ending within the duration) it is a clip: it sounds from time for length seconds, offset seconds into the sound, rising over fade_in and falling over the last fade_out (fades fit within length); pause, stop and seek reach it, and a seek into it starts it at that point. A disabled source is skipped. | `[]` |
 | Camera Cuts, Camera, Time, Blend | `camera_cuts` | array | At most 64 of {time: seconds within the duration, camera: Camera component ID, blend: seconds default 0}. Makes the camera the active gameplay camera when playback reaches the time, blending over blend seconds (0 cuts); a seek skips it. A disabled camera is skipped. | `[]` |
 | Animations, Animator, State, Time, Cross-Fade | `animations` | array | At most 64 of {time: seconds within the duration, animator: ID of an Animator component with a state machine, state: one of its state names, crossfade: seconds 0..10 default 0}. Starts the state from its beginning when playback reaches the time, cross-fading from the current state; once per pass, a seek skips it. Two for one Animator in one tick: the later wins. A disabled Animator or a state it does not have is skipped; a script's Animator:play in the same tick wins. | `[]` |
+| Clips, Animator, Clip, Time, Length, Clip In, Speed | `clips` | array | At most 64 of {time, length: seconds, length 0.01.. ending within the duration, animator: Animator component ID, clip: asset ID of one of its model's clips, offset: seconds into the clip default 0, speed: 0.01..10 default 1}. Poses the Animator's bones with the clip from time for length seconds, repeating past the clip's end; no state machine needed. Overlapping clips on one Animator: the later start shows. Paused or stopped inside, the pose holds; after it the Animator carries on. With Root Motion the clip's travel moves the object. A clip the model lacks shows nothing. Omitted when empty. | `[]` |
 | Property Tracks, Component, Field, Add Property Track | `property_tracks` | array | At most 64 of {target: object ID, component: ID of a component on it, field: catalog field name (a.b for a nested one), keys: [{time, value, ease}]}, one per component and field; 1..256 keys in rising time within the duration. value is a number, a boolean, or [r,g,b] / [r,g,b,a] channels as the field stores them; ease is linear (default), smooth or step, shaping the stretch to the next key. Booleans and integers step. Values are held to the field's range. While the timeline plays, each tick writes the value as a script's setter does, before scripts run, so a script writing the same field wins. Keyable fields: light.intensity, light.color, mesh_renderer.tint, camera.view.vertical_fov_degrees, audio_source.volume, audio_source.pitch, audio_source.looping, sprite_renderer.frame, ui_text.color, ui_image.color, ui_image.fill. A track whose object, component or field is missing does nothing. Omitted when empty. | `[]` |
 | Timeline File, Save as Timeline File (when playing a Timeline file) | `sequence` | string | Asset ID of a Timeline file (.timeline.json) to play in place of this Timeline's own lists, which must then be empty; its duration comes from the file. Omit or empty for none. | `""` |
 | Slots (when playing a Timeline file) | `bindings` | object | For a Timeline file: {slot name: object ID in this scene}. A slot's tracks move its object; its sound, camera and Animator entries use the first such component there; its property tracks the first component of their kind. An unbound slot is skipped with one Console warning. A slot with activations cannot bind this Timeline's object or a parent of it. Omit when empty. | `{}` |

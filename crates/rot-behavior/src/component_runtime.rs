@@ -4720,6 +4720,42 @@ impl Engine {
                     }
                 }
             }
+            // A Timeline clip shows over what its Animator posed, which
+            // stepped as usual underneath and carries on after the clip.
+            // With Root Motion, the clip's root travel replaces the
+            // Animator's own; an Animator following Net Sync shows the clip
+            // and leaves travel to the game that owns it.
+            for shown in &timeline_writes.clips {
+                let animation = &world.animations[shown.animator];
+                let Some(pose) = animation.timeline_clips.get(&shown.clip) else {
+                    continue;
+                };
+                let transforms = staged_transforms
+                    .get_or_insert_with(|| world.local_transforms.as_ref().clone());
+                pose.apply(shown.seconds, transforms).map_err(|error| {
+                    diag(
+                        DiagnosticCode::InvalidOutput,
+                        Phase::Commit,
+                        &error.to_string(),
+                    )
+                })?;
+                let Some((root, start)) = animation
+                    .root_motion
+                    .as_ref()
+                    .filter(|_| anim_states[shown.animator].root_motion)
+                    .zip(pose.root.as_ref().map(rot_scene::RootClip::start))
+                else {
+                    continue;
+                };
+                rot_scene::hold_in_place(&mut transforms[root.node], start);
+                if follows(shown.animator) {
+                    continue;
+                }
+                root_moves.retain(|(index, _)| *index != shown.animator);
+                if let Some(from) = shown.from {
+                    root_moves.push((shown.animator, pose.root_travel(from, shown.seconds)));
+                }
+            }
         }
         // Root motion moves its targets after every Animator has posed.
         let mut root_writes = RootMotionWrites::default();

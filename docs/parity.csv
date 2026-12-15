@@ -469,9 +469,9 @@ Timeline and cinematics,Shape motion between keys with curves,Curves view,Sequen
 Timeline and cinematics,Record keys by moving objects in the scene,Record mode,Auto Key,common,done,Record in the Timeline pane keys the changed channels of a moved object at the Playhead (P5B-161)
 Timeline and cinematics,Animate any component property such as light intensity,Animation Track property keys,Property Track,common,partial,"Property tracks key eleven light, mesh, camera, sound, sprite and UI fields; others refused (P5B-137)"
 Timeline and cinematics,Switch objects on and off at set times,Activation Track,Visibility Track,common,done,Activation ranges (P5B-67)
-Timeline and cinematics,Play a sound at a set time,Audio Track,Audio Track,common,partial,One-shot of an Audio Source; no clip trimming or volume fades
+Timeline and cinematics,Play a sound at a set time,Audio Track,Audio Track,common,done,Sound clips trim by length and clip-in with fades and follow the Timeline's pause and seek (P5B-210)
 Timeline and cinematics,Cut and blend between cameras,Cinemachine Track,Camera Cut Track,common,done,Camera Cuts with Blend; Signal Run
-Timeline and cinematics,Play character animation clips on a track,Animation Track clips,Skeletal Animation Track,common,partial,Starts Animator states only; no clips without states and no Edit preview pose
+Timeline and cinematics,Play character animation clips on a track,Animation Track clips,Skeletal Animation Track,common,done,A Clips row plays model clips with no Animator state; scrubbing poses them while stopped (P5B-210)
 Timeline and cinematics,Fire events that scripts receive,Signal Track,Event Track,common,done,Events carry a number or text that on_animation_event receives (P5B-161)
 Timeline and cinematics,"Play, pause, stop and seek from script",PlayableDirector.Play,Level Sequence Player Play,common,done,Timeline API in LUA-API.md
 Timeline and cinematics,Loop a sequence or hold its last frame,Wrap Mode,Loop and When Finished,common,done,Loop flag; a one-shot stops on its last key
@@ -538,12 +538,12 @@ Documentation,Follow a getting-started guide to a first project,Unity Learn,Quic
 Documentation,Read a manual page for each editor workflow,Unity Manual,Unreal Engine documentation,common,done,"25 guide pages, with input and localization (P5B-173); their steps were checked against source only"
 Documentation,Look up every scripting function,Scripting API reference,Blueprint and C++ API reference,common,done,docs/LUA-API.md
 Documentation,Look up each component's settings,Manual component reference,,common,done,"docs/guide/components.md, generated from the catalog and checked by a test (P5B-131)"
-Documentation,Open the docs from the editor's Help menu,Help > Unity Manual,Help > Documentation,common,done,Help → Documentation opens the guide on GitHub (component_commands.rs)
+Documentation,Open the docs from the editor's Help menu,Help > Unity Manual,Help > Documentation,common,done,Help → Documentation opens the guide in a window inside the editor (P5B-208)
 Documentation,Open a component's help page from its Inspector header,Open Reference help button,,common,done,Open Help in each component header's menu (P5B-131)
-Documentation,Hover a control to see what it does,Tooltips,Tooltips,common,partial,Many editor controls have tooltips; coverage not audited
+Documentation,Hover a control to see what it does,Tooltips,Tooltips,common,done,A test checks every control in six core panes explains itself; other panes not audited (P5B-208)
 Documentation,Open and run sample projects,Package Manager samples,Content Examples,common,done,43 samples in examples/content plus rot-platformer and rot-yard
-Documentation,Search the documentation,Manual search,Documentation search,common,partial,Only GitHub repository search over Markdown; no docs site
-Documentation,Read release notes and upgrade steps between versions,Release notes and Upgrade Guides,Release Notes,common,partial,docs/ALPHA-RELEASE-NOTES.md only; no upgrade guide
+Documentation,Search the documentation,Manual search,Documentation search,common,done,The Documentation window searches the guide and references; topic:docs for AI apps (P5B-208)
+Documentation,Read release notes and upgrade steps between versions,Release notes and Upgrade Guides,Release Notes,common,done,guide/upgrading.md lists what each version opens and upgrades; a test checks it (P5B-208)
 Documentation,Follow an interactive tutorial inside the editor,In-Editor Tutorials,,advanced,none,
 Extensibility,Add a menu command that runs an editor script,MenuItem attribute,Editor Utility Blueprint,common,done,editor-scripts.md; Tools menu and command palette
 Extensibility,Make one run of an editor script a single Undo step,Undo.RecordObject,Scoped Transaction,common,done,editor-scripts.md: What a run can do
@@ -584,8 +584,8 @@ Networking,Encrypt session traffic,Unity Transport DTLS,,advanced,none,follow-up
 Networking,Limit which objects each player receives,NetworkObject visibility,Net relevancy,advanced,none,
 Networking,Simulate lag and packet loss while testing,Network Simulator,Network Emulation,advanced,none,
 2D,Place a sprite in the scene,Sprite Renderer,Paper2D Sprite Actor,common,done,Object → 2D → Sprite; guide/scene.md
-2D,Cut a sprite sheet into frames,Sprite Editor: Slice,Extract Sprites,common,partial,Equal-cell grid only; no free slicing or pivots
-2D,Play a frame-by-frame sprite animation,Sprite animation clip,Flipbook,common,partial,One frame range per renderer; no named clips or edit-mode preview
+2D,Cut a sprite sheet into frames,Sprite Editor: Slice,Extract Sprites,common,done,Sprite Editor cuts by grid or alpha islands or by hand; each frame has a pivot (P5B-209)
+2D,Play a frame-by-frame sprite animation,Sprite animation clip,Flipbook,common,done,Named clips loop or ping-pong or play once; play(name) in Lua; a Scene view preview (P5B-209)
 2D,Flip a sprite to face the other way,SpriteRenderer.flipX,Negative sprite scale,common,done,Flip X and Y; SpriteRenderer:set_flip
 2D,Order overlapping sprites,Order in Layer,Translucency Sort Priority,common,done,Sorting Order
 2D,Group draw order into named sorting layers,Sorting Layers,,common,done,"Project Settings → Physics → Sorting Layers; Sorting Layer on Sprite, Tilemap and Decal (P5B-133)"

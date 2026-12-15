@@ -39,6 +39,18 @@ def center(node):
     return f"{(x0 + x1) / 2},{(y0 + y1) / 2}"
 
 
+def value_of(editor, label):
+    """The number a named control holds, or None while it is absent or not a number."""
+    for _, node in editor.tree()[2][0]:
+        props = node[-1] if isinstance(node[-1], dict) else {}
+        if props.get("label") == label and "value" in props:
+            try:
+                return float(props["value"])
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
 def press(editor, label, **kwargs):
     pos = center(control(editor, label, **kwargs))
     editor.pointer("down", pos)
@@ -225,13 +237,17 @@ def interrupted_input(editor_path, out, env, driver):
         press(editor, "Marker", left=True, role="button")
         if "Position" not in editor.labels():
             press(editor, "Inspector", role="button")
-        for old, new in [("0.50", "1.25"), ("1.25", "7.234")]:
-            press(editor, old, role="spinButton")
-            editor.key("ctrl+A")
-            editor.text(new)
-            if new == "1.25":
-                editor.key("Enter")
-            editor.wait_for(new, 30)
+        # The field is named for its row and axis; the number is its value.
+        press(editor, "Position Y", role="spinButton")
+        editor.key("ctrl+A")
+        editor.text("1.25")
+        editor.key("Enter")
+        wait_until(lambda: value_of(editor, "Position Y") == 1.25, seconds=30)
+        press(editor, "Position Y", role="spinButton")
+        editor.key("ctrl+A")
+        editor.text("7.234")
+        # Still being typed: the field is a text input showing the text so far.
+        editor.wait_for("7.234", 30)
         field = wait_until(checkpoint, seconds=30)
         assert field["target_id"] == "marker" and field["field"] == "Position Y", field
         assert field["original"] == "1.25" and field["check"] == "valid", field

@@ -42,7 +42,13 @@ pub(super) fn show(
     can_move_up: bool,
     can_move_down: bool,
 ) -> Option<Action> {
-    let button = ui_kit::icon_button(ui, "", Text::ComponentOptions.plain(), None, false);
+    let button = ui_kit::icon_button_with_tip(
+        ui,
+        "",
+        Text::ComponentOptions.plain(),
+        Text::ComponentOptionsTip.plain(),
+        false,
+    );
     #[cfg(test)]
     super::component_field::remember_test_field(ui, Text::ComponentOptions, button.id);
     let color = ui.style().interact(&button).fg_stroke.color;

@@ -10,7 +10,7 @@ use rot_scene::animation_clip::{apply_mask, ChannelMask};
 use rot_scene::camera_output::CameraOutput;
 use rot_scene::component_audio::{AudioCommand, SourceAction};
 use rot_scene::component_scene::{Component, ComponentScene};
-use rot_scene::timeline::{Timeline, TimelineAnimation, TimelineEventValue};
+use rot_scene::timeline::{Timeline, TimelineAnimation, TimelineAudio, TimelineEventValue};
 use rot_scene::Transform;
 
 use super::animator::{AnimatorWrite, ResolvedAnimatorMode, ResolvedComponentAnimation};
@@ -25,7 +25,8 @@ use super::timeline_property::{self, Present, PropertySlot, PropertyWrites};
 pub(crate) struct TimelineWrites {
     /// Objects to switch, by index, where that differs from the scene.
     pub(crate) object_enabled: BTreeMap<usize, bool>,
-    /// One-shots reached, in time order.
+    /// One-shots reached and sound clips started, faded, paused or
+    /// stopped, in time order.
     pub(crate) audio: Vec<AudioCommand>,
     /// The last camera cut reached: Camera component ID and blend seconds.
     pub(crate) camera: Option<(String, f64)>,
@@ -33,6 +34,73 @@ pub(crate) struct TimelineWrites {
     pub(crate) animator: Vec<AnimatorWrite>,
     /// Values of property tracks that differ from what shows.
     pub(crate) properties: PropertyWrites,
+    /// The clip each Animator shows in place of its own pose, one per
+    /// Animator: the last Timeline to name it wins.
+    pub(crate) clips: Vec<ClipShown>,
+}
+
+/// A Timeline clip an Animator shows this tick.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ClipShown {
+    /// Index of the Animator among the active ones.
+    pub(crate) animator: usize,
+    /// The clip's asset ID, a key of the Animator's Timeline clips.
+    pub(crate) clip: String,
+    /// Clip seconds shown.
+    pub(crate) seconds: f64,
+    /// Clip seconds shown the tick before, when playback moved on through
+    /// the same clip since: the root's travel is between the two. `None`
+    /// on the clip's first tick, after a jump or while paused.
+    pub(crate) from: Option<f64>,
+}
+
+impl TimelineWrites {
+    fn show(&mut self, shown: ClipShown) {
+        self.clips
+            .retain(|earlier| earlier.animator != shown.animator);
+        self.clips.push(shown);
+    }
+}
+
+/// The clips `timeline` shows at pose time `time`, with the time shown
+/// before when playback moved on continuously from it.
+fn clips_shown(
+    timeline: &Timeline,
+    animators: &[ResolvedComponentAnimation],
+    time: f64,
+    before: Option<f64>,
+    writes: &mut TimelineWrites,
+) {
+    let mut named: Vec<&str> = timeline
+        .clips
+        .iter()
+        .map(|clip| clip.animator.as_str())
+        .collect();
+    named.sort_unstable();
+    named.dedup();
+    for animator in named {
+        let Some(entry) = rot_scene::timeline::clip_at(&timeline.clips, animator, time) else {
+            continue;
+        };
+        let Some(index) = animators.iter().position(|resolved| {
+            resolved.component_id == animator && resolved.timeline_clips.contains_key(&entry.clip)
+        }) else {
+            continue;
+        };
+        let from = before
+            .filter(|&before| before <= time)
+            .filter(|&before| {
+                rot_scene::timeline::clip_at(&timeline.clips, animator, before)
+                    .is_some_and(|earlier| std::ptr::eq(earlier, entry))
+            })
+            .map(|before| entry.clip_time(before));
+        writes.show(ClipShown {
+            animator: index,
+            clip: entry.clip.clone(),
+            seconds: entry.clip_time(time),
+            from,
+        });
+    }
 }
 
 impl TimelineWrites {
@@ -193,6 +261,68 @@ fn reached<T>(
     reached.into_iter().map(|(_, _, index)| index).collect()
 }
 
+/// The sound clips heard at the time last shown: started and not yet
+/// stopped.
+fn sounding(timeline: &Timeline, shown: Option<f64>) -> impl Iterator<Item = &TimelineAudio> {
+    timeline.audio.iter().filter(move |cue| {
+        shown.is_some_and(|shown| cue.clip().is_some_and(|clip| clip.sounds_at(shown)))
+    })
+}
+
+/// What a sound clip asks of its source as playback moves from `shown` to
+/// `now`: start where the Timeline is inside it, with what is left of its
+/// fade in; fade out from its fade-out time; stop at its end. A jump or a
+/// loop's wrap into a clip restarts it at the matching offset. Fade lengths
+/// are Timeline seconds played at `speed`.
+fn sound_clip(
+    cue: &TimelineAudio,
+    (shown, wrapped, now): (Option<f64>, bool, f64),
+    speed: f64,
+    audio: &mut Vec<AudioCommand>,
+) {
+    let Some(clip) = cue.clip() else {
+        return;
+    };
+    let was = shown.is_some_and(|shown| clip.sounds_at(shown));
+    let is = clip.sounds_at(now);
+    let continuing = was && is && !wrapped;
+    let real = |seconds: f64| {
+        (if speed > 0.0 {
+            seconds / speed
+        } else {
+            seconds
+        }) as f32
+    };
+    let mut push = |action| {
+        audio.push(AudioCommand {
+            source_id: cue.source.clone(),
+            action,
+        })
+    };
+    let fade_out = || SourceAction::FadeOut {
+        seconds: real(f64::from(clip.end) - now),
+        equal_power: false,
+    };
+    let fading = clip.fade_out > 0.0 && now >= clip.fade_out_start();
+    if is && !continuing {
+        let elapsed = now - f64::from(clip.start);
+        push(SourceAction::PlayAt {
+            at: clip.position(now) as f32,
+            fade_in: real((f64::from(clip.fade_in) - elapsed).max(0.0)),
+            gain: cue.volume,
+        });
+        if fading {
+            push(fade_out());
+        }
+    } else if continuing {
+        if fading && shown.is_some_and(|shown| shown < clip.fade_out_start()) {
+            push(fade_out());
+        }
+    } else if was {
+        push(SourceAction::Stop);
+    }
+}
+
 /// What a script asked of a timeline during a tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum TimelineCommand {
@@ -218,6 +348,9 @@ pub(crate) struct TimelineState {
     shown: Option<f64>,
     /// A loop passed its end since `shown`.
     wrapped: bool,
+    /// The time of the pose last shown, playing or not; its clips hold
+    /// their Animators while the Timeline is paused or stopped there.
+    posed: Option<f64>,
 }
 
 /// An event reached this tick: the object's index, the event's name and
@@ -245,6 +378,8 @@ struct Slot {
     /// For an Animation Player, its clip; for a Timeline file, the file
     /// bound to the scene.
     clip: Option<Arc<PlayerClip>>,
+    /// The Timeline plays model clips on Animators.
+    has_clips: bool,
 }
 
 pub(crate) type TimelineStates = HashMap<String, TimelineState>;
@@ -260,6 +395,11 @@ pub(crate) struct TimelineRuntime {
     /// Requests from scripts, applied at the start of the next tick.
     pub(crate) pending: Vec<(String, TimelineCommand)>,
     active: usize,
+    /// Timelines with clips that have shown a pose, so hold an Animator
+    /// even when idle.
+    holding: usize,
+    /// The scene whose clips were last checked against the Animators.
+    checked: Weak<ComponentScene>,
     /// Console warnings found reading the scene, not yet logged: clips
     /// that are missing and property tracks with no component to key.
     pub(crate) unlogged: Vec<String>,
@@ -359,6 +499,7 @@ impl TimelineRuntime {
                         dirty: false,
                         shown: None,
                         wrapped: false,
+                        posed: None,
                     });
                 states.insert(instance.id.clone(), state);
                 let properties = if timeline.property_tracks.is_empty() {
@@ -374,12 +515,14 @@ impl TimelineRuntime {
                     });
                     timeline_property::resolve(scene, timeline, indices)
                 };
+                let has_clips = !timeline.clips.is_empty();
                 slots.push(Slot {
                     id: instance.id.clone(),
                     owner,
                     component,
                     properties,
                     clip,
+                    has_clips,
                 });
             }
         }
@@ -395,6 +538,44 @@ impl TimelineRuntime {
             .values()
             .filter(|state| state.playing || state.dirty)
             .count();
+        self.holding = self
+            .slots
+            .iter()
+            .filter(|slot| {
+                slot.has_clips && self.states.get(&slot.id).is_some_and(|s| s.posed.is_some())
+            })
+            .count();
+    }
+
+    /// Warn of Timeline clips no active Animator can show: one not loaded,
+    /// or not of the Animator's model.
+    fn warn_unshown_clips(
+        &mut self,
+        scene: &ComponentScene,
+        animators: &[ResolvedComponentAnimation],
+    ) {
+        for slot in self.slots.iter().filter(|slot| slot.has_clips) {
+            let Some(timeline) = timeline_of(scene, slot) else {
+                continue;
+            };
+            for entry in &timeline.clips {
+                let Some(animator) = animators
+                    .iter()
+                    .find(|resolved| resolved.component_id == entry.animator)
+                else {
+                    continue;
+                };
+                if !animator.timeline_clips.contains_key(&entry.clip) {
+                    let warning = format!(
+                        "Timeline {} plays clip {} on the Animator on {}, which is not one of its model's clips; it shows nothing.",
+                        slot.id, entry.clip, animator.object_id
+                    );
+                    if !self.unlogged.contains(&warning) {
+                        self.unlogged.push(warning);
+                    }
+                }
+            }
+        }
     }
 
     /// Apply the requests waiting from the last tick, advance every playing
@@ -422,18 +603,44 @@ impl TimelineRuntime {
         let synced = std::ptr::eq(self.scene.as_ptr(), Arc::as_ptr(scene));
         if synced
             && self.unlogged.is_empty()
-            && (self.slots.is_empty() || (self.active == 0 && self.pending.is_empty()))
+            && (self.slots.is_empty()
+                || (self.active == 0 && self.holding == 0 && self.pending.is_empty()))
         {
             return None;
         }
         let mut next = self.clone();
         next.sync(scene);
+        if !std::ptr::eq(next.checked.as_ptr(), Arc::as_ptr(scene)) {
+            next.checked = Arc::downgrade(scene);
+            next.warn_unshown_clips(scene, animators);
+        }
         let pending = std::mem::take(&mut next.pending);
         let mut states = (*next.states).clone();
         for (id, command) in &pending {
             let Some(state) = states.get_mut(id) else {
                 continue;
             };
+            // Sound clips heard follow the Timeline: a pause pauses them, a
+            // play resumes them, and a stop or a jump stops them.
+            let timeline = next
+                .slots
+                .iter()
+                .find(|slot| slot.id == *id)
+                .and_then(|slot| timeline_of(scene, slot));
+            let heard = match command {
+                TimelineCommand::Play if !state.playing => Some(SourceAction::Play),
+                TimelineCommand::Pause if state.playing => Some(SourceAction::Pause),
+                TimelineCommand::Stop | TimelineCommand::Time(_) => Some(SourceAction::Stop),
+                TimelineCommand::Play | TimelineCommand::Pause | TimelineCommand::Speed(_) => None,
+            };
+            if let (Some(action), Some(timeline)) = (heard, timeline) {
+                writes
+                    .audio
+                    .extend(sounding(timeline, state.shown).map(|cue| AudioCommand {
+                        source_id: cue.source.clone(),
+                        action,
+                    }));
+            }
             match *command {
                 TimelineCommand::Play => state.playing = true,
                 TimelineCommand::Pause => state.playing = false,
@@ -458,11 +665,27 @@ impl TimelineRuntime {
                 continue;
             };
             let instance = &scene.objects[slot.owner].components[slot.component];
-            if !(state.playing || state.dirty) || !instance.enabled || !enabled(slot.owner) {
+            if !instance.enabled || !enabled(slot.owner) {
+                continue;
+            }
+            if !(state.playing || state.dirty) {
+                // An idle Timeline holds its clips' poses where it stopped.
+                if let (true, Some(posed)) = (slot.has_clips, state.posed) {
+                    clips_shown(timeline, animators, posed, None, writes);
+                }
                 continue;
             }
             let duration = f64::from(timeline.duration);
             state.time = state.time.clamp(0.0, duration);
+            if slot.has_clips {
+                // Root travel only while playing on from the pose before,
+                // with no jump between.
+                let before = state
+                    .posed
+                    .filter(|_| state.playing && state.shown.is_some() && !state.wrapped);
+                clips_shown(timeline, animators, state.time, before, writes);
+            }
+            state.posed = Some(state.time);
             // The pose for this tick is the one at the current time; time then
             // moves on, so a timeline starts on its first key.
             for track in &timeline.tracks {
@@ -533,12 +756,18 @@ impl TimelineRuntime {
                             (slot.owner, event.name.clone(), event.value.clone())
                         }),
                 );
-                for index in reached(&timeline.audio, |cue| cue.time, pass) {
+                let speed = f64::from(state.speed.unwrap_or(timeline.speed));
+                let mut sounds = reached(&timeline.audio, |cue| cue.time, pass);
+                sounds.retain(|&index| timeline.audio[index].length.is_none());
+                for index in sounds {
                     let cue = &timeline.audio[index];
                     writes.audio.push(AudioCommand {
                         source_id: cue.source.clone(),
                         action: SourceAction::OneShot(cue.volume),
                     });
+                }
+                for cue in &timeline.audio {
+                    sound_clip(cue, pass, speed, &mut writes.audio);
                 }
                 if let Some(&index) = reached(&timeline.camera_cuts, |cut| cut.time, pass).last() {
                     let cut = &timeline.camera_cuts[index];

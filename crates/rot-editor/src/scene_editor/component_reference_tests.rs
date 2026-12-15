@@ -477,19 +477,24 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry {
         key: "sprite_renderer",
         headers: &[],
-        purpose: "Draws a flat, unlit picture, or one cell of a sprite sheet, in the object's XY plane.",
+        purpose: "Draws a flat, unlit picture, or one frame of a sprite sheet, in the object's XY plane, and plays its named clips.",
         fields: &[
             f("texture", &[T::UiTexture]),
             f("color", &[T::UiColor]),
-            f("size", &[T::UiWidth, T::UiHeight]),
+            w("size", &[T::UiWidth, T::UiHeight], "no frames are cut"),
             f("flip_x", &[T::SpriteFlipX]),
             f("flip_y", &[T::SpriteFlipY]),
-            f("columns", &[T::SpriteColumns]),
-            f("rows", &[T::SpriteRows]),
+            w("columns", &[T::SpriteColumns], "no frames are cut"),
+            w("rows", &[T::SpriteRows], "no frames are cut"),
             f("frame", &[T::SpriteFrame]),
             f("sorting_layer", &[T::SortingLayer]),
             f("sorting_order", &[T::SpriteSortingOrder]),
             f("animation", &[T::SpriteAnimation, T::SpriteFps, T::SpriteFirstFrame, T::SpriteLastFrame, T::SpriteLoop, T::SpritePlayOnStart]),
+            e("sheet_size", &[], "Set by Apply Frames in the Sprite Editor from the sheet's pixel size."),
+            e("frames", &[], "Cut in the Sprite Editor, opened with Edit Frames…: Slice Grid, Auto Slice, dragged rectangles and Pivot."),
+            w("pixels_per_unit", &[T::SpritePixelsPerUnit], "frames are cut"),
+            f("clips", &[T::SpriteClips, T::SpriteClipName, T::SpriteClipFrames, T::SpriteClipFps, T::SpriteClipMode, T::SpriteClipAdd, T::SpriteClipRemove]),
+            w("default_clip", &[T::SpriteDefaultClip], "the sprite has a clip"),
         ],
     },
     Entry {
@@ -522,7 +527,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry {
         key: "timeline",
         headers: &[],
-        purpose: "Plays keyed motion, events, sounds, camera cuts and Animator states over time, with no script.",
+        purpose: "Plays keyed motion, events, sounds, camera cuts, Animator states and model clips over time, with no script.",
         fields: &[
             f("duration", &[T::TimelineDuration]),
             f("speed", &[T::NavSpeed]),
@@ -531,9 +536,10 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("tracks", &[T::TimelineAddTrack, T::TimelineTrackTarget, T::TimelineKeyTime, T::TimelineEase]),
             f("events", &[T::TimelineEvents, T::TimelineAddEvent, T::TimelineEventName, T::TimelineEventTime, T::TimelineEventValue]),
             f("activations", &[T::TimelineActivations, T::TimelineActivationTarget, T::TimelineActivationStart, T::TimelineActivationEnd]),
-            f("audio", &[T::TimelineAudio, T::TimelineAudioSource, T::TimelineCueTime, T::TimelineAudioVolume]),
+            f("audio", &[T::TimelineAudio, T::TimelineAudioSource, T::TimelineCueTime, T::TimelineAudioVolume, T::TimelineAudioTrim, T::TimelineClipLength, T::TimelineClipIn, T::TimelineFadeIn, T::TimelineFadeOut]),
             f("camera_cuts", &[T::TimelineCameraCuts, T::TimelineCutCamera, T::TimelineCueTime, T::TimelineCutBlend]),
             f("animations", &[T::TimelineAnimations, T::TimelineAnimationAnimator, T::TimelineAnimationState, T::TimelineCueTime, T::TimelineAnimationCrossfade]),
+            f("clips", &[T::TimelineClips, T::TimelineAnimationAnimator, T::TimelineClipClip, T::TimelineCueTime, T::TimelineClipLength, T::TimelineClipIn, T::TimelineClipSpeed]),
             f("property_tracks", &[T::TimelinePropertyTracks, T::TimelinePropertyComponent, T::TimelinePropertyField, T::TimelineAddPropertyTrack]),
             w("sequence", &[T::TimelineFile, T::TimelineSaveAsFile], "playing a Timeline file"),
             w("bindings", &[T::TimelineSlots], "playing a Timeline file"),
@@ -969,52 +975,25 @@ fn component_reference_matches_the_catalog() {
     );
 }
 
-/// Headings as GitHub numbers them: a repeated heading gains `-1`, `-2`.
-pub(crate) fn page_anchors(page: &str) -> Vec<String> {
-    let mut anchors: Vec<String> = Vec::new();
-    let mut bases: Vec<String> = Vec::new();
-    let mut fenced = false;
-    for line in page.lines() {
-        if line.starts_with("```") {
-            fenced = !fenced;
-        }
-        let Some(title) = line.strip_prefix('#').filter(|_| !fenced) else {
-            continue;
-        };
-        let base = anchor(title.trim_start_matches('#'));
-        let repeats = bases.iter().filter(|seen| **seen == base).count();
-        bases.push(base.clone());
-        anchors.push(if repeats == 0 {
-            base
-        } else {
-            format!("{base}-{repeats}")
-        });
-    }
-    anchors
-}
-
 #[test]
 fn component_reference_open_help_reaches_every_heading() {
-    assert_eq!(anchor("Two Bone IK"), "two-bone-ik");
-    assert_eq!(anchor("AI Controller"), "ai-controller");
-    assert_eq!(anchor("Color over Lifetime (2D)"), "color-over-lifetime-2d");
     let page = std::fs::read_to_string(page_path()).expect("generated reference");
-    let anchors = page_anchors(&page);
+    let anchors = rot_support::docs::heading_anchors(&page);
     let mut unique = anchors.clone();
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), anchors.len(), "no heading repeats");
+    let corpus = rot_support::docs::corpus();
+    let embedded = rot_support::docs::page_index(REFERENCE_PATH).expect("an embedded page");
     for sample in samples() {
-        let url = url(&sample);
-        let (page_url, fragment) = url.split_once('#').unwrap();
-        assert_eq!(page_url, REFERENCE_URL);
+        let fragment = anchor(&sample);
         assert!(
-            anchors.iter().any(|anchor| anchor == fragment),
+            anchors.contains(&fragment),
             "{} opens #{fragment}, which {PAGE} lacks",
             type_key(&sample)
         );
+        assert!(corpus.find(embedded, &fragment).is_some(), "{fragment}");
     }
-    assert!(REFERENCE_URL.starts_with("https://"));
     assert!(Text::ComponentOpenHelp.plain().chars().count() <= 80);
 }
 

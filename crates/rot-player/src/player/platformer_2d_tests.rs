@@ -370,3 +370,64 @@ fn platformer_2d_camera_follows_inside_the_level_bounds_and_the_back_room_shows_
         );
     }
 }
+
+/// The runner's clip index (0 idle, 1 run), frame and whether it plays.
+fn runner_sprite(game: &rot_behavior::Runtime) -> (Option<usize>, u32, bool) {
+    let state = game.sprite_states().expect("sprite states")["runner-sprite"];
+    (state.clip, state.frame, state.playing)
+}
+
+#[test]
+fn platformer_2d_runner_stands_idle_and_runs_moving_the_same_in_the_player_and_editor_play() {
+    let mut runtime = sample();
+    let start = runner_sprite(game(&runtime));
+    assert_eq!(start, (Some(0), 0, true), "idle plays from the start");
+    // A second still, a second running right, then still again.
+    let mut inputs = vec![frame(0.0, false); 60];
+    inputs.extend(vec![frame(1.0, false); 60]);
+    inputs.extend(vec![frame(0.0, false); 30]);
+    let mut shown = Vec::new();
+    for input in &inputs {
+        step(&mut runtime, input.clone());
+        shown.push(runner_sprite(game(&runtime)));
+    }
+    let only = |ticks: &[(Option<usize>, u32, bool)], clip, frames: std::ops::Range<u32>| {
+        for (tick, &(shown, frame, playing)) in ticks.iter().enumerate() {
+            assert!(
+                shown == Some(clip) && frames.contains(&frame) && playing,
+                "tick {tick}: {shown:?} {frame}"
+            );
+        }
+        for frame in frames {
+            assert!(
+                ticks.iter().any(|tick| tick.1 == frame),
+                "{frame}: {ticks:?}"
+            );
+        }
+    };
+    // Idle ping-pongs over 0-3 at 4 a second; running loops 4-7 at 12.
+    only(&shown[..60], 0, 0..4);
+    only(&shown[62..120], 1, 4..8);
+    assert!(at(&runtime)[0] > -6.4, "it moved right: {:?}", at(&runtime));
+    assert!(shown[125..]
+        .iter()
+        .all(|&(clip, frame, _)| clip == Some(0) && frame < 4));
+    // Editor Play steps the same scene in the behaviour engine and shows
+    // the same frames tick by tick.
+    let (scene, _assets, _temp) = baked();
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits {
+        fixed_dt: rot_behavior::DEFAULT_FIXED_TICK.as_secs_f64(),
+        ..Default::default()
+    })
+    .unwrap();
+    let mut editor = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(runner_sprite(&editor), start);
+    for (tick, input) in inputs.iter().enumerate() {
+        engine.step_with_input(&mut editor, input).unwrap();
+        assert_eq!(
+            runner_sprite(&editor),
+            shown[tick],
+            "editor Play tick {tick}"
+        );
+    }
+}

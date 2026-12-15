@@ -876,3 +876,195 @@ fn a_property_row_sits_below_the_tracks_and_its_key_drags_as_one_undo_step() {
     rig.editor.command(crate::workspace::Action::Undo);
     assert_eq!(rig.timeline(), timeline);
 }
+
+/// A sound with a length and a model clip, each a bar on its row.
+fn clipped() -> Timeline {
+    use rot_scene::timeline::{TimelineAudio, TimelineClip};
+    Timeline {
+        duration: 4.0,
+        audio: vec![
+            TimelineAudio {
+                length: Some(1.0),
+                offset: Some(0.25),
+                fade_in: Some(0.25),
+                fade_out: Some(0.5),
+                ..TimelineAudio::one_shot(1.0, "bell", 1.0)
+            },
+            TimelineAudio::one_shot(3.0, "bell", 1.0),
+        ],
+        clips: vec![TimelineClip {
+            time: 2.0,
+            length: 1.0,
+            animator: "walker".into(),
+            clip: "jump".into(),
+            offset: 0.5,
+            speed: 2.0,
+        }],
+        ..Timeline::default()
+    }
+}
+
+/// The bell and the walker of `clipped`.
+struct Stage;
+
+impl rot_scene::timeline::TimelineScene for Stage {
+    fn object_exists(&self, _: &str) -> bool {
+        false
+    }
+    fn holds_timeline(&self, _: &str) -> bool {
+        false
+    }
+    fn is_audio_source(&self, id: &str) -> bool {
+        id == "bell"
+    }
+    fn is_camera(&self, _: &str) -> bool {
+        false
+    }
+    fn animator_has_states(&self, id: &str) -> Option<bool> {
+        (id == "walker").then_some(false)
+    }
+}
+
+#[test]
+fn sound_and_clip_bars_trim_what_they_play_from_the_start_and_shorten_fades_at_the_end() {
+    let timeline = clipped();
+    let axis = TimeAxis::new(timeline.duration, egui::Rangef::new(0.0, 400.0), None);
+    let audio = Row::List(List::Audio);
+    let clips = Row::List(List::Clips);
+    // A sound with a length is a bar; one without is a moment.
+    assert_eq!(
+        mark_at(&timeline, audio, 150.0, axis, HIT),
+        Some((0, Part::Whole))
+    );
+    assert_eq!(
+        mark_at(&timeline, audio, 198.0, axis, HIT),
+        Some((0, Part::End))
+    );
+    assert_eq!(
+        mark_at(&timeline, audio, 300.0, axis, HIT),
+        Some((1, Part::Whole))
+    );
+    assert_eq!(
+        mark_at(&timeline, clips, 202.0, axis, HIT),
+        Some((0, Part::Start))
+    );
+    let sound = Mark {
+        row: audio,
+        index: 0,
+    };
+    let clip = Mark {
+        row: clips,
+        index: 0,
+    };
+    let trimmed = |mark: Mark, part, delta| {
+        let mut timeline = timeline.clone();
+        let span = moved(
+            &timeline,
+            mark,
+            part,
+            mark.span(&timeline),
+            delta,
+            DRAG_STEP,
+        );
+        mark.set(&mut timeline, span);
+        timeline.validate("t", &Stage).unwrap();
+        timeline
+    };
+    // Trimming the start in keeps the rest of the sound where it was.
+    let later = trimmed(sound, Part::Start, 0.25);
+    let cue = &later.audio[0];
+    assert_eq!(
+        (cue.time, cue.length, cue.offset),
+        (1.25, Some(0.75), Some(0.5))
+    );
+    // It reaches back no further than the start of the sound.
+    let earlier = trimmed(sound, Part::Start, -0.75);
+    let cue = &earlier.audio[0];
+    assert_eq!((cue.time, cue.length, cue.offset), (0.75, Some(1.25), None));
+    // Moving the whole bar keeps what it plays.
+    let moved_sound = trimmed(sound, Part::Whole, 0.5);
+    assert_eq!(moved_sound.audio[0].offset, Some(0.25));
+    assert_eq!(moved_sound.audio[0].length, Some(1.0));
+    // Trimming the end shortens the fade out first, then the fade in.
+    let short = trimmed(sound, Part::End, -0.8);
+    let cue = &short.audio[0];
+    let length = cue.length.unwrap();
+    assert!((length - 0.2).abs() < 1e-5, "{length}");
+    assert_eq!((cue.fade_in, cue.fade_out), (None, Some(length)));
+    // A clip at speed 2 trims two clip seconds per Timeline second.
+    let later = trimmed(clip, Part::Start, 0.25);
+    let entry = &later.clips[0];
+    let close = |value: f32, wanted: f32| (value - wanted).abs() < 1e-5;
+    assert!(
+        close(entry.time, 2.25) && close(entry.length, 0.75) && close(entry.offset, 1.0),
+        "{entry:?}"
+    );
+    // Back to where the clip starts, half a second earlier at speed 2.
+    let earlier = trimmed(clip, Part::Start, -1.0);
+    let entry = &earlier.clips[0];
+    assert!(close(entry.time, 1.75) && entry.offset == 0.0, "{entry:?}");
+    // Neither shortens below a hundredth of a second.
+    let least = trimmed(clip, Part::End, -2.0);
+    assert!((least.clips[0].length - 0.01).abs() < 1e-6);
+}
+
+#[test]
+fn dragging_a_clip_bar_end_is_one_undo_step() {
+    // The sample's walker plays its jump from 1 s to 3 s.
+    let mut rig = Editor::with(|scene| {
+        for part in scene
+            .objects
+            .iter_mut()
+            .flat_map(|object| &mut object.components)
+        {
+            if let rot_scene::component_scene::Component::Timeline(timeline) = &mut part.kind {
+                timeline.clips = vec![rot_scene::timeline::TimelineClip {
+                    time: 1.0,
+                    length: 2.0,
+                    animator: "model-18ed79ecd0733854-0-animator".into(),
+                    clip:
+                        "glb-clip-9b4bf56677e5163742fe512500adcb9ebe499510ef27457451dca071a63a85d6"
+                            .into(),
+                    offset: 0.25,
+                    speed: 1.0,
+                }];
+            }
+        }
+    });
+    let timeline = rig.timeline();
+    let (start, end) = (
+        timeline.clips[0].time,
+        timeline.clips[0].time + timeline.clips[0].length,
+    );
+    // The Clips row is last: scroll the sheet to the bottom first.
+    let sheet = egui::Id::unique(("timeline-sheet", rig.component.as_str()));
+    rig.ctx
+        .data_mut(|data| data.insert_temp(sheet.with("scroll"), f32::MAX));
+    rig.frame(vec![]);
+    let rows = row_count(&timeline);
+    let scrolled = (rows - VISIBLE_ROWS) as f32 * ROW_HEIGHT;
+    let row = row_number(&timeline, Row::List(List::Clips));
+    let at = |time| rig.point(row, time) - egui::vec2(0.0, scrolled);
+    let grab = at(end);
+    let undo = rig.editor.session.history_position().0;
+    rig.frame(vec![egui::Event::PointerMoved(grab), button(grab, true)]);
+    for step in 1..=3 {
+        rig.frame(vec![egui::Event::PointerMoved(
+            grab - egui::vec2(8.0 * step as f32, 0.0),
+        )]);
+        assert!(rig.draft_is_committed(), "the draft is untouched mid-drag");
+    }
+    rig.frame(vec![button(grab - egui::vec2(24.0, 0.0), false)]);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.history_position().0, undo + 1);
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::TimelineMoveEntry.plain())
+    );
+    let trimmed = &rig.timeline().clips[0];
+    assert_eq!(trimmed.time, start, "the start stays");
+    assert!(trimmed.time + trimmed.length < end, "{}", trimmed.length);
+    assert_eq!(trimmed.offset, timeline.clips[0].offset);
+    rig.editor.command(crate::workspace::Action::Undo);
+    assert_eq!(rig.timeline(), timeline);
+}

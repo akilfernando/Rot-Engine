@@ -336,9 +336,10 @@ pub fn catalog() -> Value {
             "tracks": optional("array", json!([]), "At most 64 of {target: object ID, keys: [...]}, one per target. 1..256 keys in rising time within the duration: {time, translation:[x,y,z] default 0, rotation:[x,y,z] Euler radians default 0, scale:[x,y,z] default 1, ease: linear (default), smooth or step, shaping the stretch to the next key}. Values between keys are interpolated per component. Plays without a script; scripts use the Timeline handle."),
             "events": optional("array", json!([]), "At most 64 of {time: seconds within the duration, name: 1..128 bytes, value?: a finite number or text of 0..128 bytes}. When playback reaches one, scripts on this object get on_animation_event with the name and the value (nil when absent)."),
             "activations": optional("array", json!([]), "At most 64 of {target: object ID, start, end: seconds, 0 <= start < end <= duration}. While the timeline plays, the target is switched on when any of its ranges holds the time (start <= t < end) and off otherwise. Not the Timeline's own object or a parent of it. Scripts on the target get on_enable and on_disable."),
-            "audio": optional("array", json!([]), "At most 64 of {time: seconds within the duration, source: Audio Source component ID, volume: 0..1 default 1}. Plays the source as a one-shot when playback reaches the time, once per pass; a seek skips it. A disabled source is skipped."),
+            "audio": optional("array", json!([]), "At most 64 of {time: seconds within the duration, source: Audio Source component ID, volume: 0..1 default 1, length?, offset?, fade_in?, fade_out?: seconds}. Without length, plays the source as a one-shot when playback reaches the time, once per pass; a seek skips it. With length (0.01.., ending within the duration) it is a clip: it sounds from time for length seconds, offset seconds into the sound, rising over fade_in and falling over the last fade_out (fades fit within length); pause, stop and seek reach it, and a seek into it starts it at that point. A disabled source is skipped."),
             "camera_cuts": optional("array", json!([]), "At most 64 of {time: seconds within the duration, camera: Camera component ID, blend: seconds default 0}. Makes the camera the active gameplay camera when playback reaches the time, blending over blend seconds (0 cuts); a seek skips it. A disabled camera is skipped."),
-            "animations": optional("array", json!([]), "At most 64 of {time: seconds within the duration, animator: ID of an Animator component with a state machine, state: one of its state names, crossfade: seconds 0..10 default 0}. Starts the state from its beginning when playback reaches the time, cross-fading from the current state; once per pass, a seek skips it. Two for one Animator in one tick: the later wins. A disabled Animator or a state it does not have is skipped; a script's Animator:play in the same tick wins.")
+            "animations": optional("array", json!([]), "At most 64 of {time: seconds within the duration, animator: ID of an Animator component with a state machine, state: one of its state names, crossfade: seconds 0..10 default 0}. Starts the state from its beginning when playback reaches the time, cross-fading from the current state; once per pass, a seek skips it. Two for one Animator in one tick: the later wins. A disabled Animator or a state it does not have is skipped; a script's Animator:play in the same tick wins."),
+            "clips": optional("array", json!([]), "At most 64 of {time, length: seconds, length 0.01.. ending within the duration, animator: Animator component ID, clip: asset ID of one of its model's clips, offset: seconds into the clip default 0, speed: 0.01..10 default 1}. Poses the Animator's bones with the clip from time for length seconds, repeating past the clip's end; no state machine needed. Overlapping clips on one Animator: the later start shows. Paused or stopped inside, the pose holds; after it the Animator carries on. With Root Motion the clip's travel moves the object. A clip the model lacks shows nothing. Omitted when empty.")
         },
         "ui_layout": {
             "direction": optional("enum", "vertical", "vertical stacks direct children from the top down; horizontal from the left; grid fills equal cells left to right, then down."),
@@ -522,15 +523,20 @@ pub fn catalog() -> Value {
     catalog["sprite_renderer"] = json!({
         "texture": optional("ID or null", sprite.texture, "Base Color texture asset ID. Where it is transparent the sprite is too. null draws a plain rectangle."),
         "color": optional("RGBA", sprite.color, "Multiplies the texture, alpha included. Channels 0..1."),
-        "size": optional("number[2]", sprite.size, "Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane, unlit; nearer sprites draw over farther ones."),
+        "size": optional("number[2]", sprite.size, "Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane, unlit; nearer sprites draw over farther ones. Unused once frames are cut: each frame draws at its pixels over pixels_per_unit."),
         "flip_x": optional("boolean", sprite.flip_x, "Mirror left to right."),
         "flip_y": optional("boolean", sprite.flip_y, "Mirror top to bottom."),
         "columns": optional("integer", sprite.columns, "1..256: the texture is a grid sheet this many cells across"),
         "rows": optional("integer", sprite.rows, "1..256 cells down the sheet"),
-        "frame": optional("integer", sprite.frame, "The cell shown, below columns*rows, counted left to right then top to bottom from 0"),
+        "frame": optional("integer", sprite.frame, "The frame shown from 0: an index into frames, or without frames a cell below columns*rows, counted left to right then top to bottom"),
         "sorting_order": optional("integer", sprite.sorting_order, "-32768..32767, like Unity's Order in Layer: a higher order draws over a lower one whatever their distance; equal orders draw nearer over farther"),
         "sorting_layer": optional("integer", sprite.sorting_layer, "Sorting Layer ID from scene_inspect project_physics.sorting_layers; layers draw in list order before sorting_order. 0 is Default; a removed layer's draws draw on Default"),
-        "animation": optional("object or null", sprite.animation, "{fps:0.1..240 default 12, first:cell default 0, last:cell or omitted for the sheet's last, looping default true, play_on_start default true}: plays cells first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off.")
+        "animation": optional("object or null", sprite.animation, "{fps:0.1..240 default 12, first:frame default 0, last:frame or omitted for the last, looping default true, play_on_start default true}: plays frames first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off."),
+        "sheet_size": optional("integer[2]", sprite.sheet_size, "The sheet's [width, height] in pixels, 1..16384, that frames are cut from; required with frames, [0,0] without"),
+        "frames": optional("array", json!([]), "Up to 4096 {rect:[left,top,width,height] pixels from the sheet's top-left, inside sheet_size, pivot?:[x,y] default [0.5,0.5]}. The pivot is a fraction of the frame from its bottom-left, -10..10, placed on the object's origin. Empty uses the columns by rows grid."),
+        "pixels_per_unit": optional("number", sprite.pixels_per_unit, "0.01..100000 sheet pixels per scene unit for cut frames"),
+        "clips": optional("array", json!([]), "Up to 256 {name:1..64 bytes, unique, frames:[frame,...] 1..4096 in play order, fps?:0.1..240 default 12, mode?:loop|ping_pong|once default loop}. Lua play(name) plays one; once holds its last frame."),
+        "default_clip": optional("string or null", Value::Null, "A clip name that plays when Play starts, before any animation")
     });
     let tilemap = crate::tilemap::Tilemap::default();
     catalog["tilemap"] = json!({
@@ -875,6 +881,22 @@ mod tests {
                 sorting_order: -1,
                 sorting_layer: 2,
                 animation: Some(Default::default()),
+                sheet_size: [64, 32],
+                frames: vec![
+                    crate::sprite::SheetFrame {
+                        rect: [0, 0, 16, 32],
+                        pivot: [0.5, 0.0],
+                    };
+                    4
+                ],
+                pixels_per_unit: 16.0,
+                clips: vec![crate::sprite_clip::SpriteClip {
+                    name: "run".into(),
+                    frames: vec![0, 1, 2],
+                    fps: 10.0,
+                    mode: crate::sprite_clip::ClipMode::PingPong,
+                }],
+                default_clip: Some("run".into()),
                 ..Default::default()
             }),
             Component::ReflectionProbe(crate::ReflectionProbe::default()),
@@ -977,6 +999,14 @@ mod tests {
                         value: crate::timeline_property::TimelineValue::Number(1.0),
                         ease: Default::default(),
                     }],
+                }],
+                clips: vec![crate::timeline::TimelineClip {
+                    time: 0.0,
+                    length: 1.0,
+                    animator: "walker-animator".into(),
+                    clip: "walk".into(),
+                    offset: 0.0,
+                    speed: 1.0,
                 }],
                 // Written only when set.
                 sequence: "timeline-lift".into(),

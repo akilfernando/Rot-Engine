@@ -9,13 +9,14 @@ pub(super) const INSPECT: &str = "project_timeline_inspect";
 pub(super) const CREATE: &str = "project_timeline_create";
 pub(super) const EDIT: &str = "project_timeline_edit";
 
-const LISTS: [&str; 7] = [
+const LISTS: [&str; 8] = [
     "tracks",
     "events",
     "activations",
     "audio",
     "camera_cuts",
     "animations",
+    "clips",
     "property_tracks",
 ];
 
@@ -33,9 +34,10 @@ fn timeline_schema() -> Value {
             "tracks":list("Pose keys per slot: {target: slot name, keys}, keys as on a Timeline component."),
             "events":list("Events as on a Timeline component."),
             "activations":list("{target: slot name, start, end}."),
-            "audio":list("{time, source: slot name, volume}; plays the slot's object's first Audio Source."),
+            "audio":list("{time, source: slot name, volume, length?, offset?, fade_in?, fade_out?}; plays the slot's object's first Audio Source."),
             "camera_cuts":list("{time, camera: slot name, blend}; cuts to the slot's object's first Camera."),
             "animations":list("{time, animator: slot name, state, crossfade}; the slot's object's first Animator."),
+            "clips":list("{time, length, animator: slot name, clip: model clip asset ID, offset, speed}; the slot's object's first Animator."),
             "property_tracks":list("{target: slot name, component: a catalog type such as light, field, keys}; the slot's object's first component of that type."),
         }),
         vec![],

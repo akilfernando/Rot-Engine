@@ -29,8 +29,13 @@ return {
             body:drop_through(0.3)
         end
         body:set_velocity({x * properties.speed, vy, 0})
+        -- Run while moving, stand still otherwise. Playing the clip that is
+        -- already playing goes on from where it is.
         if x ~= 0 then
             sprite:set_flip(x < 0, false)
+            sprite:play("run")
+        else
+            sprite:play("idle")
         end
     end,
 }

@@ -63,6 +63,8 @@ pub(super) mod component_net_sync;
 pub(super) mod component_ribbons;
 #[path = "component_sequencer.rs"]
 pub(super) mod component_sequencer;
+#[path = "component_sprite.rs"]
+pub(super) mod component_sprite;
 #[cfg(target_os = "linux")]
 #[path = "component_terrain.rs"]
 mod component_terrain;
@@ -74,6 +76,8 @@ pub(super) mod component_timeline;
 pub(super) mod component_water;
 #[path = "component_wind.rs"]
 mod component_wind;
+#[path = "sprite_preview.rs"]
+mod sprite_preview;
 
 #[path = "component_animation_preview.rs"]
 pub(super) mod component_animation_preview;
@@ -721,6 +725,7 @@ pub(super) struct ComponentWorkspace {
     preview_world: Vec<DMat4>,
     component_markers: component_markers::Guides,
     particle_preview: component_particles::ScenePreview,
+    sprite_preview: sprite_preview::ScenePreview,
     line_preview: component_ribbons::LinePreview,
     local_transform_copy: Option<Transform>,
     sequencer: component_sequencer::Sequencer,
@@ -798,6 +803,7 @@ pub(super) struct ComponentWorkspace {
     asset_uses: Option<std::sync::Arc<component_asset_uses::AssetUses>>,
     asset_uses_dialog: Option<component_asset_uses::Dialog>,
     authoring_guides: Option<component_authoring_guides::Dialog>,
+    pub(super) documentation: super::documentation::Documentation,
     asset_use_reveal: Option<(usize, String)>,
     edit_scene_during_play: bool,
     live_inspector: component_live::LiveInspectorState,
@@ -1072,6 +1078,7 @@ impl ComponentWorkspace {
             preview_world,
             component_markers,
             particle_preview: Default::default(),
+            sprite_preview: Default::default(),
             line_preview: Default::default(),
             local_transform_copy: None,
             sequencer: Default::default(),
@@ -1268,6 +1275,7 @@ impl ComponentWorkspace {
             asset_uses: None,
             asset_uses_dialog: None,
             authoring_guides: None,
+            documentation: Default::default(),
             asset_use_reveal: None,
             edit_scene_during_play: false,
             live_inspector: Default::default(),
@@ -1848,6 +1856,7 @@ impl ComponentWorkspace {
         self.poll_music_composer(ctx);
         if self.runtime.in_play_mode() {
             self.particle_preview.clear();
+            self.sprite_preview.clear();
         }
         self.poll_debugger();
         self.runtime.reload_scripts(ctx, self.assets.as_ref());
@@ -3521,7 +3530,8 @@ impl ComponentWorkspace {
                 );
             })
             .response
-            .labelled_by(label.id);
+            .labelled_by(label.id)
+            .on_hover_text(Text::ComponentParentTip.plain());
         if let Some(parent) = change {
             // The Parent row reparents what the Inspector shows.
             let ids = self.inspected_ids();
@@ -3714,9 +3724,14 @@ impl ComponentWorkspace {
             .filter(|object| self.inspected().contains(&object.id))
             .filter_map(|object| menu.index(object).map(|index| (object, index)));
         if menu.action == component_menu::Action::OpenHelp {
-            self.url_request = objects.into_iter().next().map(|(object, index)| {
-                crate::scene_editor::component_help::url(&object.components[index].kind)
-            });
+            if let Some(anchor) = objects.into_iter().next().map(|(object, index)| {
+                crate::scene_editor::component_help::anchor(&object.components[index].kind)
+            }) {
+                self.documentation.open_at(
+                    crate::scene_editor::component_help::REFERENCE_PATH,
+                    Some(&anchor),
+                );
+            }
             return;
         }
         if menu.action == component_menu::Action::Copy {
@@ -4461,7 +4476,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Documentation => {
-                self.url_request = Some(component_commands::DOCUMENTATION_URL.into());
+                self.documentation.open();
                 return Handled::Done;
             }
             Action::AuthoringGuides => {
@@ -4959,6 +4974,15 @@ impl ComponentWorkspace {
             authored.gravity,
             blocked,
         );
+        let sprite = self.sprite_preview.draw(
+            ui,
+            &mut surface,
+            authored,
+            particle_selection,
+            self.physics_settings.sorting_layers(),
+            blocked,
+        );
+        surface.set_preview_sprite(sprite);
         // Line Renderers show while editing, where a drag or a scrub puts them.
         let lines = if editing {
             let moved = self.transient_worlds(&self.preview_world);
@@ -5228,25 +5252,32 @@ impl ComponentWorkspace {
 
     fn transform_options(&mut self, ui: &mut egui::Ui) {
         let (local, pivot) = (self.transform_tool.local, self.transform_tool.pivot);
-        egui::ComboBox::from_id_salt("component_move_space")
+        let space = if self.transform_tool.local {
+            Text::Local.plain()
+        } else {
+            Text::World.plain()
+        };
+        let space_combo = egui::ComboBox::from_id_salt("component_move_space")
             .width(56.0)
-            .selected_text(if self.transform_tool.local {
-                Text::Local.plain()
-            } else {
-                Text::World.plain()
-            })
+            .selected_text(space)
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut self.transform_tool.local, false, Text::World.plain());
                 ui.selectable_value(&mut self.transform_tool.local, true, Text::Local.plain());
             })
-            .response
-            .on_hover_text(Text::SceneEditorHandleOrientationWorldOr.plain());
+            .response;
+        crate::ui_kit::name_control(
+            &space_combo,
+            egui::Role::ComboBox,
+            Text::HandleOrientation.plain(),
+            Some(space),
+        );
+        space_combo.on_hover_text(Text::SceneEditorHandleOrientationWorldOr.plain());
         let pivot_label = |pivot| match pivot {
             Pivot::Center => Text::ComponentCenter.plain(),
             Pivot::Active => Text::Active.plain(),
             Pivot::Individual => Text::ComponentIndividual.plain(),
         };
-        egui::ComboBox::from_id_salt("component_transform_pivot")
+        let pivot_combo = egui::ComboBox::from_id_salt("component_transform_pivot")
             .width(64.0)
             .selected_text(pivot_label(self.transform_tool.pivot))
             .show_ui(ui, |ui| {
@@ -5254,17 +5285,24 @@ impl ComponentWorkspace {
                     ui.selectable_value(&mut self.transform_tool.pivot, pivot, pivot_label(pivot));
                 }
             })
-            .response
-            .on_hover_text(Text::ComponentTransformPivotHint.plain());
+            .response;
+        crate::ui_kit::name_control(
+            &pivot_combo,
+            egui::Role::ComboBox,
+            Text::Pivot.plain(),
+            Some(pivot_label(self.transform_tool.pivot)),
+        );
+        pivot_combo.on_hover_text(Text::ComponentTransformPivotHint.plain());
         let mut snap_surface = None;
         let can_snap = self.can_snap_to_surface();
-        egui::ComboBox::from_id_salt("component_move_snap")
+        let snap_text = if self.transform_tool.snap {
+            Text::SnapOn.plain()
+        } else {
+            Text::Snap.plain()
+        };
+        let snap_combo = egui::ComboBox::from_id_salt("component_move_snap")
             .width(64.0)
-            .selected_text(if self.transform_tool.snap {
-                Text::SnapOn.plain()
-            } else {
-                Text::Snap.plain()
-            })
+            .selected_text(snap_text)
             .show_ui(ui, |ui| {
                 ui.checkbox(
                     &mut self.transform_tool.snap,
@@ -5308,7 +5346,15 @@ impl ComponentWorkspace {
                         snap_surface = Some(action);
                     }
                 }
-            });
+            })
+            .response;
+        crate::ui_kit::name_control(
+            &snap_combo,
+            egui::Role::ComboBox,
+            Text::Snap.plain(),
+            Some(snap_text),
+        );
+        snap_combo.on_hover_text(Text::SnapTip.plain());
         if let Some(action) = snap_surface {
             self.command_from_ui(&ui.ctx().clone(), action);
         }
@@ -5865,6 +5911,10 @@ impl ComponentWorkspace {
             return self.show_project_switch(ui);
         }
         let guides_open = self.show_authoring_guides(&ctx);
+        // Before the workspace's own keys, so Escape in the window closes it.
+        if let Some(url) = self.documentation.show(&ctx) {
+            self.url_request = Some(url);
+        }
         #[cfg(any(target_os = "linux", windows))]
         let agent_modal_open = {
             let capture_requested = self.agent_panel.capture_dialog_open();

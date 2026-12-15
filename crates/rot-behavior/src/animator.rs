@@ -436,6 +436,36 @@ pub(super) enum ResolvedAnimatorMode {
     StateMachine(Box<ResolvedStateMachine>),
 }
 
+/// A model clip a Timeline plays on an Animator, its tracks found once when
+/// Play starts.
+#[derive(Clone, Debug)]
+pub(super) struct TimelineClipPose {
+    pub(super) clip: Arc<Clip>,
+    /// Track index and object index, as a single clip's.
+    pub(super) tracks: Vec<(usize, usize)>,
+    /// The clip's root tracks, for an Animator with Root Motion.
+    pub(super) root: Option<RootClip>,
+}
+
+impl TimelineClipPose {
+    /// Pose the clip at clip seconds `seconds`, repeating past its end.
+    pub(super) fn apply(&self, seconds: f64, out: &mut [Transform]) -> Result<(), SceneError> {
+        self.clip.apply_indexed(&self.tracks, true, seconds, out)
+    }
+
+    /// The root's travel from clip seconds `from` to `to`, unwrapped
+    /// across repeats.
+    pub(super) fn root_travel(&self, from: f64, to: f64) -> Planar {
+        let (Some(root), duration) = (&self.root, f64::from(self.clip.duration())) else {
+            return Planar::IDENTITY;
+        };
+        if duration <= 0.0 {
+            return Planar::IDENTITY;
+        }
+        root.between(&self.clip, from / duration, to / duration, true)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct ResolvedComponentAnimation {
     pub(super) object_id: String,
@@ -443,10 +473,17 @@ pub(super) struct ResolvedComponentAnimation {
     pub(super) button: Option<String>,
     pub(super) mode: ResolvedAnimatorMode,
     pub(super) root_motion: Option<ResolvedRootMotion>,
+    /// Clips Timelines play on this Animator, by clip ID; empty for most.
+    pub(super) timeline_clips: BTreeMap<String, TimelineClipPose>,
 }
 
 impl ResolvedComponentAnimation {
     pub(super) fn for_each_target_index(&self, mut visit: impl FnMut(usize)) {
+        for pose in self.timeline_clips.values() {
+            for &(_, idx) in &pose.tracks {
+                visit(idx);
+            }
+        }
         match &self.mode {
             ResolvedAnimatorMode::SingleClip {
                 resolved_tracks, ..
@@ -483,6 +520,9 @@ impl ResolvedComponentAnimation {
                 true
             });
         };
+        for pose in self.timeline_clips.values_mut() {
+            remap_tracks(&mut pose.tracks);
+        }
         match &mut self.mode {
             ResolvedAnimatorMode::SingleClip {
                 resolved_tracks, ..

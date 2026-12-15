@@ -426,6 +426,7 @@ impl ComponentWorkspace {
                             Text::LabelFindObjects.plain(),
                         )
                     });
+                    let edit = edit.on_hover_text(Text::HierarchySearchTip.plain());
                     if !self.hierarchy_search.query.is_empty() {
                         let clear =
                             ui_kit::icon_button(ui, "×", Text::ClearSearch.plain(), None, false);
@@ -453,7 +454,7 @@ impl ComponentWorkspace {
                     let mut chosen = None;
                     let menu = &mut search.menu_types;
                     let combo = egui::ComboBox::from_id_salt("hierarchy_type_filter")
-                        .selected_text(shown)
+                        .selected_text(shown.clone())
                         .width(combo_width)
                         .truncate()
                         .show_ui(ui, |ui| {
@@ -472,9 +473,15 @@ impl ComponentWorkspace {
                             }
                         });
                     focus.restore(ui, &combo.response, false);
+                    ui_kit::name_control(
+                        &combo.response,
+                        egui::Role::ComboBox,
+                        Text::HierarchyTypeFilter.plain(),
+                        Some(&shown),
+                    );
                     let response = combo
                         .response
-                        .on_hover_text(Text::HierarchyTypeFilter.plain());
+                        .on_hover_text(Text::HierarchyTypeFilterTip.plain());
                     if !blocked && response.has_focus() {
                         search.focused_control = Some(response.id);
                     }

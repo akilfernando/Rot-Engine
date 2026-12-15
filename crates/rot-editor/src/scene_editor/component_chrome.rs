@@ -968,7 +968,7 @@ pub(super) fn viewport_tool_menu(
     sculpt_enabled: bool,
     tiles_enabled: bool,
 ) {
-    ui.menu_button(Text::ViewportTools.plain(), |ui| {
+    let menu = ui.menu_button(Text::ViewportTools.plain(), |ui| {
         for (_, action) in TOOL_ACTIONS {
             if action_menu_item(ui, workspace, action, enabled) {
                 *tool = Some(action);
@@ -990,6 +990,7 @@ pub(super) fn viewport_tool_menu(
             }
         }
     });
+    menu.response.on_hover_text(Text::ViewportToolsTip.plain());
 }
 
 pub(super) fn viewport_shortcut(

@@ -55,7 +55,7 @@ pub(super) fn fields(
         component_field::warn(ui, Text::MeshLodSkinned);
     }
     let generated = model_lods_for(assets, base);
-    egui::CollapsingHeader::new(Text::MeshLods.plain())
+    let lods = egui::CollapsingHeader::new(Text::MeshLods.plain())
         .default_open(!levels.is_empty() || !generated.is_empty())
         .show(ui, |ui| {
             let mut remove = None;
@@ -186,6 +186,8 @@ pub(super) fn fields(
                 }
             }
         });
+    lods.header_response
+        .on_hover_text(Text::MeshLodsTip.plain());
 }
 
 pub(super) fn new_imported<'a>(
