@@ -2231,12 +2231,16 @@ impl ComponentWorkspace {
                                         Some(rot_behavior::PropertyHint::Options(options)) => {
                                             row["options"] = json!(options);
                                         }
+                                        Some(rot_behavior::PropertyHint::Group { order, hints }) => {
+                                            row["fields"] = group_fields(name, default, saved.as_deref(), order, hints);
+                                        }
                                         None => {}
                                     }
                                     let edit = match default {
                                         PropertyValue::TextList(_) => Some(json!({"operation":"set_script_text_list"})),
                                         PropertyValue::NumberList(_) => Some(json!({"operation":"set_script_number"})),
                                         PropertyValue::Curve(_) => Some(json!({"operation":"set_script_curve"})),
+                                        PropertyValue::Group(_) => None,
                                         _ => ReferenceKind::of_list(default).map(|kind| {
                                             json!({"operation":"set_script_reference","reference_kind":kind})
                                         }),
@@ -2282,6 +2286,7 @@ impl ComponentWorkspace {
                 response["text_property_guidance"] = json!("Use set_script_text with object_id, component_id, name and a string value (one of the row's options when it has them), or set_script_text_list with an array of strings for a list. Use null to reset to the declaration.");
                 response["reference_property_guidance"] = json!("Use set_script_reference with object_id, component_id, name, reference_kind (object, asset, prefab, scene or sound) and a stable ID in value; a scene is a saved scene's file name. Use null to clear. Inspect Assets and pass expected_asset_revision for an asset, prefab or sound.");
                 response["list_property_guidance"] = json!("Describe scene_components_edit in rot_tools with arguments.operation set to the row's edit.operation. Replace the whole list with up to 64 entries using set_script_text_list for text, set_script_number for numbers, or set_script_reference with its reference_kind for references. Use null for an empty reference entry or value:null to reset the list.");
+                response["group_property_guidance"] = json!("A group row lists its fields. Set one with its row's edit.operation and name \"group.field\", as wave.count. Use null to reset the field.");
                 response["curve_property_guidance"] = json!("Read properties.jump:evaluate(t) in Lua. Use set_script_curve with value {keys:[{time,value,ease}]}: 1 to 64 keys, times rising, the whole curve at once. Use null to reset.");
                 response["sensor_property_guidance"] = json!("For Kinematic Sphere only, use scene_components_edit operation create_and_bind_box_sensor with exact object_id, component_id and a free property_name. Optionally supply a fresh sensor_object_id. The new unit Box Sensor starts at the scene origin.");
                 response["movement_guidance"] = json!("An exact replace can set component.movement to kinematic_sphere or ordinary (omission keeps it). Kinematic Sphere needs a flat scene, one enabled mover, an enabled uniformly scaled Blocker Sphere, and stationary blockers. Call host.move_and_slide({dx,dy,dz}) once per Step in on_update and set transform.translation = result.suggested_translation (or return {transform=object} in legacy update).");
@@ -2480,6 +2485,22 @@ impl ComponentWorkspace {
         Ok(response)
     }
 
+    /// Queue a Console note for group fields an edit dropped.
+    pub(in crate::scene_editor) fn note_dropped_group_fields(
+        &self,
+        object: &str,
+        dropped: Vec<String>,
+    ) {
+        if !dropped.is_empty() {
+            self.group_notes.borrow_mut().push(
+                Text::ScriptGroupDropped
+                    .plain()
+                    .replace("{fields}", &dropped.join(", "))
+                    .replace("{object}", object),
+            );
+        }
+    }
+
     fn apply_script_property(
         &self,
         object: &mut ObjectNode,
@@ -2488,6 +2509,7 @@ impl ComponentWorkspace {
     ) -> Result<(), CommandError> {
         rot_scene::validate_id(edit.name)
             .map_err(|error| ("invalid_arguments", error.to_string()))?;
+        let object_name = object.name.clone();
         let Some(Component::Script {
             binding,
             source_kind: Some(ScriptSourceKind::Asset),
@@ -2501,18 +2523,53 @@ impl ComponentWorkspace {
             return Err(component_not_found());
         };
         let metadata = self.property_metadata(&binding.source_id);
-        let (declared, hint) = match metadata.as_deref() {
+        // `group.field` names one field of a declared group.
+        let lookup = |name: &str| match metadata.as_deref() {
             Some(Ok(Some(properties))) => (
                 properties
                     .fields
                     .iter()
-                    .find(|(name, _)| name == edit.name)
+                    .find(|(field, _)| field == name)
                     .map(|(_, value)| value),
-                properties.hint(edit.name),
+                properties.hint(name),
             ),
             _ => (None, None),
         };
-        let prior = binding.properties.get(edit.name);
+        let mut group = None;
+        let (declared, hint) = match lookup(edit.name) {
+            (None, hint) => {
+                let found = edit.name.match_indices('.').find_map(|(at, _)| {
+                    let (group_name, field) = (&edit.name[..at], &edit.name[at + 1..]);
+                    match lookup(group_name) {
+                        (Some(PropertyValue::Group(fields)), group_hint) => {
+                            Some((group_name, field, fields, group_hint))
+                        }
+                        _ => None,
+                    }
+                });
+                match found {
+                    Some((group_name, field, fields, group_hint)) => {
+                        let Some(default) = fields.get(field) else {
+                            return Err((
+                                "invalid_arguments",
+                                format!("The group {group_name} has no field {field:?}."),
+                            ));
+                        };
+                        group = Some((group_name, field, group_hint));
+                        (Some(default), group_hint.and_then(|hint| hint.field(field)))
+                    }
+                    None => (None, hint),
+                }
+            }
+            found => found,
+        };
+        let prior = match group {
+            None => binding.properties.get(edit.name),
+            Some((group_name, field, _)) => match binding.properties.get(group_name) {
+                Some(PropertyValue::Group(saved)) => saved.get(field),
+                _ => None,
+            },
+        };
         // value:null resets a list too: set_script_number for a list of
         // numbers, set_script_reference for a list of that kind.
         let list_reset = |prior: &PropertyValue| {
@@ -2533,6 +2590,21 @@ impl ComponentWorkspace {
                 "invalid_arguments",
                 "The property has a different type.".into(),
             ));
+        }
+        if let (Some((group_name, field, group_hint)), None) = (group, edit.value.as_ref()) {
+            let (Some(group_default), _) = lookup(group_name) else {
+                unreachable!("checked group")
+            };
+            let default = declared.expect("checked field").clone();
+            let dropped = write_group_field(
+                &mut binding.properties,
+                (group_name, field),
+                group_default,
+                group_hint,
+                default,
+            )?;
+            self.note_dropped_group_fields(&object_name, dropped);
+            return Ok(());
         }
         let Some(mut value) = edit.value else {
             binding.properties.remove(edit.name);
@@ -2581,6 +2653,20 @@ impl ComponentWorkspace {
                 "invalid_arguments",
                 format!("{} needs {}.", edit.name, hint.describe()),
             ));
+        }
+        if let Some((group_name, field, group_hint)) = group {
+            let (Some(group_default), _) = lookup(group_name) else {
+                unreachable!("checked group")
+            };
+            let dropped = write_group_field(
+                &mut binding.properties,
+                (group_name, field),
+                group_default,
+                group_hint,
+                value,
+            )?;
+            self.note_dropped_group_fields(&object_name, dropped);
+            return Ok(());
         }
         if declared == Some(&value) {
             binding.properties.remove(edit.name);
@@ -3138,6 +3224,91 @@ enum ComponentEdit {
         object_id: String,
         component_id: String,
     },
+}
+
+/// Set one field of a group: the group is written with every field it
+/// declares, each its saved value or default, and none it no longer
+/// declares. The default group is not saved.
+fn write_group_field(
+    properties: &mut BTreeMap<String, PropertyValue>,
+    (group_name, field): (&str, &str),
+    default: &PropertyValue,
+    hint: Option<&rot_behavior::PropertyHint>,
+    value: PropertyValue,
+) -> Result<Vec<String>, CommandError> {
+    let saved = properties.get(group_name);
+    let dropped = super::component_declared_properties::dropped_fields(group_name, saved, default);
+    let mut merged = rot_behavior::fitted_property(saved, default, hint)
+        .map_or_else(|| default.clone(), std::borrow::Cow::into_owned);
+    if let PropertyValue::Group(fields) = &mut merged {
+        fields.insert(field.to_owned(), value);
+    }
+    if &merged == default {
+        properties.remove(group_name);
+    } else {
+        if saved.is_none() && properties.len() == rot_scene::MAX_PROPERTIES {
+            return Err((
+                "invalid_arguments",
+                "The script has reached its property limit.".into(),
+            ));
+        }
+        properties.insert(group_name.to_owned(), merged);
+    }
+    Ok(dropped)
+}
+
+/// A group row's fields for MCP, each with the name and operation that
+/// set it.
+fn group_fields(
+    name: &str,
+    default: &PropertyValue,
+    saved: Option<&PropertyValue>,
+    order: &[String],
+    hints: &BTreeMap<String, rot_behavior::PropertyHint>,
+) -> Value {
+    let (PropertyValue::Group(defaults), value) = (default, saved.unwrap_or(default)) else {
+        return json!([]);
+    };
+    let PropertyValue::Group(values) = value else {
+        return json!([]);
+    };
+    let rows: Vec<_> = order
+        .iter()
+        .filter_map(|field| {
+            let default = defaults.get(field)?;
+            let mut row = json!({
+                "name": format!("{name}.{field}"),
+                "default": default,
+                "value": values.get(field).unwrap_or(default),
+            });
+            let operation = match default {
+                PropertyValue::Number(_) | PropertyValue::NumberList(_) => "set_script_number",
+                PropertyValue::Bool(_) => "set_script_bool",
+                PropertyValue::Vec3(_) => "set_script_vec3",
+                PropertyValue::Text(_) => "set_script_text",
+                PropertyValue::TextList(_) => "set_script_text_list",
+                PropertyValue::Curve(_) => "set_script_curve",
+                _ => "set_script_reference",
+            };
+            row["edit"] = json!({"operation": operation});
+            if let Some(kind) = ReferenceKind::of_list(default)
+                .or_else(|| ReferenceKind::from_value(default).map(|(kind, _)| kind))
+            {
+                row["edit"]["reference_kind"] = json!(kind);
+            }
+            match hints.get(field) {
+                Some(rot_behavior::PropertyHint::Range { min, max }) => {
+                    row["range"] = json!({"min": min, "max": max});
+                }
+                Some(rot_behavior::PropertyHint::Options(options)) => {
+                    row["options"] = json!(options);
+                }
+                _ => {}
+            }
+            Some(row)
+        })
+        .collect();
+    json!(rows)
 }
 
 struct ScriptPropertyEdit<'a> {

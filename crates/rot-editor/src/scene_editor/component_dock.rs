@@ -2607,6 +2607,13 @@ impl ComponentWorkspace {
                                     editor.commit_inspector(ui, None);
                                 });
                             }
+                            for note in edits.group_notes {
+                                self.console.push(
+                                    crate::console::Level::Info,
+                                    Text::ComponentScript.plain(),
+                                    note,
+                                );
+                            }
                             if let Some(target) = edits.script_reveal {
                                 self.reveal_script_reference(target);
                                 ui.ctx().request_repaint();

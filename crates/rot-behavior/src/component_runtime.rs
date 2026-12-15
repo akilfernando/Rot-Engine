@@ -387,6 +387,11 @@ fn retain_animation_rows<T>(rows: &mut Vec<T>, keep: &[bool]) {
 }
 
 impl ComponentWorld {
+    /// The running scripts' modules, once Play has started them.
+    pub(crate) fn modules(&self) -> Option<&Rc<RefCell<Modules>>> {
+        self.modules.as_ref()
+    }
+
     fn sync_ai(
         &mut self,
         scene: &ComponentScene,
@@ -4201,6 +4206,9 @@ impl Engine {
         let calls = script_calls(runtime);
         let result = self.step_component_pass(runtime, input, mouse_position, devices, ui_event);
         settle_calls(runtime, calls, result.is_err());
+        if result.is_ok() {
+            self.collect_carried(runtime);
+        }
         result
     }
 

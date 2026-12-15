@@ -99,6 +99,7 @@ mod game_vars;
 pub use game_vars::GameVars;
 mod kept;
 pub use kept::{KeptArrival, KeptObjects};
+mod carried;
 #[cfg(test)]
 mod game_vars_tests;
 mod lua_component;
@@ -2559,6 +2560,13 @@ fn property_value(lua: &Lua, property: &PropertyValue) -> mlua::Result<Value> {
         PropertyValue::Curve(curve) => {
             Value::UserData(lua.create_userdata(lua_curve::CurveHandle(curve.clone()))?)
         }
+        PropertyValue::Group(fields) => {
+            let table = lua.create_table_with_capacity(0, fields.len())?;
+            for (name, field) in fields {
+                table.raw_set(name.as_str(), property_value(lua, field)?)?;
+            }
+            Value::Table(table)
+        }
         // Scripts receive handles from build_props_table; this is the
         // plain form: IDs, and `false` for an empty entry.
         PropertyValue::ObjectList(entries)
@@ -2631,6 +2639,8 @@ mod animation_player_tests;
 #[cfg(test)]
 mod audio_filter_tests;
 #[cfg(test)]
+mod carried_tests;
+#[cfg(test)]
 mod group_rotation_tests;
 #[cfg(test)]
 mod input_host_tests;
@@ -2676,6 +2686,8 @@ mod ragdoll_tests;
 mod root_motion_tests;
 #[cfg(test)]
 mod scene_load_tests;
+#[cfg(test)]
+mod script_group_tests;
 #[cfg(test)]
 mod source_fade_tests;
 #[cfg(test)]

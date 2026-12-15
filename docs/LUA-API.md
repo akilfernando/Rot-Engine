@@ -239,6 +239,38 @@ A curve holds its own copy of the keys, so a script may keep it in a
 module local. Editor script arguments cannot be curves; an editor script's
 gizmos read a Script's curve as Play does.
 
+### Groups
+
+A table with a `group` key declares named fields that belong together,
+like a `[Serializable]` class field in Unity or a struct property in
+Unreal:
+
+```lua
+properties = {
+    wave = { group = {
+        count = { 3, min = 1, max = 10 },
+        delay = 0.5,
+        enemy = "prefab",
+    } },
+},
+```
+
+A group has 1 to 16 fields. Each is declared as a property is, with its
+range, options, list or curve, but not another group. Lua reads
+`properties.wave.count`; each field reads as it would on its own, so
+`wave.enemy` is a prefab handle. The Inspector shows a foldout named after
+the group with its fields in the order the file writes them, each drawn
+as it would be on its own; each change is one Undo step.
+
+The scene file stores the group as one property of type `group`, whose
+value holds the saved fields. A field missing from the file takes its
+declared default. A saved field the script no longer declares is not
+read, and the next edit of the group drops it with a Console note. Until
+then the file keeps it. MCP lists the fields in the group's row under
+`fields` and sets one with the operation for its type and the name
+`wave.count`; `null` resets that field. There are no lists of groups.
+Editor script arguments cannot be groups.
+
 ### Inspector layout
 
 A `layout` list beside `properties` sets how the Inspector shows them,
@@ -544,6 +576,8 @@ carry kept objects.
 | `host.release(object)` | Removes the mark. A child of a kept object goes with its parent; release the parent to leave both. |
 | `host.is_kept(object)` | Returns `true` when the object or one of its parents is marked. |
 | `host.arrived_kept` | `true` in a script whose object arrived kept in this scene, from `on_start` on. |
+| `on_carry()` | A script callback with no arguments. On a kept object, it runs at the end of the tick that asks for the load and returns a table of data for the next scene, or nil. |
+| `host.carried` | A copy of what this script's `on_carry` returned before the change, from `on_start` on. `nil` when nothing was carried. |
 
 At the change the objects are copied as they are at that tick: components,
 script property values, a kept root's pose in world space and a Rigid
@@ -556,9 +590,35 @@ beginning in the new one.
 
 Scripts on a kept object start again in the new scene: `on_start` runs,
 module locals start fresh, and coroutines and `host.on` subscriptions do
-not carry. Keep data in `host.globals` or Game Variables. Rot rebuilds the
-Lua state for each scene, so unlike Unity the running script instance is
-not kept.
+not carry. Rot rebuilds the Lua state for each scene, so unlike Unity the
+running script instance is not kept. A script carries its own values with
+`on_carry`, and data every script shares goes in `host.globals` or Game
+Variables:
+
+```lua
+local count = 0
+return {
+    on_start = function(transform, props, host)
+        if host.carried then count = host.carried.count end
+    end,
+    on_carry = function()
+        return { count = count, spot = { 1, 2, 3 } }
+    end,
+}
+```
+
+`on_carry` runs after the tick's other callbacks, with the same
+instruction limits, and only on scripts whose object is kept. It returns
+numbers, Booleans, text, vectors and tables of them, keyed by text or
+numbers. The data is copied: `host.carried` is a new table at each read,
+and changing it changes nothing else. Each script carries at most 4,096
+keys and values, 64 KiB of text and tables 16 deep. A function, Object
+handle or other userdata, a coroutine, a table that holds itself, a
+number that is not finite, a value past a limit or an error in `on_carry`
+refuses the load, naming the script, the object and the key, such as
+`key "wave.next" holds a function`. Host calls inside `on_carry` fail.
+Each change carries the data afresh: a script that has no `on_carry`, or
+returns nil, reads `host.carried` as nil in the next scene.
 
 A destination object with the ID of a kept object is not created, and
 neither are its children, so returning to the scene that first held a kept

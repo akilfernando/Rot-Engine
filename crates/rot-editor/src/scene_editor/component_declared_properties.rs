@@ -132,7 +132,9 @@ impl ReferenceKind {
         }
     }
 
-    fn from_value(value: &PropertyValue) -> Option<(Self, Option<&str>)> {
+    pub(in crate::scene_editor) fn from_value(
+        value: &PropertyValue,
+    ) -> Option<(Self, Option<&str>)> {
         match value {
             PropertyValue::ObjectRef(id) => Some((Self::Object, id.as_deref())),
             PropertyValue::AssetRef(id) => Some((Self::Asset, id.as_deref())),
@@ -345,6 +347,9 @@ pub(in crate::scene_editor) struct Edits {
     pub(in crate::scene_editor) changed: bool,
     pub(in crate::scene_editor) reveal: Option<Reveal>,
     pub(in crate::scene_editor) sound: Option<String>,
+    /// Saved group fields the script no longer declares, as `group.field`,
+    /// left out when the group was written.
+    pub(in crate::scene_editor) dropped: Vec<String>,
 }
 
 /// The declared fields of the Script component `component`, in the order
@@ -362,6 +367,7 @@ pub(in crate::scene_editor) fn controls(
         changed: false,
         reveal: None,
         sound: None,
+        dropped: Vec::new(),
     };
     ui.add_enabled_ui(allow_edits, |ui| {
         if let Some(declared) = declared {
@@ -483,6 +489,9 @@ fn declared_row(
         });
     });
     if edited != value {
+        edits
+            .dropped
+            .extend(dropped_fields(name, properties.get(name), default));
         if &edited == default {
             properties.remove(name);
         } else {
@@ -490,6 +499,59 @@ fn declared_row(
         }
         edits.changed = true;
     }
+}
+
+/// The saved fields of group `name` its declaration no longer has, as
+/// `name.field`: writing the group leaves them out.
+pub(in crate::scene_editor) fn dropped_fields(
+    name: &str,
+    saved: Option<&PropertyValue>,
+    default: &PropertyValue,
+) -> Vec<String> {
+    match (saved, default) {
+        (Some(PropertyValue::Group(saved)), PropertyValue::Group(declared)) => saved
+            .keys()
+            .filter(|field| !declared.contains_key(*field))
+            .map(|field| format!("{name}.{field}"))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A group: a foldout with each field drawn as it is on its own, in the
+/// order the script declares them.
+fn group_field(
+    ui: &mut egui::Ui,
+    name: &str,
+    fields: &mut BTreeMap<String, PropertyValue>,
+    order: &[String],
+    hints: &BTreeMap<String, PropertyHint>,
+    references: &References<'_>,
+    edits: &mut Edits,
+) {
+    let header = egui::CollapsingHeader::new(name)
+        .id_salt(("script-group", name))
+        .default_open(true)
+        .show(ui, |ui| {
+            for field_name in order {
+                let Some(value) = fields.get_mut(field_name) else {
+                    continue;
+                };
+                ui.push_id(("group-field", field_name), |ui| {
+                    field(
+                        ui,
+                        field_name,
+                        value,
+                        hints.get(field_name),
+                        references,
+                        edits,
+                    );
+                });
+            }
+        });
+    header
+        .header_response
+        .on_hover_text(Text::ScriptGroupTip.plain().replace("{name}", name));
 }
 
 fn unused_value(value: &PropertyValue) -> String {
@@ -509,6 +571,11 @@ fn unused_value(value: &PropertyValue) -> String {
             .keys
             .iter()
             .map(|key| format!("({}, {})", key.time, key.value))
+            .collect::<Vec<_>>()
+            .join(", "),
+        PropertyValue::Group(fields) => fields
+            .iter()
+            .map(|(name, value)| format!("{name}: {}", unused_value(value)))
             .collect::<Vec<_>>()
             .join(", "),
         PropertyValue::ObjectList(entries)
@@ -549,6 +616,9 @@ pub(in crate::scene_editor) fn field(
             ui_kit::property_row_with_label(ui, name, |ui, label| {
                 choice_field(ui, name, text, options).labelled_by(label);
             });
+        }
+        (PropertyValue::Group(fields), Some(PropertyHint::Group { order, hints })) => {
+            group_field(ui, name, fields, order, hints, references, edits);
         }
         (value, _) => plain_field(ui, name, value, references, edits),
     }
@@ -708,7 +778,8 @@ fn plain_field(
                 edits.sound = Some(name.to_owned());
             }
         }
-        PropertyValue::SensorRef(_) => {}
+        // A group draws through its declaration's hint in `field`.
+        PropertyValue::SensorRef(_) | PropertyValue::Group(_) => {}
         PropertyValue::TextList(entries) => list_field(ui, name, entries),
         PropertyValue::NumberList(entries) => number_list_field(ui, name, entries),
         PropertyValue::Curve(curve) => super::script_curve_field::curve_field(ui, name, curve),
@@ -1250,6 +1321,7 @@ mod tests {
                         changed: false,
                         reveal: None,
                         sound: None,
+                        dropped: Vec::new(),
                     };
                     let audio = Default::default();
                     let references = References {
@@ -1363,6 +1435,7 @@ mod tests {
                         changed: false,
                         reveal: None,
                         sound: None,
+                        dropped: Vec::new(),
                     };
                     field(ui, "stops", value, None, &references, &mut edits);
                 },
@@ -1481,6 +1554,7 @@ mod tests {
                         changed: false,
                         reveal: None,
                         sound: None,
+                        dropped: Vec::new(),
                     };
                     field(ui, "stops", &mut value, None, &references, &mut edits);
                     assert!(!edits.changed);

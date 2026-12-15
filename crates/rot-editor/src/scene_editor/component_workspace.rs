@@ -369,6 +369,9 @@ mod post_volume_mcp_tests;
 #[path = "script_curve_tests.rs"]
 mod script_curve_tests;
 #[cfg(test)]
+#[path = "script_group_tests.rs"]
+mod script_group_tests;
+#[cfg(test)]
 #[path = "script_hint_tests.rs"]
 mod script_hint_tests;
 #[cfg(test)]
@@ -794,6 +797,8 @@ pub(super) struct ComponentWorkspace {
     script_property: Option<component_property::Draft>,
     manual_property_menu_focus: Option<egui::Id>,
     script_declarations: std::cell::RefCell<component_declared_properties::Cache>,
+    /// Console notes from MCP edits that dropped undeclared group fields.
+    group_notes: std::cell::RefCell<Vec<String>>,
     sound_cue: Option<component_sound::Draft>,
     sound_audition: component_sound_audition::SoundAudition,
     music_composer: music_composer::Composer,
@@ -1274,6 +1279,7 @@ impl ComponentWorkspace {
             script_property: None,
             manual_property_menu_focus: None,
             script_declarations: Default::default(),
+            group_notes: Default::default(),
             sound_cue: None,
             sound_audition: Default::default(),
             music_composer: Default::default(),

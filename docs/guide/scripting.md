@@ -167,6 +167,26 @@ An AI app sets the keys with the `set_script_curve` operation of
 `scene_components_edit`. The full rules are in
 [Curves](../LUA-API.md#curves).
 
+## Group fields that belong together
+
+A table with a `group` key declares a property of named fields, like a
+`[Serializable]` class field in Unity:
+
+```lua
+wave = { group = { count = { 3, min = 1, max = 10 }, delay = 0.5, enemy = "prefab" } },
+```
+
+1. Select the object. The **Script** section shows **wave** as a foldout;
+   click it, or Tab to it and press Space, to fold it. Each field inside is
+   drawn as it would be on its own, so `count` has a slider.
+2. In Lua, `properties.wave.count` reads one field.
+3. An AI app sets one field with the name `wave.count` and the operation
+   for its type, such as `set_script_number`.
+
+A group holds up to 16 fields and never another group. If the script stops
+declaring a field, the next edit of the group drops its saved value and
+says so in the **Console**. The rules are in [Groups](../LUA-API.md#groups).
+
 ## Arrange the Inspector for a script
 
 Open `examples/content/script-layout/drones.scene.json` and select

@@ -611,17 +611,19 @@ children arrive in the next scene as they were at the change: their
 component values, a Rigid Body's velocity and the root's position in the
 world. Their scripts start again, with `on_start`, and
 `host.arrived_kept` is `true` in them. Rot starts each scene's scripts
-fresh rather than moving the running script into the new scene, so keep
-values that must last in Game Variables, `host.globals` or the object's
-components. A sound a kept Audio Source was playing stops at the change.
+fresh rather than moving the running script into the new scene. A kept
+script returns the values it needs from `on_carry()` and reads them as
+`host.carried` in the next scene; values every script shares go in Game
+Variables or `host.globals`. A sound a kept Audio Source was playing stops
+at the change.
 
 The next scene doesn't create its own object with the same ID as a kept
 object, so going back to the first scene leaves one copy. The load is
 refused, with a Console warning naming both objects, when a kept object
 refers to one left behind or shares an ID with a different object in the
 next scene; the current scene goes on. The **Button Counter** sample's
-Marker rises with each press and arrives in the Tally scene at that
-height. [Lua API](../LUA-API.md#keeping-objects-across-a-scene-change)
+Marker rises with each press, arrives in the Tally scene at that height
+and carries its count of rises with `on_carry`. [Lua API](../LUA-API.md#keeping-objects-across-a-scene-change)
 lists the rules.
 
 To hide a long load behind a loading screen, call

@@ -1360,10 +1360,11 @@ fn build_host_table(
     })?;
     let get_globals = lua.create_function(|lua, ()| current_callback(lua)?.scene.globals(lua))?;
     let get_arrived = lua.create_function(|lua, ()| crate::kept::arrived_kept(lua))?;
+    let get_carried = lua.create_function(|lua, ()| crate::carried::read(lua))?;
     let index_fn: Function = lua
         .load(
             r#"
-            local backing, get_self, get_globals, get_arrived = ...
+            local backing, get_self, get_globals, get_arrived, get_carried = ...
             return function(_, k)
                 if k == "self" then
                     return get_self()
@@ -1371,13 +1372,15 @@ fn build_host_table(
                     return get_globals()
                 elseif k == "arrived_kept" then
                     return get_arrived()
+                elseif k == "carried" then
+                    return get_carried()
                 end
                 return backing[k]
             end
             "#,
         )
         .set_name("=rot_component_host_index")
-        .call((host, get_self, get_globals, get_arrived))?;
+        .call((host, get_self, get_globals, get_arrived, get_carried))?;
     let meta = lua.create_table_with_capacity(0, 2)?;
     meta.raw_set("__index", index_fn)?;
     meta.raw_set(
@@ -1410,6 +1413,8 @@ pub(super) struct Module {
     on_net_message: Option<Function>,
     on_particle_hit: Option<Function>,
     on_late_update: Option<Function>,
+    /// `on_carry()`: this script's data for the next scene when it is kept.
+    on_carry: Option<Function>,
     pub(super) host: Table,
     pub(super) props: Table,
     /// What other scripts reach through `Script:call` and `Script.properties`.
@@ -1443,6 +1448,10 @@ impl Module {
 
     pub(super) fn handles_particle_hit(&self) -> bool {
         self.on_particle_hit.is_some()
+    }
+
+    pub(super) fn carry_callback(&self) -> Option<&Function> {
+        self.on_carry.as_ref()
     }
 
     pub(super) fn handles_contact_event(&self, kind: ContactEventKind) -> bool {
@@ -6365,39 +6374,55 @@ pub(super) fn build_props_table(
     for (name, default) in defaults.map_or(properties, |defaults| &defaults.values) {
         let hint = hints.and_then(|hints| hints.get(name));
         let fitted = super::script_properties::fitted_property(properties.get(name), default, hint);
-        let value = fitted.as_deref().unwrap_or(default);
-        let value = match value {
-            PropertyValue::ObjectRef(Some(id)) => {
-                Value::UserData(lua.create_userdata(ObjectHandle {
-                    session: Rc::downgrade(session),
-                    id: id.clone(),
-                })?)
-            }
-            PropertyValue::PrefabRef(Some(asset)) => {
-                Value::UserData(lua.create_userdata(PrefabHandle {
-                    session: Rc::downgrade(session),
-                    asset: asset.clone(),
-                })?)
-            }
-            PropertyValue::SceneRef(Some(file)) => {
-                Value::UserData(lua.create_userdata(SceneHandle {
-                    session: Rc::downgrade(session),
-                    asset: rot_scene::component_scene::scene_part_key(file),
-                    file: file.clone(),
-                })?)
-            }
-            PropertyValue::SoundRef(sound) if sound.asset_id.is_none() => Value::Nil,
-            PropertyValue::ObjectList(entries)
-            | PropertyValue::AssetList(entries)
-            | PropertyValue::PrefabList(entries)
-            | PropertyValue::SceneList(entries) => {
-                Value::Table(reference_list_table(lua, value, entries, session)?)
-            }
-            _ => property_value(lua, value)?,
-        };
+        let value = script_value(lua, fitted.as_deref().unwrap_or(default), session)?;
         table.raw_set(name.as_str(), value)?;
     }
     Ok(table)
+}
+
+/// A property value as a script reads it: references as handles, and a
+/// group as a table of its fields read the same way.
+fn script_value(
+    lua: &Lua,
+    value: &PropertyValue,
+    session: &Rc<ObjectSession>,
+) -> mlua::Result<Value> {
+    Ok(match value {
+        PropertyValue::Group(fields) => {
+            let table = lua.create_table_with_capacity(0, fields.len())?;
+            for (name, field) in fields {
+                table.raw_set(name.as_str(), script_value(lua, field, session)?)?;
+            }
+            Value::Table(table)
+        }
+        PropertyValue::ObjectRef(Some(id)) => {
+            Value::UserData(lua.create_userdata(ObjectHandle {
+                session: Rc::downgrade(session),
+                id: id.clone(),
+            })?)
+        }
+        PropertyValue::PrefabRef(Some(asset)) => {
+            Value::UserData(lua.create_userdata(PrefabHandle {
+                session: Rc::downgrade(session),
+                asset: asset.clone(),
+            })?)
+        }
+        PropertyValue::SceneRef(Some(file)) => {
+            Value::UserData(lua.create_userdata(SceneHandle {
+                session: Rc::downgrade(session),
+                asset: rot_scene::component_scene::scene_part_key(file),
+                file: file.clone(),
+            })?)
+        }
+        PropertyValue::SoundRef(sound) if sound.asset_id.is_none() => Value::Nil,
+        PropertyValue::ObjectList(entries)
+        | PropertyValue::AssetList(entries)
+        | PropertyValue::PrefabList(entries)
+        | PropertyValue::SceneList(entries) => {
+            Value::Table(reference_list_table(lua, value, entries, session)?)
+        }
+        _ => property_value(lua, value)?,
+    })
 }
 
 /// A list of references as Lua sees it: an array with an Object, prefab or
@@ -6482,6 +6507,7 @@ impl Engine {
             let on_net_message: Option<Function> = module.raw_get("on_net_message")?;
             let on_particle_hit: Option<Function> = module.raw_get("on_particle_hit")?;
             let on_late_update: Option<Function> = module.raw_get("on_late_update")?;
+            let on_carry: Option<Function> = module.raw_get("on_carry")?;
             let functions = script_calls::offered_functions(&self.lua, module)?;
             if start.is_none()
                 && on_enable.is_none()
@@ -6499,6 +6525,7 @@ impl Engine {
                 && on_net_message.is_none()
                 && on_particle_hit.is_none()
                 && on_late_update.is_none()
+                && on_carry.is_none()
                 && functions.is_none()
             {
                 return Ok(None);
@@ -6535,6 +6562,7 @@ impl Engine {
                 on_net_message,
                 on_particle_hit,
                 on_late_update,
+                on_carry,
                 host,
                 props,
                 call,

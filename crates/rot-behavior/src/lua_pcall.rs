@@ -161,17 +161,23 @@ pub(crate) fn memory(error: &mlua::Error) -> bool {
 impl PcallGuard {
     /// The caught message as text, led by the file and line it came from.
     fn message(&self, error: &mlua::Error) -> String {
-        let text = text(error);
-        let Some(rest) = text.strip_prefix("rot/") else {
-            return text;
-        };
-        let Some((id, tail)) = rest.split_once(':') else {
-            return text;
-        };
-        match self.paths.borrow().get(id) {
-            Some(path) => format!("{path}:{tail}"),
-            None => text,
-        }
+        message(&self.paths.borrow(), error)
+    }
+}
+
+/// An error as one line of text led by its file and line, with a script's
+/// source id replaced by its path from `paths`.
+pub(crate) fn message(paths: &HashMap<String, String>, error: &mlua::Error) -> String {
+    let text = text(error);
+    let Some(rest) = text.strip_prefix("rot/") else {
+        return text;
+    };
+    let Some((id, tail)) = rest.split_once(':') else {
+        return text;
+    };
+    match paths.get(id) {
+        Some(path) => format!("{path}:{tail}"),
+        None => text,
     }
 }
 
