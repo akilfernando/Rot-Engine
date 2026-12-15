@@ -123,12 +123,14 @@ fn graph_schema() -> Value {
                 super::object_schema(json!({
                     "type":{"const":"float"},"value":value,
                     "parameter":{"type":["string","null"],
-                        "description":"Expose this Float under an optional shader parameter name. value seeds it when no override exists."}
+                        "description":"Expose this Float under an optional shader parameter name. value seeds it when no override exists. A graph exposes at most 4 Float and Color parameters, one slot each."}
                 }),vec!["type","value"]),
                 super::object_schema(json!({
                     "type":{"const":"color"},
                     "value":{"type":"array","minItems":3,"maxItems":3,"items":value,
-                        "description":"Linear red, green and blue channels."}
+                        "description":"Linear red, green and blue channels."},
+                    "parameter":{"type":["string","null"],
+                        "description":"Expose this Color under an optional shader parameter name, set as [r,g,b] in shader_parameters. value seeds it."}
                 }),vec!["type","value"]),
                 kind("world_x", &[]),kind("world_y", &[]),kind("world_z", &[]),
                 kind("add", &["a","b"]),kind("subtract", &["a","b"]),
@@ -240,7 +242,7 @@ fn shape(tool: &str, field: &str) -> Value {
                 "response":response_schema(),
                 "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows); fn roughness and fn metallic take base: f32 and return f32; fn normal, shaped like surface, takes the world-space shading normal and returns the one to light with; fn alpha(base: f32, ...) -> f32 returns coverage: blend fades, mask cuts holes below alpha_cutoff (shadows too), opaque ignores it. fn vertex_offset(base: vec3<f32>, uv, world[, time]) -> vec3<f32> gets the vertex in the mesh's own space and its world position and returns metres to move it in world space, each axis held within 1 m; its shadow moves too, but picking, colliders, the outline and normals keep the rest shape, and it may call only gradient_noise and cell_noise. Any of these; time is seconds of Play. A function may read this material's maps at any UV with base_texture, roughness_texture, metallic_texture, emissive_texture, occlusion_texture, and its own shader_textures with texture_a and texture_b (uv: vec2<f32>) -> vec4<f32> (white when empty) and normal_texture(uv) -> vec3<f32> (decoded tangent-space, flat when empty); view_direction(world) -> vec3<f32> is the unit vector to the camera (the view's backward axis for orthographic; toward the light in shadows) and fresnel(world, power: f32) -> f32 is 0 facing the camera and 1 edge-on, using the shading normal; gradient_noise(p: vec2<f32>) -> f32 and cell_noise(p) -> f32 return noise 0..1 with features one unit across; tangent_to_world(normal, v: vec3<f32>) -> vec3<f32> turns a tangent-space vector into world space with the mesh tangent; surface_point(world, offset: vec2<f32>) -> vec3<f32> moves offset metres along the surface (x +U, y +V); call nothing else. After world and time a function may declare up to four named parameters of f32, vec2<f32>, vec3<f32> or vec4<f32>, set per material in shader_parameters. Only lets and one return, f32 math. Omitted keeps it, null clears. Surface HDR only."},
                 "material_graph":graph_schema(),
-                "shader_parameters":{"type":["object","null"],"maxProperties":64,"additionalProperties":{"oneOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"number"}}]},"description":"Values for the surface shader's named parameters, e.g. {\"stripe\":[1,0.2,0.1],\"speed\":2}; a vec3 is a linear colour. material_inspect lists the declared names and types. A declared name without a value is 0; a value with no declaration is kept and ignored. Omitted keeps them, null or {} clears."}
+                "shader_parameters":{"type":["object","null"],"maxProperties":64,"additionalProperties":{"oneOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"number"}}]},"description":"Values for the surface shader's or graph's named parameters, e.g. {\"stripe\":[1,0.2,0.1],\"speed\":2}; a vec3 or graph Color is a linear colour. material_inspect lists the declared names and types. A declared name without a value is 0; a value with no declaration is kept and ignored. Omitted keeps them, null or {} clears."}
             }),
             vec!["tint", "base_color_texture", "filter", "address"],
         ),

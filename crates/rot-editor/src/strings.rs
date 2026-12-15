@@ -753,6 +753,7 @@ editor_text! {
     MaterialGraphDelete => "Delete Node",
     MaterialGraphParameter => "Parameter Name",
     MaterialGraphParameterTip => "Expose this Float in Shader Parameters. Clear the name to use a constant.",
+    MaterialGraphColorParameterTip => "Expose this Color in Shader Parameters. Clear the name to use a constant.",
     MaterialGraphFloatValue => "Value",
     MaterialGraphPositionX => "Canvas X",
     MaterialGraphPositionY => "Canvas Y",

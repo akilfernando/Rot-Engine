@@ -299,7 +299,12 @@ impl NodeEvaluator<'_> {
                     .and_then(|name| material.parameters.get(name))
                     .map_or(*value, |lanes| lanes[0]),
             ),
-            K::Color { value } => Color(*value),
+            K::Color { value, parameter } => Color(
+                parameter
+                    .as_ref()
+                    .and_then(|name| material.parameters.get(name))
+                    .map_or(*value, |lanes| [lanes[0], lanes[1], lanes[2]]),
+            ),
             K::BaseColor => Color(material.base),
             K::Add { .. } => value(0).zip(value(1), |a, b| a + b),
             K::Subtract { .. } => value(0).zip(value(1), |a, b| a - b),

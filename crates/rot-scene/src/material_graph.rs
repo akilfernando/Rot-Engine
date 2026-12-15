@@ -119,8 +119,11 @@ pub enum MaterialNodeKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parameter: Option<String>,
     },
+    /// A colour; with `parameter`, a named Color the material sets.
     Color {
         value: [f32; 3],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parameter: Option<String>,
     },
     #[serde(deserialize_with = "crate::surface::deserialize_empty_variant")]
     BaseColor,
@@ -699,7 +702,7 @@ pub struct PublishedMaterialGraph {
     #[serde(skip)]
     source: Arc<str>,
     #[serde(skip)]
-    defaults: BTreeMap<String, f32>,
+    defaults: BTreeMap<String, GraphParameter>,
     #[serde(skip)]
     textures: [bool; crate::MAX_SHADER_TEXTURES],
 }
@@ -718,11 +721,12 @@ impl PublishedMaterialGraph {
         &self.source
     }
 
-    /// Exposed Float names and defaults in the emitted shader's parameter order.
-    pub fn scalar_parameters(&self) -> impl Iterator<Item = (&str, f32)> + '_ {
+    /// Exposed names, types and defaults in the emitted shader's parameter
+    /// order: one uniform slot each, by name.
+    pub fn parameters(&self) -> impl Iterator<Item = (&str, GraphParameter)> + '_ {
         self.defaults
             .iter()
-            .map(|(name, &value)| (name.as_str(), value))
+            .map(|(name, &parameter)| (name.as_str(), parameter))
     }
 }
 
@@ -734,9 +738,28 @@ impl Deref for PublishedMaterialGraph {
     }
 }
 
+/// One exposed graph parameter: a Float or a Color, and the value its node
+/// holds, used while the material sets none.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GraphParameter {
+    pub value_type: MaterialValueType,
+    /// The node's value, zero-padded to the four numbers a material stores.
+    pub default: [f32; 4],
+}
+
+impl GraphParameter {
+    /// How many of the stored numbers the shader reads: 1 or 3.
+    pub fn lanes(self) -> usize {
+        match self.value_type {
+            MaterialValueType::Float => 1,
+            MaterialValueType::Color => 3,
+        }
+    }
+}
+
 struct CompiledGraph {
     source: String,
-    defaults: BTreeMap<String, f32>,
+    defaults: BTreeMap<String, GraphParameter>,
     textures: [bool; crate::MAX_SHADER_TEXTURES],
 }
 
@@ -764,7 +787,10 @@ impl MaterialGraph {
         expanded
             .graph
             .compile_nodes()
-            .map_err(|error| expanded.authored_error(error))
+            .map_err(|error| match error.message.as_str() {
+                TOO_MUCH_WGSL => expanded.too_much_wgsl(),
+                _ => expanded.authored_error(error),
+            })
     }
 
     fn compile_nodes(&self) -> Result<CompiledGraph, MaterialGraphError> {
@@ -1007,18 +1033,29 @@ impl MaterialGraph {
             if let MaterialNodeKind::SampleTexture { slot, .. } = &node.kind {
                 textures[slot.index()] = true;
             }
-            if let MaterialNodeKind::Float {
-                value,
-                parameter: Some(name),
-            } = &node.kind
-            {
+            let exposed = match &node.kind {
+                MaterialNodeKind::Float {
+                    value,
+                    parameter: Some(name),
+                } => Some((name, MaterialValueType::Float, [*value, 0.0, 0.0, 0.0])),
+                MaterialNodeKind::Color {
+                    value: [r, g, b],
+                    parameter: Some(name),
+                } => Some((name, MaterialValueType::Color, [*r, *g, *b, 0.0])),
+                _ => None,
+            };
+            if let Some((name, value_type, default)) = exposed {
                 let error = |message| MaterialGraphError::new(Some(&node.id), None, message);
-                if defaults.insert(name.to_owned(), *value).is_some() {
-                    return Err(error(format!("Parameter {name:?} is already exposed by another node. Use one Float with multiple connections.")));
+                let parameter = GraphParameter {
+                    value_type,
+                    default,
+                };
+                if defaults.insert(name.to_owned(), parameter).is_some() {
+                    return Err(error(format!("Parameter {name:?} is already exposed by another node. Use one {} with multiple connections.", value_type.label())));
                 }
                 if defaults.len() > MAX_MATERIAL_GRAPH_PARAMETERS {
                     return Err(error(format!(
-                        "Expose at most {MAX_MATERIAL_GRAPH_PARAMETERS} Float parameters."
+                        "Expose at most {MAX_MATERIAL_GRAPH_PARAMETERS} parameters; {name:?} would be one more."
                     )));
                 }
             }
@@ -1037,8 +1074,8 @@ impl MaterialGraph {
                 chain.function
             )
             .expect("writing to String is infallible");
-            for name in defaults.keys() {
-                write!(source, ", {name}: f32").unwrap();
+            for (name, parameter) in &defaults {
+                write!(source, ", {name}: {}", parameter.value_type.wgsl()).unwrap();
             }
             writeln!(source, ") -> {result} {{").unwrap();
             for (number, &index) in chain.order.iter().enumerate() {
@@ -1063,7 +1100,7 @@ impl MaterialGraph {
             .unwrap();
         }
         if source.len() > MAX_SURFACE_SHADER_BYTES {
-            return Err(MaterialGraphError::new(None, None, "The connected graph produces more than 8 KiB of WGSL. Simplify the connections feeding the Output."));
+            return Err(MaterialGraphError::new(None, None, TOO_MUCH_WGSL));
         }
         Ok(CompiledGraph {
             source,
@@ -1212,7 +1249,13 @@ impl MaterialGraph {
                     write!(source, "{value:?}").unwrap();
                 }
             }
-            MaterialNodeKind::Color { value: [r, g, b] } => {
+            MaterialNodeKind::Color {
+                parameter: Some(parameter),
+                ..
+            } => source.push_str(parameter),
+            MaterialNodeKind::Color {
+                value: [r, g, b], ..
+            } => {
                 write!(source, "vec3<f32>({r:?}, {g:?}, {b:?})").unwrap();
             }
             MaterialNodeKind::Add { .. } => {
@@ -1492,6 +1535,8 @@ impl Naming<'_> {
     }
 }
 
+pub(crate) const TOO_MUCH_WGSL: &str = "The connected graph produces more than 8 KiB of WGSL. Simplify the connections feeding the Output.";
+
 /// The Output node's inputs and the material function each one emits.
 const OUTPUT_FUNCTIONS: [(MaterialPort, &str); 7] = [
     (MaterialPort::Color, "surface"),
@@ -1513,7 +1558,11 @@ fn settings_error(kind: &MaterialNodeKind) -> Option<&'static str> {
             parameter: Some(name),
             ..
         } if !valid_parameter(name) => "Choose a valid WGSL identifier for the Float parameter.",
-        MaterialNodeKind::Color { value } if !value.iter().all(|value| value.is_finite()) => {
+        MaterialNodeKind::Color {
+            parameter: Some(name),
+            ..
+        } if !valid_parameter(name) => "Choose a valid WGSL identifier for the Color parameter.",
+        MaterialNodeKind::Color { value, .. } if !value.iter().all(|value| value.is_finite()) => {
             "Color channels must be finite."
         }
         MaterialNodeKind::Power { exponent, .. } if !(exponent.is_finite() && *exponent > 0.0) => {
@@ -1665,7 +1714,7 @@ impl OpaqueMaterial {
                 .any(|name| !self.shader_parameters.contains_key(name))
             {
                 return Err(SceneError::Invalid(
-                    "A material graph is missing an exposed Float value.".into(),
+                    "A material graph is missing an exposed parameter value.".into(),
                 ));
             }
             if !self.terrain_layers.is_empty() && graph.textures.contains(&true) {
@@ -1681,11 +1730,11 @@ pub(crate) const TEXTURE_BINDINGS_SHARED: &str =
 
 fn with_parameter_defaults(
     values: &BTreeMap<String, [f32; 4]>,
-    defaults: &BTreeMap<String, f32>,
+    defaults: &BTreeMap<String, GraphParameter>,
 ) -> Result<BTreeMap<String, [f32; 4]>, SceneError> {
     let mut values = values.clone();
-    for (name, &value) in defaults {
-        values.entry(name.clone()).or_insert([value, 0.0, 0.0, 0.0]);
+    for (name, parameter) in defaults {
+        values.entry(name.clone()).or_insert(parameter.default);
     }
     crate::material_asset::validate_shader_parameters(&values)?;
     Ok(values)
@@ -1776,10 +1825,10 @@ pub use eval::{MaterialInputs, MaterialPoint, MaterialValue, NodeEvaluator, Node
 #[path = "material_function.rs"]
 mod function;
 pub use function::{
-    material_function_digest, ExpandedGraph, LoadedMaterialFunction, MaterialFunction,
-    MaterialFunctionInput, MaterialFunctionLibrary, MaterialFunctionOutput,
+    link_material_functions, material_function_digest, ExpandedGraph, LoadedMaterialFunction,
+    MaterialFunction, MaterialFunctionInput, MaterialFunctionLibrary, MaterialFunctionOutput,
     MATERIAL_FUNCTION_EXTENSION, MATERIAL_FUNCTION_FORMAT, MATERIAL_FUNCTION_VERSION,
-    MAX_MATERIAL_FUNCTION_BYTES, MAX_MATERIAL_FUNCTION_INPUTS,
+    MAX_MATERIAL_FUNCTION_BYTES, MAX_MATERIAL_FUNCTION_DEPTH, MAX_MATERIAL_FUNCTION_INPUTS,
     MAX_MATERIAL_FUNCTION_INPUT_NAME_BYTES,
 };
 
@@ -1802,3 +1851,15 @@ mod normal_tests;
 #[cfg(test)]
 #[path = "material_graph_height_tests.rs"]
 mod height_tests;
+
+#[cfg(test)]
+#[path = "material_graph_golden_tests.rs"]
+mod golden_tests;
+
+#[cfg(test)]
+#[path = "material_graph_color_tests.rs"]
+mod color_tests;
+
+#[cfg(test)]
+#[path = "material_function_nest_tests.rs"]
+mod nest_tests;

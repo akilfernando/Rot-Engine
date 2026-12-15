@@ -57,7 +57,10 @@ pub(super) fn preview_graph(graph: &MaterialGraph) -> Cow<'_, MaterialGraph> {
                         value: 0.0,
                         parameter: None,
                     },
-                    MaterialValueType::Color => MaterialNodeKind::Color { value: [0.0; 3] },
+                    MaterialValueType::Color => MaterialNodeKind::Color {
+                        value: [0.0; 3],
+                        parameter: None,
+                    },
                 },
                 ..node.clone()
             },
@@ -159,49 +162,61 @@ impl Draft {
                 (group, kinds)
             })
             .collect();
-        let extra = match &self.function {
-            Some(function) => (
-                Text::MaterialFunctionInputs,
-                function
-                    .inputs
-                    .iter()
-                    .map(|input| {
-                        (
-                            format!(
-                                "{} · {}",
-                                Text::MaterialGraphFunctionInput.plain(),
-                                input.name
-                            ),
-                            MaterialNodeKind::FunctionInput {
-                                name: input.name.clone(),
-                                value_type: input.value_type,
-                            },
-                        )
-                    })
-                    .collect(),
-            ),
-            None => (
-                Text::MaterialGraphFunctions,
-                self.functions
-                    .iter()
-                    .filter_map(|file| {
-                        let loaded = file.loaded.as_ref()?;
-                        Some((
-                            file.name.clone(),
-                            MaterialNodeKind::Function {
-                                function: file.id.clone(),
-                                inputs: Default::default(),
-                                digest: loaded.digest.clone(),
-                                body: Arc::clone(&loaded.body),
-                            },
-                        ))
-                    })
-                    .collect(),
-            ),
-        };
+        // A function places other function files, never itself.
+        let own = self
+            .function
+            .as_ref()
+            .map(|function| function.asset.as_str());
+        let files = (
+            Text::MaterialGraphFunctions,
+            self.functions
+                .iter()
+                .filter(|file| Some(file.id.as_str()) != own)
+                .filter_map(|file| {
+                    let loaded = file.loaded.as_ref()?;
+                    Some((
+                        file.name.clone(),
+                        MaterialNodeKind::Function {
+                            function: file.id.clone(),
+                            inputs: Default::default(),
+                            digest: loaded.digest.clone(),
+                            body: Arc::clone(&loaded.body),
+                        },
+                    ))
+                })
+                .collect(),
+        );
+        let mut extra = vec![files];
+        if let Some(function) = &self.function {
+            extra.insert(
+                0,
+                (
+                    Text::MaterialFunctionInputs,
+                    function
+                        .inputs
+                        .iter()
+                        .map(|input| {
+                            (
+                                format!(
+                                    "{} · {}",
+                                    Text::MaterialGraphFunctionInput.plain(),
+                                    input.name
+                                ),
+                                MaterialNodeKind::FunctionInput {
+                                    name: input.name.clone(),
+                                    value_type: input.value_type,
+                                },
+                            )
+                        })
+                        .collect(),
+                ),
+            );
+        }
         // Before the Output, which sits last under a separator.
-        let at = groups.len() - 1;
-        groups.insert(at, (Some(extra.0), extra.1));
+        for (text, kinds) in extra {
+            let at = groups.len() - 1;
+            groups.insert(at, (Some(text), kinds));
+        }
         groups
     }
 
@@ -246,6 +261,9 @@ impl Draft {
                 if file.is_none_or(|file| file.loaded.is_none()) {
                     let missing = Text::MaterialGraphFunctionMissing.plain();
                     ui_kit::status_warning(ui, missing).on_hover_text(missing);
+                } else if self.function.is_some() {
+                    // Inside a function, a placed function is edited from
+                    // a material that places it.
                 } else if ui_kit::button(ui, Text::MaterialGraphEditFunction.plain())
                     .on_hover_text(Text::MaterialGraphEditFunctionTip.plain())
                     .clicked()
@@ -490,10 +508,12 @@ mod tests {
         // offered as nodes and read as 0 by Node Preview.
         let opened = draft.open_function(&file, bytes, body.clone());
         assert_eq!(opened.function_body().unwrap(), body);
+        // A function may place other function files, but not itself.
         let groups = opened.add_groups();
         assert!(groups
             .iter()
-            .all(|(group, _)| !matches!(group, Some(Text::MaterialGraphFunctions))));
+            .filter(|(group, _)| matches!(group, Some(Text::MaterialGraphFunctions)))
+            .all(|(_, entries)| entries.iter().all(|(name, _)| name != "Scroll")));
         let (_, inputs) = groups
             .iter()
             .find(|(group, _)| matches!(group, Some(Text::MaterialFunctionInputs)))

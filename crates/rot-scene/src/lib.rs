@@ -144,13 +144,14 @@ pub use material_asset::{
     MaterialSource, MAX_SHADER_PARAMETER_NAME_BYTES, MAX_SHADER_PARAMETER_VALUES,
 };
 pub use material_graph::{
-    material_function_digest, ExpandedGraph, LoadedMaterialFunction, MaterialFunction,
-    MaterialFunctionInput, MaterialFunctionLibrary, MaterialFunctionOutput, MaterialGraph,
-    MaterialGraphError, MaterialInputs, MaterialNode, MaterialNodeKind, MaterialPoint,
-    MaterialPort, MaterialTextureChannel, MaterialTextureSlot, MaterialValue, MaterialValueType,
-    NodeEvaluator, NodeSwatch, PublishedMaterialGraph, DEFAULT_FRESNEL_POWER, DEFAULT_NOISE_SCALE,
-    DEFAULT_NORMAL_STRENGTH, MATERIAL_FUNCTION_EXTENSION, MATERIAL_FUNCTION_FORMAT,
-    MATERIAL_FUNCTION_VERSION, MAX_MATERIAL_FUNCTION_BYTES, MAX_MATERIAL_FUNCTION_INPUTS,
+    link_material_functions, material_function_digest, ExpandedGraph, GraphParameter,
+    LoadedMaterialFunction, MaterialFunction, MaterialFunctionInput, MaterialFunctionLibrary,
+    MaterialFunctionOutput, MaterialGraph, MaterialGraphError, MaterialInputs, MaterialNode,
+    MaterialNodeKind, MaterialPoint, MaterialPort, MaterialTextureChannel, MaterialTextureSlot,
+    MaterialValue, MaterialValueType, NodeEvaluator, NodeSwatch, PublishedMaterialGraph,
+    DEFAULT_FRESNEL_POWER, DEFAULT_NOISE_SCALE, DEFAULT_NORMAL_STRENGTH,
+    MATERIAL_FUNCTION_EXTENSION, MATERIAL_FUNCTION_FORMAT, MATERIAL_FUNCTION_VERSION,
+    MAX_MATERIAL_FUNCTION_BYTES, MAX_MATERIAL_FUNCTION_DEPTH, MAX_MATERIAL_FUNCTION_INPUTS,
     MAX_MATERIAL_FUNCTION_INPUT_NAME_BYTES, MAX_MATERIAL_GRAPH_NODES,
     MAX_MATERIAL_GRAPH_PARAMETERS,
 };

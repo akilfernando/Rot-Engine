@@ -169,11 +169,18 @@ fn a_graph_vertex_offset_passes_the_contract_and_moves_vertices() {
                 b: id("wave"),
             },
         ),
-        ("still", K::Color { value: [0.0; 3] }),
+        (
+            "still",
+            K::Color {
+                value: [0.0; 3],
+                parameter: None,
+            },
+        ),
         (
             "along-x",
             K::Color {
                 value: [0.2, 0.0, 0.0],
+                parameter: None,
             },
         ),
         (
