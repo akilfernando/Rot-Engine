@@ -5,7 +5,7 @@ command to the **Tools** menu and the command palette. Running it edits the
 open scene, and one **Undo** reverses the whole run. Unity's `[MenuItem]`
 editor scripts and Unreal's Editor Utilities serve the same purpose.
 
-The Rot Yard sample has five:
+The Rot Yard sample has six:
 [`examples/rot-yard/Editor/scatter_copies.lua`](../../examples/rot-yard/Editor/scatter_copies.lua).
 Select an object and choose **Tools → Scatter Copies…**. A dialog asks for
 **count** and **radius**; press **Enter**. The copies appear in a ring
@@ -22,8 +22,13 @@ select a few objects, choose **Tools → Save Kit…**, enter a name and press
 `Assets/Kits/<name>.csv` lists every selected object's position; see
 [Write files in Assets](#write-files-in-assets).
 [`gate_gizmos.lua`](../../examples/rot-yard/Editor/gate_gizmos.lua) draws a
-line from the gate to its beacon in the Scene view, with a label; see
-[Draw gizmos in the Scene view](#draw-gizmos-in-the-scene-view).
+line from the gate to where it opens in the Scene view, with a label, and an
+**open** handle you drag to set how far it opens; see
+[Draw gizmos in the Scene view](#draw-gizmos-in-the-scene-view) and
+[Drag handles](#drag-handles).
+[`archive_kits.lua`](../../examples/rot-yard/Editor/archive_kits.lua) moves
+the kits Save Kit made that the open scene does not place into
+`Assets/Kits/Archive/`; see [Copy, move and delete assets](#copy-move-and-delete-assets).
 
 ## Write a script
 
@@ -179,13 +184,67 @@ return {
 ```
 
 `draw` is called once for each such object, at most 256. `object` holds
-`id`, `name`, `selected`, the world `position`, `rotation` and `scale`,
-and `properties`, the Script's values over its declared defaults. A
+`id`, `name`, `component` (the id of the Script that uses the file),
+`selected`, the world `position`, `rotation` and `scale`, and
+`properties`, the Script's values over its declared defaults. A
 reference is its id. With `selected_only = true` only selected objects
 are drawn for. `draw.line`, `draw.ray`, `draw.box`, `draw.sphere` and
 `draw.text` take the same values and `color` option as
 [`host.debug`](../LUA-API.md#debug-drawing); a bad value skips that shape
 with one Console warning. Gizmos are drawn on top of the scene.
+
+### Drag handles
+
+A gizmo can also draw handles that you drag in the Scene view, like
+Unity's `Handles` or an Unreal component visualizer. Add `on_handle` to
+`gizmos`; it runs when you release a handle you dragged:
+
+```lua
+return {
+    name = "Spawn Radius",
+    gizmos = {
+        script = "spawner.lua",
+        draw = function(draw, object)
+            draw.handle_radius("radius", object.position, object.properties.radius)
+        end,
+        on_handle = function(editor, object, id, value)
+            editor.call("scene_components_edit", { edits = { {
+                operation = "set_script_number", object_id = object.id,
+                component_id = object.component, name = id, value = value,
+            } } })
+        end,
+    },
+}
+```
+
+| Call | Draws | `value` on release |
+| --- | --- | --- |
+| `draw.handle_position(id, point)` | A round grip you drag in the plane facing the camera. | The new point, `{ x, y, z }`. |
+| `draw.handle_slider(id, origin, axis, value)` | A line from `origin` and a square grip at `origin + axis * value`, dragged along `axis`. | The new number. |
+| `draw.handle_radius(id, center, radius)` | A circle facing the camera and a square grip on it. | The new radius, 0 or more. |
+
+- `id` is a text of 1 to 64 bytes, different for each handle of one
+  object; `on_handle` gets it back. Points and axes are `{ x, y, z }`,
+  as in the shapes above; a bad value skips that handle with a warning.
+- A grip brightens under the pointer, and while you drag it a label shows
+  its id and value. The scene does not change until you release.
+- `on_handle(editor, object, id, value)` runs like a command: it has the
+  `editor` table, and its changes are one **Undo** step named after the
+  script. If it fails, its changes are undone and the Console says why.
+  A release where the value did not change runs nothing.
+- **Escape**, Play, another edit to the scene or switching Script Gizmos
+  off cancels a drag, with no change.
+- A handle under the pointer wins over the transform gizmo, a collider's
+  handles and clicking to select.
+- A pass draws at most 64 handles in all; over that, the rest are not
+  drawn and the Console says so once. Without `on_handle`, handles are
+  not drawn and the Console says why once.
+
+The Rot Yard sample's
+[`gate_gizmos.lua`](../../examples/rot-yard/Editor/gate_gizmos.lua) draws
+an **open** slider on the gate in `lift.scene.json`. Drag it along the gate
+to set how far the gate opens; the gate's Script's `open_x` and the Gate
+Beacon follow, and one **Undo** puts both back.
 
 A file with `gizmos` needs no `run`. Without `run` it is not a command and
 may not declare `inspector`, `panel` or `shortcut`. With both, it is a
@@ -235,9 +294,15 @@ object, or **Select Them** to select them all.
   the Inspector.
 - `editor.report(text)` adds a line under the buttons, and
   `editor.report_object(id, text)` adds a line that selects the object when
-  you click it. A report holds up to 500 lines of 512 bytes; past that the
-  run goes on and the report ends with a note. Outside a panel both print to
-  the Console.
+  you click it. `editor.report_heading(text)` adds a bold heading,
+  `editor.report_row(label, value)` a row with the label in a column on the
+  left, `editor.report_separator()` a line across, and
+  `editor.report_progress(label, fraction)` a bar filled to `fraction`, 0
+  to 1. They are drawn in the order the script adds them. A report holds up
+  to 500 lines of 512 bytes, of every kind together; past that the run goes
+  on and the report ends with a note. Outside a panel each prints as one
+  line to the Console: a row as `label: value`, a progress bar as
+  `label: 50%`.
 - A run that succeeds replaces the report. A run that fails is undone as
   usual and leaves the last report, with the error above it.
 - Each click is one **Undo** step, or none if the script changed nothing.
@@ -320,6 +385,44 @@ Prefab** is: one **Undo** removes the prefabs the run saved and their links
 in the scene, and puts back a prefab it applied to; **Redo** writes them
 again. A failed run removes them.
 
+## Copy, move and delete assets
+
+A script can copy, move and delete any file under `Assets/`, with its
+`.rotmeta` import settings, and create materials:
+
+```lua
+editor.copy_asset("Kits/Crate.prefab", "Kits/Crate Copy.prefab")
+editor.move_asset("Kits/Old.prefab", "Kits/Archive/Old.prefab")
+editor.delete_asset("Kits/Unused.csv")
+editor.create_material("Materials/Rust.material.json")
+```
+
+- Paths follow the rules in [Write files in Assets](#write-files-in-assets),
+  for any file type but `.rotmeta` files and scenes. A copy or a move keeps
+  the file type, and its destination and that file's `.rotmeta` must not
+  exist yet. Missing folders are made.
+- A move takes the `.rotmeta` file with it, so the asset keeps its id and
+  scenes that use it still find it. On Linux and Windows a move is refused
+  when a saved project file other than an `Editor/` script names the file
+  by its path, as the Assets pane's **Move** is.
+- A copy gets its own `.rotmeta` with new ids, as **Duplicate** does.
+- A delete moves the file and its `.rotmeta` into a new folder under the
+  project's `.rot-trash`, as the Assets pane's **Delete** does.
+- A move or a delete of an asset that the open scene uses while it has
+  unsaved changes is refused: save the scene first.
+- `create_material` writes the starter material **Create → Material**
+  writes. The name ends in `.material.json`.
+- One run uses a file in one of these calls at most once. Each counts as one
+  of the 256 files a run writes; a copy's bytes count toward the 32 MiB.
+
+Nothing changes on disk until the run succeeds. Then the files take their
+new names in the order the script asked, without replacing anything; if
+one cannot, the others are put back. A run that fails leaves every file
+where it was. The Console lists each file copied, moved, deleted or
+created, followed by **Undo does not change files.** **Undo** reverses the
+run's scene edits only: move a file back, or restore it from `.rot-trash`,
+yourself.
+
 ## Reload when saved
 
 Rot watches `Editor/` while a project is open. After you save a script in
@@ -350,6 +453,14 @@ through a temporary file and a rename, or in several writes.
 | `editor.report_object(id, text)` | Adds a report line that selects the object when clicked. Outside a panel, prints the text. |
 | `editor.write_asset(path, text, options)` | Writes a text file under `Assets/` when the run ends. `options` is `{ overwrite = true }` or nothing. See [Write files in Assets](#write-files-in-assets). |
 | `editor.read_asset(path)` | Returns the text of a file under `Assets/`. |
+| `editor.copy_asset(from, to)` | Copies a file and its `.rotmeta`, with new ids, when the run ends. See [Copy, move and delete assets](#copy-move-and-delete-assets). |
+| `editor.move_asset(from, to)` | Moves a file and its `.rotmeta`, keeping its ids, when the run ends. |
+| `editor.delete_asset(path)` | Moves a file and its `.rotmeta` to the project's `.rot-trash` when the run ends. |
+| `editor.create_material(path)` | Writes a new material file when the run ends. |
+| `editor.report_heading(text)` | Adds a heading to the panel's report. Outside a panel, prints it. |
+| `editor.report_row(label, value)` | Adds a label and value row to the panel's report. Outside a panel, prints `label: value`. |
+| `editor.report_separator()` | Adds a line across the panel's report. |
+| `editor.report_progress(label, fraction)` | Adds a progress bar filled to `fraction`, 0 to 1. Outside a panel, prints `label: 50%`. |
 | `print(...)` | Writes a line to the Console under **Editor Script**. |
 
 `editor.call` takes the operations AI apps use, with the same arguments,
@@ -375,13 +486,14 @@ imports, builds, plays or undoes is refused by name.
   joined into one Undo step is undone the same way. A run that succeeds and
   changes the scene clears **Redo**, as any new edit does.
 - Scripts reach files only through `editor.write_asset`,
-  `editor.read_asset` and `scene_prefab`, and only under `Assets/`. They
+  `editor.read_asset`, the copy, move, delete and material calls and
+  `scene_prefab`, and only under `Assets/`. They
   cannot start programs, reach the network, load native code or read files
   elsewhere in the project. They have the same Lua libraries as game
   scripts: no `io`, `os`, `require` or `load`. Game scripts have none of the
   `editor` calls.
-- **Undo** does not change text files a run wrote; see
-  [Write files in Assets](#write-files-in-assets).
+- **Undo** does not change files a run wrote, copied, moved, deleted or
+  created; see [Write files in Assets](#write-files-in-assets).
 - A run stops after 10 million Lua instructions, 64 MiB of memory or 1,024
   `editor.call` calls, so a script stuck in a loop cannot freeze the editor.
 - Scripts are off during Play and while another edit is in progress, such as
@@ -391,6 +503,7 @@ imports, builds, plays or undoes is refused by name.
 
 Commands run only when you choose them. A `gizmos` function runs whenever
 the Scene view needs its shapes, but it can only draw: it cannot edit the
-scene, select or write files. Treat a project's `Editor/` folder
+scene, select or write files. `on_handle` runs only when you release a
+handle you dragged. Treat a project's `Editor/` folder
 like any other code you run: read scripts from a project you did not write
 before you use them.

@@ -63,6 +63,15 @@ struct Run {
     context: EditorScriptContext,
     /// A Script Panels button: `context.button` is its label.
     panel: bool,
+    /// A released Scene view handle: run `gizmos.on_handle` instead.
+    handle: Option<HandleRun>,
+}
+
+/// The handle a creator released, and its new value.
+struct HandleRun {
+    object: String,
+    id: String,
+    value: rot_behavior::EditorHandleValue,
 }
 
 #[derive(Default)]
@@ -383,6 +392,27 @@ impl ComponentWorkspace {
             arguments,
             context,
             panel: false,
+            handle: None,
+        });
+        ctx.request_repaint();
+    }
+
+    /// The creator released handle `id` of `object`, drawn by `file`, at
+    /// `value`: run its `gizmos.on_handle` at the start of the next frame.
+    pub(in crate::scene_editor) fn queue_editor_handle(
+        &mut self,
+        file: String,
+        object: String,
+        id: String,
+        value: rot_behavior::EditorHandleValue,
+        ctx: &egui::Context,
+    ) {
+        self.editor_scripts.queued = Some(Run {
+            file,
+            arguments: Vec::new(),
+            context: EditorScriptContext::default(),
+            panel: false,
+            handle: Some(HandleRun { object, id, value }),
         });
         ctx.request_repaint();
     }
@@ -435,6 +465,14 @@ impl ComponentWorkspace {
         self.session.hold_redo();
         let selection = (self.selection.clone(), self.selection_anchor.clone());
         let chunk = format!("{FOLDER}/{}", run.file);
+        // The object as the handle's pass saw it, read again now.
+        let handle_object = run.handle.as_ref().map(|handle| {
+            self.gizmo_object(&run.file, &handle.object).ok_or_else(|| {
+                Text::EditorScriptNoObject
+                    .plain()
+                    .replace("{id}", &handle.object)
+            })
+        });
         let mut host = Host {
             editor: self,
             report: Vec::new(),
@@ -443,6 +481,18 @@ impl ComponentWorkspace {
         };
         let result = match (run.panel, &run.context.button) {
             _ if checked.is_err() => checked,
+            _ if run.handle.is_some() => match (&run.handle, handle_object) {
+                (Some(handle), Some(Ok(object))) => rot_behavior::run_editor_handle(
+                    &chunk,
+                    &text,
+                    &object,
+                    &handle.id,
+                    &handle.value,
+                    &mut host,
+                ),
+                (_, Some(Err(error))) => Err(error),
+                _ => unreachable!("a handle run has a handle"),
+            },
             (true, Some(button)) => rot_behavior::run_editor_panel_script(
                 &chunk,
                 &text,
@@ -529,14 +579,23 @@ impl ComponentWorkspace {
         succeeded: bool,
     ) {
         if succeeded {
-            let written = files.written();
-            if !written.is_empty() {
-                let line = Text::ScriptFileWrote
-                    .plain()
-                    .replace("{name}", name)
-                    .replace("{files}", &files::file_list(&written));
-                self.console
-                    .push(Level::Info, Text::EditorScriptSource.plain(), line);
+            let changes = files.changes();
+            let lists = [
+                (Text::ScriptFileWrote, files.written()),
+                (Text::ScriptFileCreated, as_str(&changes.created)),
+                (Text::ScriptFileCopied, as_str(&changes.copied)),
+                (Text::ScriptFileMoved, as_str(&changes.moved)),
+                (Text::ScriptFileDeleted, as_str(&changes.deleted)),
+            ];
+            for (text, list) in lists {
+                if !list.is_empty() {
+                    let line = text
+                        .plain()
+                        .replace("{name}", name)
+                        .replace("{files}", &files::file_list(&list));
+                    self.console
+                        .push(Level::Info, Text::EditorScriptSource.plain(), line);
+                }
             }
             return;
         }
@@ -586,6 +645,10 @@ impl ComponentWorkspace {
     }
 }
 
+fn as_str(list: &[String]) -> Vec<&str> {
+    list.iter().map(String::as_str).collect()
+}
+
 /// A script file's text as the scan would read it, or None.
 fn read_script(project: &Path, file: &str) -> Option<String> {
     let path = project.join(FOLDER).join(file);
@@ -608,6 +671,55 @@ struct Host<'a> {
 }
 
 impl Host<'_> {
+    /// Refuse to move or delete a file whose asset the open scene uses
+    /// while it has unsaved changes. On Linux and Windows a move is also
+    /// refused when a saved project file names the file by its path, as
+    /// the Assets pane's Move does.
+    fn check_unsaved_use(&self, path: &str, to: Option<&str>) -> Result<(), String> {
+        let source = format!("Assets/{path}");
+        let Some(store) = self.editor.assets.as_ref() else {
+            return Ok(());
+        };
+        if self.editor.session.is_dirty() {
+            let ids: Vec<&str> = store
+                .infos()
+                .filter(|info| info.source == source)
+                .map(|info| info.id.as_str())
+                .chain(
+                    store
+                        .models()
+                        .filter(|model| model.source == source)
+                        .map(|model| model.id.as_str()),
+                )
+                .collect();
+            let scene = serde_json::to_string(self.editor.session.scene()).unwrap_or_default();
+            if ids
+                .iter()
+                .any(|id| scene.contains(&serde_json::to_string(id).unwrap_or_default()))
+            {
+                return Err(Text::ScriptFileUnsavedUse
+                    .plain()
+                    .replace("{path}", &files::shown(path)));
+            }
+        }
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(to) = to {
+            let root = store.root().to_path_buf();
+            let project = crate::scene_editor::project_startup::ProjectDirectory::capture(&root)?;
+            super::project_uses_scan::check_move_except(
+                &project,
+                store,
+                &source,
+                &format!("Assets/{to}"),
+                &|| false,
+                &|file| file.starts_with("Editor/"),
+            )?;
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let _ = to;
+        Ok(())
+    }
+
     /// `scene_prefab` from a script saves a new prefab or applies an
     /// override to one, under the rules for files: the source path is
     /// checked as `editor.write_asset` checks one, missing folders are made
@@ -779,8 +891,39 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
         let project = project_directory(&self.editor.path).to_path_buf();
         self.files.read(&project, path)
     }
+
+    fn copy_asset(&mut self, from: &str, to: &str) -> Result<(), String> {
+        let project = project_directory(&self.editor.path).to_path_buf();
+        let store = self.editor.assets.as_ref();
+        let taken = |id: &str| {
+            store.is_some_and(|store| store.asset_info(id).is_some() || store.model(id).is_some())
+        };
+        self.files.copy(&project, from, to, &taken)
+    }
+
+    fn move_asset(&mut self, from: &str, to: &str) -> Result<(), String> {
+        // The paths first: a refused path never reaches the project scan.
+        // A later refusal fails the run, which drops the staged move.
+        let project = project_directory(&self.editor.path).to_path_buf();
+        self.files.move_file(&project, from, to)?;
+        self.check_unsaved_use(from, Some(to))
+    }
+
+    fn delete_asset(&mut self, path: &str) -> Result<(), String> {
+        let project = project_directory(&self.editor.path).to_path_buf();
+        self.files.delete(&project, path)?;
+        self.check_unsaved_use(path, None)
+    }
+
+    fn create_material(&mut self, path: &str) -> Result<(), String> {
+        let project = project_directory(&self.editor.path).to_path_buf();
+        self.files.create_material(&project, path)
+    }
 }
 
+#[cfg(test)]
+#[path = "editor_script_asset_files_tests.rs"]
+mod asset_file_tests;
 #[cfg(test)]
 #[path = "editor_script_prefab_tests.rs"]
 mod prefab_tests;

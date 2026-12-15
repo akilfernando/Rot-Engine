@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 84 open rows of size `user` in
+This covers all 85 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (69 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (70 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 212 minutes of checks plus
+  grouped so each project is opened once. About 214 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 84 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and E4, G9, K3, K4 and the P5B-208 note in B3 on 2026-12-15) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4 and the P5B-208 note in B3 on 2026-12-15) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -156,6 +156,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Press Ctrl+K (**Command Palette…**), type `Script Panels` and press Enter. 2. In the pane choose **Scene Report**, Tab to **Refresh** and press Enter, then click a report row and **Select Them**. 3. In **Edit → Preferences… → General**, set **UI Scale** to 1.5 and look at the pane, then set it back. 4. **Play** and hover a button.
 - Works: The palette opens the pane, and every control can be reached by Tab. Rows select their objects. At 1.5 nothing is clipped or overlapping. In Play the buttons are disabled with a tooltip giving the reason.
 - Fault: The palette has no entry, Tab skips the buttons, text is clipped at 1.5, or there is no tooltip.
+
+### C4. Extensibility — A script handle has not been dragged by a person (2 min)
+- Open: Rot Yard copy, as above. Needs an editor installed from main after P5B-213.
+- Do: 1. Select **Sliding Gate**. If no line and small square show beside the gate, turn on **View Presets → Script Gizmos** in the Scene view. 2. Drag the small square along its line and release. 3. Press Ctrl+Z. 4. Start another drag and press Escape before releasing. 5. Click the square without dragging.
+- Works: A label follows the drag with the value. On release **open_x** in the gate's Script changes and Gate Beacon moves; one Ctrl+Z puts both back. Escape leaves everything as it was. A click changes nothing and keeps the selection. The square is easy to grab.
+- Fault: The square is hard to hit, the drag moves the gate instead, the value changes before release, Undo takes more than one step, or Escape leaves a change.
 
 ## D. Harbor Bell copy (`~/rot-hands-on/harbor-bell`, open `harbor-bell.scene.json`)
 

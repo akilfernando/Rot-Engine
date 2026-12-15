@@ -167,7 +167,7 @@ pub(super) fn shape(call: Call, a: &Value, b: &Value, options: &Value) -> Result
     })
 }
 
-fn number(value: &Value) -> Option<f64> {
+pub(super) fn number(value: &Value) -> Option<f64> {
     match value {
         Value::Integer(value) => Some(*value as f64),
         Value::Number(value) => Some(*value),
@@ -176,7 +176,7 @@ fn number(value: &Value) -> Option<f64> {
 }
 
 /// `{x, y, z}`, or `{x, y}` on the 2D plane at z 0.
-fn point(value: &Value, what: &str) -> Result<[f32; 3], String> {
+pub(super) fn point(value: &Value, what: &str) -> Result<[f32; 3], String> {
     let Value::Table(table) = value else {
         return Err(format!("{what} is not a table such as {{x, y, z}}"));
     };

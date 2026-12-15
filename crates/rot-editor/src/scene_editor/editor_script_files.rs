@@ -12,6 +12,11 @@
 //! real name. A run that fails after that removes the files it created and
 //! puts back the exact bytes of the ones it replaced, then removes the
 //! folders it created.
+//!
+//! `editor.copy_asset`, `move_asset`, `delete_asset` and `create_material`
+//! (`editor_script_file_moves.rs`) work on any asset file and its
+//! `.rotmeta` sidecar under the same path checks, and wait until the run
+//! succeeds in the same way.
 use crate::platform::file_identity;
 use crate::strings::Text;
 use std::fs;
@@ -98,7 +103,8 @@ fn reserved(name: &str) -> bool {
 }
 
 /// Check `path` as text: relative to Assets, made of plain names, ending in
-/// one of `types`, and not a file the editor writes itself.
+/// one of `types`, and not a file the editor writes itself. With no
+/// `types`, any asset file but an import sidecar or a scene.
 pub(super) fn check_path<'a>(path: &'a str, types: &[&str]) -> Result<AssetPath<'a>, String> {
     if path.is_empty() {
         return Err(Text::ScriptFilePathEmpty.plain().into());
@@ -156,15 +162,28 @@ pub(super) fn check_path<'a>(path: &'a str, types: &[&str]) -> Result<AssetPath<
             .collect::<Vec<_>>()
             .join(" ")
     };
-    let Some((stem, kind)) = lower.rsplit_once('.') else {
-        return Err(message(Text::ScriptFilePathType, path).replace("{types}", &listed()));
+    let any = types.is_empty();
+    let refused = || {
+        if any {
+            message(Text::ScriptFileAssetType, path)
+        } else {
+            message(Text::ScriptFilePathType, path).replace("{types}", &listed())
+        }
     };
-    if stem.is_empty() || !types.contains(&kind) {
-        return Err(message(Text::ScriptFilePathType, path).replace("{types}", &listed()));
+    let Some((stem, kind)) = lower.rsplit_once('.') else {
+        return Err(refused());
+    };
+    if stem.is_empty() || !any && !types.contains(&kind) {
+        return Err(refused());
     }
-    // Scenes, materials and the editor's other data files are JSON with a
-    // second extension (`.scene.json`, `.material.json`).
-    if kind == "json" && stem.contains('.') {
+    if any {
+        // A sidecar travels with its file; a scene is opened by its path.
+        if kind == "rotmeta" || lower.ends_with(".scene.json") {
+            return Err(refused());
+        }
+    } else if kind == "json" && stem.contains('.') {
+        // Scenes, materials and the editor's other data files are JSON
+        // with a second extension (`.scene.json`, `.material.json`).
         return Err(message(Text::ScriptFilePathEditor, path));
     }
     Ok(AssetPath {
@@ -209,6 +228,12 @@ pub(super) struct RunFiles {
     assets: Option<PathBuf>,
     staged: Vec<Staged>,
     committed: Vec<Committed>,
+    /// Copies, moves and deletes, in the order the run asked for them.
+    operations: Vec<moves::Operation>,
+    /// The operations done so far at commit, for rollback.
+    done: Vec<moves::Done>,
+    /// New materials among the staged files, as `Assets/...` paths.
+    materials: Vec<String>,
     /// Folders this run created, outermost first, with their shown paths.
     folders: Vec<(String, PathBuf)>,
     writes: usize,
@@ -323,8 +348,23 @@ impl RunFiles {
                 .plain()
                 .replace("{max}", &megabytes(MAX_RUN_BYTES)));
         }
-        let folder = self.folder(project, path, &checked, true)?;
+        self.stage(project, path, &checked, text, overwrite)
+    }
+
+    /// Stage `text` for a checked `path` under the run's bounds.
+    fn stage(
+        &mut self,
+        project: &Path,
+        path: &str,
+        checked: &AssetPath,
+        text: &[u8],
+        overwrite: bool,
+    ) -> Result<(), String> {
+        let folder = self.folder(project, path, checked, true)?;
         let destination = folder.join(checked.name);
+        if self.claimed(&destination) {
+            return Err(message(Text::ScriptFileClaimed, path));
+        }
         let earlier = self
             .staged
             .iter()
@@ -419,7 +459,11 @@ impl RunFiles {
     // for Move. Serialize only the final publication or recovery, never Lua.
     fn with_publication_lock<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> Result<T, String> {
         #[cfg(any(target_os = "linux", windows))]
-        if !self.staged.is_empty() || !self.committed.is_empty() {
+        if !self.staged.is_empty()
+            || !self.committed.is_empty()
+            || !self.operations.is_empty()
+            || !self.done.is_empty()
+        {
             use crate::scene_editor::project_startup::ProjectDirectory;
             let root = self
                 .assets
@@ -440,17 +484,33 @@ impl RunFiles {
     }
 
     fn commit_locked(&mut self) -> Result<(), String> {
-        for staged in std::mem::take(&mut self.staged) {
-            if let Err(error) = self.commit_one(staged) {
-                let left = self.roll_back_locked();
-                return Err(if left.is_empty() {
-                    error
-                } else {
-                    format!("{error} {}", left_message(&left))
-                });
+        let staged = std::mem::take(&mut self.staged);
+        let operations = std::mem::take(&mut self.operations);
+        // Text files first, then copies, moves and deletes in the order the
+        // run asked for them. The first failure puts back everything.
+        let mut result = Ok(());
+        for staged in staged {
+            result = self.commit_one(staged);
+            if result.is_err() {
+                break;
             }
         }
-        Ok(())
+        if result.is_ok() {
+            for operation in operations {
+                result = self.commit_operation(operation);
+                if result.is_err() {
+                    break;
+                }
+            }
+        }
+        result.map_err(|error| {
+            let left = self.roll_back_locked();
+            if left.is_empty() {
+                error
+            } else {
+                format!("{error} {}", left_message(&left))
+            }
+        })
     }
 
     fn commit_one(&mut self, staged: Staged) -> Result<(), String> {
@@ -521,7 +581,8 @@ impl RunFiles {
 
     fn roll_back_locked(&mut self) -> Vec<String> {
         self.staged.clear();
-        let mut left = Vec::new();
+        self.operations.clear();
+        let mut left = self.undo_operations();
         for committed in std::mem::take(&mut self.committed).into_iter().rev() {
             let result = match &committed.previous {
                 Some(bytes) => restore(&committed.path, bytes),
@@ -553,6 +614,14 @@ impl RunFiles {
         left
     }
 
+    /// Whether this run already copies, moves or deletes `path`, or moves
+    /// or copies a file to it.
+    fn claimed(&self, path: &Path) -> bool {
+        self.operations
+            .iter()
+            .any(|operation| operation.touches(path))
+    }
+
     /// Count one file the run writes outside `write`, such as a prefab.
     pub(super) fn count_write(&mut self) -> Result<(), String> {
         if self.writes >= MAX_WRITES {
@@ -574,10 +643,12 @@ impl RunFiles {
         self.folder(project, path, &checked, true).map(|_| ())
     }
 
-    /// The files this run wrote, as `Assets/...` paths.
+    /// The text files this run wrote, as `Assets/...` paths. New
+    /// materials are listed by `changes`.
     pub(super) fn written(&self) -> Vec<&str> {
         self.committed
             .iter()
+            .filter(|committed| !self.materials.contains(&committed.relative))
             .map(|committed| committed.relative.as_str())
             .collect()
     }
@@ -652,6 +723,9 @@ fn remove_created(path: &Path) -> io::Result<()> {
         Err(error) => Err(error),
     }
 }
+
+#[path = "editor_script_file_moves.rs"]
+mod moves;
 
 #[cfg(test)]
 #[path = "editor_script_files_tests.rs"]

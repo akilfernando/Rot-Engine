@@ -775,3 +775,7 @@ Timeline and cinematics,not verified,The new MCP-visible curve field was tested 
 Physics,left out,"Mesh-shaped and cone overlap volumes, overlap in Visual Scripts, and a raycast that returns every hit",P5B-212,package,open
 Physics,not verified,"Physics Material Inspector editing driven by injected input only; dragging Friction and choosing a combine rule by hand, then Undo, not walked through by a person",P5B-212,user,open
 Physics,left out,"Physics Material files have no rename-safe picker search; the Collider's Material list shows every file by name, which gets long in big projects",P5B-212,small,open
+Extensibility,not verified,"Script handles, asset copy/move/delete and create_material were not built or run on Windows; Linux tests and gate only",P5B-213,small,open
+Extensibility,left out,"MCP cannot drag script handles or list them; an AI app changes the same values through scene_components_edit",P5B-213,small,open
+Extensibility,left out,"Undo does not restore files a script copied, moved, deleted or created; the Console says so and the trash keeps deletes",P5B-213,package,open
+Extensibility,not verified,"Handle drags were checked with injected pointer events and ui_drive captures, not a human walkthrough of feel and pick size",P5B-213,user,open

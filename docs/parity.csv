@@ -550,11 +550,11 @@ Extensibility,Make one run of an editor script a single Undo step,Undo.RecordObj
 Extensibility,Ask for values in a dialog before a command runs,ScriptableWizard,Editor Utility Widget,common,done,editor-scripts.md: Ask for values
 Extensibility,Give a custom command a keyboard shortcut,Shortcut attribute,,common,done,P5B-86; shown in Preferences and Help → Keyboard Shortcuts
 Extensibility,Add buttons to an object's Inspector that run editor code,ContextMenu attribute,CallInEditor,common,done,Only on objects carrying a named Script; editor-scripts.md
-Extensibility,Open a dockable custom tool window,EditorWindow,Editor Utility Widget,common,partial,"Script Panels show fields, buttons and report lines only; no free layout"
+Extensibility,Open a dockable custom tool window,EditorWindow,Editor Utility Widget,common,partial,Fields buttons headings rows and progress bars; no free layout or custom drawing (P5B-213)
 Extensibility,Reload editor scripts after editing them,Domain reload,,common,done,Reloads about a second after a save; a broken save keeps the last version (P5B-136)
 Extensibility,Draw a custom Inspector layout for a component,Custom Editor,Details Customization,common,partial,"A script lists groups, tooltips and show-if rows; no custom drawing, labels or notes (P5B-190)"
-Extensibility,Draw handles and gizmos in the Scene view from editor code,Handles and OnDrawGizmos,Component Visualizer,common,partial,"Editor scripts draw lines, boxes, spheres and labels by Script; no handles that edit values (P5B-160)"
-Extensibility,Create or change asset files from an editor script,AssetDatabase,Editor Asset Library,common,partial,"Text files and prefabs only; no materials, binary files, delete or move (P5B-136)"
+Extensibility,Draw handles and gizmos in the Scene view from editor code,Handles and OnDrawGizmos,Component Visualizer,common,done,Scripts draw position slider and radius handles; a drag is one Undo step through on_handle (P5B-213)
+Extensibility,Create or change asset files from an editor script,AssetDatabase,Editor Asset Library,common,done,Text prefabs and materials; copy move and delete; no binary writes and Undo leaves files (P5B-213)
 Extensibility,Export a folder of assets as one package file,Export Package,Migrate,common,partial,Assets used from outside the folder are left out; Linux only (P5B-54)
 Extensibility,Import a package into another project with references intact,Import Package,Migrate,common,done,P5B-54; asset_packages.rs; a package imports into a project once
 Extensibility,Install and update packages from a registry or store,Package Manager,Fab,common,none,

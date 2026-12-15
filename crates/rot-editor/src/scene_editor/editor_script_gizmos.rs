@@ -14,11 +14,18 @@
 //!
 //! A script error turns that file's gizmos off, with one Console error,
 //! until the file's text changes. A limit warns once per file text.
+//!
+//! A pass also records the handles a file draws (`draw.handle_slider` and
+//! the others). `component_collider/script_handles.rs` hit tests and drags
+//! them; on release the file's `gizmos.on_handle` runs as a command.
 use super::{buttons::names, ComponentWorkspace, Entry, FOLDER};
 use crate::console::Level;
 use crate::strings::Text;
 use glam::EulerRot;
-use rot_behavior::{EditorGizmoLimit, EditorGizmoObject, EditorScriptGizmos, MAX_GIZMO_SHAPES};
+use rot_behavior::{
+    EditorGizmoHandle, EditorGizmoLimit, EditorGizmoObject, EditorGizmoRoom, EditorScriptGizmos,
+    MAX_GIZMO_HANDLES, MAX_GIZMO_SHAPES,
+};
 use rot_scene::component_scene::Component;
 use rot_scene::debug_draw::DebugShape;
 use std::collections::{HashMap, HashSet};
@@ -47,6 +54,8 @@ pub(super) struct Gizmos {
     generation: u64,
     key: Option<Key>,
     shapes: Vec<DebugShape>,
+    /// The handles the last pass drew, with the file that drew each.
+    handles: Vec<(String, EditorGizmoHandle)>,
     /// Files turned off by an error, with the text that failed.
     off: HashMap<String, String>,
     /// Limits already reported for each file's text.
@@ -90,10 +99,12 @@ impl ComponentWorkspace {
         {
             // Off or in Play: run again when shown again.
             self.editor_scripts.gizmos.key = None;
+            self.editor_scripts.gizmos.handles.clear();
             return false;
         }
         if self.authored_edit_pending() {
-            return false;
+            // A handle drag keeps the shapes it was started from.
+            return self.script_handles.active();
         }
         let mut selection: Vec<String> = self.selection.iter().cloned().collect();
         selection.sort_unstable();
@@ -115,6 +126,25 @@ impl ComponentWorkspace {
         &self.editor_scripts.gizmos.shapes
     }
 
+    /// The handles the last pass drew, each with the file that drew it.
+    pub(in crate::scene_editor) fn script_gizmo_handles(&self) -> &[(String, EditorGizmoHandle)] {
+        &self.editor_scripts.gizmos.handles
+    }
+
+    /// The object table `on_handle` receives for `object` from `file`, as
+    /// a pass would build it now.
+    pub(super) fn gizmo_object(&self, file: &str, object: &str) -> Option<EditorGizmoObject> {
+        let script = self
+            .editor_scripts
+            .gizmos
+            .scripts
+            .iter()
+            .find(|script| script.file == file)?;
+        self.gizmo_objects(&script.gizmos)
+            .into_iter()
+            .find(|found| found.id == object)
+    }
+
     fn run_script_gizmos(&mut self) {
         #[cfg(test)]
         {
@@ -122,6 +152,7 @@ impl ComponentWorkspace {
         }
         let scripts = self.editor_scripts.gizmos.scripts.clone();
         let mut shapes = Vec::new();
+        let mut handles = Vec::new();
         let mut messages = Vec::new();
         for script in scripts {
             if self.editor_scripts.gizmos.off.get(&script.file) == Some(&script.text) {
@@ -132,7 +163,10 @@ impl ComponentWorkspace {
                 continue;
             }
             let chunk = format!("{FOLDER}/{}", script.file);
-            let room = MAX_GIZMO_SHAPES.saturating_sub(shapes.len());
+            let room = EditorGizmoRoom {
+                shapes: MAX_GIZMO_SHAPES.saturating_sub(shapes.len()),
+                handles: MAX_GIZMO_HANDLES.saturating_sub(handles.len()),
+            };
             let pass = rot_behavior::draw_editor_gizmos(&chunk, &script.text, &objects, room);
             let gizmos = &mut self.editor_scripts.gizmos;
             messages.extend(pass.printed.into_iter().map(|line| (Level::Info, line)));
@@ -165,10 +199,18 @@ impl ComponentWorkspace {
                             .replace("{error}", &error),
                     ));
                 }
-                None => shapes.extend(pass.shapes),
+                None => {
+                    shapes.extend(pass.shapes);
+                    handles.extend(
+                        pass.handles
+                            .into_iter()
+                            .map(|handle| (script.file.clone(), handle)),
+                    );
+                }
             }
         }
         self.editor_scripts.gizmos.shapes = shapes;
+        self.editor_scripts.gizmos.handles = handles;
         for (level, message) in messages {
             self.console
                 .push(level, Text::EditorScriptSource.plain(), message);
@@ -198,7 +240,7 @@ impl ComponentWorkspace {
             if gizmos.selected_only && !selected {
                 continue;
             }
-            let Some(binding) = object.components.iter().find_map(|component| {
+            let Some((component, binding)) = object.components.iter().find_map(|component| {
                 let Component::Script {
                     binding,
                     source_kind: Some(_),
@@ -208,7 +250,8 @@ impl ComponentWorkspace {
                     return None;
                 };
                 let info = store.asset_info(&binding.source_id)?;
-                (component.enabled && names(&gizmos.script, &info.source)).then_some(binding)
+                (component.enabled && names(&gizmos.script, &info.source))
+                    .then_some((component.id.clone(), binding))
             }) else {
                 continue;
             };
@@ -245,6 +288,7 @@ impl ComponentWorkspace {
             found.push(EditorGizmoObject {
                 id: object.id.clone(),
                 name: object.name.clone(),
+                component,
                 selected,
                 position: translation.to_array(),
                 rotation: [x, y, z],
