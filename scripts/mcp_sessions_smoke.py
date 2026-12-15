@@ -155,9 +155,21 @@ def wait_until(fn, seconds=15):
 
 
 def menu(editor, category, prefix):
+    # A pane title or heading can share a menu item's text, and the tree's
+    # order is not fixed. Click only an item that appeared with the menu.
+    before = {node[0] for node in editor.nodes()}
     editor.click(category)
-    editor.click(wait_until(lambda: next((label for label in editor.labels()
-                                         if label.startswith(prefix)), None)))
+
+    def item():
+        nodes = editor.nodes()
+        for node in nodes:
+            if node[0] not in before and node[2].startswith(prefix):
+                same = [other[0] for other in nodes if other[2] == node[2]]
+                return node[2], same.index(node[0]) + 1
+        return None
+
+    label, nth = wait_until(item)
+    editor.click(label, nth=nth)
 
 
 def approval(editor, client, button, initial=None, *, capture=None):
@@ -212,7 +224,7 @@ def moved(transform, dx):
 
 def connection_panel(editor):
     if "Recent Activity" not in editor.labels():
-        menu(editor, "Window", "AI Connection")
+        menu(editor, "Window", "AI Connection…")
     editor.wait_for("Recent Activity")
 
 
@@ -735,7 +747,7 @@ def exercise_visual_script_review(editor, client):
         if check_agent:
             connection_labels = {"Recent Activity", "Connection Settings"}
             if connection_labels.intersection(editor.labels()):
-                menu(editor, "Window", "AI Connection")
+                menu(editor, "Window", "AI Connection…")
             show_scene_agent(editor, editor.scene.name)
             labels = editor.labels()
             assert (connection_labels | {COUNTER_REVIEW, COUNTER_APPLY}).isdisjoint(labels), labels
@@ -2707,7 +2719,7 @@ def seed_lua_repair(fixture):
 def enable_lua_review(editor):
     connection_panel(editor)
     row_button(editor, "Review each Lua edit", "Review each Lua edit")
-    menu(editor, "Window", "AI Connection")
+    menu(editor, "Window", "AI Connection…")
     wait_until(lambda: "Recent Activity" not in editor.labels())
 
 
@@ -2761,7 +2773,7 @@ def exercise_agent_consent(editor, verifier, provider_directory, fixture):
     editor.shot("session-grant")
     row_button(editor, "Agent access for this session", "Revoke")
     wait_until(lambda: "Agent access for this session" not in editor.labels())
-    menu(editor, "Window", "AI Connection")
+    menu(editor, "Window", "AI Connection…")
     wait_until(lambda: agent_fixture.LUA_REVIEW not in editor.labels())
     send(agent_fixture.LUA_AUTO_PROMPT)
     editor.wait_for("Allow for Session", seconds=25)

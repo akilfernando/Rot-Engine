@@ -95,7 +95,13 @@ fn normal_graph(value: [f32; 3], rim: bool) -> rot_scene::MaterialGraph {
     let id = |id: &str| Some(id.to_owned());
     let nodes = [
         ("base", K::BaseColor),
-        ("tilt", K::Color { value }),
+        (
+            "tilt",
+            K::Color {
+                value,
+                parameter: None,
+            },
+        ),
         (
             "rim",
             K::Fresnel {

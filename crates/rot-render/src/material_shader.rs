@@ -945,14 +945,22 @@ pub(crate) fn parameter_bits(material: &rot_scene::OpaqueMaterial) -> [u32; 16] 
         .as_ref()
         .filter(|graph| Arc::ptr_eq(source, graph.source()))
     {
-        // Validation already produced the scalar parameter layout when this
-        // source was published. Bypass the source-keyed cache per draw.
-        for (lane, (name, default)) in bits.iter_mut().step_by(4).zip(graph.scalar_parameters()) {
-            *lane = material
+        // Validation already produced the parameter layout when this source
+        // was published: one slot per parameter, by name. Bypass the
+        // source-keyed cache per draw.
+        for (slot, (name, parameter)) in bits
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(graph.parameters())
+        {
+            let value = material
                 .shader_parameters
                 .get(name)
-                .map_or(default, |value| value[0])
-                .to_bits();
+                .unwrap_or(&parameter.default);
+            for (lane, value) in slot.iter_mut().zip(value).take(parameter.lanes()) {
+                *lane = value.to_bits();
+            }
         }
         return bits;
     }
@@ -1699,9 +1707,16 @@ mod tests {
                 "tint",
                 K::Color {
                     value: [0.2, 0.6, 1.0],
+                    parameter: None,
                 },
             ),
-            ("black", K::Color { value: [0.0; 3] }),
+            (
+                "black",
+                K::Color {
+                    value: [0.0; 3],
+                    parameter: None,
+                },
+            ),
             ("x", K::WorldX),
             ("y", K::WorldY),
             ("z", K::WorldZ),

@@ -132,7 +132,7 @@ fn material_function_file_round_trips_and_an_empty_one_reads() {
 }
 
 #[test]
-fn material_function_file_may_not_hold_an_output_a_parameter_or_a_function() {
+fn material_function_file_may_not_hold_an_output_or_a_parameter() {
     let held = |kind: serde_json::Value| {
         let mut file: serde_json::Value = serde_json::from_str(&scroll().to_json()).unwrap();
         file["nodes"]
@@ -150,8 +150,6 @@ fn material_function_file_may_not_hold_an_output_a_parameter_or_a_function() {
         parameter.contains("cannot expose a parameter"),
         "{parameter}"
     );
-    let nested = held(json!({"type":"function","function":"matfn-other"}));
-    assert!(nested.contains("cannot hold another function"), "{nested}");
     let stray = held(json!({"type":"function_input","name":"Rate","value_type":"float"}));
     assert!(stray.contains("no input named \"Rate\""), "{stray}");
     let typed = held(json!({"type":"function_input","name":"Speed","value_type":"color"}));
@@ -372,7 +370,7 @@ fn function_node_limit_counts_the_expanded_nodes_and_names_the_function() {
     assert_eq!(error.node.as_deref(), Some("belt"));
     assert_eq!(
         error.message,
-        "With its functions the graph has 133 nodes; a material graph supports at most 128."
+        "With its functions the graph has 133 nodes; a material graph supports at most 128. Function \"matfn-scroll\" adds the most."
     );
 }
 

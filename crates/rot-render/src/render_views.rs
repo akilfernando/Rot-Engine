@@ -134,7 +134,7 @@ pub(super) struct ViewResources {
     pub(super) hold_target_acknowledgement: bool,
     pub(super) target_allocations: u64,
     pub(super) display_uniform: wgpu::Buffer,
-    pub(super) display_packet: [[f32; 4]; 4],
+    pub(super) display_packet: [[f32; 4]; 5],
     pub(super) image_configuration: u64,
     pub(super) screen_color: Option<PreparedScreenColor>,
     /// The lookup table and uniform while a post effect after the tonemapper is on.
@@ -183,7 +183,7 @@ impl ViewResources {
         );
         let instance_bind =
             instance_bind_group(device, &shared.instance_layout, &instances, &skin_matrices);
-        let display_packet = [[0.; 4]; 4];
+        let display_packet = [[0.; 4]; 5];
         let display_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fixed display packet"),
             contents: bytemuck::cast_slice(&display_packet),

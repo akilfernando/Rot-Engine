@@ -365,6 +365,7 @@ fn reflection_shader_specialization_gpu_probe() {
     let mut graph = rot_scene::MaterialGraph::default();
     graph.nodes[0].kind = rot_scene::MaterialNodeKind::Color {
         value: [0.35, 0.7, 0.8],
+        parameter: None,
     };
     chrome.set_material_graph(graph).unwrap();
     let source = chrome.surface_shader.clone().unwrap();

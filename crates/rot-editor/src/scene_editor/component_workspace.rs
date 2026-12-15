@@ -360,6 +360,9 @@ mod nav_area_mcp_tests;
 #[path = "nav_obstacle_mcp_tests.rs"]
 mod nav_obstacle_mcp_tests;
 #[cfg(test)]
+#[path = "particle_preview_tests.rs"]
+mod particle_preview_tests;
+#[cfg(test)]
 #[path = "post_volume_mcp_tests.rs"]
 mod post_volume_mcp_tests;
 #[cfg(test)]
@@ -4873,9 +4876,16 @@ impl ComponentWorkspace {
                         rot_scene::component_scene::Component::Foliage(foliage)
                             if foliage.wind_response > 0.0)
                 });
+        // A screen color shader that takes time moves with it too.
+        let timed_screen = self
+            .navigation
+            .screen_color
+            .as_ref()
+            .is_some_and(rot_render::PreparedScreenColor::uses_time);
         if self.navigation.shader_time.is_some()
             && (grain
                 || swaying
+                || timed_screen
                 || scene
                     .materials
                     .values()
@@ -4963,6 +4973,7 @@ impl ComponentWorkspace {
                     input.pointer.primary_down()
                         && viewport_transform::surface_primary_is_plain(input)
                 });
+        let collider_key = (self.session.revision(), self.material_asset_revision());
         let authored = self.session.scene();
         // An object is previewed while it and its parents are enabled.
         let parents = &self.parents;
@@ -4983,6 +4994,8 @@ impl ComponentWorkspace {
             ui,
             &mut surface,
             authored,
+            collider_key,
+            &self.meshes,
             particle_selection,
             &self.preview_world,
             active,

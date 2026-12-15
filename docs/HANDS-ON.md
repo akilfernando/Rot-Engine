@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 85 open rows of size `user` in
+This covers all 87 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (70 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (72 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 214 minutes of checks plus
+  grouped so each project is opened once. About 220 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 85 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4 and the P5B-208 note in B3 on 2026-12-15) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5 and the P5B-208 note in B3 on 2026-12-15) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -389,6 +389,12 @@ menu, Space closes it.
 - Fault: A field ignores typing, jumps while dragging, shows no change in the preview, or Undo misses a change.
 - Not here: the row's second part, timing the trail cost on a quiet machine, is a measurement for an agent at an agreed quiet time.
 
+### L2. Particles and effects — The Size Curve editor and preview collision have not been tried by a person (2 min)
+- Open: the same copy, `fountain.scene.json`. Needs an editor installed from main after P5B-214.
+- Do: 1. Select **Fountain** and watch the Scene view for 5 s. 2. In the Inspector open **Size over Lifetime**. Drag the curve's highest point down, then press Ctrl+Z. 3. Untick **Size Curve**, then tick it again. 4. Open **Collision** and untick it, watch for 3 s, then press Ctrl+Z. 5. **Play** for 5 s and watch **Floor Hits**, then **Stop**.
+- Works: Drops land on the floor in the Scene view without Play. Dragging the point changes how the drops swell, and one Ctrl+Z restores it. With Size Curve off, **Start** and **End** can be typed; with it on they are greyed with a reason. With Collision off the drops fall through the floor. In Play the Floor Hits count rises.
+- Fault: Drops pass through the floor with Collision on, the curve point is hard to grab, the drag takes several Undo steps, or Floor Hits stays at 0.
+
 ## M. Material shader copy (`~/rot-hands-on/material-shader`, open `crates.scene.json`)
 
 ### M1. Shaders — Material shaders with a real AI client and typed by hand in the source field; rim and dissolve seen only in a driven window and a headless built game (5 min)
@@ -420,6 +426,12 @@ menu, Space closes it.
 - Do: 1. Look at **Puddle** on the Dispatch deck and **Cobbled Patch** on the island in the Scene view, from a low angle and from above. 2. Tick **Animate Materials** in **View Presets** and watch the puddle for 10 s. 3. Select **Puddle**, choose **Edit Material…**, expand **Surface Shader**, choose **Edit Graph…** and choose **Add Node…**. Find **Gradient Noise**, **Voronoi** and **Normal From Height** in the list, then press Escape twice.
 - Works: The puddle shows soft ripples that catch the light and drift slowly; the cobbles look like rounded raised stones with darker mortar between them. The three nodes are listed with plain descriptions.
 - Fault: The surfaces look flat, speckled, striped in a repeating grid or lit from the wrong side, the ripples jump instead of drifting, or a node is missing from the list.
+
+### N5. Shaders — No human walkthrough of the Color parameter, nested functions or the outline scene (4 min)
+- Open: Belt Crossing, after N4. Needs an editor installed from main after P5B-215.
+- Do: 1. Select a **Freight Crate** at Receiving and choose **Edit Material…**. Under **Shader Parameters**, click the **paint** colour and pick another. Choose **Done**. 2. Look at the three crates, then press Ctrl+Z. 3. In **Assets**, open **Stripe Mask** and look at its nodes. 4. In a terminal: `cp -r ~/Projects/rot_engine/examples/content/screen-color ~/rot-hands-on/`. Open `outline.scene.json` from that copy, **Play**, watch for 5 s, then **Stop**.
+- Works: The two Receiving crates change colour together and the Dispatch crate keeps its own; one Ctrl+Z restores them. Stripe Mask shows a **Belt Scroll** card inside it. In Play each object has a coloured outline that slowly brightens and dims, and the Next View button stays sharp and readable.
+- Fault: All three crates change, the colour does not apply until reopening, the function file will not open, or the outline is missing, flickers or covers the button.
 
 ---
 

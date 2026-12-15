@@ -5368,7 +5368,8 @@ impl SharedResources {
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(64),
+                        // The display packet: five vec4 rows.
+                        min_binding_size: wgpu::BufferSize::new(80),
                     },
                     count: None,
                 },
@@ -6524,6 +6525,21 @@ impl SceneCallback {
                 1.0 / size[0].max(1) as f32,
                 1.0 / size[1].max(1) as f32,
                 debug_bypass,
+            ],
+            // Game time only for an effect that reads it, so a still view
+            // keeps its packet and its image.
+            [
+                if self
+                    .screen_color()
+                    .is_some_and(PreparedScreenColor::uses_time)
+                {
+                    self.post_extras.seconds()
+                } else {
+                    0.
+                },
+                0.,
+                0.,
+                0.,
             ],
         ];
         let display_changed = display_packet != view.display_packet;

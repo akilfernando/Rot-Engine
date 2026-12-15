@@ -296,6 +296,10 @@ clamped to the display range before the selection contour and framebuffer
 transfer. Use immutable lets and scalar or vector expressions such as
 `dot`, `mix`, `clamp` and `select`. The file must be UTF-8 and at most
 8 KiB, with at most 1,024 expressions.
+A third argument, `time: f32`, receives the view's game clock in seconds,
+held at 0 in the editor unless materials animate. `scene_color(uv)`
+returns the tonemapped scene at another UV, clamped to the edge texels, at
+most 16 calls per shader.
 
 To measure the same offscreen workload with and without the effect, use
 `--benchmark-views 1 --objects 5000 --frames 120` and add `--screen-color PATH`

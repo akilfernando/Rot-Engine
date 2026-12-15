@@ -172,3 +172,113 @@ fn existing_effects_simulate_and_draw_as_before() {
 
 const GAME: u64 = 0xf90596b298906363;
 const PREVIEW: u64 = 0x232a12418ac79f99;
+
+/// Two colliding effects that shrink over their lives, one local and turned,
+/// one in world space, over a floor and beside a sensor.
+fn colliding_effects() -> ComponentScene {
+    use rot_scene::{component_scene::Component as Kind, ColliderRole, ColliderShape};
+    let system = |space| ParticleSystem {
+        max_particles: 300,
+        start_lifetime: [1.5, 2.5],
+        start_speed: [1.0, 4.0],
+        start_size: [0.1, 0.4],
+        gravity_modifier: 1.0,
+        simulation_space: space,
+        emission_rate: 90.0,
+        shape: ParticleShape::Sphere { radius: 0.5 },
+        size_over_lifetime: [1.0, 0.4],
+        collision: Some(rot_scene::particles::ParticleCollision {
+            bounce: 0.6,
+            lifetime_loss: 0.2,
+            radius_scale: 0.75,
+        }),
+        ..Default::default()
+    };
+    let instance = |id: &str, kind| ComponentInstance {
+        id: id.into(),
+        enabled: true,
+        kind,
+    };
+    let object = |id: &str, components, translation| {
+        let mut object = ObjectNode {
+            id: id.into(),
+            name: id.into(),
+            enabled: true,
+            parent: None,
+            tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
+            transform: Transform::default(),
+            components,
+        };
+        object.transform.translation = translation;
+        object
+    };
+    let collider = |id: &str, role, half_extents| {
+        instance(
+            id,
+            Kind::Collider {
+                role,
+                offset: [0.0; 3],
+                shape: ColliderShape::Box { half_extents },
+                friction: 0.5,
+                bounciness: 0.0,
+                one_way: None,
+                material: None,
+            },
+        )
+    };
+    let mut scene =
+        ComponentScene::from_legacy(&Session::new(Scene::empty("colliding")).unwrap()).unwrap();
+    let mut local = object(
+        "local",
+        vec![instance(
+            "local-sparks",
+            Kind::ParticleSystem(system(SimulationSpace::Local)),
+        )],
+        [0.0, 2.0, 0.0],
+    );
+    local.transform.rotation = [0.6, 0.3, -0.4];
+    local.transform.scale = [1.5; 3];
+    scene.objects.push(local);
+    scene.objects.push(object(
+        "world",
+        vec![instance(
+            "world-sparks",
+            Kind::ParticleSystem(system(SimulationSpace::World)),
+        )],
+        [1.0, 3.0, 0.0],
+    ));
+    scene.objects.push(object(
+        "floor",
+        vec![collider(
+            "floor-collider",
+            ColliderRole::Blocker,
+            [6.0, 0.5, 6.0],
+        )],
+        [0.0, -0.5, 0.0],
+    ));
+    scene.objects.push(object(
+        "sensor",
+        vec![collider("sensor-collider", ColliderRole::Sensor, [1.0; 3])],
+        [0.0, 1.0, 0.0],
+    ));
+    scene
+}
+
+#[test]
+fn existing_colliding_effects_simulate_and_draw_as_before() {
+    let scene = colliding_effects();
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let mut print = Fingerprint(0xcbf29ce484222325);
+    for _ in 0..240 {
+        engine.step(&mut runtime).unwrap();
+        print.frame(runtime.draw_frame().particles());
+    }
+    assert_eq!(print.0, COLLIDING, "colliding {:#018x}", print.0);
+}
+
+/// Recorded before size curves, preview collision and hit callbacks
+/// (P5B-214).
+const COLLIDING: u64 = 0x86b1a011af11de9c;

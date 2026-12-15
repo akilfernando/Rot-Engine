@@ -386,11 +386,17 @@ impl Draft {
                     number_row(ui, Text::MaterialGraphEdge0, edge0)
                         | number_row(ui, Text::MaterialGraphEdge1, edge1)
                 }
-                MaterialNodeKind::Color { value } => ui_kit::property_row_with_label(
-                    ui,
-                    Text::MaterialGraphColor.plain(),
-                    |ui, label| ui.color_edit_button_rgb(value).labelled_by(label).changed(),
-                ),
+                MaterialNodeKind::Color { value, parameter } => {
+                    let changed = ui_kit::property_row_with_label(
+                        ui,
+                        Text::MaterialGraphColor.plain(),
+                        |ui, label| ui.color_edit_button_rgb(value).labelled_by(label).changed(),
+                    );
+                    let exposed = exposes.then_some(parameter).is_some_and(|parameter| {
+                        parameter_field(ui, parameter, Text::MaterialGraphColorParameterTip)
+                    });
+                    changed | exposed
+                }
                 MaterialNodeKind::SampleTexture { slot, channel, .. } => {
                     sample_fields(ui, slot, channel)
                 }
@@ -832,6 +838,12 @@ fn float_fields(
     let Some(parameter) = parameter else {
         return value_changed;
     };
+    parameter_field(ui, parameter, Text::MaterialGraphParameterTip) | value_changed
+}
+
+/// The name a Float or Color is exposed under; empty for a constant.
+/// Returns whether the name changed.
+fn parameter_field(ui: &mut egui::Ui, parameter: &mut Option<String>, tip: Text) -> bool {
     let mut name = parameter.clone().unwrap_or_default();
     ui_kit::property_row_with_label(ui, Text::MaterialGraphParameter.plain(), |ui, label| {
         let width = ui.available_width();
@@ -839,7 +851,7 @@ fn float_fields(
             edit.desired_width(width).clip_text(true).char_limit(64)
         })
         .labelled_by(label)
-        .on_hover_text(Text::MaterialGraphParameterTip.plain());
+        .on_hover_text(tip.plain());
     });
     let name = name.trim();
     let next = (!name.is_empty()).then_some(name);
@@ -847,7 +859,7 @@ fn float_fields(
         *parameter = next.map(str::to_owned);
         true
     } else {
-        value_changed
+        false
     }
 }
 
@@ -915,7 +927,10 @@ fn kind_groups() -> [(Option<Text>, Vec<MaterialNodeKind>); 6] {
                     value: 0.5,
                     parameter: None,
                 },
-                Color { value: [1.0; 3] },
+                Color {
+                    value: [1.0; 3],
+                    parameter: None,
+                },
                 BaseColor,
             ],
         ),
@@ -1140,6 +1155,7 @@ mod tests {
         });
         draft.add_node(MaterialNodeKind::Color {
             value: [1.0, 0.3, 0.0],
+            parameter: None,
         });
         draft.pan = egui::vec2(72.0, 50.0);
         draft.zoom = 0.8;
@@ -1165,6 +1181,7 @@ mod tests {
         draft.add_node(MaterialNodeKind::Subtract { a: None, b: None });
         draft.add_node(MaterialNodeKind::Color {
             value: [1.0, 0.3, 0.0],
+            parameter: None,
         });
         draft.add_node(MaterialNodeKind::Float {
             value: 0.5,

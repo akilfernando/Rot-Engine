@@ -1154,3 +1154,6 @@ fn material_inspect_returns_a_graph_nodes_value_range_on_request() {
 
 #[path = "material_graph_noise_editor_tests.rs"]
 mod noise_editor_tests;
+
+#[path = "material_graph_color_editor_tests.rs"]
+mod color_editor_tests;

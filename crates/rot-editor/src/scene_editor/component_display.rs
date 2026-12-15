@@ -1848,6 +1848,70 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a Vulkan adapter to compile the screen color shader"]
+    fn screen_color_neighbour_shader_compiles_and_applies_in_one_undo_step() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let legacy = rot_scene::Session::new(rot_scene::Scene::demo()).unwrap();
+        let scene = ComponentScene::from_legacy(&legacy).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let render = rot_render::benchmark::offscreen_render_state().unwrap();
+        eprintln!("adapter: {}", render.adapter.get_info().name);
+        rot_render::install(&render);
+        editor.set_screen_color_renderer(Some(render));
+        let ctx = egui::Context::default();
+        // Compile and Apply, then wait for the compiler thread.
+        let apply = |editor: &mut ComponentWorkspace, source: &str| {
+            editor.begin_display();
+            let mut draft = editor.display_draft.take().unwrap();
+            draft.shader.text = source.to_owned();
+            editor.apply_shader_draft(&mut draft, ShaderAction::Apply, &ctx);
+            for _ in 0..3000 {
+                if draft.shader.pending.is_none() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                editor.apply_shader_draft(&mut draft, ShaderAction::None, &ctx);
+            }
+            assert!(draft.shader.pending.is_none(), "the compiler answered");
+            draft.shader.error
+        };
+        let taps = |count: usize| {
+            let sum = vec!["scene_color(uv + vec2<f32>(0.01, 0.0) * sin(time))"; count].join(" + ");
+            format!(
+                "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32> {{\n    return ({sum}) / {count}.0;\n}}"
+            )
+        };
+        // The 17th neighbour read is refused with the count; nothing changes.
+        let error = apply(&mut editor, &taps(17)).expect("17 calls are refused");
+        assert!(error.contains("17 times; at most 16"), "{error}");
+        assert_eq!(editor.session.revision(), 0);
+        // Nine taps and the clock compile and apply as one edit.
+        let source = taps(9);
+        assert_eq!(apply(&mut editor, &source), None);
+        assert_eq!(editor.session.revision(), 1);
+        assert_eq!(
+            editor.session.scene().screen_color.as_deref(),
+            Some(source.as_str())
+        );
+        assert_eq!(
+            editor
+                .preview
+                .as_ref()
+                .unwrap()
+                .scene()
+                .screen_color
+                .as_deref(),
+            Some(source.as_str())
+        );
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene().screen_color, None, "one Undo step");
+        assert_eq!(editor.session.scene(), &scene);
+    }
+
+    #[test]
     fn screen_color_compiler_diagnostic_retains_location() {
         assert_eq!(
             shader_diagnostic_location("screen color shader at 2:18: invalid"),

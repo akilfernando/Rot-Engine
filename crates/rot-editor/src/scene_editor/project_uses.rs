@@ -520,7 +520,15 @@ mod tests {
             .iter()
             .map(|row| (row.kind, row.file.as_str(), row.count))
             .collect();
-        assert_eq!(rows, [(FileKind::Scene, "loading-bay.scene.json", 2)]);
+        // Both belts place it, and the crates reach it through Stripe Mask:
+        // two in each crate instance's copy and one in the parent file.
+        assert_eq!(
+            rows,
+            [
+                (FileKind::Scene, "loading-bay.scene.json", 4),
+                (FileKind::Material, "Assets/Crate Paint.material.json", 1)
+            ]
+        );
     }
 
     #[test]

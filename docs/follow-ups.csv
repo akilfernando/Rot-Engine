@@ -64,7 +64,7 @@ Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Pref
 Localization,left out,Right-to-left text and shaping; number and date formats,,package,open
 Localization,flaw,"With no save store, Reset returns to the first language",R-LOCALE,small,done
 Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,done
-Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,open
+Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,done
 Particles and effects,left out,Sub-emitters,"P5B-42, 43",package,done
 Scripting,left out,"Script list properties: lists of vectors and of sounds, nested fields; MCP replaces a whole list, not one entry",P5B-150,small,open
 Physics,left out,"Joint position and spring drives, Ball joints, breakable joints",P5B-20,package,open
@@ -779,3 +779,17 @@ Extensibility,not verified,"Script handles, asset copy/move/delete and create_ma
 Extensibility,left out,"MCP cannot drag script handles or list them; an AI app changes the same values through scene_components_edit",P5B-213,small,open
 Extensibility,left out,"Undo does not restore files a script copied, moved, deleted or created; the Console says so and the trash keeps deletes",P5B-213,package,open
 Extensibility,not verified,"Handle drags were checked with injected pointer events and ui_drive captures, not a human walkthrough of feel and pick size",P5B-213,user,open
+Particles and effects,left out,"Curves only for size: speed, rotation, colour and noise have none, and there is no random value between two curves as in Unity",P5B-214,package,open
+Particles and effects,flaw,"Collision casts a ray, not a sphere: a resting particle that grows sinks into the surface, and a fast large one can clip an edge",P5B-214,package,open
+Particles and effects,flaw,"A particle resting on a surface hits it every tick, so on_particle_hit hears it every tick until Lifetime Loss ends it",P5B-214,small,open
+Particles and effects,left out,"Scene preview colliders stay where the scene places them; bodies that move in Play, and scripts, do not move them",P5B-214,small,open
+Particles and effects,not verified,"Preview collision and the Size Curve editor were checked with injected events and screenshots, not by a person in the editor",P5B-214,user,open
+Particles and effects,not verified,"on_particle_hit was not tried from a real AI client or in a packaged build on Windows; covered by player and engine tests",P5B-214,small,open
+Particles and effects,flaw,"In the Size Curve editor the value-axis labels 0.4 and 0 overlap at the bottom left of the plot",P5B-214,small,open
+Particles and effects,not verified,"100,000 particle bench read 2.09 ms before and 2.22 ms after the size curve with other builds running (load 7 to 13); not rerun on a quiet machine",P5B-214,small,open
+Shaders,left out,"Edit Function… is hidden while editing a function file, so an inner function is opened from Assets rather than from its card",P5B-215,small,open
+Shaders,left out,"A function file on disk keeps the nested copy it was saved with; the editor relinks it in memory and the file changes only when written again",P5B-215,small,open
+Shaders,left out,"After an inner function edit, function files that no open material places are not rechecked for the depth and size limits until they are next placed",P5B-215,small,open
+Shaders,not verified,"scene_color, time and the Color parameter ran on the Intel adapter only; the NVIDIA driver here reports a library version mismatch",P5B-215,small,open
+Shaders,not verified,"No human walkthrough of the Color parameter, nested functions or the outline scene; only injected ui_drive input and in-process tests",P5B-215,user,open
+Shaders,not verified,"A 9-tap scene_color blur at 1080p cost less than the run-to-run noise of whole-frame time on Intel (debug build under load); the composite pass has no GPU timer",P5B-215,small,open

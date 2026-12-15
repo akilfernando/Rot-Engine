@@ -26,12 +26,13 @@ pub(in crate::scene_editor) fn function_file_name(source: &str) -> String {
         .to_owned()
 }
 
-/// Whether `material`'s graph places the function file `asset`.
+/// Whether `material`'s graph places the function file `asset`, directly
+/// or inside another function.
 fn places(material: &OpaqueMaterial, asset: &str) -> bool {
     material
         .material_graph
         .as_ref()
-        .is_some_and(|graph| graph.authored().function_ids().any(|id| id == asset))
+        .is_some_and(|graph| graph.authored().reaches_function(asset))
 }
 
 /// `material` with each Function node given the files in `library` that
@@ -59,13 +60,14 @@ impl ComponentWorkspace {
         &mut self,
         files: Vec<rot_assets::MaterialFunctionFile>,
     ) {
-        let library: MaterialFunctionLibrary = files
+        let mut library: MaterialFunctionLibrary = files
             .iter()
             .filter_map(|file| {
                 let loaded = LoadedMaterialFunction::read(&file.bytes).ok()?;
                 Some((file.id.clone(), loaded))
             })
             .collect();
+        rot_scene::link_material_functions(&mut library);
         self.material_function_files = files
             .into_iter()
             .map(|file| (file.id.clone(), file))
@@ -90,6 +92,8 @@ impl ComponentWorkspace {
         } else {
             self.material_functions.remove(&asset);
         }
+        // Files that place this one take its new copy.
+        rot_scene::link_material_functions(&mut self.material_functions);
         self.material_function_files.insert(
             asset.clone(),
             rot_assets::MaterialFunctionFile {
@@ -261,10 +265,14 @@ impl ComponentWorkspace {
         &mut self,
         asset: &str,
         before: &Arc<[u8]>,
-        body: MaterialFunction,
+        mut body: MaterialFunction,
         opened: Option<(&str, &MaterialGraph)>,
     ) -> Result<LoadedMaterialFunction, String> {
-        body.validate().map_err(|error| error.to_string())?;
+        // The functions it places, at every level, as the files are now;
+        // one that leads back to this file, or nests too deep, is refused.
+        body.link(&self.material_functions, Some(asset))
+            .and_then(|()| body.validate())
+            .map_err(|error| self.function_names_in(error.to_string()))?;
         let mut others: Vec<(String, &OpaqueMaterial)> = self
             .session
             .scene()
@@ -298,6 +306,7 @@ impl ComponentWorkspace {
             placed.push((name.to_owned(), graph.clone()));
         }
         input_renames_refused(asset, before, &loaded.body, &placed)?;
+        self.inner_input_renames_refused(asset, before, &loaded.body)?;
         let mut materials = BTreeMap::new();
         for (id, material) in &self.session.scene().materials {
             if !places(material, asset) {
@@ -353,6 +362,47 @@ impl ComponentWorkspace {
         self.accept_material_function_bytes(asset, path, after);
         self.refresh();
         Ok(loaded)
+    }
+
+    /// `message` with each function file ID it quotes given as the file's
+    /// name, as Assets shows it.
+    pub(in crate::scene_editor) fn function_names_in(&self, mut message: String) -> String {
+        for file in self.material_function_files.values() {
+            let quoted = format!("{:?}", file.id);
+            if message.contains(&quoted) {
+                message =
+                    message.replace(&quoted, &format!("{:?}", function_file_name(&file.source)));
+            }
+        }
+        message
+    }
+
+    /// Refuse an input of `asset` that `body` renames or removes while
+    /// another function file connects it, naming that file.
+    fn inner_input_renames_refused(
+        &self,
+        asset: &str,
+        before: &[u8],
+        body: &MaterialFunction,
+    ) -> Result<(), String> {
+        let placed: Vec<(String, MaterialGraph)> = self
+            .material_functions
+            .iter()
+            .filter(|(id, _)| id.as_str() != asset)
+            .map(|(id, loaded)| {
+                let name = self
+                    .material_function_files
+                    .get(id)
+                    .map_or_else(|| id.clone(), |file| function_file_name(&file.source));
+                (
+                    name,
+                    MaterialGraph {
+                        nodes: loaded.body.nodes.clone(),
+                    },
+                )
+            })
+            .collect();
+        input_renames_refused(asset, before, body, &placed)
     }
 
     /// After a function edit: the material form's copy places the file as

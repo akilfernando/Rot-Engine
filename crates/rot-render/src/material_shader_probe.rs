@@ -341,8 +341,8 @@ fn graph_sample_cases(
         (
             vec![
                 ("g", sample(S::A, C::G, None, None)),
-                ("black", K::Color { value: [0.0; 3] }),
-                ("white", K::Color { value: [1.0; 3] }),
+                ("black", K::Color { value: [0.0; 3], parameter: None }),
+                ("white", K::Color { value: [1.0; 3], parameter: None }),
                 ("grey", K::Mix { a: Some("black".into()), b: Some("white".into()), weight: Some("g".into()) }),
                 ("out", output("grey")),
             ],
@@ -393,11 +393,18 @@ fn graph_output_cases() -> [(
     };
     let mut glow = band();
     glow.extend([
-        ("black", K::Color { value: [0.0; 3] }),
+        (
+            "black",
+            K::Color {
+                value: [0.0; 3],
+                parameter: None,
+            },
+        ),
         (
             "green",
             K::Color {
                 value: [0.0, 0.5, 0.0],
+                parameter: None,
             },
         ),
         (
@@ -484,8 +491,20 @@ fn graph_maths_cases() -> Vec<MathsCase> {
     // `nodes` ending in Float node "w", mixing black to white by it.
     let grey = |mut nodes: Vec<(&'static str, K)>| {
         nodes.extend([
-            ("black", K::Color { value: [0.0; 3] }),
-            ("white", K::Color { value: [1.0; 3] }),
+            (
+                "black",
+                K::Color {
+                    value: [0.0; 3],
+                    parameter: None,
+                },
+            ),
+            (
+                "white",
+                K::Color {
+                    value: [1.0; 3],
+                    parameter: None,
+                },
+            ),
             (
                 "grey",
                 K::Mix {
@@ -613,6 +632,7 @@ fn graph_maths_cases() -> Vec<MathsCase> {
                     "tint",
                     K::Color {
                         value: [0.2, 0.6, 1.0],
+                        parameter: None,
                     },
                 ),
                 ("rest", K::OneMinus { value: id("tint") }),
@@ -1067,7 +1087,13 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         use rot_scene::MaterialNodeKind as K;
         graph_source(vec![
             ("base", K::BaseColor),
-            ("tilt", K::Color { value }),
+            (
+                "tilt",
+                K::Color {
+                    value,
+                    parameter: None,
+                },
+            ),
             (
                 "out",
                 K::Output {
@@ -1525,8 +1551,20 @@ fn graph_noise_cases() -> Vec<TimedGraph> {
     let id = |id: &str| Some(id.to_owned());
     let grey = |mut nodes: Vec<(&'static str, K)>| {
         nodes.extend([
-            ("black", K::Color { value: [0.0; 3] }),
-            ("white", K::Color { value: [1.0; 3] }),
+            (
+                "black",
+                K::Color {
+                    value: [0.0; 3],
+                    parameter: None,
+                },
+            ),
+            (
+                "white",
+                K::Color {
+                    value: [1.0; 3],
+                    parameter: None,
+                },
+            ),
             (
                 "grey",
                 K::Mix {
@@ -1987,12 +2025,14 @@ fn belt_west_inline() -> rot_scene::MaterialGraph {
             "dark",
             K::Color {
                 value: [0.03, 0.05, 0.055],
+                parameter: None,
             },
         ),
         (
             "amber",
             K::Color {
                 value: [0.92, 0.43, 0.045],
+                parameter: None,
             },
         ),
         (
@@ -2072,7 +2112,14 @@ fn material_function_gpu_probe() {
     );
     let mut inline = function.clone();
     inline.set_material_graph(belt_west_inline()).unwrap();
-    let sources = [&function, &inline].map(|material| material.surface_shader.clone().unwrap());
+    // The same belt with Fract moved into an outer function that places
+    // Belt Scroll: a function inside a function.
+    let mut nested = function.clone();
+    nested
+        .set_material_graph(belt_west_nested(authored))
+        .unwrap();
+    let sources =
+        [&function, &inline, &nested].map(|material| material.surface_shader.clone().unwrap());
 
     let gamma = egui::ecolor::gamma_u8_from_linear_f32;
     let dark = [0.03, 0.05, 0.055].map(gamma);
@@ -2086,7 +2133,7 @@ fn material_function_gpu_probe() {
     ] {
         let mut extra = Extra::default();
         extra.parameters.insert("speed".into(), [speed, 0., 0., 0.]);
-        let [placed, written] = sources.each_ref().map(|source| {
+        let [placed, written, inner] = sources.each_ref().map(|source| {
             let mut draw = || {
                 render_planes(
                     &device,
@@ -2114,6 +2161,10 @@ fn material_function_gpu_probe() {
             placed, written,
             "U {uvs:?} at {time} s, speed {speed}: function {placed:?}, inline {written:?}"
         );
+        assert_eq!(
+            inner, placed,
+            "U {uvs:?} at {time} s, speed {speed}: nested {inner:?}, function {placed:?}"
+        );
         for reading in placed {
             let near =
                 |colour: [u8; 3]| reading.iter().zip(colour).all(|(&a, b)| a.abs_diff(b) <= 2);
@@ -2122,8 +2173,178 @@ fn material_function_gpu_probe() {
         reads.push(placed);
     }
     eprintln!(
-        "GPU probe: material function drew the inline belt's bytes at {} readings: {reads:?}; WGSL identical: {}",
+        "GPU probe: material function and nested function drew the inline belt's bytes at {} readings: {reads:?}; WGSL identical: {}",
         reads.len() * 2,
         sources[0] == sources[1]
     );
+}
+
+/// The sample's westbound belt with its Belt Scroll node and the Fract
+/// after it replaced by one outer function that places Belt Scroll.
+fn belt_west_nested(authored: &rot_scene::MaterialGraph) -> rot_scene::MaterialGraph {
+    let phase = authored
+        .nodes
+        .iter()
+        .find(|node| node.id == "phase")
+        .expect("the belt's Belt Scroll node");
+    let outer = serde_json::json!({
+        "inputs": [{"name": "Speed", "type": "float"}],
+        "nodes": [
+            {"id": "speed", "position": [0.0, 0.0],
+             "kind": {"type": "function_input", "name": "Speed", "value_type": "float"}},
+            {"id": "phase", "position": [200.0, 0.0], "kind": phase.kind},
+            {"id": "wrap", "position": [400.0, 0.0], "kind": {"type": "fract", "value": "phase"}},
+        ],
+        "output": {"type": "float", "source": "wrap"},
+    });
+    let mut graph = authored.clone();
+    graph.nodes.retain(|node| node.id != "phase");
+    let wrap = graph
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == "wrap")
+        .unwrap();
+    wrap.kind = serde_json::from_value(serde_json::json!({
+        "type": "function", "function": "matfn-probe-wrapped-scroll",
+        "inputs": {"Speed": "speed"}, "digest": "probe", "body": outer,
+    }))
+    .unwrap();
+    graph
+}
+
+/// A Vulkan device with HDR scene targets, or `None` without the format.
+fn probe_device() -> Option<(wgpu::Device, wgpu::Queue, u32)> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter =
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .expect("Vulkan adapter");
+    let descriptor = wgpu::DeviceDescriptor {
+        required_features: adapter.features()
+            & (wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+                | wgpu::Features::POLYGON_MODE_LINE),
+        ..Default::default()
+    };
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&descriptor)).expect("Vulkan device");
+    let hdr_samples = supported_hdr_samples(&adapter, &device, 1)?;
+    Some((device, queue, hdr_samples))
+}
+
+/// One graph with a Color parameter gives two Material Instances that draw
+/// their own colours with the parent's one shader.
+#[test]
+#[ignore = "requires a Vulkan device; root runs for rendering changes"]
+fn material_graph_color_parameter_gpu_probe() {
+    use rot_scene::MaterialNodeKind as K;
+    let Some((device, queue, hdr_samples)) = probe_device() else {
+        eprintln!("GPU probe: HDR format unavailable; Color parameter cases skipped");
+        return;
+    };
+    let mut r = Resources::new(&device, &queue, COLOR, 1);
+    r.enable_hdr(&device, hdr_samples);
+    let mut resources = egui_wgpu::CallbackResources::default();
+    resources.insert(r);
+    let context = egui::Context::default();
+    let hdr = DisplayProfile::SurfaceHdr { exposure_stops: 0. };
+
+    let node = |id: &str, kind| rot_scene::MaterialNode {
+        id: id.into(),
+        position: [0.0; 2],
+        kind,
+    };
+    let graph = rot_scene::MaterialGraph {
+        nodes: vec![
+            node(
+                "paint",
+                K::Color {
+                    value: [0.5, 0.5, 0.5],
+                    parameter: Some("paint".into()),
+                },
+            ),
+            node(
+                "out",
+                K::Output {
+                    color: Some("paint".into()),
+                    emission: None,
+                    roughness: None,
+                    metallic: None,
+                    opacity: None,
+                    vertex_offset: None,
+                    normal: None,
+                },
+            ),
+        ],
+    };
+    let mut parent = OpaqueMaterial {
+        name: Some("Paint".into()),
+        tint: TINT,
+        response: MaterialResponse::Unlit,
+        ..Default::default()
+    };
+    parent.set_material_graph(graph).unwrap();
+    let source = parent.surface_shader.clone().unwrap();
+    assert!(source.contains("paint: vec3<f32>"), "{source}");
+    let mut library = rot_scene::MaterialLibrary::default();
+    let parent_bytes = rot_scene::MaterialSource::new(parent)
+        .unwrap()
+        .write_json()
+        .unwrap();
+    library.insert("paint", "paint", &parent_bytes, None);
+    let instances = [("red", [1., 0., 0., 0.]), ("blue", [0., 0., 1., 0.])].map(|(id, value)| {
+        let overrides = rot_scene::MaterialOverrides {
+            shader_parameters: BTreeMap::from([("paint".into(), value)]),
+            ..Default::default()
+        };
+        let bytes = rot_scene::MaterialInstance::new(None, "paint", overrides)
+            .unwrap()
+            .write_json()
+            .unwrap();
+        library.insert(id, id, &bytes, None);
+        library.resolve(id).unwrap().material
+    });
+    assert_eq!(instances[0].surface_shader, instances[1].surface_shader);
+    assert!(
+        instances[0].material_graph.is_some(),
+        "an instance keeps the graph"
+    );
+    let extra = Extra {
+        materials: Some(instances),
+        ..Default::default()
+    };
+    let mut draw = || {
+        render_planes(
+            &device,
+            &queue,
+            &context,
+            &mut resources,
+            hdr_samples,
+            hdr,
+            Some(&source),
+            0.0,
+            PlaneCase {
+                pbr: None,
+                lit: false,
+                extra: &extra,
+                sample_uvs: [0.25, 0.75],
+                sample_vs: [0.5, 0.5],
+            },
+        )
+    };
+    draw();
+    let (red, _, blue, _, _, compiled) = draw();
+    let near = |actual: [u8; 3], expected: [u8; 3]| {
+        actual
+            .iter()
+            .zip(expected)
+            .all(|(&a, b)| (i32::from(a) - i32::from(b)).abs() <= 3)
+    };
+    assert!(compiled.is_none(), "the second frame starts no compile");
+    assert!(
+        near(red, [255, 0, 0]) && near(blue, [0, 0, 255]),
+        "each instance draws its own Color parameter: {red:?} {blue:?}"
+    );
+    eprintln!("GPU probe: one graph's Color parameter drew {red:?} and {blue:?} in two instances");
 }

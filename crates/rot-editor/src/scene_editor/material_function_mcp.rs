@@ -32,12 +32,19 @@ fn not_found() -> Failure {
     )
 }
 
-/// The wire content: inputs, nodes and output, checked as a whole.
-fn function_argument(value: &Value) -> Result<MaterialFunction, Failure> {
-    let function: MaterialFunction = serde_json::from_value(value.clone())
+/// The wire content: inputs, nodes and output, checked as a whole. Each
+/// Function node it holds takes its file from `library`; `own` is the file
+/// being edited, which it may not reach.
+fn function_argument(
+    value: &Value,
+    library: &rot_scene::MaterialFunctionLibrary,
+    own: Option<&str>,
+) -> Result<MaterialFunction, Failure> {
+    let mut function: MaterialFunction = serde_json::from_value(value.clone())
         .map_err(|error| fail("invalid_arguments", error.to_string()))?;
     function
-        .validate()
+        .link(library, own)
+        .and_then(|()| function.validate())
         .map_err(|error| fail("invalid_function", error.to_string()))?;
     Ok(function)
 }
@@ -89,7 +96,7 @@ impl ComponentWorkspace {
             ));
         }
         let before = file.bytes.clone();
-        let body = function_argument(&args["function"])?;
+        let body = function_argument(&args["function"], &self.material_functions, Some(id))?;
         let written = self
             .write_material_function(id, &before, body, None)
             .map_err(|error| fail("invalid_function", error))?;
@@ -179,7 +186,7 @@ impl ComponentWorkspace {
             return Err(fail("invalid_arguments", "Choose a folder inside Assets."));
         }
         let function = match args.get("function") {
-            Some(value) => function_argument(value)?,
+            Some(value) => function_argument(value, &self.material_functions, None)?,
             None => MaterialFunction::default(),
         };
         let source = format!("{folder}/{name}{MATERIAL_FUNCTION_EXTENSION}");
