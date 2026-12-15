@@ -815,3 +815,4 @@ Save data,left out,"A save by a list of objects does not remove spawns made sinc
 Save data,not verified,"A restored body is woken, but that it falls asleep again on its own was not asserted",P5B-225,small,open
 Save data,flaw,"Physics after a restore can differ from the first run in the last bits, as poses are saved as f32 and Rapier runs in f64",P5B-225,small,open
 Save data,not verified,"The Save Objects sample was checked with tests and injected input screenshots, not played by a person",P5B-225,user,open
+Save data,not verified,"No knocked-over or after-Load screenshot: ui_drive's hidden window has no OS focus, so injected clicks and keys do not reach the Game view; tests cover it",P5B-225,small,open
