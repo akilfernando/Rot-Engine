@@ -425,3 +425,65 @@ fn a_files_clips_name_slots_and_play_on_the_bound_objects_first_animator() {
     assert!(resolved.timeline.clips.is_empty());
     assert!(resolved.warnings[0].contains("Gate, which has no Animator"));
 }
+
+/// Timeline files and scenes saved before clips save byte for byte, and
+/// gain no clip field.
+#[test]
+fn timeline_files_and_scenes_from_before_clips_save_unchanged() {
+    let samples = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content")
+        .canonicalize()
+        .unwrap();
+    let new_fields = ["\"clips\"", "\"length\"", "\"fade_in\"", "\"fade_out\""];
+    let file = std::fs::read(samples.join("timeline-files/Assets/Gate.timeline.json")).unwrap();
+    let saved = TimelineSequence::read_json(&file).unwrap().to_json();
+    assert_eq!(
+        saved.trim_end(),
+        String::from_utf8(file).unwrap().trim_end()
+    );
+    let save = |scene: &ComponentScene| {
+        let mut saved = Vec::new();
+        scene.write_json(&mut saved).unwrap();
+        String::from_utf8(saved).unwrap()
+    };
+    // The Timeline sample as it was before P5B-210: its file without the
+    // chime's trim and the walker's clip, which it saves exactly as.
+    let current =
+        std::fs::read_to_string(samples.join("timeline/lift-and-door.scene.json")).unwrap();
+    let trim = r#""volume": 0.8,
+                "length": 0.3,
+                "offset": 0.05,
+                "fade_in": 0.05,
+                "fade_out": 0.15"#;
+    let clip_start = current.find(r#"            "clips": ["#).unwrap();
+    let clip_end = clip_start + current[clip_start..].find("            ],\n").unwrap() + 15;
+    let before = format!("{}{}", &current[..clip_start], &current[clip_end..]).replacen(
+        trim,
+        r#""volume": 0.8"#,
+        1,
+    );
+    let mut scene = ComponentScene::read_json(before.as_bytes()).unwrap();
+    assert_eq!(save(&scene).trim_end(), before.trim_end());
+    for component in scene.objects.iter_mut().flat_map(|o| &mut o.components) {
+        if let Component::Timeline(timeline) = &component.kind {
+            assert!(timeline.clips.is_empty() && timeline.audio[0].length.is_none());
+        }
+    }
+    // Hand-written scenes from before: their saved form keeps no new field
+    // and saves again byte for byte.
+    for name in [
+        "timeline-files/dock.scene.json",
+        "timeline-files/yard.scene.json",
+        "signal-run/signal-run.scene.json",
+    ] {
+        let source = std::fs::read(samples.join(name)).unwrap();
+        scene = ComponentScene::read_json(source.as_slice()).unwrap();
+        let saved = save(&scene);
+        assert!(
+            new_fields.iter().all(|field| !saved.contains(field)),
+            "{name}"
+        );
+        let again = save(&ComponentScene::read_json(saved.as_bytes()).unwrap());
+        assert_eq!(again, saved, "{name}");
+    }
+}

@@ -1769,14 +1769,15 @@ mod tests {
         {
             visited.push(editor.current_animation_preview().unwrap().seconds);
         }
-        // The sample's property tracks add the title's key at 5 s.
-        assert_eq!(visited, [1.0, 2.5, 3.5, 4.5, 5.0, 6.0]);
+        // The sample's property tracks add the title's key at 5 s, and its
+        // jump clip its start at 4.5 s and its end at 5.5 s.
+        assert_eq!(visited, [1.0, 2.5, 3.5, 4.5, 5.0, 5.5, 6.0]);
         editor
             .step_animation_preview_key("director", &component, PreviewKey::Previous)
             .unwrap();
-        assert_eq!(editor.current_animation_preview().unwrap().seconds, 5.0);
+        assert_eq!(editor.current_animation_preview().unwrap().seconds, 5.5);
         let controls = editor.current_animation_preview().unwrap().controls();
-        assert_eq!((controls.seconds, controls.duration), (5.0, 6.0));
+        assert_eq!((controls.seconds, controls.duration), (5.5, 6.0));
 
         assert!(editor
             .seek_animation_preview("director", &component, 6.5)
@@ -1852,6 +1853,7 @@ mod tests {
             timeline.audio.clear();
             timeline.camera_cuts.clear();
             timeline.animations.clear();
+            timeline.clips.clear();
         });
         editor.keep_timeline_preview_across(|editor| assert!(editor.apply()));
         assert_eq!(
@@ -1894,10 +1896,11 @@ mod tests {
                 if let Component::Timeline(timeline) = &mut timeline_of(scene).kind {
                     timeline.tracks.clear();
                     timeline.property_tracks.clear();
+                    timeline.clips.clear();
                 }
             }),
             "animation_disabled",
-            "no tracks"
+            "no tracks or clips"
         );
         assert_eq!(
             refused(&|scene| timeline_of(scene).enabled = false),
@@ -2013,7 +2016,12 @@ mod tests {
             editor.restore_previewed_values(shown);
             assert!(!editor.inspector_changed(), "nothing to commit");
         }
-        // Key steps include property tracks' keys: the title's at 5 s.
+        // Key steps include property tracks' keys, the title's at 5 s, and
+        // the ends of clips: the jump's at 5.5 s.
+        editor
+            .step_animation_preview_key("director", &component, PreviewKey::Previous)
+            .unwrap();
+        assert_eq!(editor.current_animation_preview().unwrap().seconds, 5.5);
         editor
             .step_animation_preview_key("director", &component, PreviewKey::Previous)
             .unwrap();
