@@ -793,3 +793,9 @@ Shaders,left out,"After an inner function edit, function files that no open mate
 Shaders,not verified,"scene_color, time and the Color parameter ran on the Intel adapter only; the NVIDIA driver here reports a library version mismatch",P5B-215,small,open
 Shaders,not verified,"No human walkthrough of the Color parameter, nested functions or the outline scene; only injected ui_drive input and in-process tests",P5B-215,user,open
 Shaders,not verified,"A 9-tap scene_color blur at 1080p cost less than the run-to-run noise of whole-frame time on Intel (debug build under load); the composite pass has no GPU timer",P5B-215,small,open
+2D,not verified,"No human walkthrough of the Tilemap Layers list or Polygon point editing; only injected ui_drive input and in-process tests",P5B-218,user,open
+2D,left out,"Fit to Sprite has no MCP operation (one would grow the advertised tool list); AI apps write Polygon points directly",P5B-218,small,open
+2D,left out,"Polygon points and depth are not edited across a multi-selection; only switching the shape is",P5B-218,small,open
+2D,flaw,"With friction 0.5 a rotation-locked dynamic box creeps down a 14-degree slope, rotated Box and Polygon alike; friction 1 holds it",P5B-218,small,open
+2D,left out,"One Way on a Polygon Collider is not tested; it goes through the same per-collider contact rule as other shapes",P5B-218,small,open
+2D,not verified,"Four full 256x256 layers were timed in a debug build under load 14 (Intel): 154 ms plan and mesh build, 4.3 s first draw, 148 ms per later draw with readback against 81 ms empty; no release or quiet-machine figure",P5B-218,small,open

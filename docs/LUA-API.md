@@ -1364,11 +1364,15 @@ like moved objects, Play and a built game start again from the scene's
 cells. A script that wants them kept stores them with
 `host.save` and sets them again in `on_start`.
 
+Each call takes an optional layer name last. Without one it uses the map's
+first layer; a name the map does not have raises an error that lists its
+layers. Hidden layers can be read and set.
+
 | Signature | Behavior |
 | --- | --- |
-| `Tilemap:get_cell(x, y)` | The tile in a cell, including a change set earlier in this tick: 0 when empty or outside the map, otherwise n for the sheet's cell n − 1, counted left to right, then top to bottom. |
-| `Tilemap:set_cell(x, y, tile)` | Sets one cell to `tile`, from 0 (empty) to the sheet's Columns × Rows. `x`, `y` and `tile` are whole numbers. |
-| `Tilemap:set_cells(x0, y0, x1, y1, tile)` | Sets every cell of the rectangle with corners (x0, y0) and (x1, y1), both inside the map, to `tile`. |
+| `Tilemap:get_cell(x, y [, layer])` | The tile in a cell, including a change set earlier in this tick: 0 when empty or outside the map, otherwise n for the sheet's cell n − 1, counted left to right, then top to bottom. |
+| `Tilemap:set_cell(x, y, tile [, layer])` | Sets one cell to `tile`, from 0 (empty) to the sheet's Columns × Rows. `x`, `y` and `tile` are whole numbers. |
+| `Tilemap:set_cells(x0, y0, x1, y1, tile [, layer])` | Sets every cell of the rectangle with corners (x0, y0) and (x1, y1), both inside the map, to `tile`. |
 
 ### Water
 
