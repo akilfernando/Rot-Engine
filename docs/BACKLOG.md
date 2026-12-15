@@ -64,6 +64,9 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | --- | --- | --- | --- |
 | [P5A-GAME-ID](briefs/P5A-GAME-ID.md) | Separate player progress for unrelated games | Repair | in progress — Sol, 2026-12-13 |
 | [P5A-OPEN-PROJECT](briefs/P5A-OPEN-PROJECT.md) | Browse to a project folder and open its startup scene | UX | in progress — Sol, 2026-12-13 |
+| [P5B-211](briefs/P5B-211.md) | Timeline: curves between keys, and a Curves view | Play | in progress — Opus helper, 2026-12-15 |
+| [P5B-212](briefs/P5B-212.md) | Physics: list what is inside a shape, and shared Physics Material files | Play | in progress — Opus helper, 2026-12-15 |
+| [P5B-213](briefs/P5B-213.md) | Extensibility: Scene handles that edit values, asset file operations, panel report rows | Tools | in progress — Opus helper, 2026-12-15 |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 
