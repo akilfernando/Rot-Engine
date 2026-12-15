@@ -914,7 +914,7 @@ editor_text! {
     ColliderMaterialMissing => "Missing file",
     ColliderMaterialHint => "A shared Physics Material file. It sets friction, bounce and how they mix.",
     ColliderSetByMaterial => "Set by the Physics Material file.",
-    ColliderMaterialMissingWarning => "The Physics Material file is missing. Play stops with an error.",
+    ColliderMaterialMissingWarning => "Missing file: Play stops with an error.",
     PhysicsMaterialKind => "Physics Material",
     PhysicsMaterialCreate => "Create Physics Material",
     PhysicsMaterialEdit => "Edit Physics Material",
