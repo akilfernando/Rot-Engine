@@ -1,6 +1,6 @@
 area,kind,item,from,size,status
-Audio,left out,"Reverb size and decay, echo time and feedback controls",,package,open
-Audio,left out,A parametric EQ and effects on the Master bus,,package,open
+Audio,left out,"Reverb size and decay, echo time and feedback controls",,package,done
+Audio,left out,A parametric EQ and effects on the Master bus,,package,done
 Audio,left out,Mixer snapshots,,package,open
 Audio,not verified,"Nobody has listened to bus effects; tests measure rendered audio only, and no build with one was captured",,user,open
 Shaders,left out,"Animate Materials in the Game view's edit preview, and remembering the setting",,small,open
@@ -800,3 +800,7 @@ Animation,left out,"Finger bones carry turns only; a finger the source has and t
 Animation,not verified,"Nobody has picked a Humanoid bone by hand, used Reset to Automatic or watched the climb sample; driven screenshots and in-process tests only",P5B-216,user,open
 Animation,not verified,"The climb sample rests 0.1 mm higher on its ledge in the player than in editor Play at 3 s (y 0.5201 against 0.5200); the test allows 1e-3 there",P5B-216,small,open
 Animation,not verified,"100 Animators with root motion read 0.166 ms median after and 0.156 ms before, at load averages 5 and 11; the difference is inside the noise",P5B-216,small,open
+Audio,not verified,"Nobody has listened to the bus EQ, compressor or reverb and echo tuning, or to Harbor Bell with them; tests measure rendered audio only",P5B-223,user,open
+Audio,left out,"The Audio Mixer pane shows a compressor's reduction but does not edit EQ, compressor or reverb and echo tuning; the Audio page does",P5B-223,small,open
+Audio,left out,"The EQ has three fixed bands and the compressor no knee, sidechain or lookahead; effect order on a bus is fixed",P5B-223,package,open
+Audio,left out,Compressor reduction is not readable through MCP or Lua; only the Audio Mixer pane shows it,P5B-223,small,open

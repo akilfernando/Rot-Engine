@@ -17,6 +17,13 @@ over a metre outside, so the footsteps ring while the Walker is indoors.
 The five new sounds are rendered by the Music Composer from the scores in
 [Music](Music).
 
+In **Edit → Project Settings → Audio**, **Music** has an EQ that lowers its
+lows by 4 dB below 200 Hz and lifts its highs by 3 dB above 5000 Hz, and
+**Master** has a compressor (threshold -20 dB, ratio 3, 2 dB makeup) that
+keeps the bell, the music and the footsteps together from jumping in
+loudness. **Window → Audio Mixer** shows the compressor's reduction under
+Master's fader during Play.
+
 Open **Window → Music Composer**, choose **Harbor**, and play the arrangement
 to hear A4, then C5 and E5, then A4 again. The [editable score](Music/Harbor.rotsong)
 uses two one-bar patterns at 120 BPM. Editing the A pattern changes both
