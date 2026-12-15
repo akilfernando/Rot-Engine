@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 82 open rows of size `user` in
+This covers all 83 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (67 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (68 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 206 minutes of checks plus
+  grouped so each project is opened once. About 209 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 82 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and E4, K3 and the P5B-208 note in B3 on 2026-12-15) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and E4, K3, K4 and the P5B-208 note in B3 on 2026-12-15) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -362,6 +362,12 @@ menu, Space closes it.
 - Do: **Step 3 plays a short chime.** 1. Select **Director** and choose **Open in Timeline**. In the **Timeline** pane, find the **Clips** row and its **Walker** bar. 2. Click the ruler near 5 s, in the middle of that bar. 3. Choose **Exit Preview**, then **Play**. Watch and listen for 6 s, then **Stop**. 4. In the **Timeline** pane, drag the right end of the **Walker** bar a little to the left, then press Ctrl+Z.
 - Works: At 5 s the Walker in the Scene view is in a jump pose, and **Exit Preview** puts it back. In Play the chime near 2.5 s is short, starts softly and fades out with no click. The Walker jumps once between 4.5 s and 5.5 s, then stands as before. The drag shortens the bar and one Ctrl+Z restores it.
 - Fault: The Walker does not change pose at 5 s or stays posed after **Exit Preview**, the chime plays at full length or clicks, the Walker never jumps or stays in the jump pose, or Ctrl+Z does not restore the bar.
+
+### K4. Timeline and cinematics — The Curves view and a key's curve plot have not been dragged by a person (3 min)
+- Open: Timeline copy, after K3. Needs an editor installed from main after P5B-211.
+- Do: 1. Select **Director** and choose **Open in Timeline**. In the **Timeline** pane choose **Curves**, then pick **Door** from the track menu beside the channel names. 2. Drag the point at 2.5 s up a little, then press Ctrl+Z. 3. Drag one of the two small square handles on the rising stretch, then press Ctrl+Z. 4. Click **Position X** above the plot twice. 5. Choose **Curves** again. In the Inspector, open the Door track's **Key at 1.00 s** and pick **Ease In Out** from **Preset** under its curve plot. Press Ctrl+Z. 6. **Play**, watch the door for 6 s, then **Stop**.
+- Works: The plot shows the door's height over time, rising a little past its open height and settling back. Each drag redraws the line, the door in the Scene view follows, and one Ctrl+Z undoes it. **Position X** hides its line and brings it back. The preset changes the plot's shape. In Play the door rises just past open and settles.
+- Fault: A drag moves the wrong point or more than one line, Ctrl+Z takes more than one step, a hidden line does not return, the preset leaves the plot unchanged, or the door stops dead with no settle.
 
 ## L. Particle copy (`~/rot-hands-on/particle-collision`, open `brazier.scene.json`)
 

@@ -250,7 +250,7 @@ fn property_tracks_entry() -> Value {
     optional(
         "array",
         json!([]),
-        &format!("At most 64 of {{target: object ID, component: ID of a component on it, field: catalog field name (a.b for a nested one), keys: [{{time, value, ease}}]}}, one per component and field; 1..256 keys in rising time within the duration. value is a number, a boolean, or [r,g,b] / [r,g,b,a] channels as the field stores them; ease is linear (default), smooth or step, shaping the stretch to the next key. Booleans and integers step. Values are held to the field's range. While the timeline plays, each tick writes the value as a script's setter does, before scripts run, so a script writing the same field wins. Keyable fields: {played}. A track whose object, component or field is missing does nothing. Omitted when empty."),
+        &format!("At most 64 of {{target: object ID, component: ID of a component on it, field: catalog field name (a.b for a nested one), keys: [{{time, value, ease, curve}}]}}, one per component and field; 1..256 keys in rising time within the duration. value is a number, a boolean, or [r,g,b] / [r,g,b,a] channels as the field stores them; ease is linear (default), smooth, ease_in, ease_out, step or curve, shaping the stretch to the next key; curve needs curve: [x1, y1, x2, y2], a cubic Bezier's handles from (0,0) to (1,1) as in CSS, x in 0..1, y in -1..2 to overshoot or anticipate, written only with ease curve. Booleans and integers step. Values are held to the field's range. While the timeline plays, each tick writes the value as a script's setter does, before scripts run, so a script writing the same field wins. Keyable fields: {played}. A track whose object, component or field is missing does nothing. Omitted when empty."),
     )
 }
 
@@ -333,7 +333,7 @@ pub fn catalog() -> Value {
             "play_on_start": optional("boolean", true, "Start playing when Play starts."),
             "looping": optional("boolean", false, "Wrap to the start at the end instead of holding the last pose."),
             "speed": optional("number", 1, "Seconds of timeline per second of game time. 0..100."),
-            "tracks": optional("array", json!([]), "At most 64 of {target: object ID, keys: [...]}, one per target. 1..256 keys in rising time within the duration: {time, translation:[x,y,z] default 0, rotation:[x,y,z] Euler radians default 0, scale:[x,y,z] default 1, ease: linear (default), smooth or step, shaping the stretch to the next key}. Values between keys are interpolated per component. Plays without a script; scripts use the Timeline handle."),
+            "tracks": optional("array", json!([]), "At most 64 of {target: object ID, keys: [...]}, one per target. 1..256 keys in rising time within the duration: {time, translation:[x,y,z] default 0, rotation:[x,y,z] Euler radians default 0, scale:[x,y,z] default 1, ease: linear (default), smooth, ease_in, ease_out, step or curve, shaping the stretch to the next key, curve: [x1, y1, x2, y2] only with ease curve: a cubic Bezier's handles from (0,0) to (1,1) as in CSS, x in 0..1, y in -1..2 to overshoot or anticipate}. Values between keys are interpolated per component. Plays without a script; scripts use the Timeline handle."),
             "events": optional("array", json!([]), "At most 64 of {time: seconds within the duration, name: 1..128 bytes, value?: a finite number or text of 0..128 bytes}. When playback reaches one, scripts on this object get on_animation_event with the name and the value (nil when absent)."),
             "activations": optional("array", json!([]), "At most 64 of {target: object ID, start, end: seconds, 0 <= start < end <= duration}. While the timeline plays, the target is switched on when any of its ranges holds the time (start <= t < end) and off otherwise. Not the Timeline's own object or a parent of it. Scripts on the target get on_enable and on_disable."),
             "audio": optional("array", json!([]), "At most 64 of {time: seconds within the duration, source: Audio Source component ID, volume: 0..1 default 1, length?, offset?, fade_in?, fade_out?: seconds}. Without length, plays the source as a one-shot when playback reaches the time, once per pass; a seek skips it. With length (0.01.., ending within the duration) it is a clip: it sounds from time for length seconds, offset seconds into the sound, rising over fade_in and falling over the last fade_out (fades fit within length); pause, stop and seek reach it, and a seek into it starts it at that point. A disabled source is skipped."),
@@ -998,6 +998,7 @@ mod tests {
                         time: 0.0,
                         value: crate::timeline_property::TimelineValue::Number(1.0),
                         ease: Default::default(),
+                        curve: None,
                     }],
                 }],
                 clips: vec![crate::timeline::TimelineClip {

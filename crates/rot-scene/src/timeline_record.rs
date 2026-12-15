@@ -80,6 +80,7 @@ impl Timeline {
             let key = &mut track.keys[at];
             let next = TimelineKey {
                 ease: key.ease,
+                curve: key.curve,
                 ..TimelineKey::at(time, &pose)
             };
             if *key == next {
@@ -91,13 +92,16 @@ impl Timeline {
         if track.keys.len() >= MAX_TIMELINE_KEYS {
             return RecordedKey::Full;
         }
-        let ease = at
+        let (ease, curve) = at
             .checked_sub(1)
-            .map_or(TimelineEase::Linear, |previous| track.keys[previous].ease);
+            .map_or((TimelineEase::Linear, None), |previous| {
+                (track.keys[previous].ease, track.keys[previous].curve)
+            });
         track.keys.insert(
             at,
             TimelineKey {
                 ease,
+                curve,
                 ..TimelineKey::at(time, &pose)
             },
         );
@@ -117,6 +121,7 @@ mod tests {
             rotation: [0.0, x, 0.0],
             scale: [1.0 + x; 3],
             ease,
+            curve: None,
         }
     }
 
@@ -244,5 +249,35 @@ mod tests {
             RecordedKey::Updated
         );
         assert_eq!(timeline.tracks[0].keys[3].translation, [1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_recorded_key_copies_the_previous_keys_curve_handles() {
+        let mut timeline = door();
+        let handles = crate::timeline::CurvePreset::Overshoot.handles();
+        timeline.tracks[0].keys[1].ease = TimelineEase::Curve;
+        timeline.tracks[0].keys[1].curve = Some(handles);
+        let before = authored();
+        let mut after = before.clone();
+        after.translation[2] = 7.0;
+        assert_eq!(
+            timeline.record_pose("door", 6.0, &before, &after),
+            RecordedKey::Added
+        );
+        let added = &timeline.tracks[0].keys[2];
+        assert_eq!(
+            (added.ease, added.curve),
+            (TimelineEase::Curve, Some(handles))
+        );
+        assert_eq!(
+            timeline.record_pose("door", 4.0, &before, &after),
+            RecordedKey::Updated
+        );
+        let kept = &timeline.tracks[0].keys[1];
+        assert_eq!(
+            (kept.ease, kept.curve),
+            (TimelineEase::Curve, Some(handles))
+        );
+        timeline.validate("t", &|_: &str| true).unwrap();
     }
 }

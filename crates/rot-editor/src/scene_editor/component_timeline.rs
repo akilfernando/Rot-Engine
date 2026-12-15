@@ -7,17 +7,26 @@ use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::ObjectNode;
 use rot_scene::timeline::{
-    Timeline, TimelineEase, TimelineEvent, TimelineEventValue, TimelineKey, TimelineTrack,
-    MAX_TIMELINE_DURATION, MAX_TIMELINE_EVENTS, MAX_TIMELINE_EVENT_NAME, MAX_TIMELINE_EVENT_TEXT,
-    MAX_TIMELINE_KEYS, MAX_TIMELINE_SPEED, MAX_TIMELINE_TRACKS,
+    Timeline, TimelineEvent, TimelineEventValue, TimelineKey, TimelineTrack, MAX_TIMELINE_DURATION,
+    MAX_TIMELINE_EVENTS, MAX_TIMELINE_EVENT_NAME, MAX_TIMELINE_EVENT_TEXT, MAX_TIMELINE_KEYS,
+    MAX_TIMELINE_SPEED, MAX_TIMELINE_TRACKS,
 };
 
+#[path = "component_timeline_curve.rs"]
+mod curve;
+#[path = "component_timeline_curves.rs"]
+mod curves;
 #[path = "component_timeline_lists.rs"]
 mod lists;
 #[path = "component_timeline_properties.rs"]
 mod properties;
 #[path = "component_timeline_sheet.rs"]
 mod sheet;
+pub(in crate::scene_editor) use curves::curves_view;
+#[cfg(test)]
+pub(in crate::scene_editor) use curves::{
+    test_channel as curves_test_channel, test_geometry as curves_test_geometry,
+};
 pub(in crate::scene_editor) use sheet::{
     adjacent_timeline_time, docked_timeline_has_focus, docked_timeline_sheet,
     drag_active as sheet_drag_active, TimelineSheetAccess, TimelineSheetViewport,
@@ -68,14 +77,6 @@ pub(in crate::scene_editor) fn file_sheet(
     );
     component_animation_preview::timeline_controls(ui, component_id, enabled, active, sheet_rect)
         .or(scrub)
-}
-
-fn ease_label(ease: TimelineEase) -> Text {
-    match ease {
-        TimelineEase::Linear => Text::TimelineEaseLinear,
-        TimelineEase::Smooth => Text::TimelineEaseSmooth,
-        TimelineEase::Step => Text::TimelineEaseStep,
-    }
 }
 
 fn name_of<'a>(objects: &'a [ObjectNode], id: &'a str) -> &'a str {
@@ -294,7 +295,7 @@ pub(in crate::scene_editor) fn timeline_fields(
         let keys = track.keys.len();
         for (number, key) in track.keys.iter_mut().enumerate() {
             let title = format!("{} {:.2} s", Text::TimelineKey.plain(), key.time);
-            egui::CollapsingHeader::new(title)
+            let _header = egui::CollapsingHeader::new(title)
                 .id_salt(format!("timeline_key_{component_id}_{index}_{number}"))
                 .show(ui, |ui| {
                     ui_kit::property_row_with_label(ui, Text::TimelineKeyTime.plain(), |ui, id| {
@@ -335,31 +336,12 @@ pub(in crate::scene_editor) fn timeline_fields(
                         0.01,
                         -1_000.0..=1_000.0,
                     );
-                    ui_kit::property_row_with_label(ui, Text::TimelineEase.plain(), |ui, label| {
-                        let salt = format!("timeline_ease_{component_id}_{index}_{number}");
-                        let focus = ComboFocus::capture(ui, &salt);
-                        let mut selected = false;
-                        let response = egui::ComboBox::from_id_salt(&salt)
-                            .width(ui.available_width())
-                            .selected_text(ease_label(key.ease).plain())
-                            .show_ui(ui, |ui| {
-                                for ease in TimelineEase::ALL {
-                                    if ui
-                                        .selectable_label(
-                                            key.ease == ease,
-                                            ease_label(ease).plain(),
-                                        )
-                                        .clicked()
-                                    {
-                                        key.ease = ease;
-                                        selected = true;
-                                        ui.close();
-                                    }
-                                }
-                            });
-                        focus.restore(ui, &response.response, selected);
-                        response.response.labelled_by(label);
-                    });
+                    curve::ease_field(
+                        ui,
+                        &format!("timeline_ease_{component_id}_{index}_{number}"),
+                        &mut key.ease,
+                        &mut key.curve,
+                    );
                     ui.horizontal(|ui| {
                         if ui
                             .button(Text::TimelineUseTargetPose.plain())
@@ -367,9 +349,9 @@ pub(in crate::scene_editor) fn timeline_fields(
                             .clicked()
                         {
                             let time = key.time;
-                            let ease = key.ease;
+                            let (ease, handles) = (key.ease, key.curve);
                             *key = key_from_target(objects, &track.target, time);
-                            key.ease = ease;
+                            (key.ease, key.curve) = (ease, handles);
                         }
                         if ui
                             .add_enabled(
@@ -382,6 +364,12 @@ pub(in crate::scene_editor) fn timeline_fields(
                         }
                     });
                 });
+            #[cfg(test)]
+            curve::remember_test_header(
+                ui,
+                &format!("timeline_key_{component_id}_{index}_{number}"),
+                _header.header_response.id,
+            );
         }
         if let Some(number) = remove_key {
             track.keys.remove(number);

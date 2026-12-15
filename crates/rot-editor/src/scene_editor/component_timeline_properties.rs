@@ -1,7 +1,7 @@
 //! A Timeline's property tracks in the Inspector: each keys one number,
 //! whole number, toggle or colour of one component. A track whose object,
 //! component or field is gone shows why and does nothing in Play.
-use super::{ease_label, name_of};
+use super::name_of;
 use crate::scene_editor::combo_focus::ComboFocus;
 use crate::scene_editor::component_field;
 use crate::scene_editor::component_help::heading;
@@ -84,30 +84,6 @@ fn value_editor(ui: &mut egui::Ui, value: &mut TimelineValue, field: Option<Keya
     });
 }
 
-fn ease_picker(ui: &mut egui::Ui, salt: &str, ease: &mut TimelineEase) {
-    ui_kit::property_row_with_label(ui, Text::TimelineEase.plain(), |ui, label| {
-        let focus = ComboFocus::capture(ui, salt);
-        let mut selected = false;
-        let response = egui::ComboBox::from_id_salt(salt)
-            .width(ui.available_width())
-            .selected_text(ease_label(*ease).plain())
-            .show_ui(ui, |ui| {
-                for each in TimelineEase::ALL {
-                    if ui
-                        .selectable_label(*ease == each, ease_label(each).plain())
-                        .clicked()
-                    {
-                        *ease = each;
-                        selected = true;
-                        ui.close();
-                    }
-                }
-            });
-        focus.restore(ui, &response.response, selected);
-        response.response.labelled_by(label);
-    });
-}
-
 /// Each property track with its keys, then the pickers that add one.
 pub(super) fn property_tracks(
     ui: &mut egui::Ui,
@@ -159,7 +135,7 @@ pub(super) fn property_tracks(
                     if !steps {
                         let salt =
                             format!("timeline_property_ease_{component_id}_{index}_{number}");
-                        ease_picker(ui, &salt, &mut key.ease);
+                        super::curve::ease_field(ui, &salt, &mut key.ease, &mut key.curve);
                     }
                     ui.horizontal(|ui| {
                         if ui
@@ -211,6 +187,7 @@ pub(super) fn property_tracks(
                         time: time.max(0.0),
                         value,
                         ease: TimelineEase::Linear,
+                        curve: None,
                     });
                 }
             }
@@ -359,6 +336,7 @@ fn new_track(ui: &mut egui::Ui, component_id: &str, value: &mut Timeline, object
                 time: 0.0,
                 value: now,
                 ease: TimelineEase::Linear,
+                curve: None,
             });
             value.property_tracks.push(track);
             choice.field.clear();

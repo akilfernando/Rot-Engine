@@ -465,7 +465,7 @@ Timeline and cinematics,Create a cutscene and open it in a timeline window,Timel
 Timeline and cinematics,"Key an object's position, rotation and scale",Animation Track,Transform Track,common,done,guide/animation.md Move objects with a timeline
 Timeline and cinematics,Scrub and preview the sequence in the editor,Timeline preview,Sequencer scrubbing,common,done,Preview and Play Preview in Edit mode
 Timeline and cinematics,Drag keys to retime them,Timeline clip and key editing,Sequencer key editing,common,done,Drag marks with one Undo step
-Timeline and cinematics,Shape motion between keys with curves,Curves view,Sequencer Curve Editor,common,partial,"Linear, Smooth and Step eases only; no curve editor"
+Timeline and cinematics,Shape motion between keys with curves,Curves view,Sequencer Curve Editor,common,done,Ease in or out or a two-handle curve per key; a Curves view plots and drags; no per-channel tangents (P5B-211)
 Timeline and cinematics,Record keys by moving objects in the scene,Record mode,Auto Key,common,done,Record in the Timeline pane keys the changed channels of a moved object at the Playhead (P5B-161)
 Timeline and cinematics,Animate any component property such as light intensity,Animation Track property keys,Property Track,common,partial,"Property tracks key eleven light, mesh, camera, sound, sprite and UI fields; others refused (P5B-137)"
 Timeline and cinematics,Switch objects on and off at set times,Activation Track,Visibility Track,common,done,Activation ranges (P5B-67)

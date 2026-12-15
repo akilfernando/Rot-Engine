@@ -9,7 +9,9 @@ use serde_json::Value;
 use crate::component_scene::{
     CameraView, Component, ComponentInstance, ComponentScene, TransformLens,
 };
-use crate::timeline::{TimelineEase, MAX_TIMELINE_KEYS, MAX_TIMELINE_TRACKS};
+use crate::timeline::{
+    curve_problem, CurveHandles, TimelineEase, MAX_TIMELINE_KEYS, MAX_TIMELINE_TRACKS,
+};
 use crate::SceneError;
 
 /// Longest field name a track may hold, in bytes.
@@ -97,6 +99,9 @@ pub struct TimelinePropertyKey {
     /// numbers always step.
     #[serde(default, skip_serializing_if = "is_linear")]
     pub ease: TimelineEase,
+    /// The handles when the ease is `curve`; written only then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curve: Option<CurveHandles>,
 }
 
 fn is_linear(ease: &TimelineEase) -> bool {
@@ -484,11 +489,11 @@ impl TimelinePropertyTrack {
             Some(from) => match self.keys.get(next) {
                 None => from.value.clone(),
                 Some(to) => {
-                    let ease = match field.kind {
-                        FieldKind::Toggle | FieldKind::Whole => TimelineEase::Step,
-                        _ => from.ease,
+                    let fraction = (time - from.time) / (to.time - from.time);
+                    let amount = match field.kind {
+                        FieldKind::Toggle | FieldKind::Whole => TimelineEase::Step.shape(fraction),
+                        _ => from.ease.shape_with(from.curve, fraction),
                     };
-                    let amount = ease.shape((time - from.time) / (to.time - from.time));
                     let mix = |a: f32, b: f32| a + (b - a) * amount;
                     match (&from.value, &to.value) {
                         (TimelineValue::Number(a), TimelineValue::Number(b)) => {
@@ -545,6 +550,12 @@ impl TimelinePropertyTrack {
             if !key.value.finite() {
                 return Err(format!(
                     "property track {number} key at {} must hold a finite value",
+                    key.time
+                ));
+            }
+            if let Some(problem) = curve_problem(key.ease, key.curve.as_ref()) {
+                return Err(format!(
+                    "property track {number} key at {} {problem}",
                     key.time
                 ));
             }

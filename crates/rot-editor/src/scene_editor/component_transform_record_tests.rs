@@ -93,7 +93,8 @@ fn a_gizmo_move_while_recording_keys_the_playhead_in_one_undo_step() {
     let after = keys(&editor, "door");
     assert_eq!(after.len(), before_keys.len() + 1);
     let key = after.iter().find(|key| key.time == 2.0).unwrap();
-    // Between 1.0 (Smooth, y 1.5) and 2.5 (y 4.3): only Z came from the move.
+    // Between 1.0 (an Overshoot curve, y 1.5) and 2.5 (y 4.3): only Z came
+    // from the move.
     let sampled = rot_scene::timeline::TimelineTrack {
         target: "door".into(),
         keys: before_keys.clone(),
@@ -105,7 +106,14 @@ fn a_gizmo_move_while_recording_keys_the_playhead_in_one_undo_step() {
         [sampled.translation[0], sampled.translation[1], 2.0]
     );
     assert_eq!((key.rotation, key.scale), (sampled.rotation, sampled.scale));
-    assert_eq!(key.ease, TimelineEase::Smooth, "the previous key's ease");
+    assert_eq!(
+        (key.ease, key.curve),
+        (
+            TimelineEase::Curve,
+            Some(rot_scene::timeline::CurvePreset::Overshoot.handles())
+        ),
+        "the previous key's ease and handles"
+    );
 
     // One Undo restores both the transform and the keys.
     editor.command(Action::Undo);
