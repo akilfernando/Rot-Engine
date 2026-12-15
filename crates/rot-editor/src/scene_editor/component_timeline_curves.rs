@@ -294,6 +294,10 @@ fn set_time(timeline: &mut Timeline, track: CurveTrack, key: usize, time: f32) {
     }
 }
 
+/// The key a Curve stretch starts at, its two handles and its two ends, each
+/// as (time, value).
+type StretchHandles = (usize, [(f32, f32); 2], [(f32, f32); 2]);
+
 /// A Curve stretch's two handles for one channel: from `key` to the next,
 /// each handle at its share of the stretch's time and of the channel's
 /// change, with the stretch's two ends. A channel that does not change uses
@@ -303,7 +307,7 @@ fn handle_points(
     track: CurveTrack,
     field: Option<KeyableField>,
     channel: usize,
-) -> Vec<(usize, [(f32, f32); 2], [(f32, f32); 2])> {
+) -> Vec<StretchHandles> {
     // Toggles and whole numbers always step, so their handles do nothing.
     if field.is_some_and(|field| matches!(field.kind, FieldKind::Toggle | FieldKind::Whole)) {
         return Vec::new();

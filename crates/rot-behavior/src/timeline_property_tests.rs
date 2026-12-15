@@ -368,7 +368,7 @@ fn the_preview_equals_play_on_every_tick_for_curved_transform_and_property_keys(
         };
         let mut seen = Vec::new();
         for index in 0..=75 {
-            let time = f64::from(index) * f64::from(tick);
+            let time = f64::from(index) * tick;
             let evaluated = preview.sample(time).unwrap();
             engine.step(&mut runtime).unwrap();
             let frame = runtime.draw_frame();
