@@ -8,6 +8,14 @@ The runner starts on a one-way ledge whose switch removes the **Gate**'s
 tiles. The level runs 36 units to the right, past two more platforms, to
 the **Back Room** under a roof at the right end.
 
+**Level**'s Tilemap has three layers. **Ground** has Collision on and holds
+the floor and platforms. **Decoration**, a stone wall behind the start,
+draws at Order Offset -1 and does not collide. **Foreground**, a stone
+pillar before the Back Room, draws at Order Offset 1, over the runner,
+which passes behind it. **Ramp** is a sprite with a Polygon Collider of
+three points that rises 3 units over 6, from the floor at x 7 to the top
+of the second platform; the runner walks up it.
+
 **Runner**'s **Sprite Renderer** has two **Clips** on its 4 by 2 sheet:
 **idle**, frames 0-3 in **Ping Pong** at 4 a second, is the **Default
 Clip**, and **run**, frames 4-7 in **Loop** at 12 a second. `runner.lua`
@@ -33,5 +41,8 @@ camera, its blend and the camera pose every tick, and replays the same
 input in editor Play's engine.
 `platformer_2d_runner_stands_idle_and_runs_moving_the_same_in_the_player_and_editor_play`
 checks the runner's clip and frame each tick while it stands, runs and
-stands again, in the player and in editor Play. The guide is
+stands again, in the player and in editor Play.
+`platformer_2d_runner_climbs_the_ramp_and_passes_behind_the_foreground_the_same_in_editor_play`
+checks the runner's height along the ramp and that the Foreground layer
+draws over it at the pillar, in the player and in editor Play. The guide is
 [Make a 2D game](../../../docs/guide/2d.md).

@@ -16,6 +16,9 @@ use rot_scene::{
 };
 use std::collections::BTreeSet;
 
+#[path = "tilemap_layers.rs"]
+mod layers;
+
 /// The most cells one MCP edit may name.
 pub(in crate::scene_editor::component_workspace) const MAX_PAINT_CELLS: usize = 4096;
 /// Rows an inspect page returns stay under this many cells.
@@ -46,6 +49,8 @@ pub(in crate::scene_editor::component_workspace) struct Tool {
     shape: Shape,
     stroke: Option<Stroke>,
     palette: Option<(String, usize, egui::TextureHandle)>,
+    /// The layer the brushes paint, by position; kept within the list.
+    layer: usize,
 }
 
 impl Default for Tool {
@@ -58,6 +63,7 @@ impl Default for Tool {
             shape: Shape::Brush,
             stroke: None,
             palette: None,
+            layer: 0,
         }
     }
 }
@@ -65,6 +71,7 @@ impl Default for Tool {
 struct Stroke {
     revision: u64,
     component: String,
+    layer: usize,
     cells: BTreeSet<(u32, u32)>,
     /// Where a Box began.
     first: (u32, u32),
@@ -85,6 +92,11 @@ impl Tool {
     pub(in crate::scene_editor::component_workspace) fn exit(&mut self) {
         self.owner = None;
         self.stroke = None;
+    }
+
+    /// The picked layer of a map with these layers.
+    fn layer(&self, tilemap: &Tilemap) -> usize {
+        self.layer.min(tilemap.layers.len().saturating_sub(1))
     }
 
     /// A stroke is held: the brush owns the pointer until release.
@@ -250,10 +262,12 @@ impl ComponentWorkspace {
             return;
         };
         let object = &self.session.scene().objects[row];
-        let Some(tilemap) = object.components.iter().find_map(|part| match &part.kind {
-            Component::Tilemap(tilemap) => Some(tilemap),
-            _ => None,
-        }) else {
+        let Some((component, tilemap)) =
+            object.components.iter().find_map(|part| match &part.kind {
+                Component::Tilemap(tilemap) => Some((part.id.clone(), tilemap)),
+                _ => None,
+            })
+        else {
             return;
         };
         let active = self.tile_tool.mode(&object.id);
@@ -284,6 +298,9 @@ impl ComponentWorkspace {
         {
             self.tile_tool.rule = None;
         }
+        let (owner, component) = (object.id.clone(), component.clone());
+        let tilemap = tilemap.clone();
+        self.draw_tile_layers(ui, &owner, &component, &tilemap, available);
         let image = texture.and_then(|id| self.palette_image(ui.ctx(), &id));
         let mut command = None;
         ui.push_id("tile_palette", |ui| {
@@ -515,8 +532,9 @@ impl ComponentWorkspace {
         let painter = ui.painter().with_clip_rect(viewport.rect);
         let accent = ui.visuals().selection.bg_fill;
         let size = f64::from(tilemap.cell_size);
+        let layer = self.tile_tool.layer(tilemap);
         if let Some(cell) = cell.filter(|_| held && self.tile_tool.stroke.is_some()) {
-            self.stroke_tile(&component, cell);
+            self.stroke_tile(&component, layer, cell);
         }
         if let Some(stroke) = &self.tile_tool.stroke {
             let fill = if self.tile_tool.erase {
@@ -561,9 +579,9 @@ impl ComponentWorkspace {
         if pressed && !alt && !blocked && self.tile_tool.stroke.is_none() {
             if let Some(cell) = cell {
                 if self.tile_tool.shape == Shape::Fill {
-                    self.fill_tiles(&owner, &component, cell);
+                    self.fill_tiles(&owner, &component, layer, cell);
                 } else {
-                    self.stroke_tile(&component, cell);
+                    self.stroke_tile(&component, layer, cell);
                 }
             }
         } else if !held {
@@ -575,7 +593,7 @@ impl ComponentWorkspace {
     /// Add a cell to the stroke, starting one if none is held. Cells between
     /// this and the last one join it, so a quick drag leaves no gaps.
     /// A Box keeps only its corners.
-    fn stroke_tile(&mut self, component: &str, cell: (u32, u32)) {
+    fn stroke_tile(&mut self, component: &str, layer: usize, cell: (u32, u32)) {
         let boxed = self.tile_tool.shape == Shape::Box;
         match &mut self.tile_tool.stroke {
             Some(stroke) => {
@@ -588,6 +606,7 @@ impl ComponentWorkspace {
                 self.tile_tool.stroke = Some(Stroke {
                     revision: self.session.revision(),
                     component: component.to_owned(),
+                    layer,
                     cells: if boxed {
                         BTreeSet::new()
                     } else {
@@ -602,21 +621,32 @@ impl ComponentWorkspace {
 
     /// Fill: the brush's tile, or empty with the eraser, over the joined
     /// cells holding the clicked cell's tile, as one edit.
-    fn fill_tiles(&mut self, owner: &str, component: &str, cell: (u32, u32)) {
+    fn fill_tiles(&mut self, owner: &str, component: &str, layer: usize, cell: (u32, u32)) {
         let (tile, rule) = self.tile_tool.brush();
         let revision = self.session.revision();
         self.error = self
-            .flood_tiles(owner, component, cell, tile, rule.as_deref(), revision)
+            .flood_tiles(
+                owner,
+                component,
+                layer,
+                cell,
+                tile,
+                rule.as_deref(),
+                revision,
+            )
             .err()
             .map(|(_, message)| message);
     }
 
-    /// The region `Tilemap::region` finds from `cell`, set to `tile` (or the
-    /// rule tile `rule`) as one Undo entry, bounded by `FILL_LIMIT`.
+    /// The region `Tilemap::region` finds from `cell` on `layer`, set to
+    /// `tile` (or the rule tile `rule`) as one Undo entry, bounded by
+    /// `FILL_LIMIT`.
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::scene_editor::component_workspace) fn flood_tiles(
         &mut self,
         owner: &str,
         component: &str,
+        layer: usize,
         (x, y): (u32, u32),
         tile: u16,
         rule: Option<&str>,
@@ -630,7 +660,7 @@ impl ComponentWorkspace {
             .find(|object| object.id == owner)
             .and_then(|object| object.components.iter().find(|part| part.id == component))
             .and_then(|part| match &part.kind {
-                Component::Tilemap(tilemap) => Some(tilemap.region(x, y, FILL_LIMIT)),
+                Component::Tilemap(tilemap) => Some(tilemap.region(layer, x, y, FILL_LIMIT)),
                 _ => None,
             })
             .ok_or_else(|| {
@@ -641,7 +671,23 @@ impl ComponentWorkspace {
             })?
             .map_err(|message| ("invalid_arguments", message))?;
         let edits = region.into_iter().map(|(x, y)| (x, y, tile)).collect();
-        self.paint_tiles(owner, component, edits, rule, revision)
+        self.paint_tiles(owner, component, layer, edits, rule, revision)
+    }
+
+    /// The Tilemap `component` on the object `owner`, if there is one.
+    fn tilemap_named(&self, owner: &str, component: &str) -> Option<&Tilemap> {
+        self.session
+            .scene()
+            .objects
+            .iter()
+            .find(|object| object.id == owner)?
+            .components
+            .iter()
+            .find(|part| part.id == component)
+            .and_then(|part| match &part.kind {
+                Component::Tilemap(tilemap) => Some(tilemap),
+                _ => None,
+            })
     }
 
     /// Escape drops the stroke without an edit, or puts the brush away.
@@ -675,6 +721,7 @@ impl ComponentWorkspace {
             .paint_tiles(
                 &owner,
                 &stroke.component,
+                stroke.layer,
                 edits,
                 rule.as_deref(),
                 stroke.revision,
@@ -683,14 +730,16 @@ impl ComponentWorkspace {
             .map(|(_, message)| message);
     }
 
-    /// Set cells on one Tilemap as one Undo entry, with the rule tile `rule`
-    /// for every non-zero tile when given; neighbouring rule-tile cells pick
-    /// again in the same entry. Returns whether anything changed and how
-    /// many cells are painted after.
+    /// Set cells on one layer of a Tilemap as one Undo entry, with the rule
+    /// tile `rule` for every non-zero tile when given; neighbouring
+    /// rule-tile cells pick again in the same entry. A hidden layer is
+    /// refused. Returns whether anything changed and how many cells of the
+    /// layer are painted after.
     pub(in crate::scene_editor::component_workspace) fn paint_tiles(
         &mut self,
         owner: &str,
         component: &str,
+        layer: usize,
         edits: Vec<(u32, u32, u16)>,
         rule: Option<&str>,
         revision: u64,
@@ -720,18 +769,28 @@ impl ComponentWorkspace {
         else {
             return Err(("component_not_found", Text::TilemapMissing.plain().into()));
         };
+        let Some(target) = tilemap.layers.get(layer) else {
+            return Err(("invalid_arguments", Text::TilemapMissing.plain().into()));
+        };
+        if !target.visible {
+            let message = Text::TilemapLayerHidden
+                .plain()
+                .replace("{name}", &target.name);
+            return Err(("layer_hidden", message));
+        }
         let erase = edits.iter().all(|&(_, _, tile)| tile == 0);
         let cells = tilemap
-            .painted_with_rules(edits, rule)
+            .painted_with_rules(layer, edits, rule)
             .map_err(|message| ("invalid_arguments", message))?;
-        if cells.as_slice() == tilemap.cells.as_slice()
-            || cells.as_slice().iter().all(|&cell| cell == 0) && tilemap.cells.is_empty()
+        let before = &tilemap.layers[layer].cells;
+        if cells.as_slice() == before.as_slice()
+            || cells.as_slice().iter().all(|&cell| cell == 0) && before.is_empty()
         {
             let count = cells.as_slice().iter().filter(|&&cell| cell != 0).count();
             return Ok((false, count));
         }
         let count = cells.as_slice().iter().filter(|&&cell| cell != 0).count();
-        tilemap.cells = if count == 0 {
+        tilemap.layers[layer].cells = if count == 0 {
             Default::default()
         } else {
             cells
@@ -775,6 +834,7 @@ impl ComponentWorkspace {
                     | "fill"
                     | "flood"
                     | "rule_tile"
+                    | "layer"
             )
         }) || ["cells", "fill", "flood"]
             .iter()
@@ -795,6 +855,17 @@ impl ComponentWorkspace {
                 .ok_or_else(|| invalid(key))
         };
         let (owner, component) = (id("object_id")?, id("component_id")?);
+        let layer_name = match fields.get("layer") {
+            None => None,
+            Some(name) => Some(name.as_str().ok_or_else(|| invalid("layer"))?),
+        };
+        // A missing map is reported by the paint itself.
+        let layer = match self.tilemap_named(owner, component) {
+            Some(tilemap) => tilemap
+                .layer_index(layer_name)
+                .map_err(|message| ("invalid_arguments", message))?,
+            None => 0,
+        };
         let number = |value: &serde_json::Value, field| {
             value
                 .as_u64()
@@ -812,7 +883,7 @@ impl ComponentWorkspace {
             let cell = (number(x, "flood")?, number(y, "flood")?);
             let value = tile(value, "flood")?;
             let (changed, count) =
-                self.flood_tiles(owner, component, cell, value, rule, revision)?;
+                self.flood_tiles(owner, component, layer, cell, value, rule, revision)?;
             return Ok(serde_json::json!({
                 "object_id":owner, "component_id":component, "changed":changed,
                 "painted_count":count, "dirty":self.session.is_dirty(),
@@ -853,7 +924,7 @@ impl ComponentWorkspace {
             }
             edits.extend((y0..=y1).flat_map(|y| (x0..=x1).map(move |x| (x, y, value))));
         }
-        let (changed, count) = self.paint_tiles(owner, component, edits, rule, revision)?;
+        let (changed, count) = self.paint_tiles(owner, component, layer, edits, rule, revision)?;
         Ok(serde_json::json!({
             "object_id":owner, "component_id":component, "changed":changed,
             "painted_count":count, "dirty":self.session.is_dirty(),
@@ -862,7 +933,8 @@ impl ComponentWorkspace {
 }
 
 /// The grid size and rows as number arrays, bottom row first, paged so one
-/// reply stays under 4096 cells.
+/// reply stays under 4096 cells. One layer gives `rows`; with more, each
+/// entry of `component.layers` carries its own `rows` in place of `cells`.
 pub(in crate::scene_editor::component_workspace) fn inspect(
     object: &ObjectNode,
     component: &ComponentInstance,
@@ -873,20 +945,32 @@ pub(in crate::scene_editor::component_workspace) fn inspect(
     if offset > height {
         return None;
     }
-    let per_page = (INSPECT_PAGE_CELLS / tilemap.width.max(1)).max(1) as usize;
+    let layers = tilemap.layers.len() as u32;
+    let per_page = (INSPECT_PAGE_CELLS / (tilemap.width.max(1) * layers)).max(1) as usize;
     let end = (offset + per_page).min(height);
-    let rows: Vec<Vec<u16>> = (offset..end)
-        .map(|y| {
-            (0..tilemap.width)
-                .map(|x| tilemap.cell(x, y as u32))
-                .collect()
-        })
-        .collect();
+    let rows = |layer: usize| -> Vec<Vec<u16>> {
+        (offset..end)
+            .map(|y| {
+                (0..tilemap.width)
+                    .map(|x| tilemap.cell(layer, x, y as u32))
+                    .collect()
+            })
+            .collect()
+    };
     let mut detail = serde_json::to_value(component).ok()?;
     if let Some(fields) = detail.as_object_mut() {
         fields.remove("cells");
     }
-    detail["rows"] = serde_json::json!(rows);
+    if let Some(entries) = detail.get_mut("layers").and_then(|l| l.as_array_mut()) {
+        for (index, entry) in entries.iter_mut().enumerate() {
+            if let Some(entry) = entry.as_object_mut() {
+                entry.remove("cells");
+                entry.insert("rows".into(), serde_json::json!(rows(index)));
+            }
+        }
+    } else {
+        detail["rows"] = serde_json::json!(rows(0));
+    }
     Some(serde_json::json!({
         "object_id":object.id,
         "parent_id":object.parent,

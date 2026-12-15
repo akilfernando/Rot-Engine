@@ -148,8 +148,9 @@ fn rule_tiles_field(ui: &mut egui::Ui, value: &mut Tilemap) {
     });
 }
 
-/// Texture, sheet grid, cell size, map size, Collision, Rule Tiles, Sorting
-/// Order and Color. A new map size keeps each painted cell where it was.
+/// Texture, sheet grid, cell size, map size, One Way Tiles, Rule Tiles,
+/// Sorting Order and Color. A new map size keeps each painted cell where it
+/// was, on every layer.
 pub(in crate::scene_editor) fn fields(
     ui: &mut egui::Ui,
     value: &mut Tilemap,
@@ -174,41 +175,34 @@ pub(in crate::scene_editor) fn fields(
     number(ui, Text::UiWidth, &mut value.width, 0.05, side.clone());
     number(ui, Text::UiHeight, &mut value.height, 0.05, side);
     if (value.width, value.height) != (width, height) {
-        let grid = Tilemap {
-            width,
-            height,
-            ..value.clone()
-        };
-        value.cells = grid.resized(value.width, value.height);
+        let (new_width, new_height) = (value.width, value.height);
+        (value.width, value.height) = (width, height);
+        value.resize(new_width, new_height);
     }
     // Tiles past a smaller sheet would no longer exist; clear them.
     let tiles = value.tiles();
-    if value
-        .cells
-        .as_slice()
-        .iter()
-        .any(|&cell| u32::from(cell) > tiles)
-    {
-        let cleared = value
+    for layer in &mut value.layers {
+        if layer
             .cells
             .as_slice()
             .iter()
-            .map(|&cell| if u32::from(cell) > tiles { 0 } else { cell })
-            .collect();
-        value.cells = rot_scene::tilemap::TileCells::new(cleared);
+            .any(|&cell| u32::from(cell) > tiles)
+        {
+            let cleared = layer
+                .cells
+                .as_slice()
+                .iter()
+                .map(|&cell| if u32::from(cell) > tiles { 0 } else { cell })
+                .collect();
+            layer.cells = rot_scene::tilemap::TileCells::new(cleared);
+        }
     }
     // Rule tiles whose block left the sheet go the same way.
     if sheet_size != (value.columns, value.rows) {
         value.keep_fitting_rule_tiles();
     }
-    if ui
-        .checkbox(&mut value.collision, Text::TilemapCollision.plain())
-        .on_hover_text(Text::TilemapCollisionHint.plain())
-        .changed()
-    {
-        component_field::note(ui, Text::TilemapCollision);
-    }
-    if value.collision {
+    // Each layer's Collision is in the Layers list below.
+    if value.collides() {
         one_way_tiles_field(ui, value);
     }
     rule_tiles_field(ui, value);

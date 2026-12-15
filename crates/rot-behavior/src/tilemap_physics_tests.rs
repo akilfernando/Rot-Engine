@@ -11,11 +11,11 @@ fn ground(painted: impl Fn(u32) -> bool) -> ComponentInstance {
     let mut tilemap = Tilemap {
         width: 8,
         height: 1,
-        collision: true,
         ..Tilemap::default()
     };
-    tilemap.cells = tilemap
-        .painted((0..8).filter(|x| painted(*x)).map(|x| (x, 0, 1)))
+    tilemap.layers[0].collision = true;
+    tilemap.layers[0].cells = tilemap
+        .painted(0, (0..8).filter(|x| painted(*x)).map(|x| (x, 0, 1)))
         .unwrap();
     ComponentInstance {
         id: "ground-tiles".into(),
@@ -291,7 +291,7 @@ fn scripts_change_at_most_4096_cells_a_tick() {
         height: 65,
         ..Tilemap::default()
     };
-    tilemap.cells = tilemap.painted([(0, 0, 1)]).unwrap();
+    tilemap.layers[0].cells = tilemap.painted(0, [(0, 0, 1)]).unwrap();
     let mut scene = base_scene();
     scripted_ground(
         &mut scene,
@@ -317,4 +317,111 @@ fn scripts_change_at_most_4096_cells_a_tick() {
         "{}",
         error.message
     );
+}
+
+/// The ground row with a second layer, Front, that has no collision.
+fn layered_ground() -> ComponentInstance {
+    let mut tiles = ground(|_| true);
+    let Component::Tilemap(tilemap) = &mut tiles.kind else {
+        unreachable!()
+    };
+    tilemap
+        .layers
+        .push(rot_scene::tilemap::TileLayer::new("Front"));
+    tiles
+}
+
+#[test]
+fn a_script_edits_a_layer_by_name_and_the_first_without_one() {
+    let mut scene = base_scene();
+    scripted_ground(
+        &mut scene,
+        layered_ground(),
+        r#"return {
+    on_start = function(_, _, host)
+        local map = host.self:component("Tilemap")
+        map:set_cell(1, 0, 1, "Front")
+        map:set_cells(2, 0, 3, 0, 1, "Front")
+        map:set_cell(7, 0, 0)
+        assert(map:get_cell(1, 0, "Front") == 1, "Front painted")
+        assert(map:get_cell(0, 0, "Front") == 0, "Front elsewhere empty")
+        assert(map:get_cell(7, 0) == 0 and map:get_cell(6, 0) == 1, "first layer")
+        error("done " .. map:get_cell(3, 0, "Front"))
+    end,
+}"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let error = engine.reset_component(&scene, 0).map(|_| ()).unwrap_err();
+    assert!(error.message.contains("done 1"), "{}", error.message);
+    for call in [
+        "set_cell(0, 0, 1, \"Sky\")",
+        "set_cells(0, 0, 1, 0, 1, \"Sky\")",
+        "get_cell(0, 0, \"Sky\")",
+    ] {
+        let mut scene = base_scene();
+        scripted_ground(
+            &mut scene,
+            layered_ground(),
+            &format!(
+                r#"return {{
+    on_start = function(_, _, host)
+        host.self:component("Tilemap"):{call}
+    end,
+}}"#
+            ),
+        );
+        let error = engine.reset_component(&scene, 0).map(|_| ()).unwrap_err();
+        let name = call.split('(').next().unwrap();
+        assert!(
+            error.message.contains(&format!(
+                "{name}: This Tilemap has no layer named \"Sky\"; its layers are Layer 1, Front."
+            )),
+            "{call}: {}",
+            error.message
+        );
+    }
+}
+
+#[test]
+fn a_script_painted_layer_without_collision_draws_but_does_not_hold() {
+    let mut scene = base_scene();
+    let mut tiles = layered_ground();
+    let Component::Tilemap(tilemap) = &mut tiles.kind else {
+        unreachable!()
+    };
+    // Only Front is painted; the collision layer is empty.
+    tilemap.layers[0].cells = Default::default();
+    scripted_ground(
+        &mut scene,
+        tiles,
+        r#"return {
+    on_start = function(_, _, host)
+        host.self:component("Tilemap"):set_cells(0, 0, 7, 0, 1, "Front")
+    end,
+}"#,
+    );
+    scene.objects.push(box_object(
+        "rider",
+        [2.5, 2.0, 0.0],
+        [0.3, 0.3, 0.3],
+        Some(rb_component("rider-rb", RigidBodyType::Dynamic)),
+    ));
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    for _ in 0..90 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let meshes = runtime.draw_frame().generated_meshes();
+    assert_eq!(
+        meshes
+            .get("tilemap.ground-tiles#1")
+            .map(|mesh| mesh.vertices.len()),
+        Some(8 * 4),
+        "Front draws its row"
+    );
+    assert!(
+        meshes.get("tilemap.ground-tiles").is_none(),
+        "Layer 1 is empty"
+    );
+    assert!(runtime.object_translation("rider").unwrap()[1] < 0.0);
 }

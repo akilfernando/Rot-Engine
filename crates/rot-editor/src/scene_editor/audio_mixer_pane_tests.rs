@@ -1,7 +1,7 @@
 //! Window → Audio Mixer: the pane in old layouts, a fader edit and its Undo,
 //! live values and peaks from Play, Mute and Solo reaching Play, and no idle
 //! repaint. No test opens an audio device.
-use super::super::component_audio_settings::AudioEdit;
+use super::super::component_audio_settings::{AudioEdit, CompressorPatch};
 use super::super::component_dock::{default_tree, load_layouts, side_by_side_tree, Pane};
 use super::super::ComponentWorkspace;
 use crate::workspace::{Action, Workspace};
@@ -323,6 +323,85 @@ fn play_shows_script_volumes_and_peaks_read_only_and_solo_reaches_play() {
             break;
         }
         assert!(Instant::now() < deadline, "the meter did not fall: {meter}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn a_bus_with_a_compressor_shows_its_reduction_from_play() {
+    let (_folder, mut editor) = project(false);
+    let before = editor.audio_settings.clone();
+    editor
+        .publish_audio_edit(
+            &before,
+            AudioEdit::SetCompressor {
+                bus_id: "master".into(),
+                compressor: Some(CompressorPatch::whole(Default::default())),
+            },
+        )
+        .unwrap();
+    let mut pane = PaneFrames::new();
+    pane.frame(&mut editor, vec![]);
+    // Stopped, Master shows no reduction; buses without one show no bar.
+    assert_eq!(editor.audio_mixer.drawn["master"].reduction, Some(0.0));
+    assert_eq!(editor.audio_mixer.drawn["music"].reduction, None);
+
+    let ctx = egui::Context::default();
+    crate::editor_theme::configure(&ctx);
+    let mut time = 0.0;
+    let mut workspace_frame = |editor: &mut ComponentWorkspace| {
+        time += 1.0 / 60.0;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            },
+            |ui| {
+                editor.show_workspace(ui, false);
+            },
+        );
+        output.textures_delta.clear();
+    };
+    workspace_frame(&mut editor);
+    editor.command(Action::Play);
+    workspace_frame(&mut editor);
+    editor
+        .runtime
+        .inject_audio_reductions([("master".to_owned(), 6.0)].into());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        workspace_frame(&mut editor);
+        pane.frame(&mut editor, vec![]);
+        let shown = editor.audio_mixer.drawn["master"].reduction;
+        if shown.is_some_and(|reduction| (reduction - 6.0).abs() < 1e-4) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Play did not show 6 dB: {shown:?}"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(editor.audio_mixer.drawn["music"].reduction, None);
+
+    // With no new reduction the reading falls back towards 0.
+    editor.runtime.inject_audio_reductions(Default::default());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        workspace_frame(&mut editor);
+        pane.frame(&mut editor, vec![]);
+        let shown = editor.audio_mixer.drawn["master"].reduction.unwrap();
+        if shown < 5.0 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the reading did not fall: {shown}"
+        );
         std::thread::sleep(Duration::from_millis(2));
     }
 }

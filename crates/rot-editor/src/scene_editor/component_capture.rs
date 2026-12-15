@@ -16,6 +16,10 @@ use std::time::{Duration, Instant};
 mod offscreen;
 use offscreen::{GameCaptureSource, GameCaptureStamp};
 
+#[cfg(test)]
+#[path = "collider_polygon_tests.rs"]
+mod polygon_tests;
+
 type CaptureResult = Result<Value, (String, String)>;
 const CAPTURE_LIFETIME: Duration = Duration::from_secs(5);
 

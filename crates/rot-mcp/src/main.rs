@@ -3,6 +3,7 @@ mod agent_brief;
 mod animation_clip_tools;
 mod animation_tools;
 mod asset_reveal_tools;
+mod audio_edit;
 mod behavior_tools;
 mod build_request_tools;
 mod capture_tools;
@@ -701,9 +702,10 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             Some("remove") => &["action", "bus_id"],
             Some("set_volume") => &["action", "bus_id", "volume"],
             Some("set_low_pass" | "set_high_pass") => &["action", "bus_id", "cutoff_hz"],
-            Some("set_reverb" | "set_echo") => &["action", "bus_id", "amount"],
+            Some("set_reverb" | "set_echo" | "set_eq" | "set_compressor") => &["action", "bus_id"],
             _ => return false,
         };
+        let effect = audio_edit::is_effect(action);
         return exact_keys(
             map,
             &[
@@ -725,7 +727,8 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                             .bytes()
                             .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
                 })
-            && exact_keys(fields, field, &[])
+            && (effect || exact_keys(fields, field, &[]))
+            && (!effect || audio_edit::valid(action, fields))
             && edit["bus_id"]
                 .as_str()
                 .is_some_and(|id| rot_scene::validate_id(id).is_ok())
@@ -737,10 +740,6 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 || edit["volume"]
                     .as_f64()
                     .is_some_and(|volume| (0.0..=1.0).contains(&volume)))
-            && (!matches!(action, Some("set_reverb" | "set_echo"))
-                || edit["amount"]
-                    .as_f64()
-                    .is_some_and(|amount| (0.0..=1.0).contains(&amount)))
             && (!matches!(action, Some("set_low_pass" | "set_high_pass"))
                 || edit["cutoff_hz"].is_null()
                 || edit["cutoff_hz"]
@@ -1482,7 +1481,7 @@ fn tools() -> Value {
         ("asset_texture_settings", "Set a texture's own import settings, read back by asset_inspect: max_size (32 to 8192, a power of two; 8192 means no limit) drops whole mip levels until the longest edge fits; compression automatic (a build block-compresses by role) or none (a build ships the source; for pixel art and gradients); filter smooth or pixel; edges repeat or clamp. Omitted keys keep their values. Materials, sprites, UI images and particles that keep their default filter and edges follow the texture; a material's own Nearest or Clamp still wins. Only the texture is re-imported. One step in the shared Undo history. asset_inspect reports the result as build_format and build_gpu_bytes."),
         ("asset_import_scale", "Set an OBJ's or a GLB, glTF or FBX model's Import Scale, 0.0001 to 10000 (1 is the default). Positions, node offsets, bind poses and animated translations are multiplied by it, so a skinned clip keeps its shape. Refused while the open scene uses the model's meshes. The scale is written to the sidecar and the watcher re-imports the asset. One step in the shared Undo history. For a model, lods lists up to three descending triangle ratios (0.5 keeps half) for generated LOD meshes; [] removes them. asset_inspect lists each mesh's lod_mesh_ids; put them in a Mesh Renderer's lod_levels. retarget_from, on its own, lists up to 8 model IDs whose clips this model gets copies of, retargeted to its humanoid bones and named like \"Run (Runner)\"; [] removes them. humanoid, on its own, maps bones to nodes: {left_hand: node path or unique name, left_index_proximal: \"\" for no node, neck: null for automatic}; {} only reads; null resets every bone to automatic. It returns the whole map, the edited bones and the required bones missing. asset_inspect shows each model's humanoid_missing bones, retarget_from, retarget_problems and each copy's from."),
         ("asset_find_uses", "Find exact asset IDs and paths in the open scene, saved sibling scenes, prefabs, materials and project settings. The open_scene count includes unsaved edits and excludes its saved copy from files. For prefabs, instances list object_id, name, path and any inside_prefab. Check partial and unreadable before interpreting zero matches. Missing, changed or invalid files and bounded searches (4096 files, 256 MiB) can leave gaps."),
-        ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb amount or echo amount (each 0 to 1), in shared Undo. Master takes no effect. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
+        ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb (amount, size, damping), echo (amount, time_ms, feedback_db), EQ or compressor (an object of fields, or null for none), in shared Undo. Fields left out are kept. Master takes only an EQ and a compressor. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
         ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
         ("scene_inspect", "Page scene objects and edit guards. Set screen_color true for the source."),
         ("scene_create", "Create one procedural cube (default/null primitive), sphere, capsule, triangular prism, cylinder or plane with a new immutable object ID and display name. Revisioned, unsaved and shares human undo; preview unchanged."),
@@ -1537,15 +1536,14 @@ fn tools() -> Value {
             let id = json!({"type":"string","minLength":1,"maxLength":128});
             let name_field = json!({"type":"string","minLength":1});
             properties.insert("expected_audio_fingerprint".into(), json!({"type":"string","pattern":"^[0-9a-f]{64}$"}));
-            properties.insert("edit".into(), json!({"oneOf":[
+            let edits: Vec<Value> = [
                 object_schema(json!({"action":{"enum":["add","rename"]},"bus_id":id,"name":name_field}),vec!["action","bus_id","name"]),
                 object_schema(json!({"action":{"const":"remove"},"bus_id":id}),vec!["action","bus_id"]),
                 object_schema(json!({"action":{"const":"set_volume"},"bus_id":id,"volume":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","volume"]),
                 object_schema(json!({"action":{"const":"set_low_pass"},"bus_id":id,"cutoff_hz":{"type":["number","null"],"minimum":20,"maximum":20000}}),vec!["action","bus_id","cutoff_hz"]),
-                object_schema(json!({"action":{"const":"set_high_pass"},"bus_id":id,"cutoff_hz":{"type":["number","null"],"minimum":20,"maximum":20000}}),vec!["action","bus_id","cutoff_hz"]),
-                object_schema(json!({"action":{"const":"set_reverb"},"bus_id":id,"amount":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","amount"]),
-                object_schema(json!({"action":{"const":"set_echo"},"bus_id":id,"amount":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","amount"])
-            ]}));
+                object_schema(json!({"action":{"const":"set_high_pass"},"bus_id":id,"cutoff_hz":{"type":["number","null"],"minimum":20,"maximum":20000}}),vec!["action","bus_id","cutoff_hz"])
+            ].into_iter().chain(audio_edit::schemas(&id)).collect();
+            properties.insert("edit".into(), json!({"oneOf":edits}));
             required.extend(["expected_audio_fingerprint","edit"]);
         }
         if name == "scene_inspect" || name == "asset_inspect" {
@@ -3018,6 +3016,55 @@ mod tests {
             json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":"low"}),
             json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":400, "volume":1}),
             json!({"action":"set_filter", "bus_id":"music", "cutoff_hz":400}),
+        ] {
+            assert!(
+                !valid_arguments("project_audio_edit", &request(bad.clone())),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn project_audio_edit_checks_the_tuning_eq_and_compressor_actions() {
+        let request = |edit: Value| {
+            json!({
+                "expected_session_token":"token", "expected_revision":"3",
+                "expected_audio_fingerprint":"a".repeat(64), "edit":edit,
+            })
+        };
+        for good in [
+            json!({"action":"set_reverb", "bus_id":"sfx", "size":0.8}),
+            json!({"action":"set_reverb", "bus_id":"sfx", "amount":0.4, "size":0, "damping":1}),
+            json!({"action":"set_echo", "bus_id":"sfx", "time_ms":20}),
+            json!({"action":"set_echo", "bus_id":"sfx", "time_ms":1000, "feedback_db":-1}),
+            json!({"action":"set_echo", "bus_id":"sfx", "feedback_db":-40}),
+            json!({"action":"set_eq", "bus_id":"master", "eq":null}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"low_db":-24, "mid_octaves":0.1, "high_hz":20000}}),
+            json!({"action":"set_compressor", "bus_id":"master", "compressor":null}),
+            json!({"action":"set_compressor", "bus_id":"master",
+                "compressor":{"threshold_db":-60, "ratio":20, "attack_ms":0.1, "release_ms":5000, "makeup_db":24}}),
+        ] {
+            assert!(
+                valid_arguments("project_audio_edit", &request(good.clone())),
+                "{good}"
+            );
+        }
+        for bad in [
+            json!({"action":"set_reverb", "bus_id":"sfx", "size":1.5}),
+            json!({"action":"set_reverb", "bus_id":"sfx", "damping":null}),
+            json!({"action":"set_echo", "bus_id":"sfx", "time_ms":10}),
+            json!({"action":"set_echo", "bus_id":"sfx", "feedback_db":0}),
+            json!({"action":"set_echo", "bus_id":"sfx", "time_ms":"long"}),
+            json!({"action":"set_eq", "bus_id":"music"}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":3}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"low_db":30}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"mid_octaves":0}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"bass":3}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{}, "amount":1}),
+            json!({"action":"set_compressor", "bus_id":"music", "compressor":{"ratio":0.5}}),
+            json!({"action":"set_compressor", "bus_id":"music", "compressor":{"knee":1}}),
+            json!({"action":"set_compressor", "bus_id":"music", "eq":null}),
         ] {
             assert!(
                 !valid_arguments("project_audio_edit", &request(bad.clone())),

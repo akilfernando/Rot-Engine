@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 89 open rows of size `user` in
+This covers all 92 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (74 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (77 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 227 minutes of checks plus
+  grouped so each project is opened once. About 237 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 89 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5 and F4 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -37,7 +37,7 @@ a browser or starts another program.
   `mkdir -p ~/rot-hands-on/builds && cd ~/Projects/rot_engine && cp -r examples/rot-yard examples/content/{harbor-bell,platformer-2d,terrain,ui-scroll,ui-slider,ui-toggle,ui-input,chase-camera,vehicle,net-session,input-modes,graded-look,timeline,particle-collision,material-shader,belt-crossing} ~/rot-hands-on/`
 - To open a copy, use **Projects → Open Project… → Browse…** and pick the
   `.scene.json` named in the group (Browse… opens a scene file, per the code).
-- Have headphones or speakers ready (D1, D3, D4, K1). Plug in a gamepad if you have one
+- Have headphones or speakers ready (D1, D3, D4, D5, K1). Plug in a gamepad if you have one
   (G5, G6, I1). I2 needs a controller that can rumble.
 - For A7/A8, M1 and N1 you need an MCP app (for example Claude Code) with `rot-mcp`
   registered. G8 needs Claude Code or Codex installed and signed in.
@@ -189,6 +189,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: Each meter moves with its bus and rests when the bus is quiet. With **Music** soloed you hear only the pier music; the bell and footsteps come back when Solo is off. With **SFX** muted the bell and footsteps are silent and the music plays on. Master's **Mute** turns on **Mute Audio**. The faders do not move during Play. There is no click or pop at any switch.
 - Fault: A meter that stays still or stays full, a muted bus that is still heard, other buses heard during a Solo, a click or pop, or a fader that changes the sound during Play.
 
+### D5. Audio — Nobody has listened to the bus EQ, compressor or reverb and echo tuning, or to Harbor Bell with them; tests measure rendered audio only (4 min)
+- Open: Harbor Bell, after D4. Needs an editor installed from main after P5B-223.
+- Do: **This plays sound.** 1. Stopped, open **Edit → Project Settings… → Audio**. 2. Press **Play** and listen for 15 s with **Window → Audio Mixer** open. **Stop**. 3. Under **Master**, untick **Compressor**; under **Music**, untick **EQ**. **Play** and listen for 15 s again. **Stop**. 4. Under **SFX**, set **Reverb** to 0.40, then **Size** to 0.90. **Play** and listen to the bell. **Stop**. 5. Set **Echo** to 0.30 and **Time** to 500 ms. **Play** and listen to the bell. **Stop**. Press Ctrl+Z until the settings are back.
+- Works: With the compressor on, the bell does not jump out over the music and Master's strip shows a reduction bar when it rings. Without the EQ the music sounds fuller in the bass and duller on top. A larger **Size** makes the bell ring on for longer. The echo repeats about twice a second. Nothing clicks, pops or distorts.
+- Fault: No audible change from a setting, a harsh or pumping sound, a click when Play starts or a setting changes, or the reduction bar staying empty while the bell rings.
+
 ## E. 2D platformer copy (`~/rot-hands-on/platformer-2d`, open `platformer.scene.json`)
 
 ### E1. 2D — Tilemap strokes were exercised by tests only (2 min)
@@ -213,6 +219,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: The Scene view shows the runner cycling its run frames while the editor is stopped, and the scene is not marked changed. **Auto Slice** outlines eight frames numbered left to right, top row first. After **Apply Frames** the Inspector shows the frame count, and one Ctrl+Z restores **Columns** and **Rows**. In Play the runner shows its idle frames standing and its run frames moving.
 - Fault: The preview does not animate or marks the scene changed, the frames are numbered out of order or miss a figure, Ctrl+Z takes more than one step, or the runner keeps one clip whether it stands or runs.
 
+### E5. 2D — No human walkthrough of the Tilemap Layers list or Polygon point editing; only injected ui_drive input and in-process tests (4 min)
+- Open: the same copy. Needs an editor installed from main after P5B-218.
+- Do: 1. Select **Level**. Under **Layers**, click **Decoration**, choose **Paint Tiles**, pick a tile and paint two cells above the ground. Untick the box beside **Decoration**, then tick it again. 2. Press Ctrl+Z until the painted cells are gone. 3. Select **Ramp**, choose **Edit Collider**, drag the top point a little, click the middle of the sloped edge, then choose **Remove Point**. 4. **Play**, run right up the ramp and on past the foreground tiles. **Stop**.
+- Works: The painted cells vanish and return with the Decoration box while the ground stays, and each stroke is one Ctrl+Z. The ramp's outline follows the dragged point, a new point appears where you clicked the edge, and **Remove Point** takes it away. In Play the runner walks up the slope and passes behind the Foreground tiles.
+- Fault: Painting changes another layer, hidden cells still show, the outline does not follow the point, a point cannot be added or removed, or the runner falls through the ramp or draws in front of the foreground.
+
 ## F. Terrain copy (`~/rot-hands-on/terrain`, open `hills.scene.json`)
 
 ### F1. Terrain, foliage, water — The per-layer Tiling field was drawn but never typed into or dragged (1 min)
@@ -229,6 +241,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. In **Sculpt Terrain**, drag with **Raise**, then with **Smooth**. 2. Choose **Paint** and a **Layer** (Dirt), then drag a path. 3. Press Escape mid-drag. Then use **Edit → Undo** and **Edit → Redo**.
 - Works: The ground follows the ring while you drag. Each release is one **Sculpt Terrain** or **Paint Terrain** Undo step. Escape while holding drops the stroke.
 - Fault: Lag or stutter while dragging, strokes split into many Undo steps, or the ring lagging the pointer. Known: the Paint bar overlaps the Inspector at 1280 px.
+
+### F4. Terrain, foliage, water — Nobody has watched the pond's waves move or the raft right itself; driven screenshots and tests only (2 min)
+- Open: the same copy. Needs an editor installed from main after P5B-220.
+- Do: 1. Select **Pond** and press F to frame it. 2. **Play** and watch the pond for 15 s: the shoreline, the **Raft**, the **Floating Crate** and the **Buoy**. 3. **Stop**.
+- Works: The surface rises and falls, and the waterline moves up and down the shore and the floating objects. The raft starts tipped, rocks level within a few seconds and then leans with each wave without turning over. The crate and buoy bob and stay afloat.
+- Fault: The surface stays flat, tears or flickers, the raft stays tipped, spins faster and faster or flips, or anything sinks or jumps out of the water.
 
 ## G. Game UI samples (four small projects, then chase camera, vehicle and network)
 
@@ -449,7 +467,7 @@ None is strictly impossible here, with these limits:
 - **G5, G6** gamepad halves need a physical controller; without one, only the
   keyboard and mouse halves are covered.
 - **A7, A8** need an MCP-capable AI app installed and registered with `rot-mcp`.
-- **D1, D3, D4** need working audio output.
+- **D1, D3, D4, D5** need working audio output.
 - **Two gamepads at once** (P5B-182; a `hardware` row, not counted above): with two
   controllers, open a copy of `examples/content/two-players`, press **Play** and check
   that each pad moves its own player and that unplugging one leaves the other in its slot.

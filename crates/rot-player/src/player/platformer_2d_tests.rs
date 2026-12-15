@@ -371,6 +371,125 @@ fn platformer_2d_camera_follows_inside_the_level_bounds_and_the_back_room_shows_
     }
 }
 
+/// One tick of the ramp run: the runner, its sprite's sorting key and the
+/// Foreground layer's.
+type LayerTick = ([f32; 3], i32, i32);
+
+fn layer_tick(game: &rot_behavior::Runtime) -> LayerTick {
+    let frame = game.draw_frame();
+    let sprites = frame.sprites().expect("sprite orders");
+    let key = |material: &str| sprites.get(material).map_or(0, |draw| draw.sorting_order);
+    (
+        game.object_translation("runner").unwrap(),
+        key("sprite.runner-sprite"),
+        key("tilemap.level-tiles#2"),
+    )
+}
+
+/// Wait on the ledge, then push right past the Foreground pillar the way
+/// the camera run does.
+fn ramp_run() -> (Vec<LayerTick>, Vec<ActionFrame>) {
+    let mut runtime = sample();
+    let mut ticks = vec![layer_tick(game(&runtime))];
+    let mut inputs = Vec::new();
+    let mut give = |runtime: &mut rot_app::Runtime<PlayerApp>, input: ActionFrame| {
+        inputs.push(input.clone());
+        step(runtime, input);
+        ticks.push(layer_tick(game(runtime)));
+    };
+    // The switch on the ledge opens the gate while the runner stands on it.
+    for _ in 0..90 {
+        give(&mut runtime, frame(0.0, false));
+    }
+    // As in the camera run: where the runner stops past a platform's edge,
+    // back up and jump on the way.
+    let (mut last, mut stopped, mut back) = (f32::MIN, 0, 0);
+    for _ in 0..1200 {
+        let now = at(&runtime);
+        stopped = if now[0] - last < 0.01 { stopped + 1 } else { 0 };
+        last = now[0];
+        let input = if back > 0 {
+            back -= 1;
+            frame(if back > 0 { -1.0 } else { 1.0 }, back == 0)
+        } else if stopped >= 12 {
+            (back, stopped) = (24, 0);
+            frame(-1.0, false)
+        } else {
+            frame(1.0, stopped >= 5)
+        };
+        give(&mut runtime, input);
+        if at(&runtime)[0] > 20.5 {
+            break;
+        }
+    }
+    (ticks, inputs)
+}
+
+#[test]
+fn platformer_2d_runner_climbs_the_ramp_and_passes_behind_the_foreground_the_same_in_editor_play() {
+    let (ticks, inputs) = ramp_run();
+    // The Ramp's Polygon Collider rises 1 in 2 from (7, -2.5) to (13, 0.5).
+    // On it the runner's centre stays 0.6 to 0.9 above the slope (a box's
+    // corner rests on it). From where it first lands on the ramp to the
+    // top it stays there every tick, so it walks up rather than jumps.
+    let slope = |x: f32| -2.5 + (x - 7.0) * 0.5;
+    let on_ramp = |runner: &[f32; 3]| {
+        (7.0..13.0).contains(&runner[0])
+            && (slope(runner[0]) + 0.55..slope(runner[0]) + 0.95).contains(&runner[1])
+    };
+    let landed = ticks
+        .iter()
+        .position(|tick| on_ramp(&tick.0))
+        .expect("the runner reached the ramp");
+    let climb: Vec<_> = ticks[landed..]
+        .iter()
+        .take_while(|tick| tick.0[0] < 12.5)
+        .collect();
+    assert!(climb.len() > 20, "{} ticks on the ramp", climb.len());
+    for (runner, ..) in &climb {
+        assert!(on_ramp(runner), "on the ramp: {runner:?}");
+    }
+    assert!(climb.last().unwrap().0[0] > climb[0].0[0] + 2.0, "climbed");
+    // Over the top it stands on Platform 2, whose top is y 0.5.
+    assert!(
+        ticks
+            .iter()
+            .any(|tick| (13.2..15.8).contains(&tick.0[0]) && (tick.0[1] - 1.1).abs() < 0.05),
+        "walked onto Platform 2"
+    );
+    // At the pillar the Foreground layer draws over the runner.
+    let behind: Vec<_> = ticks
+        .iter()
+        .filter(|tick| (19.0..20.0).contains(&tick.0[0]))
+        .collect();
+    assert!(!behind.is_empty(), "reached the pillar");
+    for (runner, sprite, front) in &behind {
+        assert!(
+            sprite < front,
+            "behind the pillar: {runner:?} {sprite} {front}"
+        );
+    }
+    // Editor Play steps the same scene in the behaviour engine and takes the
+    // same path with the same draw order, tick by tick.
+    let (scene, _assets, _temp) = baked();
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits {
+        fixed_dt: rot_behavior::DEFAULT_FIXED_TICK.as_secs_f64(),
+        ..Default::default()
+    })
+    .unwrap();
+    let mut editor = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(layer_tick(&editor), ticks[0]);
+    for (tick, input) in inputs.iter().enumerate() {
+        engine.step_with_input(&mut editor, input).unwrap();
+        assert_eq!(
+            layer_tick(&editor),
+            ticks[tick + 1],
+            "editor Play at tick {}",
+            tick + 1
+        );
+    }
+}
+
 /// The runner's clip index (0 idle, 1 run), frame and whether it plays.
 fn runner_sprite(game: &rot_behavior::Runtime) -> (Option<usize>, u32, bool) {
     let state = game.sprite_states().expect("sprite states")["runner-sprite"];

@@ -117,6 +117,7 @@ class DistributionTests(unittest.TestCase):
             # Default tests open these at run time, after Cargo has finished.
             "examples/content/button-counter/tally.scene.json",
             "examples/content/chase-camera/.rot-project.json",
+            "examples/content/harbor-bell/.rot-project.json",
             "examples/content/harbor-bell/Music/Harbor.rotsong",
             "examples/content/harbor-bell/Assets/Harbor.wav",
             "examples/content/modular-kit/Assets/Kit/Wall Door.obj.rotmeta",

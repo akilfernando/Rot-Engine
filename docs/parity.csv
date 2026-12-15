@@ -302,7 +302,7 @@ Audio,Route sounds into music and effects groups,Audio Mixer groups,Sound Classe
 Audio,Let players set music and effects volume,Exposed mixer parameters,Sound Class volume,common,done,host.audio.set_bus_volume; gains saved
 Audio,Pause game audio while a menu is open,AudioListener.pause,,common,done,host.audio.set_paused; UI bus keeps playing
 Audio,Stream long music and choose compression,Load Type and Compression Format,Sound Wave compression,common,done,Load Type and Compression in assets.md
-Audio,"Add effects such as filters, reverb and EQ to a group",Audio Mixer effects,Submix Effects,common,partial,"Low-pass, high-pass, amount-only reverb and echo; no EQ, compressor or tuning"
+Audio,"Add effects such as filters, reverb and EQ to a group",Audio Mixer effects,Submix Effects,common,done,Low-pass and high-pass and a three-band EQ and a compressor and tuned reverb and echo on a bus (P5B-223)
 Audio,Play a random variation of a sound each time,Audio Random Container,Sound Cue Random node,common,done,Clips with Pitch Variation and Volume Variation on an Audio Source; unweighted (P5B-151)
 Audio,Fade music in and out or crossfade tracks,,"FadeIn, FadeOut",common,done,"fade_in, fade_out, fade_to, host.audio.crossfade and fade_bus, ramped per sample (P5B-151)"
 Audio,See and adjust all groups in a mixer panel,Audio Mixer window,,common,done,"Audio Mixer pane: fader, effects, Mute, Solo and a peak meter per bus (P5B-179); nobody has listened"
@@ -435,8 +435,8 @@ Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,
 "Terrain, foliage, water",Hide distant plants to keep the frame rate,Detail and Tree Distance,Foliage Cull Distance,common,done,Foliage Draw Distance with a fade; scaled by the quality level (P5B-155)
 "Terrain, foliage, water",Add a water surface to a lake or pond,HDRP Water Surface,Water Body Lake,common,done,guide/look.md Add water
 "Terrain, foliage, water","Set water colour by depth, with shore fade and foam",Water Surface settings,Water material,common,done,"Clarity, Shore Fade, Foam and Whitecaps (P5B-100)"
-"Terrain, foliage, water",Animate waves on the water,Water Surface simulation,Gerstner Water Waves,common,partial,Waves are shading only; the surface stays flat and reflects the sky only
-"Terrain, foliage, water",Float objects on the water,Water height search with a script,Buoyancy component,common,partial,P5B-97; lift acts at the centre so bodies bob but never tilt or right themselves
+"Terrain, foliage, water",Animate waves on the water,Water Surface simulation,Gerstner Water Waves,common,done,Waves move the surface on a grid of up to 128 by 128 cells (P5B-220); it reflects the sky only
+"Terrain, foliage, water",Float objects on the water,Water height search with a script,Buoyancy component,common,done,Lift at nine points of a body's box so bodies tilt with waves and right themselves (P5B-97 and 220)
 "Terrain, foliage, water",Read the water height from a script,WaterSurface.ProjectPointOnWaterSurface,Get Water Surface Info,common,done,Water:height_at in LUA-API.md
 "Terrain, foliage, water",Build a large world from terrain tiles with LOD,Terrain neighbours and Pixel Error,World Partition and Landscape LOD,advanced,none,follow-ups: grid capped at 257 × 257 with no chunks or LOD
 "Terrain, foliage, water",Cut holes in the terrain for caves,Paint Holes,Visibility tool,advanced,none,
@@ -591,12 +591,12 @@ Networking,Simulate lag and packet loss while testing,Network Simulator,Network 
 2D,Group draw order into named sorting layers,Sorting Layers,,common,done,"Project Settings → Physics → Sorting Layers; Sorting Layer on Sprite, Tilemap and Decal (P5B-133)"
 2D,View the game through an orthographic camera,Orthographic Camera,Orthographic projection,common,done,Object → 2D → 2D Camera
 2D,Edit the scene in a flat 2D view,Scene view 2D mode,Orthographic viewport,common,done,2D button on the Scene view bar
-2D,Give sprites physics bodies and colliders,Rigidbody 2D and Collider 2D,Paper2D sprite collision,common,partial,"3D bodies frozen to the plane; no polygon, edge or composite 2D colliders"
+2D,Give sprites physics bodies and colliders,Rigidbody 2D and Collider 2D,Paper2D sprite collision,common,done,3D bodies frozen to the plane; Box and Sphere and Capsule and Polygon outlines (P5B-218); no edge collider
 2D,Make one-way platforms,Platform Effector 2D,,common,done,Collider One Way and Tilemap One Way Tiles; drop_through from Lua (P5B-133)
 2D,Paint a level with tiles from a palette,Tilemap and Tile Palette,Paper2D Tile Map editor,common,done,"Tilemap brush, one Undo per stroke; platformer-2d sample"
 2D,Make painted tiles solid,Tilemap Collider 2D,Tile Set collision,common,done,Tilemap Collision merges cells into boxes
 2D,Fill areas of a tilemap with box or bucket tools,Tile Palette Box and Fill tools,Tile Map Fill tool,common,done,"Tile Palette Box and Fill, one Undo step each; MCP flood (P5B-133)"
-2D,Stack several tile layers in one map,Tilemap layers under a Grid,Tile Map layers,common,partial,Separate Tilemap objects only; follow-ups: tilemap layers left out
+2D,Stack several tile layers in one map,Tilemap layers under a Grid,Tile Map layers,common,done,Up to 8 named layers in a Tilemap with order and visible and collision switches (P5B-218)
 2D,Set or clear tiles from script,Tilemap.SetTile,Set Tile,common,done,Tilemap:set_cell and set_cells; not saved with the game (P5B-133)
 2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,done,"Rule Tiles: a 4 × 4 block picked by four neighbours; no inner corners, random or animated tiles (P5B-166)"
 2D,Animate tiles,Animated Tile,,advanced,none,

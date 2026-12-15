@@ -1057,8 +1057,20 @@ survive scene loads and restarts. A new Play session clears the script pause.
 | `host.audio.bus_high_pass(name)` | Read the committed high-pass cutoff in hertz, or `nil` without a filter. |
 | `host.audio.set_bus_reverb(name, amount)` | Stage reverb on a bus: `amount` from 0 to 1 is the share of the bus that rings on, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. Inside an Audio Reverb Zone for the bus, the zone's amount replaces this one; across the zone's Blend Distance the reverb moves from the zone's amount back to this one. |
 | `host.audio.bus_reverb(name)` | Read the committed reverb amount: the bus's own, set in Project Settings or by `set_bus_reverb`, not what a zone gives it. |
-| `host.audio.set_bus_echo(name, amount)` | Stage an echo on a bus: `amount` from 0 to 1 is the share of the bus that is repeated a third of a second later, each repeat quieter, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. |
+| `host.audio.set_bus_echo(name, amount)` | Stage an echo on a bus: `amount` from 0 to 1 is the share of the bus that is repeated after its echo time (330 ms unless set), each repeat quieter, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. |
 | `host.audio.bus_echo(name)` | Read the committed echo amount. |
+| `host.audio.set_bus_reverb_size(name, size)` | Stage how long a bus's reverb rings: 0 is a small room, 1 a long hall, 0.5 the default. The change glides in, lasts for the session and is not saved. Master cannot have it. |
+| `host.audio.bus_reverb_size(name)` | Read the committed reverb Size. |
+| `host.audio.set_bus_reverb_damping(name, damping)` | Stage how quickly a bus's reverb tail loses its highs, 0 to 1 (0.1 by default). Master cannot have it. |
+| `host.audio.bus_reverb_damping(name)` | Read the committed reverb Damping. |
+| `host.audio.set_bus_echo_time(name, ms)` | Stage the time from a sound to its first repeat, and between repeats: 20 to 1000 milliseconds (330 by default). The repeats cross over to the new time in 50 ms without a click; repeats already in the echo come at the new time. Master cannot have it. |
+| `host.audio.bus_echo_time(name)` | Read the committed echo time in milliseconds. |
+| `host.audio.set_bus_echo_feedback(name, db)` | Stage how much quieter each repeat is than the one before: -40 to -1 dB (-7 by default). Master cannot have it. |
+| `host.audio.bus_echo_feedback(name)` | Read the committed echo feedback in decibels. |
+| `host.audio.set_bus_eq(name, fields)` | Stage a bus's three-band equaliser. `fields` is a table of any of `low_hz`, `low_db`, `mid_hz`, `mid_db`, `mid_octaves`, `high_hz` and `high_db`; fields left out keep their values, or the defaults (200, 0, 1000, 0, 1, 5000, 0) on a bus without one. Frequencies are 20 to 20000 Hz, gains -24 to 24 dB, the width 0.1 to 4 octaves. `nil` removes it. A band at 0 dB changes nothing. Master may have one. |
+| `host.audio.bus_eq(name)` | Read the committed equaliser as a table of those seven fields, or `nil` without one. |
+| `host.audio.set_bus_compressor(name, fields)` | Stage a bus's compressor. `fields` is a table of any of `threshold_db` (-60 to 0), `ratio` (1 to 20), `attack_ms` (0.1 to 500), `release_ms` (1 to 5000) and `makeup_db` (0 to 24); fields left out keep their values, or the defaults (-18, 4, 10, 150, 0). `nil` removes it. Master may have one. |
+| `host.audio.bus_compressor(name)` | Read the committed compressor as a table of those five fields, or `nil` without one. |
 | `host.audio.set_paused(paused)` | Stage a Boolean game-audio pause. The UI bus stays active during game pause. |
 | `host.audio.fade_bus(name, volume, seconds)` | Move a bus to a gain from 0 to 1 over 0 to 600 seconds, from the level it has reached. The target is saved, not a level on the way. A later `set_bus_volume` or `fade_bus` takes over from where the fade got to. The fade counts real time and waits while game audio is paused, except on Master and UI. |
 | `host.audio.crossfade(from, to, seconds)` | Fade the Audio Source `from` out and stop it, and fade `to` in, over 0 to 600 seconds. `to` starts from silence if it is stopped, or from its level if it is playing. Both follow equal-power curves, so the total loudness stays level while they cross. `from` and `to` must be different sources. |
@@ -1446,11 +1458,15 @@ like moved objects, Play and a built game start again from the scene's
 cells. A script that wants them kept stores them with
 `host.save` and sets them again in `on_start`.
 
+Each call takes an optional layer name last. Without one it uses the map's
+first layer; a name the map does not have raises an error that lists its
+layers. Hidden layers can be read and set.
+
 | Signature | Behavior |
 | --- | --- |
-| `Tilemap:get_cell(x, y)` | The tile in a cell, including a change set earlier in this tick: 0 when empty or outside the map, otherwise n for the sheet's cell n − 1, counted left to right, then top to bottom. |
-| `Tilemap:set_cell(x, y, tile)` | Sets one cell to `tile`, from 0 (empty) to the sheet's Columns × Rows. `x`, `y` and `tile` are whole numbers. |
-| `Tilemap:set_cells(x0, y0, x1, y1, tile)` | Sets every cell of the rectangle with corners (x0, y0) and (x1, y1), both inside the map, to `tile`. |
+| `Tilemap:get_cell(x, y [, layer])` | The tile in a cell, including a change set earlier in this tick: 0 when empty or outside the map, otherwise n for the sheet's cell n − 1, counted left to right, then top to bottom. |
+| `Tilemap:set_cell(x, y, tile [, layer])` | Sets one cell to `tile`, from 0 (empty) to the sheet's Columns × Rows. `x`, `y` and `tile` are whole numbers. |
+| `Tilemap:set_cells(x0, y0, x1, y1, tile [, layer])` | Sets every cell of the rectangle with corners (x0, y0) and (x1, y1), both inside the map, to `tile`. |
 
 ### Water
 

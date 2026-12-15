@@ -310,8 +310,8 @@ pub(crate) struct PhysicsState {
     /// Whether a Dynamic body sits under another Dynamic body, so the
     /// write-back must pose children from their parents' new poses.
     chained_dynamic: bool,
-    /// Objects with an enabled Water whose Buoyancy is above 0. See
-    /// `physics_water.rs`.
+    /// Objects with a Water, whatever its Buoyancy, so raising Buoyancy
+    /// during Play lifts bodies on the next tick. See `physics_water.rs`.
     waters: Vec<usize>,
     /// One per enabled Vehicle on a Dynamic body. See `physics_vehicle.rs`.
     vehicles: Vec<vehicle::VehicleSlot>,
@@ -450,6 +450,29 @@ fn mesh_pose_and_transform(world: DMat4, rotation: DQuat, offset: [f32; 3]) -> (
         ),
         DMat4::from_quat(rotation.conjugate()) * basis,
     )
+}
+
+/// A Polygon collider as one convex prism, or a compound of them for a
+/// concave outline.
+pub(crate) fn polygon_shape(shape: &ResolvedShape) -> Option<SharedShape> {
+    let mut prisms = shape
+        .polygon_prisms()
+        .into_iter()
+        .map(|corners| {
+            let points: Vec<_> = corners.into_iter().map(Vector::from_array).collect();
+            SharedShape::convex_hull(&points)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    match prisms.len() {
+        0 => None,
+        1 => prisms.pop(),
+        _ => Some(SharedShape::compound(
+            prisms
+                .into_iter()
+                .map(|prism| (Pose::IDENTITY, prism))
+                .collect(),
+        )),
+    }
 }
 
 fn locked_axes(lock_translation: [bool; 3], lock_rotation: [bool; 3]) -> LockedAxes {
@@ -653,7 +676,7 @@ impl PhysicsState {
                             snap_to_ground: *snap_to_ground,
                         });
                     }
-                    Component::Water(water) if water.buoyancy > 0.0 => waters.push(owner_index),
+                    Component::Water(_) => waters.push(owner_index),
                     Component::Vehicle(vehicle) => {
                         authored_vehicles.push(vehicle::VehicleAuthoring {
                             owner_index,
@@ -828,6 +851,19 @@ impl PhysicsState {
                         } => ColliderBuilder::capsule_y(half_height, radius),
                         ResolvedShape::Mesh { .. } => {
                             unreachable!("mesh geometry is cooked separately")
+                        }
+                        ResolvedShape::Polygon { .. } => {
+                            let Some(shape) = polygon_shape(&resolved.shape) else {
+                                return Err(Diagnostic::plain(
+                                    DiagnosticCode::InvalidOutput,
+                                    Phase::Setup,
+                                    &format!(
+                                        "{}: the polygon collider could not be built",
+                                        slot.component_id
+                                    ),
+                                ));
+                            };
+                            ColliderBuilder::new(shape)
                         }
                     };
                     (pose, builder, None)
@@ -2167,6 +2203,9 @@ impl PhysicsState {
             for handle in self.bodies_with_forces.drain(..) {
                 if let Some(body) = self.world.bodies.get_mut(handle) {
                     body.reset_forces(false);
+                    // Water adds torque too; without this it piled up tick
+                    // after tick.
+                    body.reset_torques(false);
                 }
             }
         }

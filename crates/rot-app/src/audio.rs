@@ -11,6 +11,7 @@ use std::{
     time::Instant,
 };
 
+mod bus_effects;
 mod device;
 mod gain;
 mod meter;
@@ -190,6 +191,16 @@ impl Output {
     /// them. Empty with no device; a bus with no voices is left out.
     pub fn peaks(&self) -> BTreeMap<String, f32> {
         self.device.as_ref().map(Sink::peaks).unwrap_or_default()
+    }
+
+    /// How far each compressor pulled its bus down since the last call, in
+    /// decibels, by bus ID: Master and each bus with a compressor and
+    /// voices. Reading resets them. Empty with no device.
+    pub fn reductions(&self) -> BTreeMap<String, f32> {
+        self.device
+            .as_ref()
+            .map(Sink::reductions)
+            .unwrap_or_default()
     }
 
     /// An output that renders into memory at [`OFFLINE_SAMPLE_RATE`] and

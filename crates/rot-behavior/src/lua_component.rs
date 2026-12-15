@@ -937,6 +937,7 @@ fn build_host_table(
                 .bus_echo(name.to_str()?.as_ref())
         })?,
     )?;
+    bus_tuning::register(lua, &audio)?;
     audio.raw_set(
         "set_bus_low_pass",
         lua.create_function(|lua, (name, value): (LuaString, Value)| {
@@ -1424,6 +1425,8 @@ pub(super) struct Module {
     pub(super) source_hash: String,
 }
 
+#[path = "lua_bus_tuning.rs"]
+mod bus_tuning;
 #[path = "lua_script_calls.rs"]
 mod script_calls;
 pub(super) use script_calls::ScriptCalls;
@@ -3096,8 +3099,8 @@ pub(super) struct CallbackWrites {
     /// one-way platforms, by component ID, with the seconds.
     pub(super) drops: BTreeMap<String, f64>,
     /// Tilemap cells scripts set this tick, by component ID, in order:
-    /// `(x, y, tile)`. At most `lua_tilemap::MAX_SCRIPT_TILES` in all.
-    pub(super) tiles: BTreeMap<String, Vec<(u32, u32, u16)>>,
+    /// `(layer, x, y, tile)`. At most `lua_tilemap::MAX_SCRIPT_TILES` in all.
+    pub(super) tiles: BTreeMap<String, Vec<(usize, u32, u32, u16)>>,
 }
 
 #[derive(Clone, Copy, Default)]

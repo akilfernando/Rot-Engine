@@ -24,17 +24,276 @@ pub struct AudioBus {
     /// Share of the bus that is reverberated, 0 to 1. 0 is no reverb.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub reverb: f32,
+    /// How long the reverb rings, 0 (a small room) to 1 (a long hall).
+    #[serde(
+        default = "default_reverb_size",
+        skip_serializing_if = "is_default_reverb_size"
+    )]
+    pub reverb_size: f32,
+    /// How quickly the reverb's tail loses its highs, 0 to 1.
+    #[serde(
+        default = "default_reverb_damping",
+        skip_serializing_if = "is_default_reverb_damping"
+    )]
+    pub reverb_damping: f32,
     /// Share of the bus that is echoed, 0 to 1. 0 is no echo.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub echo: f32,
+    /// Time from a sound to its first repeat and between repeats, in ms.
+    #[serde(
+        default = "default_echo_ms",
+        skip_serializing_if = "is_default_echo_ms"
+    )]
+    pub echo_ms: f32,
+    /// How much quieter each repeat is than the one before, in dB.
+    #[serde(
+        default = "default_echo_feedback_db",
+        skip_serializing_if = "is_default_echo_feedback_db"
+    )]
+    pub echo_feedback_db: f32,
+    /// A three-band equaliser. `None` is none. Master may have one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eq: Option<BusEq>,
+    /// A compressor. `None` is none. Master may have one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compressor: Option<BusCompressor>,
 }
 
 fn is_zero(value: &f32) -> bool {
     *value == 0.0
 }
 
+/// A bus's reverb Size and Damping, and echo time and feedback, when its
+/// file leaves them out: the reverb and echo every bus had before they
+/// could be tuned.
+pub const DEFAULT_REVERB_SIZE: f32 = 0.5;
+pub const DEFAULT_REVERB_DAMPING: f32 = 0.1;
+pub const DEFAULT_ECHO_MS: f32 = 330.0;
+pub const DEFAULT_ECHO_FEEDBACK_DB: f32 = -7.0;
+/// Reverb Size and Damping.
+pub const REVERB_TUNING_RANGE: std::ops::RangeInclusive<f32> = 0.0..=1.0;
+/// Echo times, in milliseconds.
+pub const ECHO_TIME_RANGE: std::ops::RangeInclusive<f32> = 20.0..=1_000.0;
+/// Echo feedback, in decibels: each repeat at least 1 dB quieter.
+pub const ECHO_FEEDBACK_RANGE: std::ops::RangeInclusive<f32> = -40.0..=-1.0;
+
+fn default_reverb_size() -> f32 {
+    DEFAULT_REVERB_SIZE
+}
+fn is_default_reverb_size(value: &f32) -> bool {
+    *value == DEFAULT_REVERB_SIZE
+}
+fn default_reverb_damping() -> f32 {
+    DEFAULT_REVERB_DAMPING
+}
+fn is_default_reverb_damping(value: &f32) -> bool {
+    *value == DEFAULT_REVERB_DAMPING
+}
+fn default_echo_ms() -> f32 {
+    DEFAULT_ECHO_MS
+}
+fn is_default_echo_ms(value: &f32) -> bool {
+    *value == DEFAULT_ECHO_MS
+}
+fn default_echo_feedback_db() -> f32 {
+    DEFAULT_ECHO_FEEDBACK_DB
+}
+fn is_default_echo_feedback_db(value: &f32) -> bool {
+    *value == DEFAULT_ECHO_FEEDBACK_DB
+}
+
+impl AudioBus {
+    /// A bus at full volume with no effects.
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            volume: 1.0,
+            low_pass_hz: None,
+            high_pass_hz: None,
+            reverb: 0.0,
+            reverb_size: DEFAULT_REVERB_SIZE,
+            reverb_damping: DEFAULT_REVERB_DAMPING,
+            echo: 0.0,
+            echo_ms: DEFAULT_ECHO_MS,
+            echo_feedback_db: DEFAULT_ECHO_FEEDBACK_DB,
+            eq: None,
+            compressor: None,
+        }
+    }
+
+    /// Why this bus's reverb and echo tuning is refused, without the bus
+    /// name or a full stop. Master's is checked by the mixer settings.
+    pub fn validate_tuning(&self) -> Result<(), String> {
+        check(self.reverb_size, REVERB_TUNING_RANGE, "reverb size", "")?;
+        check(
+            self.reverb_damping,
+            REVERB_TUNING_RANGE,
+            "reverb damping",
+            "",
+        )?;
+        check(self.echo_ms, ECHO_TIME_RANGE, "echo time", " ms")?;
+        check(
+            self.echo_feedback_db,
+            ECHO_FEEDBACK_RANGE,
+            "echo feedback",
+            " dB",
+        )
+    }
+
+    /// Whether the reverb or the echo differs from the defaults: an amount,
+    /// a Size or Damping, or an echo time or feedback. Master may have none.
+    fn tuned(&self) -> (bool, bool) {
+        (
+            self.reverb != 0.0
+                || self.reverb_size != DEFAULT_REVERB_SIZE
+                || self.reverb_damping != DEFAULT_REVERB_DAMPING,
+            self.echo != 0.0
+                || self.echo_ms != DEFAULT_ECHO_MS
+                || self.echo_feedback_db != DEFAULT_ECHO_FEEDBACK_DB,
+        )
+    }
+}
+
 /// The cutoffs a bus's low-pass and high-pass filters accept, in hertz.
 pub const LOW_PASS_RANGE: std::ops::RangeInclusive<f32> = 20.0..=20_000.0;
+/// The frequencies an equaliser band accepts, in hertz.
+pub const EQ_FREQUENCY_RANGE: std::ops::RangeInclusive<f32> = LOW_PASS_RANGE;
+/// The gains an equaliser band accepts, in decibels.
+pub const EQ_GAIN_RANGE: std::ops::RangeInclusive<f32> = -24.0..=24.0;
+/// The widths the middle band accepts, in octaves.
+pub const EQ_WIDTH_RANGE: std::ops::RangeInclusive<f32> = 0.1..=4.0;
+/// Compressor thresholds, in decibels below full scale.
+pub const COMPRESSOR_THRESHOLD_RANGE: std::ops::RangeInclusive<f32> = -60.0..=0.0;
+/// Compressor ratios: how many decibels over the threshold go in for each
+/// that comes out.
+pub const COMPRESSOR_RATIO_RANGE: std::ops::RangeInclusive<f32> = 1.0..=20.0;
+pub const COMPRESSOR_ATTACK_RANGE: std::ops::RangeInclusive<f32> = 0.1..=500.0;
+pub const COMPRESSOR_RELEASE_RANGE: std::ops::RangeInclusive<f32> = 1.0..=5_000.0;
+pub const COMPRESSOR_MAKEUP_RANGE: std::ops::RangeInclusive<f32> = 0.0..=24.0;
+
+/// A three-band equaliser: a low shelf, a middle bell and a high shelf.
+/// A band at 0 dB changes nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct BusEq {
+    /// Where the low shelf turns, in hertz.
+    pub low_hz: f32,
+    /// How much the low shelf raises or lowers what is below it, in dB.
+    pub low_db: f32,
+    /// The centre of the middle band, in hertz.
+    pub mid_hz: f32,
+    pub mid_db: f32,
+    /// The width of the middle band, in octaves.
+    pub mid_octaves: f32,
+    /// Where the high shelf turns, in hertz.
+    pub high_hz: f32,
+    pub high_db: f32,
+}
+
+impl Default for BusEq {
+    fn default() -> Self {
+        Self {
+            low_hz: 200.0,
+            low_db: 0.0,
+            mid_hz: 1_000.0,
+            mid_db: 0.0,
+            mid_octaves: 1.0,
+            high_hz: 5_000.0,
+            high_db: 0.0,
+        }
+    }
+}
+
+/// Why `value` is refused, if it is outside `range`; `name` and `unit` say
+/// what it is, as in "EQ low gain must be between -24 and 24 dB".
+fn check(
+    value: f32,
+    range: std::ops::RangeInclusive<f32>,
+    name: &str,
+    unit: &str,
+) -> Result<(), String> {
+    if range.contains(&value) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name} must be between {} and {}{unit}",
+            range.start(),
+            range.end()
+        ))
+    }
+}
+
+impl BusEq {
+    /// Why this equaliser is refused, without the bus name or a full stop.
+    pub fn validate(&self) -> Result<(), String> {
+        check(self.low_hz, EQ_FREQUENCY_RANGE, "EQ low frequency", " Hz")?;
+        check(self.low_db, EQ_GAIN_RANGE, "EQ low gain", " dB")?;
+        check(self.mid_hz, EQ_FREQUENCY_RANGE, "EQ mid frequency", " Hz")?;
+        check(self.mid_db, EQ_GAIN_RANGE, "EQ mid gain", " dB")?;
+        check(self.mid_octaves, EQ_WIDTH_RANGE, "EQ mid width", " octaves")?;
+        check(self.high_hz, EQ_FREQUENCY_RANGE, "EQ high frequency", " Hz")?;
+        check(self.high_db, EQ_GAIN_RANGE, "EQ high gain", " dB")
+    }
+}
+
+/// A compressor: above the threshold, the level rises by one decibel for
+/// each `ratio` decibels that go in.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct BusCompressor {
+    pub threshold_db: f32,
+    pub ratio: f32,
+    /// How quickly it pulls the level down, in milliseconds.
+    pub attack_ms: f32,
+    /// How quickly it lets the level back up, in milliseconds.
+    pub release_ms: f32,
+    /// Gain added after compressing, in decibels.
+    pub makeup_db: f32,
+}
+
+impl Default for BusCompressor {
+    fn default() -> Self {
+        Self {
+            threshold_db: -18.0,
+            ratio: 4.0,
+            attack_ms: 10.0,
+            release_ms: 150.0,
+            makeup_db: 0.0,
+        }
+    }
+}
+
+impl BusCompressor {
+    /// Why this compressor is refused, without the bus name or a full stop.
+    pub fn validate(&self) -> Result<(), String> {
+        check(
+            self.threshold_db,
+            COMPRESSOR_THRESHOLD_RANGE,
+            "compressor threshold",
+            " dB",
+        )?;
+        check(self.ratio, COMPRESSOR_RATIO_RANGE, "compressor ratio", "")?;
+        check(
+            self.attack_ms,
+            COMPRESSOR_ATTACK_RANGE,
+            "compressor attack",
+            " ms",
+        )?;
+        check(
+            self.release_ms,
+            COMPRESSOR_RELEASE_RANGE,
+            "compressor release",
+            " ms",
+        )?;
+        check(
+            self.makeup_db,
+            COMPRESSOR_MAKEUP_RANGE,
+            "compressor makeup gain",
+            " dB",
+        )
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -99,15 +358,7 @@ impl Default for AudioMixerSettings {
             (UI_BUS, "UI"),
         ]
         .into_iter()
-        .map(|(id, name)| AudioBus {
-            id: id.into(),
-            name: name.into(),
-            volume: 1.0,
-            low_pass_hz: None,
-            high_pass_hz: None,
-            reverb: 0.0,
-            echo: 0.0,
-        })
+        .map(|(id, name)| AudioBus::new(id, name))
         .collect();
         Self { buses }
     }
@@ -170,7 +421,7 @@ impl AudioMixerSettings {
                     )));
                 }
             }
-            if bus.reverb > 0.0 && bus.id == MASTER_BUS {
+            if bus.tuned().0 && bus.id == MASTER_BUS {
                 return Err(SceneError::Invalid(
                     "Master cannot have reverb; add it to the other buses.".into(),
                 ));
@@ -181,10 +432,22 @@ impl AudioMixerSettings {
                     bus.name
                 )));
             }
-            if bus.echo > 0.0 && bus.id == MASTER_BUS {
+            if bus.tuned().1 && bus.id == MASTER_BUS {
                 return Err(SceneError::Invalid(
                     "Master cannot have an echo; add it to the other buses.".into(),
                 ));
+            }
+            for problem in [
+                Some(bus.validate_tuning()),
+                bus.eq.as_ref().map(BusEq::validate),
+                bus.compressor.as_ref().map(BusCompressor::validate),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                problem.map_err(|problem| {
+                    SceneError::Invalid(format!("Audio bus {:?} {problem}.", bus.name))
+                })?;
             }
             if !(0.0..=1.0).contains(&bus.volume) {
                 return Err(SceneError::Invalid(format!(
@@ -213,6 +476,207 @@ impl AudioMixerSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_without_the_new_fields_saves_the_same_bytes() {
+        let old = r#"{"buses":[{"id":"master","name":"Master","volume":0.9},{"id":"music","name":"Music","volume":1.0,"low_pass_hz":3000.0,"reverb":0.25,"echo":0.5},{"id":"sfx","name":"SFX","volume":0.5,"high_pass_hz":120.0}]}"#;
+        let read: AudioMixerSettings = serde_json::from_str(old).unwrap();
+        read.validate().unwrap();
+        assert_eq!(serde_json::to_string(&read).unwrap(), old);
+        let music = &read.buses[1];
+        assert_eq!(
+            (music.eq, music.compressor),
+            (None, None),
+            "no equaliser or compressor"
+        );
+        assert_eq!(
+            [
+                music.reverb_size,
+                music.reverb_damping,
+                music.echo_ms,
+                music.echo_feedback_db
+            ],
+            [
+                DEFAULT_REVERB_SIZE,
+                DEFAULT_REVERB_DAMPING,
+                DEFAULT_ECHO_MS,
+                DEFAULT_ECHO_FEEDBACK_DB
+            ]
+        );
+    }
+
+    #[test]
+    fn an_equaliser_is_optional_ranged_and_allowed_on_master() {
+        let with = |bus: usize, eq: BusEq| {
+            let mut settings = AudioMixerSettings::default();
+            settings.buses[bus].eq = Some(eq);
+            settings
+        };
+        for bus in [0, 1] {
+            let settings = with(
+                bus,
+                BusEq {
+                    low_db: -12.0,
+                    mid_octaves: 4.0,
+                    high_hz: 20_000.0,
+                    ..BusEq::default()
+                },
+            );
+            settings.validate().unwrap();
+            let text = serde_json::to_string(&settings).unwrap();
+            assert!(
+                text.contains(r#""eq":{"low_hz":200.0,"low_db":-12.0"#),
+                "{text}"
+            );
+            assert_eq!(
+                serde_json::from_str::<AudioMixerSettings>(&text).unwrap(),
+                settings
+            );
+        }
+        // A file may give only some bands; the rest are flat.
+        let partial: BusEq = serde_json::from_str(r#"{"mid_db":3.0}"#).unwrap();
+        assert_eq!(
+            partial,
+            BusEq {
+                mid_db: 3.0,
+                ..BusEq::default()
+            }
+        );
+        assert!(serde_json::from_str::<BusEq>(r#"{"bass_db":3.0}"#).is_err());
+        let bad = [
+            BusEq {
+                low_db: 24.5,
+                ..BusEq::default()
+            },
+            BusEq {
+                high_db: -25.0,
+                ..BusEq::default()
+            },
+            BusEq {
+                mid_hz: 19.0,
+                ..BusEq::default()
+            },
+            BusEq {
+                low_hz: f32::NAN,
+                ..BusEq::default()
+            },
+            BusEq {
+                mid_octaves: 0.05,
+                ..BusEq::default()
+            },
+            BusEq {
+                mid_db: f32::INFINITY,
+                ..BusEq::default()
+            },
+        ];
+        for eq in bad {
+            let error = with(1, eq).validate().unwrap_err().to_string();
+            assert!(error.contains(": Audio bus \"Music\" EQ"), "{error}");
+        }
+        assert_eq!(
+            with(1, bad[0]).validate().unwrap_err().to_string(),
+            "invalid scene: Audio bus \"Music\" EQ low gain must be between -24 and 24 dB."
+        );
+    }
+
+    #[test]
+    fn a_compressor_is_optional_ranged_and_allowed_on_master() {
+        let with = |bus: usize, compressor: BusCompressor| {
+            let mut settings = AudioMixerSettings::default();
+            settings.buses[bus].compressor = Some(compressor);
+            settings
+        };
+        for bus in [0, 2] {
+            let settings = with(bus, BusCompressor::default());
+            settings.validate().unwrap();
+            let text = serde_json::to_string(&settings).unwrap();
+            assert!(text.contains(
+                r#""compressor":{"threshold_db":-18.0,"ratio":4.0,"attack_ms":10.0,"release_ms":150.0,"makeup_db":0.0}"#
+            ), "{text}");
+        }
+        let bad = [
+            BusCompressor {
+                threshold_db: 1.0,
+                ..BusCompressor::default()
+            },
+            BusCompressor {
+                ratio: 0.5,
+                ..BusCompressor::default()
+            },
+            BusCompressor {
+                ratio: 21.0,
+                ..BusCompressor::default()
+            },
+            BusCompressor {
+                attack_ms: 0.0,
+                ..BusCompressor::default()
+            },
+            BusCompressor {
+                release_ms: 6_000.0,
+                ..BusCompressor::default()
+            },
+            BusCompressor {
+                makeup_db: -1.0,
+                ..BusCompressor::default()
+            },
+            BusCompressor {
+                makeup_db: f32::NAN,
+                ..BusCompressor::default()
+            },
+        ];
+        for compressor in bad {
+            let error = with(0, compressor).validate().unwrap_err().to_string();
+            assert!(
+                error.contains(": Audio bus \"Master\" compressor"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn reverb_and_echo_tuning_is_ranged_left_out_at_default_and_not_for_master() {
+        let with = |bus: usize, change: fn(&mut AudioBus)| {
+            let mut settings = AudioMixerSettings::default();
+            change(&mut settings.buses[bus]);
+            settings
+        };
+        let tuned = with(1, |bus| {
+            bus.reverb_size = 0.9;
+            bus.reverb_damping = 0.6;
+            bus.echo_ms = 120.0;
+            bus.echo_feedback_db = -2.0;
+        });
+        tuned.validate().unwrap();
+        let text = serde_json::to_string(&tuned).unwrap();
+        assert!(
+            text.contains(
+                r#""reverb_size":0.9,"reverb_damping":0.6,"echo_ms":120.0,"echo_feedback_db":-2.0"#
+            ),
+            "{text}"
+        );
+        assert_eq!(
+            serde_json::from_str::<AudioMixerSettings>(&text).unwrap(),
+            tuned
+        );
+        let out_of_range: [fn(&mut AudioBus); 8] = [
+            |bus| bus.reverb_size = 1.1,
+            |bus| bus.reverb_size = -0.1,
+            |bus| bus.reverb_damping = 1.5,
+            |bus| bus.echo_ms = 19.0,
+            |bus| bus.echo_ms = 1_001.0,
+            |bus| bus.echo_feedback_db = 0.0,
+            |bus| bus.echo_feedback_db = -41.0,
+            |bus| bus.echo_ms = f32::NAN,
+        ];
+        for change in out_of_range {
+            assert!(with(1, change).validate().is_err());
+        }
+        // Master has no reverb or echo, so it takes no tuning either.
+        let error = with(0, |bus| bus.reverb_size = 0.8).validate().unwrap_err();
+        assert!(error.to_string().contains("Master cannot have reverb"));
+        let error = with(0, |bus| bus.echo_ms = 100.0).validate().unwrap_err();
+        assert!(error.to_string().contains("Master cannot have an echo"));
+    }
 
     #[test]
     fn echo_is_left_out_at_zero_ranged_and_not_for_master() {

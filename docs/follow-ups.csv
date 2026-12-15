@@ -1,6 +1,6 @@
 area,kind,item,from,size,status
-Audio,left out,"Reverb size and decay, echo time and feedback controls",,package,open
-Audio,left out,A parametric EQ and effects on the Master bus,,package,open
+Audio,left out,"Reverb size and decay, echo time and feedback controls",,package,done
+Audio,left out,A parametric EQ and effects on the Master bus,,package,done
 Audio,left out,Mixer snapshots,,package,open
 Audio,not verified,"Nobody has listened to bus effects; tests measure rendered audio only, and no build with one was captured",,user,open
 Shaders,left out,"Animate Materials in the Game view's edit preview, and remembering the setting",,small,open
@@ -53,7 +53,7 @@ Extensibility,not verified,"Script Panels: keyboard reach, scale 1.5 and the pal
 Extensibility,not verified,`refresh_prefab` inside a rollback is untested,,small,done
 Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Prefab Mode",R-REDO,small,done
 2D,left out,Rule tiles and animated tiles,,package,open
-2D,left out,Tilemap layers inside one Tilemap,,package,open
+2D,left out,Tilemap layers inside one Tilemap,,package,done
 2D,left out,Sorting layers,,package,done
 2D,left out,Named sprite clips and an edit-mode animation preview,,package,done
 2D,left out,A Character Controller plane lock,,small,open
@@ -71,15 +71,15 @@ Physics,left out,"Joint position and spring drives, Ball joints, breakable joint
 Physics,flaw,"Joint Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard",,small,done
 Physics,flaw,Scripts that set a motor velocity reversed in P5B-61; only files were converted,P5B-61,small,open
 Timeline and cinematics,left out,"Curves, multi-select, Animator state previews, clips without states, event parameters, reusable sequence assets",,package,open
-"Terrain, foliage, water",left out,Water sun glint and vertex waves,,package,open
+"Terrain, foliage, water",left out,Water sun glint,,package,open
 "Terrain, foliage, water",flaw,Water looks quilted from above,,small,open
 "Terrain, foliage, water",not verified,Water was never run in a built game (also buoyancy and foam),"P5B-80, 97, 100",small,done
 "Terrain, foliage, water",not verified,Water in a second camera or render texture is unprobed,R-CAM-TIME,small,open
 "Terrain, foliage, water",not verified,P5B-88 measured the frame about 3% slower without water in a noisy run,P5B-88,small,open
 "Terrain, foliage, water",flaw,"Foam reads as a thin stylised band with a regular scalloped edge, not lacy foam",P5B-100,small,open
 "Terrain, foliage, water",not verified,Foam's cost per water pixel was not timed in release,P5B-100,small,open
-"Terrain, foliage, water",flaw,"Lift acts at the centre of mass, so a floating body tumbles and never rights itself",P5B-97,package,open
-"Terrain, foliage, water",flaw,Raising Buoyancy from 0 during Play needs a physics rebuild,P5B-97,small,open
+"Terrain, foliage, water",flaw,"Lift acts at the centre of mass, so a floating body tumbles and never rights itself",P5B-97,package,done
+"Terrain, foliage, water",flaw,Raising Buoyancy from 0 during Play needs a physics rebuild,P5B-97,small,done
 "Terrain, foliage, water",left out,"Large worlds: a grid above 257 × 257 with chunks and level of detail (LOD alone buys little at 131,072 triangles)",,package,open
 "Terrain, foliage, water",left out,Per-layer normal maps and a height field collider,,package,open
 "Terrain, foliage, water",not verified,Shift-click and the menu-bar Terrain from Selected Image in a focused window,,user,open
@@ -807,3 +807,24 @@ Scripting,not verified,"A group's dropped fields leave the scene file only when 
 Scripting,not verified,"Editing one group field with several objects selected was not tried; group rows follow the single-field rule by reasoning",P5B-217,small,open
 Scenes and game flow,left out,"on_carry data does not travel with a scene the network session host chooses, as kept objects do not",P5B-217,small,open
 Scenes and game flow,not verified,"The group foldout and on_carry were checked with injected events and tests, not by a person in the editor",P5B-217,user,open
+2D,not verified,"No human walkthrough of the Tilemap Layers list or Polygon point editing; only injected ui_drive input and in-process tests",P5B-218,user,open
+2D,left out,"Fit to Sprite has no MCP operation (one would grow the advertised tool list); AI apps write Polygon points directly",P5B-218,small,open
+2D,left out,"Polygon points and depth are not edited across a multi-selection; only switching the shape is",P5B-218,small,open
+2D,flaw,"With friction 0.5 a rotation-locked dynamic box creeps down a 14-degree slope, rotated Box and Polygon alike; friction 1 holds it",P5B-218,small,open
+2D,left out,"One Way on a Polygon Collider is not tested; it goes through the same per-collider contact rule as other shapes",P5B-218,small,open
+2D,not verified,"Four full 256x256 layers timed only in debug at load 14 (Intel): 154 ms mesh build, 148 ms per draw vs 81 ms empty; no release or quiet figure",P5B-218,small,open
+2D,not verified,"A four-layer 256x256 Tilemap took 4.3 s to draw its first frame in a debug build under load (Intel); later frames 148 ms; first-frame cost in release is unmeasured",P5B-218,small,open
+"Terrain, foliage, water",flaw,"Buoyancy treats a body as the box around its colliders, so a ball floats like a cube and turns toward its own level",P5B-220,small,open
+"Terrain, foliage, water",left out,"The water grid stops at 128 by 128 cells, so a large surface shows its shortest waves only in its shading; chunks or LOD would fix it",P5B-220,package,open
+"Terrain, foliage, water",left out,"Grid density is set from Size before the object's scale, so a scaled-up pond has coarser cells than its waves need",P5B-220,small,open
+"Terrain, foliage, water",left out,"Picking and the Scene view's vertex snap use the water at rest, not the moved surface",P5B-220,small,open
+"Terrain, foliage, water",flaw,"A moving water grid at its 128 by 128 cap costs about 4 ms more GPU time at 1080p on an Intel iGPU, noisy debug-build run",P5B-220,small,open
+"Terrain, foliage, water",not verified,"Nobody has watched the pond's waves move or the raft right itself; driven screenshots and tests only",P5B-220,user,open
+"Terrain, foliage, water",not verified,"On waves the raft sample is held to a late average lean under 8 degrees, not the 3 degrees asked for; calm water is held to 3",P5B-220,small,open
+"Terrain, foliage, water",not verified,"200 floating bodies: step 0.344 ms median of which water 0.146 ms (release; load 6); no budget row yet",P5B-220,small,open
+Audio,not verified,"Nobody has listened to the bus EQ, compressor or reverb and echo tuning, or to Harbor Bell with them; tests measure rendered audio only",P5B-223,user,open
+Audio,left out,"The Audio Mixer pane shows a compressor's reduction but does not edit EQ, compressor or reverb and echo tuning; the Audio page does",P5B-223,small,open
+Audio,left out,"The EQ has three fixed bands and the compressor no knee, sidechain or lookahead; effect order on a bus is fixed",P5B-223,package,open
+Audio,left out,Compressor reduction is not readable through MCP or Lua; only the Audio Mixer pane shows it,P5B-223,small,open
+Audio,flaw,"On the Audio page a Master compressor's line wraps Release back to the left edge",P5B-223,small,open
+Audio,not verified,"Every bus effect on four buses: 58 ms to render 1 s of 48 kHz audio vs 53 ms with none; scaled from an 8 kHz render in release at load 8",P5B-223,small,open

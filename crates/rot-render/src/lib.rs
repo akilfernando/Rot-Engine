@@ -4293,15 +4293,9 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 }
             });
         // A material that moves vertices may take them up to
-        // MAX_VERTEX_OFFSET outside the rest shape on each axis.
-        let vertex_pad = if material
-            .and_then(|material| material.surface_shader.as_deref())
-            .is_some_and(material_shader::moves_vertices)
-        {
-            material_shader::MAX_VERTEX_OFFSET
-        } else {
-            0.0
-        };
+        // MAX_VERTEX_OFFSET outside the rest shape on each axis; water up
+        // to its Wave Height.
+        let vertex_pad = material.map_or(0.0, material_shader::vertex_reach);
         // Before culling, so an object that comes into view knows where
         // it was. Blended draws and moved vertices draw no vectors.
         if let (Some(velocity), Some(occurrence)) = (velocity.as_mut(), occurrence) {

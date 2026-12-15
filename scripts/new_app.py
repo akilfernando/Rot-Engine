@@ -94,6 +94,8 @@ TEST_INPUTS = (
     "examples/content/visual-script/Assets/Spinner.vscript",
     # The chase camera's input actions are stored beside the scene.
     "examples/content/chase-camera/.rot-project.json",
+    # Harbor Bell's Music EQ and Master compressor are stored beside the scene.
+    "examples/content/harbor-bell/.rot-project.json",
     "examples/content/harbor-bell/README.md",
     "examples/content/harbor-bell/Music/Harbor.rotsong",
     "examples/content/harbor-bell/Assets/Harbor.wav",

@@ -53,7 +53,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "water",
 ];
 const PARTICLE_SHAPES: &[&str] = &["cone", "sphere", "box"];
-pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "mesh"];
+pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "mesh", "polygon"];
 
 fn required(kind: &str, range: &str) -> Value {
     json!({"kind": kind, "required": true, "range": range})
@@ -454,7 +454,7 @@ pub fn catalog() -> Value {
         "collider": {
             "role": required("enum", "blocker or sensor"),
             "offset": required("vec3", coordinates),
-            "shape": required("object", "{type:box, half_extents:[x,y,z]}, {type:sphere, radius:r}, {type:capsule, radius:r, height:h}, or {type:mesh, convex?:boolean}. Half extents and radius 0.001..1000; capsule full Y height from twice the radius to 2000. Mesh convex defaults to false and uses the first Mesh Renderer on the same object. Dynamic bodies always use the hull."),
+            "shape": required("object", "{type:box, half_extents:[x,y,z]}, {type:sphere, radius:r}, {type:capsule, radius:r, height:h}, {type:mesh, convex?:boolean}, or {type:polygon, points:[[x,y],...], depth?:d}. Half extents, radius and depth 0.001..1000; capsule full Y height from twice the radius to 2000. Mesh convex defaults to false and uses the first Mesh Renderer on the same object. Dynamic bodies always use the hull. Polygon: 3..32 points in -1000..1000 in the object's XY plane, either way round, concave allowed, edges must not cross; depth defaults to 1 along Z."),
             "friction": optional("number", crate::DEFAULT_COLLIDER_FRICTION, "0..1. Ignored while material is set."),
             "bounciness": optional("number", 0, "0..1. Ignored while material is set."),
             "material": optional("ID or null", Value::Null, "Asset ID of a Physics Material file (.physmat.json, see project_physics_material_create). Its friction, bounciness and combine rules replace this collider's own; editing the file changes every collider that names it. A missing file stops Play with an error naming it. null or omitted uses friction and bounciness here, combining friction by minimum and bounciness by maximum."),
@@ -548,8 +548,9 @@ pub fn catalog() -> Value {
         "width": optional("integer", tilemap.width, "1..256 cells across"),
         "height": optional("integer", tilemap.height, "1..256 cells up"),
         "cells": optional("string", "", "Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}, or flood:[x,y,tile] alone to set the cells joined side by side to (x,y) holding its tile (any tile of one rule tile counts as one), as the Tile Palette's Fill; tile 0 erases. With rule_tile:<name>, any non-zero tile paints that rule tile and neighbours re-pick. scene_components_inspect returns rows, bottom first; page with placements_offset."),
-        "collision": optional("boolean", tilemap.collision, "Painted cells block like Box Colliders 1 unit deep."),
-        "one_way_tiles": optional("array", tilemap.one_way_tiles, "Up to 64 distinct tile numbers, as in cells (1..columns*rows), whose cells are one-way platforms: bodies land on them from above and pass through from below and the sides. Needs collision."),
+        "collision": optional("boolean", false, "Painted cells block like Box Colliders 1 unit deep."),
+        "layers": optional("array", json!([]), "1..8 {name:1..64 bytes, unique, cells?:as cells, order?:integer added to sorting_order, visible?:boolean (default true), collision?:boolean}, drawn first to last; a hidden layer neither draws nor takes paint. Omit for one layer named Layer 1 kept in the top-level cells and collision, which must then be absent. paint_tiles takes layer:<name>; without it, the first layer."),
+        "one_way_tiles": optional("array", tilemap.one_way_tiles, "Up to 64 distinct tile numbers, as in cells (1..columns*rows), whose cells are one-way platforms: bodies land on them from above and pass through from below and the sides. Needs collision on the cell's layer."),
         "rule_tiles": optional("array", tilemap.rule_tiles, "Up to 16 {name:1..64 bytes, unique, tile:the top-left tile number of a 4x4 block of the sheet}; blocks fit the sheet and do not overlap. A cell whose tile lies in a block belongs to that rule tile and shows the block piece its up/right/down/left neighbours of the same rule tile pick. Block rows top to bottom: a 3x3 patch of corners, edges and centre, a vertical strip in column 4, a horizontal strip in row 4, the single tile at the bottom right. Paint with paint_tiles rule_tile."),
         "sorting_order": optional("integer", tilemap.sorting_order, "-32768..32767, as sprite_renderer"),
         "sorting_layer": optional("integer", tilemap.sorting_layer, "Sorting Layer ID, as sprite_renderer"),
@@ -600,7 +601,7 @@ pub fn catalog() -> Value {
     });
     let water = crate::water::Water::default();
     catalog["water"] = json!({
-        "size": optional("number[2]", water.size, "Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A flat, lit, see-through surface over the object's XZ plane; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only."),
+        "size": optional("number[2]", water.size, "Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A lit, see-through surface over the object's XZ plane that its waves move; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only."),
         "color": optional("RGB", water.color, "Colour of shallow water, linear 0..1."),
         "deep_color": optional("RGB", water.deep_color, "Colour where the ground is far below; troughs lean toward it. Linear 0..1."),
         "clarity": optional("number", water.clarity, "0.05..100 metres of depth at which the colour reaches deep_color."),
@@ -611,7 +612,7 @@ pub fn catalog() -> Value {
         "wave_length": optional("number", water.wave_length, "0.1..10000 scene units, crest to crest of the longest of three waves."),
         "wave_speed": optional("number", water.wave_speed, "0..1000 scene units per second. Waves move with the Play clock."),
         "direction": optional("number", water.direction, "-360..360 degrees the waves travel: 0 is +X, 90 is +Z."),
-        "buoyancy": optional("number", water.buoyancy, "0..10. Lifts Dynamic rigid bodies whose centre is over the surface, with the waves: 1 floats any body half submerged, below 0.5 sinks slowly, 0 is off. The Inspector's Add Component starts at 1."),
+        "buoyancy": optional("number", water.buoyancy, "0..10. Lifts Dynamic rigid bodies whose centre is over the surface, on nine points, so they tilt with the waves and right themselves: 1 floats any body half submerged, below 0.5 sinks slowly, 0 is off. The Inspector's Add Component starts at 1."),
         "drag": optional("number", water.drag, "0..20 per second. Slows the speed and spin of bodies in the water so they settle."),
         "foam": optional("number", water.foam, "0..10 metres of depth the foam line covers where the water meets the ground and around anything standing in it; 0 is none. The Inspector's Add Component starts at 0.15."),
         "foam_color": optional("RGB", water.foam_color, "Colour of the shore foam and whitecaps, linear 0..1."),
@@ -910,8 +911,11 @@ mod tests {
             }),
             Component::Tilemap(crate::tilemap::Tilemap {
                 texture: Some("tiles".into()),
-                cells: crate::tilemap::TileCells::new(vec![1; 128]),
-                collision: true,
+                layers: vec![crate::tilemap::TileLayer {
+                    cells: crate::tilemap::TileCells::new(vec![1; 128]),
+                    collision: true,
+                    ..crate::tilemap::TileLayer::new(crate::tilemap::TileLayer::FIRST_NAME)
+                }],
                 one_way_tiles: vec![1],
                 columns: 4,
                 rows: 4,
@@ -1250,12 +1254,17 @@ mod tests {
             height: 3.,
         };
         let mesh = ColliderShape::Mesh { convex: true };
-        let shape_names = [box_shape, sphere_shape, capsule, mesh].map(|shape| {
+        let polygon = ColliderShape::Polygon {
+            points: crate::Outline::default(),
+            depth: 1.0,
+        };
+        let shape_names = [box_shape, sphere_shape, capsule, mesh, polygon].map(|shape| {
             let name = match shape {
                 ColliderShape::Box { .. } => "box",
                 ColliderShape::Sphere { .. } => "sphere",
                 ColliderShape::Capsule { .. } => "capsule",
                 ColliderShape::Mesh { .. } => "mesh",
+                ColliderShape::Polygon { .. } => "polygon",
             };
             assert_eq!(serde_json::to_value(shape).unwrap()["type"], name);
             name
@@ -1291,7 +1300,13 @@ mod tests {
                     crate::MAX_ANIMATOR_LAYERS
                 );
             }
-            let fields = catalog[&component.id].as_object().unwrap();
+            let mut fields = catalog[&component.id].as_object().unwrap().clone();
+            if component.id == "tilemap" {
+                // One layer saves at the top; `layers` replaces cells and
+                // collision when there are more (tilemap.rs tests both).
+                fields.remove("layers");
+            }
+            let fields = &fields;
             let encoded = wire.as_object().unwrap();
             assert_eq!(
                 fields.keys().collect::<Vec<_>>(),

@@ -144,6 +144,7 @@ impl Tilemap {
     /// cells pick again. An unknown rule name is refused.
     pub fn painted_with_rules(
         &self,
+        layer: usize,
         edits: impl IntoIterator<Item = (u32, u32, u16)>,
         rule: Option<&str>,
     ) -> Result<TileCells, String> {
@@ -157,7 +158,7 @@ impl Tilemap {
             ),
         };
         if self.rule_tiles.is_empty() {
-            return self.painted(edits);
+            return self.painted(layer, edits);
         }
         let placeholder = rule.map(|index| self.rule_tiles[index].tile);
         let edits: Vec<_> = edits
@@ -167,7 +168,7 @@ impl Tilemap {
                 _ => (x, y, tile),
             })
             .collect();
-        let painted = self.painted(edits.iter().copied())?;
+        let painted = self.painted(layer, edits.iter().copied())?;
         let mut cells = painted.as_slice().to_vec();
         let (width, height) = (self.width, self.height);
         let at = |x: u32, y: u32| (y * width + x) as usize;

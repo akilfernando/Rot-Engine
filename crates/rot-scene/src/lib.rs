@@ -169,6 +169,8 @@ pub use collider::{
     Collider, ColliderRole, ColliderShape, OneWay, ResolvedCollider, ResolvedShape,
     DEFAULT_COLLIDER_FRICTION,
 };
+pub mod collider_polygon;
+pub use collider_polygon::Outline;
 pub use lighting::*;
 pub mod light_probe;
 mod reflection_probe;

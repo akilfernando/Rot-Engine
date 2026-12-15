@@ -13,8 +13,12 @@ pub use rules::RuleTile;
 
 /// Paints cells of a sheet texture on a grid in the object's XY plane.
 /// Cell (0, 0)'s bottom-left corner is the object's origin; rows count up.
+///
+/// The grid holds 1 to 8 layers, each with its own cells, drawn in list
+/// order. A map with one plain layer saves its cells and Collision at the
+/// top, as before layers; with more, they save under `layers`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(try_from = "TilemapFile", into = "TilemapFile")]
 pub struct Tilemap {
     /// The tile sheet, or none for plain squares.
     pub texture: Option<String>,
@@ -28,34 +32,176 @@ pub struct Tilemap {
     pub width: u32,
     /// Cells up, 1 to 256.
     pub height: u32,
-    /// Row 0 first, at the bottom. 0 is empty; n shows sheet tile n - 1,
-    /// counted left to right, then top to bottom.
-    #[serde(skip_serializing_if = "TileCells::is_empty")]
-    pub cells: TileCells,
-    /// Painted cells block like Box Colliders one unit deep.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub collision: bool,
+    /// The layers, drawn first to last. Never empty.
+    pub layers: Vec<TileLayer>,
     /// Tile numbers, as in `cells`, whose cells are one-way platforms:
     /// bodies land on them from above and pass through from below and the
-    /// sides. Only with Collision.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// sides. Only on layers with Collision.
     pub one_way_tiles: Vec<u16>,
     /// Named 4 × 4 blocks of the sheet whose cells pick their tile from
     /// their neighbours as they are painted.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rule_tiles: Vec<RuleTile>,
     /// Higher draws over lower, before distance is considered.
-    #[serde(skip_serializing_if = "is_zero_order")]
     pub sorting_order: i32,
     /// The project Sorting Layer by ID; layers draw before Sorting Order.
-    #[serde(skip_serializing_if = "crate::sorting_layers::is_default_layer")]
     pub sorting_layer: u32,
     /// Multiplies the texture, alpha included.
     pub color: [f32; 4],
 }
 
+/// One layer of a Tilemap's grid.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TileLayer {
+    pub name: String,
+    /// Row 0 first, at the bottom. 0 is empty; n shows sheet tile n - 1,
+    /// counted left to right, then top to bottom.
+    #[serde(default, skip_serializing_if = "TileCells::is_empty")]
+    pub cells: TileCells,
+    /// Added to the Tilemap's Sorting Order for this layer's draw.
+    #[serde(default, skip_serializing_if = "is_zero_order")]
+    pub order: i32,
+    /// Hidden layers neither draw nor take paint.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub visible: bool,
+    /// Painted cells block like Box Colliders one unit deep.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collision: bool,
+}
+
+impl TileLayer {
+    /// The first layer's name in a new map.
+    pub const FIRST_NAME: &'static str = "Layer 1";
+
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            cells: TileCells::default(),
+            order: 0,
+            visible: true,
+            collision: false,
+        }
+    }
+
+    /// A layer that saves in the shape a map had before layers.
+    fn is_plain(&self) -> bool {
+        self.name == Self::FIRST_NAME && self.order == 0 && self.visible
+    }
+
+    /// Whether any cell holds a tile.
+    pub fn has_tiles(&self) -> bool {
+        self.cells.as_slice().iter().any(|&cell| cell != 0)
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
 fn is_zero_order(value: &i32) -> bool {
     *value == 0
+}
+
+/// The saved shape: one plain layer's cells and Collision at the top, or
+/// a `layers` list.
+#[derive(Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct TilemapFile {
+    texture: Option<String>,
+    columns: u32,
+    rows: u32,
+    cell_size: f32,
+    width: u32,
+    height: u32,
+    #[serde(skip_serializing_if = "TileCells::is_empty")]
+    cells: TileCells,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    collision: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    layers: Vec<TileLayer>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    one_way_tiles: Vec<u16>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    rule_tiles: Vec<RuleTile>,
+    #[serde(skip_serializing_if = "is_zero_order")]
+    sorting_order: i32,
+    #[serde(skip_serializing_if = "crate::sorting_layers::is_default_layer")]
+    sorting_layer: u32,
+    color: [f32; 4],
+}
+
+impl Default for TilemapFile {
+    fn default() -> Self {
+        Tilemap::default().into()
+    }
+}
+
+impl From<Tilemap> for TilemapFile {
+    fn from(map: Tilemap) -> Self {
+        let mut layers = map.layers;
+        let (cells, collision) = match layers.as_slice() {
+            [only] if only.is_plain() => {
+                let only = layers.pop().expect("one layer");
+                (only.cells, only.collision)
+            }
+            _ => (TileCells::default(), false),
+        };
+        Self {
+            texture: map.texture,
+            columns: map.columns,
+            rows: map.rows,
+            cell_size: map.cell_size,
+            width: map.width,
+            height: map.height,
+            cells,
+            collision,
+            layers,
+            one_way_tiles: map.one_way_tiles,
+            rule_tiles: map.rule_tiles,
+            sorting_order: map.sorting_order,
+            sorting_layer: map.sorting_layer,
+            color: map.color,
+        }
+    }
+}
+
+impl TryFrom<TilemapFile> for Tilemap {
+    type Error = String;
+
+    fn try_from(file: TilemapFile) -> Result<Self, String> {
+        let layers = if file.layers.is_empty() {
+            vec![TileLayer {
+                cells: file.cells,
+                collision: file.collision,
+                ..TileLayer::new(TileLayer::FIRST_NAME)
+            }]
+        } else if !file.cells.is_empty() || file.collision {
+            return Err(
+                "A Tilemap with layers keeps cells and collision in each layer, not at the top."
+                    .into(),
+            );
+        } else {
+            file.layers
+        };
+        Ok(Self {
+            texture: file.texture,
+            columns: file.columns,
+            rows: file.rows,
+            cell_size: file.cell_size,
+            width: file.width,
+            height: file.height,
+            layers,
+            one_way_tiles: file.one_way_tiles,
+            rule_tiles: file.rule_tiles,
+            sorting_order: file.sorting_order,
+            sorting_layer: file.sorting_layer,
+            color: file.color,
+        })
+    }
 }
 
 impl Default for Tilemap {
@@ -67,8 +213,7 @@ impl Default for Tilemap {
             cell_size: 1.0,
             width: 16,
             height: 8,
-            cells: TileCells::default(),
-            collision: false,
+            layers: vec![TileLayer::new(TileLayer::FIRST_NAME)],
             one_way_tiles: Vec::new(),
             rule_tiles: Vec::new(),
             sorting_order: 0,
@@ -180,6 +325,63 @@ impl Tilemap {
     pub const MAX_SHEET: u32 = 256;
     pub const CELL_SIZE: std::ops::RangeInclusive<f32> = 0.01..=32.0;
     pub const SORTING_ORDER: std::ops::RangeInclusive<i32> = -32_768..=32_767;
+    /// How many layers one map holds.
+    pub const LAYERS: std::ops::RangeInclusive<usize> = 1..=8;
+    /// Bytes in a layer's name.
+    pub const LAYER_NAME: std::ops::RangeInclusive<usize> = 1..=64;
+
+    /// Why a layer name is refused: empty, too long, padded or with
+    /// control characters.
+    pub fn valid_layer_name(name: &str) -> Result<(), String> {
+        if name.trim().is_empty() {
+            return Err("a layer needs a name".into());
+        }
+        if !Self::LAYER_NAME.contains(&name.len()) {
+            return Err(format!(
+                "layer names are at most {} bytes",
+                Self::LAYER_NAME.end()
+            ));
+        }
+        if name != name.trim() || name.chars().any(char::is_control) {
+            return Err("layer names cannot start or end with spaces".into());
+        }
+        Ok(())
+    }
+
+    /// The layer by name, or the first without one. An unknown name is
+    /// refused, listing the names there are.
+    pub fn layer_index(&self, name: Option<&str>) -> Result<usize, String> {
+        let Some(name) = name else {
+            return Ok(0);
+        };
+        self.layers
+            .iter()
+            .position(|layer| layer.name == name)
+            .ok_or_else(|| {
+                let names: Vec<_> = self.layers.iter().map(|l| l.name.as_str()).collect();
+                format!(
+                    "This Tilemap has no layer named \"{name}\"; its layers are {}.",
+                    names.join(", ")
+                )
+            })
+    }
+
+    /// A name no layer has yet: "Layer 2", "Layer 3" and so on.
+    pub fn free_layer_name(&self) -> String {
+        (1..)
+            .map(|n| format!("Layer {n}"))
+            .find(|name| !self.layers.iter().any(|layer| &layer.name == name))
+            .expect("a free name")
+    }
+
+    /// The layer's cells, or no cells for an index past the list.
+    fn layer_cells(&self, layer: usize) -> &TileCells {
+        static EMPTY: std::sync::OnceLock<TileCells> = std::sync::OnceLock::new();
+        self.layers
+            .get(layer)
+            .map(|layer| &layer.cells)
+            .unwrap_or_else(|| EMPTY.get_or_init(TileCells::default))
+    }
 
     /// Tiles in the sheet.
     pub fn tiles(&self) -> u32 {
@@ -208,13 +410,32 @@ impl Tilemap {
         if !side.contains(&self.height) {
             return Err(invalid("height"));
         }
-        let cells = self.cells.as_slice();
-        if !cells.is_empty() && cells.len() != (self.width * self.height) as usize {
-            return Err(invalid("cells"));
+        if !Self::LAYERS.contains(&self.layers.len()) {
+            return Err(invalid("layers"));
         }
         let tiles = self.tiles();
-        if cells.iter().any(|&cell| u32::from(cell) > tiles) {
-            return Err(invalid("cells"));
+        for (index, layer) in self.layers.iter().enumerate() {
+            if let Err(problem) = Self::valid_layer_name(&layer.name) {
+                return Err(SceneError::Invalid(format!(
+                    "Tilemap {id} has invalid layer name: {problem}"
+                )));
+            }
+            if self.layers[..index].iter().any(|l| l.name == layer.name) {
+                return Err(SceneError::Invalid(format!(
+                    "Tilemap {id} has two layers named \"{}\".",
+                    layer.name
+                )));
+            }
+            let cells = layer.cells.as_slice();
+            if !cells.is_empty() && cells.len() != (self.width * self.height) as usize {
+                return Err(invalid("cells"));
+            }
+            if cells.iter().any(|&cell| u32::from(cell) > tiles) {
+                return Err(invalid("cells"));
+            }
+            if !Self::SORTING_ORDER.contains(&layer.order) {
+                return Err(invalid("layer order"));
+            }
         }
         let mut one_way = self.one_way_tiles.clone();
         one_way.sort_unstable();
@@ -239,22 +460,27 @@ impl Tilemap {
         Ok(())
     }
 
-    /// The tile at a cell, 0 for empty or outside the grid.
-    pub fn cell(&self, x: u32, y: u32) -> u16 {
+    /// The tile at a cell of a layer, 0 for empty or outside the grid.
+    pub fn cell(&self, layer: usize, x: u32, y: u32) -> u16 {
         if x >= self.width || y >= self.height {
             return 0;
         }
         let index = (y * self.width + x) as usize;
-        self.cells.as_slice().get(index).copied().unwrap_or(0)
+        self.layer_cells(layer)
+            .as_slice()
+            .get(index)
+            .copied()
+            .unwrap_or(0)
     }
 
-    /// A copy with these cells set. Cells outside the grid and tiles past
-    /// the sheet are refused, naming the first.
+    /// A copy of a layer's cells with these set. Cells outside the grid and
+    /// tiles past the sheet are refused, naming the first.
     pub fn painted(
         &self,
+        layer: usize,
         edits: impl IntoIterator<Item = (u32, u32, u16)>,
     ) -> Result<TileCells, String> {
-        let mut cells = self.cells.as_slice().to_vec();
+        let mut cells = self.layer_cells(layer).as_slice().to_vec();
         cells.resize((self.width * self.height) as usize, 0);
         let tiles = self.tiles();
         for (x, y, tile) in edits {
@@ -272,46 +498,86 @@ impl Tilemap {
         Ok(TileCells::new(cells))
     }
 
-    /// The same cells on a grid of another size, kept by position.
-    pub fn resized(&self, width: u32, height: u32) -> TileCells {
-        if self.cells.is_empty() {
-            return TileCells::default();
-        }
-        let mut cells = vec![0; (width * height) as usize];
-        for y in 0..height.min(self.height) {
-            for x in 0..width.min(self.width) {
-                cells[(y * width + x) as usize] = self.cell(x, y);
+    /// Every layer's cells on a grid of another size, kept by position.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        for index in 0..self.layers.len() {
+            if self.layers[index].cells.is_empty() {
+                continue;
             }
+            let mut cells = vec![0; (width * height) as usize];
+            for y in 0..height.min(self.height) {
+                for x in 0..width.min(self.width) {
+                    cells[(y * width + x) as usize] = self.cell(index, x, y);
+                }
+            }
+            self.layers[index].cells = TileCells::new(cells);
         }
-        TileCells::new(cells)
+        self.width = width;
+        self.height = height;
     }
 
-    /// Where it draws among blended draws: Sorting Layer, then Order.
+    /// Where its first layer draws among blended draws: Sorting Layer, then
+    /// Order.
     pub fn sort_key(&self, layers: &crate::sorting_layers::SortingLayers) -> i32 {
-        layers.sort_key(self.sorting_layer, self.sorting_order)
+        self.layer_sort_key(0, layers)
     }
 
-    /// The ID its mesh and material take in a draw plan.
+    /// Where a layer draws: the Tilemap's Sorting Order plus the layer's.
+    pub fn layer_sort_key(
+        &self,
+        layer: usize,
+        layers: &crate::sorting_layers::SortingLayers,
+    ) -> i32 {
+        let offset = self.layers.get(layer).map_or(0, |layer| layer.order);
+        let order = self
+            .sorting_order
+            .saturating_add(offset)
+            .clamp(*Self::SORTING_ORDER.start(), *Self::SORTING_ORDER.end());
+        layers.sort_key(self.sorting_layer, order)
+    }
+
+    /// The ID the first layer's mesh and material take in a draw plan.
     pub fn draw_id(component_id: &str) -> String {
         format!("tilemap.{component_id}")
     }
 
-    /// Its one draw under the object's pose, naming the generated mesh and
-    /// the material by `tilemap.<component id>`, or none with nothing painted.
-    pub fn draw(
+    /// The ID a layer's mesh and material take: `tilemap.<component id>`
+    /// for the first, with `#<index>` after it for the others.
+    pub fn layer_draw_id(component_id: &str, layer: usize) -> String {
+        if layer == 0 {
+            Self::draw_id(component_id)
+        } else {
+            format!("tilemap.{component_id}#{layer}")
+        }
+    }
+
+    /// One draw per shown layer with tiles, first to last, under the
+    /// object's pose. Each names its generated mesh and material by
+    /// `layer_draw_id` and carries its sort key.
+    pub fn draws(
         &self,
         object: &crate::component_scene::ObjectNode,
         component_id: &str,
-    ) -> Option<(crate::Object, Arc<Mesh>)> {
-        let mesh = self.mesh()?;
-        let id = Self::draw_id(component_id);
-        let mut draw =
-            crate::Object::procedural(object.id.clone(), Some(object.name.clone()), None);
-        draw.transform = object.transform.clone();
-        draw.color = [1.0; 4];
-        draw.mesh = Some(id.clone());
-        draw.material = Some(id);
-        Some((draw, mesh))
+        sorting: &crate::sorting_layers::SortingLayers,
+    ) -> Vec<TileDraw> {
+        (0..self.layers.len())
+            .filter(|&index| self.layers[index].visible)
+            .filter_map(|index| {
+                let mesh = self.layer_mesh(index)?;
+                let id = Self::layer_draw_id(component_id, index);
+                let mut draw =
+                    crate::Object::procedural(object.id.clone(), Some(object.name.clone()), None);
+                draw.transform = object.transform.clone();
+                draw.color = [1.0; 4];
+                draw.mesh = Some(id.clone());
+                draw.material = Some(id);
+                Some(TileDraw {
+                    object: draw,
+                    mesh,
+                    sort_key: self.layer_sort_key(index, sorting),
+                })
+            })
+            .collect()
     }
 
     /// Unlit, blended and seen from both sides, sampling texels as squares.
@@ -329,10 +595,16 @@ impl Tilemap {
         }
     }
 
-    /// One quad per painted cell, facing +Z, or none when nothing is
-    /// painted. Built once per set of cells and layout; copies of the scene
-    /// share the result.
+    /// The first layer's mesh; see `layer_mesh`.
     pub fn mesh(&self) -> Option<Arc<Mesh>> {
+        self.layer_mesh(0)
+    }
+
+    /// One quad per painted cell of a layer, facing +Z, or none when
+    /// nothing is painted. Built once per set of cells and layout; copies
+    /// of the scene share the result.
+    pub fn layer_mesh(&self, layer: usize) -> Option<Arc<Mesh>> {
+        let cells = self.layers.get(layer)?.cells.clone();
         let key = MeshKey {
             columns: self.columns,
             rows: self.rows,
@@ -340,19 +612,19 @@ impl Tilemap {
             width: self.width,
             height: self.height,
         };
-        let mut cached = self.cells.0.mesh.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cached = cells.0.mesh.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((built, mesh)) = cached.as_ref() {
             if *built == key {
                 return mesh.clone();
             }
         }
-        let mesh = self.build_mesh().map(Arc::new);
+        let mesh = self.build_mesh(&cells).map(Arc::new);
         *cached = Some((key, mesh.clone()));
         mesh
     }
 
-    fn build_mesh(&self) -> Option<Mesh> {
-        let painted = self.cells.as_slice().iter().filter(|&&c| c != 0).count();
+    fn build_mesh(&self, cells: &TileCells) -> Option<Mesh> {
+        let painted = cells.as_slice().iter().filter(|&&c| c != 0).count();
         if painted == 0 || self.width == 0 {
             return None;
         }
@@ -364,7 +636,7 @@ impl Tilemap {
         let mut vertices = Vec::with_capacity(painted * 4);
         let mut texcoords = Vec::with_capacity(painted * 4);
         let mut indices = Vec::with_capacity(painted * 6);
-        for (index, &cell) in self.cells.as_slice().iter().enumerate() {
+        for (index, &cell) in cells.as_slice().iter().enumerate() {
             if cell == 0 {
                 continue;
             }
@@ -410,7 +682,13 @@ impl Tilemap {
     /// The cells joined to (x, y) side by side that hold its tile, or any
     /// tile of its rule tile, (x, y) first. Refused off the map, or when the region has more than `limit`
     /// cells: the walk stops there, so it never visits more.
-    pub fn region(&self, x: u32, y: u32, limit: usize) -> Result<Vec<(u32, u32)>, String> {
+    pub fn region(
+        &self,
+        layer: usize,
+        x: u32,
+        y: u32,
+        limit: usize,
+    ) -> Result<Vec<(u32, u32)>, String> {
         let (width, height) = (self.width, self.height);
         if x >= width || y >= height {
             return Err(format!(
@@ -422,7 +700,7 @@ impl Tilemap {
             Some(rule) => u32::from(u16::MAX) + 1 + rule as u32,
             None => u32::from(cell),
         };
-        let target = class(self.cell(x, y));
+        let target = class(self.cell(layer, x, y));
         let mut seen = vec![false; (width * height) as usize];
         seen[(y * width + x) as usize] = true;
         let mut stack = vec![(x, y)];
@@ -443,7 +721,7 @@ impl Tilemap {
                     continue;
                 }
                 let index = (ny * width + nx) as usize;
-                if !seen[index] && class(self.cell(nx, ny)) == target {
+                if !seen[index] && class(self.cell(layer, nx, ny)) == target {
                     seen[index] = true;
                     stack.push((nx, ny));
                 }
@@ -452,16 +730,22 @@ impl Tilemap {
         Ok(region)
     }
 
-    /// Painted cells as few rectangles: each grows right, then up, over
-    /// cells no earlier rectangle took. A side never passes `max_run` cells.
-    pub fn solid_rectangles(&self, max_run: u32) -> Vec<CellRect> {
-        self.rectangles_of(max_run, |cell| cell != 0)
+    /// A layer's painted cells as few rectangles: each grows right, then
+    /// up, over cells no earlier rectangle took. A side never passes
+    /// `max_run` cells.
+    pub fn solid_rectangles(&self, layer: usize, max_run: u32) -> Vec<CellRect> {
+        self.rectangles_of(layer, max_run, |cell| cell != 0)
     }
 
     /// Like `solid_rectangles`, over the cells `keep` accepts.
-    fn rectangles_of(&self, max_run: u32, keep: impl Fn(u16) -> bool) -> Vec<CellRect> {
+    fn rectangles_of(
+        &self,
+        layer: usize,
+        max_run: u32,
+        keep: impl Fn(u16) -> bool,
+    ) -> Vec<CellRect> {
         let (width, height) = (self.width, self.height);
-        let cells = self.cells.as_slice();
+        let cells = self.layer_cells(layer).as_slice();
         if cells.len() != (width * height) as usize {
             return Vec::new();
         }
@@ -499,15 +783,26 @@ impl Tilemap {
         rectangles
     }
 
-    /// One blocking box per painted rectangle, one unit deep, when
-    /// Collision is on. Each side stays within a Box Collider's limits.
+    /// Whether any layer has Collision on.
+    pub fn collides(&self) -> bool {
+        self.layers.iter().any(|layer| layer.collision)
+    }
+
+    /// The boxes of every layer with Collision on, layer by layer. Each
+    /// layer's boxes are its own; boxes of two layers may overlap.
+    pub fn colliders(&self) -> Vec<(Collider, bool)> {
+        (0..self.layers.len())
+            .filter(|&index| self.layers[index].collision)
+            .flat_map(|index| self.layer_colliders(index))
+            .collect()
+    }
+
+    /// One blocking box per painted rectangle of a layer, one unit deep.
+    /// Each side stays within a Box Collider's limits.
     ///
     /// Each box says whether it is a one-way platform. Solid boxes come
     /// first, so a map without One Way tiles keeps its boxes and their order.
-    pub fn colliders(&self) -> Vec<(Collider, bool)> {
-        if !self.collision {
-            return Vec::new();
-        }
+    fn layer_colliders(&self, layer: usize) -> Vec<(Collider, bool)> {
         let size = self.cell_size;
         let max_run = (2000.0 / size).floor().max(1.0) as u32;
         let one_way = |cell: u16| self.one_way_tiles.contains(&cell);
@@ -526,12 +821,19 @@ impl Tilemap {
             })
         };
         if self.one_way_tiles.is_empty() {
-            return boxes(self.solid_rectangles(max_run), false).collect();
+            return boxes(self.solid_rectangles(layer, max_run), false).collect();
         }
-        let solid = self.rectangles_of(max_run, |cell| cell != 0 && !one_way(cell));
-        let platforms = self.rectangles_of(max_run, |cell| cell != 0 && one_way(cell));
+        let solid = self.rectangles_of(layer, max_run, |cell| cell != 0 && !one_way(cell));
+        let platforms = self.rectangles_of(layer, max_run, |cell| cell != 0 && one_way(cell));
         boxes(solid, false).chain(boxes(platforms, true)).collect()
     }
+}
+
+/// One layer's draw: the draw row, its generated mesh and its sort key.
+pub struct TileDraw {
+    pub object: crate::Object,
+    pub mesh: Arc<Mesh>,
+    pub sort_key: i32,
 }
 
 /// Meshes a draw plan builds from components, keyed by the mesh ID its
@@ -567,18 +869,22 @@ mod tests {
             height,
             ..Tilemap::default()
         };
-        tilemap.cells = tilemap.painted(painted.iter().copied()).unwrap();
+        tilemap.layers[0].cells = tilemap.painted(0, painted.iter().copied()).unwrap();
+        tilemap
+    }
+
+    fn solid(mut tilemap: Tilemap) -> Tilemap {
+        tilemap.layers[0].collision = true;
         tilemap
     }
 
     #[test]
     fn a_tilemap_round_trips_and_is_validated_by_field() {
-        let tilemap = Tilemap {
+        let tilemap = solid(Tilemap {
             texture: Some("tiles".into()),
-            collision: true,
             sorting_order: -2,
             ..map(3, 2, &[(0, 0, 1), (2, 1, 8)])
-        };
+        });
         tilemap.validate("ground").unwrap();
         let wire = serde_json::to_value(&tilemap).unwrap();
         // Six little-endian u16 values: 1, 0, 0, 0, 0, 8.
@@ -586,10 +892,10 @@ mod tests {
         let back: Tilemap = serde_json::from_value(wire).unwrap();
         assert_eq!(back, tilemap);
         assert_eq!(
-            (back.cell(0, 0), back.cell(2, 1), back.cell(1, 0)),
+            (back.cell(0, 0, 0), back.cell(0, 2, 1), back.cell(0, 1, 0)),
             (1, 8, 0)
         );
-        assert_eq!(back.cell(9, 9), 0);
+        assert_eq!(back.cell(0, 9, 9), 0);
         let empty: Tilemap = serde_json::from_str("{}").unwrap();
         assert_eq!(empty, Tilemap::default());
         empty.validate("t").unwrap();
@@ -631,7 +937,7 @@ mod tests {
         reject("cells", |t| t.width = 4);
         // A tile past the sheet's eight.
         reject("cells", |t| {
-            t.cells = TileCells::new(vec![9, 0, 0, 0, 0, 0])
+            t.layers[0].cells = TileCells::new(vec![9, 0, 0, 0, 0, 0])
         });
         reject("sorting_order", |t| t.sorting_order = 40_000);
         reject("color", |t| t.color[3] = 2.0);
@@ -655,14 +961,19 @@ mod tests {
     #[test]
     fn painting_refuses_cells_off_the_grid_and_tiles_off_the_sheet() {
         let tilemap = map(3, 2, &[]);
-        assert!(tilemap.painted([(3, 0, 1)]).unwrap_err().contains("(3, 0)"));
-        assert!(tilemap.painted([(0, 0, 9)]).unwrap_err().contains("Tile 9"));
-        let resized = Tilemap {
-            cells: tilemap.painted([(2, 1, 5), (0, 0, 2)]).unwrap(),
-            ..tilemap.clone()
-        }
-        .resized(2, 3);
-        assert_eq!(resized.as_slice(), [2, 0, 0, 0, 0, 0]);
+        assert!(tilemap
+            .painted(0, [(3, 0, 1)])
+            .unwrap_err()
+            .contains("(3, 0)"));
+        assert!(tilemap
+            .painted(0, [(0, 0, 9)])
+            .unwrap_err()
+            .contains("Tile 9"));
+        let mut resized = tilemap.clone();
+        resized.layers[0].cells = tilemap.painted(0, [(2, 1, 5), (0, 0, 2)]).unwrap();
+        resized.resize(2, 3);
+        assert_eq!(resized.layers[0].cells.as_slice(), [2, 0, 0, 0, 0, 0]);
+        assert_eq!((resized.width, resized.height), (2, 3));
     }
 
     #[test]
@@ -719,12 +1030,11 @@ mod tests {
         let tilemap = map(3, 2, &[(0, 0, 1)]);
         let first = tilemap.mesh().unwrap();
         // A copy, a colour or an order shares the mesh.
-        let copy = Tilemap {
+        let copy = solid(Tilemap {
             color: [0.5; 4],
             sorting_order: 3,
-            collision: true,
             ..tilemap.clone()
-        };
+        });
         assert!(Arc::ptr_eq(&first, &copy.mesh().unwrap()));
         // Layout or a painted cell builds another.
         let wider = Tilemap {
@@ -732,10 +1042,8 @@ mod tests {
             ..tilemap.clone()
         };
         assert!(!Arc::ptr_eq(&first, &wider.mesh().unwrap()));
-        let repainted = Tilemap {
-            cells: tilemap.painted([(1, 0, 2)]).unwrap(),
-            ..tilemap.clone()
-        };
+        let mut repainted = tilemap.clone();
+        repainted.layers[0].cells = tilemap.painted(0, [(1, 0, 2)]).unwrap();
         assert_eq!(repainted.mesh().unwrap().vertices.len(), 8);
     }
 
@@ -743,7 +1051,7 @@ mod tests {
     fn one_way_tiles_make_their_own_boxes_after_the_solid_ones() {
         // Tile 2 is a one-way ledge beside solid tile 1 on one row.
         let mut tilemap = map(4, 2, &[(0, 0, 1), (1, 0, 1), (2, 0, 2), (3, 0, 2)]);
-        tilemap.collision = true;
+        tilemap.layers[0].collision = true;
         let plain = tilemap.colliders();
         assert_eq!(plain.len(), 1, "without One Way the row is one box");
         assert!(!plain[0].1);
@@ -790,7 +1098,7 @@ mod tests {
                 (1, 2, 1),
             ],
         );
-        let mut ones = tilemap.region(0, 0, 100).unwrap();
+        let mut ones = tilemap.region(0, 0, 0, 100).unwrap();
         assert_eq!(ones[0], (0, 0));
         ones.sort_unstable();
         assert_eq!(
@@ -798,22 +1106,25 @@ mod tests {
             [(0, 0), (0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)]
         );
         // The empty hole at (1, 1) touches no other empty cell side by side.
-        assert_eq!(tilemap.region(1, 1, 100).unwrap(), [(1, 1)]);
-        let mut empty = tilemap.region(3, 0, 100).unwrap();
+        assert_eq!(tilemap.region(0, 1, 1, 100).unwrap(), [(1, 1)]);
+        let mut empty = tilemap.region(0, 3, 0, 100).unwrap();
         empty.sort_unstable();
         assert_eq!(empty, [(2, 2), (3, 0), (3, 1), (3, 2)]);
         // The bound refuses a larger region; off the map is refused.
-        assert!(tilemap.region(0, 0, 7).is_ok());
-        let error = tilemap.region(0, 0, 6).unwrap_err();
+        assert!(tilemap.region(0, 0, 0, 7).is_ok());
+        let error = tilemap.region(0, 0, 0, 6).unwrap_err();
         assert!(error.contains("more than 6 cells"), "{error}");
-        assert!(tilemap.region(4, 0, 100).unwrap_err().contains("outside"));
+        assert!(tilemap
+            .region(0, 4, 0, 100)
+            .unwrap_err()
+            .contains("outside"));
         // The largest map fills whole within the map's own cell count.
         let big = Tilemap {
             width: 256,
             height: 256,
             ..Tilemap::default()
         };
-        assert_eq!(big.region(10, 10, MAX_CELLS).unwrap().len(), MAX_CELLS);
+        assert_eq!(big.region(0, 10, 10, MAX_CELLS).unwrap().len(), MAX_CELLS);
     }
 
     #[test]
@@ -826,26 +1137,28 @@ mod tests {
             3,
             &[(0, 0, 1), (0, 1, 1), (0, 2, 1), (1, 2, 1), (2, 2, 1)],
         );
-        assert_eq!(tilemap.solid_rectangles(256), [[0, 0, 1, 3], [1, 2, 2, 1]]);
+        assert_eq!(
+            tilemap.solid_rectangles(0, 256),
+            [[0, 0, 1, 3], [1, 2, 2, 1]]
+        );
         // A full row merges, and a run limit splits it.
         let row = map(
             5,
             1,
             &[(0, 0, 1), (1, 0, 1), (2, 0, 1), (3, 0, 1), (4, 0, 1)],
         );
-        assert_eq!(row.solid_rectangles(256), [[0, 0, 5, 1]]);
+        assert_eq!(row.solid_rectangles(0, 256), [[0, 0, 5, 1]]);
         assert_eq!(
-            row.solid_rectangles(2),
+            row.solid_rectangles(0, 2),
             [[0, 0, 2, 1], [2, 0, 2, 1], [4, 0, 1, 1]]
         );
         // Colliders: none without Collision; boxes one unit deep around each.
         assert!(tilemap.colliders().is_empty());
-        let solid = Tilemap {
-            collision: true,
+        let blocking = solid(Tilemap {
             cell_size: 2.0,
             ..tilemap
-        };
-        let boxes: Vec<_> = solid.colliders().into_iter().map(|(b, _)| b).collect();
+        });
+        let boxes: Vec<_> = blocking.colliders().into_iter().map(|(b, _)| b).collect();
         assert_eq!(boxes.len(), 2);
         assert_eq!(boxes[0].offset, [1.0, 3.0, 0.0]);
         assert_eq!(
@@ -857,14 +1170,13 @@ mod tests {
         assert_eq!(boxes[1].offset, [4.0, 5.0, 0.0]);
         boxes.iter().for_each(|b| b.validate().unwrap());
         // The largest map of the largest cells keeps each box in range.
-        let mut big = Tilemap {
-            collision: true,
+        let mut big = solid(Tilemap {
             cell_size: 32.0,
             width: 256,
             height: 256,
             ..Tilemap::default()
-        };
-        big.cells = TileCells::new(vec![1; MAX_CELLS]);
+        });
+        big.layers[0].cells = TileCells::new(vec![1; MAX_CELLS]);
         big.validate("big").unwrap();
         let boxes: Vec<_> = big.colliders().into_iter().map(|(b, _)| b).collect();
         assert!(boxes.iter().all(|b| b.validate().is_ok()));
@@ -969,7 +1281,7 @@ mod tests {
         let Component::Tilemap(tilemap) = &mut scene.objects[1].components[0].kind else {
             unreachable!()
         };
-        tilemap.cells = tilemap.painted([(2, 1, 3)]).unwrap();
+        tilemap.layers[0].cells = tilemap.painted(0, [(2, 1, 3)]).unwrap();
         let repainted = frame(&scene);
         let changed = repainted
             .generated_meshes()
@@ -1003,3 +1315,7 @@ mod tests {
             .is_some());
     }
 }
+
+#[cfg(test)]
+#[path = "tilemap_layers_tests.rs"]
+mod layers_tests;

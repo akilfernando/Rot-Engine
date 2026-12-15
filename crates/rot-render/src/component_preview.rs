@@ -1068,27 +1068,37 @@ pub fn project_editor_keeping_lights(
                     }
                 }
                 Component::Tilemap(tilemap) => {
-                    let Some((draw, mesh)) = tilemap.draw(object, &component.id) else {
-                        continue;
-                    };
-                    let id = draw.mesh.clone().expect("a tilemap draw names its mesh");
-                    matrices.push(draw_matrix(world[index], &object.id)?);
-                    locals.push(None);
-                    vertex_rows.push(false);
-                    draw_skins.push(None);
-                    scene.materials.insert(id.clone(), tilemap.material());
-                    scene.objects.push(draw);
-                    generated.insert(id, mesh);
-                    tilemaps.push((component.id.as_str(), tilemap.sort_key(layers)));
+                    for tile in tilemap.draws(object, &component.id, layers) {
+                        let id = tile
+                            .object
+                            .mesh
+                            .clone()
+                            .expect("a tilemap draw names its mesh");
+                        matrices.push(draw_matrix(world[index], &object.id)?);
+                        locals.push(None);
+                        vertex_rows.push(false);
+                        draw_skins.push(None);
+                        scene.materials.insert(id.clone(), tilemap.material());
+                        scene.objects.push(tile.object);
+                        generated.insert(id.clone(), tile.mesh);
+                        tilemaps.push((id, tile.sort_key));
+                    }
                 }
-                // Water is the built-in Plane at its size with its own lit,
-                // blended material, as in the Play draw plan.
+                // Water is a grid at its size, or the built-in Plane at Wave
+                // Height 0, with its own lit, blended material, as in the
+                // Play draw plan.
                 Component::Water(water) => {
+                    let mesh = water.surface_mesh();
                     let mut draw = Object::procedural(
                         object.id.clone(),
                         Some(object.name.clone()),
-                        Some(rot_scene::Primitive::Plane),
+                        mesh.is_none().then_some(rot_scene::Primitive::Plane),
                     );
+                    if let Some(mesh) = mesh {
+                        let id = rot_scene::water::Water::material_id(&component.id);
+                        draw.mesh = Some(id.clone());
+                        generated.insert(id, mesh);
+                    }
                     draw.transform = object.transform.clone();
                     let local = water.plane_matrix();
                     matrices.push(draw_matrix(world[index] * local, &object.id)?);

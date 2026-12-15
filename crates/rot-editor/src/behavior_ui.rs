@@ -2887,6 +2887,16 @@ impl RuntimeUi {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn inject_audio_reductions(
+        &self,
+        reductions: std::collections::BTreeMap<String, f32>,
+    ) {
+        if let Some(worker) = &self.worker {
+            worker.inject_audio_reductions(reductions);
+        }
+    }
+
     pub(super) fn set_audio_settings(
         &mut self,
         settings: rot_scene::audio_mixer::AudioMixerSettings,

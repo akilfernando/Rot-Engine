@@ -2367,6 +2367,24 @@ impl ComponentWorkspace {
                             "center":world.center, "rotation_xyzw":world.rotation,
                             "radius":radius, "height":2.0 * (radius + half_height)})
                     }
+                    Ok(WorldCollider::Polygon(world, outline, depth)) => {
+                        let corners: Vec<_> = outline
+                            .points()
+                            .iter()
+                            .map(|&[x, y]| {
+                                world
+                                    .transform_point3(glam::DVec3::new(
+                                        f64::from(x),
+                                        f64::from(y),
+                                        0.0,
+                                    ))
+                                    .to_array()
+                            })
+                            .collect();
+                        json!({"status":"resolved", "effective_enabled":enabled, "shape":"polygon",
+                            "world_matrix":world.to_cols_array(), "points":corners,
+                            "local_depth":depth, "convex":outline.is_convex()})
+                    }
                     Ok(WorldCollider::Mesh(world)) => {
                         let geometry = self.session.scene().objects[row].collider_geometry();
                         json!({"status":if geometry.is_some() {"resolved"} else {"missing_mesh_renderer"},
@@ -2387,7 +2405,8 @@ impl ComponentWorkspace {
                     rot_scene::ColliderShape::Box { .. } => Some("fit_box_to_mesh"),
                     rot_scene::ColliderShape::Sphere { .. } => Some("fit_sphere_to_mesh"),
                     rot_scene::ColliderShape::Capsule { .. } => Some("fit_capsule_to_mesh"),
-                    rot_scene::ColliderShape::Mesh { .. } => None,
+                    rot_scene::ColliderShape::Mesh { .. }
+                    | rot_scene::ColliderShape::Polygon { .. } => None,
                 };
                 if let Some(operation) = fit_operation {
                     response["fit_to_mesh"] = json!(format!("Use one scene_components_edit {operation} with object_id and component_id. Include renderer_component_id for multiple same-owner Mesh Renderers and expected_asset_revision for an imported mesh. Fits indexed object-local geometry."));
@@ -4414,6 +4433,156 @@ mod tests {
             assert_eq!(refused["ok"], false, "{why}: {refused}");
             assert_eq!(echo(&editor), 0.3, "{why}");
         }
+    }
+
+    #[test]
+    fn project_audio_edit_tunes_effects_and_sets_an_eq_and_compressor_in_one_undo_step_each() {
+        use rot_scene::audio_mixer::{AudioBus, BusCompressor, BusEq};
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("audio-effects")).unwrap())
+                .unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let edit = |editor: &mut ComponentWorkspace, edit: Value| {
+            let observed =
+                editor.ai_command("session", "scene_inspect", &json!({}))["result"].clone();
+            editor.ai_command(
+                "session",
+                "project_audio_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":observed["revision"],
+                    "expected_audio_fingerprint":observed["project_audio"]["fingerprint"],
+                    "edit":edit,
+                }),
+            )
+        };
+        let bus = |editor: &ComponentWorkspace, id: &str| -> AudioBus {
+            editor
+                .audio_settings
+                .buses
+                .iter()
+                .find(|bus| bus.id == id)
+                .unwrap()
+                .clone()
+        };
+        let untouched = |id: &str, name: &str| AudioBus::new(id, name);
+
+        // Each change is one Undo step, and fields left out are kept.
+        let steps = [
+            json!({"action":"set_reverb", "bus_id":"sfx", "amount":0.5, "size":0.8}),
+            json!({"action":"set_reverb", "bus_id":"sfx", "damping":0.6}),
+            json!({"action":"set_echo", "bus_id":"sfx", "time_ms":120, "feedback_db":-3}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"low_db":-6}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"high_db":4}}),
+            json!({"action":"set_compressor", "bus_id":"master", "compressor":{"ratio":3}}),
+        ];
+        for step in &steps {
+            let done = edit(&mut editor, step.clone());
+            assert_eq!(done["ok"], true, "{step}: {done}");
+        }
+        let sfx = bus(&editor, "sfx");
+        assert_eq!(
+            [
+                sfx.reverb,
+                sfx.reverb_size,
+                sfx.reverb_damping,
+                sfx.echo,
+                sfx.echo_ms,
+                sfx.echo_feedback_db
+            ],
+            [0.5, 0.8, 0.6, 0.0, 120.0, -3.0]
+        );
+        assert_eq!(
+            bus(&editor, "music").eq,
+            Some(BusEq {
+                low_db: -6.0,
+                high_db: 4.0,
+                ..BusEq::default()
+            })
+        );
+        assert_eq!(
+            bus(&editor, "master").compressor,
+            Some(BusCompressor {
+                ratio: 3.0,
+                ..BusCompressor::default()
+            })
+        );
+        let observed = editor.ai_command("session", "scene_inspect", &json!({}))["result"].clone();
+        let listed = observed["project_audio"]["buses"].to_string();
+        for field in [
+            "\"reverb_size\":0.8",
+            "\"echo_ms\":120",
+            "\"low_db\":-6",
+            "\"ratio\":3",
+        ] {
+            assert!(listed.contains(field), "{field}: {listed}");
+        }
+        editor.command(Action::Undo);
+        assert_eq!(bus(&editor, "master"), untouched("master", "Master"));
+        editor.command(Action::Undo);
+        assert_eq!(bus(&editor, "music").eq.map(|eq| eq.high_db), Some(0.0));
+        editor.command(Action::Undo);
+        assert_eq!(bus(&editor, "music"), untouched("music", "Music"));
+        editor.command(Action::Redo);
+
+        for (bad, why) in [
+            (
+                json!({"action":"set_reverb", "bus_id":"sfx"}),
+                "no field given",
+            ),
+            (
+                json!({"action":"set_reverb", "bus_id":"sfx", "size":2}),
+                "size too large",
+            ),
+            (
+                json!({"action":"set_echo", "bus_id":"sfx", "time_ms":5}),
+                "time too short",
+            ),
+            (
+                json!({"action":"set_echo", "bus_id":"sfx", "feedback_db":0}),
+                "feedback",
+            ),
+            (
+                json!({"action":"set_reverb", "bus_id":"master", "size":0.8}),
+                "Master reverb",
+            ),
+            (
+                json!({"action":"set_echo", "bus_id":"master", "time_ms":100}),
+                "Master echo",
+            ),
+            (
+                json!({"action":"set_eq", "bus_id":"music", "eq":{"low_db":30}}),
+                "gain",
+            ),
+            (
+                json!({"action":"set_eq", "bus_id":"music", "eq":{"bass":1}}),
+                "unknown field",
+            ),
+            (json!({"action":"set_eq", "bus_id":"music"}), "no eq given"),
+            (
+                json!({"action":"set_compressor", "bus_id":"master", "compressor":{"ratio":0}}),
+                "ratio",
+            ),
+        ] {
+            let before = editor.audio_settings.clone();
+            let refused = edit(&mut editor, bad);
+            assert_eq!(refused["ok"], false, "{why}: {refused}");
+            assert_eq!(editor.audio_settings, before, "{why}");
+        }
+
+        // Null removes the EQ and the compressor; Master may have both.
+        for step in [
+            json!({"action":"set_eq", "bus_id":"master", "eq":{}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":null}),
+        ] {
+            assert_eq!(edit(&mut editor, step.clone())["ok"], true, "{step}");
+        }
+        assert_eq!(bus(&editor, "master").eq, Some(BusEq::default()));
+        assert_eq!(bus(&editor, "music").eq, None);
     }
 
     #[test]

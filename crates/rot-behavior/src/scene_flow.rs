@@ -12,10 +12,13 @@ use rot_scene::quality::{
     PlayerQuality, QualityChoice, QualitySettings, RenderScale, ResolvedQuality,
 };
 use rot_support::save_data::{SaveMap, SaveStore};
+#[path = "scene_bus_tuning.rs"]
+mod bus_tuning;
 #[path = "scene_load.rs"]
 mod load;
 #[path = "scene_window.rs"]
 mod window;
+pub(crate) use bus_tuning::{compressor_values, eq_values, Tuning as BusTuning};
 pub(crate) use load::register as register_load;
 pub use load::{SceneLoad, SCENE_LOAD_STAGES};
 use std::{
@@ -685,7 +688,7 @@ impl SceneFlow {
                     .bus_echo
                     .get(&bus.id)
                     .is_some_and(|amount| *amount != bus.echo)
-        });
+        }) || bus_tuning::changes(&self.session.mixer.settings.buses, &writes);
         if changes_volume || changes_filter || paused != self.session.mixer.paused {
             let reached: HashMap<String, f32> = writes
                 .bus_fade
@@ -727,6 +730,7 @@ impl SceneFlow {
                     bus.echo = *amount;
                 }
             }
+            bus_tuning::commit(&mut mixer.settings.buses, &writes);
         }
         if let Some(language) = writes.locale_language.as_deref() {
             self.save_language(language);
@@ -790,6 +794,9 @@ pub(super) struct SceneWrites {
     bus_high_pass: HashMap<String, Option<f32>>,
     bus_reverb: HashMap<String, f32>,
     bus_echo: HashMap<String, f32>,
+    /// Changes to buses' equalisers, compressors and reverb and echo
+    /// tuning, in the order they were made.
+    bus_edits: Vec<(String, bus_tuning::BusEdit)>,
     mixer_paused: Option<bool>,
     /// Strings added to a language, in the order they were added.
     locale_tables: Vec<(String, BTreeMap<String, String>)>,

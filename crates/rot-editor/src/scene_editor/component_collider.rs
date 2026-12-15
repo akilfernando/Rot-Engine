@@ -28,6 +28,8 @@ use rot_scene::{
 #[derive(Default)]
 pub(super) struct ColliderTool {
     component: Option<String>,
+    /// The Polygon point last pressed, for Remove Point.
+    point: Option<usize>,
     outlines: outlines::Outlines,
     gesture: Option<Gesture>,
     release: PointerRelease,
@@ -55,6 +57,7 @@ impl ColliderTool {
     pub(super) fn exit(&mut self) {
         self.cancel();
         self.component = None;
+        self.point = None;
     }
 }
 
@@ -62,6 +65,8 @@ struct Gesture {
     revision: u64,
     row: usize,
     original: Collider,
+    /// The collider at the press: the original, or it with a point added.
+    base: Collider,
     staged: Collider,
     world: DMat4,
     grip: Grip,
@@ -77,6 +82,10 @@ struct Gesture {
 enum Grip {
     Face(Face),
     Radius,
+    /// A Polygon point, by index.
+    Point(usize),
+    /// A Polygon edge, from the point of that index.
+    Edge(usize),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -224,6 +233,9 @@ pub(super) enum WorldCollider {
     Sphere(rot_scene::ResolvedCollider),
     Capsule(rot_scene::ResolvedCollider),
     Mesh(DMat4),
+    /// The local-to-world matrix at the collider's centre, the outline and
+    /// its depth.
+    Polygon(DMat4, rot_scene::Outline, f64),
 }
 
 impl WorldCollider {
@@ -235,6 +247,7 @@ impl WorldCollider {
     ) -> Option<Grip> {
         match self {
             Self::Capsule(_) | Self::Mesh(_) => None,
+            Self::Polygon(matrix, outline, _) => polygon_grip(matrix, outline, camera, point),
             Self::Box(world) => face_at(world, camera, point).map(Grip::Face),
             Self::Sphere(world) => {
                 let (origin, axis) = sphere_axis(world, viewport);
@@ -280,6 +293,14 @@ fn resolve_collider(
     if matches!(collider.shape, ColliderShape::Mesh { .. }) {
         let offset = DVec3::from(collider.offset.map(f64::from));
         return Ok(WorldCollider::Mesh(world * DMat4::from_translation(offset)));
+    }
+    if let ColliderShape::Polygon { points, depth } = collider.shape {
+        let offset = DVec3::from(collider.offset.map(f64::from));
+        let matrix = world * DMat4::from_translation(offset);
+        if !matrix.is_finite() || matrix.determinant().abs() < 1e-12 {
+            return Err(Text::ColliderWorldUnavailable);
+        }
+        return Ok(WorldCollider::Polygon(matrix, points, f64::from(depth)));
     }
     let sphere = matches!(collider.shape, ColliderShape::Sphere { .. });
     let unavailable = if sphere {
@@ -331,7 +352,9 @@ fn resolve_collider(
         }),
         ResolvedShape::Sphere { .. } => WorldCollider::Sphere(resolved),
         ResolvedShape::Capsule { .. } => WorldCollider::Capsule(resolved),
-        ResolvedShape::Mesh { .. } => unreachable!("mesh uses the full world matrix"),
+        ResolvedShape::Mesh { .. } | ResolvedShape::Polygon { .. } => {
+            unreachable!("mesh and polygon use the full world matrix")
+        }
     })
 }
 
@@ -377,6 +400,8 @@ fn resize(original: Collider, face: Face, delta: f64) -> Option<Collider> {
 pub(in crate::scene_editor) struct InspectorState {
     pub(in crate::scene_editor) active: Option<String>,
     pub(in crate::scene_editor) entries: Vec<(String, Option<Text>)>,
+    /// The Polygon point picked in Edit Collider, still on the outline.
+    pub(in crate::scene_editor) point: Option<usize>,
 }
 
 impl ComponentWorkspace {
@@ -444,9 +469,23 @@ impl ComponentWorkspace {
                 Some((component.id.clone(), reason))
             })
             .collect();
+        let point = self.collider_tool.point.filter(|&index| {
+            self.collider_tool.mode().is_some_and(|id| {
+                self.session.scene().objects[row]
+                    .components
+                    .iter()
+                    .find(|component| component.id == id)
+                    .is_some_and(|component| {
+                        matches!(component.kind, Component::Collider {
+                            shape: ColliderShape::Polygon { points, .. }, ..
+                        } if index < points.points().len())
+                    })
+            })
+        });
         InspectorState {
             active: self.collider_tool.mode().map(str::to_owned),
             entries,
+            point,
         }
     }
 
@@ -491,7 +530,10 @@ impl ComponentWorkspace {
             .collider_tool
             .release
             .suppress(frame, down, pressed, released);
-        if escape || !focused || blocked && owned {
+        // An unfocused window still shows the handles, but a gesture in
+        // progress is cancelled and nothing is hovered or grabbed.
+        let pressed = pressed && focused;
+        if escape || !focused && owned || blocked && owned {
             if owned {
                 self.collider_tool.cancel();
             } else if escape {
@@ -526,20 +568,26 @@ impl ComponentWorkspace {
         let camera = Projector::new(viewport);
         let hover = cursor
             .filter(|point| {
-                !blocked
+                focused
+                    && !blocked
                     && !suppressed
                     && viewport.rect.contains(*point)
                     && viewport.response.contains_pointer()
             })
             .and_then(|point| world.grip(viewport, camera, point));
         if pressed && !owned {
-            if let Some((grip, point)) = hover.zip(cursor) {
+            if let (Some((grip, point)), WorldCollider::Polygon(matrix, outline, _)) =
+                (hover.zip(cursor), world)
+            {
+                self.press_polygon(row, collider, matrix, outline, grip, point, camera);
+            } else if let Some((grip, point)) = hover.zip(cursor) {
                 let (origin, axis, world_per_local) = world.axis(viewport, grip, collider);
                 if let Some(start) = camera.axis_at(point, origin, axis) {
                     self.collider_tool.gesture = Some(Gesture {
                         revision: self.session.revision(),
                         row,
                         original: collider,
+                        base: collider,
                         staged: collider,
                         world: self.preview_world[row],
                         grip,
@@ -562,7 +610,11 @@ impl ComponentWorkspace {
                 && gesture.world == self.preview_world[row];
             let staged = cursor.filter(|_| allowed).and_then(|point| {
                 if point.distance(gesture.cursor) <= 3.0 {
-                    return Some(gesture.original);
+                    return Some(gesture.base);
+                }
+                if let Grip::Point(index) = gesture.grip {
+                    // A point that would make edges cross stays where it was.
+                    return Some(drag_point(gesture, point, index).unwrap_or(gesture.staged));
                 }
                 let at = gesture
                     .camera
@@ -571,17 +623,19 @@ impl ComponentWorkspace {
                 match gesture.grip {
                     Grip::Face(face) => resize(gesture.original, face, delta),
                     Grip::Radius => resize_radius(gesture.original, delta),
+                    Grip::Point(_) | Grip::Edge(_) => None,
                 }
             });
             match staged {
                 Some(staged) => gesture.staged = staged,
                 None => {
                     let message = match gesture.grip {
-                        Grip::Face(_) => Text::ColliderDragInvalid,
-                        Grip::Radius => Text::ColliderRadiusDragInvalid,
+                        Grip::Face(_) => Some(Text::ColliderDragInvalid),
+                        Grip::Radius => Some(Text::ColliderRadiusDragInvalid),
+                        Grip::Point(_) | Grip::Edge(_) => None,
                     };
                     self.collider_tool.cancel();
-                    self.error = Some(message.plain().into());
+                    self.error = message.map(|message| message.plain().into());
                     return (true, hover.is_some());
                 }
             }
@@ -598,10 +652,19 @@ impl ComponentWorkspace {
         };
         match display {
             WorldCollider::Capsule(_) | WorldCollider::Mesh(_) => {}
+            WorldCollider::Polygon(matrix, outline, _) => paint_polygon(
+                ui,
+                camera,
+                matrix,
+                outline,
+                active.or(hover),
+                active.is_some(),
+                self.collider_tool.point,
+            ),
             WorldCollider::Box(world) => {
                 let face = |grip| match grip {
                     Grip::Face(face) => Some(face),
-                    Grip::Radius => None,
+                    _ => None,
                 };
                 paint_box(
                     ui,
@@ -639,6 +702,64 @@ impl ComponentWorkspace {
         )
     }
 
+    /// Starts a point drag, adding the point first when an edge is pressed.
+    #[allow(clippy::too_many_arguments)]
+    fn press_polygon(
+        &mut self,
+        row: usize,
+        collider: Collider,
+        matrix: DMat4,
+        outline: rot_scene::Outline,
+        grip: Grip,
+        point: egui::Pos2,
+        camera: Projector,
+    ) {
+        let origin = matrix.w_axis.truncate();
+        let Some(normal) = matrix.z_axis.truncate().try_normalize() else {
+            return;
+        };
+        let Some(hit) = camera.plane_at(point, origin, normal) else {
+            return;
+        };
+        let (index, base) = match grip {
+            Grip::Point(index) => (index, collider),
+            Grip::Edge(edge) => {
+                let local = matrix.inverse().transform_point3(hit);
+                let Some(points) = outline.inserted(edge, [local.x as f32, local.y as f32]) else {
+                    self.error = Some(Text::ColliderPointsFull.plain().into());
+                    return;
+                };
+                let mut base = collider;
+                if let ColliderShape::Polygon { depth, .. } = collider.shape {
+                    base.shape = ColliderShape::Polygon { points, depth };
+                }
+                if base.validate().is_err() {
+                    self.error = Some(Text::ColliderPointCrossing.plain().into());
+                    return;
+                }
+                (edge + 1, base)
+            }
+            Grip::Face(_) | Grip::Radius => return,
+        };
+        self.collider_tool.point = Some(index);
+        self.collider_tool.gesture = Some(Gesture {
+            revision: self.session.revision(),
+            row,
+            original: collider,
+            base,
+            staged: base,
+            world: self.preview_world[row],
+            grip: Grip::Point(index),
+            origin,
+            axis: normal,
+            world_per_local: 1.0,
+            start: 0.0,
+            cursor: point,
+            camera,
+        });
+        self.error = None;
+    }
+
     fn commit_collider(&mut self, gesture: Gesture) {
         let mut owner = self.session.scene().objects[gesture.row].clone();
         let component = owner
@@ -661,6 +782,129 @@ impl ComponentWorkspace {
             }
             Err(error) => self.error = Some(error.to_string()),
         }
+    }
+}
+
+/// The collider with Polygon point `index` under the cursor on the
+/// outline's plane, or none when the point would leave its range or make
+/// edges cross.
+fn drag_point(gesture: &Gesture, cursor: egui::Pos2, index: usize) -> Option<Collider> {
+    let ColliderShape::Polygon { points, depth } = gesture.base.shape else {
+        return None;
+    };
+    let hit = gesture
+        .camera
+        .plane_at(cursor, gesture.origin, gesture.axis)?;
+    let offset = DVec3::from(gesture.base.offset.map(f64::from));
+    let local = (gesture.world * DMat4::from_translation(offset))
+        .inverse()
+        .transform_point3(hit);
+    let points = points.moved(index, [local.x as f32, local.y as f32])?;
+    let mut next = gesture.base;
+    next.shape = ColliderShape::Polygon { points, depth };
+    next.validate().ok()?;
+    Some(next)
+}
+
+/// Polygon points as seen, on the outline's middle plane.
+fn polygon_screen(
+    matrix: DMat4,
+    outline: &rot_scene::Outline,
+    camera: Projector,
+) -> Vec<Option<egui::Pos2>> {
+    outline
+        .points()
+        .iter()
+        .map(|&[x, y]| {
+            camera
+                .screen(matrix.transform_point3(DVec3::new(f64::from(x), f64::from(y), 0.0)))
+                .map(|(point, _)| point)
+        })
+        .collect()
+}
+
+/// The Polygon point within 9 pixels of `cursor`, else the edge within 6.
+fn polygon_grip(
+    matrix: DMat4,
+    outline: rot_scene::Outline,
+    camera: Projector,
+    cursor: egui::Pos2,
+) -> Option<Grip> {
+    let normal = matrix.z_axis.truncate().try_normalize()?;
+    camera.plane_at(cursor, matrix.w_axis.truncate(), normal)?;
+    let screen = polygon_screen(matrix, &outline, camera);
+    let nearest = screen
+        .iter()
+        .enumerate()
+        .filter_map(|(index, point)| Some((index, point.as_ref()?.distance(cursor))))
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    if let Some((index, _)) = nearest.filter(|(_, distance)| *distance <= 9.0) {
+        return Some(Grip::Point(index));
+    }
+    let n = screen.len();
+    (0..n)
+        .filter_map(|index| {
+            let (a, b) = (screen[index]?, screen[(index + 1) % n]?);
+            let along = (b - a).length_sq();
+            let t = if along > 0.0 {
+                ((cursor - a).dot(b - a) / along).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            Some((index, (a + (b - a) * t).distance(cursor)))
+        })
+        .filter(|(_, distance)| *distance <= 6.0)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(index, _)| Grip::Edge(index))
+}
+
+fn paint_polygon(
+    ui: &egui::Ui,
+    camera: Projector,
+    matrix: DMat4,
+    outline: rot_scene::Outline,
+    hot: Option<Grip>,
+    dragging: bool,
+    picked: Option<usize>,
+) {
+    let painter = ui.painter().with_clip_rect(camera.rect);
+    let color = ui.visuals().selection.stroke.color;
+    let highlight = ui.visuals().widgets.active.fg_stroke.color;
+    let screen = polygon_screen(matrix, &outline, camera);
+    let n = screen.len();
+    for index in 0..n {
+        if let (Some(a), Some(b)) = (screen[index], screen[(index + 1) % n]) {
+            let edge = hot == Some(Grip::Edge(index));
+            let stroke = egui::Stroke::new(
+                if edge { 2.5 } else { 1.25 },
+                if edge { highlight } else { color },
+            );
+            painter.line_segment([a, b], stroke);
+        }
+    }
+    for (index, point) in screen.iter().enumerate() {
+        let Some(point) = *point else { continue };
+        let hovered = hot == Some(Grip::Point(index));
+        let radius = if hovered { 5.0 } else { 3.5 };
+        let handle = egui::Rect::from_center_size(point, egui::Vec2::splat(radius * 2.0));
+        painter.rect_filled(handle, 1.0, if hovered { highlight } else { color });
+        if picked == Some(index) {
+            painter.rect_stroke(
+                handle.expand(2.5),
+                1.0,
+                egui::Stroke::new(1.5, highlight),
+                egui::StrokeKind::Outside,
+            );
+        }
+    }
+    match hot {
+        Some(Grip::Point(_)) => ui.ctx().set_cursor_icon(if dragging {
+            egui::CursorIcon::Grabbing
+        } else {
+            egui::CursorIcon::Grab
+        }),
+        Some(Grip::Edge(_)) => ui.ctx().set_cursor_icon(egui::CursorIcon::Copy),
+        _ => {}
     }
 }
 

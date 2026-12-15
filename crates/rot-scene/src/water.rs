@@ -1,13 +1,15 @@
-//! A water surface: a flat sheet whose ripples, colour and glint are in
-//! its shading. The waves are three directional sines built from one
-//! length, speed and direction; [`Water::height_at`] evaluates the same
-//! waves for scripts that float objects on them.
+//! A water surface: a grid whose vertices rise and fall with its waves,
+//! with ripples, colour and glint in its shading. The waves are three
+//! directional sines built from one length, speed and direction;
+//! [`Water::height_at`] evaluates the same waves for buoyancy and for
+//! scripts that float objects on them.
 use crate::component_scene::{Component, ComponentInstance};
 use crate::{AlphaMode, MaterialResponse, OpaqueMaterial, SceneError};
 use glam::{DMat4, DVec3};
+use rot_assets::{Mesh, Vertex};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// Draws a water surface over the object's XZ plane, centred on it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -143,7 +145,8 @@ const MIN_WAVE_LENGTH: f32 = 0.001;
 /// and foam in metres, then whitecaps; and `foam`, the foam colour. It is
 /// checked by the same rules as a creator's shader, in `rot-render`'s
 /// water tests. With foam and whitecaps 0 each function returns what it
-/// did before foam, bit for bit.
+/// did before foam, bit for bit. `vertex_offset` lifts each vertex by the
+/// same waves; at Wave Height 0 it lifts nothing.
 pub const WATER_SHADER: &str = "// Rot Engine water: three directional sine waves from one length, speed and direction.
 // waves: x height, y length, z speed, w direction in radians.
 // shore: x metres of depth to reach the deep colour, y metres the edge takes to fade in,
@@ -217,10 +220,67 @@ fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, waves: ve
     let rise = d0 * slope.x + d1 * slope.y + d2 * slope.z;
     return base - vec3<f32>(rise.x, 0.0, rise.y);
 }
+fn vertex_offset(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, waves: vec4<f32>) -> vec3<f32> {
+    let k = 6.2831855 / max(waves.y * vec3<f32>(1.0, 0.61, 0.37), vec3<f32>(0.001));
+    let d0 = vec2<f32>(cos(waves.w), sin(waves.w));
+    let d1 = vec2<f32>(cos(waves.w + 0.6), sin(waves.w + 0.6));
+    let d2 = vec2<f32>(cos(waves.w - 0.9), sin(waves.w - 0.9));
+    let along = vec3<f32>(dot(d0, world.xz), dot(d1, world.xz), dot(d2, world.xz));
+    let phase = k * (along - waves.z * vec3<f32>(1.0, 0.78, 0.61) * time) + vec3<f32>(0.0, 1.3, 4.1);
+    return vec3<f32>(0.0, dot(waves.x * vec3<f32>(0.5, 0.3, 0.2), sin(phase)), 0.0);
+}
 ";
 
 /// One shared source, so every water surface compiles one shader.
 static SHADER: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from(WATER_SHADER));
+
+/// Grid cells across the shortest of the three waves, along each side.
+const CELLS_PER_WAVE: f32 = 4.0;
+
+/// Surface grids by their cell counts, shared by every water of that grid.
+static GRIDS: Mutex<Vec<([u32; 2], Arc<Mesh>)>> = Mutex::new(Vec::new());
+/// Grids kept at most; the oldest goes first.
+const KEPT_GRIDS: usize = 16;
+
+/// The built-in Plane's square, 10 by 10 in XZ, cut into `cells`, with the
+/// Plane's normal, UVs and winding.
+fn grid(cells: [u32; 2]) -> Mesh {
+    let [across, down] = cells;
+    let mut vertices = Vec::with_capacity(((across + 1) * (down + 1)) as usize);
+    let mut texcoords = Vec::with_capacity(vertices.capacity());
+    for row in 0..=down {
+        // The Plane's v runs from 0 at z 5 to 1 at z -5.
+        let v = row as f32 / down as f32;
+        for column in 0..=across {
+            let u = column as f32 / across as f32;
+            vertices.push(Vertex {
+                position: [u * 10.0 - 5.0, 0.0, 5.0 - v * 10.0],
+                normal: [0.0, 1.0, 0.0],
+            });
+            texcoords.push([u, v]);
+        }
+    }
+    let mut indices = Vec::with_capacity((across * down * 6) as usize);
+    for row in 0..down {
+        for column in 0..across {
+            // As the Plane: its (-5, 5), (5, 5), (5, -5), (-5, -5) corners.
+            let first = row * (across + 1) + column;
+            let (a, b) = (first, first + 1);
+            let (c, d) = (b + across + 1, first + across + 1);
+            indices.extend([a, b, c, a, c, d]);
+        }
+    }
+    let tangents = rot_assets::compute_mesh_tangents(&vertices, &indices, &texcoords);
+    Mesh {
+        vertices,
+        indices,
+        texcoords: Some(texcoords),
+        tangents: Some(tangents),
+        skin_joints: None,
+        skin_weights: None,
+        colors: None,
+    }
+}
 
 impl Water {
     /// Largest side of a water surface, in scene units.
@@ -237,6 +297,9 @@ impl Water {
     pub const MAX_DRAG: f32 = 20.0;
     pub const DEFAULT_DRAG: f32 = 1.0;
     pub const MAX_FOAM: f32 = 10.0;
+    /// Most grid cells along each side of a moving surface: 128 by 128
+    /// cells, 32,768 triangles, whatever the size.
+    pub const MAX_GRID_CELLS: u32 = 128;
 
     pub fn validate(&self, id: &str) -> Result<(), SceneError> {
         let invalid = |field| SceneError::Invalid(format!("Water {id} has invalid {field}."));
@@ -342,6 +405,38 @@ impl Water {
     pub fn plane_matrix(&self) -> DMat4 {
         let [width, depth] = self.size.map(|side| f64::from(side) / 10.0);
         DMat4::from_scale(DVec3::new(width, 1.0, depth))
+    }
+
+    /// Grid cells along X and Z for a surface whose waves move it: four
+    /// across the shortest wave, at most [`Self::MAX_GRID_CELLS`] a side.
+    /// `None` at Wave Height 0, which draws the built-in Plane.
+    pub fn grid_cells(&self) -> Option<[u32; 2]> {
+        if self.wave_height <= 0.0 {
+            return None;
+        }
+        let shortest = self.wave_length * WAVES[2].length;
+        let cell = (shortest / CELLS_PER_WAVE).max(f32::MIN_POSITIVE);
+        Some(
+            self.size
+                .map(|side| ((side / cell).ceil() as u32).clamp(1, Self::MAX_GRID_CELLS)),
+        )
+    }
+
+    /// The grid this surface draws on, in the built-in Plane's 10 by 10
+    /// square, taken to its size by [`Self::plane_matrix`]; `None` at Wave
+    /// Height 0, which draws the Plane itself.
+    pub fn surface_mesh(&self) -> Option<Arc<Mesh>> {
+        let cells = self.grid_cells()?;
+        let mut grids = GRIDS.lock().unwrap_or_else(|poison| poison.into_inner());
+        if let Some((_, mesh)) = grids.iter().find(|(kept, _)| *kept == cells) {
+            return Some(Arc::clone(mesh));
+        }
+        let mesh = Arc::new(grid(cells));
+        if grids.len() >= KEPT_GRIDS {
+            grids.remove(0);
+        }
+        grids.push((cells, Arc::clone(&mesh)));
+        Some(mesh)
     }
 
     /// How far the waves lift the surface above its rest level at world
@@ -612,6 +707,84 @@ mod tests {
             .transform_point3(DVec3::new(5.0, 0.0, 5.0));
         assert!((corner - DVec3::new(4.0, 0.0, 15.0)).length() < 1e-12);
         assert!(water.plane_matrix().determinant() > 0.0);
+    }
+
+    #[test]
+    fn the_surface_grid_shows_the_shortest_wave_and_is_bounded() {
+        // A 20 by 20 pond whose shortest wave is 0.37 of 4: four cells
+        // across it is 0.37 a cell, 55 cells a side.
+        let water = Water::default();
+        assert_eq!(water.grid_cells(), Some([55, 55]));
+        let mesh = water.surface_mesh().unwrap();
+        assert_eq!(mesh.vertices.len(), 56 * 56);
+        assert_eq!(mesh.indices.len(), 55 * 55 * 6);
+        let shortest = water.wave_length * 0.37;
+        let cell = water.size[0] / 55.0;
+        assert!(shortest / cell >= 4.0, "{} cells a wave", shortest / cell);
+        // Shared by every water of that grid.
+        assert!(Arc::ptr_eq(
+            &mesh,
+            &Water {
+                color: [0.2; 3],
+                ..Water::default()
+            }
+            .surface_mesh()
+            .unwrap()
+        ));
+        // Bounded whatever the size, and at least one cell.
+        let ocean = Water {
+            size: [Water::MAX_SIZE, 3.0],
+            wave_length: Water::MIN_WAVE_LENGTH,
+            ..Water::default()
+        };
+        assert_eq!(ocean.grid_cells(), Some([128, 128]));
+        let huge = ocean.surface_mesh().unwrap();
+        assert_eq!(huge.indices.len() / 3, 32_768);
+        let puddle = Water {
+            size: [0.01, 0.01],
+            wave_length: Water::MAX_WAVE_LENGTH,
+            ..Water::default()
+        };
+        assert_eq!(puddle.grid_cells(), Some([1, 1]));
+        // Calm water draws the built-in Plane, as before waves moved it.
+        let calm = Water {
+            wave_height: 0.0,
+            ..Water::default()
+        };
+        assert!(calm.grid_cells().is_none() && calm.surface_mesh().is_none());
+        // The grid covers the Plane's square with its UVs, normal and
+        // winding.
+        let plane = crate::primitives::builtin_mesh(crate::Primitive::Plane);
+        let one = grid([1, 1]);
+        assert_eq!(one.vertices.len(), 4);
+        let corner = |mesh: &rot_assets::Mesh, index: u32| {
+            let at = index as usize;
+            (
+                mesh.vertices[at].position,
+                mesh.texcoords.as_ref().unwrap()[at],
+            )
+        };
+        let triangles = |mesh: &rot_assets::Mesh| {
+            let mut triangles: Vec<_> = mesh
+                .indices
+                .chunks(3)
+                .map(|t| {
+                    t.iter()
+                        .map(|&i| format!("{:?}", corner(mesh, i)))
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            for triangle in &mut triangles {
+                // Same winding: start each at its smallest corner.
+                let first = (0..3).min_by_key(|&i| triangle[i].clone()).unwrap();
+                triangle.rotate_left(first);
+            }
+            triangles.sort();
+            triangles
+        };
+        assert_eq!(triangles(&one), triangles(plane));
+        assert!(one.vertices.iter().all(|v| v.normal == [0.0, 1.0, 0.0]));
+        assert_eq!(one.tangents, plane.tangents);
     }
 
     #[test]
