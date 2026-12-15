@@ -304,7 +304,32 @@ impl ComponentWorkspace {
                     .get(id)
                     .map(|file| file.path.as_str())
             })
+            .or_else(|| self.inline_script_label(id))
             .unwrap_or(id)
+    }
+
+    /// An inline script has no file: its label, or the name of the object
+    /// that runs it. A placed prefab's copy has a generated ID (P5B-226).
+    fn inline_script_label(&self, id: &str) -> Option<&str> {
+        let scene = self.session.scene();
+        if let Some(label) = scene
+            .sources
+            .get(id)
+            .and_then(|source| source.label.as_deref())
+        {
+            return Some(label);
+        }
+        scene
+            .objects
+            .iter()
+            .find(|object| {
+                object.components.iter().any(|component| {
+                    matches!(&component.kind,
+                        rot_scene::component_scene::Component::Script { binding, .. }
+                            if binding.source_id == id)
+                })
+            })
+            .map(|object| object.name.as_str())
     }
 
     pub(super) fn console_location(

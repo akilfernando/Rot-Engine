@@ -307,6 +307,11 @@ impl ComponentWorkspace {
         ) {
             self.clear_animation_preview();
         }
+        let mut value = value;
+        if op == "behavior_runtime_inspect" {
+            self.sync_runtime_rows();
+            self.report_runtime_objects(&mut value, args);
+        }
         if serde_json::to_vec(&value).map_or(true, |bytes| bytes.len() > 60000) {
             return Err(fail("output_limit", "The runtime response is too large."));
         }

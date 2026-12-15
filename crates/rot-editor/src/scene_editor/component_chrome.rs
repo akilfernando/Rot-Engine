@@ -673,17 +673,22 @@ impl ComponentWorkspace {
         let fault = None;
         let mut message =
             std::borrow::Cow::Borrowed(diagnostic.map_or("", |error| error.message.as_str()));
-        if let Some((source, location)) =
-            diagnostic.and_then(|error| error.source_id.as_deref()).zip(
-                location
-                    .as_ref()
-                    .filter(|location| location.asset.is_some()),
-            )
+        if let Some((source, location)) = diagnostic
+            .and_then(|error| error.source_id.as_deref())
+            .zip(location.as_ref())
+            .filter(|(source, location)| location.asset.is_some() || location.path != *source)
         {
             let generated = format!("rot/{source}:{}:", location.line);
             if message.contains(&generated) {
                 message = std::borrow::Cow::Owned(message.replacen(
                     &generated,
+                    &format!("{}:{}:", location.path, location.line),
+                    1,
+                ));
+            } else if let Some(shortened) = shortened_chunk(&message, source, location.line) {
+                // Lua shortens a long chunk name to "...<its end>".
+                message = std::borrow::Cow::Owned(message.replacen(
+                    &shortened,
                     &format!("{}:{}:", location.path, location.line),
                     1,
                 ));
@@ -1124,4 +1129,15 @@ mod tests {
             );
         }
     }
+}
+
+/// The "...<end of rot/{source}>:{line}:" Lua writes for a chunk name too
+/// long to show whole, when `message` holds one.
+fn shortened_chunk(message: &str, source: &str, line: u32) -> Option<String> {
+    let suffix = format!(":{line}:");
+    let end = message.find(&suffix)?;
+    let start = message[..end].rfind("...")?;
+    let tail = &message[start + 3..end];
+    (!tail.is_empty() && format!("rot/{source}").ends_with(tail))
+        .then(|| format!("{}{suffix}", &message[start..end]))
 }

@@ -349,14 +349,33 @@ pub(super) fn show(
     selection: &HashSet<String>,
     selected_index: Option<usize>,
     authored: Option<&ObjectNode>,
+    runtime: Option<usize>,
     assets: Option<&rot_assets::AssetStore>,
     layers: &rot_scene::sorting_layers::SortingLayers,
     state: &mut LiveInspectorState,
 ) -> LiveOutcome {
     let mut outcome = LiveOutcome::default();
+    // An object only the game has: shown read-only, with no Apply to Scene.
+    let runtime = frame
+        .zip(runtime)
+        .filter(|_| authored.is_none() && selection.len() == 1)
+        .and_then(|(frame, index)| effective_live_object(frame, index))
+        .filter(|live| selection.contains(&live.id));
     if let Some(object) = authored {
         ui.add(egui::Label::new(&object.name).truncate())
             .on_hover_text(&object.name);
+    } else if let Some(object) = &runtime {
+        let name = if object.name.trim().is_empty() {
+            &object.id
+        } else {
+            &object.name
+        };
+        ui.horizontal(|ui| {
+            ui.add(egui::Label::new(name).truncate())
+                .on_hover_text(name);
+            ui.weak(Text::HierarchyRuntimeTag.plain())
+                .on_hover_text(Text::HierarchyRuntimeTip.plain());
+        });
     } else if selection.len() > 1 {
         ui.label(format!(
             "{} {}",
@@ -374,9 +393,11 @@ pub(super) fn show(
     };
     state.sync_context(frame.key, selection);
 
+    let read_only = runtime.is_some();
     let live_object = selected_index
         .and_then(|idx| effective_live_object(frame, idx))
-        .filter(|live| authored.is_some_and(|a| a.id == live.id));
+        .filter(|live| authored.is_some_and(|a| a.id == live.id))
+        .or(runtime);
     let merged_for_scene = authored
         .zip(live_object.as_ref())
         .map(|(auth, live)| merge_live_into_authored(auth, live));
@@ -406,6 +427,9 @@ pub(super) fn show(
 
     let mut patch = LiveComponentPatch::default();
     let mut patch_dirty = false;
+    if read_only {
+        ui.disable();
+    }
 
     if let Some(mut live) = live_object.clone() {
         let mut enabled = live.enabled;
@@ -927,7 +951,7 @@ pub(super) fn show(
         ui.label(Text::ComponentNoPlayTransform.plain());
     }
 
-    if patch_dirty && !patch.is_empty() {
+    if patch_dirty && !patch.is_empty() && !read_only {
         outcome.patch = Some(patch);
     }
     outcome
