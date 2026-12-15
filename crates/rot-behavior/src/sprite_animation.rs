@@ -1,7 +1,8 @@
-//! Sprite sheet frames in Play: Animation playback and script changes.
-//! Published as the draw frame's sprite table only while some sprite shows
-//! a different cell or flip from its material; otherwise the frame keeps the
-//! draw plan's authored Sorting Orders and this costs one branch.
+//! Sprite sheet frames in Play: clip and Animation playback and script
+//! changes. Published as the draw frame's sprite table only while some
+//! sprite shows a different frame or flip from its material; otherwise the
+//! frame keeps the draw plan's authored Sorting Orders and this costs one
+//! branch.
 //!
 //! With project Sorting Layers beyond Default, the table also carries every
 //! layered draw's sort key, which the draw plan's table leaves out.
@@ -9,6 +10,7 @@ use rot_scene::{
     component_scene::{Component, ComponentScene, ObjectHierarchy},
     sorting_layers::SortingLayers,
     sprite::{SpriteDraw, SpriteFrame, SpriteRenderer},
+    sprite_clip::{ClipCursor, Playback},
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -21,6 +23,8 @@ pub(super) const MAX_SPRITE_COMMANDS: usize = 4_096;
 pub(super) enum Action {
     SetFrame(u32),
     Play,
+    /// Play the named clip with this index.
+    PlayClip(usize),
     Stop,
     Flip(bool, bool),
 }
@@ -35,10 +39,13 @@ pub(super) struct Command {
 /// and what Play Values shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpriteState {
-    /// The cell shown now.
+    /// The frame shown now.
     pub frame: u32,
-    pub cells: u32,
+    /// Frames Frame counts: the cut frames, or the grid's cells.
+    pub frame_count: u32,
     pub playing: bool,
+    /// The named clip playing or last played, by index.
+    pub clip: Option<usize>,
 }
 
 /// Sprite states by Sprite Renderer component ID.
@@ -48,76 +55,96 @@ pub type SpriteStates = BTreeMap<String, SpriteState>;
 struct Sprite {
     authored: SpriteRenderer,
     frame: u32,
-    /// Seconds into the current frame.
-    time: f64,
-    playing: bool,
+    /// The clip playing or last played: a named one by index, or with none
+    /// the Animation, when there is one.
+    clip: Option<usize>,
+    cursor: ClipCursor,
     flip: (bool, bool),
 }
 
 impl Sprite {
+    /// The default clip plays when Play starts, else the Animation when it
+    /// plays on start; either starts from Frame when it shows it.
     fn new(authored: &SpriteRenderer) -> Self {
+        let clip = authored.default_clip_index();
         let mut sprite = Self {
             authored: authored.clone(),
             frame: authored.frame,
-            time: 0.0,
-            playing: false,
+            clip,
+            cursor: ClipCursor::default(),
             flip: (authored.flip_x, authored.flip_y),
         };
-        if authored
+        if let Some(playback) = sprite.playback() {
+            let mut cursor = ClipCursor::default();
+            cursor.seek(&playback, authored.frame);
+            sprite.cursor = cursor;
+        }
+        let animation_starts = authored
             .animation
             .as_ref()
-            .is_some_and(|animation| animation.play_on_start)
-        {
+            .is_some_and(|animation| animation.play_on_start);
+        if clip.is_some() || animation_starts {
             sprite.play();
         }
         sprite
     }
 
+    fn playback(&self) -> Option<Playback<'_>> {
+        self.authored.playback(self.clip)
+    }
+
+    /// Play the current clip: resume inside it, or start over when it is
+    /// showing another frame or a one-shot finished. Without a clip or an
+    /// Animation it does nothing.
     fn play(&mut self) {
-        let Some(animation) = &self.authored.animation else {
+        let Some(playback) = self.authored.playback(self.clip) else {
             return;
         };
-        let (first, last) = animation.range(self.authored.frame_count());
-        // Play starts over unless it is resuming inside its run.
-        if !(first..=last).contains(&self.frame) || !animation.looping && self.frame == last {
-            self.frame = first;
-            self.time = 0.0;
+        self.cursor.play(&playback, self.frame);
+        self.frame = playback.frame(&self.cursor);
+    }
+
+    /// Switch to a named clip from its first frame. The clip already
+    /// playing goes on; the current clip, stopped, plays as `play` does.
+    fn play_clip(&mut self, clip: usize) {
+        if self.clip == Some(clip) {
+            if !self.cursor.playing {
+                self.play();
+            }
+            return;
         }
-        self.playing = true;
+        let Some(playback) = self.authored.playback(Some(clip)) else {
+            return;
+        };
+        self.clip = Some(clip);
+        self.cursor.start();
+        self.frame = playback.frame(&self.cursor);
+    }
+
+    /// Show a frame; a playing clip goes on from it.
+    fn set_frame(&mut self, frame: u32) {
+        self.frame = frame.min(self.authored.frame_count() - 1);
+        self.cursor.time = 0.0;
+        if let Some(playback) = self.authored.playback(self.clip) {
+            self.cursor.seek(&playback, self.frame);
+        }
     }
 
     /// Advance by whole frames; true when the shown frame changed or a
     /// one-shot finished.
     fn advance(&mut self, dt: f64) -> bool {
-        let Some(animation) = self.authored.animation.as_ref().filter(|_| self.playing) else {
+        if !self.cursor.playing {
+            return false;
+        }
+        let Some(playback) = self.authored.playback(self.clip) else {
             return false;
         };
-        let fps = f64::from(animation.fps);
-        self.time += dt;
-        // Ticks rarely sum to a frame's length exactly; allow for rounding.
-        let steps = (self.time * fps + 1e-6).floor();
-        if steps < 1.0 {
-            return false;
-        }
-        self.time = (self.time - steps / fps).max(0.0);
-        let (first, last) = animation.range(self.authored.frame_count());
-        let before = self.frame;
-        let frame = u64::from(self.frame.clamp(first, last));
-        let steps = steps.min(u64::MAX as f64 / 2.0) as u64;
-        if animation.looping {
-            let span = u64::from(last - first) + 1;
-            self.frame = first + ((frame - u64::from(first) + steps) % span) as u32;
-        } else {
-            self.frame = (frame + steps).min(u64::from(last)) as u32;
-            if self.frame == last {
-                self.playing = false;
-                self.time = 0.0;
-            }
-        }
-        self.frame != before || !self.playing
+        let changed = self.cursor.advance(&playback, dt);
+        self.frame = playback.frame(&self.cursor);
+        changed
     }
 
-    /// The material already shows the authored cell and flips.
+    /// The material already shows the authored frame and flips.
     fn differs(&self) -> bool {
         self.frame != self.authored.frame
             || self.flip != (self.authored.flip_x, self.authored.flip_y)
@@ -126,8 +153,9 @@ impl Sprite {
     fn state(&self) -> SpriteState {
         SpriteState {
             frame: self.frame,
-            cells: self.authored.frame_count(),
-            playing: self.playing,
+            frame_count: self.authored.frame_count(),
+            playing: self.cursor.playing,
+            clip: self.clip,
         }
     }
 }
@@ -210,16 +238,30 @@ impl SpriteRuntime {
                 let Component::SpriteRenderer(authored) = &component.kind else {
                     continue;
                 };
+                let same_playback = |kept: &Sprite| {
+                    let before = &kept.authored;
+                    before.animation == authored.animation
+                        && before.clips == authored.clips
+                        && before.default_clip == authored.default_clip
+                        && before.frames.len() == authored.frames.len()
+                };
                 let sprite = match previous.remove(&component.id) {
-                    Some(mut kept) if kept.authored.animation == authored.animation => {
-                        // With no animation, a new Frame (a Play Values
-                        // edit) is the cell drawn; otherwise the live cell
+                    Some(mut kept) if same_playback(&kept) => {
+                        // While nothing plays, a new Frame (a Play Values
+                        // edit) is the frame drawn; otherwise the live frame
                         // stays.
-                        let edited =
-                            authored.animation.is_none() && kept.authored.frame != authored.frame;
-                        let frame = if edited { authored.frame } else { kept.frame };
-                        kept.frame = frame.min(authored.frame_count() - 1);
+                        let edited = !kept.cursor.playing && kept.authored.frame != authored.frame;
+                        let recount = kept.authored.frame_count() != authored.frame_count();
                         kept.authored = authored.clone();
+                        if edited {
+                            kept.set_frame(authored.frame);
+                        } else if recount {
+                            // A grid of another size: the same frame, held
+                            // inside it, without restarting its time.
+                            let time = kept.cursor.time;
+                            kept.set_frame(kept.frame);
+                            kept.cursor.time = time;
+                        }
                         kept
                     }
                     _ => Sprite::new(authored),
@@ -235,7 +277,7 @@ impl SpriteRuntime {
         self.playing = self
             .sprites
             .values()
-            .filter(|sprite| sprite.playing)
+            .filter(|sprite| sprite.cursor.playing)
             .count();
         self.states = (!self.sprites.is_empty()).then(|| {
             Arc::new(
@@ -262,15 +304,16 @@ impl SpriteRuntime {
             .filter(|(_, sprite)| sprite.differs() || sprite.authored.sort_key(layers) != 0)
             .map(|(id, sprite)| {
                 let (flip_x, flip_y) = sprite.flip;
-                let uv = sprite.differs().then(|| {
-                    sprite
-                        .authored
-                        .uv_transform_flipped(sprite.frame, flip_x, flip_y)
-                });
+                let (frame, authored) = (sprite.frame, &sprite.authored);
+                let changed = sprite.differs();
                 let draw = SpriteDraw {
-                    uv_transform: uv,
-                    quad: None,
-                    sorting_order: sprite.authored.sort_key(layers),
+                    uv_transform: changed
+                        .then(|| authored.uv_transform_flipped(frame, flip_x, flip_y)),
+                    // A cut frame of another size, pivot or flip moves the quad.
+                    quad: changed
+                        .then(|| authored.quad_change(frame, flip_x, flip_y))
+                        .flatten(),
+                    sorting_order: authored.sort_key(layers),
                 };
                 (SpriteRenderer::material_id(id), draw)
             })
@@ -312,12 +355,10 @@ impl SpriteRuntime {
                 continue;
             };
             match command.action {
-                Action::SetFrame(frame) => {
-                    sprite.frame = frame.min(sprite.authored.frame_count() - 1);
-                    sprite.time = 0.0;
-                }
+                Action::SetFrame(frame) => sprite.set_frame(frame),
                 Action::Play => sprite.play(),
-                Action::Stop => sprite.playing = false,
+                Action::PlayClip(clip) => sprite.play_clip(clip),
+                Action::Stop => sprite.cursor.playing = false,
                 Action::Flip(x, y) => sprite.flip = (x, y),
             }
             changed = true;
@@ -629,14 +670,18 @@ return {
         assert_eq!(sprite.frame, 1);
         assert!(sprite.advance(1.0 / 12.0));
         assert_eq!(sprite.frame, 2);
-        assert!((sprite.time).abs() < 1e-9);
+        assert!((sprite.cursor.time).abs() < 1e-9);
         sprite.advance(1e300);
-        assert!((1..=3).contains(&sprite.frame) && sprite.time.is_finite());
+        assert!((1..=3).contains(&sprite.frame) && sprite.cursor.time.is_finite());
         let mut once = Sprite::new(&sheet(twelve_per_second(false)));
         once.advance(10.0);
-        assert_eq!((once.frame, once.playing), (3, false));
+        assert_eq!((once.frame, once.cursor.playing), (3, false));
         once.play();
-        assert_eq!((once.frame, once.playing), (1, true), "Play starts over");
+        assert_eq!(
+            (once.frame, once.cursor.playing),
+            (1, true),
+            "Play starts over"
+        );
     }
 
     /// P5B-129: Play Values sends a sprite's new Frame as a live patch. A
@@ -684,3 +729,7 @@ return {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "sprite_clip_tests.rs"]
+mod clip_tests;

@@ -1298,18 +1298,25 @@ commands a tick.
 ### Sprite Renderer
 
 Use `host.self:component("SpriteRenderer")`, or pass its component ID as the
-second argument. Frames count the sheet's cells from 0, left to right, then
-top to bottom. Changes take effect when the callback commits; the getters
-read the state at callback start.
+second argument. Frames count from 0: the frames cut in the Sprite Editor,
+or without any the sheet's cells, left to right, then top to bottom.
+Changes take effect when the callback commits; the getters read the state
+at callback start.
 
 | Signature | Behavior |
 | --- | --- |
-| `SpriteRenderer.frame` | The cell shown. |
-| `SpriteRenderer.is_playing` | True while its Animation is playing. |
-| `SpriteRenderer:set_frame(frame)` | Show a cell from 0 to Columns × Rows − 1. A playing Animation continues from it. |
-| `SpriteRenderer:play()` | Play the Animation. It resumes inside First Frame to Last Frame, or starts over from First Frame, including after a one-shot finished. Without an Animation it does nothing. |
-| `SpriteRenderer:stop()` | Stop on the current cell. |
-| `SpriteRenderer:set_flip(x, y)` | Mirror the sprite left to right and top to bottom, replacing Flip X and Flip Y. |
+| `SpriteRenderer.frame` | The frame shown. |
+| `SpriteRenderer.is_playing` | True while a clip or the Animation is playing. |
+| `SpriteRenderer.clip` | The name of the clip playing or last played, or `nil` for the Animation or none. |
+| `SpriteRenderer:set_frame(frame)` | Show a frame from 0 to the last one. A playing clip continues from that frame, or from its frame nearest to it. |
+| `SpriteRenderer:play([name])` | With a name, play that clip from its first frame; the clip already playing goes on. An unknown name is an error naming the clip and the object. Without a name, play the current clip, else the Animation: it resumes, or starts over when it shows another frame or a one-shot finished. With neither it does nothing. |
+| `SpriteRenderer:stop()` | Stop on the current frame. |
+| `SpriteRenderer:set_flip(x, y)` | Mirror the sprite left to right and top to bottom, replacing Flip X and Flip Y. A cut frame mirrors about its pivot. |
+
+Clips step on the fixed tick by whole frames and follow the time scale. A
+Loop clip starts over after its last frame, a Ping Pong clip runs back to
+its first frame without repeating either end, and a Once clip stops and
+holds its last frame. The Default Clip plays when Play starts.
 
 ### Tilemap
 

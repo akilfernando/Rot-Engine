@@ -116,11 +116,14 @@ impl Playback<'_> {
         }
     }
 
-    /// The index into the frames a position shows.
+    /// The index into the frames a position shows. A position past the
+    /// period, as from another clip, wraps into it.
     fn index(&self, position: u32) -> u32 {
         let len = self.frames.len().max(1);
+        let period = self.period();
+        let position = (u64::from(position) % period) as u32;
         match self.mode {
-            ClipMode::PingPong if position >= len => (self.period() as u32) - position,
+            ClipMode::PingPong if position >= len => period as u32 - position,
             _ => position.min(len - 1),
         }
     }
