@@ -17,16 +17,29 @@ pub(crate) struct CallTarget {
     host: Table,
     props: RefCell<Table>,
     started: Cell<bool>,
+    /// `on_save()`, which `host.save.objects` calls on this script.
+    on_save: Option<Function>,
 }
 
 impl CallTarget {
-    pub(super) fn new(functions: Option<Table>, host: Table, props: Table) -> Rc<Self> {
+    pub(super) fn new(
+        functions: Option<Table>,
+        host: Table,
+        props: Table,
+        on_save: Option<Function>,
+    ) -> Rc<Self> {
         Rc::new(Self {
             functions,
             host,
             props: RefCell::new(props),
             started: Cell::new(false),
+            on_save,
         })
+    }
+
+    /// `on_save` once this script has started, for `host.save.objects`.
+    pub(super) fn save_callback(&self) -> Option<&Function> {
+        self.on_save.as_ref().filter(|_| self.started.get())
     }
 
     pub(super) fn set_props(&self, props: Table) {
@@ -80,6 +93,15 @@ impl ScriptCalls {
     pub(crate) fn clear(&self, index: usize) {
         if let Some(slot) = self.slots.borrow_mut().get_mut(index) {
             *slot = Slot::Pending;
+        }
+    }
+
+    /// The loaded target of a slot, or `None` before it starts or for a
+    /// script that keeps no module.
+    pub(super) fn ready(&self, index: usize) -> Option<Rc<CallTarget>> {
+        match self.slot(index) {
+            Slot::Ready(target) => Some(target),
+            Slot::Pending | Slot::Legacy => None,
         }
     }
 
