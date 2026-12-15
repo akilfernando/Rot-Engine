@@ -157,9 +157,10 @@ Gives the object a collision shape that blocks bodies or reports overlaps. Inspe
 | Role, Blocker, Sensor | `role` | enum | blocker or sensor | Required |
 | Center | `offset` | vec3 | Each axis -10000..10000 local units | Required |
 | Shape, Size, Radius, Height, Convex | `shape` | object | {type:box, half_extents:[x,y,z]}, {type:sphere, radius:r}, {type:capsule, radius:r, height:h}, or {type:mesh, convex?:boolean}. Half extents and radius 0.001..1000; capsule full Y height from twice the radius to 2000. Mesh convex defaults to false and uses the first Mesh Renderer on the same object. Dynamic bodies always use the hull. | Required |
-| Friction | `friction` | number | 0..1 | `0.5` |
-| Bounciness | `bounciness` | number | 0..1 | `0` |
+| Friction | `friction` | number | 0..1. Ignored while material is set. | `0.5` |
+| Bounciness | `bounciness` | number | 0..1. Ignored while material is set. | `0` |
 | One Way, Off, Up, Down, Left, Right | `one_way` | enum or null | up, down, left or right: a one-way platform bodies and Character Controllers land on from that side (the collider's own axes) and pass through from the others. Blockers only. null or omitted is an ordinary collider. Scripts drop through with RigidBody:drop_through(seconds) or CharacterController:drop_through(seconds). | None |
+| Material, None | `material` | ID or null | Asset ID of a Physics Material file (.physmat.json, see project_physics_material_create). Its friction, bounciness and combine rules replace this collider's own; editing the file changes every collider that names it. A missing file stops Play with an error naming it. null or omitted uses friction and bounciness here, combining friction by minimum and bounciness by maximum. | None |
 
 ## Decal
 
