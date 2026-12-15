@@ -232,7 +232,7 @@ fn button_counter_sample_counts_three_presses_opens_the_door_and_carries_the_cou
             "2",
             "3",
             "Door open",
-            "Marker kept at 2.00",
+            "Marker kept at 2.00 after 3 rises",
             "Presses carried over",
             "3",
         ]

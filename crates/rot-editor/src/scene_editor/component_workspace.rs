@@ -354,6 +354,9 @@ mod keep_across_scenes_tests;
 #[path = "loading_screen_play_tests.rs"]
 mod loading_screen_play_tests;
 #[cfg(test)]
+#[path = "button_counter_play_tests.rs"]
+mod button_counter_play_tests;
+#[cfg(test)]
 #[path = "nav_area_mcp_tests.rs"]
 mod nav_area_mcp_tests;
 #[cfg(test)]

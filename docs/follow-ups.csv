@@ -787,3 +787,10 @@ Particles and effects,not verified,"Preview collision and the Size Curve editor 
 Particles and effects,not verified,"on_particle_hit was not tried from a real AI client or in a packaged build on Windows; covered by player and engine tests",P5B-214,small,open
 Particles and effects,flaw,"In the Size Curve editor the value-axis labels 0.4 and 0 overlap at the bottom left of the plot",P5B-214,small,open
 Particles and effects,not verified,"100,000 particle bench read 2.09 ms before and 2.22 ms after the size curve with other builds running (load 7 to 13); not rerun on a quiet machine",P5B-214,small,open
+Scripting,left out,"pcall returns an error value as text: a table passed to error() arrives as its text, not the table",P5B-217,small,open
+Scripting,left out,"host.wait and coroutine.yield inside pcall fail the tick instead of yielding through it",P5B-217,small,open
+Scripting,not verified,"The debugger call depth restored after a caught error and pcall inside editor.call in editor scripts have no tests",P5B-217,small,open
+Scripting,not verified,"A group's dropped fields leave the scene file only when the group is next edited, not on a plain save",P5B-217,small,open
+Scripting,not verified,"Editing one group field with several objects selected was not tried; group rows follow the single-field rule by reasoning",P5B-217,small,open
+Scenes and game flow,left out,"on_carry data does not travel with a scene the network session host chooses, as kept objects do not",P5B-217,small,open
+Scenes and game flow,not verified,"The group foldout and on_carry were checked with injected events and tests, not by a person in the editor",P5B-217,user,open
