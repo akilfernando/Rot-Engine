@@ -849,6 +849,9 @@ pub struct UiSession {
     /// A script's last request to open (true) or close a Dropdown's list:
     /// the request's revision and the Dropdown's object.
     pub dropdown: Option<(u64, String, bool)>,
+    /// The game's fixed tick count, filled in by the host for the frame it
+    /// shows: an Input Field's caret blinks on it.
+    pub tick: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -3586,6 +3586,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "unicode-segmentation",
  "wgpu",
  "winit",
  "x11rb",

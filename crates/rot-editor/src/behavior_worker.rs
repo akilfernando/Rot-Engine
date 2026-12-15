@@ -1941,7 +1941,10 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             } else {
                 runtime.cursor_settings()
             },
-            ui_session: runtime.ui_session().clone(),
+            ui_session: rot_scene::game_ui::UiSession {
+                tick: runtime.tick(),
+                ..runtime.ui_session().clone()
+            },
             capture_active: shared.capture_active.load(Ordering::Relaxed),
             active_bindings: Some(runtime.input_bindings()),
             query_observations,
