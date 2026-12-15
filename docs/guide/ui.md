@@ -114,16 +114,29 @@ language from a script, plurals and fonts for other scripts are on the
 Choose **Object → UI → Input Field** for a name, a seed or a search box.
 Set **Placeholder** for the hint shown while it is empty and **Max
 Length** for the most characters a player may type. In Play, click the
-field or move focus to it, type, remove the last character with Backspace
-and press Enter to submit; Up, Down and Tab move focus on. On a gamepad,
-South submits and Up and Down move focus; no other button or stick
-reaches the game while the field has focus. Attach a Script
+field or move focus to it, type and press Enter to submit; Up, Down and
+Tab move focus on.
+
+Inside the field the caret works as in any text box. A click puts it at
+the nearest gap, a drag selects, and a double click selects a word. Left
+and Right move one character, Ctrl+Left and Ctrl+Right a word (Alt on a
+Mac), and Home and End go to either end; with Shift they select. Ctrl+A
+selects everything. Backspace and Delete remove the selection or the
+character before or after the caret, and with Ctrl a word. Typing replaces
+the selection. Copy, cut and paste use the system clipboard; a paste is
+put on one line and cut to the room left. A held key repeats. An accented
+letter or an emoji counts as one character for the caret, though **Max
+Length** counts its Unicode code points. The caret blinks on the game's
+tick and holds still while the game is paused.
+
+On a gamepad, South submits and Up and Down move focus; no other button or
+stick reaches the game while the field has focus. Attach a Script
 with `on_value_changed` and `on_submit` callbacks and read
 `host.self:component("UiInputField").text`, as the
-[Lua API](../LUA-API.md#canvas-input-fields) describes. The caret stays at
-the end of the text: there is no selection, copy, paste or IME yet. Open
-the [Input Field sample](../../examples/content/ui-input/name-entry.scene.json)
-as a project for a name box that greets whoever types.
+[Lua API](../LUA-API.md#canvas-input-fields) describes. Text composed with
+an input method (IME), as for Chinese or Japanese, is not supported. Open
+the [Input Field sample](../../examples/content/ui-input/README.md) for a
+name box that greets whoever types.
 
 ## Line items up
 
@@ -225,8 +238,9 @@ game's log warns once, naming the Text and the font.
 
 ## Limits
 
-- An **Input Field** is one line with the caret at the end: no selection,
-  copy, paste, IME or masking.
+- An **Input Field** is one line: no IME composition, masking, number-only
+  mode, Undo inside the field or caret moves from a gamepad. Its selection
+  tint and caret colour are fixed.
 - A **Layout Group** has no wrapping, flexible sizes, fit to content or
   per-child alignment, and a grid has no fixed row count.
 - Scrolling has no inertia or overscroll. Below 6 units of trailing

@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use mlua::{Function, Lua, MultiValue, Value};
 
-use crate::{debug::DebugSession, DiagnosticCode};
+use crate::DiagnosticCode;
 
 /// How deep `pcall` may nest inside itself.
 pub(crate) const MAX_PCALL_DEPTH: u32 = 32;
@@ -19,7 +19,6 @@ pub(crate) const MAX_PCALL_DEPTH: u32 = 32;
 #[derive(Clone, Default)]
 pub(crate) struct PcallGuard {
     pub(crate) failure: Rc<Cell<Option<DiagnosticCode>>>,
-    pub(crate) debugger: Rc<RefCell<Option<DebugSession>>>,
     /// Script file paths by source id, to name the file in a caught message.
     pub(crate) paths: Rc<RefCell<HashMap<String, String>>>,
     pub(crate) depth: Rc<Cell<u32>>,
@@ -51,11 +50,6 @@ pub(crate) fn create(lua: &Lua, guard: PcallGuard) -> mlua::Result<Function> {
         }
         guard.depth.set(guard.depth.get() + 1);
         let _depth = DepthGuard(&guard.depth);
-        let debug_depth = guard
-            .debugger
-            .borrow()
-            .as_ref()
-            .map(DebugSession::call_depth);
         let result = function.call::<MultiValue>(args);
         // A limit or cancel breach is raised again even when the wrapped
         // call returned, such as a coroutine it resumed hitting the limit.
@@ -77,12 +71,6 @@ pub(crate) fn create(lua: &Lua, guard: PcallGuard) -> mlua::Result<Function> {
                     return Err(mlua::Error::runtime(
                         "host.wait and coroutine.yield cannot run inside pcall",
                     ));
-                }
-                // The error skipped the return events of the frames it left.
-                if let (Some(depth), Some(session)) =
-                    (debug_depth, guard.debugger.borrow_mut().as_mut())
-                {
-                    session.restore_call_depth(depth);
                 }
                 failed(lua, &message)
             }

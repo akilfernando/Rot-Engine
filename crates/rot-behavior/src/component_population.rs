@@ -372,6 +372,7 @@ impl SpawnedScripts {
             };
             if let Some(module) = &mut module {
                 module.source_hash = super::super::source_hash(&source.text);
+                module.call.set_source_hash(&module.source_hash);
             }
             authoring.bindings.insert(component.id.clone(), effective);
             let meta = SlotMeta {

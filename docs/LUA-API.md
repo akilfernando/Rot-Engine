@@ -1578,13 +1578,17 @@ ends, the authored value returns.
 
 Put an Input Field and Rect Transform on an object under a Canvas. Access
 it through `object:component("UiInputField")`. A player focuses it with the
-mouse, the arrow keys, Tab or a gamepad and types; Backspace removes the
-last character. Each change stores the text, runs the object's enabled
+mouse, the arrow keys, Tab or a gamepad and types. Inside it the caret
+moves, selects, copies, cuts and pastes as in any one-line text box; see
+[Let the player type](guide/ui.md#let-the-player-type). Each change from a
+key, a cut or a paste stores the text, runs the object's enabled
 scripts' `on_value_changed` callbacks and emits `ui_value_changed` with the
 field's Object. Enter runs `on_submit` and emits `ui_submit`. Each shares
-one commit and does not advance the simulation tick. While a field has
-focus, keys without Ctrl, Alt or Command are text and do not reach
-gameplay, and neither do Shift, Ctrl or Alt presses or keys held down.
+one commit and does not advance the simulation tick; moving the caret or
+the selection changes nothing a script sees. While a field has focus, keys
+without Ctrl, Alt or Command are text and do not reach gameplay, and
+neither do the caret and deleting keys with them, Ctrl+A, Shift, Ctrl or
+Alt presses or keys held down.
 The gamepad follows the same rule: South submits as Enter does, D-pad and
 left stick Up and Down move focus, Start opens the menu, and no other
 button press or stick reaches gameplay.
@@ -1598,8 +1602,10 @@ button press or stick reaches gameplay.
 | `UiInputField:set_interactable(enabled)` | Stages whether the field can be focused or typed in. Disabling it applies its Disabled Tint. |
 
 `host.ui.focus(object)` also accepts an Object with an Input Field. When
-Play ends, the authored text returns. The caret stays at the end of the
-text; selection, copy and paste and IME composition are not supported.
+Play ends, the authored text returns. A `set_text` while a player is
+typing puts the caret at the end of the new text and clears the
+selection, so typing goes on after it. IME composition is not
+supported.
 
 ### Scrolling Layout Groups
 

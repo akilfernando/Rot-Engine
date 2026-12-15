@@ -17,6 +17,8 @@ pub(crate) struct CallTarget {
     host: Table,
     props: RefCell<Table>,
     started: Cell<bool>,
+    /// The loaded source's hash, so a debugger stop inside a call names it.
+    source_hash: RefCell<String>,
 }
 
 impl CallTarget {
@@ -26,7 +28,12 @@ impl CallTarget {
             host,
             props: RefCell::new(props),
             started: Cell::new(false),
+            source_hash: RefCell::default(),
         })
+    }
+
+    pub(crate) fn set_source_hash(&self, hash: &str) {
+        hash.clone_into(&mut self.source_hash.borrow_mut());
     }
 
     pub(super) fn set_props(&self, props: Table) {
@@ -357,6 +364,18 @@ fn call(
         previous,
     };
     let _slot = push_slot_override(&snapshot, index);
+    // A breakpoint in the called function stops as that script; the caller's
+    // context returns when the guard drops, after an error too.
+    let _debug = crate::debug::CalledScript::enter(lua, |phase| crate::debug::Context {
+        source_id: handle
+            .locate(&snapshot)
+            .map(|(_, _, binding)| binding.source_id.clone())
+            .unwrap_or_default(),
+        source_hash: target.source_hash.borrow().clone(),
+        binding_id: handle.id.clone(),
+        object_id: Some(handle.owner.clone()),
+        phase,
+    });
     let mut values = MultiValue::with_capacity(args.len() + 2);
     values.push_back(Value::Table(target.props.borrow().clone()));
     values.push_back(Value::Table(target.host.clone()));

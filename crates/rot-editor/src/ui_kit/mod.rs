@@ -387,6 +387,60 @@ pub fn property_row_with_label_width<R>(
     .inner
 }
 
+/// A property row whose label scrubs the number beside it when dragged left
+/// or right, as Unity's Inspector labels do. The label is not a Tab stop.
+pub fn property_row_scrub<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    tip: &str,
+    step: f64,
+    add_contents: impl FnOnce(&mut egui::Ui, egui::Id, Scrub) -> R,
+) -> R {
+    let column = label_column(ui);
+    ui.horizontal(|ui| {
+        ui.set_min_height(ROW_HEIGHT);
+        let scrub = ui.allocate_ui_with_layout(
+            egui::vec2(column, ROW_HEIGHT),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_min_width(column);
+                let response = ui
+                    .add(
+                        egui::Label::new(label)
+                            .truncate()
+                            .selectable(false)
+                            .sense(egui::Sense::DRAG),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
+                    .on_hover_text(tip);
+                let speed = ui.input(|input| {
+                    if input.modifiers.shift {
+                        10.0
+                    } else if input.modifiers.alt {
+                        0.1
+                    } else {
+                        1.0
+                    }
+                });
+                (
+                    response.id,
+                    Scrub {
+                        delta: f64::from(response.drag_delta().x) * step * speed,
+                        dragging: response.dragged(),
+                        released: response.drag_stopped(),
+                    },
+                )
+            },
+        );
+        let (id, scrub) = scrub.inner;
+        let row = RowLabel::enter(ui, || label.to_owned());
+        let inner = add_contents(ui, id, scrub);
+        drop(row);
+        inner
+    })
+    .inner
+}
+
 fn row_tip_id() -> egui::Id {
     egui::Id::unique("property-row-tip")
 }

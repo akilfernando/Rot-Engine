@@ -29,6 +29,11 @@ Steps (run in order):
     move:X,Y           move the pointer to X,Y, holding any pressed button
     up:X,Y             move the pointer to X,Y and release the primary button
 
+The hidden window never has the desktop's focus, and the Game view and
+shortcuts ignore input without it. Pass --env ROT_EDITOR_DRIVEN_FOCUS=1 when
+a step must type or click in the Game view during Play or press a shortcut:
+an inspection build then counts its window as focused.
+
 Output goes to --out (default target/ui/<timestamp>). View the PNGs before
 calling a UI change done. Only standard-library Python is needed.
 """

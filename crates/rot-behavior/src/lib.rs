@@ -974,9 +974,10 @@ impl Engine {
         })?;
         let failure = Rc::new(Cell::new(None));
         let debugger = Rc::new(RefCell::new(None));
+        // Weak: a step holds a Lua thread, so a strong link would keep the VM alive.
+        lua.set_app_data(debug::DebugLink(Rc::downgrade(&debugger)));
         let guard = lua_pcall::PcallGuard {
             failure: Rc::clone(&failure),
-            debugger: Rc::clone(&debugger),
             ..Default::default()
         };
         let component_cache = lua_component::ComponentEngineCache::with_guard(&lua, guard)
@@ -2642,6 +2643,8 @@ mod audio_filter_tests;
 mod audio_tuning_tests;
 #[cfg(test)]
 mod carried_tests;
+#[cfg(test)]
+mod debug_step_tests;
 #[cfg(test)]
 mod group_rotation_tests;
 #[cfg(test)]

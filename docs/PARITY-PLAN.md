@@ -70,7 +70,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | --- | --- | --- | --- | --- |
 | Editor shell | 2 | 14 of 16 done, 2 partial | Commit, revert, diff and history in the editor; native Windows authoring and cross-platform M1 walkthrough; Scene, Game and Agent in their own windows | 5A |
 | Hierarchy | 2 | 17 of 18 done, 1 partial | Larger production hierarchies | 5A |
-| Inspector | 2 | 18 of 19 done, 1 partial | Broader multi-object component editing, a second Inspector pane, curve tangents and zoom | 5B |
+| Inspector | 2 | 19 of 19 done, 0 partial | Multi-object editing for the rarer components, a second Inspector pane, curve tangents and zoom | 5B |
 | Scene view | 2 | 17 of 17 done, 0 partial | Saved views and several viewports; edge and face snapping; a vertex drag by hand | 5A |
 | Game view and Play | 2 | 15 of 15 done, 0 partial | Tests written in Lua, more than one check per scene, expectations before the final tick, a Play From Scene View start checked against colliders | 5A |
 | Assets and import | 2 | 14 of 17 done, 2 partial | FBX blend shapes and text files, and FBX from Maya, 3ds Max or Mixamo (unverified); morph targets, a second UV set, named compression formats, rescaling placed models | 5A, 5B |
@@ -85,7 +85,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Animation | 2 | 16 of 17 done, 1 partial | A graph view of the state machine, foot placement on ground, look-at and longer IK chains, retargeting beyond humanoids | 5B |
 | Audio | 2 | 17 of 17 done, 0 partial | Mixer snapshots, ducking, more EQ bands and a free effect order, and Windows listening | 5A, 5B |
 | Input | 2 | 13 of 15 done, 2 partial | Two real gamepads at once, a join flow and a keyboard-only player, rumble in the editor's Play view, physical controller and Windows coverage | 5A, 5B |
-| Game UI | 2 | 17 of 18 done, 1 partial | Caret movement, selection and IME in input fields | Future UI work |
+| Game UI | 2 | 18 of 18 done, 0 partial | Composed text (IME), several lines and Undo in input fields | Future UI work |
 | Cameras | 2 | 17 of 17 done, 0 partial | Cursor lock with a real mouse, camera rails, group framing and 3D confiners | 5A, 5B |
 | Scenes and game flow | 2 | 11 of 12 done, 1 partial | Streaming (a part's assets load with the scene that refers to it), kept objects whose sound carries on, loading progress by size, a timed built-game load | 5B |
 | Save data | 2 | 8 of 9 done, 1 partial | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
@@ -94,7 +94,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Navigation and AI | 2 | 14 of 15 done, 1 partial | Behavior Tree graph view, decorators and script tasks; floors inside one mesh collider and an agent height | 5B |
 | Timeline and cinematics | 2 | 13 of 15 done, 2 partial | Property tracks for every field, tangents per channel, clip blending, editing a Timeline file's keys | 5B |
 | Build and platforms | 1 | 14 of 17 done, 1 partial | Physical Windows proof of export and editor, an installer | 5A |
-| Profiling and debugging | 2 | 14 of 17 done, 3 partial | A live link to a running game, step into and watches in the debugger, memory snapshots and physical Windows verification | 5A |
+| Profiling and debugging | 2 | 15 of 17 done, 2 partial | A live link to a running game, memory snapshots, watches on globals and physical Windows verification | 5A |
 | AI workflow | 3 | 6 of 11 done, 3 partial | ChatGPT first-run trial, new gameplay assets and levels, MCP build initiation, physical Windows transport proof | 5A, 5B |
 | Documentation | 2 | 10 of 10 done, 0 partial | A docs website, tooltips audited beyond the core panes, an in-editor tutorial | Ongoing |
 | Extensibility | 2 | 9 of 13 done, 3 partial | Custom-drawn panels and inspectors, binary assets from scripts, Undo for script file changes, a package registry, MCP access to scripts | 5B |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 15 of 17 done, 2 partial | A node canvas, drag to reorder, breakpoints, more component properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 13 of 14 done, 1 partial | The system language on Windows, right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 475 done, 40 partial and 9 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 478 done, 37 partial and 9 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

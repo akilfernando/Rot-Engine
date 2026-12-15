@@ -799,7 +799,7 @@ pub(in crate::scene_editor) fn texture_field(
             })
             .response
             .labelled_by(label)
-            .on_hover_text(Text::UiTexture.plain());
+            .on_hover_text(Text::UiTextureHint.plain());
         focus.restore(ui, &response, chosen);
         if let Some(drag) = response.dnd_hover_payload::<AssetDrag>() {
             if let Some(id) = drag

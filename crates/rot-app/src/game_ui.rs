@@ -384,15 +384,16 @@ impl GameUiPainter {
                 if !rect.is_positive() || !painter.clip_rect().intersects(*rect) {
                     continue;
                 }
-                let typing = ui.interactable(button)
-                    && navigation.is_some_and(|navigation| navigation.typing_into(button));
+                let typing = navigation
+                    .filter(|_| ui.interactable(button))
+                    .and_then(|navigation| Some((navigation, navigation.caret(&button.owner)?)));
                 let text = navigation
                     .and_then(|navigation| navigation.input_text(&button.owner))
                     .or_else(|| ui.input_text(button))
                     .unwrap_or("");
                 // The placeholder shows until something is typed, focused or not.
                 let empty = text.is_empty();
-                let (text, color) = if empty {
+                let (shown, color) = if empty {
                     (field.placeholder.as_str(), field.placeholder_color)
                 } else {
                     (text, field.text_color)
@@ -401,34 +402,69 @@ impl GameUiPainter {
                 let inner = rect.shrink2(vec2(6.0 * scale, 0.0));
                 let family = self.font_family(painter.ctx(), &button.id, &field.font, &family);
                 let font = FontId::new(field.font_size * scale, family);
-                let galley = painter.layout_no_wrap(text.to_owned(), font, rgba(color));
+                let galley = painter.layout_no_wrap(shown.to_owned(), font, rgba(color));
                 let size = galley.size();
-                // Room for the caret; a text too long for the box shows its end.
                 let caret = 2.0 * scale;
-                let left = if size.x + caret > inner.width() {
-                    inner.right() - caret - size.x
-                } else {
-                    inner.left()
+                let room = inner.width() - caret;
+                let x_of = |at: usize| {
+                    let cursor =
+                        egui::text::CCursor::new(crate::game_ui_navigation::char_index(text, at));
+                    galley.pos_from_cursor(cursor).center().x
                 };
+                let scroll = match typing {
+                    // While typed in, the view moves only as far as it must
+                    // to keep the caret in sight, and no further than the end.
+                    Some((navigation, (selection, _))) if !empty => {
+                        let at = x_of(selection.caret);
+                        let scroll = navigation.field_scroll(&button.owner);
+                        let scroll = scroll.max(at - room).min(at);
+                        scroll.min(size.x - room).max(0.0)
+                    }
+                    Some(_) => 0.0,
+                    // Otherwise a text too long for the box shows its end.
+                    None => (size.x - room).max(0.0),
+                };
+                let left = inner.left() - scroll;
+                let origin = egui::pos2(left, inner.center().y - size.y * 0.5);
                 let clipped = painter.with_clip_rect(inner.intersect(painter.clip_rect()));
-                clipped.galley(
-                    egui::pos2(left, inner.center().y - size.y * 0.5),
-                    galley,
-                    rgba(color),
-                );
-                if typing {
-                    let height = field.font_size * scale;
+                let height = field.font_size * scale;
+                let line = |from: f32, width: f32| {
+                    Rect::from_min_size(
+                        egui::pos2(from, inner.center().y - height * 0.5),
+                        vec2(width, height),
+                    )
+                };
+                if let Some((_, (selection, _))) = typing.filter(|_| !empty) {
+                    let range = selection.range();
+                    if !range.is_empty() {
+                        let (from, to) = (x_of(range.start), x_of(range.end));
+                        clipped.rect_filled(
+                            line(left + from, to - from),
+                            0.0,
+                            rgba(fade(SELECTION, *opacity)),
+                        );
+                    }
+                }
+                clipped.galley(origin, Arc::clone(&galley), rgba(color));
+                if let Some((selection, true)) = typing.map(|(_, caret)| caret) {
+                    // Before the placeholder, else at the caret.
+                    let at = if empty { 0.0 } else { x_of(selection.caret) };
                     clipped.rect_filled(
-                        Rect::from_min_size(
-                            // Before the placeholder, after typed text.
-                            egui::pos2(
-                                if empty { left } else { left + size.x },
-                                inner.center().y - height * 0.5,
-                            ),
-                            vec2(caret, height),
-                        ),
+                        line(left + at, caret),
                         0.0,
                         rgba(fade(field.text_color, *opacity)),
+                    );
+                }
+                // Where a press finds a gap in the text, and where the view
+                // starts when the field takes focus.
+                if let Some(navigation) = navigation {
+                    navigation.place_field(
+                        &button.owner,
+                        crate::game_ui_navigation::FieldView {
+                            galley,
+                            origin,
+                            scroll,
+                        },
                     );
                 }
             }
@@ -894,6 +930,9 @@ pub(crate) fn fade(color: [f32; 4], opacity: f32) -> [f32; 4] {
 pub(crate) fn multiply_color(color: [f32; 4], tint: [f32; 4]) -> [f32; 4] {
     std::array::from_fn(|channel| color[channel] * tint[channel])
 }
+
+/// The tint behind selected Input Field text: Unity's default selection colour.
+pub(crate) const SELECTION: [f32; 4] = [168.0 / 255.0, 206.0 / 255.0, 1.0, 192.0 / 255.0];
 
 pub(crate) fn rgba(value: [f32; 4]) -> Color32 {
     let [r, g, b, a] = value.map(|v| (v * 255.0).round() as u8);

@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 92 open rows of size `user` in
+This covers all 96 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (77 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (81 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 237 minutes of checks plus
+  grouped so each project is opened once. About 248 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 92 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5 and F4 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11 and S2 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -307,6 +307,19 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: Both balls bounce high at first and barely bounce after the change. One Ctrl+Z restores 0.80, and one more restores the combine rule. The Collider shows **Material** as Bouncy, with Friction and Bounciness greyed and a reason on hover.
 - Fault: Only one ball changes, the drag takes several Undo steps, Undo leaves the file changed, or the Collider's greyed fields give no reason.
 
+### G10. Game UI — Nobody has typed into an Input Field by hand: caret, selection, pointer, copy and paste were checked with injected events and in-process tests (4 min)
+- Open: `ui-input/name-entry.scene.json`. Needs an editor installed from main after P5B-222. **Play** and click **Game**.
+- Do: 1. Click the field and type `Marta Lopez`. 2. Click between the `r` and the `t`, press Backspace, then type `r`. 3. Press Home, then Shift+End, and type `Ana`. 4. Type ` Li Ruiz`, double-click `Li`, and press Delete. 5. Drag across `Ana`, press Ctrl+C, press End, then Ctrl+V. 6. Type one more letter (the field holds 12). Hold Left for a second. Press Enter.
+- Works: A blinking bar shows where typing goes, and a click puts it at the nearest gap. Selected text has a tinted box, and typing replaces it. A double click selects one word. The copied word is pasted at the end, and a thirteenth letter is not added. A held key repeats. Enter shows the greeting with the text as edited. No editor shortcut fires.
+- Fault: The bar stays at the end, a click or drag does nothing, an accented letter is split, Ctrl+C or Ctrl+V do nothing or reach the editor, or the text scrolls so the bar is out of sight.
+- Also covers (P5B-222): "Input Field copy and paste were not tried against the real system clipboard in editor Play or a built game; tests read egui's copy command in-process". Step 5 is that check in editor Play. For a built game, build the sample and repeat step 5 in its window; also paste text copied from another program.
+
+### G11. Profiling and debugging — Step Into, Step Out and watches were checked with tests and injected events, not by a person in the editor (4 min)
+- Open: the debug-draw copy from G9 (`scanner.scene.json`). Needs an editor installed from main after P5B-219.
+- Do: 1. Open **Window → Script Debugger**. Choose `Assets/scanner.lua`, enter line 76 and click **Add Breakpoint**. 2. Press **Play**. 3. Under **Watches**, type `angle` and click **Add Watch**, then add `hit.distance`. 4. Press **F11** (Step Into). 5. Add a watch for `inside`, then press **F10** twice. 6. Press **Shift+F11** (Step Out). 7. Untick the breakpoint, press **F5**, then **Stop**.
+- Works: Play stops at `scanner.lua:76` and both watches show numbers, or "not found" for `hit.distance` when the ray misses. Step Into stops at line 22 inside `watch_zone`, and **Call Stack** shows two rows. `inside` reads "not found" until the line that sets it has run, then shows a table. Step Out returns to line 76. Continue runs on.
+- Fault: A key does nothing or reaches the Game view, Step Into skips the function, a watch shows a stale value after a step, Step Out stops anywhere else, or the watch list is lost when Play restarts.
+
 ## H. Built games (terminal, no editor needed)
 
 Run each folder's `application`. If input is ignored, click the window.
@@ -554,6 +567,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot
 - Works: The tip reads "Metres per second."; **Debug** opens and folds without marking the scene changed; **Flying** appears as soon as `mode` is fly and goes again on Undo; **Flyer** shows **Flying** with three sliders.
 - Fault: No tip shows, folding a heading marks the scene changed, **Flying** stays hidden or shows a frame late in a way you notice, or Undo takes more than one step.
 - Also covers (P5B-190): "Script layout tooltips shown only to a pointer hover in a unit rig; not seen in a window and not shown on keyboard focus". Step 1 is that check; a tip does not show on keyboard focus, which is recorded.
+
+### S2. Inspector — Shared script and Camera fields were checked with tests and ui_drive.py screenshots, not by a person in the editor (3 min)
+- Open: the same copy. Needs an editor installed from main after P5B-221.
+- Do: 1. Click **Walker**, then Ctrl+click **Flyer**. Read the **Script** section. 2. Type 3 into `speed` and press Enter. 3. Click **Walker** alone, then **Flyer** alone, and read `speed` on each. 4. Press **Ctrl+Z** once and check both again. 5. Select both again, type 500 into `speed` and press Enter.
+- Works: With both selected the Script section lists the script's values once; `mode` and `label` read **Mixed** and `speed` shows the value both share. After step 2 each drone shows `speed` 3 and keeps its own `mode` and `label`. One Ctrl+Z puts both back. A number outside the field's range is refused with a note that names the range.
+- Fault: Only **Enable Script** shows, an edit changes one drone or changes `mode` or `label`, Undo takes two steps, or an out-of-range number is accepted or refused without saying why.
 
 ## T. Pop Out (any copy, for example `~/rot-hands-on/belt-crossing`)
 

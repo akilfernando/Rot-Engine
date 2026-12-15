@@ -10,8 +10,14 @@ use rot_scene::{
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 
+#[path = "game_ui_caret.rs"]
+mod caret;
+pub(crate) use caret::char_index;
 #[path = "game_ui_dropdown.rs"]
 mod dropdown;
+#[cfg(test)]
+#[path = "game_ui_input_field_tests.rs"]
+mod input_field_tests;
 pub(crate) use dropdown::ListGeometry;
 
 /// Whether an input field has the keyboard in this pass. True for the frame
@@ -131,7 +137,25 @@ struct Typing {
     sent: VecDeque<String>,
     /// The runtime's text when last looked at.
     seen: String,
+    /// The caret and the selection in `text`.
+    selection: caret::Selection,
+    /// The game tick of the last key or click: the caret blinks from it.
+    lit_at: u64,
 }
+
+/// Where the painter last drew the focused field's text, so a press can
+/// find the gap under the pointer and the view can keep the caret in sight.
+pub(crate) struct FieldView {
+    /// The text, laid out in one row.
+    pub galley: std::sync::Arc<egui::Galley>,
+    /// Where the galley's top left was drawn.
+    pub origin: Pos2,
+    /// How far the text is shifted left to show the caret, in points.
+    pub scroll: f32,
+}
+
+/// Game ticks the caret stays lit, then dark, while it blinks.
+const BLINK_TICKS: u64 = 30;
 
 impl Hit {
     /// The value under a pointer position along the slider's direction.
@@ -202,6 +226,14 @@ pub struct GameUiNavigation {
     previous_dropdown: Option<u64>,
     /// Where the pointer is in this pass.
     hover_pos: Option<Pos2>,
+    /// The game's tick count and pause state in this pass: the caret blinks
+    /// on the tick and holds still while the game is paused.
+    tick: u64,
+    paused: bool,
+    /// A press in the focused field is selecting text as the pointer moves.
+    selecting: bool,
+    /// Where each input field's text was last drawn, by owner.
+    field_views: std::cell::RefCell<HashMap<String, FieldView>>,
 }
 
 #[derive(Default)]
@@ -219,6 +251,26 @@ enum Direction {
     Right,
     Up,
     Down,
+}
+
+/// Whether a focused input field keeps a key from focus moves and gameplay:
+/// every key without Ctrl, Alt or Command but Up, Down and Tab, and with
+/// them the caret and deleting keys and Ctrl+A.
+fn field_keeps(key: egui::Key, modifiers: egui::Modifiers) -> bool {
+    use egui::Key;
+    if matches!(key, Key::ArrowUp | Key::ArrowDown | Key::Tab) {
+        return false;
+    }
+    if !(modifiers.ctrl || modifiers.alt || modifiers.command || modifiers.mac_cmd) {
+        return true;
+    }
+    match key {
+        Key::ArrowLeft | Key::ArrowRight | Key::Home | Key::End | Key::Backspace | Key::Delete => {
+            true
+        }
+        Key::A => (modifiers.ctrl || modifiers.command) && !modifiers.alt && !modifiers.shift,
+        _ => false,
+    }
 }
 
 impl Direction {
@@ -241,6 +293,7 @@ impl GameUiNavigation {
         self.list = None;
         self.hits.clear();
         self.canvases.clear();
+        self.field_views.get_mut().clear();
         self.focus = None;
         self.hover = None;
         self.pointer_mode = false;
@@ -257,6 +310,7 @@ impl GameUiNavigation {
         self.hover = None;
         self.axes = [0.0; 2];
         self.direction = None;
+        self.selecting = false;
     }
 
     /// How far a scrolling group has scrolled, in reference units.
@@ -482,11 +536,106 @@ impl GameUiNavigation {
             .map(|typing| typing.text.as_str())
     }
 
-    /// Whether this input field takes what is typed.
-    pub(crate) fn typing_into(&self, button: &ButtonEntry) -> bool {
-        self.typing
+    /// The caret and selection in the field being typed in, as byte offsets
+    /// into its text, and whether the caret shows in this blink.
+    pub(crate) fn caret(&self, owner: &str) -> Option<(caret::Selection, bool)> {
+        let typing = self
+            .typing
             .as_ref()
-            .is_some_and(|typing| typing.owner == button.owner)
+            .filter(|typing| typing.owner == owner)?;
+        let since = self.tick.saturating_sub(typing.lit_at);
+        let lit = self.paused || (since / BLINK_TICKS).is_multiple_of(2);
+        Some((typing.selection, lit))
+    }
+
+    /// How far a field's text was shifted when last drawn.
+    pub(crate) fn field_scroll(&self, owner: &str) -> f32 {
+        self.field_views
+            .borrow()
+            .get(owner)
+            .map_or(0.0, |view| view.scroll)
+    }
+
+    /// Record where a field's text was drawn.
+    pub(crate) fn place_field(&self, owner: &str, view: FieldView) {
+        let mut views = self.field_views.borrow_mut();
+        match views.get_mut(owner) {
+            Some(placed) => *placed = view,
+            None => {
+                views.insert(owner.to_owned(), view);
+            }
+        }
+    }
+
+    /// The gap in the typed text nearest a pointer position, from where it
+    /// was last drawn: always between whole characters.
+    fn text_at(&self, pos: Pos2) -> Option<usize> {
+        let typing = self.typing.as_ref()?;
+        let text = typing.text.as_str();
+        if text.is_empty() {
+            return Some(0);
+        }
+        let views = self.field_views.borrow();
+        // Not drawn yet, or drawn with other text: the end.
+        let Some(view) = views
+            .get(&typing.owner)
+            .filter(|view| view.galley.job.text == text)
+        else {
+            return Some(text.len());
+        };
+        let x = |at: usize| {
+            let cursor = egui::text::CCursor::new(caret::char_index(text, at));
+            view.origin.x + view.galley.pos_from_cursor(cursor).center().x
+        };
+        let cursor = view.galley.cursor_from_pos(pos - view.origin);
+        let at = caret::byte_index(text, cursor.index.0);
+        let after = caret::snap(text, at);
+        if after == at {
+            return Some(at);
+        }
+        let before = caret::previous(text, after);
+        Some(if (pos.x - x(before)).abs() <= (x(after) - pos.x).abs() {
+            before
+        } else {
+            after
+        })
+    }
+
+    /// A press in the focused field places the caret, or with Shift moves
+    /// the selection's end, and starts selecting as the pointer moves.
+    fn press_field(&mut self, pos: Pos2, extend: bool) {
+        let Some(at) = self.text_at(pos) else {
+            return;
+        };
+        let tick = self.tick;
+        if let Some(typing) = self.typing.as_mut() {
+            typing.selection = typing.selection.moved(at, extend);
+            typing.lit_at = tick;
+            self.selecting = true;
+        }
+    }
+
+    /// The pointer moved while selecting: the caret follows it.
+    fn drag_field(&mut self, pos: Pos2) {
+        let Some(at) = self.text_at(pos) else {
+            return;
+        };
+        let tick = self.tick;
+        if let Some(typing) = self.typing.as_mut() {
+            typing.selection = typing.selection.moved(at, true);
+            typing.lit_at = tick;
+        }
+    }
+
+    /// A double click selects the word, or the run of spaces, at the caret.
+    fn select_word(&mut self) {
+        if let Some(typing) = self.typing.as_mut() {
+            let word = caret::word_at(&typing.text, typing.selection.caret);
+            typing.selection = caret::Selection {
+                caret: word.end,
+                anchor: word.start,
+            };
+        }
     }
 
     /// The focused, enabled input field.
@@ -520,32 +669,166 @@ impl GameUiNavigation {
                     if let Some(index) = typing.sent.iter().position(|sent| *sent == shown) {
                         typing.sent.drain(..=index);
                     } else {
+                        // A script set it: the caret goes to the end of the
+                        // new text, so typing goes on after it, and the
+                        // selection clears.
                         typing.sent.clear();
                         typing.text = shown.clone();
+                        typing.selection = caret::Selection::at(typing.text.len());
                     }
                     typing.seen = shown;
                 }
             }
             _ => {
+                self.selecting = false;
                 self.typing = Some(Typing {
                     owner,
+                    selection: caret::Selection::at(shown.len()),
                     text: shown.clone(),
                     sent: VecDeque::new(),
                     seen: shown,
+                    lit_at: self.tick,
                 });
             }
         }
     }
 
-    /// Replace the typed text, show it at once and tell the runtime.
-    fn set_text(&mut self, text: String, input: &mut GameUiInput) {
-        if let Some(typing) = self.typing.as_mut().filter(|typing| typing.text != text) {
+    /// Set the typed text and the caret, show them at once and tell the
+    /// runtime once when the text changed. The caret lights up.
+    fn edit(&mut self, (text, selection): (String, caret::Selection), input: &mut GameUiInput) {
+        let tick = self.tick;
+        let Some(typing) = self.typing.as_mut() else {
+            return;
+        };
+        typing.selection = selection.clamped(&text);
+        typing.lit_at = tick;
+        if typing.text != text {
             typing.text = text.clone();
             typing.sent.push_back(text.clone());
             input
                 .events
                 .push(UiInput::TextChanged(typing.owner.clone(), text));
         }
+    }
+
+    /// Text typed or pasted at the caret, over any selection.
+    fn type_text(&mut self, typed: &str, input: &mut GameUiInput) {
+        let max = self.field().map(|(_, field)| field.max_length as usize);
+        let next = self
+            .typing
+            .as_ref()
+            .zip(max)
+            .map(|(typing, max)| caret::insert(&typing.text, typing.selection, typed, max));
+        if let Some(next) = next {
+            self.edit(next, input);
+        }
+    }
+
+    /// Cut or copy: the selected text, and for a cut the text without it.
+    fn take_selection(&mut self, cut: bool, input: &mut GameUiInput) -> Option<String> {
+        let typing = self.typing.as_ref()?;
+        if typing.selection.is_empty() {
+            return None;
+        }
+        let selected = caret::selected(&typing.text, typing.selection).to_owned();
+        if cut {
+            let next = caret::remove(&typing.text, typing.selection.range());
+            self.edit(next, input);
+        }
+        Some(selected)
+    }
+
+    /// A caret, editing or submit key pressed or repeated in the focused
+    /// field. Ctrl or Alt moves and deletes by word; on a Mac, Command
+    /// moves to either end. Shift extends the selection.
+    fn field_key(
+        &mut self,
+        key: egui::Key,
+        modifiers: egui::Modifiers,
+        repeat: bool,
+        input: &mut GameUiInput,
+    ) {
+        use egui::Key;
+        let Some((owner, typing)) = self
+            .field()
+            .map(|(owner, _)| owner.to_owned())
+            .zip(self.typing.as_ref())
+        else {
+            return;
+        };
+        let text = typing.text.as_str();
+        let selection = typing.selection;
+        let at = selection.caret;
+        let word = modifiers.ctrl || modifiers.alt;
+        let line = modifiers.mac_cmd;
+        let extend = modifiers.shift;
+        let next = match key {
+            Key::Backspace | Key::Delete => {
+                let range = if !selection.is_empty() {
+                    selection.range()
+                } else if key == Key::Backspace {
+                    let from = if line {
+                        0
+                    } else if word {
+                        caret::previous_word(text, at)
+                    } else {
+                        caret::previous(text, at)
+                    };
+                    from..at
+                } else {
+                    let to = if line {
+                        text.len()
+                    } else if word {
+                        caret::next_word(text, at)
+                    } else {
+                        caret::next(text, at)
+                    };
+                    at..to
+                };
+                caret::remove(text, range)
+            }
+            Key::ArrowLeft => {
+                let to = if line {
+                    0
+                } else if word {
+                    caret::previous_word(text, at)
+                } else if !extend && !selection.is_empty() {
+                    selection.range().start
+                } else {
+                    caret::previous(text, at)
+                };
+                (text.to_owned(), selection.moved(to, extend))
+            }
+            Key::ArrowRight => {
+                let to = if line {
+                    text.len()
+                } else if word {
+                    caret::next_word(text, at)
+                } else if !extend && !selection.is_empty() {
+                    selection.range().end
+                } else {
+                    caret::next(text, at)
+                };
+                (text.to_owned(), selection.moved(to, extend))
+            }
+            Key::Home => (text.to_owned(), selection.moved(0, extend)),
+            Key::End => (text.to_owned(), selection.moved(text.len(), extend)),
+            Key::A if modifiers.ctrl || modifiers.command => (
+                text.to_owned(),
+                caret::Selection {
+                    caret: text.len(),
+                    anchor: 0,
+                },
+            ),
+            Key::Enter => {
+                if !repeat {
+                    input.events.push(UiInput::Submit(owner));
+                }
+                return;
+            }
+            _ => return,
+        };
+        self.edit(next, input);
     }
 
     pub(crate) fn focused(&self, button: &ButtonEntry) -> bool {
@@ -900,6 +1183,8 @@ impl GameUiNavigation {
         capture_binding: bool,
     ) -> GameUiInput {
         let ctx = ui.ctx().clone();
+        self.tick = session.tick;
+        self.paused = session.paused;
         self.layout(
             frame,
             screen,
@@ -920,7 +1205,11 @@ impl GameUiNavigation {
             self.hover = None;
             self.drag = None;
             self.thumb_hover = None;
+            self.selecting = false;
         }
+        // Text copied or cut from a field, sent to the clipboard once the
+        // input is released.
+        let mut copied = None;
         let mut result = GameUiInput::default();
         if capture_binding {
             if keyboard
@@ -935,6 +1224,9 @@ impl GameUiNavigation {
         ctx.input_mut(|input| {
             let hover = input.pointer.hover_pos();
             self.hover_pos = hover;
+            let double_click = input
+                .pointer
+                .button_double_clicked(egui::PointerButton::Primary);
             input.events.retain(|event| {
                 if self.list_open() && self.list_event(event, pointer, keyboard, &mut result) {
                     return false;
@@ -992,6 +1284,9 @@ impl GameUiNavigation {
                         if let Some((owner, value)) = dragged {
                             self.set_slider(owner, value, &mut result);
                         }
+                        if self.selecting {
+                            self.drag_field(pos);
+                        }
                     }
                     egui::Event::PointerGone => {
                         self.hover = None;
@@ -1002,7 +1297,7 @@ impl GameUiNavigation {
                         pos,
                         button: egui::PointerButton::Primary,
                         pressed,
-                        ..
+                        modifiers,
                     } if pointer => {
                         if pressed {
                             // A scrolling group's bar is drawn over its items.
@@ -1029,6 +1324,7 @@ impl GameUiNavigation {
                                         UiFillDirection::Left | UiFillDirection::Right
                                     )
                                 });
+                                let field = owner.is_some() && hit.input.is_some();
                                 if let Some((owner, value)) = start {
                                     self.set_slider(owner, value, &mut result);
                                 }
@@ -1039,6 +1335,13 @@ impl GameUiNavigation {
                                 self.shown_focus.clone_from(&self.focus);
                                 self.pressed = owner;
                                 self.drag = scrolls.then_some(Drag::Pending { start: pos, slider });
+                                if field {
+                                    // A press in a field places its caret and
+                                    // a drag selects instead of scrolling.
+                                    self.sync_typing();
+                                    self.press_field(pos, modifiers.shift);
+                                    self.drag = None;
+                                }
                                 result.pointer = true;
                                 return false;
                             }
@@ -1054,6 +1357,10 @@ impl GameUiNavigation {
                                 return false;
                             }
                         } else if self.pointer_owned {
+                            if self.selecting && double_click {
+                                self.select_word();
+                            }
+                            self.selecting = false;
                             self.pointer_owned = false;
                             self.drag = None;
                             let pressed = self.pressed.take();
@@ -1085,46 +1392,36 @@ impl GameUiNavigation {
                     }
                     // An input field with the keyboard takes what is typed.
                     egui::Event::Text(ref typed) if keyboard && self.field().is_some() => {
-                        let next = self
-                            .field()
-                            .zip(self.typing.as_ref())
-                            .map(|((_, field), typing)| field.typed(&typing.text, typed));
-                        if let Some(next) = next {
-                            self.set_text(next, &mut result);
+                        self.type_text(typed, &mut result);
+                        result.keyboard = true;
+                        return false;
+                    }
+                    // Copy and cut take the selection; paste types at the caret.
+                    egui::Event::Copy | egui::Event::Cut if keyboard && self.field().is_some() => {
+                        let cut = matches!(event, egui::Event::Cut);
+                        if let Some(text) = self.take_selection(cut, &mut result) {
+                            copied = Some(text);
                         }
                         result.keyboard = true;
                         return false;
                     }
-                    // Its keys are text, not gameplay: Backspace deletes, Enter
-                    // submits, Up, Down and Tab still move focus, and every
-                    // other key without Ctrl, Alt or Command stops here.
+                    egui::Event::Paste(ref pasted) if keyboard && self.field().is_some() => {
+                        self.type_text(pasted, &mut result);
+                        result.keyboard = true;
+                        return false;
+                    }
+                    // Its keys are text, not gameplay: the caret and editing
+                    // keys work, Enter submits, Up, Down and Tab still move
+                    // focus, and other Ctrl, Alt and Command chords pass.
                     egui::Event::Key {
                         key,
                         pressed,
                         repeat,
                         modifiers,
                         ..
-                    } if keyboard
-                        && self.field().is_some()
-                        && !(modifiers.ctrl || modifiers.alt || modifiers.command)
-                        && !matches!(
-                            key,
-                            egui::Key::ArrowUp | egui::Key::ArrowDown | egui::Key::Tab
-                        ) =>
-                    {
-                        if pressed && key == egui::Key::Backspace {
-                            let next = self.typing.as_ref().map(|typing| {
-                                let mut text = typing.text.clone();
-                                text.pop();
-                                text
-                            });
-                            if let Some(next) = next {
-                                self.set_text(next, &mut result);
-                            }
-                        } else if pressed && !repeat && key == egui::Key::Enter {
-                            if let Some((owner, _)) = self.field() {
-                                result.events.push(UiInput::Submit(owner.to_owned()));
-                            }
+                    } if keyboard && self.field().is_some() && field_keeps(key, modifiers) => {
+                        if pressed {
+                            self.field_key(key, modifiers, repeat, &mut result);
                         }
                         result.keyboard = true;
                         return false;
@@ -1239,6 +1536,9 @@ impl GameUiNavigation {
                 }
                 _ => true,
             });
+        }
+        if let Some(text) = copied {
+            ctx.copy_text(text);
         }
         result.pointer |= self.pointer_owned;
         self.report_scroll(&mut result);

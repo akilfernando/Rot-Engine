@@ -348,6 +348,9 @@ mod component_live_sprite_tests;
 #[path = "component_lod_tests.rs"]
 mod component_lod_tests;
 #[cfg(test)]
+#[path = "component_multi_commit_tests.rs"]
+mod component_multi_commit_tests;
+#[cfg(test)]
 #[path = "component_recovery_tests.rs"]
 mod component_recovery_tests;
 #[cfg(test)]
@@ -2405,11 +2408,12 @@ impl ComponentWorkspace {
         }
         self.draft = target.cloned();
         self.multi_draft = if inspected.len() > 1 {
-            MultiInspector::new(
-                objects
-                    .iter()
-                    .filter(|object| inspected.contains(&object.id)),
-            )
+            let selected: Vec<&ObjectNode> = objects
+                .iter()
+                .filter(|object| inspected.contains(&object.id))
+                .collect();
+            MultiInspector::new(selected.iter().copied())
+                .map(|draft| draft.with_scene(objects, &selected))
         } else {
             None
         };
@@ -3704,6 +3708,16 @@ impl ComponentWorkspace {
         self.local_transform_menu(ui);
         self.parent_ui(ui);
         ui.separator();
+        let scripts = self.multi_script_metadata();
+        let references = component_declared_properties::References {
+            revision: self.session.revision(),
+            audio: &self.audio_settings,
+            objects: &self.session.scene().objects,
+            assets: self.assets.as_ref(),
+            prefabs: &self.prefab_files,
+            materials: &self.material_files,
+            scenes: self.scene_files.files(),
+        };
         let (fields, menu) = self
             .multi_draft
             .as_mut()
@@ -3716,6 +3730,9 @@ impl ComponentWorkspace {
                         texture_store: self.assets.as_ref(),
                         materials: &self.session.scene().materials,
                         material_files: &self.material_files,
+                        sorting_layers: self.physics_settings.sorting_layers(),
+                        scripts: &scripts,
+                        references: Some(&references),
                     },
                     self.workspace.component_clipboard.as_ref(),
                     &self.audio_settings,
@@ -4549,7 +4566,11 @@ impl ComponentWorkspace {
                 self.show_pane(Pane::ScriptDebugger, true);
                 return Handled::Done;
             }
-            Action::DebugContinue | Action::DebugStep | Action::DebugStop => {
+            Action::DebugContinue
+            | Action::DebugStep
+            | Action::DebugStepInto
+            | Action::DebugStepOut
+            | Action::DebugStop => {
                 self.debugger_command(action);
                 return Handled::Done;
             }
@@ -6240,6 +6261,8 @@ impl ComponentWorkspace {
                             | Action::ScriptDebugger
                             | Action::DebugContinue
                             | Action::DebugStep
+                            | Action::DebugStepInto
+                            | Action::DebugStepOut
                             | Action::DebugStop
                             | Action::Play
                             | Action::Pause
