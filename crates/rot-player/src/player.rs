@@ -69,6 +69,8 @@ mod timeline_sample_tests;
 #[cfg(test)]
 mod two_players_sample_tests;
 #[cfg(test)]
+mod ui_input_sample_tests;
+#[cfg(test)]
 mod visual_script_test;
 #[cfg(test)]
 mod water_sample_tests;
@@ -1521,11 +1523,16 @@ impl Application for PlayerApp {
         };
         let frame = self.content.draw_frame();
         let screen = canvas_rect(frame, rect, ui.ctx());
+        // The caret blinks on the game's tick.
+        let session = rot_scene::game_ui::UiSession {
+            tick: runtime.tick(),
+            ..runtime.ui_session().clone()
+        };
         let input = self.ui_navigation.interact(
             ui,
             screen,
             frame.ui(),
-            runtime.ui_session(),
+            &session,
             pad,
             keyboard,
             pointer,

@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 94 open rows of size `user` in
+This covers all 96 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (79 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (81 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 244 minutes of checks plus
+  grouped so each project is opened once. About 248 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 94 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G11 and S2 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11 and S2 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -306,6 +306,13 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. **Play** and watch the two balls for 5 s, then **Stop**. 2. In **Assets**, click **Bouncy.physmat.json**. In the Inspector, drag **Bounciness** down to about 0.1. 3. **Play** again for 5 s, then **Stop**. 4. Press Ctrl+Z once. 5. Set **Bounce Combine** to **Minimum**, then press Ctrl+Z. 6. Select **Bouncy Ball A** and look at its Collider.
 - Works: Both balls bounce high at first and barely bounce after the change. One Ctrl+Z restores 0.80, and one more restores the combine rule. The Collider shows **Material** as Bouncy, with Friction and Bounciness greyed and a reason on hover.
 - Fault: Only one ball changes, the drag takes several Undo steps, Undo leaves the file changed, or the Collider's greyed fields give no reason.
+
+### G10. Game UI — Nobody has typed into an Input Field by hand: caret, selection, pointer, copy and paste were checked with injected events and in-process tests (4 min)
+- Open: `ui-input/name-entry.scene.json`. Needs an editor installed from main after P5B-222. **Play** and click **Game**.
+- Do: 1. Click the field and type `Marta Lopez`. 2. Click between the `r` and the `t`, press Backspace, then type `r`. 3. Press Home, then Shift+End, and type `Ana`. 4. Type ` Li Ruiz`, double-click `Li`, and press Delete. 5. Drag across `Ana`, press Ctrl+C, press End, then Ctrl+V. 6. Type one more letter (the field holds 12). Hold Left for a second. Press Enter.
+- Works: A blinking bar shows where typing goes, and a click puts it at the nearest gap. Selected text has a tinted box, and typing replaces it. A double click selects one word. The copied word is pasted at the end, and a thirteenth letter is not added. A held key repeats. Enter shows the greeting with the text as edited. No editor shortcut fires.
+- Fault: The bar stays at the end, a click or drag does nothing, an accented letter is split, Ctrl+C or Ctrl+V do nothing or reach the editor, or the text scrolls so the bar is out of sight.
+- Also covers (P5B-222): "Input Field copy and paste were not tried against the real system clipboard in editor Play or a built game; tests read egui's copy command in-process". Step 5 is that check in editor Play. For a built game, build the sample and repeat step 5 in its window; also paste text copied from another program.
 
 ### G11. Profiling and debugging — Step Into, Step Out and watches were checked with tests and injected events, not by a person in the editor (4 min)
 - Open: the debug-draw copy from G9 (`scanner.scene.json`). Needs an editor installed from main after P5B-219.
