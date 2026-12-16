@@ -225,6 +225,9 @@ fn spawned_prefab_and_loaded_scene_rows_sit_under_their_parents_and_go() {
     let destroyed = run.component_scene_snapshot().unwrap();
     assert!(rows.update(Some(&destroyed), true, &authored.layout()));
     assert!(!rows.is_runtime(&cart));
+    // The scene before it still names the cart, for its on_destroy log.
+    let before = rows.previous_scene().expect("the scene before the destroy");
+    assert!(before.objects.iter().any(|object| object.id == cart));
     assert_eq!(
         listed(&rows, &authored)
             .into_iter()
@@ -245,6 +248,8 @@ fn spawned_prefab_and_loaded_scene_rows_sit_under_their_parents_and_go() {
     assert!(!rows.active());
     assert!(rows.all().is_empty());
     assert!(!rows.update(None, true, &authored.layout()));
+    // The last running scene is kept for the logs Stop writes.
+    assert!(Arc::ptr_eq(rows.previous_scene().unwrap(), &destroyed));
 }
 
 #[test]
@@ -406,6 +411,14 @@ fn a_placed_prefabs_inline_script_is_named_in_the_console() {
     assert!(error.text.contains(" Bulb:2: "), "{}", error.text);
     let location = error.location.as_ref().expect("the error has a line");
     assert_eq!(location.path, "Bulb");
+    // A log line from the placed Bulb starts with its name too; other IDs
+    // stay as they are.
+    assert_eq!(editor.console_object_label(&bulb), "Bulb");
+    assert_eq!(
+        editor.console_object_label("rot-spawn-1-o0"),
+        "rot-spawn-1-o0"
+    );
+    assert_eq!(editor.console_object_label("prefab-gone"), "prefab-gone");
 }
 
 /// On frame 1 the Spawner clones the disabled Crate (with its Lid) under
@@ -814,6 +827,52 @@ fn runtime_rows_in_play_select_inspect_refuse_edits_and_go() {
     assert!(!play.editor.runtime_rows.active());
     assert_eq!(play.selected(), None);
     assert!(play.editor.error.is_none(), "{:?}", play.editor.error);
+}
+
+/// A log from an object no frame shows yet waits, in order, for a frame
+/// that names it; it is shown with its ID after 30 frames, or at Stop.
+#[test]
+fn a_log_waits_for_the_frame_that_names_its_object() {
+    let mut play = Play::new();
+    play.step_to(2);
+    let log = |object: &str, message: &str| rot_behavior::ScriptLog {
+        binding_id: "script".into(),
+        object_id: object.into(),
+        level: rot_behavior::ScriptLogLevel::Info,
+        message: message.into(),
+        location: None,
+    };
+    let texts = |play: &Play| {
+        play.editor
+            .console
+            .entries()
+            .map(|entry| entry.text.clone())
+            .filter(|text| text.ends_with("held") || text.ends_with("after"))
+            .collect::<Vec<_>>()
+    };
+    play.editor.held_logs.extend([
+        (log("prefab-unknown", "held"), 0),
+        (log("spawner", "after"), 0),
+    ]);
+    play.frame(vec![]);
+    assert!(texts(&play).is_empty(), "the later log keeps its place");
+    for _ in 0..30 {
+        play.frame(vec![]);
+    }
+    assert_eq!(texts(&play), ["[prefab-unknown] held", "[spawner] after"]);
+
+    play.editor
+        .held_logs
+        .push_back((log("prefab-unknown", "held"), 0));
+    play.editor.command(Action::Play);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while play.editor.runtime.in_play_mode() {
+        assert!(std::time::Instant::now() < deadline, "Play did not stop");
+        play.frame(vec![]);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    play.frame(vec![]);
+    assert!(play.editor.held_logs.is_empty());
 }
 
 /// The editor's frame time in Play with 1,000 spawned objects listed (500

@@ -332,6 +332,40 @@ impl ComponentWorkspace {
             .map(|object| object.name.as_str())
     }
 
+    /// The Console's name for the object a script log came from. An object
+    /// inside a placed prefab or a loaded scene has a generated ID
+    /// ("prefab-<hash>"), so it is named instead; other IDs stay as they are.
+    pub(super) fn console_object_label(&self, id: &str) -> String {
+        if !id.starts_with("prefab-") {
+            return id.to_owned();
+        }
+        let named = |objects: &[rot_scene::component_scene::ObjectNode]| {
+            objects
+                .iter()
+                .find(|object| object.id == id && !object.name.trim().is_empty())
+                .map(|object| object.name.clone())
+        };
+        named(&self.session.scene().objects)
+            .or_else(|| {
+                self.runtime
+                    .displayed_frame()
+                    .and_then(|frame| frame.component_scene.as_ref())
+                    .and_then(|scene| named(&scene.objects))
+            })
+            // An object destroyed this frame, or by Stop (its on_destroy log),
+            // is still in a scene the Hierarchy listed before.
+            .or_else(|| {
+                [
+                    self.runtime_rows.scene(),
+                    self.runtime_rows.previous_scene(),
+                ]
+                .into_iter()
+                .flatten()
+                .find_map(|scene| named(&scene.objects))
+            })
+            .unwrap_or_else(|| id.to_owned())
+    }
+
     pub(super) fn console_location(
         &self,
         source: &str,

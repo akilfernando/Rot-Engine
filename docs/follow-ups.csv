@@ -811,4 +811,3 @@ Hierarchy,not verified,"Nobody has watched runtime rows appear, select and go by
 Hierarchy,not verified,"Play after host.load_scene (and Keep Across Scenes) was not tried: the visited scene's objects would list as runtime rows beside the opened scene",P5B-226,small,open
 Hierarchy,left out,"Runtime rows have no disclosure arrow, so a spawned branch cannot be collapsed; Shift or Ctrl+click on one selects it alone",P5B-226,small,open
 Hierarchy,left out,"Runtime objects are read-only in Play Values, where authored objects can be tried live",P5B-226,small,open
-Hierarchy,not verified,"A Lua log line from an object inside a placed prefab may still start with its generated object ID; only the error path was fixed and tested",P5B-226,small,open

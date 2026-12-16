@@ -775,6 +775,9 @@ pub(super) struct ComponentWorkspace {
     hierarchy_search_reveal: Option<String>,
     /// Objects only the running game has, as Hierarchy rows in Play.
     runtime_rows: component_hierarchy_runtime::RuntimeRows,
+    /// Script logs waiting, in order, for a frame that names their object,
+    /// with the frames each has waited.
+    held_logs: std::collections::VecDeque<(rot_behavior::ScriptLog, u8)>,
     /// Changes whenever `rows` or `visible_rows` change.
     hierarchy_layout: u64,
     parents: Vec<Option<usize>>,
@@ -1135,6 +1138,7 @@ impl ComponentWorkspace {
             hierarchy_search: Default::default(),
             hierarchy_search_index: Default::default(),
             runtime_rows: Default::default(),
+            held_logs: Default::default(),
             hierarchy_layout: 0,
             hierarchy_search_reveal: None,
             parents,

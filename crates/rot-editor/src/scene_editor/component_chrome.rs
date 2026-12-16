@@ -628,7 +628,26 @@ impl ComponentWorkspace {
             self.console
                 .push(Level::Info, Text::ComponentScript.plain(), note);
         }
-        for log in self.runtime.take_script_logs() {
+        let logs: Vec<_> = self.runtime.take_script_logs().collect();
+        self.held_logs.extend(logs.into_iter().map(|log| (log, 0)));
+        let playing = self.runtime.in_play_mode();
+        while let Some((log, waited)) = self.held_logs.front() {
+            // A log can arrive before the frame that shows a new object in a
+            // loaded scene or placed prefab; wait a little for its name.
+            const MAX_WAIT: u8 = 30;
+            if playing
+                && *waited < MAX_WAIT
+                && log.object_id.starts_with("prefab-")
+                && self.console_object_label(&log.object_id) == log.object_id
+            {
+                if let Some((_, waited)) = self.held_logs.front_mut() {
+                    *waited += 1;
+                }
+                break;
+            }
+            let Some((log, _)) = self.held_logs.pop_front() else {
+                break;
+            };
             let level = match log.level {
                 rot_behavior::ScriptLogLevel::Info => Level::Info,
                 rot_behavior::ScriptLogLevel::Warning => Level::Warning,
@@ -636,7 +655,11 @@ impl ComponentWorkspace {
             self.console.push_entry(crate::console::Entry {
                 level,
                 source: Text::ComponentScript.plain(),
-                text: format!("[{}] {}", log.object_id, log.message),
+                text: format!(
+                    "[{}] {}",
+                    self.console_object_label(&log.object_id),
+                    log.message
+                ),
                 location: log.location.as_ref().map(|(source, line)| {
                     self.console_location(source, *line, self.runtime.project_script_source(source))
                 }),

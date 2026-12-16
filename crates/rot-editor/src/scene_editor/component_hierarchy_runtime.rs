@@ -50,6 +50,8 @@ pub(super) struct Layout<'a> {
 #[derive(Default)]
 pub(super) struct RuntimeRows {
     scene: Option<Arc<ComponentScene>>,
+    /// See [`RuntimeRows::previous_scene`]; shared, not copied.
+    previous: Option<Arc<ComponentScene>>,
     show: bool,
     key: Option<(u64, u64)>,
     authored_revision: Option<u64>,
@@ -95,6 +97,9 @@ impl RuntimeRows {
             self.rebuilds += 1;
         }
         self.generation += 1;
+        if !same_scene && self.scene.is_some() {
+            self.previous = self.scene.take();
+        }
         self.scene = scene.cloned();
         self.show = show;
         self.key = Some((layout.revision, layout.layout));
@@ -225,6 +230,12 @@ impl RuntimeRows {
 
     pub(super) fn scene(&self) -> Option<&Arc<ComponentScene>> {
         self.scene.as_ref()
+    }
+
+    /// The running scene before the current one (or the last one, after
+    /// Stop): a log from an object as it is destroyed is named from it.
+    pub(super) fn previous_scene(&self) -> Option<&Arc<ComponentScene>> {
+        self.previous.as_ref()
     }
 
     /// Rows in the Hierarchy given the authored visible row count.
