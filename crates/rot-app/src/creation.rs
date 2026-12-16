@@ -588,6 +588,13 @@ pub fn material_textures(
             .iter()
             .map(|id| (id, TextureRole::BaseColor)),
     )
+    .chain(
+        material
+            .terrain_layer_normals
+            .iter()
+            .flatten()
+            .map(|id| (id, TextureRole::Normal)),
+    )
     .chain(material.shader_textures.iter().filter_map(|slot| {
         slot.texture
             .as_ref()
@@ -1916,6 +1923,31 @@ mod tests {
             ..Default::default()
         };
         assert!(texture_roles([&layered, &conflict].into_iter()).is_err());
+    }
+
+    #[test]
+    fn terrain_layer_normal_maps_are_normal_dependencies() {
+        let layered = OpaqueMaterial {
+            terrain_layers: vec!["grass".into(), "rock".into()],
+            terrain_layer_normals: vec![None, Some("rock-normal".into())],
+            ..Default::default()
+        };
+        assert_eq!(
+            texture_roles([&layered].into_iter()).unwrap(),
+            [
+                ("grass".into(), TextureRole::BaseColor),
+                ("rock".into(), TextureRole::BaseColor),
+                ("rock-normal".into(), TextureRole::Normal)
+            ]
+            .into()
+        );
+        // The same texture as a layer's colour and another's normal map is
+        // refused, as for any two roles.
+        let mixed = OpaqueMaterial {
+            terrain_layer_normals: vec![Some("rock".into())],
+            ..layered.clone()
+        };
+        assert!(texture_roles([&mixed].into_iter()).is_err());
     }
 
     #[test]
