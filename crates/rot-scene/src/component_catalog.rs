@@ -21,6 +21,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "keep_across_scenes",
     "light",
     "light_probe",
+    "light_probe_volume",
     "line_renderer",
     "mesh_renderer",
     "nav_agent",
@@ -514,6 +515,13 @@ pub fn catalog() -> Value {
         }
     });
     catalog["animator"]["state_machine"]["layers"] = animator_layers_schema();
+    catalog["light_probe_volume"] = json!({
+        "size": optional("number[3]", [8.0, 3.0, 8.0], "Full width, height and depth of the box, each positive. The object's transform places, turns and scales it."),
+        "probes": optional("integer[3]", [4, 2, 4], "Probes along X, Y and Z, corners included: 2..8 each, at most 256 in all."),
+        "intensity": optional("number", 1.0, "Nonnegative linear diffuse multiplier."),
+        "blend_distance": optional("number", 1.0, "Nonnegative distance outside the box over which its light fades to single Light Probes or the sky."),
+        "baked": optional("object", serde_json::Value::Null, "{texture,inputs}: the baked Assets/BakedLighting .hdr and what the bake read, or null. scene_light_probe_bake fills it; an unbaked volume lights nothing.")
+    });
     catalog["behavior_tree"] = json!({
         "blackboard": optional("array", json!([]), "Up to 256 keys {name,type,value?}. Types number, boolean, text, vector ([x,y,z]) or object (an object ID). Unique ID-style names."),
         "root": optional("node", crate::behavior_tree::BehaviorTree::default().root, "Up to 256 nodes, depth 32, named by path like root.children[0]. {type:selector|sequence,children:[..]} (not empty); conditions {type:target_within,tag,distance}, {type:can_see,tag,distance,store?} (object key), {type:blackboard_is_set,key}; tasks {type:move_to_tag,tag}, {type:move_to,key} (object or vector key), {type:wait,seconds}, {type:set_blackboard,key,value?} (no value clears). Requires a Nav Agent; not with an AI Controller.")
@@ -790,6 +798,7 @@ mod tests {
             Component::TrailRenderer(_) => "trail_renderer",
             Component::ReflectionProbe(_) => "reflection_probe",
             Component::LightProbe(_) => "light_probe",
+            Component::LightProbeVolume(_) => "light_probe_volume",
             Component::AudioListener => "audio_listener",
             Component::KeepAcrossScenes => "keep_across_scenes",
             Component::AudioSource(_) => "audio_source",
@@ -932,6 +941,16 @@ mod tests {
                 blend_distance: 0.5,
                 intensity: 1.5,
                 sh: Some([[0.25, 0.5, 0.75]; 9]),
+            }),
+            Component::LightProbeVolume(crate::LightProbeVolume {
+                size: [6.0, 2.0, 4.0],
+                probes: [8, 4, 8],
+                intensity: 1.5,
+                blend_distance: 0.5,
+                baked: Some(crate::BakedProbeVolume {
+                    texture: "kiln-volume".into(),
+                    inputs: "ab".repeat(32),
+                }),
             }),
             Component::Tilemap(crate::tilemap::Tilemap {
                 texture: Some("tiles".into()),

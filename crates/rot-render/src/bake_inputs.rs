@@ -457,6 +457,17 @@ impl Collected<'_> {
         &self.inputs
     }
 
+    /// Whether each point is inside the static scenery
+    /// ([`bake_lighting::buried`]).
+    pub fn buried(&self, points: &[Vec3]) -> Vec<bool> {
+        let input = Input {
+            surfaces: self.pieces.iter().map(surface).collect(),
+            lights: Vec::new(),
+            sky: None,
+        };
+        bake_lighting::buried(&input, points)
+    }
+
     /// Vertices the bake computes.
     pub fn receiving_vertices(&self) -> usize {
         self.pieces

@@ -77,7 +77,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Prefabs | 2 | 10 of 10 done, 0 partial | Variants that add or remove child objects, Replace Prefab, scene overrides on an inner prefab | 5B |
 | Materials | 2 | 15 of 15 done, 0 partial | Decals on blended surfaces, changing maps or the shader from a script, and the remaining glTF material extensions | 5B |
 | Shaders | 2 | 15 of 17 done, 2 partial | Branches and loops in code shaders, depth and passes in screen effects, per-camera shader settings, texture parameters | 5B |
-| Lighting and shadows | 2 | 13 of 15 done, 2 partial | Lightmap textures, probe grids and more than one bounce, area lights | 5B |
+| Lighting and shadows | 2 | 14 of 15 done, 1 partial | Lightmap textures, more than one bounce, area lights, probes placed by the scene's shape | 5B |
 | Post-processing | 2 | 18 of 18 done, 0 partial | Motion vectors for transparent objects and particles; bokeh shapes and exposure metering choices; a camera's own anti-aliasing | 5B |
 | Rendering at scale | 2 | 7 of 9 done, 1 partial | Occlusion by meshes other than large cubes, static batching (measured small gain), streaming, an attributed mixed-scene tail | 5A, 5B |
 | Scripting | 2 | 18 of 20 done, 2 partial | Per-frame callbacks, completion checked in a language server, lists of groups, error values that are tables | Future scripting work |
@@ -94,16 +94,16 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Navigation and AI | 2 | 14 of 15 done, 1 partial | Behavior Tree graph view, decorators and script tasks; floors inside one mesh collider and an agent height | 5B |
 | Timeline and cinematics | 2 | 15 of 15 done, 0 partial | Tangents per channel, clip blending | 5B |
 | Build and platforms | 1 | 14 of 17 done, 1 partial | Physical Windows proof of export and editor, an installer | 5A |
-| Profiling and debugging | 2 | 16 of 17 done, 1 partial | A live link to a running game, memory by scene object, watches on globals and physical Windows verification | 5A |
+| Profiling and debugging | 2 | 17 of 17 done, 0 partial | Memory by scene object, watches on globals, attaching to a game on another machine and physical Windows verification | 5A |
 | AI workflow | 3 | 6 of 11 done, 3 partial | ChatGPT first-run trial, new gameplay assets and levels, MCP build initiation, physical Windows transport proof | 5A, 5B |
 | Documentation | 2 | 10 of 10 done, 0 partial | A docs website, tooltips audited beyond the core panes, an in-editor tutorial | Ongoing |
-| Extensibility | 2 | 9 of 13 done, 3 partial | Custom-drawn panels and inspectors, binary assets from scripts, Undo for script file changes, a package registry, MCP access to scripts | 5B |
+| Extensibility | 2 | 11 of 13 done, 1 partial | Clicks and images in script drawings, binary assets from scripts, Undo for script file changes, a package registry, MCP access to scripts | 5B |
 | Networking | 1 | 13 of 15 done, 0 partial | UDP gameplay traffic, encryption, prediction | 5B, 6 |
 | 2D | 2 | 16 of 16 done, 0 partial | Animated tiles, edge colliders, shared sprite sheets, sprite clips in Animators, 2D lights | 5B, 6 |
 | Visual scripting | 2 | 16 of 17 done, 1 partial | A node canvas, drag to reorder, breakpoints, vector and Collider properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 13 of 14 done, 1 partial | The system language on Windows, right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 491 done, 24 partial and 9 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 495 done, 20 partial and 9 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

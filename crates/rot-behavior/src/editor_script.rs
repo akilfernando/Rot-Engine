@@ -185,8 +185,15 @@ pub struct EditorScriptDeclaration {
     /// `gizmos = { script = "door.lua", draw = function(draw, object) ... end }`:
     /// shapes in the Scene view for every object using that Script.
     pub gizmos: Option<EditorScriptGizmos>,
-    /// Whether the file has a `run` function. A file with only `gizmos`
-    /// is not a command.
+    /// `panel = { ..., draw = function(canvas, context) ... end }`: the
+    /// panel draws a box under its buttons.
+    pub panel_draw: Option<EditorScriptDrawing>,
+    /// `inspector = { script = "door.lua", draw = function(canvas, object,
+    /// properties) ... end }`: a box at the end of every matching Script
+    /// section. `inspector.buttons` may then be left out.
+    pub inspector_draw: Option<EditorScriptDrawing>,
+    /// Whether the file has a `run` function. A file with only `gizmos`,
+    /// or only an Inspector drawing, is not a command.
     pub runs: bool,
     /// What the file declares that was ignored, for one Console warning
     /// each. The script still loads.
@@ -228,6 +235,14 @@ pub struct EditorScriptGizmos {
     /// `on_handle = function(editor, object, id, value) ... end`: the file
     /// may draw handles.
     pub on_handle: bool,
+}
+
+/// A `draw` function beside `panel` or `inspector`, and the height of the
+/// box it draws in. The function itself is read again at each pass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EditorScriptDrawing {
+    /// In points, from 16 to 240; 120 when the script gives none.
+    pub height: f32,
 }
 
 /// `panel = { buttons = { "Refresh" } }`: the buttons the pane shows.
@@ -272,13 +287,28 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
             unreachable!("declaration accepts only a table");
         };
         let gizmos = gizmos(module.raw_get::<Value>("gizmos")?)?;
+        let mut warnings = Vec::new();
+        let inspector_value = module.raw_get::<Value>("inspector")?;
+        let panel_value = module.raw_get::<Value>("panel")?;
+        let inspector_draw = drawing(&inspector_value, "inspector", &mut warnings)?;
+        let panel_draw = drawing(&panel_value, "panel", &mut warnings)?;
+        // An Inspector drawing without buttons runs nothing.
+        let draw_only = match &inspector_value {
+            Value::Table(table) => {
+                inspector_draw.is_some() && table.raw_get::<Value>("buttons")?.is_nil()
+            }
+            _ => false,
+        };
         if run.is_none() {
-            if gizmos.is_none() {
+            if gizmos.is_none() && !draw_only {
                 return Err(mlua::Error::runtime(
                     "an editor script needs run = function(editor) ... end, or gizmos",
                 ));
             }
             for field in ["inspector", "panel", "shortcut"] {
+                if field == "inspector" && draw_only {
+                    continue;
+                }
                 if !module.raw_get::<Value>(field)?.is_nil() {
                     return Err(mlua::Error::runtime(format!(
                         "{field} needs run = function(editor) ... end in the same script"
@@ -320,7 +350,6 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
             Value::Boolean(menu) => menu,
             _ => return Err(mlua::Error::runtime("menu needs true or false")),
         };
-        let mut warnings = Vec::new();
         let shortcut = match module.raw_get::<Value>("shortcut")? {
             Value::Nil => None,
             Value::String(text) => match EditorScriptShortcut::parse(&text.to_string_lossy()) {
@@ -342,11 +371,13 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
             name,
             arguments,
             argument_hints,
-            inspector: inspector(module.raw_get::<Value>("inspector")?)?,
-            panel: panel(module.raw_get::<Value>("panel")?)?,
+            inspector: inspector(inspector_value, draw_only)?,
+            panel: panel(panel_value)?,
             menu,
             shortcut,
             gizmos,
+            panel_draw,
+            inspector_draw,
             runs: run.is_some(),
             warnings,
         })
@@ -886,8 +917,56 @@ pub(crate) fn argument_value(lua: &mlua::Lua, value: &PropertyValue) -> mlua::Re
     })
 }
 
-/// The optional `inspector` table: a script file name and 1 to 8 labels.
-fn inspector(value: Value) -> mlua::Result<Option<EditorScriptInspector>> {
+/// `draw = function(...) ... end` and `height = 80` in a `panel` or
+/// `inspector` table. A `draw` that is not a function, or a height outside
+/// 16 to 240, is a warning: the script still loads.
+fn drawing(
+    value: &Value,
+    place: &str,
+    warnings: &mut Vec<String>,
+) -> mlua::Result<Option<EditorScriptDrawing>> {
+    use crate::editor_canvas::{DEFAULT_CANVAS_HEIGHT, MAX_CANVAS_HEIGHT, MIN_CANVAS_HEIGHT};
+    let Value::Table(table) = value else {
+        return Ok(None);
+    };
+    match table.raw_get::<Value>("draw")? {
+        Value::Nil => return Ok(None),
+        Value::Function(_) => {}
+        _ => {
+            warnings.push(format!(
+                "{place}.draw needs a function such as function(canvas, ...) ... end; \
+                 nothing is drawn"
+            ));
+            return Ok(None);
+        }
+    }
+    let height = match table.raw_get::<Value>("height")? {
+        Value::Nil => DEFAULT_CANVAS_HEIGHT,
+        value => match crate::lua_debug_draw::number(&value).filter(|height| height.is_finite()) {
+            Some(height) => {
+                let fitted = (height as f32).clamp(MIN_CANVAS_HEIGHT, MAX_CANVAS_HEIGHT);
+                if fitted != height as f32 {
+                    warnings.push(format!(
+                        "{place}.height is {MIN_CANVAS_HEIGHT} to {MAX_CANVAS_HEIGHT} points; \
+                         {fitted} is used"
+                    ));
+                }
+                fitted
+            }
+            None => {
+                warnings.push(format!(
+                    "{place}.height needs a number of points; {DEFAULT_CANVAS_HEIGHT} is used"
+                ));
+                DEFAULT_CANVAS_HEIGHT
+            }
+        },
+    };
+    Ok(Some(EditorScriptDrawing { height }))
+}
+
+/// The optional `inspector` table: a script file name and 1 to 8 labels,
+/// which a table with a `draw` function may leave out.
+fn inspector(value: Value, draw_only: bool) -> mlua::Result<Option<EditorScriptInspector>> {
     let table =
         match value {
             Value::Nil => return Ok(None),
@@ -897,7 +976,11 @@ fn inspector(value: Value) -> mlua::Result<Option<EditorScriptInspector>> {
             )),
         };
     let script = script_name(&table, "inspector.script")?;
-    let buttons = button_list(table.raw_get::<Value>("buttons")?, "inspector.buttons")?;
+    let buttons = if draw_only {
+        Vec::new()
+    } else {
+        button_list(table.raw_get::<Value>("buttons")?, "inspector.buttons")?
+    };
     Ok(Some(EditorScriptInspector { script, buttons }))
 }
 

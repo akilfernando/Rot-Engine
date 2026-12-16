@@ -96,7 +96,7 @@ Navigation and AI,left out,MCP path queries,,small,done
 Navigation and AI,left out,Behavior trees,,package,done
 Lighting and shadows,not verified,First-frame time of a new shadowed Basic 3D project in a focused window,P5B-11,user,open
 Scene view,not verified,Open time and idle frames of the new-scene look in a focused window,P5B-08,user,open
-Visual scripting,left out,"A node canvas, drag to reorder, breakpoints on actions",,package,open
+Visual scripting,left out,"A node canvas (planned as P5B-245), drag to reorder, breakpoints on actions",,package,open
 Visual scripting,not verified,Typing in the editor and the Create menu item were tested in-process only,,user,open
 Visual scripting,flaw,A combo opened by an injected click swallowed the first Escape,,small,open
 Networking,left out,"UDP gameplay traffic, encryption, client prediction",,package,open
@@ -189,10 +189,10 @@ Physics,not verified,Ragdoll skin at hips and shoulders up close; rigs other tha
 Physics,left out,"Getting up or blending back to animation, partial ragdolls, self-collision control, an MCP Create Ragdoll operation",P5B-111,package,open
 Post-processing,flaw,"With auto exposure on, any redraw after it settles (pointer movement included) keeps the view repainting for the adaptation window",P5B-116,small,done
 Post-processing,not verified,Auto exposure after a real material edit in the editor (the restart rule is unit-tested only); its idle cost on a quiet machine,P5B-116,small,open
-Lighting and shadows,flaw,The Beacon Workshop kiln probe changes the cart's light only modestly because the room is open to the sky; no sample shows a strong case,P5B-113,small,open
+Lighting and shadows,flaw,"Beacon Workshop's kiln Light Probe Volume (P5B-229) changes the cart's light only modestly: the sun lights it directly, and the probes change only its soft light",P5B-113,small,open
 Lighting and shadows,not verified,An object moving through a Light Probe in a built game (seen at two fixed spots only); MCP bake against a live editor; CPU cost on a quiet machine,P5B-113,small,open
-Lighting and shadows,left out,"Probe grids or volumes, per-pixel sampling, more than one bounce, baked lightmaps, probes lighting particles and foliage",P5B-113,package,open
-Lighting and shadows,flaw,"A large object is lit as a whole from its centre, so it changes light in one step when it crosses a probe's edge",P5B-113,package,open
+Lighting and shadows,left out,"Per-pixel probe sampling, more than one bounce, baked lightmaps, probes lighting particles and foliage (Light Probe Volumes landed in P5B-229)",P5B-113,package,open
+Lighting and shadows,flaw,"A large object is lit as a whole from its centre: inside a Light Probe Volume its light changes smoothly as it moves, but not across its surface",P5B-113,package,open
 Assets and import,left out,"FBX blend shapes, lights and cameras (warned and skipped today); text FBX and versions before 7.0 are refused by name",P5B-117,package,open
 Assets and import,not verified,"FBX written by Maya, 3ds Max or Mixamo: only Blender 5.3 exports were compared with GLB twins. Needs sample files from the user",P5B-117,user,open
 Assets and import,not verified,"FBX pivots and geometric transforms are tested only with files the tests write; RotationActive, vertex colour space and CullingOff are guesses",P5B-117,small,open
@@ -728,7 +728,7 @@ Scripting,not verified,Script calls and on_late_update were checked headlessly a
 Scripting,not verified,"The on_late_update pose refresh was timed on a busy shared machine (about 0.1 ms a tick at 10,000 objects), not in a quiet interval",P5B-205,small,open
 Profiling and debugging,not verified,GPU pass times were probed on the Intel Iris Xe adapter only; the NVIDIA adapter was not run (driver mismatch on this machine),P5B-207,hardware,open
 Profiling and debugging,flaw,"The Frame Debugger lists a Temporal AA event on Reset and Hold frames, which run no TAA pass, so GPU Passes and the debugger differ on those frames",P5B-207,small,open
-Profiling and debugging,not verified,"Open Capture… goes through the native file dialog, which no test drives; tests open the saved file directly",P5B-207,small,open
+Profiling and debugging,not verified,"Open Capture… goes through the native file dialog, which no test drives; tests open the file directly. A running build's frames now arrive by Attach to Running Game (P5B-240)",P5B-207,small,open
 Profiling and debugging,not verified,"The GPU cost of the timestamp writes themselves was not measured; only the tick's CPU cost with system spans on and off was",P5B-207,small,open
 Profiling and debugging,left out,"The editor's Systems tab shows the Play tick drawn in the frame; ticks the worker ran between editor frames are not shown, as in Scripts",P5B-207,small,open
 Profiling and debugging,flaw,"While following the newest frame, GPU Passes shows Pending, and after Pause the newest frames show Unresolved at Pause; select an earlier frame to read passes",P5B-207,small,open
@@ -938,3 +938,28 @@ Timeline and cinematics,not verified,"Deleting a file track whose object a secon
 Timeline and cinematics,left out,"Duration in the Timeline pane is shown only for a Timeline file; a scene's own Timeline keeps its Duration in the Inspector",P5B-230,small,open
 Timeline and cinematics,not verified,The Add Slot offer and refusal line in the pane were checked by calling the pane's write path in tests; the buttons were not clicked in a test,P5B-230,small,open
 Timeline and cinematics,left out,"Record writes a Timeline file after the scene step commits; if the file changed on disk the move is kept and the Console warns (the helper's choice, not reviewed by a person)",P5B-230,small,open
+Extensibility,not verified,"Nobody has written a draw function by hand or judged whether lines, rectangles, circles and text are enough for a real tool",P5B-241,user,open
+Extensibility,left out,"Drawings take no clicks or drags and show no images; a tool that needs to pick a point in the box cannot yet",P5B-241,package,open
+Extensibility,left out,"Editor-script arguments have no layout: no notes, rows side by side or read-only fields in the Tools dialog or a panel",P5B-241,package,open
+Extensibility,flaw,"A read-only layout row stops only Inspector edits; MCP, Lua and the scene file still change it (the helper's choice)",P5B-241,small,open
+Extensibility,flaw,"An Inspector drawing does not run again when the scene changes elsewhere, only when its object, name or values change",P5B-241,small,open
+Extensibility,flaw,"Side-by-side number fields leave each slider about 30 points wide in a 400-point Inspector; the value is readable but dragging is fiddly",P5B-241,small,open
+Extensibility,not verified,"P5B-241: only its first commit was built and tested alone; a draw function that runs out of memory was reasoned about and not run",P5B-241,small,open
+Extensibility,left out,"A row's show_if now hides only that row and a group's own show_if hides the group (the helper's choice; old layouts are pinned by the existing tests)",P5B-241,small,open
+Lighting and shadows,not verified,Nobody has watched the cart warm and dim across the Beacon Workshop kiln room by eye; ui_drive screenshots and tests only,P5B-229,user,open
+Lighting and shadows,not verified,"Light Probe Volume cost measured on a loaded machine (load 16-23, debug build, Intel): 4x4x4 bake 7.4-8.6 s; 200 moving objects 26.1-26.4 ms unbaked vs 27.3-30.9 ms baked a frame. Rerun quiet",P5B-229,small,open
+Lighting and shadows,not verified,"The built game's cart light was checked by the shared draw path and a file and weight test, not by comparing pixels with editor Play",P5B-229,small,open
+Lighting and shadows,left out,"Light Probe Volume probes are not placed by the scene's shape, and only Static scenery marks a probe unusable",P5B-229,package,open
+Lighting and shadows,flaw,"In Beacon Workshop the Light Probe Volume changes the cart by only a few pixel levels because the sun lights it directly; the sample does not show the feature clearly",P5B-229,small,open
+Lighting and shadows,left out,"P5B-229 shrank the kiln single probe from radius 3.8 to 1.1 so the volume could show (a single probe wins inside its radius); the helper's choice",P5B-229,small,open
+Lighting and shadows,not verified,"The Light Probe Volume bake test uses a stand-in capture, not the GPU; a real bake ran only in the cost measurement and by hand through ui_drive",P5B-229,small,open
+Assets and import,not verified,"sound_undo_checks_which_settings_another_import_occupies failed in Windows CI with a file lock error (os error 33) on PR #271's first run and passed on a rerun; cause not found",P5B-230,small,open
+Profiling and debugging,not verified,Nobody has attached the editor's Profiler to a visible running Development Build by hand; tests drive a headless runtime and the screenshot used injected input,P5B-240,user,open
+Profiling and debugging,not verified,"The Windows named-pipe link of Attach to Running Game was compiled and its tests run only by hosted CI, never on this machine",P5B-240,small,open
+Profiling and debugging,flaw,On Windows the editor does not check the locator file's permissions as Linux does; only the pipe's security and the peer check limit it to the same user,P5B-240,small,open
+Profiling and debugging,flaw,On Windows a locator whose process cannot be queried (another integrity level) is treated as stale and removed,P5B-240,small,open
+Profiling and debugging,left out,An agent cannot attach the Profiler to a running build over MCP; editor_profiler_inspect only reports whether the pane is attached,P5B-240,small,open
+Profiling and debugging,left out,"Only runs with a logs folder offer the link, so headless runs and extra Play players cannot be attached; builds are found under the user's data folder only",P5B-240,small,open
+Profiling and debugging,not verified,"Attach to Running Game cost: 2.386 ms a frame alone and 2.398 ms with a reader (debug build, headless test app, 600 frames, load 6); not a release build or a real sample",P5B-240,small,open
+Profiling and debugging,left out,"The attached Profiler's Save Capture writes into the game's logs folder with no save dialog (the helper's choice)",P5B-240,small,open
+Build and platforms,not verified,"rot-app now enables rot-support's ipc feature, so rot-player links the Windows ipc dependencies; the Windows build was checked only by hosted CI",P5B-240,small,open

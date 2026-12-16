@@ -447,6 +447,39 @@ Workshop](../../examples/content/beacon-workshop/README.md) the cart loses
 the blue sky fill and picks up the kiln’s amber glow as it rolls through
 the doorway. AI apps bake with `scene_light_probe_bake`.
 
+## Fill a room with a Light Probe Volume
+
+One Light Probe gives everything inside its radius the same light. A Light
+Probe Volume stores light at a grid of probes in a box, so an object moving
+through the room brightens near a glowing window and dims in a far corner.
+
+1. Put an empty object over the room and choose **Add Component → Light
+   Probe Volume**. Set **Size** to cover the room; the object's transform
+   places, turns and scales the box.
+2. Set **Probes** along X, Y and Z: 2 to 8 each, at most 256 in all. The
+   probes sit on the box's corners and are evenly spaced between them.
+3. **Blend Distance** is how far outside the box its light fades out.
+   **Intensity** scales the baked light.
+4. In Edit mode, choose **Bake from Scene**, or **Tools → Bake All Light
+   Probes**. The bake shows its progress and **Cancel**, and is one Undo
+   step.
+
+An unbaked volume lights nothing, and **Lighting** says *Not baked*. The
+bake writes one file under `Assets/BakedLighting`; keep it in the project.
+Build includes it. If the file is missing or damaged, the Inspector says so
+and the volume lights nothing until you bake again. A probe inside solid
+Static scenery is skipped, not baked black; **Lighting** counts them, and
+the probes around it light that part of the box. When the scenery, a light
+or the box changes, the Scene view shows *Light probes: Out of date*.
+
+Each object takes the blend of the 8 probes around the centre of its
+bounds, by its distance from each along each axis. Outside the box it fades
+to single Light Probes or the sky over the blend distance. Inside a single
+Light Probe's radius that probe's light wins, so you can still mark a small
+spot. A large object takes one blend for its whole surface. In Beacon
+Workshop the cart warms by the furnace window and dims again as it reaches
+the east wall.
+
 ## Bake lighting
 
 Static scenery can store its soft light: how much sky reaches each vertex

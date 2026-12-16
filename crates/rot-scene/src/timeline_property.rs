@@ -325,6 +325,7 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::TrailRenderer(_) => "trail_renderer",
         Component::ReflectionProbe(_) => "reflection_probe",
         Component::LightProbe(_) => "light_probe",
+        Component::LightProbeVolume(_) => "light_probe_volume",
         Component::UiCanvas(_) => "ui_canvas",
         Component::UiRect(_) => "ui_rect",
         Component::UiText(_) => "ui_text",

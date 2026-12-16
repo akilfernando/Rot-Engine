@@ -125,6 +125,85 @@ fn limits() -> Limits {
     }
 }
 
+/// Why a read-only pass stopped before its function returned.
+pub(crate) enum ReadOnlyStop {
+    /// It ran out of its instruction budget.
+    Instructions,
+    /// It ran out of memory.
+    Memory,
+    /// It failed: the message without Lua's traceback.
+    Error(String),
+}
+
+/// The instruction budget of one read-only pass.
+pub(crate) const READ_ONLY_INSTRUCTIONS: u64 = INSTRUCTIONS;
+
+/// The sandbox every editor-script function that runs while the editor
+/// draws shares: gizmos and drawings. It is the gameplay sandbox with
+/// `print` only (16 lines of 4 KiB a pass, then one `Printed` warning), no
+/// `editor` table, 1,000,000 instructions and 16 MiB. `source` is
+/// evaluated, its declaration checked, and `body` gets the returned table.
+pub(crate) fn read_only<'env>(
+    chunk: &str,
+    source: &str,
+    printed: &'env RefCell<Vec<String>>,
+    warn: &'env dyn Fn(EditorGizmoLimit, String),
+    body: impl for<'scope> FnOnce(
+        &'scope mlua::Scope<'scope, 'env>,
+        &mlua::Lua,
+        &mlua::Table,
+    ) -> mlua::Result<()>,
+) -> Result<(), ReadOnlyStop> {
+    let mut engine = Engine::new(limits()).map_err(|error| ReadOnlyStop::Error(error.message))?;
+    engine
+        .begin()
+        .map_err(|error| ReadOnlyStop::Error(error.message))?;
+    let main = engine
+        .compile_lua(chunk, source)
+        .map_err(|error| ReadOnlyStop::Error(short(&error.message)))?;
+    let lua = &engine.lua;
+    let result = lua.scope(|scope| {
+        let environment = engine.component_cache.new_environment(lua)?;
+        let lines = Cell::new(0usize);
+        environment.raw_set(
+            "print",
+            scope.create_function(move |_, values: MultiValue| {
+                let count = lines.get() + 1;
+                lines.set(count);
+                if count > MAX_PRINT_LINES {
+                    warn(
+                        EditorGizmoLimit::Printed,
+                        format!("printed more than {MAX_PRINT_LINES} lines; the rest are dropped"),
+                    );
+                    return Ok(());
+                }
+                let line = values
+                    .iter()
+                    .map(Value::to_string)
+                    .collect::<mlua::Result<Vec<_>>>()?
+                    .join("\t");
+                printed.borrow_mut().push(truncate(line, MAX_PRINT_BYTES));
+                Ok(())
+            })?,
+        )?;
+        main.set_environment(environment)?;
+        let module = main.call::<Value>(())?;
+        declaration(module.clone())?;
+        let Value::Table(module) = module else {
+            unreachable!("declaration accepts only a table");
+        };
+        body(scope, lua, &module)
+    });
+    result.map_err(|error| {
+        let diagnostic = engine.error(error, Phase::Module, DiagnosticCode::Runtime);
+        match diagnostic.code {
+            DiagnosticCode::InstructionLimit => ReadOnlyStop::Instructions,
+            DiagnosticCode::MemoryLimit => ReadOnlyStop::Memory,
+            _ => ReadOnlyStop::Error(short(&diagnostic.message)),
+        }
+    })
+}
+
 /// Evaluate `source` and call its `gizmos.draw` for each of `objects`,
 /// keeping at most `room` shapes and handles. `chunk` names the file in
 /// messages.
@@ -135,24 +214,6 @@ pub fn draw_editor_gizmos(
     room: EditorGizmoRoom,
 ) -> EditorGizmoPass {
     let mut pass = EditorGizmoPass::default();
-    let mut engine = match Engine::new(limits()) {
-        Ok(engine) => engine,
-        Err(error) => {
-            pass.error = Some(error.message);
-            return pass;
-        }
-    };
-    if let Err(error) = engine.begin() {
-        pass.error = Some(error.message);
-        return pass;
-    }
-    let main = match engine.compile_lua(chunk, source) {
-        Ok(main) => main,
-        Err(error) => {
-            pass.error = Some(short(&error.message));
-            return pass;
-        }
-    };
     let warnings = RefCell::new(Vec::new());
     let warn = |kind: EditorGizmoLimit, message: String| {
         let mut warnings = warnings.borrow_mut();
@@ -172,44 +233,11 @@ pub fn draw_editor_gizmos(
     let shapes = RefCell::new(Vec::new());
     let handles = RefCell::new(Vec::<EditorGizmoHandle>::new());
     let printed = RefCell::new(Vec::new());
-    let lines = Cell::new(0usize);
     let current = RefCell::new(String::new());
-    let (warn, shapes_ref, printed_ref, lines) = (&warn, &shapes, &printed, &lines);
+    let (warn, shapes_ref) = (&warn, &shapes);
     let (handles_ref, current_ref) = (&handles, &current);
-    let lua = &engine.lua;
-    let result = lua.scope(|scope| {
-        let environment = engine.component_cache.new_environment(lua)?;
-        environment.raw_set(
-            "print",
-            scope.create_function(move |_, values: MultiValue| {
-                let count = lines.get() + 1;
-                lines.set(count);
-                if count > MAX_PRINT_LINES {
-                    warn(
-                        EditorGizmoLimit::Printed,
-                        format!("printed more than {MAX_PRINT_LINES} lines; the rest are dropped"),
-                    );
-                    return Ok(());
-                }
-                let line = values
-                    .iter()
-                    .map(Value::to_string)
-                    .collect::<mlua::Result<Vec<_>>>()?
-                    .join("\t");
-                printed_ref
-                    .borrow_mut()
-                    .push(truncate(line, MAX_PRINT_BYTES));
-                Ok(())
-            })?,
-        )?;
-        main.set_environment(environment)?;
-        let module = main.call::<Value>(())?;
-        declaration(module.clone())?;
-        let gizmos = match &module {
-            Value::Table(module) => module.raw_get::<Value>("gizmos")?,
-            _ => Value::Nil,
-        };
-        let Value::Table(gizmos) = gizmos else {
+    let result = read_only(chunk, source, &printed, warn, |scope, lua, module| {
+        let Value::Table(gizmos) = module.raw_get::<Value>("gizmos")? else {
             return Err(mlua::Error::runtime(
                 "this script no longer declares gizmos",
             ));
@@ -321,21 +349,17 @@ pub fn draw_editor_gizmos(
         }
         Ok(())
     });
-    if let Err(error) = result {
-        let diagnostic = engine.error(error, Phase::Module, DiagnosticCode::Runtime);
-        match diagnostic.code {
-            DiagnosticCode::InstructionLimit => warn(
-                EditorGizmoLimit::Instructions,
-                format!(
-                    "gizmos stopped after {INSTRUCTIONS} instructions; later shapes are not drawn"
-                ),
-            ),
-            DiagnosticCode::MemoryLimit => warn(
-                EditorGizmoLimit::Memory,
-                "gizmos stopped at 16 MiB of memory; later shapes are not drawn".into(),
-            ),
-            _ => pass.error = Some(short(&diagnostic.message)),
-        }
+    match result {
+        Ok(()) => {}
+        Err(ReadOnlyStop::Instructions) => warn(
+            EditorGizmoLimit::Instructions,
+            format!("gizmos stopped after {INSTRUCTIONS} instructions; later shapes are not drawn"),
+        ),
+        Err(ReadOnlyStop::Memory) => warn(
+            EditorGizmoLimit::Memory,
+            "gizmos stopped at 16 MiB of memory; later shapes are not drawn".into(),
+        ),
+        Err(ReadOnlyStop::Error(error)) => pass.error = Some(error),
     }
     if pass.error.is_none() {
         pass.shapes = shapes.into_inner();

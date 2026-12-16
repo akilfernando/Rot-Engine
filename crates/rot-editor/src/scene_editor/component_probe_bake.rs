@@ -14,14 +14,17 @@ use crate::{
 };
 use eframe::egui;
 use rot_assets::AssetStateIdentity;
-use rot_render::probe_capture::{ProbeBaker, ProbeCaptureInputs};
-use rot_scene::{component_scene::Component, ComponentDrawPlan, LightProbeSh};
+use rot_render::{
+    bake_inputs, light_probe_volume,
+    probe_capture::{ProbeBaker, ProbeCaptureInputs},
+};
+use rot_scene::{component_scene::Component, BakedProbeVolume, ComponentDrawPlan, LightProbeSh};
 use serde_json::{json, Value};
 use std::{
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc::{self, Receiver, SyncSender, TryRecvError},
-        Arc,
+        Arc, PoisonError,
     },
     time::{Duration, Instant},
 };
@@ -93,12 +96,34 @@ enum Request {
 enum Output {
     Panorama(Vec<u8>),
     Irradiance(Vec<LightProbeSh>),
+    /// Single Light Probes' coefficients and Light Probe Volumes' files, each
+    /// in target order.
+    Light {
+        probes: Vec<LightProbeSh>,
+        volumes: Vec<VolumeBake>,
+    },
+}
+
+/// One baked Light Probe Volume, before its file publishes.
+struct VolumeBake {
+    hdr: Vec<u8>,
+    inputs: String,
+    unusable: usize,
+}
+
+/// Where a bake captures one target: one point, or a volume's probes.
+struct Spot {
+    target: Target,
+    positions: Vec<[f64; 3]>,
+    volume: bool,
 }
 
 struct Pin {
     kind: Kind,
     /// In capture order; a Light Probe bake may hold several.
     targets: Vec<Target>,
+    /// Points captured, a volume's probes each counted.
+    probes: u32,
     project: ProjectDirectory,
     epoch: u64,
     revision: u64,
@@ -132,6 +157,14 @@ enum Phase {
         receiver: Receiver<AssetResult>,
         remote: Option<Remote<CommitLease>>,
     },
+    /// Light Probe Volume files publish one after another.
+    Volumes {
+        probes: Vec<LightProbeSh>,
+        volumes: Vec<VolumeBake>,
+        published: Vec<PublishedReflection>,
+        receiver: Receiver<AssetResult>,
+        remote: Option<Remote<CommitLease>>,
+    },
 }
 
 pub(super) struct ProbeBake {
@@ -141,7 +174,7 @@ pub(super) struct ProbeBake {
 
 impl ProbeBake {
     pub(super) fn publishing(&self) -> bool {
-        matches!(self.phase, Phase::Publishing { .. })
+        matches!(self.phase, Phase::Publishing { .. } | Phase::Volumes { .. })
     }
 
     fn progress(&self) -> Progress {
@@ -151,9 +184,9 @@ impl ProbeBake {
             }
             Phase::Capturing(capture) => Progress::Capturing {
                 faces: capture.faces.load(Ordering::Relaxed),
-                total: FACES * self.pin.targets.len() as u32,
+                total: FACES * self.pin.probes,
             },
-            Phase::Publishing { .. } => Progress::Publishing,
+            Phase::Publishing { .. } | Phase::Volumes { .. } => Progress::Publishing,
         }
     }
 }
@@ -429,11 +462,27 @@ impl ComponentWorkspace {
                     "The Vulkan renderer is unavailable.",
                 ));
             }
-            let (targets, positions): (Vec<_>, Vec<_>) = match request {
-                Request::Reflection(target) => vec![self.probe_target(kind, target)?],
-                Request::Light(Some(target)) => vec![self.probe_target(kind, target)?],
+            let spots: Vec<Spot> = match request {
+                Request::Reflection(target) => {
+                    let (target, position) = self.probe_target(kind, target)?;
+                    vec![Spot {
+                        target,
+                        positions: vec![position],
+                        volume: false,
+                    }]
+                }
+                Request::Light(Some(target)) => vec![self.light_spot(target)?],
                 Request::Light(None) => {
-                    let all = self.enabled_light_probes();
+                    let mut all: Vec<Spot> = self
+                        .enabled_light_probes()
+                        .into_iter()
+                        .map(|(target, position)| Spot {
+                            target,
+                            positions: vec![position],
+                            volume: false,
+                        })
+                        .collect();
+                    all.extend(self.enabled_light_probe_volumes());
                     if all.is_empty() {
                         return Err(fail(
                             "probe_unavailable",
@@ -442,9 +491,17 @@ impl ComponentWorkspace {
                     }
                     all
                 }
-            }
-            .into_iter()
-            .unzip();
+            };
+            let targets: Vec<Target> = spots.iter().map(|spot| spot.target.clone()).collect();
+            let probes = spots.iter().map(|spot| spot.positions.len() as u32).sum();
+            let positions: Vec<(Vec<[f64; 3]>, bool)> = spots
+                .into_iter()
+                .map(|spot| (spot.positions, spot.volume))
+                .collect();
+            let scenery = positions
+                .iter()
+                .any(|(_, volume)| *volume)
+                .then(|| (self.terrain_meshes(), self.bake_digests()));
             let renderer = self
                 .screen_color_renderer
                 .as_ref()
@@ -496,20 +553,32 @@ impl ComponentWorkspace {
                     };
                     match kind {
                         Kind::Reflection => baker
-                            .bake(inputs(positions[0]), &worker_cancel, progress(0))
+                            .bake(inputs(positions[0].0[0]), &worker_cancel, progress(0))
                             .map(Output::Panorama),
-                        Kind::Light => positions
-                            .iter()
-                            .enumerate()
-                            .map(|(index, &position)| {
-                                baker.bake_irradiance(
-                                    inputs(position),
-                                    &worker_cancel,
-                                    progress(FACES * index as u32),
+                        Kind::Light => {
+                            let scenery = scenery.as_ref().map(|(terrains, digests)| {
+                                bake_inputs::collect(
+                                    &frame,
+                                    &meshes,
+                                    &textures,
+                                    &|id| terrains.contains(id),
+                                    &mut digests.lock().unwrap_or_else(PoisonError::into_inner),
                                 )
-                            })
-                            .collect::<Result<_, _>>()
-                            .map(Output::Irradiance),
+                            });
+                            bake_light(
+                                &positions,
+                                scenery.as_ref(),
+                                &worker_cancel,
+                                |position, done| {
+                                    baker.bake_irradiance(
+                                        inputs(position),
+                                        &worker_cancel,
+                                        progress(FACES * done),
+                                    )
+                                },
+                                |done| progress(FACES * done)(FACES as u8),
+                            )
+                        }
                     }
                 });
                 let _ = reply.send(outcome);
@@ -529,6 +598,7 @@ impl ComponentWorkspace {
             let pin = Pin {
                 kind,
                 targets,
+                probes,
                 project,
                 epoch: self.document_epoch,
                 revision,
@@ -539,7 +609,7 @@ impl ComponentWorkspace {
         match request {
             Ok((pin, cancel, faces, receiver)) => {
                 // Thirty seconds a probe by hand; an AI request keeps its lease.
-                let local = Duration::from_secs(30) * pin.targets.len() as u32;
+                let local = Duration::from_secs(30) * pin.probes;
                 let deadline = remote
                     .as_ref()
                     .map_or_else(|| Instant::now() + local, |remote| remote.lease.deadline());
@@ -653,23 +723,12 @@ impl ComponentWorkspace {
                 let bytes = match output {
                     Output::Panorama(bytes) => bytes,
                     Output::Irradiance(baked) => {
-                        let result = self.assign_baked_light(&pin, baked).map(|revision| {
-                            if let Some(remote) = &remote {
-                                self.note_ai_edit(
-                                    pin.revision,
-                                    light_label(&pin),
-                                    remote.app.clone(),
-                                );
-                            }
-                            json!({
-                                "probes": pin.targets.iter().map(|target| json!({
-                                    "object_id": target.object,
-                                    "component_id": target.component,
-                                })).collect::<Vec<_>>(),
-                                "changed": revision != pin.revision,
-                            })
-                        });
-                        self.complete_probe_bake(&pin, remote, result);
+                        self.finish_light_bake(&pin, remote, baked, Vec::new());
+                        ctx.request_repaint();
+                        return;
+                    }
+                    Output::Light { probes, volumes } => {
+                        self.publish_volumes(pin, remote, probes, volumes, Vec::new());
                         ctx.request_repaint();
                         return;
                     }
@@ -689,6 +748,43 @@ impl ComponentWorkspace {
                     Err(message) => {
                         self.complete_probe_bake(&pin, remote, Err(fail("asset_error", message)))
                     }
+                }
+                ctx.request_repaint();
+            }
+            Phase::Volumes {
+                probes,
+                volumes,
+                mut published,
+                receiver,
+                remote,
+            } => {
+                let outcome = match receiver.try_recv() {
+                    Ok(result) => result.map_err(|(code, message)| fail(code, message)),
+                    Err(TryRecvError::Empty) => {
+                        self.probe_bake = Some(ProbeBake {
+                            pin,
+                            phase: Phase::Volumes {
+                                probes,
+                                volumes,
+                                published,
+                                receiver,
+                                remote,
+                            },
+                        });
+                        return;
+                    }
+                    Err(TryRecvError::Disconnected) => {
+                        Err(fail("asset_error", "The project asset worker stopped."))
+                    }
+                };
+                self.poll_assets(ctx);
+                self.reconcile_materials();
+                match outcome {
+                    Ok(file) => {
+                        published.push(file);
+                        self.publish_volumes(pin, remote, probes, volumes, published);
+                    }
+                    Err(failure) => self.complete_probe_bake(&pin, remote, Err(failure)),
                 }
                 ctx.request_repaint();
             }
@@ -731,6 +827,161 @@ impl ComponentWorkspace {
                 ctx.request_repaint();
             }
         }
+    }
+
+    /// Publish the next volume's file, or store everything once all have.
+    fn publish_volumes(
+        &mut self,
+        pin: Pin,
+        remote: Option<Remote<CommitLease>>,
+        probes: Vec<LightProbeSh>,
+        mut volumes: Vec<VolumeBake>,
+        published: Vec<PublishedReflection>,
+    ) {
+        let next = published.len();
+        if next == volumes.len() {
+            let stored = self.accept_volume_files(&pin, &volumes, &published);
+            match stored {
+                Ok(baked) => self.finish_light_bake(&pin, remote, probes, baked),
+                Err(failure) => self.complete_probe_bake(&pin, remote, Err(failure)),
+            }
+            return;
+        }
+        let catalog = published
+            .last()
+            .map_or_else(|| pin.catalog.clone(), |file| file.catalog.clone());
+        let bytes = std::mem::take(&mut volumes[next].hdr);
+        let outcome = self
+            .asset_watcher
+            .as_ref()
+            .ok_or_else(|| "The project asset worker is unavailable.".to_owned())
+            .and_then(|worker| worker.publish_baked_lighting(bytes, catalog));
+        match outcome {
+            Ok(receiver) => {
+                self.probe_bake = Some(ProbeBake {
+                    pin,
+                    phase: Phase::Volumes {
+                        probes,
+                        volumes,
+                        published,
+                        receiver,
+                        remote,
+                    },
+                })
+            }
+            Err(message) => {
+                self.complete_probe_bake(&pin, remote, Err(fail("asset_error", message)))
+            }
+        }
+    }
+
+    /// Every published volume file is imported as published: what the
+    /// volumes store, with the count of unusable probes.
+    fn accept_volume_files(
+        &self,
+        pin: &Pin,
+        volumes: &[VolumeBake],
+        published: &[PublishedReflection],
+    ) -> Result<Vec<(BakedProbeVolume, usize)>, Failure> {
+        pin.project
+            .verify()
+            .map_err(|message| fail("stale_session", message))?;
+        let assets = self
+            .assets
+            .as_ref()
+            .filter(|assets| {
+                published
+                    .last()
+                    .is_some_and(|file| assets.matches_identity(&file.catalog))
+            })
+            .ok_or_else(|| {
+                fail(
+                    "stale_asset_revision",
+                    "Project assets changed during the bake. Bake again.",
+                )
+            })?;
+        volumes
+            .iter()
+            .zip(published)
+            .map(|(volume, file)| {
+                let ready = component_reflection_probe::ready_panorama(assets, &file.id)
+                    .is_some_and(|info| {
+                        info.source == file.source
+                            && info.hash.as_deref() == Some(file.digest.as_str())
+                    });
+                if !ready {
+                    return Err(fail(
+                        "stale_asset_revision",
+                        "The baked probe file changed before it was stored. Bake again.",
+                    ));
+                }
+                Ok((
+                    BakedProbeVolume {
+                        texture: file.id.clone(),
+                        inputs: volume.inputs.clone(),
+                    },
+                    volume.unusable,
+                ))
+            })
+            .collect()
+    }
+
+    /// Store a Light Probe bake and answer the agent that asked for it.
+    fn finish_light_bake(
+        &mut self,
+        pin: &Pin,
+        remote: Option<Remote<CommitLease>>,
+        probes: Vec<LightProbeSh>,
+        volumes: Vec<(BakedProbeVolume, usize)>,
+    ) {
+        let files: Vec<_> = volumes
+            .iter()
+            .map(|(baked, unusable)| (baked.texture.clone(), *unusable))
+            .collect();
+        let stored = volumes.into_iter().map(|(baked, _)| baked).collect();
+        let result = self.assign_light_bake(pin, probes, stored).map(|revision| {
+            if let Some(remote) = &remote {
+                self.note_ai_edit(pin.revision, light_label(pin), remote.app.clone());
+            }
+            let volumes = self.volume_targets(pin);
+            json!({
+                "probes": pin.targets.iter().map(|target| json!({
+                    "object_id": target.object,
+                    "component_id": target.component,
+                })).collect::<Vec<_>>(),
+                "volumes": volumes.iter().zip(&files).map(|(target, (texture, unusable))| json!({
+                    "object_id": target.object,
+                    "component_id": target.component,
+                    "texture": texture,
+                    "unusable_probes": unusable,
+                })).collect::<Vec<_>>(),
+                "changed": revision != pin.revision,
+            })
+        });
+        self.complete_probe_bake(pin, remote, result);
+    }
+
+    /// The bake's targets that are Light Probe Volumes, in order.
+    fn volume_targets<'p>(&self, pin: &'p Pin) -> Vec<&'p Target> {
+        let scene = self.session.scene();
+        pin.targets
+            .iter()
+            .filter(|target| {
+                scene
+                    .objects
+                    .iter()
+                    .find(|object| object.id == target.object)
+                    .and_then(|object| {
+                        object
+                            .components
+                            .iter()
+                            .find(|component| component.id == target.component)
+                    })
+                    .is_some_and(|component| {
+                        matches!(component.kind, Component::LightProbeVolume(_))
+                    })
+            })
+            .collect()
     }
 
     fn probe_pin_is_current(&self, pin: &Pin, remote: bool) -> Result<(), Failure> {
@@ -927,6 +1178,82 @@ impl ComponentWorkspace {
         .any(|index| !objects[index].enabled)
     }
 
+    /// One named Light Probe or Light Probe Volume, enabled with every
+    /// ancestor, and where it captures.
+    fn light_spot(&self, target: Target) -> Result<Spot, Failure> {
+        let volume = self
+            .session
+            .scene()
+            .objects
+            .iter()
+            .enumerate()
+            .find(|(_, object)| object.id == target.object)
+            .and_then(|(row, object)| {
+                let component = object
+                    .components
+                    .iter()
+                    .find(|component| component.id == target.component)?;
+                match &component.kind {
+                    Component::LightProbeVolume(volume) => Some((row, component.enabled, volume)),
+                    _ => None,
+                }
+            });
+        let Some((row, enabled, volume)) = volume else {
+            let (target, position) = self.probe_target(Kind::Light, target)?;
+            return Ok(Spot {
+                target,
+                positions: vec![position],
+                volume: false,
+            });
+        };
+        if !enabled || !self.effectively_enabled(row) {
+            return Err(fail(
+                "probe_disabled",
+                "Enable the Light Probe Volume and its object before baking.",
+            ));
+        }
+        let world = self.preview_world.get(row).ok_or_else(|| {
+            fail(
+                "probe_unavailable",
+                "The Light Probe Volume position is unavailable.",
+            )
+        })?;
+        Ok(Spot {
+            target,
+            positions: volume.probe_positions(*world),
+            volume: true,
+        })
+    }
+
+    /// Every enabled Light Probe Volume on an enabled object, in scene order.
+    fn enabled_light_probe_volumes(&self) -> Vec<Spot> {
+        let objects = &self.session.scene().objects;
+        let mut spots = Vec::new();
+        for (row, object) in objects.iter().enumerate() {
+            let Some(world) = self.preview_world.get(row) else {
+                continue;
+            };
+            if !self.effectively_enabled(row) {
+                continue;
+            }
+            for component in &object.components {
+                if let (true, Component::LightProbeVolume(volume)) =
+                    (component.enabled, &component.kind)
+                {
+                    spots.push(Spot {
+                        target: Target {
+                            object: object.id.clone(),
+                            component: component.id.clone(),
+                        },
+                        positions: volume.probe_positions(*world),
+                        volume: true,
+                    });
+                }
+            }
+        }
+        spots
+    }
+
     /// Every enabled Light Probe on an enabled object, in scene order.
     fn enabled_light_probes(&self) -> Vec<(Target, [f64; 3])> {
         let objects = &self.session.scene().objects;
@@ -954,19 +1281,28 @@ impl ComponentWorkspace {
             .collect()
     }
 
-    /// Store every baked probe's coefficients in one revision and Undo step.
-    fn assign_baked_light(&mut self, pin: &Pin, baked: Vec<LightProbeSh>) -> Result<u64, Failure> {
+    /// Store every baked probe's coefficients and every volume's file in
+    /// one revision and Undo step.
+    fn assign_light_bake(
+        &mut self,
+        pin: &Pin,
+        baked: Vec<LightProbeSh>,
+        volumes: Vec<BakedProbeVolume>,
+    ) -> Result<u64, Failure> {
         if self.document_epoch != pin.epoch || self.prefab_stage.is_some() {
             return Err(fail("stale_session", "The open scene changed. Bake again."));
         }
-        if self.session.revision() != pin.revision || baked.len() != pin.targets.len() {
+        if self.session.revision() != pin.revision
+            || baked.len() + volumes.len() != pin.targets.len()
+        {
             return Err(fail(
                 "stale_revision",
                 "The scene changed during the bake. Bake again.",
             ));
         }
         let mut objects: Vec<rot_scene::component_scene::ObjectNode> = Vec::new();
-        for (target, sh) in pin.targets.iter().zip(baked) {
+        let (mut baked, mut volumes) = (baked.into_iter(), volumes.into_iter());
+        for target in &pin.targets {
             let index = match objects.iter().position(|object| object.id == target.object) {
                 Some(index) => index,
                 None => {
@@ -983,18 +1319,24 @@ impl ComponentWorkspace {
                     objects.len() - 1
                 }
             };
-            let Some(Component::LightProbe(probe)) = objects[index]
+            let kind = objects[index]
                 .components
                 .iter_mut()
                 .find(|component| component.id == target.component)
-                .map(|component| &mut component.kind)
-            else {
+                .map(|component| &mut component.kind);
+            let stored = match kind {
+                Some(Component::LightProbe(probe)) => baked.next().map(|sh| probe.sh = Some(sh)),
+                Some(Component::LightProbeVolume(volume)) => {
+                    volumes.next().map(|baked| volume.baked = Some(baked))
+                }
+                _ => None,
+            };
+            if stored.is_none() {
                 return Err(fail(
                     "component_not_found",
                     "The Light Probe is unavailable.",
                 ));
-            };
-            probe.sh = Some(sh);
+            }
         }
         let scene = self.session.scene();
         objects.retain(|object| !scene.objects.iter().any(|old| old == object));
@@ -1012,6 +1354,58 @@ impl ComponentWorkspace {
         }
         Ok(next)
     }
+}
+
+/// Capture every single Light Probe and every usable probe of each volume.
+/// A volume's probe inside solid static scenery is marked unusable and not
+/// captured. `capture(position, done)` bakes one point after `done`
+/// others; `skip(done)` reports a point left out.
+fn bake_light(
+    targets: &[(Vec<[f64; 3]>, bool)],
+    scenery: Option<&bake_inputs::Collected<'_>>,
+    cancel: &AtomicBool,
+    mut capture: impl FnMut([f64; 3], u32) -> Result<LightProbeSh, String>,
+    mut skip: impl FnMut(u32),
+) -> Result<Output, String> {
+    let mut probes = Vec::new();
+    let mut volumes = Vec::new();
+    let mut done = 0;
+    for (positions, volume) in targets {
+        if !volume {
+            probes.push(capture(positions[0], done)?);
+            done += 1;
+            continue;
+        }
+        let scenery = scenery.ok_or("The static scenery is unavailable.")?;
+        let points: Vec<_> = positions
+            .iter()
+            .map(|position| glam::DVec3::from_array(*position).as_vec3())
+            .collect();
+        let buried = scenery.buried(&points);
+        let mut baked = Vec::with_capacity(positions.len());
+        for (&position, buried) in positions.iter().zip(buried) {
+            if cancel.load(Ordering::Acquire) {
+                return Err("Light probe bake cancelled".into());
+            }
+            baked.push(if buried {
+                skip(done);
+                None
+            } else {
+                Some(capture(position, done)?)
+            });
+            done += 1;
+        }
+        volumes.push(VolumeBake {
+            hdr: light_probe_volume::encode(&baked),
+            inputs: light_probe_volume::inputs(scenery.inputs(), positions),
+            unusable: baked.iter().filter(|probe| probe.is_none()).count(),
+        });
+    }
+    Ok(if volumes.is_empty() {
+        Output::Irradiance(probes)
+    } else {
+        Output::Light { probes, volumes }
+    })
 }
 
 /// The Undo and AI activity label of a Light Probe bake.
@@ -1046,7 +1440,7 @@ fn target_argument(args: &Value) -> Result<Option<Target>, Failure> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::workspace::Action;
+    use crate::{scene_editor::component_light_probe_volume, workspace::Action};
     use rot_scene::component_scene::{ComponentScene, ComponentSession};
 
     fn panorama(red: u8) -> Vec<u8> {
@@ -1081,6 +1475,7 @@ mod tests {
         editor.probe_bake = Some(ProbeBake {
             pin: Pin {
                 kind,
+                probes: targets.len() as u32,
                 targets,
                 project: editor.startup_project.clone().unwrap(),
                 epoch: editor.document_epoch,
@@ -1388,5 +1783,211 @@ mod tests {
                 .0,
             "invalid_arguments"
         );
+    }
+
+    fn volume_workspace() -> (tempfile::TempDir, ComponentWorkspace, egui::Context) {
+        let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        std::fs::create_dir_all(&scratch).unwrap();
+        let project = tempfile::Builder::new()
+            .prefix("light-volume-")
+            .tempdir_in(std::fs::canonicalize(scratch).unwrap())
+            .unwrap();
+        let object = |id: &str, at: [f32; 3], scale: f32, parts: Value| {
+            json!({"id":id,"name":id,"enabled":true,"parent":null,
+                "transform":{"translation":at,"rotation":[0,0,0],"scale":[scale,scale,scale]},
+                "components":parts})
+        };
+        let volume = |id: &str| {
+            json!([{"id":id,"enabled":true,"type":"light_probe_volume",
+                "size":[2,2,2],"probes":[2,2,2]}])
+        };
+        // A static block over the room's +X +Y +Z corner probe.
+        let wall = json!([{"id":"wall-mesh","enabled":true,"type":"mesh_renderer",
+            "geometry":{"type":"cube"},"tint":[1,1,1,1],"static":true}]);
+        let bytes = serde_json::to_vec(&json!({"format":"rot-scene","format_version":23,"scene":{
+            "id":"light-volume","objects":[
+                object("room",[0.,1.,0.],1.,volume("room-volume")),
+                object("wall",[1.,2.,1.],0.6,wall),
+                object("shed",[10.,1.,0.],1.,volume("shed-volume"))]
+        }}))
+        .unwrap();
+        let scene = ComponentScene::read_json(bytes.as_slice()).unwrap();
+        let mut editor = ComponentWorkspace::new(
+            project.path().join("scene.json"),
+            ComponentSession::new(scene).unwrap(),
+        );
+        let ctx = egui::Context::default();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while editor.assets.is_none() {
+            editor.poll_assets(&ctx);
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        (project, editor, ctx)
+    }
+
+    fn stored_volume(editor: &ComponentWorkspace) -> Option<BakedProbeVolume> {
+        let Component::LightProbeVolume(volume) =
+            &editor.session.scene().objects[0].components[0].kind
+        else {
+            panic!("missing test Light Probe Volume")
+        };
+        volume.baked.clone()
+    }
+
+    fn hdr_count(project: &tempfile::TempDir) -> usize {
+        std::fs::read_dir(project.path().join("Assets/BakedLighting")).map_or(0, |entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "hdr"))
+                .count()
+        })
+    }
+
+    #[test]
+    fn light_probe_volume_bake_skips_a_probe_in_a_wall_cancels_and_undoes_in_one_step() {
+        let (project, mut editor, ctx) = volume_workspace();
+        let spots = editor.enabled_light_probe_volumes();
+        assert_eq!(spots.len(), 2);
+        assert_eq!(spots[0].target.component, "room-volume");
+        assert_eq!(spots[0].positions.len(), 8);
+        assert_eq!(spots[0].positions[7], [1.0, 2.0, 1.0]);
+        let targets: Vec<_> = spots
+            .iter()
+            .map(|spot| (spot.positions.clone(), spot.volume))
+            .collect();
+        let frame =
+            ComponentDrawPlan::build_initial_frame(editor.session.scene(), 0, &Default::default())
+                .unwrap();
+        let scenery = bake_inputs::collect(
+            &frame,
+            &editor.meshes,
+            &editor.textures,
+            &|_| false,
+            &mut Default::default(),
+        );
+        let amber = [[0.9, 0.5, 0.1]; 9];
+
+        // The probe inside the static block is marked, not captured.
+        let mut captured = Vec::new();
+        let cancel = AtomicBool::new(false);
+        let output = bake_light(
+            &targets,
+            Some(&scenery),
+            &cancel,
+            |position, _| {
+                captured.push(position);
+                Ok(amber)
+            },
+            |_| {},
+        )
+        .unwrap();
+        let Output::Light { probes, volumes } = output else {
+            panic!("a volume bake publishes files")
+        };
+        assert!(probes.is_empty());
+        assert_eq!((volumes[0].unusable, volumes[1].unusable), (1, 0));
+        assert_eq!(captured.len(), 15);
+        assert!(!captured.contains(&[1.0, 2.0, 1.0]));
+        let texture = rot_assets::decode_texture_source(
+            rot_assets::TextureSourceFormat::Hdr,
+            &volumes[0].hdr,
+            rot_assets::TextureRole::BaseColor,
+        )
+        .unwrap();
+        let read = light_probe_volume::decode(Some(&texture), 8).unwrap();
+        assert_eq!(read[7], None);
+        assert!(read[..7].iter().all(Option::is_some));
+
+        // Cancel part way: the capture stops and nothing comes back.
+        let mut count = 0;
+        let cancelled = bake_light(
+            &targets,
+            Some(&scenery),
+            &cancel,
+            |_, _| {
+                count += 1;
+                if count == 3 {
+                    cancel.store(true, Ordering::Release);
+                }
+                Ok(amber)
+            },
+            |_| {},
+        );
+        assert!(cancelled.is_err());
+        assert_eq!(count, 3);
+        drop(scenery);
+
+        // The bake publishes the file and stores it in one Undo step.
+        let room = Target {
+            object: "room".into(),
+            component: "room-volume".into(),
+        };
+        let mut volumes = volumes;
+        volumes.truncate(1);
+        let inputs = volumes[0].inputs.clone();
+        let (lease, mut response, _authority) =
+            crate::bridge::owned_test_lease(Instant::now() + Duration::from_secs(8));
+        queue_output(
+            &mut editor,
+            Kind::Light,
+            vec![room.clone()],
+            Output::Light {
+                probes: Vec::new(),
+                volumes,
+            },
+            Some(lease),
+        );
+        poll(&mut editor, &ctx);
+        let response = response().expect("completion receipt");
+        assert_eq!(response["ok"], true, "{response}");
+        let file = &response["result"]["volumes"][0];
+        assert_eq!(file["component_id"], "room-volume");
+        assert_eq!(file["unusable_probes"], 1);
+        let stored = stored_volume(&editor).expect("the volume is baked");
+        assert_eq!(file["texture"], stored.texture.as_str());
+        assert_eq!(stored.inputs, inputs);
+        assert_eq!(hdr_count(&project), 1);
+        assert_eq!(editor.session.revision(), 1);
+        assert_eq!(
+            editor.session.history_label(true),
+            Some(Text::ReflectionProbeBake.plain())
+        );
+        let Component::LightProbeVolume(volume) =
+            &editor.session.scene().objects[0].components[0].kind
+        else {
+            unreachable!()
+        };
+        assert_eq!(
+            component_light_probe_volume::state(volume, editor.assets.as_ref()),
+            component_light_probe_volume::State::Baked(1)
+        );
+        editor.command(Action::Undo);
+        assert_eq!(stored_volume(&editor), None);
+        editor.command(Action::Redo);
+        assert_eq!(stored_volume(&editor), Some(stored.clone()));
+
+        // A cancelled bake stores and publishes nothing.
+        let revision = editor.session.revision();
+        queue_output(
+            &mut editor,
+            Kind::Light,
+            vec![room],
+            Output::Light {
+                probes: Vec::new(),
+                volumes: vec![VolumeBake {
+                    hdr: light_probe_volume::encode(&[Some([[0.1, 0.2, 0.6]; 9]); 8]),
+                    inputs: "ab".repeat(32),
+                    unusable: 0,
+                }],
+            },
+            None,
+        );
+        editor.edit_light_probe(&ctx, "room-volume".into(), Edit::Cancel);
+        poll(&mut editor, &ctx);
+        assert_eq!(editor.error.as_deref(), Some("Light Probe bake cancelled."));
+        assert_eq!(editor.session.revision(), revision);
+        assert_eq!(stored_volume(&editor), Some(stored));
+        assert_eq!(hdr_count(&project), 1);
     }
 }

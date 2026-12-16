@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 109 open rows of size `user` in
+This covers all 112 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (94 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (97 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 292 minutes of checks plus
+  grouped so each project is opened once. About 306 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 109 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, D5, E5, F4, F5, G10, G11, G12, K5, P3, S2, W1, X1, Y1, Z1, AA1, AB1, AC1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -168,6 +168,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Choose **Window → Profiler**, then **Memory**, then **Take Snapshot**. 2. Press **Play**, wait a few seconds, and choose **Take Snapshot** again. 3. Turn on **Compare** and pick **Snapshot 1** in **Against**. 4. Type `roof` in **Filter Rows**, then clear it. 5. Click a row whose Kind is Mesh. 6. Press Stop.
 - Works: Each snapshot lists textures, meshes, render targets, sounds and the Lua heap by size, with totals by kind and when it was taken. The comparison puts the largest growth first and marks new rows **New**; the Lua heap and the Game view's targets are new after Play starts. The filter narrows the table. Clicking a mesh row selects its model in **Assets**.
 - Fault: A snapshot is empty or takes more than a moment, totals do not match the rows, the comparison is unsorted, the filter does nothing, or the click selects nothing. Say also whether the list tells you what you would want to know: most of the total sits in one **Other** row, and a built game's saved snapshot is opened with **Open Snapshot…**.
+
+### C6. Profiling and debugging — Nobody has attached the editor's Profiler to a visible running Development Build by hand (5 min)
+- Open: Rot Yard copy, `riverside.scene.json`. Needs an editor installed from main after P5B-240.
+- Do: 1. Make a Development Build of the project and start it. 2. In the game, click **Profiler** beside **Stats**. 3. In the editor choose **Window → Profiler**, then **Attach to Running Game**, and pick the row naming the game and its process. 4. Watch for a few seconds, then move about in the game. 5. Choose **Save Capture**, then **Detach**. 6. Attach again, then close the game.
+- Works: The game is listed once. Frames, GPU passes, systems and Lua rows arrive as the game runs and follow what you do in it; the tab names the game and offers **Detach**. The game does not slow or stutter while attached. After the game closes the tab keeps its frames and says the game ended.
+- Fault: The game is not listed or is listed after it has closed, no frames arrive, the tab reports dropped frames straight after attaching, the game stutters while attached, or closing the game clears the tab. Say also whether you could find the saved capture: it is written to the game's logs folder with no dialog.
 
 ## D. Harbor Bell copy (`~/rot-hands-on/harbor-bell`, open `harbor-bell.scene.json`)
 
@@ -606,6 +612,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot
 - Works: With both selected the Script section lists the script's values once; `mode` and `label` read **Mixed** and `speed` shows the value both share. After step 2 each drone shows `speed` 3 and keeps its own `mode` and `label`. One Ctrl+Z puts both back. A number outside the field's range is refused with a note that names the range.
 - Fault: Only **Enable Script** shows, an edit changes one drone or changes `mode` or `label`, Undo takes two steps, or an out-of-range number is accepted or refused without saying why.
 
+### S3. Extensibility — Nobody has written a draw function by hand or judged whether lines, rectangles, circles and text are enough for a real tool (5 min)
+- Open: the same copy, copied again from main after P5B-241 (it gained `Editor/drone_path.lua`), with an editor installed from that main.
+- Do: 1. Select **Walker**. Under **Motion** read the note, find `speed` and `distance` on one line, and look at the **Drone Path** box under the fields. 2. Change `distance` and watch the box. 3. Select **Flyer**, open **Debug** and try to type in `label`. 4. Open `Editor/drone_path.lua` in a text editor and read its `draw` function. 5. In the Rot Yard copy (section C) choose **Window → Script Panels**, pick **Scene Report** and press **Refresh**.
+- Works: The note reads as plain text above the two fields. The path in the box grows and shrinks with `distance`, and Flyer's path is drawn raised. `label` is greyed and takes no typing. In Rot Yard two bars appear above the report after **Refresh**.
+- Fault: The box is empty or does not follow the value, `label` can be edited, the two fields on one line are too narrow to use, or the bars are missing. Say also whether lines, rectangles, circles and text would be enough for a tool you would want to write, and whether a drawing needs to take clicks.
+
 ## T. Pop Out (any copy, for example `~/rot-hands-on/belt-crossing`)
 
 ### T1. Editor shell — A person must try Pop Out in a real window: move it to another monitor, edit, Ctrl+Z, close it to dock back, and restart to see it reopen (5 min)
@@ -621,6 +633,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot
 - Do: 1. Look at the room in the Scene view: the corners, the underside of the window divider and the floor beside the furnace window. 2. Enable **Panel Shutter** and read the Scene view. 3. Choose **Tools → Bake Lighting** and wait for it to finish, then **Tools → Bake All Light Probes**. 4. Compare the room, then choose **Edit → Undo** until the shutter is disabled and the stored lighting is back. 5. **Play** and roll the cart into the kiln room.
 - Works: Corners and the faces against the floor are darker than open faces, and fittings near the furnace window pick up its amber. With the shutter enabled the Scene view says *Baked lighting: Out of date*; after baking the amber is gone. Undo brings the stored lighting back. In Play the room looks as it did in the Scene view and the cart's light matches the room around it.
 - Fault: The room looks blotchy or striped, a wall is black or glows, the out-of-date notice does not appear or does not clear, Undo does not restore the lighting, or Play looks different from the Scene view.
+
+### U2. Lighting and shadows — Nobody has watched the cart warm and dim across the Beacon Workshop kiln room by eye (4 min)
+- Open: the copy, copied again from main after P5B-229 (the sample gained **Kiln Light Probe Volume**), with an editor installed from that main. Use the **Game** tab.
+- Do: 1. Select **Beacon Cart** and set Position X to `-3.8`, `1.2`, `3.6` and `5.4` in turn (yard, doorway, furnace, east wall), looking at the cart each time. 2. Press **Play** and drive the cart from the yard to the east wall with A and D, then stop. 3. Select **Kiln Light Probe Volume**, read its card, hover its controls, and choose **Bake from Scene**. 4. Press Ctrl+Z.
+- Works: The cart's shaded side picks up the room's warm colour near the furnace and loses it toward the yard, changing smoothly with no jump as it moves. The card reads **Baked** before and after; the bake shows progress with **Cancel** and is one Ctrl+Z. Every control has a tip.
+- Fault: The light on the cart jumps at a position, the cart goes black or glows, the card says the file is missing or damaged, or the bake needs more than one Ctrl+Z. The driven screenshots showed only a slight change, because the sun lights the cart directly: say whether you can see the change at all, and whether the sample needs a darker room to show it.
 
 ## V. Retarget copy (`~/rot-hands-on/retarget`, open `retarget.scene.json`)
 

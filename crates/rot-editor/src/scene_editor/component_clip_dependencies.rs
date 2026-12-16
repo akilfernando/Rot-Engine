@@ -187,6 +187,7 @@ fn unsupported(
         | Component::TrailRenderer(_)
         | Component::Timeline(_)
         | Component::LightProbe(_)
+        | Component::LightProbeVolume(_)
         | Component::UiLayout(_)
         | Component::UiDropdown(_)
         | Component::Light { .. }

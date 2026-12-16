@@ -210,6 +210,7 @@ impl ComponentPicker {
                     AddComponent::SpotLight,
                     AddComponent::ReflectionProbe,
                     AddComponent::LightProbe,
+                    AddComponent::LightProbeVolume,
                     AddComponent::KeepAcrossScenes,
                 ] {
                     // A Button, a Slider, a Toggle or an Input Field needs a Rect

@@ -312,6 +312,84 @@ object, or **Select Them** to select them all.
 
 The report is plain text. The editor shows it and never runs it.
 
+## Draw in a panel or the Inspector
+
+A `draw` function beside `panel` or `inspector` draws a chart, a gauge or a
+small map in a box, as Unity's `OnGUI` drawing or an Unreal Slate paint
+does. A panel draws its box under its buttons:
+
+```lua
+panel = {
+    buttons = { "Refresh" },
+    height = 64,
+    draw = function(canvas, context)
+        for n, line in ipairs(context.report) do
+            if line.kind == "row" then
+                canvas.rect(120, n * 20, tonumber(line.value), 14, { fill = true })
+                canvas.text(4, n * 20 + 7, line.text, { color = "weak" })
+            end
+        end
+    end,
+},
+```
+
+An Inspector drawing goes at the end of every Script section that uses
+`script`, after any buttons. It needs no buttons and no `run`:
+
+```lua
+return {
+    name = "Range Preview",
+    inspector = {
+        script = "turret.lua",
+        height = 80,
+        draw = function(canvas, object, properties)
+            local scale = canvas.width / 2 / 50
+            canvas.circle(canvas.width / 2, 40, properties.range * scale, { color = "accent" })
+            canvas.text(4, 10, object.name)
+        end,
+    },
+}
+```
+
+The Rot Yard sample's **Scene Report** panel draws a bar for each count
+Refresh reported. In `examples/content/script-layout`,
+[`Editor/drone_path.lua`](../../examples/content/script-layout/Editor/drone_path.lua)
+draws each drone's path in its Inspector; choose **fly** and it rises.
+
+- The box is the pane's width and `height` points tall, 16 to 240 (120
+  when left out). `canvas.width` and `canvas.height` give its size; x runs
+  right and y down from the top left. Coordinates outside the box are moved
+  to its edge.
+- `canvas.line(x1, y1, x2, y2)`, `canvas.rect(x, y, width, height)`,
+  `canvas.circle(x, y, radius)` and `canvas.text(x, y, text)` take an
+  optional last table: `color`, `width` for a line or outline, `fill = true`
+  for a rectangle or circle, and `size` (8 to 32) and `align` (`"left"`,
+  `"center"` or `"right"`) for text. A colour is `{ r, g, b [, a] }` from 0
+  to 1 or one of the editor's own: `"text"`, `"weak"`, `"accent"`,
+  `"success"`, `"warning"` and `"error"`, which suit every theme. Lines,
+  outlines and text default to `"text"`, filled shapes to `"accent"`.
+- Text is one plain line of at most 256 bytes; it is never a link or
+  markup. A screen reader reads the box as "Range Preview drawing" with its
+  texts.
+- A panel's `context` holds `arguments` (the values in its fields),
+  `selection` (`{ id, name }` for each selected object, the active one
+  first) and `report`, the last report's lines as `{ kind, text, value,
+  object }` with `kind` one of `"text"`, `"heading"`, `"row"`,
+  `"separator"` or `"progress"`.
+- An Inspector drawing gets `object` (`id`, `name`, `component`) and
+  `properties`, the Script's values over its declared defaults, as the
+  Inspector shows them, in Play as well.
+
+A drawing runs only while its box is on screen, and again only when
+something it reads changes: for a panel the scene, the selection, its
+fields or its report; for an Inspector section the object's name or its
+Script's values. Resizing the box runs it again. It has no `editor` table,
+so it cannot change the scene, the selection or a file. It gets the same
+budget as gizmos: 1 million instructions, 16 MiB, 16 printed lines and
+1,024 shapes. An error, or running out of instructions or memory, keeps the
+last drawing that finished and shows why under it, with one Console line
+for each version of the file.
+
 ## Write files in Assets
 
 A script can write and read text files under the project's `Assets/`

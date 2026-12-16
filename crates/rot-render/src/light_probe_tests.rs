@@ -267,3 +267,317 @@ fn export_workshop(baker: &mut probe_capture::ProbeBaker, output: &std::path::Pa
         .unwrap();
     eprintln!("Workshop kiln probe from {position:?}: {rounded:?}");
 }
+
+/// A sphere's top from just above it, wherever it is along X.
+fn camera_over(x: f32) -> TransformCameraPose {
+    TransformCameraPose {
+        eye: [x, 1.6, 0.0],
+        ..camera()
+    }
+}
+
+/// A dark room with an amber glowing wall to the west and a blue one to the
+/// east, a grey sphere at `ball` and, when baked, a Light Probe Volume over
+/// the middle: 4 by 2 by 2 probes in a 4 by 2 by 2 box with a 1 m fade.
+fn volume_room(ball: f32, baked: bool) -> rot_scene::component_scene::ComponentScene {
+    use rot_scene::component_scene::ComponentScene;
+    let object = |id: &str, at: [f32; 3], scale: [f32; 3], parts: serde_json::Value| {
+        serde_json::json!({"id":id,"name":id,"enabled":true,"parent":null,
+            "transform":{"translation":at,"rotation":[0,0,0],"scale":scale},"components":parts})
+    };
+    let mesh = |id: &str, shape: &str, material: &str| {
+        let geometry = if shape == "cube" {
+            serde_json::json!({"type":"cube"})
+        } else {
+            serde_json::json!({"type":"primitive","shape":shape})
+        };
+        serde_json::json!([{"id":id,"enabled":true,"type":"mesh_renderer",
+            "geometry":geometry,"tint":[1,1,1,1],"material":material}])
+    };
+    let mut volume = serde_json::json!({"id":"grid","enabled":true,"type":"light_probe_volume",
+        "size":[4,2,2],"probes":[4,2,2],"blend_distance":1.0});
+    if baked {
+        volume["baked"] = serde_json::json!({"texture":"grid-light","inputs":"0".repeat(64)});
+    }
+    let glow = |color: [f32; 3]| {
+        serde_json::json!({"tint":[0.02,0.02,0.02],"emission_color":color,"emission_intensity":4.0,
+            "response":{"type":"dielectric","roughness":1.0},"metallic":0,
+            "filter":"linear","address":"repeat"})
+    };
+    let bytes = serde_json::to_vec(
+        &serde_json::json!({"format":"rot-scene","format_version":23,
+            "scene":{"id":"volume-room","objects":[
+                object("ball",[ball,1.0,0.0],[1.0,1.0,1.0],mesh("ball-mesh","sphere","grey")),
+                object("west",[-5.0,1.0,0.0],[0.2,6.0,8.0],mesh("west-mesh","cube","amber")),
+                object("east",[5.0,1.0,0.0],[0.2,6.0,8.0],mesh("east-mesh","cube","blue")),
+                object("room",[0.0,1.0,0.0],[1.0,1.0,1.0],serde_json::json!([volume]))],
+            "materials":{
+                "grey":{"tint":[0.5,0.5,0.5],"response":{"type":"dielectric","roughness":1.0},
+                    "metallic":0,"filter":"linear","address":"repeat"},
+                "amber":glow(AMBER),"blue":glow(BLUE)},
+            "sky":{"zenith":[0.03,0.03,0.03],"horizon":[0.03,0.03,0.03],"ground":[0.03,0.03,0.03],
+                "intensity":1.0,"show_backdrop":true},
+            "ambient":{"color":[0,0,0],"intensity":0},
+            "display":{"type":"surface_hdr","exposure_stops":0}
+        }}),
+    )
+    .unwrap();
+    let mut scene = ComponentScene::read_json(bytes.as_slice()).unwrap();
+    scene.post_process = Some(PostProcess {
+        anti_aliasing: AntiAliasing::Off,
+        ..Default::default()
+    });
+    scene
+}
+
+#[test]
+#[ignore = "offscreen Vulkan Light Probe Volume bake and smooth blend"]
+fn light_probe_volume_gpu_probe() {
+    use rot_scene::{component_scene::Component, ComponentDrawPlan};
+    let harness = Harness::new([96, 96], 1);
+    let frame = |scene: &rot_scene::component_scene::ComponentScene| {
+        ComponentDrawPlan::build_initial_frame(scene, 0, &Default::default()).unwrap()
+    };
+
+    // Bake every probe of the volume with the ball out of the way.
+    let room = volume_room(50.0, false);
+    let positions = {
+        let Component::LightProbeVolume(volume) = &room.objects[3].components[0].kind else {
+            unreachable!()
+        };
+        volume.probe_positions(room.world_matrices().unwrap()[3])
+    };
+    let mut baker =
+        probe_capture::ProbeBaker::new(harness.render.device.clone(), harness.render.queue.clone());
+    let capture = frame(&room);
+    let start = std::time::Instant::now();
+    let baked: Vec<_> = positions
+        .iter()
+        .map(|&position| {
+            Some(
+                baker
+                    .bake_irradiance(
+                        probe_capture::ProbeCaptureInputs {
+                            frame: &capture,
+                            meshes: &BTreeMap::new(),
+                            textures: &BTreeMap::new(),
+                            position,
+                        },
+                        &AtomicBool::new(false),
+                        |_| {},
+                    )
+                    .unwrap(),
+            )
+        })
+        .collect();
+    eprintln!(
+        "volume bake: {} probes in {:.0} ms",
+        baked.len(),
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+    let west = baked[0].unwrap()[0];
+    let east = baked[3].unwrap()[0];
+    assert!(
+        west[0] > west[2] && east[2] > east[0],
+        "west {west:?}, east {east:?}"
+    );
+    let texture = rot_assets::decode_texture_source(
+        rot_assets::TextureSourceFormat::Hdr,
+        &light_probe_volume::encode(&baked),
+        rot_assets::TextureRole::BaseColor,
+    )
+    .unwrap();
+    let textures = BTreeMap::from([("grid-light".to_owned(), Arc::new(texture))]);
+
+    // Roll the ball from well west of the box to well east of it.
+    let draw = |x: f32, baked: bool| {
+        let scene = volume_room(x, baked);
+        harness.draw_from(
+            &frame(&scene),
+            &textures,
+            false,
+            ShadingMode::Lit,
+            camera_over(x),
+        );
+        center(&harness)
+    };
+    let path: Vec<f32> = (0..=136).map(|step| -3.4 + step as f32 * 0.05).collect();
+    let lit: Vec<Vec3> = path.iter().map(|&x| draw(x, true)).collect();
+    let (low, high) = lit
+        .iter()
+        .fold((Vec3::MAX, Vec3::MIN), |(low, high), &color| {
+            (low.min(color), high.max(color))
+        });
+    let range = (high - low).max_element();
+    let steepest = lit
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs().max_element())
+        .fold(0.0, f32::max);
+    let at = |x: f32| lit[((x + 3.4) / 0.05).round() as usize];
+    eprintln!(
+        "volume path: west {} middle {} east {}, range {range}, steepest step {steepest} ({:.1}% of the range)",
+        at(-1.8),
+        at(0.0),
+        at(1.8),
+        100.0 * steepest / range
+    );
+    assert!(at(-1.8).x > at(-1.8).z * 1.5, "amber west {}", at(-1.8));
+    assert!(at(1.8).z > at(1.8).x * 1.5, "blue east {}", at(1.8));
+    // The bound: no step between positions 5 cm apart moves any channel by
+    // more than a tenth of the colour's whole range along the path. A hard
+    // edge would move it by most of the range at once.
+    assert!(
+        steepest <= 0.1 * range,
+        "steepest step {steepest} of range {range}"
+    );
+    // Past the blend distance the ball has the sky's light, as without a bake.
+    for x in [-3.4, 3.4] {
+        let sky = draw(x, false);
+        assert!(
+            (at(x) - sky).abs().max_element() <= 2e-3,
+            "at {x}: {} against the sky's {sky}",
+            at(x)
+        );
+    }
+}
+
+/// `count` small grey spheres spread through the volume room's box, shifted
+/// along X by `shift`.
+fn crowd(count: usize, shift: f32, baked: bool) -> rot_scene::component_scene::ComponentScene {
+    let mut scene = volume_room(50.0, baked);
+    let ball = scene.objects[0].clone();
+    scene.objects.remove(0);
+    for index in 0..count {
+        let mut copy = ball.clone();
+        copy.id = format!("ball-{index}");
+        copy.name = copy.id.clone();
+        copy.components[0].id = format!("ball-{index}-mesh");
+        let (column, row) = ((index % 20) as f32, (index / 20) as f32);
+        copy.transform.translation = [
+            -1.9 + column * 0.19 + shift,
+            0.2 + (index % 3) as f32 * 0.7,
+            -0.9 + row * 0.19,
+        ];
+        copy.transform.scale = [0.15; 3];
+        scene.objects.push(copy);
+    }
+    scene
+}
+
+#[test]
+#[ignore = "offscreen Vulkan Light Probe Volume bake and frame timings"]
+fn light_probe_volume_cost_probe() {
+    use rot_scene::{component_scene::Component, ComponentDrawPlan};
+    let harness = Harness::new([640, 360], 1);
+    let room = volume_room(50.0, false);
+    let positions = {
+        let Component::LightProbeVolume(volume) = &room.objects[3].components[0].kind else {
+            unreachable!()
+        };
+        let mut volume = volume.clone();
+        volume.probes = [4, 4, 4];
+        volume.probe_positions(room.world_matrices().unwrap()[3])
+    };
+    assert_eq!(positions.len(), 64);
+    let capture = ComponentDrawPlan::build_initial_frame(&room, 0, &Default::default()).unwrap();
+    let mut baker =
+        probe_capture::ProbeBaker::new(harness.render.device.clone(), harness.render.queue.clone());
+    let mut bake = |position| {
+        baker
+            .bake_irradiance(
+                probe_capture::ProbeCaptureInputs {
+                    frame: &capture,
+                    meshes: &BTreeMap::new(),
+                    textures: &BTreeMap::new(),
+                    position,
+                },
+                &AtomicBool::new(false),
+                |_| {},
+            )
+            .unwrap()
+    };
+    bake(positions[0]);
+    let mut baked = Vec::new();
+    for run in 0..3 {
+        let start = std::time::Instant::now();
+        baked = positions
+            .iter()
+            .map(|&position| Some(bake(position)))
+            .collect();
+        eprintln!(
+            "4x4x4 bake run {run}: {:.0} ms",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+    let mut grid = baked.clone();
+    grid.truncate(16);
+    let texture = rot_assets::decode_texture_source(
+        rot_assets::TextureSourceFormat::Hdr,
+        &light_probe_volume::encode(&grid),
+        rot_assets::TextureRole::BaseColor,
+    )
+    .unwrap();
+    let textures = BTreeMap::from([("grid-light".to_owned(), Arc::new(texture))]);
+
+    // The per-object blend alone, on this thread.
+    let scene = volume_room(50.0, true);
+    let Component::LightProbeVolume(volume) = &scene.objects[3].components[0].kind else {
+        unreachable!()
+    };
+    let resolved = volume
+        .resolve("grid", scene.world_matrices().unwrap()[3])
+        .unwrap();
+    let plan = light_probes::Plan::with_volumes(&[], &[resolved], &textures);
+    let mut blends = Vec::with_capacity(200);
+    for run in 0..3 {
+        let start = std::time::Instant::now();
+        for frame in 0..1000 {
+            blends.clear();
+            for index in 0..200 {
+                let point = Vec3::new(
+                    -1.9 + (index % 20) as f32 * 0.19 + (frame % 10) as f32 * 0.02,
+                    0.2 + (index % 3) as f32 * 0.7,
+                    -0.9 + (index / 20) as f32 * 0.19,
+                );
+                std::hint::black_box(plan.row(point, &mut blends));
+            }
+        }
+        eprintln!(
+            "blend run {run}: {:.1} us for 200 objects",
+            start.elapsed().as_secs_f64() * 1e6 / 1000.0
+        );
+    }
+
+    // 200 spheres move through the box, one position per frame.
+    let camera = TransformCameraPose {
+        eye: [0.0, 1.0, 6.0],
+        forward: [0.0, 0.0, -1.0],
+        up: [0.0, 1.0, 0.0],
+        projection: TransformProjection::Orthographic { vertical_size: 4.0 },
+        aspect_ratio: None,
+        clip: Some(CameraClip {
+            near: 0.05,
+            far: Some(20.0),
+        }),
+    };
+    for baked in [false, true, false, true] {
+        let frames: Vec<_> = (0..30)
+            .map(|step| {
+                let scene = crowd(200, (step % 10) as f32 * 0.02, baked);
+                ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default()).unwrap()
+            })
+            .collect();
+        for frame in &frames[..5] {
+            harness.draw_from(frame, &textures, true, ShadingMode::Lit, camera);
+        }
+        let start = std::time::Instant::now();
+        for frame in &frames {
+            harness.draw_from(frame, &textures, true, ShadingMode::Lit, camera);
+        }
+        eprintln!(
+            "200 moving spheres, volume {}: {:.2} ms a frame",
+            if baked { "baked" } else { "unbaked" },
+            start.elapsed().as_secs_f64() * 1000.0 / frames.len() as f64
+        );
+    }
+}

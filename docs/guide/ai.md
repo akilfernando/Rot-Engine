@@ -628,6 +628,13 @@ result in the probe's `sh` field in one Undo step; it fails as stale if
 the scene changes during the bake. Unbaked probes have no `sh` and change
 nothing. `viewport_screenshot` shows the room's light on objects inside.
 
+A `light_probe_volume` component fills a box with a grid of probes: set
+`size`, `probes` ([x,y,z], 2 to 8 each, at most 256 in all), `intensity`
+and `blend_distance`. The same `scene_light_probe_bake` call bakes it,
+publishes an HDR under `Assets/BakedLighting` and sets its `baked`. The
+result's `volumes` list names each file and counts the probes left out
+because they sit inside solid Static scenery.
+
 ## Bake lighting into static scenery
 
 Set `static` to true on the Mesh Renderers of scenery that never moves

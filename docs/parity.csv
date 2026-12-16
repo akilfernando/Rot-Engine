@@ -186,7 +186,7 @@ Lighting and shadows,Use a procedural sky,Procedural Skybox,Sky Atmosphere,commo
 Lighting and shadows,Light the scene from an HDRI image,Panoramic Skybox,HDRI Backdrop,common,done,guide/look.md
 Lighting and shadows,Set ambient light from the sky,Environment Lighting,Sky Light,common,done,Sky & IBL in Scene Display
 Lighting and shadows,Bake local reflections for a room,Reflection Probe,Sphere Reflection Capture,common,done,guide/look.md; Beacon Workshop
-Lighting and shadows,Give moving objects the light of the room around them,Light Probe Group,Volumetric Lightmap,common,partial,Single baked probes; no grid or volume and one bounce (P5B-113)
+Lighting and shadows,Give moving objects the light of the room around them,Light Probe Group,Volumetric Lightmap,common,done,Single probes and a baked Light Probe Volume grid blending eight probes an object; one bounce (P5B-113 229)
 Lighting and shadows,Bake lighting into static scenery,Progressive Lightmapper,Lightmass,common,partial,"Per-vertex sky and one bounce on Static meshes; no lightmap textures or area lights (P5B-202)"
 Lighting and shadows,Get real-time bounced light,Realtime Global Illumination,Lumen,advanced,none,
 Lighting and shadows,Light from a rectangle or disc,Area Light,Rect Light,advanced,none,
@@ -515,7 +515,7 @@ Profiling and debugging,Find the slowest script function,Profiler Hierarchy,Blue
 Profiling and debugging,Measure GPU time,GPU Usage module,ProfileGPU,common,done,GPU Passes lists each render pass's time; composite and UI are not measured (P5B-207)
 Profiling and debugging,Check memory use,Memory Profiler,Memory Insights,common,done,Profiler Memory tab lists assets Lua heap and render targets with a comparison (P5B-239); not by object
 Profiling and debugging,Step through the draw calls of one frame,Frame Debugger,RenderDoc plugin,common,done,Frame Debugger; guide play-and-build.md
-Profiling and debugging,Profile a built game,Profiler attached to a player,Insights on a packaged build,common,partial,Development Build Profiler with passes and systems; Save Capture opens in the editor; no live link (P5B-207)
+Profiling and debugging,Profile a built game,Profiler attached to a player,Insights on a packaged build,common,done,Development Build Profiler; Save Capture; the editor attaches live to a running build (P5B-207 and 240)
 Profiling and debugging,Show performance stats in a built game,Development Build,stat fps,common,done,Stats toggle in development builds (rot-app host.rs)
 Profiling and debugging,Read a built game's log afterwards,Player.log,Saved/Logs,common,done,"logs/player.log in the game's data folder, 1 MiB, one older file kept (P5B-143)"
 Profiling and debugging,Save a capture and open it later,Save and Load profile data,Trace files (.utrace),advanced,none,
@@ -550,9 +550,9 @@ Extensibility,Make one run of an editor script a single Undo step,Undo.RecordObj
 Extensibility,Ask for values in a dialog before a command runs,ScriptableWizard,Editor Utility Widget,common,done,editor-scripts.md: Ask for values
 Extensibility,Give a custom command a keyboard shortcut,Shortcut attribute,,common,done,P5B-86; shown in Preferences and Help → Keyboard Shortcuts
 Extensibility,Add buttons to an object's Inspector that run editor code,ContextMenu attribute,CallInEditor,common,done,Only on objects carrying a named Script; editor-scripts.md
-Extensibility,Open a dockable custom tool window,EditorWindow,Editor Utility Widget,common,partial,Fields buttons headings rows and progress bars; no free layout or custom drawing (P5B-213)
+Extensibility,Open a dockable custom tool window,EditorWindow,Editor Utility Widget,common,done,Fields buttons headings rows progress bars and a script drawing (P5B-213 and 241); drawings take no clicks
 Extensibility,Reload editor scripts after editing them,Domain reload,,common,done,Reloads about a second after a save; a broken save keeps the last version (P5B-136)
-Extensibility,Draw a custom Inspector layout for a component,Custom Editor,Details Customization,common,partial,"A script lists groups, tooltips and show-if rows; no custom drawing, labels or notes (P5B-190)"
+Extensibility,Draw a custom Inspector layout for a component,Custom Editor,Details Customization,common,done,Groups tips show-if notes labels read-only and side-by-side rows and a drawing (P5B-190 and 241); no clicks
 Extensibility,Draw handles and gizmos in the Scene view from editor code,Handles and OnDrawGizmos,Component Visualizer,common,done,Scripts draw position slider and radius handles; a drag is one Undo step through on_handle (P5B-213)
 Extensibility,Create or change asset files from an editor script,AssetDatabase,Editor Asset Library,common,done,Text prefabs and materials; copy move and delete; no binary writes and Undo leaves files (P5B-213)
 Extensibility,Export a folder of assets as one package file,Export Package,Migrate,common,partial,Assets used from outside the folder are left out; Linux only (P5B-54)
