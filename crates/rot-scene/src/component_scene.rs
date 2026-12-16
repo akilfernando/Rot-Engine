@@ -4643,6 +4643,7 @@ mod tests {
                     events: Vec::new(),
                     looping: true,
                     speed: 1.0,
+                    position: None,
                 },
                 AnimatorState {
                     name: "Run".into(),
@@ -4651,6 +4652,7 @@ mod tests {
                     events: Vec::new(),
                     looping: true,
                     speed: 1.2,
+                    position: None,
                 },
             ],
             transitions: vec![AnimatorTransition {

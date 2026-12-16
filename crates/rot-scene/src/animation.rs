@@ -821,6 +821,10 @@ pub struct AnimatorState {
         skip_serializing_if = "is_default_state_speed"
     )]
     pub speed: f32,
+    /// Where the editor's graph draws the state's box, in graph units. Left
+    /// out until the box is moved; the editor lays such states out in a grid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<[f32; 2]>,
 }
 
 impl AnimatorState {
@@ -1118,6 +1122,15 @@ impl AnimatorStateMachine {
             if !(state.speed.is_finite() && state.speed > 0.0 && state.speed <= 100.0) {
                 return Err(invalid(format!(
                     "Animator state {:?} on {owner} requires finite speed in (0, 100]",
+                    state.name
+                )));
+            }
+            if state
+                .position
+                .is_some_and(|[x, y]| !(x.is_finite() && y.is_finite()))
+            {
+                return Err(invalid(format!(
+                    "Animator state {:?} on {owner} requires a finite position",
                     state.name
                 )));
             }
@@ -1797,6 +1810,7 @@ mod tests {
                     events: Vec::new(),
                     looping: true,
                     speed: 1.0,
+                    position: None,
                 })
                 .collect(),
             transitions: (0..transitions)
@@ -1887,6 +1901,7 @@ mod tests {
                     events: Vec::new(),
                     looping: true,
                     speed: 1.0,
+                    position: None,
                 },
                 AnimatorState {
                     name: "Run".into(),
@@ -1895,6 +1910,7 @@ mod tests {
                     events: Vec::new(),
                     looping: true,
                     speed: 1.5,
+                    position: None,
                 },
             ],
             transitions: vec![
@@ -2013,5 +2029,63 @@ mod tests {
             out[0].rotation
         );
         assert_eq!(out[0].scale, [2.0, 2.0, 2.0]);
+    }
+
+    /// P5B-234: a state's graph position is left out until it is set, so
+    /// samples save the same bytes, and clearing it gives them back.
+    #[test]
+    fn state_position_is_left_out_until_set_and_round_trips() {
+        use crate::component_scene::{Component, ComponentScene};
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for name in [
+            "examples/content/runner-wave/run-and-wave.scene.json",
+            "examples/content/root-motion/directions.scene.json",
+            "examples/rot-platformer/level-1.scene.json",
+        ] {
+            let original = std::fs::read(root.join(name)).unwrap();
+            let mut scene = ComponentScene::read_json(&original[..]).unwrap();
+            let save = |scene: &ComponentScene| {
+                let mut bytes = Vec::new();
+                scene.write_json(&mut bytes).unwrap();
+                bytes
+            };
+            let unmoved = save(&scene);
+            assert!(!String::from_utf8_lossy(&unmoved).contains("\"position\""));
+            let machine = scene
+                .objects
+                .iter_mut()
+                .flat_map(|object| &mut object.components)
+                .find_map(|component| match &mut component.kind {
+                    Component::Animator {
+                        state_machine: Some(machine),
+                        ..
+                    } => Some(machine),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{name} has a state machine"));
+            machine.states[0].position = Some([12.0, -40.5]);
+            let moved = save(&scene);
+            assert_ne!(moved, unmoved);
+            // Read back from the file's bytes.
+            scene = ComponentScene::read_json(&moved[..]).unwrap();
+            assert_eq!(save(&scene), moved, "{name}");
+            let machine = scene
+                .objects
+                .iter_mut()
+                .flat_map(|object| &mut object.components)
+                .find_map(|component| match &mut component.kind {
+                    Component::Animator {
+                        state_machine: Some(machine),
+                        ..
+                    } => Some(machine),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(machine.states[0].position, Some([12.0, -40.5]));
+            machine.states[0].position = Some([f32::NAN, 0.0]);
+            assert!(machine.validate("test").is_err());
+            machine.states[0].position = None;
+            assert_eq!(save(&scene), unmoved, "{name}");
+        }
     }
 }

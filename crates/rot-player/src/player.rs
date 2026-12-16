@@ -4729,6 +4729,7 @@ return {
                                     events: Vec::new(),
                                     looping: true,
                                     speed: 1.0,
+                                    position: None,
                                 },
                                 rot_scene::AnimatorState {
                                     name: "Run".into(),
@@ -4737,6 +4738,7 @@ return {
                                     events: Vec::new(),
                                     looping: true,
                                     speed: 1.0,
+                                    position: None,
                                 },
                             ],
                             transitions: vec![rot_scene::AnimatorTransition {

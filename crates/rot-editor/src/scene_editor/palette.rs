@@ -74,6 +74,7 @@ pub(super) fn palette_label(action: Action) -> String {
         | ToggleTimeline
         | ToggleScriptPanels
         | ToggleAudioMixer
+        | ToggleAnimator
         | ToggleFrameDebugger
         | CreateCube
         | CreateSphere

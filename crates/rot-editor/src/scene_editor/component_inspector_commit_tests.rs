@@ -1078,6 +1078,7 @@ fn animator_threshold_keeps_order_and_escape_discards_input() {
                         events: Vec::new(),
                         looping: true,
                         speed: 1.0,
+                        position: None,
                     }],
                     transitions: Vec::new(),
                     layers: Vec::new(),
@@ -1153,6 +1154,7 @@ fn animator_layers_share_keyboard_history_and_scene_save() {
                         events: Vec::new(),
                         looping: true,
                         speed: 1.0,
+                        position: None,
                     }],
                     transitions: Vec::new(),
                     layers: ["Wave", "Point"]
@@ -3313,6 +3315,7 @@ fn animator_two_parameter_positions_commit_one_step_and_refuse_a_taken_position(
                         events: Vec::new(),
                         looping: true,
                         speed: 1.0,
+                        position: None,
                     }],
                     transitions: Vec::new(),
                     layers: Vec::new(),
@@ -3406,6 +3409,7 @@ fn animator_additive_layer_reference_time_commits_one_step_and_saves() {
                         events: Vec::new(),
                         looping: true,
                         speed: 1.0,
+                        position: None,
                     }],
                     transitions: Vec::new(),
                     layers: vec![

@@ -19,6 +19,7 @@ mod component_animation;
 mod component_animator_blend_pad;
 mod component_animator_layers;
 mod component_animator_motion;
+mod component_animator_rows;
 mod component_behavior_tree;
 #[cfg(any(target_os = "linux", windows))]
 mod component_build;
@@ -50,6 +51,7 @@ mod documentation;
 mod frame_debugger;
 #[cfg(test)]
 mod gpu_shutdown_tests;
+mod graph_canvas;
 mod hud_commands;
 mod hud_interaction;
 mod lighting_viewport;

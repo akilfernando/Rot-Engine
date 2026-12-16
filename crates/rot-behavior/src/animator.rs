@@ -42,6 +42,10 @@ pub struct AnimatorRuntimeSnapshot {
     pub current_state: String,
     pub normalized_time: f32,
     pub is_transitioning: bool,
+    /// The state a cross-fade into `current_state` comes from.
+    pub blend_from: Option<String>,
+    /// How far the cross-fade is, 0 to 1; 0 when there is none.
+    pub blend_progress: f32,
     pub playback_speed: f32,
     pub states: Vec<String>,
     pub params: BTreeMap<String, RuntimeParamValue>,
@@ -1373,6 +1377,8 @@ pub(super) fn snapshot_for(
             current_state: String::new(),
             normalized_time: 0.0,
             is_transitioning: false,
+            blend_from: None,
+            blend_progress: 0.0,
             playback_speed: state.playback_speed as f32,
             states: Vec::new(),
             params: BTreeMap::new(),
@@ -1389,6 +1395,14 @@ pub(super) fn snapshot_for(
                 current_state: sm.states[state.current_state].name.clone(),
                 normalized_time: state.normalized_time(resolved),
                 is_transitioning: state.blend.is_some(),
+                blend_from: state
+                    .blend
+                    .as_ref()
+                    .map(|blend| sm.states[blend.from_state].name.clone()),
+                blend_progress: state
+                    .blend
+                    .as_ref()
+                    .map_or(0.0, |blend| blend.alpha() as f32),
                 playback_speed: state.playback_speed as f32,
                 states: sm.states.iter().map(|s| s.name.clone()).collect(),
                 params,

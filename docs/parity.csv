@@ -282,7 +282,7 @@ Animation,Add a clip on top of the pose as an additive layer,Additive layer,Appl
 Animation,Call script code at a point in a clip,Animation Events,Anim Notifies,common,done,on_animation_event
 Animation,Let the clip move the character,Apply Root Motion,Root Motion,common,done,Travel with optional height and from masked layers (P5B-216); no script callback or networked root motion
 Animation,Attach a prop to a bone,Child of bone Transform,Sockets,common,done,Bones are Hierarchy objects under the placed model
-Animation,Edit the state machine as a node graph,Animator window,Animation Blueprint graph,common,partial,States and transitions are Inspector lists; no graph view
+Animation,Edit the state machine as a node graph,Animator window,Animation Blueprint graph,common,done,Window > Animator graph of states and transitions lit in Play (P5B-234); layers have no states
 Animation,Reuse clips on characters with a different skeleton,Humanoid Avatar retargeting,IK Retargeter,common,done,Humanoid map with fingers; editable per model; copies baked at import; no IK fix-ups (P5B-198 and 216)
 Animation,Keyframe an object's properties into a reusable clip,Animation window,,common,done,"Animation Clip files and an Animation Player, relative to the saved pose (P5B-172); eases only, no curves"
 Animation,Bend an arm or leg to reach a target,Two Bone IK Constraint,Two Bone IK node,common,done,P5B-109
