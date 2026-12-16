@@ -579,6 +579,12 @@ repeat: the first entry is layer 1, from 0.05 to 64, multiplying
 Below 1 the texture reads larger, for coarse rock beside fine grass.
 Missing entries are 1, null resets them all, and more entries than
 layers is refused. `material_inspect` returns one value per layer.
+`terrain_layer_normals` gives each layer a normal map (a `normal_linear`
+texture, or null for none) and `terrain_layer_normal_strength` its
+strength from 0 to 2, 1 when missing. Both follow the layers' order and
+are refused with more entries than layers. `material_inspect` lists them
+per layer once any layer has a map. Layers and their normal maps show in
+Surface HDR only.
 
 ## Edit a Screen Color Shader
 

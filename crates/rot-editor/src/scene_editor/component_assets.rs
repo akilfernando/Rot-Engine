@@ -1121,6 +1121,22 @@ impl Browser {
         true
     }
 
+    /// How Assets names an asset: its project path, or a model's mesh name.
+    pub(in crate::scene_editor) fn asset_label(&self, id: &str) -> Option<&str> {
+        self.model_mesh_labels
+            .get(id)
+            .map(String::as_str)
+            .or_else(|| {
+                let row = &self.rows[*self.by_id.get(id)?];
+                let name = if row.source.is_empty() {
+                    &row.label
+                } else {
+                    &row.source
+                };
+                row.registered.then_some(name.as_str())
+            })
+    }
+
     pub(in crate::scene_editor) fn imported_mesh_label(&self, id: &str) -> Option<&str> {
         self.model_mesh_labels
             .get(id)

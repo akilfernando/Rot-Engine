@@ -360,8 +360,48 @@ session carries on: the status, peer numbers and pings stay.
    up in both windows, and a third window that joins later shows it too.
 
 Set the sample script's **Start** property to `host`, `find` or `join` to
-begin without a key press, for example in a build that only hosts. You can
+begin without a key press, for example in a build that only hosts. `auto`
+hosts in player 1 and joins in every other player, as below. You can
 also press **Play** in the editor and join it from a built game.
+
+## Play with several players from the editor
+
+Like Unity's Multiplayer Play Mode or Unreal's Number of Players, the
+editor can start the other players for you:
+
+1. Choose **2 Players**, **3 Players** or **4 Players** in **Players**
+   beside **Play**. The choice is kept for each project in the editor's own
+   settings, not in the scene.
+2. Press **Play**. The editor runs the game in the Game view as player 1,
+   and one more game window opens for each other player, titled
+   **Player 2** and so on, already running the open scene.
+3. **Stop** closes the extra windows. So do a Play restart, a Play that
+   fails to start, and closing the editor. A window you close yourself is
+   just gone; Play goes on.
+
+A script tells the players apart with `host.net.play_player`: 1 in the
+editor and in an ordinary game, 2 to 4 in the extra windows.
+`host.net.play_players` is how many there are. Neither can be changed:
+
+```lua
+if host.net.play_player == 1 then
+    host.net.host(7777)
+else
+    host.net.join("127.0.0.1", 7777)
+end
+```
+
+The extra windows run the project's Scenes in Build, starting at the open
+scene, from the saved files: save first to include your changes, or the
+Console says they run the saved version. Play cooks them once into
+`.rot-cache/play-players/` inside the project with the build's own cook and
+reuses that while nothing changes, so a second Play starts at once. A cook
+error stops Play with the build's message in the Console.
+
+Extra players make no sound while **Mute Extra Players** is on, under
+**Players**; it is on by default. **Pause** and **Step** act on the
+editor's game only: the extra windows keep running, and a paused editor
+stays in the session. With **1 Player**, Play is exactly as before.
 Stopping Play, loading another scene with `host.load_scene` or closing
 the game ends that game's session; `host.net.load_scene` keeps it. Play
 Checks always run offline.

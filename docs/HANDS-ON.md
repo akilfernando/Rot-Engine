@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 105 open rows of size `user` in
+This covers all 108 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (90 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (93 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 277 minutes of checks plus
+  grouped so each project is opened once. About 288 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 105 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, K5, P3, S2, W1, X1, Y1, Z1, AA1, AB1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, D5, E5, F4, F5, G10, G11, G12, K5, P3, S2, W1, X1, Y1, Z1, AA1, AB1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -163,6 +163,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: A label follows the drag with the value. On release **open_x** in the gate's Script changes and Gate Beacon moves; one Ctrl+Z puts both back. Escape leaves everything as it was. A click changes nothing and keeps the selection. The square is easy to grab.
 - Fault: The square is hard to hit, the drag moves the gate instead, the value changes before release, Undo takes more than one step, or Escape leaves a change.
 
+### C5. Profiling and debugging — Nobody has yet taken two memory snapshots and compared them by hand in the editor or opened one saved by a built game (4 min)
+- Open: Rot Yard copy, `riverside.scene.json`. Needs an editor installed from main after P5B-239.
+- Do: 1. Choose **Window → Profiler**, then **Memory**, then **Take Snapshot**. 2. Press **Play**, wait a few seconds, and choose **Take Snapshot** again. 3. Turn on **Compare** and pick **Snapshot 1** in **Against**. 4. Type `roof` in **Filter Rows**, then clear it. 5. Click a row whose Kind is Mesh. 6. Press Stop.
+- Works: Each snapshot lists textures, meshes, render targets, sounds and the Lua heap by size, with totals by kind and when it was taken. The comparison puts the largest growth first and marks new rows **New**; the Lua heap and the Game view's targets are new after Play starts. The filter narrows the table. Clicking a mesh row selects its model in **Assets**.
+- Fault: A snapshot is empty or takes more than a moment, totals do not match the rows, the comparison is unsorted, the filter does nothing, or the click selects nothing. Say also whether the list tells you what you would want to know: most of the total sits in one **Other** row, and a built game's saved snapshot is opened with **Open Snapshot…**.
+
 ## D. Harbor Bell copy (`~/rot-hands-on/harbor-bell`, open `harbor-bell.scene.json`)
 
 ### D1. Audio — Nobody has listened to bus effects; tests measure rendered audio only, and no build with one was captured (5 min, finished in H2)
@@ -248,6 +254,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: The surface rises and falls, and the waterline moves up and down the shore and the floating objects. The raft starts tipped, rocks level within a few seconds and then leans with each wave without turning over. The crate and buoy bob and stay afloat.
 - Fault: The surface stays flat, tears or flickers, the raft stays tipped, spins faster and faster or flips, or anything sinks or jumps out of the water.
 
+### F5. Terrain, foliage, water — Nobody has judged the painted layers' normal maps by eye in the editor or a built game (3 min)
+- Open: Terrain copy, after F4. Needs an editor installed from main after P5B-228. Use the **Game** tab; layers show in Scene HDR only.
+- Do: 1. Look at the hill where rock meets dirt. 2. Select **Ground** and choose **Edit Material**. 3. On the rock layer's row set **Normal Strength** to `0`, look, then set it to `2`, and press Ctrl+Z twice. 4. Open that row's **Normal Map** and pick **Rock.png**, read the note, then press Ctrl+Z. 5. Hover **Tiling** on a layer row.
+- Works: With strength above 0 the rock looks rough and the dirt rutted, and the roughness fades where the two blend; at 0 the layer is flat. Each change is one Ctrl+Z. Picking a colour texture shows a note that it is not a normal map. **Tiling** has its own label and tip.
+- Fault: The bumps look inverted or do not follow the paint, strength changes nothing, a change needs more than one Ctrl+Z, or the note is missing. Say also whether the sample's small generated maps look good enough to show the feature.
+
 ## G. Game UI samples (four small projects, then chase camera, vehicle and network)
 
 ### G1. Game UI — The scroll wheel was tested with injected events only (1 min)
@@ -320,6 +332,13 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Open **Window → Script Debugger**. Choose `Assets/scanner.lua`, enter line 76 and click **Add Breakpoint**. 2. Press **Play**. 3. Under **Watches**, type `angle` and click **Add Watch**, then add `hit.distance`. 4. Press **F11** (Step Into). 5. Add a watch for `inside`, then press **F10** twice. 6. Press **Shift+F11** (Step Out). 7. Untick the breakpoint, press **F5**, then **Stop**.
 - Works: Play stops at `scanner.lua:76` and both watches show numbers, or "not found" for `hit.distance` when the ray misses. Step Into stops at line 22 inside `watch_zone`, and **Call Stack** shows two rows. `inside` reads "not found" until the line that sets it has run, then shows a table. Step Out returns to line 76. Continue runs on.
 - Fault: A key does nothing or reaches the Game view, Step Into skips the function, a watch shows a stale value after a step, Step Out stops anywhere else, or the watch list is lost when Play restarts.
+
+### G12. Networking — Nobody has pressed Play with Players at 2 and seen the extra window open, join and close on Stop; tests ran the extra player headless (4 min)
+- Open: `~/rot-hands-on/net-session`, `session.scene.json`, after G7. Needs an editor installed from main after P5B-242.
+- Note: as in G7, the host announces itself. With Address left at `127.0.0.1` only this computer can find it.
+- Do: 1. Select **Session**, set **Start** to `auto` and save (Ctrl+S). 2. Open the menu to the right of Stop that reads **1 Player**, choose **2 Players**, and leave **Mute Extra Players** ticked. 3. Press **Play** and wait a few seconds. 4. Move with WASD in the editor's Game view, then click the **Player 2** window and move there. 5. Press **Stop**. 6. Press **Play** again, close the Player 2 window by hand, then press **Stop**. 7. Set the menu back to **1 Player**.
+- Works: A second window titled with **Player 2** opens by itself and joins within a few seconds; each window shows both capsules following. The extra window makes no sound. **Stop** closes it. The second Play starts faster than the first. Closing the window by hand gives no error in the Console. With **1 Player**, Play opens no window.
+- Fault: No window opens or it never joins, it opens on top of the editor and takes the keyboard from it in a way that stops you working, a window stays after Stop, an error appears when you close it by hand, or Play with 1 Player is slower than before.
 
 ## H. Built games (terminal, no editor needed)
 

@@ -25,6 +25,7 @@ use rot_behavior::debug::{
     Breakpoint, DebugError, DebugHandle, DebugRunId, DebugSession, Resume, StopId, StopSnapshot,
 };
 use rot_behavior::{Diagnostic, Engine, Limits, Runtime};
+use rot_render::profiler::memory::MemoryRow;
 use rot_scene::component_scene::ComponentScene;
 use rot_scene::input::{
     ActionFrame, ActionMap, ActionValue, BindingChange, BindingCommand, CursorSettings,
@@ -604,6 +605,8 @@ struct Shared {
     pad_slots: std::sync::atomic::AtomicU8,
     /// Mute Audio on the Game view.
     audio_muted: AtomicBool,
+    /// How many players Play starts; the editor's game is player 1.
+    play_players: std::sync::atomic::AtomicU8,
     /// The Audio Mixer pane's Mute and Solo.
     audio_monitor: Mutex<BusMonitor>,
     /// Peaks a headless test plays in place of an audio device.
@@ -626,6 +629,10 @@ struct Shared {
     script_profile_epoch: AtomicU64,
     physics_debug_epoch: AtomicU64,
     script_profile_failure: Mutex<Option<Arc<PlayProfile>>>,
+    /// The Profiler's latest memory snapshot request; 0 for none.
+    memory_request: AtomicU64,
+    /// The Play engine's Lua heap and clips for a request, by its number.
+    memory_reply: Mutex<Option<(u64, Vec<MemoryRow>)>>,
     live_patch: Mutex<Option<PendingLivePatch>>,
     physics_settings: Mutex<Option<PendingPhysicsSettings>>,
     start_transition: Mutex<Option<(RunKey, StartTransition)>>,
@@ -737,6 +744,31 @@ impl Worker {
             .store(epoch, Ordering::Relaxed);
     }
 
+    /// Ask Play for its Lua heap and decoded clips. The worker answers
+    /// between ticks, or at once while paused; read it with
+    /// [`Worker::take_memory`]. Returns the request's number.
+    pub(super) fn request_memory(&self) -> u64 {
+        let request = self.shared.memory_request.fetch_add(1, Ordering::AcqRel) + 1;
+        if let Some(wake) = &self.wake {
+            let _ = wake.try_send(());
+        }
+        request
+    }
+
+    /// The answer to memory request `request`, once.
+    pub(super) fn take_memory(&self, request: u64) -> Option<Vec<MemoryRow>> {
+        let mut reply = self
+            .shared
+            .memory_reply
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if reply.as_ref().is_some_and(|(number, _)| *number == request) {
+            reply.take().map(|(_, rows)| rows)
+        } else {
+            None
+        }
+    }
+
     pub(super) fn take_script_profile_failure(&self, epoch: u64) -> Option<Arc<PlayProfile>> {
         self.shared
             .script_profile_failure
@@ -770,6 +802,7 @@ impl Worker {
             gamepad_connected: AtomicBool::new(false),
             pad_slots: std::sync::atomic::AtomicU8::new(0),
             audio_muted: AtomicBool::new(false),
+            play_players: std::sync::atomic::AtomicU8::new(1),
             audio_monitor: Mutex::default(),
             #[cfg(test)]
             test_peaks: Mutex::default(),
@@ -787,6 +820,8 @@ impl Worker {
             script_profile_epoch: AtomicU64::new(0),
             physics_debug_epoch: AtomicU64::new(0),
             script_profile_failure: Mutex::default(),
+            memory_request: AtomicU64::new(0),
+            memory_reply: Mutex::new(None),
             live_patch: Mutex::new(None),
             physics_settings: Mutex::new(None),
             start_transition: Mutex::new(None),
@@ -940,6 +975,12 @@ impl Worker {
     #[cfg(test)]
     pub fn audio_muted(&self) -> bool {
         self.shared.audio_muted.load(Ordering::Relaxed)
+    }
+
+    /// How many players the next Reset's game says Play started, read by
+    /// scripts as `host.net.play_players`. The editor's game is player 1.
+    pub fn set_play_players(&self, players: u8) {
+        self.shared.play_players.store(players, Ordering::Relaxed);
     }
 
     /// The Audio Mixer pane's Mute and Solo: only what is heard changes.
@@ -2083,7 +2124,10 @@ fn prepare_reset_engine(
         return Break(None);
     }
     let mut engine = match Engine::with_cancellation(limits.clone(), shared.cancel.clone()) {
-        Ok(engine) => engine,
+        Ok(mut engine) => {
+            engine.set_play_players(1, shared.play_players.load(Ordering::Relaxed));
+            engine
+        }
         Err(diagnostic) => {
             return Break(Some(Event::Error {
                 key,
@@ -3453,11 +3497,29 @@ fn run(
     };
     let mut pending: Option<Event> = None;
     let mut net_serviced = Instant::now();
+    let mut memory_answered = 0;
     loop {
         if shared.shutdown.load(Ordering::SeqCst) {
             let _ = execution.finish_play();
             execution.flush_saves();
             break;
+        }
+        // A memory snapshot is read only when the Profiler asks for one.
+        let memory_request = shared.memory_request.load(Ordering::Acquire);
+        if memory_request != memory_answered {
+            memory_answered = memory_request;
+            let rows = execution
+                .engine
+                .as_ref()
+                .map(rot_app::memory_snapshot::engine_rows)
+                .unwrap_or_default();
+            *shared
+                .memory_reply
+                .lock()
+                .unwrap_or_else(|p| p.into_inner()) = Some((memory_request, rows));
+            if let Some(notify) = &repaint {
+                notify();
+            }
         }
         if execution.key.is_some_and(|key| !active(&shared, key)) {
             execution.playing = false;
@@ -4266,6 +4328,85 @@ mod tests {
         close(&mut worker);
     }
 
+    /// The Lua heap row grows with a table a script fills, and nothing is
+    /// read until the Profiler asks.
+    #[test]
+    fn memory_snapshot_reads_the_play_lua_heap_only_on_request() {
+        use rot_scene::component_scene::{Component, ComponentInstance, ScriptFile};
+        let (mut worker, pulses) = worker(Limits::default());
+        let mut base = Scene::empty("memory-worker");
+        base.objects.push(Object::cube("cube", None));
+        let mut scene =
+            ComponentScene::from_legacy(&rot_scene::Session::new(base).unwrap()).unwrap();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "growing-script".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: rot_scene::BindingTarget::Object("cube".into()),
+                    commands: Default::default(),
+                    state_defaults: Default::default(),
+                    source_id: "script".into(),
+                    enabled: true,
+                    properties: Default::default(),
+                },
+                source_kind: None,
+                movement: Default::default(),
+            },
+        });
+        scene.script_files.insert("script".into(), ScriptFile {
+            asset_id: "script".into(),
+            path: "Assets/Grow.lua".into(),
+            text: "local kept={} return {on_update=function(o) for i=1,8000 do kept[#kept+1]={i} end end}".into(),
+        });
+        let key = worker.advance(1, 0).unwrap();
+        worker
+            .try_request(Command::ResetComponent {
+                physics: Default::default(),
+                meshes: Default::default(),
+                key,
+                scene: Arc::new(scene),
+                sounds: Sounds::new(),
+                clips: Default::default(),
+            })
+            .unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::Reset { .. }));
+        let lua_heap = |worker: &Worker, pulses: &Receiver<()>| {
+            let request = worker.request_memory();
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Some(rows) = worker.take_memory(request) {
+                    let heap = rows
+                        .iter()
+                        .find(|row| row.kind == rot_render::profiler::memory::MemoryKind::LuaHeap)
+                        .expect("a Lua heap row");
+                    return heap.bytes;
+                }
+                let _ = pulses.recv_timeout(until.saturating_duration_since(Instant::now()));
+                assert!(Instant::now() < until, "no memory reply");
+            }
+        };
+        worker.try_request(Command::Step { key }).unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::Step { .. }));
+        assert!(
+            worker.shared.memory_reply.lock().unwrap().is_none(),
+            "no request, nothing read"
+        );
+        let before = lua_heap(&worker, &pulses);
+        for _ in 0..3 {
+            worker.try_request(Command::Step { key }).unwrap();
+            assert!(matches!(wait_event(&worker, &pulses), Event::Step { .. }));
+        }
+        assert!(worker.shared.memory_reply.lock().unwrap().is_none());
+        let after = lua_heap(&worker, &pulses);
+        // 24,000 more small tables are kept.
+        assert!(
+            after > before + 24_000 * 16,
+            "Lua heap {before} then {after}"
+        );
+        close(&mut worker);
+    }
+
     fn close(worker: &mut Worker) {
         worker.request_shutdown().unwrap();
         let until = Instant::now() + Duration::from_secs(5);
@@ -4462,6 +4603,65 @@ mod tests {
             spawned.component_world_matrices.as_ref().unwrap(),
             quiet.component_world_matrices.as_ref().unwrap()
         ));
+        close(&mut worker);
+    }
+
+    // P5B-242: the editor's game is player 1, of 1 unless Players asks for
+    // more; scripts read both values from the first Reset.
+    #[test]
+    fn editor_play_is_player_one_of_the_players_chosen() {
+        use rot_scene::component_scene::{Component, ComponentInstance, ScriptFile};
+
+        let scene = || {
+            let mut base = Scene::empty("worker-players");
+            base.objects = vec![Object::cube("session", None)];
+            let mut scene =
+                ComponentScene::from_legacy(&rot_scene::Session::new(base).unwrap()).unwrap();
+            scene.objects[0].components.push(ComponentInstance {
+                id: "players-script".into(),
+                enabled: true,
+                kind: Component::Script {
+                    binding: BehaviorBinding {
+                        target: rot_scene::BindingTarget::Object("session".into()),
+                        commands: Default::default(),
+                        state_defaults: Default::default(),
+                        source_id: "players".into(),
+                        enabled: true,
+                        properties: Default::default(),
+                    },
+                    source_kind: None,
+                    movement: Default::default(),
+                },
+            });
+            scene.script_files.insert("players".into(), ScriptFile {
+                asset_id: "players".into(),
+                path: "Assets/Players.lua".into(),
+                text: "return {on_start=function(_, _, host) host.log('player ' .. host.net.play_player .. ' of ' .. host.net.play_players) end}".into(),
+            });
+            Arc::new(scene)
+        };
+        let (mut worker, pulses) = worker(Limits::default());
+        for (players, expected) in [(1, "player 1 of 1"), (3, "player 1 of 3")] {
+            worker.set_play_players(players);
+            let key = worker.advance(1, u64::from(players)).unwrap();
+            worker
+                .try_request(Command::ResetComponent {
+                    physics: Default::default(),
+                    meshes: Default::default(),
+                    key,
+                    scene: scene(),
+                    sounds: Sounds::new(),
+                    clips: Default::default(),
+                })
+                .unwrap();
+            assert!(matches!(wait_event(&worker, &pulses), Event::Reset { .. }));
+            let logs: Vec<_> = worker
+                .take_script_logs()
+                .into_iter()
+                .map(|log| log.message)
+                .collect();
+            assert_eq!(logs, [expected]);
+        }
         close(&mut worker);
     }
 

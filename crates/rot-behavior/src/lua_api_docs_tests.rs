@@ -98,8 +98,18 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         let table: Table = cache.host_table(true, true).get(namespace)?;
         let backing: Table = table.metatable().unwrap().raw_get("__index")?;
         for entry in backing.pairs::<String, Value>() {
-            let (key, _) = entry?;
-            assert!(REFERENCE.contains(&format!("| `host.{namespace}.{key}(")));
+            let (key, value) = entry?;
+            // A value such as `host.net.play_player` is documented without
+            // parentheses.
+            let end = if matches!(value, Value::Function(_)) {
+                '('
+            } else {
+                '`'
+            };
+            assert!(
+                REFERENCE.contains(&format!("| `host.{namespace}.{key}{end}")),
+                "docs/LUA-API.md needs a row for host.{namespace}.{key}"
+            );
         }
     }
 

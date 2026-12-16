@@ -427,7 +427,7 @@ Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,
 "Terrain, foliage, water",Raise and lower the ground with a brush,Raise or Lower Terrain,Sculpt tool,common,done,terrain_sculpt.rs; one Undo step per stroke
 "Terrain, foliage, water",Smooth bumpy ground,Smooth Height,Smooth tool,common,done,guide/physics.md Sculpt the ground
 "Terrain, foliage, water",Flatten ground to a chosen height,Set Height,Flatten tool,common,done,guide/physics.md Sculpt the ground
-"Terrain, foliage, water",Paint ground textures with a brush,Paint Texture with Terrain Layers,Paint tool with Landscape Layers,common,partial,Base plus three layers; no per-layer normal maps; Legacy SDR shows the base only
+"Terrain, foliage, water",Paint ground textures with a brush,Paint Texture with Terrain Layers,Paint tool with Landscape Layers,common,done,Base plus three layers each with a normal map and strength (P5B-93 and 228); Legacy SDR shows the base only
 "Terrain, foliage, water",Walk on and collide with the terrain,Terrain Collider,Landscape collision,common,done,Mesh collider; no height field collider
 "Terrain, foliage, water",Paint trees and rocks on the terrain,Paint Trees,Foliage Mode: Paint,common,done,P5B-74 Foxglove Ridge; plants do not follow later sculpting
 "Terrain, foliage, water",Erase placed plants with a brush,Paint Trees (erase),Foliage Mode: Erase,common,done,guide/physics.md Paint foliage on terrain
@@ -513,7 +513,7 @@ Profiling and debugging,Record frame times over a session,Profiler,Unreal Insigh
 Profiling and debugging,See which engine systems take each frame's time,Profiler Hierarchy view,Insights Timing view,common,done,"Systems tab: each tick's engine systems as a tree and a timeline bar, editor and builds (P5B-207)"
 Profiling and debugging,Find the slowest script function,Profiler Hierarchy,Blueprint profiling in Insights,common,done,Lua self time per callback
 Profiling and debugging,Measure GPU time,GPU Usage module,ProfileGPU,common,done,GPU Passes lists each render pass's time; composite and UI are not measured (P5B-207)
-Profiling and debugging,Check memory use,Memory Profiler,Memory Insights,common,partial,Process RSS and tracked GPU assets; no snapshot or per-object breakdown
+Profiling and debugging,Check memory use,Memory Profiler,Memory Insights,common,done,Profiler Memory tab lists assets Lua heap and render targets with a comparison (P5B-239); not by object
 Profiling and debugging,Step through the draw calls of one frame,Frame Debugger,RenderDoc plugin,common,done,Frame Debugger; guide play-and-build.md
 Profiling and debugging,Profile a built game,Profiler attached to a player,Insights on a packaged build,common,partial,Development Build Profiler with passes and systems; Save Capture opens in the editor; no live link (P5B-207)
 Profiling and debugging,Show performance stats in a built game,Development Build,stat fps,common,done,Stats toggle in development builds (rot-app host.rs)
@@ -572,7 +572,7 @@ Networking,Call a function on other players' games,Rpc attributes,"RPCs (Server,
 Networking,Replicate physics bodies,NetworkRigidbody,Replicated physics,common,done,Dynamic bodies follow kinematically elsewhere (P5B-91)
 Networking,Find games on the local network,,Online Subsystem Null LAN sessions,common,done,host.net.announce and search (P5B-90); one announcing game per computer
 Networking,See ping and bandwidth per connection,Network Profiler,stat net,common,done,host.net.stats and Stats overlay Network row (P5B-96)
-Networking,Test with several players from the editor,Multiplayer Play Mode,Play In Editor multiplayer options,common,partial,Editor Play joins built games; no multi-instance Play from the editor
+Networking,Test with several players from the editor,Multiplayer Play Mode,Play In Editor multiplayer options,common,done,Players 1 to 4 beside Play start extra game windows that join (P5B-242); they run the saved scenes
 Networking,Load a new scene for every player together,NetworkSceneManager,ServerTravel,common,done,host.net.load_scene keeps the session (P5B-154)
 Networking,Replicate animation state,NetworkAnimator,,common,done,Net Sync's Sync Animator; one state machine per object (P5B-154)
 Networking,Find games over the internet through lobbies,Lobby service,Online Subsystem sessions,common,none,

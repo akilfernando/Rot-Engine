@@ -580,6 +580,9 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   The `frame` field is `null` when there are no recorded frames.
   The read leaves recording and frame selection as they are. These
   measurements are for the whole editor.
+  Once the creator takes or opens a memory snapshot in the Memory tab,
+  the reply adds `memory`: the snapshot's totals by kind in bytes.
+  Pass `{"memory_rows":20}` (1 to 100) to also list its largest rows.
 - `scene_undo` and `scene_redo` use the shared Undo history.
 - Scene edits stay unsaved until **File → Save**. On Linux, apps with
   permission to save can read the guards with `scene_persistence_inspect`

@@ -48,6 +48,8 @@ mod component_workspace;
 mod connection;
 mod display_ui;
 mod documentation;
+#[cfg(any(target_os = "linux", windows))]
+mod extra_players;
 mod frame_debugger;
 #[cfg(test)]
 mod gpu_shutdown_tests;
@@ -960,8 +962,10 @@ struct Host {
 impl Host {
     fn begin_component_close(&mut self, ctx: &egui::Context) {
         #[cfg(any(target_os = "linux", windows))]
-        if let Some(component) = &self.editor.component {
+        if let Some(component) = &mut self.editor.component {
             component.cancel_build_for_retirement();
+            // Play's extra game windows close with the editor.
+            component.end_extra_players();
         }
         #[cfg(any(unix, windows))]
         self.disconnect_adapter();
@@ -1075,6 +1079,7 @@ impl eframe::App for Host {
                 }
                 if let Some(component) = &mut self.editor.component {
                     component.arm_profile_frame(frame_id);
+                    component.service_memory_snapshot(ui.ctx());
                 }
             }
             if to_hub || close || self.editor.recovery.open || self.component_replacement_pending()

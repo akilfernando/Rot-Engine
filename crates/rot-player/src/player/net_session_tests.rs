@@ -606,3 +606,137 @@ fn a_paused_host_stays_in_its_session() {
     pause(&mut a, &mut b, 6, false);
     assert!(status(&b).starts_with("Offline."), "{}", status(&b));
 }
+
+// P5B-242: Start "auto" hosts in player 1 and joins in player 2, with no
+// key press, as editor Play with two players runs the sample.
+#[test]
+fn start_auto_hosts_in_player_one_and_joins_in_player_two() {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let udp = std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let (mut scene, assets, _temp) = sample_scene(port);
+    let session = scene
+        .objects
+        .iter_mut()
+        .find(|o| o.id == "session")
+        .unwrap();
+    for component in &mut session.components {
+        if let Component::Script { binding, .. } = &mut component.kind {
+            binding
+                .properties
+                .insert("start".into(), PropertyValue::Text("auto".into()));
+        }
+    }
+    let numbered = |play: Option<(u8, u8)>| {
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let mut app = PlayerApp::from_component_scene(
+            "Net Session".into(),
+            Box::new(scene.clone()),
+            assets.mesh_snapshots(),
+            assets.texture_snapshots(),
+            dt,
+        )
+        .unwrap();
+        app.enable_network(discovery(udp));
+        if let Some((player, players)) = play {
+            app.set_play_players(player, players);
+        }
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        runtime
+    };
+    // An ordinary game is player 1: "auto" hosts.
+    let mut a = numbered(None);
+    let mut b = numbered(Some((2, 2)));
+    run(
+        &mut a,
+        &mut b,
+        |_| (frame(None, 0.0), frame(None, 0.0)),
+        |a, b| {
+            capsules(a).1.len() == 1
+                && capsules(b).1.len() == 1
+                && scores(a).contains("Capsule 2")
+                && scores(b).contains("Capsule 2")
+        },
+    );
+    assert!(
+        status(&a).starts_with("Hosting as peer 1."),
+        "{}",
+        status(&a)
+    );
+    assert!(
+        status(&b).starts_with("Connected as peer 2."),
+        "{}",
+        status(&b)
+    );
+    assert_eq!(scores(&a), "Capsule 1: 0    Capsule 2: 0");
+    assert_eq!(scores(&b), "Capsule 1: 0    Capsule 2: 0");
+}
+
+// P5B-242: an ordinary game is player 1 of 1; one the editor starts as an
+// extra player (`--play-player 2 --play-players 3`) reads its own number.
+#[test]
+fn an_extra_player_reads_its_number_and_an_ordinary_game_reads_one() {
+    use rot_scene::component_scene::ComponentInstance;
+    let (mut scene, assets, _temp) = sample_scene(7777);
+    let session = scene
+        .objects
+        .iter_mut()
+        .find(|o| o.id == "session")
+        .unwrap();
+    session.components.push(ComponentInstance {
+        id: "players-script".into(),
+        enabled: true,
+        kind: Component::Script {
+            binding: rot_scene::BehaviorBinding {
+                target: rot_scene::BindingTarget::Object("session".into()),
+                commands: Default::default(),
+                state_defaults: Default::default(),
+                source_id: "players".into(),
+                enabled: true,
+                properties: Default::default(),
+            },
+            source_kind: None,
+            movement: Default::default(),
+        },
+    });
+    scene.script_files.insert(
+        "players".into(),
+        ScriptFile {
+            asset_id: "players".into(),
+            path: "Assets/Players.lua".into(),
+            text: "return {on_update=function(_, _, _, host) host.log('player ' .. host.net.play_player .. ' of ' .. host.net.play_players) end}".into(),
+        },
+    );
+    for (play, expected) in [(None, "player 1 of 1"), (Some((2, 3)), "player 2 of 3")] {
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let mut app = PlayerApp::from_component_scene(
+            "Net Session".into(),
+            Box::new(scene.clone()),
+            assets.mesh_snapshots(),
+            assets.texture_snapshots(),
+            dt,
+        )
+        .unwrap();
+        if let Some((player, players)) = play {
+            app.set_play_players(player, players);
+        }
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        step(&mut runtime, frame(None, 0.0));
+        let logs: Vec<_> = game(&runtime)
+            .script_logs()
+            .iter()
+            .map(|log| log.message.as_str())
+            .filter(|message| message.starts_with("player "))
+            .collect();
+        assert_eq!(logs, [expected]);
+    }
+}

@@ -52,6 +52,8 @@ mod local_reflections;
 mod matched_sdr;
 mod material_gpu;
 pub mod material_preview;
+#[cfg(test)]
+mod memory_probe;
 mod mesh_lod;
 #[cfg(test)]
 mod motion_blur_probe;
@@ -110,6 +112,7 @@ mod phase3b_exit_probe;
 mod selection_probe;
 mod surface_pick;
 mod terrain_layers;
+mod terrain_normals;
 use surface_pick::pick;
 #[cfg(test)]
 use surface_pick::ray_triangle;
@@ -1341,6 +1344,114 @@ pub fn view_metrics(render: &egui_wgpu::RenderState, key: ViewKey) -> Option<Met
     let renderer = render.renderer.read();
     let resources = renderer.callback_resources.get::<Resources>()?;
     Some(resources.metrics[key.index()].clone())
+}
+
+/// The renderer's GPU allocations for a memory snapshot: each imported
+/// texture and mesh, the built-in ones, and the render targets by name.
+/// Call between frames on the thread that paints; it reads sizes the
+/// renderer already holds and allocates only the list.
+pub fn memory_rows(render: &egui_wgpu::RenderState) -> Option<profiler::memory::RendererMemory> {
+    let renderer = render.renderer.read();
+    Some(renderer.callback_resources.get::<Resources>()?.memory())
+}
+
+impl ViewKey {
+    fn memory_name(self) -> &'static str {
+        match self {
+            Self::Scene => "Scene view",
+            Self::Game => "Game view",
+            Self::CameraPreview => "Camera preview",
+            Self::MaterialPreview => "Material preview",
+        }
+    }
+}
+
+impl Resources {
+    fn memory(&self) -> profiler::memory::RendererMemory {
+        use profiler::memory::{MemoryKind, MemoryRow, RendererMemory};
+        let r = &self.shared;
+        // Keys carry an allocation stamp after the asset ID; the editor and
+        // Play may hold two copies of one asset, which share a row.
+        let mut assets: BTreeMap<(MemoryKind, &str), u64> = BTreeMap::new();
+        let meshes = r
+            .meshes
+            .iter()
+            .map(|(key, mesh)| (MemoryKind::Mesh, key.as_str(), mesh.bytes));
+        let textures = r
+            .materials
+            .texture_bytes()
+            .map(|(key, bytes)| (MemoryKind::Texture, key, bytes));
+        for (kind, key, bytes) in meshes.chain(textures) {
+            *assets.entry((kind, authored_asset_id(key))).or_default() += bytes;
+        }
+        let mut rows = Vec::with_capacity(assets.len() + 16);
+        rows.extend(
+            assets
+                .into_iter()
+                .map(|((kind, id), bytes)| MemoryRow::asset(kind, id, bytes)),
+        );
+        // The same parts as the Tracked Assets track (`asset_metrics`).
+        let (retired_mesh, retired_texture) = r.assets.retired_bytes(&r.meshes);
+        let mut named = vec![
+            (MemoryKind::Mesh, "Retiring meshes", retired_mesh),
+            (MemoryKind::Texture, "Retiring textures", retired_texture),
+            (
+                MemoryKind::BuiltIn,
+                "Built-in meshes",
+                r.builtins.bytes()
+                    + r.zero_uv.size()
+                    + r.default_tangent.size()
+                    + r.default_skin.size(),
+            ),
+            (
+                MemoryKind::BuiltIn,
+                "Fallback textures",
+                r.materials.fallback_bytes(),
+            ),
+            (
+                MemoryKind::RenderTarget,
+                "Reflection probes",
+                r.ibl_shared.local.bytes(),
+            ),
+        ];
+        let mut targets = Vec::new();
+        for key in ViewKey::ALL {
+            let Some(view) = &self.views[key.index()] else {
+                continue;
+            };
+            let name = key.memory_name();
+            let target = view.target.as_ref().map_or(0, |target| {
+                format_target_bytes(target.size, target.samples, target.format)
+            });
+            let retiring = view.retiring_target.as_ref().map_or(0, |old| {
+                format_target_bytes(old.target.size, old.target.samples, old.target.format)
+            });
+            let (shadows, retiring_shadows) = view.shadows.bytes();
+            targets.push((format!("{name} color and depth"), target + retiring));
+            targets.push((format!("{name} shadow maps"), shadows + retiring_shadows));
+        }
+        named.retain(|(_, _, bytes)| *bytes != 0);
+        rows.extend(
+            named
+                .into_iter()
+                .map(|(kind, name, bytes)| MemoryRow::named(kind, name, bytes)),
+        );
+        rows.extend(
+            targets
+                .into_iter()
+                .filter(|(_, bytes)| *bytes != 0)
+                .map(|(name, bytes)| MemoryRow::named(MemoryKind::RenderTarget, name, bytes)),
+        );
+        let tracked_assets = rows
+            .iter()
+            .filter(|row| matches!(row.kind, MemoryKind::Texture | MemoryKind::Mesh))
+            .map(|row| row.bytes)
+            .sum();
+        RendererMemory {
+            tracked_assets,
+            rows,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -4095,7 +4206,9 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                     f32::from(u8::from(
                         material.metallic_texture.is_some() && !binding.missing_metallic,
                     )),
+                    // A terrain's normal stack is RGB, whatever its Normal map is.
                     match binding.normal.filter(|_| !binding.missing_normal) {
+                        _ if binding.layer_normals.iter().any(Option::is_some) => 1.0,
                         Some(id)
                             if textures.get(id).is_some_and(|source| {
                                 source.format == rot_assets::TextureFormat::Bc5Unorm
@@ -4191,6 +4304,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             })
             .cloned(),
         layers: terrain_layers::sources(&binding, textures),
+        layer_normals: terrain_layers::normal_sources(&binding, textures),
         binding: binding.into_owned(),
         mesh: mesh.cloned(),
         lod_bounds: None,
@@ -4709,8 +4823,9 @@ fn draw_material_binding<'a>(
         };
     };
     let has_uvs = material.has_any_texture() && draw_mesh_has_complete_uvs(imported, mesh);
-    let has_tangents =
-        material.normal_texture.is_some() && draw_mesh_has_complete_tangents(imported, mesh);
+    let complete_tangents = draw_mesh_has_complete_tangents(imported, mesh);
+    let has_tangents = material.normal_texture.is_some() && complete_tangents;
+    let layer_normals = terrain_layers::normal_ids(material, has_uvs && complete_tangents);
     BindingKey {
         texture: material.base_color_texture.as_deref(),
         render_texture: material
@@ -4723,8 +4838,9 @@ fn draw_material_binding<'a>(
         emissive: material.emissive_texture.as_deref(),
         occlusion: material.occlusion_texture.as_deref(),
         layers: terrain_layers::ids(material, has_uvs),
+        layer_normals,
         surface: material.surface_shader.as_deref(),
-        parameters: terrain_layers::parameters(material),
+        parameters: terrain_layers::binding_parameters(material, &layer_normals),
         missing_roughness: material.roughness_texture.is_some() && !has_uvs,
         missing_metallic: material.metallic_texture.is_some() && !has_uvs,
         missing_normal: material.normal_texture.is_some() && (!has_uvs || !has_tangents),
@@ -6079,6 +6195,7 @@ struct DrawGroup {
     emissive: Option<Arc<rot_assets::Texture>>,
     occlusion: Option<Arc<rot_assets::Texture>>,
     layers: [Option<Arc<rot_assets::Texture>>; 3],
+    layer_normals: [Option<Arc<rot_assets::Texture>>; 3],
     mesh: Option<Arc<rot_assets::Mesh>>,
     lod_bounds: Option<[Vec3; 2]>,
     occluder_hint: occlusion::Hint,
@@ -6103,6 +6220,9 @@ impl DrawGroup {
         for (id, source) in binding.layers.iter_mut().zip(&self.layers) {
             qualify_asset_id(id, source.as_ref());
         }
+        for (id, source) in binding.layer_normals.iter_mut().zip(&self.layer_normals) {
+            qualify_asset_id(id, source.as_ref());
+        }
     }
 
     fn material_inputs(&self) -> (&BindingKey, MaterialTextureInputs<'_>) {
@@ -6116,6 +6236,7 @@ impl DrawGroup {
                 emissive: self.emissive.as_ref(),
                 occlusion: self.occlusion.as_ref(),
                 layers: self.layers.each_ref().map(Option::as_ref),
+                layer_normals: self.layer_normals.each_ref().map(Option::as_ref),
             },
         )
     }

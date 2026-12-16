@@ -81,15 +81,15 @@ Timeline and cinematics,left out,"Curves, multi-select, Animator state previews,
 "Terrain, foliage, water",flaw,"Lift acts at the centre of mass, so a floating body tumbles and never rights itself",P5B-97,package,done
 "Terrain, foliage, water",flaw,Raising Buoyancy from 0 during Play needs a physics rebuild,P5B-97,small,done
 "Terrain, foliage, water",left out,"Large worlds: a grid above 257 × 257 with chunks and level of detail (LOD alone buys little at 131,072 triangles)",,package,open
-"Terrain, foliage, water",left out,Per-layer normal maps and a height field collider,,package,open
+"Terrain, foliage, water",left out,A height field collider for terrain (per-layer normal maps landed in P5B-228),,package,open
 "Terrain, foliage, water",not verified,Shift-click and the menu-bar Terrain from Selected Image in a focused window,,user,open
 "Terrain, foliage, water",not verified,Painted layers in a standalone build,P5B-66,small,done
 "Terrain, foliage, water",not verified,Sculpt and paint drags were injected events only,P5B-83,user,open
 "Terrain, foliage, water",not verified,Sculpt preview cost at 257 × 257 is unmeasured,,small,open
 "Terrain, foliage, water",flaw,"The default `ui_drive.py` copy omits `.rotmeta` assets, so terrain samples need `--in-place`",,small,open
 "Terrain, foliage, water",not verified,The per-layer Tiling field was drawn but never typed into or dragged,P5B-93,user,open
-"Terrain, foliage, water",flaw,A terrain layer's pattern shifts when the material's UV offset is not zero,P5B-93,small,open
-"Terrain, foliage, water",flaw,The per-layer Tiling number has no label of its own,P5B-93,small,open
+"Terrain, foliage, water",flaw,A terrain layer's pattern shifts when the material's UV offset is not zero,P5B-93,small,done
+"Terrain, foliage, water",flaw,The per-layer Tiling number has no label of its own,P5B-93,small,done
 Navigation and AI,left out,Ground under roofs and bridges (needs stacked ground; agent height waits on it),,package,open
 Navigation and AI,left out,Moving obstacles and crowd avoidance,,package,done
 Navigation and AI,left out,MCP path queries,,small,done
@@ -498,7 +498,7 @@ Navigation and AI,not verified,"Navigation Obstacles were not run in a built gam
 Input,flaw,"A saved player rebinding is dropped when only the action's label or control set changes, not just its keys, interaction or processors: it compares the whole definition",P5B-173,small,open
 Documentation,left out,"The AI guide (ai.md) has no section on the localization commands or the Player profile localization settings; the localization page names them",P5B-173,small,open
 Documentation,not verified,"Steps on the input and localization pages were checked against editor source and strings, not driven in the editor",P5B-173,user,open
-Profiling and debugging,left out,"A built game's Profiler reads Process Resident on Linux only; a Windows Development Build shows Unavailable (the editor reads the working set)",P5B-171,small,open
+Profiling and debugging,not verified,"Since P5B-239 a Windows Development Build reads the working set as Process Resident, but nobody has run that read on Windows yet",P5B-171,small,open
 Profiling and debugging,not verified,The cost of recording and drawing the built game's Profiler panel while it is on was not measured in a release build,P5B-171,small,open
 Profiling and debugging,not verified,"The built game's Profiler panel was not reviewed at 960x1080 or UI scale 1.5, and its Tab order was not walked",P5B-171,small,open
 Profiling and debugging,flaw,"In a built game Stats shows dashes for GPU and Draw Calls: the host never sets navigation.metrics (seen in the P5B-171 Development Build capture)",P5B-171,small,open
@@ -911,3 +911,23 @@ Timeline and cinematics,flaw,"A perspective camera whose clip has no far plane r
 Timeline and cinematics,not verified,Nobody has keyed or recorded the new light and camera fields or a UI rect number by hand; the editor checks were tests and injected ui_drive events,P5B-233,user,open
 Timeline and cinematics,not verified,"The timeline sample's keyed title opacity was checked by a test in the player runtime, not in a packaged game as the P5B-233 brief asked",P5B-233,small,open
 Scenes and game flow,flaw,"Under load three editor tests each failed once and passed alone: music_mcp_pins_score, the_first_run_after_save_check_runs_the_saved_check, editor_play_carries_the_markers_count_into_tally",P5B-233,small,open
+Networking,not verified,"Nobody has pressed Play with Players at 2 and seen the extra window open, join and close on Stop; tests ran the extra player headless",P5B-242,user,open
+Networking,left out,"Extra players run the saved scenes: unsaved edits in the open scene reach the editor game only, and the Console says so",P5B-242,small,open
+Networking,left out,"MCP Play does not start extra players; only the Play button, its shortcut and a Play restart do",P5B-242,small,open
+Networking,flaw,"Extra players share the built game save folder and write no log file; two players saving at once can overwrite each other",P5B-242,small,open
+Networking,flaw,"If the editor crashes, its extra players keep running; they are ended only by Stop, restart, a failed start or a normal close",P5B-242,small,open
+Networking,not verified,"Play with several players was not built or run on Windows here; its tests are listed in the Windows CI job",P5B-242,small,open
+Networking,not verified,"The two-player editor Play test is ignored without a built player; it ran once here against a debug player and is listed by name in the Windows CI job",P5B-242,small,open
+Profiling and debugging,not verified,Nobody has yet taken two memory snapshots and compared them by hand in the editor or opened one saved by a built game,P5B-239,user,open
+Profiling and debugging,left out,"Memory snapshots skip post-processing targets (HDR, bloom, TAA history, motion vectors) and views being retired",P5B-239,small,open
+Profiling and debugging,left out,Agents can read the latest snapshot through editor_profiler_inspect but cannot take one; a person clicks Take Snapshot,P5B-239,small,open
+Profiling and debugging,not verified,Snapshot cost was timed in a debug build only (1000 meshes and 1000 textures); not measured in release,P5B-239,small,open
+Profiling and debugging,not verified,"The Open Snapshot dialog was not driven; tests open the file directly, and the screenshots cover Take Snapshot and Compare",P5B-239,small,open
+Profiling and debugging,flaw,"In a memory comparison an unchanged row reads +0.00 MiB, and Other (resident minus Lua, sounds and clips) was 196 of 197 MiB in the Rot Yard capture",P5B-239,small,open
+Profiling and debugging,not verified,"P5B-239 moved the Windows working-set read and the winsafe dependency from rot-editor to rot-app; only the Windows CI build has compiled it",P5B-239,small,open
+"Terrain, foliage, water",not verified,Nobody has judged the painted layers' normal maps by eye in the editor or a built game,P5B-228,user,open
+"Terrain, foliage, water",not verified,"Layer normal map cost was measured under load (load average about 25); rerun the hills sample at 1080p on a quiet machine",P5B-228,small,open
+"Terrain, foliage, water",left out,"Layer normal maps are resampled into one RGBA8 stack, not kept as BC5, so a terrain with them uses more memory",P5B-228,small,open
+"Terrain, foliage, water",not verified,"Full-screen terrain pass at 1080p (Intel Iris Xe, under load): medians 1.62 to 1.63 ms before layer normals and 1.80 to 2.18 ms after; about +0.2 ms with a wide spread",P5B-228,small,open
+Materials,not verified,"P5B-228 made every material's Normal map binding a one-layer texture array; probes pass on Vulkan, and its cost for non-terrain materials was not measured",P5B-228,small,open
+"Terrain, foliage, water",not verified,"A layer's Normal Map and Normal Strength Undo test applies the draft directly; nobody typed or dragged the fields, and no built game was run",P5B-228,small,open

@@ -78,10 +78,14 @@ uses `terrain_sculpt` with a `center` in the terrain's own X and Z, or
 1. Give the terrain a material. Its **Base Color** map is the ground
    everywhere at first. Under **Terrain Layers** in the material editor,
    choose up to three more textures, for example dirt and rock. The
-   **Tiling** field beside each one multiplies the material's **Tiling**
+   **Tiling** row under each one multiplies the material's **Tiling**
    for that layer: at 0.25 rock repeats a quarter as often, so it reads
    four times larger than the grass. The Base Color layer keeps the
-   material's Tiling.
+   material's Tiling and **Offset**; the other layers ignore the Offset.
+   Each layer can also have a **Normal Map**, imported as **Normal Map
+   (Linear)**, and a **Normal Strength** from 0 (flat) to 2. A layer's
+   normal map repeats at its Tiling and blends by its paint, as its
+   colour does. A texture that is not a normal map gets a note.
 2. In **Tools → Sculpt Terrain**, choose **Paint** and pick a **Layer**,
    named after its texture file. The Base Color texture is the first.
 3. Drag to paint. **Strength** from 0 to 1 is how far one stamp moves the
@@ -90,13 +94,19 @@ uses `terrain_sculpt` with a `center` in the terrain's own X and Z, or
 
 The layers blend smoothly in the Scene view, the Game view, Play and a
 built game when the scene uses **Surface HDR**; Legacy SDR shows the Base
-Color map only. The paint is stored in the `.terrain` file, and **Edit →
-Undo** takes back a paint stroke, a **Paint Terrain** step, like any other. A connected AI app sets
-layers with `terrain_layers` and their tiling with `terrain_layer_tiling`
-in `scene_material_set`, and paints with `terrain_sculpt` mode `paint`
-and `layer` 0 to 3. The terrain sample has a dirt path painted between its
+Color map only: layers and their normal maps show in Surface HDR only.
+Without layer normal maps the material's own **Normal Map** shades the
+whole terrain. Once any layer has one, the material's Normal Map shades
+only the Base Color's share and a layer without a map is flat.
+
+The paint is stored in the `.terrain` file, and **Edit → Undo** takes back
+a paint stroke, a **Paint Terrain** step, like any other. A connected AI
+app sets layers with `terrain_layers`, their tiling with
+`terrain_layer_tiling` and their normal maps with `terrain_layer_normals`
+and `terrain_layer_normal_strength` in `scene_material_set`, and paints
+with `terrain_sculpt` mode `paint` and `layer` 0 to 3. The terrain sample has a dirt path painted between its
 two patrol goals, and its rock repeats at a quarter of the ground's
-Tiling.
+Tiling. Its dirt has a rutted normal map and its rock a rough one.
 
 ## Paint foliage on terrain
 
@@ -165,7 +175,7 @@ Distance of 60 m and a light wind.
   detail for larger worlds.
 - A terrain cannot be resized or resampled after it is made, and its
   settings are not in the Inspector.
-- Layers have no normal maps, and the collider is a mesh, not a height
-  field.
-- A terrain layer's pattern shifts when the material's UV offset is not
-  zero, and the per-layer **Tiling** number has no label of its own.
+- Layers have no roughness or mask maps, and the collider is a mesh, not
+  a height field.
+- Layer normal maps are resampled to the largest one's size, at most
+  2048 texels a side, when the terrain's material is loaded.

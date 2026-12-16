@@ -433,6 +433,20 @@ pub(super) struct ShadowGpu {
 }
 
 impl ShadowGpu {
+    /// Bytes of the shadow maps in use and of those waiting to be freed.
+    pub fn bytes(&self) -> (u64, u64) {
+        let live = self.active.as_ref().map_or(0, Map::bytes)
+            + self.csm_active.as_ref().map_or(0, CsmMap::bytes)
+            + self.atlas_active.as_ref().map_or(0, AtlasMap::bytes);
+        let retiring = self.retiring.as_ref().map_or(0, |r| r.resource.bytes())
+            + self.csm_retiring.as_ref().map_or(0, |r| r.resource.bytes())
+            + self
+                .atlas_retiring
+                .as_ref()
+                .map_or(0, |r| r.resource.bytes());
+        (live, retiring)
+    }
+
     #[cfg(test)]
     pub fn new(
         device: &wgpu::Device,
@@ -1602,15 +1616,7 @@ impl ShadowGpu {
         }
 
         self.sync_sample_bind(device);
-        frame.live_bytes = self.active.as_ref().map_or(0, Map::bytes)
-            + self.csm_active.as_ref().map_or(0, CsmMap::bytes)
-            + self.atlas_active.as_ref().map_or(0, AtlasMap::bytes);
-        frame.retiring_bytes = self.retiring.as_ref().map_or(0, |r| r.resource.bytes())
-            + self.csm_retiring.as_ref().map_or(0, |r| r.resource.bytes())
-            + self
-                .atlas_retiring
-                .as_ref()
-                .map_or(0, |r| r.resource.bytes());
+        (frame.live_bytes, frame.retiring_bytes) = self.bytes();
         frame.allocations = self.allocations;
         frame.passes = self.passes;
         frame.uniform_uploads = self.uniform_uploads;
@@ -1692,6 +1698,7 @@ mod tests {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 mesh: None,
                 range: 0..count,
                 visible_range: 0..count,
@@ -2132,6 +2139,7 @@ mod tests {
                     emissive: None,
                     occlusion: None,
                     layers: Default::default(),
+                    layer_normals: Default::default(),
                     mesh: Some(Arc::clone(&quad_mesh)),
                     range: 1..2,
                     visible_range: 1..2,
@@ -2367,6 +2375,7 @@ mod tests {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 mesh: None,
                 range: 0..1,
                 visible_range: 0..1,
@@ -2388,6 +2397,7 @@ mod tests {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 mesh: Some(quad),
                 range: 1..2,
                 visible_range: 1..2,

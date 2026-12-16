@@ -219,6 +219,9 @@ class Editor:
             env["VK_DRIVER_FILES"] = NVIDIA_ICD
         env.update(self.extra_env)
         env["ROT_EDITOR_MUTE_AUDIO"] = "1"
+        # Players beside Play: a driven editor starts every extra player
+        # headless, so no game window ever opens on the desktop.
+        env["ROT_EDITOR_HEADLESS_PLAYERS"] = "1"
         return env
 
     def __enter__(self):
