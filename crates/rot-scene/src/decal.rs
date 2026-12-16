@@ -158,6 +158,73 @@ fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {
 /// One shared source, so every decal compiles one shader.
 static SHADER: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from(DECAL_SHADER));
 
+/// The `normal` function of [`DECAL_SHADER`], which the shader of a decal
+/// with a Normal Map replaces with [`BENT_NORMAL`].
+const FLAT_NORMAL: &str =
+    "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {";
+/// The normal map is read as the texture is, at the box's X and Z, from
+/// `texture_b`. Its x bends toward where the box's X grows along the
+/// surface, its y toward the box's -Z, the texture's top. Those directions
+/// come from the same neighbouring points as the surface normal, so no mesh
+/// tangent is needed. The bend is scaled by the Normal Strength in `decal.z`
+/// and by the decal's alpha; where that is 0 the surface normal is returned
+/// unchanged, as [`DECAL_SHADER`] returns it.
+const BENT_NORMAL: &str =
+    "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, decal: vec4<f32>) -> vec3<f32> {
+    let r1 = scene_position(world, vec2<f32>(1.0, 0.0));
+    let l1 = scene_position(world, vec2<f32>(-1.0, 0.0));
+    let d1 = scene_position(world, vec2<f32>(0.0, 1.0));
+    let u1 = scene_position(world, vec2<f32>(0.0, -1.0));
+    let rb = scene_position(world, vec2<f32>(2.0, 0.0)) - 2.0 * r1 + world;
+    let lb = scene_position(world, vec2<f32>(-2.0, 0.0)) - 2.0 * l1 + world;
+    let db = scene_position(world, vec2<f32>(0.0, 2.0)) - 2.0 * d1 + world;
+    let ub = scene_position(world, vec2<f32>(0.0, -2.0)) - 2.0 * u1 + world;
+    let across = select(world - l1, r1 - world, dot(rb, rb) < dot(lb, lb));
+    let along = select(world - u1, d1 - world, dot(db, db) < dot(ub, ub));
+    let surface_n = cross(along, across);
+    let box = object_position(world);
+    let dx = object_position(world + across) - box;
+    let dy = object_position(world + along) - box;
+    let turned = cross(dy, dx);
+    let facing = turned.y * inverseSqrt(max(dot(turned, turned), 1e-20));
+    let soft = max(decal.x, 0.0001);
+    let far = clamp((box.y + 0.5) / soft, 0.0, 1.0);
+    let turn = clamp(facing / soft, 0.0, 1.0);
+    let spot = box.xz + vec2<f32>(0.5, 0.5);
+    let amount = decal.z * decal.y * texture_a_grad(spot, dx.xz, dy.xz).a * far * turn;
+    let texel = texture_b_grad(spot, dx.xz, dy.xz).xy * 2.0 - vec2<f32>(1.0, 1.0);
+    let lean = sqrt(max(1.0 - dot(texel, texel), 0.0));
+    let n = surface_n * inverseSqrt(max(dot(surface_n, surface_n), 1e-20));
+    let grow_x = cross(across, n) * dy.x + cross(n, along) * dx.x;
+    let grow_z = cross(across, n) * dy.z + cross(n, along) * dx.z;
+    let right = grow_x * inverseSqrt(max(dot(grow_x, grow_x), 1e-20));
+    let up = -grow_z * inverseSqrt(max(dot(grow_z, grow_z), 1e-20));
+    let bent = n * lean + (right * texel.x + up * texel.y) * amount;
+    return select(bent, surface_n, amount == 0.0);
+}
+";
+
+/// [`DECAL_SHADER`] with its `normal` function bending the surface by the
+/// Normal Map. Only decals with a Normal Map use it, so a decal without one
+/// compiles and draws exactly as before.
+static NORMAL_SHADER: LazyLock<Arc<str>> = LazyLock::new(|| {
+    let start = DECAL_SHADER
+        .find(FLAT_NORMAL)
+        .expect("the decal shader declares its normal");
+    let mut source = DECAL_SHADER[..start].replacen(
+        "// decal: x the share",
+        "// texture_b: the Normal Map, linear data, read as texture_a is.\n// decal: z the Normal Strength; x the share",
+        1,
+    );
+    source.push_str(BENT_NORMAL);
+    Arc::from(source)
+});
+
+/// The shader of a decal with a Normal Map.
+pub fn decal_normal_shader() -> &'static str {
+    &NORMAL_SHADER
+}
+
 impl Decal {
     /// Where it draws among blended draws: Sorting Layer, then Order.
     pub fn sort_key(&self, layers: &crate::sorting_layers::SortingLayers) -> i32 {
@@ -227,26 +294,42 @@ impl Decal {
     /// renderer draws the box's back faces with no depth test, so it shows
     /// with the camera outside the box or inside it. Opacity is 0 and the
     /// colour's alpha travels as a parameter: where the shader does not run
-    /// (Legacy SDR, or while it compiles) the box draws nothing.
+    /// (Legacy SDR, or while it compiles) the box draws nothing. A decal
+    /// with a Normal Map takes the shader that reads it as `texture_b`, a
+    /// Linear data slot, with the Normal Strength in the parameter's z.
     pub fn material(&self) -> OpaqueMaterial {
         let [r, g, b, a] = self.color;
+        let mut shader_textures = vec![ShaderTexture {
+            texture: self.texture.clone(),
+            linear: false,
+        }];
+        let (shader, strength) = match &self.normal_texture {
+            Some(normal) => {
+                shader_textures.push(ShaderTexture {
+                    texture: Some(normal.clone()),
+                    linear: true,
+                });
+                (&NORMAL_SHADER, self.normal_strength)
+            }
+            None => (&SHADER, 0.0),
+        };
         OpaqueMaterial {
             tint: [r, g, b],
             opacity: 0.0,
             alpha_mode: AlphaMode::Blend,
-            shader_textures: vec![ShaderTexture {
-                texture: self.texture.clone(),
-                linear: false,
-            }],
+            shader_textures,
             address: TextureAddress::Clamp,
             filter: TextureFilter::default(),
             response: MaterialResponse::Dielectric {
                 roughness: self.roughness,
             },
             metallic: self.metallic,
-            surface_shader: Some(Arc::clone(&SHADER)),
+            surface_shader: Some(Arc::clone(shader)),
             material_graph: None,
-            shader_parameters: BTreeMap::from([("decal".to_owned(), [self.fade, a, 0.0, 0.0])]),
+            shader_parameters: BTreeMap::from([(
+                "decal".to_owned(),
+                [self.fade, a, strength, 0.0],
+            )]),
             ..OpaqueMaterial::default()
         }
     }
@@ -434,6 +517,64 @@ mod tests {
         let plain = Decal::default().material();
         assert_eq!(plain.response.roughness(), Some(0.9));
         assert_eq!(plain.metallic, 0.0);
+    }
+
+    #[test]
+    fn a_normal_map_is_read_from_the_second_slot_as_data() {
+        let dented = Decal {
+            texture: Some("crack".into()),
+            normal_texture: Some("crack-normal".into()),
+            normal_strength: 1.5,
+            fade: 0.5,
+            color: [1.0, 1.0, 1.0, 0.8],
+            ..Decal::default()
+        };
+        let material = dented.material();
+        assert_eq!(
+            material.shader_textures,
+            [
+                ShaderTexture {
+                    texture: Some("crack".into()),
+                    linear: false
+                },
+                ShaderTexture {
+                    texture: Some("crack-normal".into()),
+                    linear: true
+                }
+            ]
+        );
+        assert_eq!(material.shader_parameters["decal"], [0.5, 0.8, 1.5, 0.0]);
+        let source = material.surface_shader.as_deref().unwrap();
+        assert_eq!(source, decal_normal_shader());
+        assert!(source.contains("texture_b_grad(") && !DECAL_SHADER.contains("texture_b"));
+        // Everything but the normal function is the plain decal's.
+        let head = DECAL_SHADER.find(FLAT_NORMAL).unwrap();
+        assert!(source.ends_with(BENT_NORMAL));
+        assert_eq!(
+            source[..source.len() - BENT_NORMAL.len()]
+                .replacen("// texture_b: the Normal Map, linear data, read as texture_a is.\n// decal: z the Normal Strength; x the share", "// decal: x the share", 1),
+            DECAL_SHADER[..head]
+        );
+        assert!(source.len() <= crate::MAX_SURFACE_SHADER_BYTES);
+        // Every decal with a Normal Map shares one shader; one without
+        // keeps the plain one, with strength 0 in the parameter.
+        let other = Decal {
+            normal_texture: Some("other".into()),
+            ..Decal::default()
+        }
+        .material();
+        assert!(Arc::ptr_eq(
+            material.surface_shader.as_ref().unwrap(),
+            other.surface_shader.as_ref().unwrap()
+        ));
+        let plain = Decal {
+            normal_strength: 2.0,
+            ..Decal::default()
+        }
+        .material();
+        assert_eq!(plain.surface_shader.as_deref(), Some(DECAL_SHADER));
+        assert_eq!(plain.shader_textures.len(), 1);
+        assert_eq!(plain.shader_parameters["decal"], [0.25, 1.0, 0.0, 0.0]);
     }
 
     #[test]
