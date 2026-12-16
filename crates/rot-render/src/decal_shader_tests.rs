@@ -91,3 +91,64 @@ fn a_shader_without_a_position_function_lights_the_drawn_point() {
         assert!(error.contains(expected), "expected {expected:?}: {error}");
     }
 }
+
+/// A decal with a Normal Map reads it as `texture_b` with the gradients
+/// `texture_a` uses, takes the Normal Strength in the `decal` parameter's
+/// z, and composes for both target kinds. Shadow passes, which see every
+/// shader with an alpha function, define the new builtin too.
+#[test]
+fn the_normal_map_shader_reads_texture_b_and_composes() {
+    let source = rot_scene::decal::decal_normal_shader();
+    validate_surface_shader(source).unwrap();
+    let declared: Vec<_> = surface_shader_parameters(source)
+        .unwrap()
+        .into_iter()
+        .map(|parameter| (parameter.name, parameter.kind))
+        .collect();
+    assert_eq!(declared, [("decal".to_owned(), ShaderParameterKind::Vec4)]);
+    assert_eq!(
+        surface_shader_builtins(source).unwrap(),
+        [
+            "scene_position",
+            "object_position",
+            "texture_a_grad",
+            "texture_b_grad"
+        ]
+    );
+    assert_eq!(surface_shader_texture_uses(Some(source)), [true, true]);
+    assert!(crate::material_shader::surface_shader_reads_depth(source));
+    assert!(crate::material_shader::surface_shader_moves_position(
+        source
+    ));
+    let shader = crate::material_shader::composed_for_tests(source).unwrap();
+    assert!(
+        shader.contains("rot_material_normal(n, v.uv, v.world_position, material_parameters[0])")
+    );
+    assert!(shader.contains("fn rot_texture_b_grad("));
+    for samples in [1, 4] {
+        let composed = crate::scene_pipeline::with_depth_declaration(&shader, samples);
+        let module = wgpu::naga::front::wgsl::parse_str(&composed).unwrap();
+        wgpu::naga::valid::Validator::new(
+            wgpu::naga::valid::ValidationFlags::all(),
+            wgpu::naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|error| panic!("{samples}x: {}", error.emit_to_string(&composed)));
+    }
+    let shadow = crate::material_shader::shadow_mask_shader(source).expect("an alpha function");
+    assert!(shadow.contains("fn rot_texture_b_grad("));
+    let module = wgpu::naga::front::wgsl::parse_str(&shadow).unwrap();
+    wgpu::naga::valid::Validator::new(
+        wgpu::naga::valid::ValidationFlags::all(),
+        wgpu::naga::valid::Capabilities::all(),
+    )
+    .validate(&module)
+    .unwrap_or_else(|error| panic!("shadow: {}", error.emit_to_string(&shadow)));
+    // A creator's own shader may call it too; a source that does not
+    // mention it checks as before.
+    let own = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return texture_b_grad(uv, vec2<f32>(0.01, 0.0), vec2<f32>(0.0, 0.01)).rgb; }";
+    assert_eq!(surface_shader_texture_uses(Some(own)), [false, true]);
+    let wrong = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return texture_b_grad(uv, uv).rgb; }";
+    let error = validate_surface_shader(wrong).expect_err(wrong);
+    assert!(error.contains("texture_b_grad"), "{error}");
+}

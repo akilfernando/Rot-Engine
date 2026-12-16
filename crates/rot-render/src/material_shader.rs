@@ -174,6 +174,16 @@ pub const SCENE_DEPTH: &str = "scene_depth";
 pub const SCENE_POSITION: &str = "scene_position";
 /// The builtin that reads `texture_a` with explicit UV gradients.
 const TEXTURE_A_GRAD: &str = "texture_a_grad";
+/// The builtin that reads `texture_b` with explicit UV gradients, as a
+/// decal's normal map is read. Checked only for a source that mentions it,
+/// so other sources check and emit as they did before it existed.
+pub const TEXTURE_B_GRAD: &str = "texture_b_grad";
+const GRADIENT_BUILTINS: [Builtin; 1] = [Builtin {
+    name: TEXTURE_B_GRAD,
+    emitted: "rot_texture_b_grad",
+    stub: "fn texture_b_grad(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, dx.x, dy.y); }",
+    pure: false,
+}];
 /// The builtins that read the direction to the camera. They come last in
 /// [`BUILTINS`], and a source that does not mention them is checked with
 /// the others only, so it emits the same text as before they existed.
@@ -389,7 +399,7 @@ pub const MAX_SHADER_PARAMETERS: usize = 4;
 fn builtins(source: &str) -> Vec<Builtin> {
     let (plain, view) = BUILTINS.split_at(PLAIN_BUILTINS);
     let mut builtins = plain.to_vec();
-    for group in [view, &NOISE_BUILTINS, &TANGENT_BUILTINS] {
+    for group in [view, &NOISE_BUILTINS, &TANGENT_BUILTINS, &GRADIENT_BUILTINS] {
         if group.iter().any(|builtin| source.contains(builtin.name)) {
             builtins.extend_from_slice(group);
         }
@@ -530,7 +540,9 @@ pub fn surface_shader_texture_uses(source: Option<&str>) -> [bool; rot_scene::MA
         .and_then(|source| surface_shader_builtins(source).ok())
         .unwrap_or_default();
     rot_scene::SHADER_TEXTURE_NAMES.map(|name| {
-        called.contains(&name) || (name == "texture_a" && called.contains(&TEXTURE_A_GRAD))
+        called.contains(&name)
+            || (name == "texture_a" && called.contains(&TEXTURE_A_GRAD))
+            || (name == "texture_b" && called.contains(&TEXTURE_B_GRAD))
     })
 }
 

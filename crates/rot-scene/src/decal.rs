@@ -33,10 +33,35 @@ pub struct Decal {
     /// The project Sorting Layer by ID; layers draw before Sorting Order.
     #[serde(skip_serializing_if = "crate::sorting_layers::is_default_layer")]
     pub sorting_layer: u32,
+    /// Normal Map: a Linear data texture asset read across the box's X and
+    /// Z as the Base Color texture is, bending the surface the decal lights.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub normal_texture: Option<String>,
+    /// How far the Normal Map bends the surface: 0 leaves it flat.
+    #[serde(skip_serializing_if = "is_one")]
+    pub normal_strength: f32,
+    /// How rough the decal is lit: low is glossy, such as a wet patch.
+    #[serde(skip_serializing_if = "is_default_roughness")]
+    pub roughness: f32,
+    /// How metallic the decal is lit.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub metallic: f32,
 }
 
 fn is_zero_order(value: &i32) -> bool {
     *value == 0
+}
+
+fn is_one(value: &f32) -> bool {
+    *value == 1.0
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
+}
+
+fn is_default_roughness(value: &f32) -> bool {
+    *value == Decal::DEFAULT_ROUGHNESS
 }
 
 impl Default for Decal {
@@ -48,6 +73,10 @@ impl Default for Decal {
             fade: 0.25,
             sorting_order: 0,
             sorting_layer: 0,
+            normal_texture: None,
+            normal_strength: 1.0,
+            roughness: Decal::DEFAULT_ROUGHNESS,
+            metallic: 0.0,
         }
     }
 }
@@ -129,8 +158,72 @@ fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {
 /// One shared source, so every decal compiles one shader.
 static SHADER: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from(DECAL_SHADER));
 
-/// How rough a decal is lit: matte paint.
-const ROUGHNESS: f32 = 0.9;
+/// The `normal` function of [`DECAL_SHADER`], which the shader of a decal
+/// with a Normal Map replaces with [`BENT_NORMAL`].
+const FLAT_NORMAL: &str =
+    "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {";
+/// The normal map is read as the texture is, at the box's X and Z, from
+/// `texture_b`. Its x bends toward where the box's X grows along the
+/// surface, its y toward the box's -Z, the texture's top. Those directions
+/// come from the same neighbouring points as the surface normal, so no mesh
+/// tangent is needed. The bend is scaled by the Normal Strength in `decal.z`
+/// and by the decal's alpha; where that is 0 the surface normal is returned
+/// unchanged, as [`DECAL_SHADER`] returns it.
+const BENT_NORMAL: &str =
+    "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, decal: vec4<f32>) -> vec3<f32> {
+    let r1 = scene_position(world, vec2<f32>(1.0, 0.0));
+    let l1 = scene_position(world, vec2<f32>(-1.0, 0.0));
+    let d1 = scene_position(world, vec2<f32>(0.0, 1.0));
+    let u1 = scene_position(world, vec2<f32>(0.0, -1.0));
+    let rb = scene_position(world, vec2<f32>(2.0, 0.0)) - 2.0 * r1 + world;
+    let lb = scene_position(world, vec2<f32>(-2.0, 0.0)) - 2.0 * l1 + world;
+    let db = scene_position(world, vec2<f32>(0.0, 2.0)) - 2.0 * d1 + world;
+    let ub = scene_position(world, vec2<f32>(0.0, -2.0)) - 2.0 * u1 + world;
+    let across = select(world - l1, r1 - world, dot(rb, rb) < dot(lb, lb));
+    let along = select(world - u1, d1 - world, dot(db, db) < dot(ub, ub));
+    let surface_n = cross(along, across);
+    let box = object_position(world);
+    let dx = object_position(world + across) - box;
+    let dy = object_position(world + along) - box;
+    let turned = cross(dy, dx);
+    let facing = turned.y * inverseSqrt(max(dot(turned, turned), 1e-20));
+    let soft = max(decal.x, 0.0001);
+    let far = clamp((box.y + 0.5) / soft, 0.0, 1.0);
+    let turn = clamp(facing / soft, 0.0, 1.0);
+    let spot = box.xz + vec2<f32>(0.5, 0.5);
+    let amount = decal.z * decal.y * texture_a_grad(spot, dx.xz, dy.xz).a * far * turn;
+    let texel = texture_b_grad(spot, dx.xz, dy.xz).xy * 2.0 - vec2<f32>(1.0, 1.0);
+    let lean = sqrt(max(1.0 - dot(texel, texel), 0.0));
+    let n = surface_n * inverseSqrt(max(dot(surface_n, surface_n), 1e-20));
+    let grow_x = cross(across, n) * dy.x + cross(n, along) * dx.x;
+    let grow_z = cross(across, n) * dy.z + cross(n, along) * dx.z;
+    let right = grow_x * inverseSqrt(max(dot(grow_x, grow_x), 1e-20));
+    let up = -grow_z * inverseSqrt(max(dot(grow_z, grow_z), 1e-20));
+    let bent = n * lean + (right * texel.x + up * texel.y) * amount;
+    return select(bent, surface_n, amount == 0.0);
+}
+";
+
+/// [`DECAL_SHADER`] with its `normal` function bending the surface by the
+/// Normal Map. Only decals with a Normal Map use it, so a decal without one
+/// compiles and draws exactly as before.
+static NORMAL_SHADER: LazyLock<Arc<str>> = LazyLock::new(|| {
+    let start = DECAL_SHADER
+        .find(FLAT_NORMAL)
+        .expect("the decal shader declares its normal");
+    let mut source = DECAL_SHADER[..start].replacen(
+        "// decal: x the share",
+        "// texture_b: the Normal Map, linear data, read as texture_a is.\n// decal: z the Normal Strength; x the share",
+        1,
+    );
+    source.push_str(BENT_NORMAL);
+    Arc::from(source)
+});
+
+/// The shader of a decal with a Normal Map.
+pub fn decal_normal_shader() -> &'static str {
+    &NORMAL_SHADER
+}
 
 impl Decal {
     /// Where it draws among blended draws: Sorting Layer, then Order.
@@ -142,6 +235,12 @@ impl Decal {
     pub const MAX_SIZE: f32 = 10_000.0;
     /// Unity's Order in Layer range, as Sprite Renderer.
     pub const SORTING_ORDER: std::ops::RangeInclusive<i32> = -32_768..=32_767;
+    /// How rough a decal is lit unless set: matte paint.
+    pub const DEFAULT_ROUGHNESS: f32 = 0.9;
+    /// Roughness, as a material's: the lit surface keeps at least 0.08.
+    pub const ROUGHNESS: std::ops::RangeInclusive<f32> = 0.08..=1.0;
+    /// Normal Strength, as a material's Normal scale.
+    pub const NORMAL_STRENGTH: std::ops::RangeInclusive<f32> = 0.0..=2.0;
 
     pub fn validate(&self, id: &str) -> Result<(), SceneError> {
         let invalid = |field| SceneError::Invalid(format!("Decal {id} has invalid {field}."));
@@ -165,6 +264,18 @@ impl Decal {
         if !Self::SORTING_ORDER.contains(&self.sorting_order) {
             return Err(invalid("sorting_order"));
         }
+        if let Some(texture) = &self.normal_texture {
+            crate::validate_id(texture)?;
+        }
+        if !Self::NORMAL_STRENGTH.contains(&self.normal_strength) {
+            return Err(invalid("normal_strength"));
+        }
+        if !Self::ROUGHNESS.contains(&self.roughness) {
+            return Err(invalid("roughness"));
+        }
+        if !unit(&self.metallic) {
+            return Err(invalid("metallic"));
+        }
         Ok(())
     }
 
@@ -183,25 +294,42 @@ impl Decal {
     /// renderer draws the box's back faces with no depth test, so it shows
     /// with the camera outside the box or inside it. Opacity is 0 and the
     /// colour's alpha travels as a parameter: where the shader does not run
-    /// (Legacy SDR, or while it compiles) the box draws nothing.
+    /// (Legacy SDR, or while it compiles) the box draws nothing. A decal
+    /// with a Normal Map takes the shader that reads it as `texture_b`, a
+    /// Linear data slot, with the Normal Strength in the parameter's z.
     pub fn material(&self) -> OpaqueMaterial {
         let [r, g, b, a] = self.color;
+        let mut shader_textures = vec![ShaderTexture {
+            texture: self.texture.clone(),
+            linear: false,
+        }];
+        let (shader, strength) = match &self.normal_texture {
+            Some(normal) => {
+                shader_textures.push(ShaderTexture {
+                    texture: Some(normal.clone()),
+                    linear: true,
+                });
+                (&NORMAL_SHADER, self.normal_strength)
+            }
+            None => (&SHADER, 0.0),
+        };
         OpaqueMaterial {
             tint: [r, g, b],
             opacity: 0.0,
             alpha_mode: AlphaMode::Blend,
-            shader_textures: vec![ShaderTexture {
-                texture: self.texture.clone(),
-                linear: false,
-            }],
+            shader_textures,
             address: TextureAddress::Clamp,
             filter: TextureFilter::default(),
             response: MaterialResponse::Dielectric {
-                roughness: ROUGHNESS,
+                roughness: self.roughness,
             },
-            surface_shader: Some(Arc::clone(&SHADER)),
+            metallic: self.metallic,
+            surface_shader: Some(Arc::clone(shader)),
             material_graph: None,
-            shader_parameters: BTreeMap::from([("decal".to_owned(), [self.fade, a, 0.0, 0.0])]),
+            shader_parameters: BTreeMap::from([(
+                "decal".to_owned(),
+                [self.fade, a, strength, 0.0],
+            )]),
             ..OpaqueMaterial::default()
         }
     }
@@ -259,6 +387,7 @@ mod tests {
             fade: 0.1,
             sorting_order: 3,
             sorting_layer: 0,
+            ..Decal::default()
         };
         decal.validate("d").unwrap();
         let wire = serde_json::to_value(&decal).unwrap();
@@ -303,6 +432,149 @@ mod tests {
             ..Decal::default()
         };
         assert!(bad_texture.validate("mark").is_err());
+    }
+
+    #[test]
+    fn normal_map_strength_roughness_and_metallic_round_trip_and_are_bounded() {
+        let decal = Decal {
+            texture: Some("crack".into()),
+            normal_texture: Some("crack-normal".into()),
+            normal_strength: 1.5,
+            roughness: 0.1,
+            metallic: 0.25,
+            ..Decal::default()
+        };
+        decal.validate("d").unwrap();
+        let wire = serde_json::to_value(&decal).unwrap();
+        assert_eq!(wire["normal_texture"], "crack-normal");
+        assert_eq!(wire["normal_strength"], 1.5);
+        assert_eq!(wire["roughness"].as_f64().unwrap() as f32, 0.1);
+        assert_eq!(wire["metallic"], 0.25);
+        assert_eq!(serde_json::from_value::<Decal>(wire).unwrap(), decal);
+        // At their defaults the four are left out of the file.
+        let plain = serde_json::to_value(Decal::default()).unwrap();
+        for field in ["normal_texture", "normal_strength", "roughness", "metallic"] {
+            assert!(plain.get(field).is_none(), "{field}: {plain}");
+        }
+        let empty: Decal = serde_json::from_str("{}").unwrap();
+        assert_eq!(
+            (
+                empty.normal_texture,
+                empty.normal_strength,
+                empty.roughness,
+                empty.metallic
+            ),
+            (None, 1.0, 0.9, 0.0)
+        );
+        // The ends of each range are accepted.
+        for change in [
+            |d: &mut Decal| d.normal_strength = 0.0,
+            |d: &mut Decal| d.normal_strength = 2.0,
+            |d: &mut Decal| d.roughness = 0.08,
+            |d: &mut Decal| d.roughness = 1.0,
+            |d: &mut Decal| d.metallic = 1.0,
+        ] {
+            let mut decal = Decal::default();
+            change(&mut decal);
+            decal.validate("d").unwrap();
+        }
+        let reject = |field: &str, change: fn(&mut Decal)| {
+            let mut decal = Decal::default();
+            change(&mut decal);
+            let error = decal.validate("mark").unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("mark has invalid {field}.")),
+                "{field}: {error}"
+            );
+        };
+        reject("normal_strength", |d| d.normal_strength = -0.1);
+        reject("normal_strength", |d| d.normal_strength = 2.5);
+        reject("normal_strength", |d| d.normal_strength = f32::NAN);
+        reject("roughness", |d| d.roughness = 0.0);
+        reject("roughness", |d| d.roughness = 1.1);
+        reject("roughness", |d| d.roughness = f32::INFINITY);
+        reject("metallic", |d| d.metallic = -0.5);
+        reject("metallic", |d| d.metallic = 1.5);
+        reject("metallic", |d| d.metallic = f32::NAN);
+        let bad_normal = Decal {
+            normal_texture: Some("no spaces".into()),
+            ..Decal::default()
+        };
+        assert!(bad_normal.validate("mark").is_err());
+    }
+
+    #[test]
+    fn roughness_and_metallic_light_the_decal() {
+        let shiny = Decal {
+            roughness: 0.15,
+            metallic: 0.5,
+            ..Decal::default()
+        }
+        .material();
+        assert_eq!(shiny.response.roughness(), Some(0.15));
+        assert_eq!(shiny.metallic, 0.5);
+        // Without them the decal is lit as before: rough, not metallic.
+        let plain = Decal::default().material();
+        assert_eq!(plain.response.roughness(), Some(0.9));
+        assert_eq!(plain.metallic, 0.0);
+    }
+
+    #[test]
+    fn a_normal_map_is_read_from_the_second_slot_as_data() {
+        let dented = Decal {
+            texture: Some("crack".into()),
+            normal_texture: Some("crack-normal".into()),
+            normal_strength: 1.5,
+            fade: 0.5,
+            color: [1.0, 1.0, 1.0, 0.8],
+            ..Decal::default()
+        };
+        let material = dented.material();
+        assert_eq!(
+            material.shader_textures,
+            [
+                ShaderTexture {
+                    texture: Some("crack".into()),
+                    linear: false
+                },
+                ShaderTexture {
+                    texture: Some("crack-normal".into()),
+                    linear: true
+                }
+            ]
+        );
+        assert_eq!(material.shader_parameters["decal"], [0.5, 0.8, 1.5, 0.0]);
+        let source = material.surface_shader.as_deref().unwrap();
+        assert_eq!(source, decal_normal_shader());
+        assert!(source.contains("texture_b_grad(") && !DECAL_SHADER.contains("texture_b"));
+        // Everything but the normal function is the plain decal's.
+        let head = DECAL_SHADER.find(FLAT_NORMAL).unwrap();
+        assert!(source.ends_with(BENT_NORMAL));
+        assert_eq!(
+            source[..source.len() - BENT_NORMAL.len()]
+                .replacen("// texture_b: the Normal Map, linear data, read as texture_a is.\n// decal: z the Normal Strength; x the share", "// decal: x the share", 1),
+            DECAL_SHADER[..head]
+        );
+        assert!(source.len() <= crate::MAX_SURFACE_SHADER_BYTES);
+        // Every decal with a Normal Map shares one shader; one without
+        // keeps the plain one, with strength 0 in the parameter.
+        let other = Decal {
+            normal_texture: Some("other".into()),
+            ..Decal::default()
+        }
+        .material();
+        assert!(Arc::ptr_eq(
+            material.surface_shader.as_ref().unwrap(),
+            other.surface_shader.as_ref().unwrap()
+        ));
+        let plain = Decal {
+            normal_strength: 2.0,
+            ..Decal::default()
+        }
+        .material();
+        assert_eq!(plain.surface_shader.as_deref(), Some(DECAL_SHADER));
+        assert_eq!(plain.shader_textures.len(), 1);
+        assert_eq!(plain.shader_parameters["decal"], [0.25, 1.0, 0.0, 0.0]);
     }
 
     #[test]

@@ -19,6 +19,8 @@ mod debug_views_probe;
 #[cfg(test)]
 mod decal_probe;
 #[cfg(test)]
+mod decal_sample_probe;
+#[cfg(test)]
 mod decal_shader_tests;
 #[cfg(test)]
 mod display_probe;

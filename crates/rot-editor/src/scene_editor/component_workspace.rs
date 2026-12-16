@@ -338,6 +338,9 @@ mod button_counter_play_tests;
 #[path = "component_behavior_tree_tests.rs"]
 mod component_behavior_tree_tests;
 #[cfg(test)]
+#[path = "component_decal_inspector_tests.rs"]
+mod component_decal_inspector_tests;
+#[cfg(test)]
 #[path = "component_inspector_commit_tests.rs"]
 mod component_inspector_commit_tests;
 #[cfg(test)]

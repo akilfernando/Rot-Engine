@@ -153,6 +153,9 @@ fn rot_texture_b(uv: vec2<f32>) -> vec4<f32> {
 fn rot_texture_a_grad(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
     return textureSampleGrad(terrain_layer1, base_color_sampler, uv, dx, dy);
 }
+fn rot_texture_b_grad(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(terrain_layer2, base_color_sampler, uv, dx, dy);
+}
 fn rot_normal_texture(uv: vec2<f32>) -> vec3<f32> {
     let map = instances[material_instance].pbr_maps.y;
     if map < 0.5 {
