@@ -37,7 +37,7 @@ fn textures() -> BTreeMap<String, Arc<rot_assets::Texture>> {
 
 /// Draw one Game view frame of `scene` until it paints with its shaders
 /// and textures in; return the image, or with `profile` the frame's sample.
-fn game_frame(
+pub(super) fn game_frame(
     harness: &Harness,
     scene: &ComponentScene,
     textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
@@ -289,7 +289,7 @@ fn cost_textures() -> BTreeMap<String, Arc<rot_assets::Texture>> {
     ])
 }
 
-fn load_average() -> String {
+pub(super) fn load_average() -> String {
     std::fs::read_to_string("/proc/loadavg")
         .map(|text| {
             text.split_whitespace()

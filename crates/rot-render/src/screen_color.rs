@@ -8,7 +8,7 @@ use wgpu::naga::{
     TypeInner, UnaryOperator, VectorSize,
 };
 
-use crate::{camera_presentation::composite_pipeline, Resources, ShadingMode, COLOR};
+use crate::{camera_presentation::composite_pipeline, shader_check, Resources, ShadingMode, COLOR};
 
 use rot_scene::validate_screen_color_size;
 
@@ -239,6 +239,27 @@ fn located(label: &str, source: &str, span: Span, error: &str) -> String {
     )
 }
 
+/// A parse error that names a function calling itself, directly or
+/// through others, as a located refusal.
+fn recursion(label: &str, source: &str, error: &naga::front::wgsl::ParseError) -> Option<String> {
+    let message = error.message();
+    let cyclic = message.ends_with("is cyclic");
+    if !(cyclic || message.ends_with("is recursive")) {
+        return None;
+    }
+    let name = message.split('`').nth(1)?;
+    let location = error.location(source)?;
+    let through = if cyclic {
+        " through another helper"
+    } else {
+        ""
+    };
+    Some(format!(
+        "{label} at {}:{}: recursion is not allowed: {name} calls itself{through}",
+        location.line_number, location.line_position
+    ))
+}
+
 /// The one function a creator may write for a hook.
 pub(super) struct Contract {
     /// The function's name in authored source.
@@ -300,7 +321,7 @@ const SCREEN_COLOR: Contract = Contract {
 // Naga's IR omits directives such as enable and declarations such as
 // const_assert after evaluating them. Require only WGSL trivia around the
 // one parsed function span so even such declarations are rejected.
-fn skip_trivia(mut source: &str) -> &str {
+pub(super) fn skip_trivia(mut source: &str) -> &str {
     loop {
         source = source.trim_start();
         if let Some(comment) = source.strip_prefix("//") {
@@ -401,6 +422,7 @@ fn validated_function(source: &str) -> Result<(String, bool), String> {
     let extras = Extras {
         builtins,
         max_parameters: 0,
+        structured: false,
     };
     let checked = validated_set_with(
         source,
@@ -439,6 +461,11 @@ pub(super) struct Extras<'a> {
     /// How many distinct named parameters may follow a contract's own
     /// arguments; 0 allows none, so a function must match a form exactly.
     pub(super) max_parameters: usize,
+    /// Whether functions may hold mutable locals, branches and counted
+    /// loops, and the source helper functions of its own
+    /// ([`crate::shader_check`]); otherwise only straight-line lets and one
+    /// return.
+    pub(super) structured: bool,
 }
 
 /// A checked source.
@@ -457,6 +484,10 @@ pub(super) struct Checked {
     pub(super) called: Vec<&'static str>,
     /// How many engine function calls the source makes in all.
     pub(super) calls: usize,
+    /// For a structured source, the operations it costs a pixel, as
+    /// [`crate::shader_check`] counts them; 0 otherwise.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) cost: u64,
 }
 
 /// The name a contract's optional seconds-of-Play argument must have when
@@ -485,8 +516,14 @@ pub(super) fn validated_set_with(
             });
         with_stubs.as_str()
     };
-    let mut module =
-        naga::front::wgsl::parse_str(source).map_err(|error| error.emit_to_string(source))?;
+    let mut module = naga::front::wgsl::parse_str(source).map_err(|error| {
+        if extras.structured {
+            if let Some(refused) = recursion(label, source, &error) {
+                return refused;
+            }
+        }
+        error.emit_to_string(source)
+    })?;
     let builtin_handles: Vec<_> = extras
         .builtins
         .iter()
@@ -509,8 +546,9 @@ pub(super) fn validated_set_with(
             .any(|&(supplied, builtin)| supplied == handle && builtin.pure)
     };
     let supplied = builtin_handles.len();
+    // With helpers, each extra function is counted where it is declared.
     if module.functions.len() <= supplied
-        || module.functions.len() > contracts.len() + supplied
+        || (!extras.structured && module.functions.len() > contracts.len() + supplied)
         || !module.entry_points.is_empty()
         || !module.constants.is_empty()
         || !module.overrides.is_empty()
@@ -594,21 +632,65 @@ pub(super) fn validated_set_with(
     let mut parameters: Vec<(String, Argument)> = Vec::new();
     let mut matched = Vec::new();
     let mut called = Vec::new();
-    for handle in authored {
+    let mut helpers = Vec::new();
+    let signatures = || {
+        contracts
+            .iter()
+            .map(|contract| contract.signature)
+            .collect::<Vec<_>>()
+            .join(" or ")
+    };
+    for &handle in &authored {
         let function = &module.functions[handle];
         let span = module.functions.get_span(handle);
         let Some(index) = contracts
             .iter()
             .position(|contract| function.name.as_deref() == Some(contract.name))
         else {
-            let signatures: Vec<_> = contracts
-                .iter()
-                .map(|contract| contract.signature)
-                .collect();
+            // Any other name is a helper, where the source may have them.
+            let helper = |ty: naga::Handle<naga::Type>| allowed_type(&module.types[ty].inner);
+            if extras.structured
+                && function
+                    .arguments
+                    .iter()
+                    .all(|argument| argument.binding.is_none() && helper(argument.ty))
+                && function
+                    .result
+                    .as_ref()
+                    .is_some_and(|result| result.binding.is_none() && helper(result.ty))
+            {
+                if helpers.len() == shader_check::MAX_HELPERS {
+                    return Err(diagnostic(
+                        source,
+                        span,
+                        &format!(
+                            "{label} may declare at most {} helper functions",
+                            shader_check::MAX_HELPERS
+                        ),
+                    ));
+                }
+                if function.expressions.len() > MAX_EXPRESSIONS {
+                    return Err(diagnostic(
+                        source,
+                        span,
+                        &format!(
+                            "{} exceeds 1,024 expressions",
+                            function.name.as_deref().unwrap_or_default()
+                        ),
+                    ));
+                }
+                helpers.push(handle);
+                continue;
+            }
+            let helper = if extras.structured {
+                " or a helper that takes and returns f32, bool or their vectors"
+            } else {
+                ""
+            };
             return Err(diagnostic(
                 source,
                 span,
-                &format!("expected {}", signatures.join(" or ")),
+                &format!("expected {}{helper}", signatures()),
             ));
         };
         let contract = &contracts[index];
@@ -701,6 +783,19 @@ pub(super) fn validated_set_with(
             };
             slots[index].push(slot);
         }
+        if extras.structured {
+            // Its statements are checked below, with the helpers'.
+            if function.expressions.len() > MAX_EXPRESSIONS {
+                return Err(diagnostic(
+                    source,
+                    span,
+                    &format!("{} exceeds 1,024 expressions", contract.name),
+                ));
+            }
+            forms[index] = form;
+            matched.push((handle, index));
+            continue;
+        }
         if !function.local_variables.is_empty() {
             return Err(diagnostic(
                 source,
@@ -778,6 +873,65 @@ pub(super) fn validated_set_with(
         forms[index] = form;
         matched.push((handle, index));
     }
+    let mut cost = 0;
+    if extras.structured {
+        if matched.is_empty() {
+            // Helpers alone draw nothing.
+            return Err(diagnostic(
+                source,
+                module.functions.get_span(authored[0]),
+                &format!("expected {}", signatures()),
+            ));
+        }
+        let refused = |(span, error): shader_check::Refusal| diagnostic(source, span, &error);
+        let mut walked = Vec::with_capacity(authored.len());
+        for &handle in &authored {
+            let function = &module.functions[handle];
+            let span = module.functions.get_span(handle);
+            let name = function.name.as_deref().unwrap_or_default();
+            // Statements Naga folds away or lowers like a for loop are
+            // refused by their first word.
+            let range = span.to_range().expect("WGSL function has a source span");
+            if let Some((at, error)) = shader_check::refused_statement(&source[range.clone()]) {
+                let at = Span::new(
+                    (range.start + at.start) as u32,
+                    (range.start + at.end) as u32,
+                );
+                return Err(diagnostic(source, at, error));
+            }
+            walked.push(shader_check::Authored {
+                name,
+                span,
+                engine_calls: matched
+                    .iter()
+                    .find(|&&(hook, _)| hook == handle)
+                    .map(|&(_, index)| contracts[index].engine_calls),
+                walked: shader_check::walk(&module, function, span, name).map_err(refused)?,
+            });
+        }
+        let callee = |handle| match authored.iter().position(|&known| known == handle) {
+            Some(index) if helpers.contains(&handle) => shader_check::Callee::Helper(index),
+            Some(_) => shader_check::Callee::Hook,
+            None => {
+                let builtin = builtin_handles
+                    .iter()
+                    .find(|&&(supplied, _)| supplied == handle)
+                    .map(|&(_, builtin)| builtin);
+                shader_check::Callee::Builtin {
+                    pure: builtin.is_some_and(|builtin| builtin.pure),
+                    name: builtin.map_or("an engine function", |builtin| builtin.name),
+                }
+            }
+        };
+        cost = shader_check::check_calls(label, &walked, callee).map_err(refused)?;
+        called.extend(
+            walked
+                .iter()
+                .flat_map(|function| &function.walked.calls)
+                .map(|call| call.function)
+                .filter(|&function| is_builtin(function)),
+        );
+    }
     let info = naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),
         naga::valid::Capabilities::empty(),
@@ -785,7 +939,10 @@ pub(super) fn validated_set_with(
     .validate(&module)
     .map_err(|error| error.emit_to_string(source))?;
     for (ty, value) in module.types.iter() {
-        if value.name.is_some() || !allowed_type(&value.inner) {
+        // Integers count loops; `shader_check` holds them to that.
+        let counter = extras.structured
+            && matches!(value.inner, TypeInner::Scalar(Scalar::I32 | Scalar::U32));
+        if value.name.is_some() || !(allowed_type(&value.inner) || counter) {
             return Err(diagnostic(
                 source,
                 module.types.get_span(ty),
@@ -793,10 +950,32 @@ pub(super) fn validated_set_with(
             ));
         }
     }
-    for &(handle, _) in &matched {
+    for handle in matched
+        .iter()
+        .map(|&(handle, _)| handle)
+        .chain(helpers.iter().copied())
+    {
         let function = &module.functions[handle];
         let function_info = &info[handle];
         for (expression_handle, expression) in function.expressions.iter() {
+            if extras.structured {
+                shader_check::allowed_expression(
+                    expression,
+                    function_info[expression_handle]
+                        .ty
+                        .inner_with(&module.types),
+                    &module,
+                    |function| is_builtin(function) || helpers.contains(&function),
+                )
+                .map_err(|error| {
+                    diagnostic(
+                        source,
+                        function.expressions.get_span(expression_handle),
+                        error,
+                    )
+                })?;
+                continue;
+            }
             let supplied_call = matches!(
                 expression,
                 Expression::CallResult(function) if is_builtin(*function)
@@ -827,6 +1006,14 @@ pub(super) fn validated_set_with(
     for &(handle, builtin) in &builtin_handles {
         module.functions[handle].name = Some(builtin.emitted.into());
     }
+    // Helpers take a prefix no engine function uses.
+    for &handle in &helpers {
+        let function = &mut module.functions[handle];
+        function.name = Some(format!(
+            "rot_helper_{}",
+            function.name.as_deref().unwrap_or_default()
+        ));
+    }
     let functions =
         naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
             .map_err(|error| format!("could not emit {label}: {error}"))?;
@@ -853,6 +1040,7 @@ pub(super) fn validated_set_with(
         parameters,
         called,
         calls,
+        cost,
     })
 }
 
@@ -868,7 +1056,7 @@ fn without_definition(mut text: String, name: &str) -> String {
     text
 }
 
-fn allowed_type(ty: &TypeInner) -> bool {
+pub(super) fn allowed_type(ty: &TypeInner) -> bool {
     matches!(
         ty,
         TypeInner::Scalar(Scalar::F32 | Scalar::BOOL)
@@ -879,7 +1067,7 @@ fn allowed_type(ty: &TypeInner) -> bool {
     )
 }
 
-fn allowed_expression(expression: &Expression) -> bool {
+pub(super) fn allowed_expression(expression: &Expression) -> bool {
     use BinaryOperator as B;
     use MathFunction as M;
     matches!(

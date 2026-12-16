@@ -128,11 +128,14 @@ pub use material_shader::{
 };
 mod scene_pipeline;
 use scene_pipeline::{scene_pipeline_format_mode, ScenePipelines};
+mod shader_check;
 mod shadow_gpu;
 mod shadow_math;
 pub use shadow_gpu::ShadowStatus;
 #[cfg(test)]
 mod light_probe_tests;
+#[cfg(test)]
+mod material_cost_probe;
 #[cfg(test)]
 mod material_graph_bench;
 #[cfg(test)]

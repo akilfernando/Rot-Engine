@@ -562,6 +562,7 @@ fn checked(source: &str) -> Result<Checked, String> {
     let extras = Extras {
         builtins: &builtins(source),
         max_parameters: MAX_SHADER_PARAMETERS,
+        structured: true,
     };
     on_compiler_stack(|| validated_set_with(source, LABEL, &CONTRACTS, &extras)).map_err(
         |mut error| {
@@ -1241,6 +1242,16 @@ mod normal_tests;
 mod reemit_tests;
 
 #[cfg(test)]
+#[path = "shader_structure_tests.rs"]
+mod structure_tests;
+
+/// What a source costs a pixel, as the checker counts it, for timing.
+#[cfg(test)]
+pub(crate) fn cost_for_tests(source: &str) -> u64 {
+    checked(source).map_or(0, |checked| checked.cost)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1290,8 +1301,8 @@ mod tests {
             .collect();
         assert_eq!(
             sources.len(),
-            6,
-            "four crates, the ball and the flag are shaded"
+            7,
+            "five crates, the ball and the flag are shaded"
         );
         for source in &sources {
             validate_surface_shader(source).unwrap();
@@ -1373,6 +1384,21 @@ mod tests {
             scene.display,
             rot_scene::DisplayProfile::SurfaceHdr { .. }
         ));
+        // The worn crate's shader branches, loops and calls a helper.
+        let worn = &scene.materials["worn-paint"];
+        let source = include_str!("../../../examples/content/material-shader/worn-paint.wgsl");
+        assert_eq!(worn.surface_shader.as_deref(), Some(source));
+        for form in ["if ", "for (var i = 0; i < 4; i++)", "fn layered_noise("] {
+            assert!(source.contains(form), "{form}");
+        }
+        let declared: Vec<_> = surface_shader_parameters(source)
+            .unwrap()
+            .into_iter()
+            .map(|parameter| parameter.name)
+            .collect();
+        assert_eq!(declared, ["rust", "wear"]);
+        assert!(worn.shader_parameters.contains_key("rust"));
+        assert!(worn.shader_parameters.contains_key("wear"));
     }
 
     #[test]
@@ -1505,7 +1531,11 @@ mod tests {
             ),
             (
                 format!("{rough}\n{metal}\n{SIGNATURE} {{ return base; }}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 {{ return base; }}\nfn position(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn vertex_offset(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn ninth() {{}}"),
-                "must declare only the surface, emission, roughness, metallic, normal, alpha, position, vertex_offset functions",
+                "surface shader at 9:1: expected fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> or fn emission(",
+            ),
+            (
+                format!("{rough}\nfn ninth() {{}}"),
+                "or a helper that takes and returns f32, bool or their vectors",
             ),
         ] {
             let error = validate_surface_shader(&source).expect_err(&source);
@@ -1569,9 +1599,9 @@ mod tests {
                 "redefinition",
             ),
             (
-                // Any other call.
-                format!("fn helper(x: f32) -> f32 {{ return x; }}\n{SIGNATURE} {{ return base * helper(0.5); }}"),
-                "expected fn surface",
+                // A call of a function the source does not declare.
+                format!("{SIGNATURE} {{ return base * helper(0.5); }}"),
+                "helper",
             ),
             (
                 // The engine's emitted name is not callable from a source.
@@ -1682,11 +1712,11 @@ mod tests {
             ),
             (
                 format!("{SIGNATURE} {{ loop {{ break; }} return base; }}"),
-                "straight-line",
+                "surface shader at 1:77: loop is not allowed: use a for loop",
             ),
             (
-                format!("{SIGNATURE} {{ var c = base; c = c.bgr; return c; }}"),
-                "immutable",
+                format!("{SIGNATURE} {{ var c = 0; c = 2; return base * f32(c); }}"),
+                "surface shader at 1:77: integers may only count a for loop",
             ),
             (
                 format!(

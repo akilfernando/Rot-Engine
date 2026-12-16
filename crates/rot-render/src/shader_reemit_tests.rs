@@ -198,13 +198,21 @@ fn every_shipped_shader_re_emits_the_text_it_did_before() {
         .iter()
         .map(|(name, hash)| format!("    ({name:?}, {hash:#018x}),\n"))
         .collect();
-    // Samples added since are checked by their own tests.
+    // Samples added since are checked by their own tests. An exported
+    // app workspace carries only some of the examples; a pinned file it
+    // lacks is skipped there.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let present = |name: &str| {
+        name.starts_with("engine ") || root.join(name.split('#').next().unwrap()).is_file()
+    };
     let now: BTreeMap<_, _> = PINNED
         .iter()
+        .filter(|(name, _)| present(name))
         .map(|&(name, _)| (name.to_owned(), actual.get(name).copied()))
         .collect();
     let pinned: BTreeMap<_, _> = PINNED
         .iter()
+        .filter(|(name, _)| present(name))
         .map(|&(name, hash)| (name.to_owned(), Some(hash)))
         .collect();
     assert_eq!(now, pinned, "re-emitted text changed; now:\n{listing}");

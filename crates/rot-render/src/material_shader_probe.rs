@@ -2348,3 +2348,99 @@ fn material_graph_color_parameter_gpu_probe() {
     );
     eprintln!("GPU probe: one graph's Color parameter drew {red:?} and {blue:?} in two instances");
 }
+
+/// The worn paint sample: a helper sums four layers of noise in a loop,
+/// and a branch draws rust where the sum is below `wear`. A pixel on each
+/// side of the branch, found from the engine's CPU noise, draws its side.
+#[test]
+#[ignore = "requires a Vulkan device; root runs for rendering changes"]
+fn worn_paint_sample_gpu_probe() {
+    let Some((device, queue, hdr_samples)) = probe_device() else {
+        eprintln!("GPU probe: HDR format unavailable; worn paint skipped");
+        return;
+    };
+    let mut r = Resources::new(&device, &queue, COLOR, 1);
+    r.enable_hdr(&device, hdr_samples);
+    let mut resources = egui_wgpu::CallbackResources::default();
+    resources.insert(r);
+    let context = egui::Context::default();
+    let hdr = DisplayProfile::SurfaceHdr { exposure_stops: 0. };
+    // The sample scene's own material, source and values.
+    let scene = rot_scene::component_scene::ComponentScene::read_json(
+        &include_bytes!("../../../examples/content/material-shader/crates.scene.json")[..],
+    )
+    .unwrap();
+    let worn = &scene.materials["worn-paint"];
+    let source = worn.surface_shader.as_deref().unwrap();
+    let rust = worn.shader_parameters["rust"];
+    let wear = worn.shader_parameters["wear"][0];
+    // The helper's sum at a UV, on the CPU.
+    let layered = |u: f32, v: f32| {
+        let (mut total, mut scale, mut weight) = (0.0, 1.0, 0.5);
+        for _ in 0..4 {
+            total += rot_scene::material_noise::gradient_noise([u * 5.0 * scale, v * 5.0 * scale])
+                * weight;
+            scale *= 2.0;
+            weight *= 0.5;
+        }
+        total / 0.9375
+    };
+    // A point well inside each side of the branch whichever way V runs:
+    // the noise at V and at 1 - V agree to within 0.01 there.
+    let find = |wanted: &dyn Fn(f32) -> bool| {
+        (5..95)
+            .flat_map(|v| (5..95).map(move |u| (u as f32 / 100.0, v as f32 / 100.0)))
+            .find(|&(u, v)| {
+                let (a, b) = (layered(u, v), layered(u, 1.0 - v));
+                wanted(a) && wanted(b) && (a - b).abs() < 0.01
+            })
+            .expect("the sample shows both sides")
+    };
+    let rusty = find(&|n| n < wear - 0.05);
+    let painted = find(&|n| n > wear + 0.05);
+    let extra = Extra {
+        parameters: worn.shader_parameters.clone(),
+        ..Default::default()
+    };
+    let (plain, rust_pixel, paint_pixel, _, built, _) = render_planes(
+        &device,
+        &queue,
+        &context,
+        &mut resources,
+        hdr_samples,
+        hdr,
+        Some(source),
+        0.0,
+        PlaneCase {
+            pbr: None,
+            lit: false,
+            extra: &extra,
+            sample_uvs: [rusty.0, painted.0],
+            sample_vs: [rusty.1, painted.1],
+        },
+    );
+    assert_eq!(built, Some(1), "the sample compiled");
+    let gamma = egui::ecolor::gamma_u8_from_linear_f32;
+    let n = layered(rusty.0, rusty.1);
+    let expected_rust = [0, 1, 2].map(|channel| gamma(rust[channel] * (0.5 + 0.5 * n / wear)));
+    let tint = TINT.map(gamma);
+    let near = |actual: [u8; 3], expected: [u8; 3], within: i32| {
+        actual
+            .iter()
+            .zip(expected)
+            .all(|(&a, e)| (i32::from(a) - i32::from(e)).abs() <= within)
+    };
+    assert!(near(plain, tint, 3), "the plain plane: {plain:?}");
+    assert!(
+        near(rust_pixel, expected_rust, 4),
+        "rust at UV {rusty:?} (noise {n:.3}): expected {expected_rust:?}, got {rust_pixel:?}"
+    );
+    assert!(
+        near(paint_pixel, tint, 3),
+        "paint at UV {painted:?} (noise {:.3}): expected {tint:?}, got {paint_pixel:?}",
+        layered(painted.0, painted.1)
+    );
+    eprintln!(
+        "GPU probe: worn paint drew rust {rust_pixel:?} at UV {rusty:?} and paint {paint_pixel:?} at UV {painted:?}"
+    );
+}
