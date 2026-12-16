@@ -1762,7 +1762,10 @@ mod tests {
         let heap = crate::memory_snapshot::MemoryKind::LuaHeap;
         assert_eq!(snapshot.total(heap), 4 << 20);
         // Process Resident moves between reads; it is only known or not.
-        assert_eq!(snapshot.resident.is_some(), crate::resident_bytes().is_some());
+        assert_eq!(
+            snapshot.resident.is_some(),
+            crate::resident_bytes().is_some()
+        );
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
 
         profiled_pass(&mut host, &ctx, click(toggle));
