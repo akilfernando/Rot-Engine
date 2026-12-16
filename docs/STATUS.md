@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-15.
+Updated 2026-12-16.
 [Checks through 2026-12-03](archive/STATUS-2026-12-03.md),
 [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
@@ -20,8 +20,8 @@ Phase 5B. [Active packages](BACKLOG.md#next). [Private Linux and Windows kits](g
 
 ## What a creator can do today
 
-Bake reflections and static scenery light. Edit prefabs in isolation and make variants. Copy and paste hierarchies across scenes. On Linux and Windows, drop or import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Create, preview and edit PBR, emissive and Unlit materials and instances, lights, HDRI, fog and post-processing with motion blur, volumes by area and a camera's own look.
-Use Lua 5.5.1 modules, coroutines, events, script calls, late updates and seeded randomness. Add rigid bodies, joints, capsule and mesh colliders, collision layers and a character controller.
+Bake reflections and static scenery light. Edit prefabs in isolation and make variants. Copy and paste hierarchies across scenes; see spawns in Play. On Linux and Windows, drop or import OBJ, FBX, glTF/GLB, PNG, JPEG, TGA, HDR, WAV, OGG, MP3 and FLAC. Create, preview and edit PBR, emissive and Unlit materials and instances, lights, HDRI, fog and post-processing with motion blur, volumes by area and a camera's own look.
+Use Lua 5.5.1 modules, coroutines, events, script calls, late updates and seeded randomness; debug with breakpoints and watches. Add rigid bodies, joints, capsule and mesh colliders, collision layers, a character controller and geared vehicles.
 Layer gestures over movement. Create a [Walk Controller](guide/walk-controller.md) on Linux, Windows or via MCP. Tune input, speed and framing.
 Find asset uses. Move files with path checks. Build for Windows and Linux.
 [Agent](guide/ai.md#prompt-an-agent-inside-rot) runs Codex on Linux and Windows, plus Claude Code on Linux. Edit game briefs, track goals, choose models, save scene chats, share Undo and Game captures, attach selections, faults, imports, materials, prefabs and clips, and use Prefab Mode.
@@ -33,19 +33,19 @@ Use Help → Authoring Guides or `rot_tools` for movement, framing and
 [lighting](guide/harbor-bell-lighting.md). Find commands for your desktop in `rot_tools`. On Windows, save scenes by hand.
 Describe components, [Lua](LUA-API.md) headings or one component edit.
 Help → Documentation searches the [guide](guide/README.md).
-Lock the Inspector to an object. Script properties take sliders, dropdowns, curves and groups. Component menus reset, copy, paste, move or remove.
+Lock the Inspector; edit several objects. Script properties take sliders, dropdowns, curves and groups. Component menus reset, copy, paste, move or remove.
 Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt and paint terrain, stamp swaying foliage, add water. Paint tilemaps with Rule Tiles. Agents cross linked gaps and walk under roofs. Author patrols, pursuit and Behavior Trees without Lua. Dock Timeline to scrub shots, record keys, shape curves and reuse sequences. Key poses, activation, clips, cuts and states in a dope sheet.
 Visual Scripts have functions, Game Variables and component properties. Sprites play named clips. Animation Clips replay keyed motion on any object; humanoids share clips. `Editor/*.lua` adds Tools commands with an arguments dialog, Inspector buttons, shortcuts, Scene gizmos and a docked Script Panels pane. `host.net` hosts, joins, messages games or one object and loads a scene for all; Net Sync copies transforms and Animators and `host.net.spawn` creates a prefab in every game, with shared values. Games find local hosts. Project Settings and MCP edit translations; Game previews a language. `rot-editor --build` needs no window. Scenes in Build sets startup
-and order. Lua can load scenes behind a loading screen, keep chosen objects across them, set time scale and carry session globals.
-Play Checks explain stale results, record Play input, replay one room load and verify Development Builds. Development Builds show Stats and Profiler.
+and order. Lua can load scenes behind a loading screen, keep chosen objects across them, set time scale and carry session globals. Save level objects.
+Play Checks explain stale results, record Play input, replay one room load and verify Development Builds, with Stats and Profiler.
 Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses and cook FLAC. Script particles with noise, sub emitters. Draw lines and trails.
 Wire colors, textures, noise and normals in Material Graph with node previews and shared functions, or write WGSL. Game and builds take TAA and object motion blur.
 Preview assets. Profile GPU passes, systems and Lua; open build captures.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces and vertices, pick component icons and orbit in Orthographic. Play from the Scene view.
 Mesh Renderers have generated LODs and occlusion by cube walls.
 Dock Scene, Game and Camera Preview; maximize or pop out panes and save layouts. Split, mute or fix the size of Game, show camera feeds on materials, follow targets around walls or in 2D, switch cameras by area, hide layers.
-Project actions take Hold, Tap, Double Tap, Invert, Scale and a Dead Zone; scripts read four gamepads. Set export name, version, icon, window and anti-aliasing.
-[Canopy Crossing](../examples/rot-platformer/README.md) has three courses, 30 coins and rebindable controls.
+Project actions take Hold, Tap, Double Tap and processors; scripts read four gamepads. Set export name, version, icon, window and anti-aliasing.
+[Canopy Crossing](../examples/rot-platformer/README.md) is the sample game.
 
 [Parity scorecard](PARITY-PLAN.md#2-where-we-are).
 
