@@ -272,8 +272,42 @@ nothing and asks for no extra frames. The panel is not in a normal build.
 
 Click **Save Capture** to write the recorded frames to a JSON file in the
 game's logs folder, beside its log; the panel shows the file's path. A run
-without a logs folder cannot save. Process Resident reads Linux only; on
-Windows it shows **Unavailable**.
+without a logs folder cannot save. Process Resident is the resident set on
+Linux and the working set on Windows.
+
+Click **Save Memory Snapshot** to list what the game is using memory for
+and write it beside the captures, as `memory-<time>.json`. Open it in the
+editor's **Memory** tab, described below.
+
+### See what is using memory
+
+Open the Profiler's **Memory** tab and click **Take Snapshot**. The table
+lists, largest first:
+
+- **Texture** and **Mesh**: each imported texture and mesh on the GPU,
+  named as in Assets, with **Retiring textures** and **Retiring meshes**
+  while a replaced set waits for the GPU. These rows add up to the
+  chart's **Tracked Assets**, shown beside the totals.
+- **Built-in**: the engine's own meshes and fallback textures.
+- **Render Target**: each view's color and depth targets and shadow maps,
+  and the reflection probes.
+- **Sound**: each decoded sound. Streamed sounds hold no decoded samples
+  and are not listed.
+- **Animation Clip** and **Lua Heap**: the clips Play decoded and the Lua
+  heap, while Play runs.
+- **Other**: Process Resident less the Lua heap, sounds and clips. GPU
+  rows are not subtracted, because GPU memory may sit outside the process.
+  It is shown only where Process Resident is known.
+
+Type in **Filter Rows** to narrow the table by name, asset ID or kind.
+Click an asset's row to select it in Assets. Take another snapshot later,
+click **Compare** and choose the earlier one in **Against** to see each
+row's change, largest growth first, with **New** and **Gone** rows. The
+editor keeps the last eight snapshots until it closes. Click **Open
+Snapshot…** to add one a Development Build saved. A snapshot is read only
+when you ask; it costs nothing otherwise. Driver and pipeline memory are
+not listed. An approved AI app can read the latest snapshot's totals, and
+its largest rows when it asks for them.
 
 ### Open a saved capture
 
