@@ -931,3 +931,10 @@ Profiling and debugging,not verified,"P5B-239 moved the Windows working-set read
 "Terrain, foliage, water",not verified,"Full-screen terrain pass at 1080p (Intel Iris Xe, under load): medians 1.62 to 1.63 ms before layer normals and 1.80 to 2.18 ms after; about +0.2 ms with a wide spread",P5B-228,small,open
 Materials,not verified,"P5B-228 made every material's Normal map binding a one-layer texture array; probes pass on Vulkan, and its cost for non-terrain materials was not measured",P5B-228,small,open
 "Terrain, foliage, water",not verified,"A layer's Normal Map and Normal Strength Undo test applies the draft directly; nobody typed or dragged the fields, and no built game was run",P5B-228,small,open
+Shaders,not verified,"Nobody has written a material shader with a branch, a loop and a helper by hand in the editor; only tests, MCP and injected ui_drive input ran",P5B-237,user,open
+Shaders,left out,"The Screen Color Shader keeps straight-line functions; vars, branches, loops and helpers are for material shaders only",P5B-237,small,open
+Shaders,left out,Material Graph nodes for branches and loops,P5B-237,package,open
+Shaders,flaw,"The shader cost budget counts each expression, store and call as one; a texture read or noise call counts the same as an add",P5B-237,small,open
+Shaders,not verified,"The 4,096 cost limit was measured on the Intel adapter only, in a debug build under load (average 6 to 13); no release or NVIDIA figure",P5B-237,small,open
+Shaders,flaw,"const is refused inside a shader function, so a loop bound is named with let; integers only count for loops",P5B-237,small,open
+Shaders,flaw,"Recursion through two helpers is reported at the first helper Naga visits, which may not be the one the message names",P5B-237,small,open
