@@ -78,13 +78,49 @@ const INDOOR_CAMERA: CameraState = CameraState {
 const INDOOR_MESH: &str = "benchmark-octahedron";
 const OCTAHEDRON: &[u8] = b"v 0 .5 0\nv .5 0 0\nv 0 0 .5\nv -.5 0 0\nv 0 0 -.5\nv 0 -.5 0\nf 1 3 2\nf 1 4 3\nf 1 5 4\nf 1 2 5\nf 6 2 3\nf 6 3 4\nf 6 4 5\nf 6 5 2\n";
 
-fn indoor_scene(objects: usize) -> Result<ComponentScene, String> {
+/// A unit box as an imported wall piece: 12 triangles.
+const WALL_MESH: &str = "benchmark-wall-piece";
+const WALL_PIECE: &[u8] = b"v -.5 -.5 -.5\nv .5 -.5 -.5\nv -.5 .5 -.5\nv .5 .5 -.5\nv -.5 -.5 .5\nv .5 -.5 .5\nv -.5 .5 .5\nv .5 .5 .5\nf 5 6 8\nf 5 8 7\nf 1 3 4\nf 1 4 2\nf 2 4 8\nf 2 8 6\nf 1 5 7\nf 1 7 3\nf 3 7 8\nf 3 8 4\nf 1 2 6\nf 1 6 5\n";
+/// The three dividers built of imported pieces: four by two in the
+/// middle and two stacked at each side, as (translation, scale).
+const WALL_PIECES: [([f32; 3], [f32; 3]); 12] = {
+    let mut pieces = [([0.; 3], [0.; 3]); 12];
+    let mut i = 0;
+    while i < 8 {
+        let (column, row) = ((i % 4) as f32, (i / 4) as f32);
+        pieces[i] = (
+            [-2.55 + 1.7 * column, -1.2 + 2.4 * row, 2.],
+            [1.7, 2.4, 0.4],
+        );
+        i += 1;
+    }
+    while i < 12 {
+        let side = if i < 10 { -5.1 } else { 5.1 };
+        let row = (i % 2) as f32;
+        pieces[i] = ([side, -0.8 + 1.6 * row, 1.8], [2., 1.6, 0.4]);
+        i += 1;
+    }
+    pieces
+};
+
+/// The divider scene, with the dividers as built-in cubes or, with
+/// `pieces`, as twelve imported wall pieces in the place of the three
+/// cubes and nine props.
+fn indoor_scene(objects: usize, pieces: bool) -> Result<ComponentScene, String> {
     let mut scene = scene(objects)?;
     scene.id = format!("benchmark-indoor-{objects}");
     for (index, node) in scene.objects.iter_mut().enumerate() {
         let Component::MeshRenderer { geometry, tint, .. } = &mut node.components[0].kind else {
             unreachable!("benchmark objects are mesh renderers");
         };
+        if pieces && index < WALL_PIECES.len() {
+            *geometry = Geometry::Imported {
+                asset: WALL_MESH.into(),
+            };
+            *tint = [0.53, 0.59, 0.65, 1.];
+            (node.transform.translation, node.transform.scale) = WALL_PIECES[index];
+            continue;
+        }
         if index < 3 {
             let (position, size) = match index {
                 0 => ([0., 0., 2.], [6.8, 4.8, 0.4]),
@@ -291,28 +327,38 @@ fn measure_scene(
     panes: Option<usize>,
     screen_color: Option<&str>,
 ) -> Result<(), String> {
-    let (scene, meshes) = if indoor {
-        let mesh = rot_assets::parse_obj(OCTAHEDRON).map_err(|error| error.to_string())?;
-        (
-            indoor_scene(objects)?,
-            BTreeMap::from([(INDOOR_MESH.into(), Arc::new(mesh))]),
-        )
-    } else {
-        (scene(objects)?, BTreeMap::new())
-    };
-    let workload = Workload {
-        label: format!("{} fixture", if indoor { "Indoor" } else { "Open" }),
-        scene,
-        meshes,
-        textures: BTreeMap::new(),
-        camera: if indoor {
-            Framing::Fixed(INDOOR_CAMERA)
-        } else {
-            Framing::Default
-        },
-        objects: Some(objects),
-    };
-    measure_workload(render, target, &workload, frames, panes, screen_color)
+    if !indoor {
+        let workload = Workload {
+            label: "Open fixture".into(),
+            scene: scene(objects)?,
+            meshes: BTreeMap::new(),
+            textures: BTreeMap::new(),
+            camera: Framing::Default,
+            objects: Some(objects),
+        };
+        return measure_workload(render, target, &workload, frames, panes, screen_color);
+    }
+    let parse = |obj| rot_assets::parse_obj(obj).map_err(|error| error.to_string());
+    let meshes = BTreeMap::from([
+        (INDOOR_MESH.to_owned(), Arc::new(parse(OCTAHEDRON)?)),
+        (WALL_MESH.to_owned(), Arc::new(parse(WALL_PIECE)?)),
+    ]);
+    for pieces in [false, true] {
+        let workload = Workload {
+            label: if pieces {
+                "Indoor wall-piece fixture".into()
+            } else {
+                "Indoor fixture".into()
+            },
+            scene: indoor_scene(objects, pieces)?,
+            meshes: meshes.clone(),
+            textures: BTreeMap::new(),
+            camera: Framing::Fixed(INDOOR_CAMERA),
+            objects: Some(objects),
+        };
+        measure_workload(render, target, &workload, frames, panes, screen_color)?;
+    }
+    Ok(())
 }
 
 fn measure_workload(
@@ -532,6 +578,7 @@ fn measure_workload(
         summarize("CPU through queue submit", &cpu_submit);
     } else {
         summarize("CPU prepare", &metrics.cpu_prepare_us);
+        summarize("Occlusion stage CPU", &metrics.occlusion_us);
         summarize("GPU scene", &metrics.gpu_scene_us);
     }
     summarize("Offscreen frame through GPU completion", &elapsed);

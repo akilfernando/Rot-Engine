@@ -263,8 +263,10 @@ The existing CPU owning ABI/lighting and target-cap/sample tables now cover surf
 ### Indoor occlusion benchmark
 
 Use `rot-render --benchmark-indoor --frames 120` for the fixed-camera
-5,000- and 50,000-object divider scenes. The output reports actual scene draws,
-occlusion candidates, omissions, submitted color indices and steady upload size.
+5,000- and 50,000-object divider scenes. Each count runs twice: with the
+dividers as built-in cubes, then as twelve imported wall pieces. The output
+reports actual scene draws, occlusion candidates, omissions, submitted color
+indices, steady upload size and the occlusion stage's CPU time.
 Use `ROT_DISABLE_OCCLUSION=1` for the reference rendering. The original
 `--benchmark` retains the open 5,000- and 50,000-object workloads.
 
