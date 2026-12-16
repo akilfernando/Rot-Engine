@@ -464,7 +464,7 @@ fn project_row(ui: &mut egui::Ui, scene: &Path, now: std::time::SystemTime) -> e
 }
 
 /// "Just now", "5 minutes ago", "Yesterday", "3 months ago": Unity Hub's style.
-fn time_ago(now: std::time::SystemTime, then: std::time::SystemTime) -> String {
+pub(super) fn time_ago(now: std::time::SystemTime, then: std::time::SystemTime) -> String {
     let seconds = now.duration_since(then).map_or(0, |age| age.as_secs());
     let unit = |count: u64, name: &str| {
         if count == 1 {

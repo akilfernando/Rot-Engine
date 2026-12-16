@@ -581,11 +581,16 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if build_request_tools::supported(name) {
         return build_request_tools::valid(name, arguments);
     }
-    if matches!(
-        name,
-        "project_list" | "project_disconnect" | EDITOR_PROFILER_INSPECT
-    ) {
+    if matches!(name, "project_list" | "project_disconnect") {
         return arguments.as_object().is_some_and(|o| o.is_empty());
+    }
+    if name == EDITOR_PROFILER_INSPECT {
+        return arguments
+            .as_object()
+            .is_some_and(|o| exact_keys(o, &[], &["memory_rows"]))
+            && arguments
+                .get("memory_rows")
+                .is_none_or(|rows| rows.as_u64().is_some_and(|rows| (1..=100).contains(&rows)));
     }
     if name == "project_connect" {
         return arguments
@@ -1717,7 +1722,8 @@ fn tools() -> Value {
     tools.extend(view_tools::list());
     tools.push(json!({
         "name":EDITOR_PROFILER_INSPECT,
-        "inputSchema":object_schema(json!({}), vec![]),
+        "inputSchema":object_schema(json!({"memory_rows":{"type":"integer","minimum":1,"maximum":100,
+            "description":"Also return this many of the latest memory snapshot's largest rows."}}), vec![]),
         "annotations":{"readOnlyHint":true,"openWorldHint":false}
     }));
     tools.extend(capture_tools::list());
@@ -2859,11 +2865,19 @@ mod tests {
             wrapper(json!({"action":"describe","name":EDITOR_PROFILER_INSPECT})),
         );
         let definition = &description["result"]["structuredContent"]["result"];
-        assert_eq!(definition["inputSchema"], object_schema(json!({}), vec![]));
+        assert_eq!(definition["inputSchema"]["required"], json!([]));
+        assert_eq!(
+            definition["inputSchema"]["properties"]["memory_rows"]["maximum"],
+            100
+        );
         assert_eq!(
             definition["annotations"],
             json!({"readOnlyHint":true,"openWorldHint":false})
         );
+        assert!(valid_arguments(
+            EDITOR_PROFILER_INSPECT,
+            &json!({"memory_rows":20})
+        ));
         assert!(!listed(false)["tools"]
             .as_array()
             .unwrap()
@@ -2880,6 +2894,9 @@ mod tests {
             json!({"recording":true}),
             json!({"expected_session_token":"scene","expected_revision":"7"}),
             json!({"connection":{}}),
+            json!({"memory_rows":0}),
+            json!({"memory_rows":"5"}),
+            json!({"memory_rows":101}),
         ] {
             let reply = request(&mut server, "tools/call", call(arguments));
             assert_eq!(

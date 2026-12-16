@@ -52,6 +52,8 @@ mod local_reflections;
 mod matched_sdr;
 mod material_gpu;
 pub mod material_preview;
+#[cfg(test)]
+mod memory_probe;
 mod mesh_lod;
 #[cfg(test)]
 mod motion_blur_probe;
@@ -1341,6 +1343,114 @@ pub fn view_metrics(render: &egui_wgpu::RenderState, key: ViewKey) -> Option<Met
     let renderer = render.renderer.read();
     let resources = renderer.callback_resources.get::<Resources>()?;
     Some(resources.metrics[key.index()].clone())
+}
+
+/// The renderer's GPU allocations for a memory snapshot: each imported
+/// texture and mesh, the built-in ones, and the render targets by name.
+/// Call between frames on the thread that paints; it reads sizes the
+/// renderer already holds and allocates only the list.
+pub fn memory_rows(render: &egui_wgpu::RenderState) -> Option<profiler::memory::RendererMemory> {
+    let renderer = render.renderer.read();
+    Some(renderer.callback_resources.get::<Resources>()?.memory())
+}
+
+impl ViewKey {
+    fn memory_name(self) -> &'static str {
+        match self {
+            Self::Scene => "Scene view",
+            Self::Game => "Game view",
+            Self::CameraPreview => "Camera preview",
+            Self::MaterialPreview => "Material preview",
+        }
+    }
+}
+
+impl Resources {
+    fn memory(&self) -> profiler::memory::RendererMemory {
+        use profiler::memory::{MemoryKind, MemoryRow, RendererMemory};
+        let r = &self.shared;
+        // Keys carry an allocation stamp after the asset ID; the editor and
+        // Play may hold two copies of one asset, which share a row.
+        let mut assets: BTreeMap<(MemoryKind, &str), u64> = BTreeMap::new();
+        let meshes = r
+            .meshes
+            .iter()
+            .map(|(key, mesh)| (MemoryKind::Mesh, key.as_str(), mesh.bytes));
+        let textures = r
+            .materials
+            .texture_bytes()
+            .map(|(key, bytes)| (MemoryKind::Texture, key, bytes));
+        for (kind, key, bytes) in meshes.chain(textures) {
+            *assets.entry((kind, authored_asset_id(key))).or_default() += bytes;
+        }
+        let mut rows = Vec::with_capacity(assets.len() + 16);
+        rows.extend(
+            assets
+                .into_iter()
+                .map(|((kind, id), bytes)| MemoryRow::asset(kind, id, bytes)),
+        );
+        // The same parts as the Tracked Assets track (`asset_metrics`).
+        let (retired_mesh, retired_texture) = r.assets.retired_bytes(&r.meshes);
+        let mut named = vec![
+            (MemoryKind::Mesh, "Retiring meshes", retired_mesh),
+            (MemoryKind::Texture, "Retiring textures", retired_texture),
+            (
+                MemoryKind::BuiltIn,
+                "Built-in meshes",
+                r.builtins.bytes()
+                    + r.zero_uv.size()
+                    + r.default_tangent.size()
+                    + r.default_skin.size(),
+            ),
+            (
+                MemoryKind::BuiltIn,
+                "Fallback textures",
+                r.materials.fallback_bytes(),
+            ),
+            (
+                MemoryKind::RenderTarget,
+                "Reflection probes",
+                r.ibl_shared.local.bytes(),
+            ),
+        ];
+        let mut targets = Vec::new();
+        for key in ViewKey::ALL {
+            let Some(view) = &self.views[key.index()] else {
+                continue;
+            };
+            let name = key.memory_name();
+            let target = view.target.as_ref().map_or(0, |target| {
+                format_target_bytes(target.size, target.samples, target.format)
+            });
+            let retiring = view.retiring_target.as_ref().map_or(0, |old| {
+                format_target_bytes(old.target.size, old.target.samples, old.target.format)
+            });
+            let (shadows, retiring_shadows) = view.shadows.bytes();
+            targets.push((format!("{name} color and depth"), target + retiring));
+            targets.push((format!("{name} shadow maps"), shadows + retiring_shadows));
+        }
+        named.retain(|(_, _, bytes)| *bytes != 0);
+        rows.extend(
+            named
+                .into_iter()
+                .map(|(kind, name, bytes)| MemoryRow::named(kind, name, bytes)),
+        );
+        rows.extend(
+            targets
+                .into_iter()
+                .filter(|(_, bytes)| *bytes != 0)
+                .map(|(name, bytes)| MemoryRow::named(MemoryKind::RenderTarget, name, bytes)),
+        );
+        let tracked_assets = rows
+            .iter()
+            .filter(|row| matches!(row.kind, MemoryKind::Texture | MemoryKind::Mesh))
+            .map(|row| row.bytes)
+            .sum();
+        RendererMemory {
+            tracked_assets,
+            rows,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]

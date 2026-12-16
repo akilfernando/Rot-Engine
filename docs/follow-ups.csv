@@ -498,7 +498,7 @@ Navigation and AI,not verified,"Navigation Obstacles were not run in a built gam
 Input,flaw,"A saved player rebinding is dropped when only the action's label or control set changes, not just its keys, interaction or processors: it compares the whole definition",P5B-173,small,open
 Documentation,left out,"The AI guide (ai.md) has no section on the localization commands or the Player profile localization settings; the localization page names them",P5B-173,small,open
 Documentation,not verified,"Steps on the input and localization pages were checked against editor source and strings, not driven in the editor",P5B-173,user,open
-Profiling and debugging,left out,"A built game's Profiler reads Process Resident on Linux only; a Windows Development Build shows Unavailable (the editor reads the working set)",P5B-171,small,open
+Profiling and debugging,not verified,"Since P5B-239 a Windows Development Build reads the working set as Process Resident, but nobody has run that read on Windows yet",P5B-171,small,open
 Profiling and debugging,not verified,The cost of recording and drawing the built game's Profiler panel while it is on was not measured in a release build,P5B-171,small,open
 Profiling and debugging,not verified,"The built game's Profiler panel was not reviewed at 960x1080 or UI scale 1.5, and its Tab order was not walked",P5B-171,small,open
 Profiling and debugging,flaw,"In a built game Stats shows dashes for GPU and Draw Calls: the host never sets navigation.metrics (seen in the P5B-171 Development Build capture)",P5B-171,small,open
@@ -918,3 +918,10 @@ Networking,flaw,"Extra players share the built game save folder and write no log
 Networking,flaw,"If the editor crashes, its extra players keep running; they are ended only by Stop, restart, a failed start or a normal close",P5B-242,small,open
 Networking,not verified,"Play with several players was not built or run on Windows here; its tests are listed in the Windows CI job",P5B-242,small,open
 Networking,not verified,"The two-player editor Play test is ignored without a built player; it ran once here against a debug player and is listed by name in the Windows CI job",P5B-242,small,open
+Profiling and debugging,not verified,Nobody has yet taken two memory snapshots and compared them by hand in the editor or opened one saved by a built game,P5B-239,user,open
+Profiling and debugging,left out,"Memory snapshots skip post-processing targets (HDR, bloom, TAA history, motion vectors) and views being retired",P5B-239,small,open
+Profiling and debugging,left out,Agents can read the latest snapshot through editor_profiler_inspect but cannot take one; a person clicks Take Snapshot,P5B-239,small,open
+Profiling and debugging,not verified,Snapshot cost was timed in a debug build only (1000 meshes and 1000 textures); not measured in release,P5B-239,small,open
+Profiling and debugging,not verified,"The Open Snapshot dialog was not driven; tests open the file directly, and the screenshots cover Take Snapshot and Compare",P5B-239,small,open
+Profiling and debugging,flaw,"In a memory comparison an unchanged row reads +0.00 MiB, and Other (resident minus Lua, sounds and clips) was 196 of 197 MiB in the Rot Yard capture",P5B-239,small,open
+Profiling and debugging,not verified,"P5B-239 moved the Windows working-set read and the winsafe dependency from rot-editor to rot-app; only the Windows CI build has compiled it",P5B-239,small,open

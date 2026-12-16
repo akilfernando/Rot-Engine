@@ -2,6 +2,7 @@
 //! frame recorder that collects them.
 
 mod cpu;
+pub mod memory;
 mod passes;
 mod recorder;
 pub use cpu::{gpu_passes_ui, systems_ui, CpuFrame, ScriptRow, Span, Tick, SCRIPTS};

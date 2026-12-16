@@ -513,7 +513,7 @@ Profiling and debugging,Record frame times over a session,Profiler,Unreal Insigh
 Profiling and debugging,See which engine systems take each frame's time,Profiler Hierarchy view,Insights Timing view,common,done,"Systems tab: each tick's engine systems as a tree and a timeline bar, editor and builds (P5B-207)"
 Profiling and debugging,Find the slowest script function,Profiler Hierarchy,Blueprint profiling in Insights,common,done,Lua self time per callback
 Profiling and debugging,Measure GPU time,GPU Usage module,ProfileGPU,common,done,GPU Passes lists each render pass's time; composite and UI are not measured (P5B-207)
-Profiling and debugging,Check memory use,Memory Profiler,Memory Insights,common,partial,Process RSS and tracked GPU assets; no snapshot or per-object breakdown
+Profiling and debugging,Check memory use,Memory Profiler,Memory Insights,common,done,Profiler Memory tab lists assets Lua heap and render targets with a comparison (P5B-239); not by object
 Profiling and debugging,Step through the draw calls of one frame,Frame Debugger,RenderDoc plugin,common,done,Frame Debugger; guide play-and-build.md
 Profiling and debugging,Profile a built game,Profiler attached to a player,Insights on a packaged build,common,partial,Development Build Profiler with passes and systems; Save Capture opens in the editor; no live link (P5B-207)
 Profiling and debugging,Show performance stats in a built game,Development Build,stat fps,common,done,Stats toggle in development builds (rot-app host.rs)

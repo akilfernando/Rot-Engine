@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 106 open rows of size `user` in
+This covers all 107 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (91 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (92 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 281 minutes of checks plus
+  grouped so each project is opened once. About 285 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 106 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, G12, K5, P3, S2, W1, X1, Y1, Z1, AA1, AB1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, D5, E5, F4, G10, G11, G12, K5, P3, S2, W1, X1, Y1, Z1, AA1, AB1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -162,6 +162,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Select **Sliding Gate**. If no line and small square show beside the gate, turn on **View Presets → Script Gizmos** in the Scene view. 2. Drag the small square along its line and release. 3. Press Ctrl+Z. 4. Start another drag and press Escape before releasing. 5. Click the square without dragging.
 - Works: A label follows the drag with the value. On release **open_x** in the gate's Script changes and Gate Beacon moves; one Ctrl+Z puts both back. Escape leaves everything as it was. A click changes nothing and keeps the selection. The square is easy to grab.
 - Fault: The square is hard to hit, the drag moves the gate instead, the value changes before release, Undo takes more than one step, or Escape leaves a change.
+
+### C5. Profiling and debugging — Nobody has yet taken two memory snapshots and compared them by hand in the editor or opened one saved by a built game (4 min)
+- Open: Rot Yard copy, `riverside.scene.json`. Needs an editor installed from main after P5B-239.
+- Do: 1. Choose **Window → Profiler**, then **Memory**, then **Take Snapshot**. 2. Press **Play**, wait a few seconds, and choose **Take Snapshot** again. 3. Turn on **Compare** and pick **Snapshot 1** in **Against**. 4. Type `roof` in **Filter Rows**, then clear it. 5. Click a row whose Kind is Mesh. 6. Press Stop.
+- Works: Each snapshot lists textures, meshes, render targets, sounds and the Lua heap by size, with totals by kind and when it was taken. The comparison puts the largest growth first and marks new rows **New**; the Lua heap and the Game view's targets are new after Play starts. The filter narrows the table. Clicking a mesh row selects its model in **Assets**.
+- Fault: A snapshot is empty or takes more than a moment, totals do not match the rows, the comparison is unsorted, the filter does nothing, or the click selects nothing. Say also whether the list tells you what you would want to know: most of the total sits in one **Other** row, and a built game's saved snapshot is opened with **Open Snapshot…**.
 
 ## D. Harbor Bell copy (`~/rot-hands-on/harbor-bell`, open `harbor-bell.scene.json`)
 

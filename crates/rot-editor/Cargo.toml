@@ -47,7 +47,6 @@ rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
 [target.'cfg(windows)'.dependencies]
 fs-id = "1"
-winsafe = { version = "=0.0.29", features = ["psapi", "raw-dylib"] }
 notify = { version = "9.0.0", default-features = false }
 process-wrap = { version = "=11.0.0", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop"] }
 

@@ -1079,6 +1079,7 @@ impl eframe::App for Host {
                 }
                 if let Some(component) = &mut self.editor.component {
                     component.arm_profile_frame(frame_id);
+                    component.service_memory_snapshot(ui.ctx());
                 }
             }
             if to_hub || close || self.editor.recovery.open || self.component_replacement_pending()

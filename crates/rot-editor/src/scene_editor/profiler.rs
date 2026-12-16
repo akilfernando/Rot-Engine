@@ -4,6 +4,7 @@
 //! editor keeps its Lua callback detail beside it, one entry per frame. A
 //! capture a Development Build saved opens read-only in place of the ring.
 
+pub(super) mod memory;
 mod scripts;
 pub(super) use scripts::Action as ScriptAction;
 
@@ -38,6 +39,7 @@ enum Tab {
     GpuPasses,
     Systems,
     Scripts,
+    Memory,
 }
 
 /// A saved capture, shown read-only.
@@ -62,6 +64,7 @@ pub(super) struct Profiler {
     /// Lua detail for each recorded frame, in the same order as the recorder's.
     script_frames: VecDeque<ScriptFrame>,
     script_pending: Option<ScriptPending>,
+    pub(super) memory: memory::View,
     /// Tests: the next `ui_for_scene` returns this, as if its button were clicked.
     #[cfg(test)]
     pub(super) click: Option<ScriptAction>,
@@ -100,7 +103,14 @@ struct ScriptFrame {
 }
 
 impl Profiler {
+    #[cfg(test)]
     pub(super) fn inspect_frame(&self) -> Value {
+        self.inspect(0)
+    }
+
+    /// The selected frame, and the latest memory snapshot's totals by kind
+    /// with its `memory_rows` largest rows.
+    pub(super) fn inspect(&self, memory_rows: usize) -> Value {
         let recorder = &self.recorder;
         let frame = recorder.frames.get(recorder.selection()).map(|frame| {
             let tracks = EDITOR_TRACKS.map(
@@ -128,7 +138,45 @@ impl Profiler {
             value["open_capture"] =
                 json!({"title":opened.title, "frame_count":opened.recorder.frames.len()});
         }
+        if let Some(taken) = self.memory.latest() {
+            let snapshot = &taken.snapshot;
+            let row = |row: &rot_render::profiler::memory::MemoryRow| json!({"kind":row.kind.key(), "name":row.name, "asset_id":row.asset, "bytes":row.bytes});
+            value["memory"] = json!({
+                "label":taken.label, "source":snapshot.source,
+                "taken_ms":snapshot.taken_ms.to_string(),
+                "resident_bytes":snapshot.resident,
+                "tracked_asset_bytes":snapshot.tracked_assets,
+                "row_count":snapshot.rows.len(),
+                "totals":snapshot.totals().into_iter()
+                    .map(|(kind, bytes)| json!({"kind":kind.key(), "bytes":bytes}))
+                    .collect::<Vec<_>>(),
+                "rows":snapshot.rows.iter().take(memory_rows).map(row).collect::<Vec<_>>(),
+                "note":taken.note,
+            });
+        }
         value
+    }
+
+    /// Add a memory snapshot a Development Build saved to the Memory tab.
+    pub(super) fn open_snapshot(&mut self, path: &Path) {
+        match rot_app::memory_snapshot::open(path) {
+            Ok(snapshot) => {
+                let label = path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |name| name.to_string_lossy().into_owned(),
+                );
+                self.memory.push(memory::Taken {
+                    label,
+                    snapshot,
+                    note: None,
+                });
+                self.memory.error = None;
+                self.tab = Tab::Memory;
+            }
+            Err(error) => {
+                self.memory.error = Some(format!("Couldn't open the snapshot. {error}."));
+            }
+        }
     }
 
     /// Show a capture a Development Build saved, read-only, in place of the
@@ -410,13 +458,14 @@ impl Profiler {
                 if self.opened.is_none() {
                     ui.selectable_value(&mut self.tab, Tab::Scripts, Text::ProfileScripts.plain());
                 }
+                ui.selectable_value(&mut self.tab, Tab::Memory, Text::ProfileMemory.plain());
                 let recorder = match &mut self.opened {
                     Some(opened) => &mut opened.recorder,
                     None => &mut self.recorder,
                 };
                 let mut index = recorder.selection();
                 let frames = &recorder.frames;
-                if self.tab != Tab::Overview && !frames.is_empty() {
+                if !matches!(self.tab, Tab::Overview | Tab::Memory) && !frames.is_empty() {
                     let slider = egui::Slider::new(&mut index, 0..=frames.len().saturating_sub(1))
                         .show_value(false);
                     let response = ui
@@ -463,6 +512,11 @@ impl Profiler {
             ui.weak(opened.title.as_str())
                 .on_hover_text("A saved capture; read-only");
         }
+        if self.tab == Tab::Memory {
+            // Snapshots are their own record; they need no recorded frames.
+            self.memory.ui(ui);
+            return None;
+        }
         let (recorder, tracks): (_, &[_]) = match &mut self.opened {
             Some(opened) => (&mut opened.recorder, &BUILD_TRACKS),
             None => (&mut self.recorder, &EDITOR_TRACKS),
@@ -504,6 +558,8 @@ impl Profiler {
                 egui::ScrollArea::vertical().show(ui, |ui| systems_ui(ui, frame, built));
                 None
             }
+            // Drawn above, before the frames are needed.
+            Tab::Memory => None,
         };
         self.scripts.source_window(ui.ctx());
         let recorder = match &self.opened {
@@ -521,25 +577,8 @@ impl Profiler {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn resident_bytes() -> Option<u64> {
-    rot_render::profiler::resident_bytes()
-}
-
-#[cfg(windows)]
-fn resident_bytes() -> Option<u64> {
-    Some(
-        winsafe::HPROCESS::GetCurrentProcess()
-            .GetProcessMemoryInfo()
-            .ok()?
-            .WorkingSetSize as u64,
-    )
-}
-
-#[cfg(not(any(target_os = "linux", windows)))]
-fn resident_bytes() -> Option<u64> {
-    None
-}
+/// Process Resident, read the same way as in a Development Build.
+pub(super) use rot_app::resident_bytes;
 
 #[cfg(test)]
 mod tests {
@@ -751,6 +790,224 @@ mod tests {
         }
         // The bar names the wide spans.
         assert_eq!(texts.iter().filter(|t| *t == "Physics").count(), 2);
+    }
+
+    /// One pass of the pane with `events`, returning each drawn text and
+    /// where it is.
+    fn memory_pass(
+        ctx: &egui::Context,
+        profiler: &mut Profiler,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Pos2)> {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 360.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                profiler.ui(ui);
+            },
+        );
+        output.textures_delta.clear();
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some((
+                    text.galley.text().to_owned(),
+                    text.visual_bounding_rect().center(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Click the first drawn text equal to `label`.
+    fn click_text(ctx: &egui::Context, profiler: &mut Profiler, label: &str) {
+        let texts = memory_pass(ctx, profiler, vec![]);
+        let texts = memory_pass(ctx, profiler, vec![]).into_iter().chain(texts);
+        let pos = texts
+            .into_iter()
+            .find(|(text, _)| text == label)
+            .unwrap_or_else(|| panic!("no {label}"))
+            .1;
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        memory_pass(
+            ctx,
+            profiler,
+            vec![egui::Event::PointerMoved(pos), button(true)],
+        );
+        memory_pass(ctx, profiler, vec![button(false)]);
+    }
+
+    /// What the workspace does for Take Snapshot: the renderer's rows and
+    /// sounds at once, then Play's Lua heap.
+    fn take_memory(profiler: &mut Profiler, textures: &[(&str, u64)], lua: u64) {
+        use rot_render::profiler::memory::{MemoryKind, MemoryRow, RendererMemory};
+        assert!(std::mem::take(&mut profiler.memory.take_requested));
+        let rows: Vec<_> = textures
+            .iter()
+            .map(|(id, bytes)| MemoryRow::asset(MemoryKind::Texture, id, *bytes))
+            .collect();
+        profiler.memory.pending = Some(memory::Pending {
+            request: Some(1),
+            started: Instant::now(),
+            resident: Some(512 << 20),
+            renderer: Some(RendererMemory {
+                tracked_assets: rows.iter().map(|row| row.bytes).sum(),
+                rows,
+            }),
+            rows: vec![MemoryRow::asset(MemoryKind::Sound, "beep", 1 << 20)],
+        });
+        profiler.memory.finish(
+            Some(vec![MemoryRow::named(MemoryKind::LuaHeap, "Lua heap", lua)]),
+            |id| (id == "wood").then(|| "Assets/wood.png".to_owned()),
+        );
+    }
+
+    #[test]
+    fn memory_tab_takes_filters_selects_and_compares() {
+        let mut profiler = Profiler::default();
+        let ctx = egui::Context::default();
+        let has = |texts: &[(String, egui::Pos2)], text: &str| texts.iter().any(|t| t.0 == text);
+        // The tab works with no recorded frames.
+        click_text(&ctx, &mut profiler, "Memory");
+        assert_eq!(profiler.tab, Tab::Memory);
+        let texts = memory_pass(&ctx, &mut profiler, vec![]);
+        assert!(has(&texts, "No Snapshot Taken"), "{texts:?}");
+
+        // Take.
+        click_text(&ctx, &mut profiler, "Take Snapshot");
+        take_memory(
+            &mut profiler,
+            &[("wood", 4 << 20), ("brick", 1 << 20)],
+            3 << 20,
+        );
+        let texts = memory_pass(&ctx, &mut profiler, vec![]);
+        for text in [
+            "Assets/wood.png",
+            "brick",
+            "Lua heap",
+            "Other process memory",
+            "4.00 MiB",
+            "Texture 5.00 MiB",
+            "Tracked Assets 5.00 MiB",
+            "Sound 1.00 MiB",
+            "Other 508.00 MiB",
+        ] {
+            assert!(has(&texts, text), "{text}: {texts:?}");
+        }
+        // Largest first: Other, then the wood texture.
+        let order: Vec<_> = texts
+            .iter()
+            .filter(|(text, _)| {
+                ["Other process memory", "Assets/wood.png", "brick"].contains(&text.as_str())
+            })
+            .map(|(text, pos)| (pos.y, text.clone()))
+            .collect();
+        assert!(
+            order.windows(2).all(|pair| pair[0].0 < pair[1].0),
+            "{order:?}"
+        );
+        assert_eq!(order[0].1, "Other process memory");
+
+        // Filter by typing.
+        click_text(&ctx, &mut profiler, "Filter Rows");
+        memory_pass(&ctx, &mut profiler, vec![egui::Event::Text("BRI".into())]);
+        let texts = memory_pass(&ctx, &mut profiler, vec![]);
+        assert_eq!(profiler.memory.filter, "BRI");
+        assert!(
+            has(&texts, "brick") && !has(&texts, "Assets/wood.png"),
+            "{texts:?}"
+        );
+        profiler.memory.filter.clear();
+
+        // Select an asset row: Assets is asked to show it by its ID.
+        click_text(&ctx, &mut profiler, "Assets/wood.png");
+        assert_eq!(profiler.memory.reveal.as_deref(), Some("wood"));
+        profiler.memory.reveal = None;
+        click_text(&ctx, &mut profiler, "Lua heap");
+        assert!(profiler.memory.reveal.is_none(), "not an asset");
+
+        // Compare: a texture loaded between two snapshots leads.
+        click_text(&ctx, &mut profiler, "Take Snapshot");
+        take_memory(
+            &mut profiler,
+            &[("wood", 4 << 20), ("brick", 1 << 20), ("stone", 2 << 20)],
+            5 << 20,
+        );
+        click_text(&ctx, &mut profiler, "Compare");
+        assert!(profiler.memory.comparing());
+        let texts = memory_pass(&ctx, &mut profiler, vec![]);
+        for text in [
+            "Change",
+            "Against",
+            "Snapshot 1",
+            "Snapshot 2",
+            "New 2.00 MiB",
+            "+2.00 MiB",
+            "+0.00 MiB",
+        ] {
+            assert!(has(&texts, text), "{text}: {texts:?}");
+        }
+        let y = |name: &str| texts.iter().find(|t| t.0 == name).unwrap().1.y;
+        assert!(
+            y("stone") < y("Lua heap"),
+            "new 2 MiB before grown 2 MiB by kind"
+        );
+        assert!(
+            y("Lua heap") < y("Assets/wood.png"),
+            "growth before no change"
+        );
+
+        // The latest snapshot for agents: totals by kind, and rows on request.
+        let inspected = profiler.inspect(3);
+        assert_eq!(inspected["memory"]["label"], "Snapshot 2");
+        assert_eq!(inspected["memory"]["tracked_asset_bytes"], 7 << 20);
+        assert_eq!(inspected["memory"]["rows"].as_array().unwrap().len(), 3);
+        // Other, the 5 MiB Lua heap, then the 4 MiB texture.
+        assert_eq!(inspected["memory"]["rows"][2]["asset_id"], "wood");
+        assert!(inspected["memory"]["totals"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"kind":"lua_heap","bytes":5 << 20})));
+        assert_eq!(profiler.inspect_frame()["memory"]["rows"], json!([]));
+    }
+
+    #[test]
+    fn memory_tab_opens_a_snapshot_a_development_build_saved() {
+        use rot_app::memory_snapshot::{MemoryKind, MemoryRow, MemorySnapshot};
+        let folder = tempfile::tempdir().unwrap();
+        let rows = vec![MemoryRow::named(MemoryKind::LuaHeap, "Lua heap", 3 << 20)];
+        let saved = MemorySnapshot::new("Yard", Some(64 << 20), None, rows);
+        let path = rot_app::memory_snapshot::save(folder.path(), &saved).unwrap();
+        let mut profiler = Profiler::default();
+        profiler.open_snapshot(&folder.path().join("missing.json"));
+        assert!(profiler
+            .memory
+            .error
+            .as_deref()
+            .unwrap()
+            .starts_with("Couldn't open"));
+        profiler.open_snapshot(&path);
+        assert_eq!(profiler.tab, Tab::Memory);
+        assert!(profiler.memory.error.is_none());
+        let ctx = egui::Context::default();
+        let texts = memory_pass(&ctx, &mut profiler, vec![]);
+        let shown = |text: &str| texts.iter().any(|t| t.0.contains(text));
+        assert!(shown("Yard"), "{texts:?}");
+        assert!(shown("Lua heap") && shown("3.00 MiB"), "{texts:?}");
+        assert_eq!(profiler.inspect_frame()["memory"]["source"], "Yard");
     }
 
     #[test]

@@ -337,9 +337,14 @@ impl ComponentWorkspace {
             );
         }
         if op == "editor_profiler_inspect" {
-            return map
-                .is_empty()
-                .then(|| self.profiler.inspect_frame())
+            // `memory_rows` asks for the latest memory snapshot's largest rows.
+            let rows = match map.get("memory_rows") {
+                None => Some(0),
+                Some(value) => value.as_u64().filter(|rows| (1..=100).contains(rows)),
+            };
+            return rows
+                .filter(|_| map.keys().all(|key| key == "memory_rows"))
+                .map(|rows| self.profiler.inspect(rows as usize))
                 .ok_or_else(invalid);
         }
         if op == nav_path_mcp::NAME {
