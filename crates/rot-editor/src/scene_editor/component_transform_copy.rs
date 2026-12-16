@@ -245,6 +245,7 @@ impl ComponentWorkspace {
         self.session
             .put_objects(revision, edits)
             .map_err(|error| ("invalid_transform", error.to_string()))?;
+        self.finish_record(revision);
         self.refresh();
         Ok(count)
     }

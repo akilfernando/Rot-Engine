@@ -131,6 +131,7 @@ impl ComponentWorkspace {
                     Text::MoveToView
                 };
                 self.session.label_edit(revision, label.plain());
+                self.finish_record(revision);
                 self.error = None;
                 self.refresh();
             }

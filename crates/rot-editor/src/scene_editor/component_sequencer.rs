@@ -6,7 +6,7 @@ use super::{
         adjacent_timeline_time, curves_view, docked_timeline_has_focus, docked_timeline_sheet,
         TimelineSheetAccess, TimelineSheetViewport,
     },
-    ComponentWorkspace,
+    project_directory, ComponentWorkspace,
 };
 use crate::strings::Text;
 use eframe::egui;
@@ -39,6 +39,16 @@ pub(super) struct Sequencer {
     pub(super) recording: bool,
     /// The Curves view is shown in place of the dope sheet.
     pub(super) curves: bool,
+    /// A Timeline file edit naming an object with no slot, held until the
+    /// creator adds the slot or cancels.
+    pub(super) pending_slot: Option<file::PendingSlot>,
+    /// Why the last edit of a Timeline file was refused.
+    pub(super) notice: Option<String>,
+    /// Keys Record made in a Timeline file, written with the scene edit
+    /// committed after their revision.
+    pub(super) recorded: Option<file::RecordedFile>,
+    /// How many scenes play the pinned Timeline file.
+    uses: Option<file::SceneUses>,
 }
 
 struct Target {
@@ -51,9 +61,12 @@ struct Prepared {
     owner_index: usize,
     component_index: usize,
     /// The Timeline as played: a Timeline file's resolved for this scene.
+    /// The pane's edits change it until they are written.
     timeline: Timeline,
-    /// The Timeline plays a Timeline file, whose keys the pane does not edit.
-    file_backed: bool,
+    /// The asset ID of the Timeline file it plays, if any.
+    file: Option<String>,
+    /// For a Timeline file: the Timeline as resolved, before any edit.
+    shown: Timeline,
     evaluator: TimelinePreview,
     sample: TimelinePreviewSample,
 }
@@ -136,8 +149,9 @@ impl Sequencer {
             self.close();
             return;
         };
-        let file_backed = !timeline.sequence.is_empty();
+        let file = (!timeline.sequence.is_empty()).then(|| timeline.sequence.clone());
         let timeline = resolve_timeline(timeline, sequences, &scene.objects, &owner.id).timeline;
+        let shown = timeline.clone();
         self.seconds = self.seconds.clamp(0., f64::from(timeline.duration));
         let tick = rot_behavior::DEFAULT_FIXED_TICK.as_secs_f64();
         if !timeline.clips.is_empty() {
@@ -155,7 +169,8 @@ impl Sequencer {
                 owner_index,
                 component_index,
                 timeline,
-                file_backed,
+                file,
+                shown,
                 evaluator,
                 sample,
             })
@@ -358,7 +373,7 @@ impl ComponentWorkspace {
             .view_flags
             .get(prepared.owner_index)
             .is_none_or(|flags| !flags.locked);
-        let can_edit = enabled && unlocked && !prepared.file_backed;
+        let can_edit = enabled && unlocked && self.sequencer.pending_slot.is_none();
         let playhead = self.sequencer.seconds;
         let mut seek = None;
         let mut toggle = false;
@@ -368,6 +383,32 @@ impl ComponentWorkspace {
             self.sequencer.recording = false;
         }
         let recording = self.sequencer.recording;
+        let mut slot_answer = None;
+        if let Some(asset) = &prepared.file {
+            let source = self
+                .timeline_files
+                .get(asset)
+                .map(|file| file.source.as_str());
+            let open_scene = self
+                .session
+                .path()
+                .and_then(|path| path.file_name())
+                .map(|name| name.to_string_lossy().into_owned());
+            file::header(
+                ui,
+                &mut self.sequencer.uses,
+                (asset, source),
+                (project_directory(&self.path), open_scene),
+                &mut prepared.timeline.duration,
+                can_edit,
+            );
+            if let Some(pending) = &self.sequencer.pending_slot {
+                slot_answer = file::slot_prompt(ui, pending);
+            }
+            if let Some(notice) = &self.sequencer.notice {
+                ui.colored_label(ui.visuals().warn_fg_color, notice);
+            }
+        }
         ui.horizontal_wrapped(|ui| {
             toggle = ui
                 .add_enabled(
@@ -429,9 +470,6 @@ impl ComponentWorkspace {
         if let Some(track) = new_track {
             prepared.timeline.property_tracks.push(track);
         }
-        if prepared.file_backed {
-            ui.weak(Text::SequencerFileKeys.plain());
-        }
         let access = TimelineSheetAccess {
             seek: enabled,
             edit: can_edit,
@@ -473,7 +511,16 @@ impl ComponentWorkspace {
             }
             _ => {}
         }
-        let replacement = if !prepared.file_backed
+        // A Timeline file's edit is held while the pointer is down, as a
+        // drag of Duration, and written once when it is released.
+        let held = ui.input(|input| input.pointer.any_down())
+            || super::component_timeline::sheet_drag_active(ui.ctx());
+        let file_edit = prepared
+            .file
+            .as_ref()
+            .filter(|_| !held && file::lists_differ(&prepared.timeline, &prepared.shown))
+            .map(|_| (owner.id.clone(), part.id.clone(), prepared.timeline.clone()));
+        let replacement = if prepared.file.is_none()
             && matches!(&part.kind,Component::Timeline(t) if t!=&prepared.timeline)
         {
             let mut edited = owner.clone();
@@ -490,6 +537,24 @@ impl ComponentWorkspace {
                 Ok(_) => self.refresh(),
                 Err(error) => self.error = Some(error.to_string()),
             }
+        }
+        if let Some((owner, part, edited)) = file_edit {
+            self.write_pane_file_edit(&owner, &part, edited, None);
+        }
+        match slot_answer {
+            Some(true) => {
+                if let Some(pending) = self.sequencer.pending_slot.take() {
+                    let slot = (pending.slot.clone(), pending.object.clone());
+                    self.write_pane_file_edit(
+                        &pending.owner,
+                        &pending.part,
+                        pending.edited,
+                        Some(slot),
+                    );
+                }
+            }
+            Some(false) => self.sequencer.pending_slot = None,
+            None => {}
         }
         if let Some(seconds) = seek {
             self.sequencer.last_advance = None;
@@ -652,6 +717,7 @@ impl ComponentWorkspace {
     /// `edits`. Edits from AI apps never come through here.
     pub(super) fn record_keys(&mut self, edits: &mut Vec<rot_scene::component_scene::ObjectNode>) {
         use rot_scene::timeline_record::RecordedKey;
+        self.sequencer.recorded = None;
         if !self.sequencer.recording || edits.is_empty() {
             return;
         }
@@ -674,6 +740,14 @@ impl ComponentWorkspace {
             || scene.objects[owner_index].clone(),
             |at| edits[at].clone(),
         );
+        if owner.components.iter().any(|part| {
+            part.id == target.component
+                && matches!(&part.kind, Component::Timeline(t) if !t.sequence.is_empty())
+        }) {
+            let part = target.component.clone();
+            self.record_file_keys(&owner, &part, edits);
+            return;
+        }
         let Some(Component::Timeline(timeline)) = owner
             .components
             .iter_mut()
@@ -724,6 +798,9 @@ impl ComponentWorkspace {
         }
     }
 }
+
+#[path = "component_sequencer_file.rs"]
+pub(super) mod file;
 
 #[cfg(test)]
 #[path = "component_sequencer_curves_tests.rs"]

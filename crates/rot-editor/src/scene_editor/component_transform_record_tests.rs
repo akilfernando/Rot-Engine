@@ -382,3 +382,82 @@ fn a_light_range_change_while_recording_adds_its_track_and_key_in_one_undo_step(
     assert!(editor.apply());
     assert_eq!(timeline_of(editor.session.scene()).1, before);
 }
+
+/// Record on a Timeline that plays a Timeline file keys the file: a gizmo
+/// move of the yard's Gate keys the Door slot's track, and a light change
+/// keys the Lamp slot's property track. Each change and its key are one
+/// Undo step, and Undo restores the file's bytes.
+#[test]
+fn record_keys_a_timeline_files_tracks_in_the_same_undo_step_as_the_move() {
+    use super::super::component_sequencer::file::tests::{open, sample_project};
+    use rot_scene::timeline_property::TimelineValue;
+    use rot_scene::timeline_sequence::TimelineSequence;
+    let dir = sample_project();
+    let gate = dir.path().join("Assets/Gate.timeline.json");
+    let read = || TimelineSequence::read_json(&std::fs::read(&gate).unwrap()).unwrap();
+    let mut editor = open(dir.path(), "yard.scene.json");
+    editor.open_sequencer("director", "director-timeline");
+    editor.update_sequencer(&egui::Context::default());
+    editor.sequencer.seek(1.0);
+    editor.sequencer.recording = true;
+    let before_scene = editor.session.scene().clone();
+    let before = std::fs::read(&gate).unwrap();
+    let history = editor.session.history_position();
+
+    gizmo_move(&mut editor, &["gate"], DVec3::new(0.0, 0.0, 2.0));
+    assert_eq!(editor.session.history_position().0, history.0 + 1);
+    let moved = object(&editor, "gate").transform.translation;
+    let file = read();
+    let door = &file.tracks[0];
+    assert_eq!(door.target, "Door");
+    let key = door
+        .keys
+        .iter()
+        .find(|key| key.time == 1.0)
+        .expect("a key at 1 s");
+    assert_eq!(key.translation[2], moved[2]);
+    assert_eq!(door.keys.len(), 5);
+    let (_, timeline) = timeline_of(editor.session.scene());
+    assert!(
+        timeline.tracks.is_empty(),
+        "the scene's Timeline gains none"
+    );
+    editor.command(Action::Undo);
+    assert_eq!(editor.session.scene(), &before_scene);
+    assert_eq!(std::fs::read(&gate).unwrap(), before, "Undo restores it");
+    editor.command(Action::Redo);
+    assert_eq!(object(&editor, "gate").transform.translation, moved);
+    assert_eq!(read(), file);
+
+    // A field: the Lamp's light, keyed on the file's Lamp track.
+    let keyed = std::fs::read(&gate).unwrap();
+    editor.select(Some("lamp".into()));
+    editor.rebuild_draft();
+    let light = editor
+        .draft
+        .as_mut()
+        .unwrap()
+        .components
+        .iter_mut()
+        .find(|part| part.id == "lamp-light")
+        .unwrap();
+    let Component::Light { intensity, .. } = &mut light.kind else {
+        panic!("the lamp has a light");
+    };
+    *intensity = 2.5;
+    assert!(editor.apply());
+    let file = read();
+    let lamp = &file.property_tracks[0];
+    assert_eq!(
+        (lamp.target.as_str(), lamp.field.as_str()),
+        ("Lamp", "intensity")
+    );
+    let key = lamp
+        .keys
+        .iter()
+        .find(|key| key.time == 1.0)
+        .expect("a key at 1 s");
+    assert_eq!(key.value, TimelineValue::Number(2.5));
+    editor.command(Action::Undo);
+    assert_eq!(std::fs::read(&gate).unwrap(), keyed);
+}
