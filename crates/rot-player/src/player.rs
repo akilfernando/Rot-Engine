@@ -3638,6 +3638,17 @@ mod tests {
             ),
             (1.0, 0.25)
         );
+        // Dirt and rock bring their own normal maps; a build packages them
+        // as Normal textures and the player accepts them in that role.
+        let roles = rot_app::creation::DrawDependencies::from_components(&scene)
+            .unwrap()
+            .texture_roles;
+        let textures = assets.texture_snapshots();
+        for layer in 1..=2 {
+            let id = ground_material.terrain_layer_normal(layer).unwrap();
+            assert_eq!(roles[id], rot_assets::TextureRole::Normal, "layer {layer}");
+            assert_eq!(textures[id].role, rot_assets::TextureRole::Normal);
+        }
         let sources = scene
             .script_asset_ids()
             .into_iter()

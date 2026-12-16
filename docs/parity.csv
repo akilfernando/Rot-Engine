@@ -427,7 +427,7 @@ Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,
 "Terrain, foliage, water",Raise and lower the ground with a brush,Raise or Lower Terrain,Sculpt tool,common,done,terrain_sculpt.rs; one Undo step per stroke
 "Terrain, foliage, water",Smooth bumpy ground,Smooth Height,Smooth tool,common,done,guide/physics.md Sculpt the ground
 "Terrain, foliage, water",Flatten ground to a chosen height,Set Height,Flatten tool,common,done,guide/physics.md Sculpt the ground
-"Terrain, foliage, water",Paint ground textures with a brush,Paint Texture with Terrain Layers,Paint tool with Landscape Layers,common,partial,Base plus three layers; no per-layer normal maps; Legacy SDR shows the base only
+"Terrain, foliage, water",Paint ground textures with a brush,Paint Texture with Terrain Layers,Paint tool with Landscape Layers,common,done,Base plus three layers each with a normal map and strength (P5B-93 and 228); Legacy SDR shows the base only
 "Terrain, foliage, water",Walk on and collide with the terrain,Terrain Collider,Landscape collision,common,done,Mesh collider; no height field collider
 "Terrain, foliage, water",Paint trees and rocks on the terrain,Paint Trees,Foliage Mode: Paint,common,done,P5B-74 Foxglove Ridge; plants do not follow later sculpting
 "Terrain, foliage, water",Erase placed plants with a brush,Paint Trees (erase),Foliage Mode: Erase,common,done,guide/physics.md Paint foliage on terrain

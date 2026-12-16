@@ -121,8 +121,9 @@ pub(super) struct Draft {
     instance: Option<material_instances::InstanceDraft>,
 }
 
-/// A material's texture slots: its maps, terrain layers, then shader textures.
-const TEXTURE_SLOTS: usize = 6 + rot_scene::MAX_TERRAIN_LAYERS + rot_scene::MAX_SHADER_TEXTURES;
+/// A material's texture slots: its maps, terrain layers, shader textures,
+/// then the terrain layers' normal maps.
+const TEXTURE_SLOTS: usize = 6 + 2 * rot_scene::MAX_TERRAIN_LAYERS + rot_scene::MAX_SHADER_TEXTURES;
 
 fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); TEXTURE_SLOTS] {
     let layer = |index: usize| material.terrain_layers.get(index).map(String::as_str);
@@ -158,6 +159,9 @@ fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); TEXTURE_
         (layer(2), TextureRole::BaseColor),
         shader(0),
         shader(1),
+        (material.terrain_layer_normal(1), TextureRole::Normal),
+        (material.terrain_layer_normal(2), TextureRole::Normal),
+        (material.terrain_layer_normal(3), TextureRole::Normal),
     ]
 }
 
@@ -1141,7 +1145,14 @@ impl ComponentWorkspace {
                             &draft.base_colors,
                             &draft.render_textures,
                         );
-                        material_terrain_layers::show(ui, &mut draft.value, &draft.base_colors);
+                        material_terrain_layers::show(
+                            ui,
+                            &mut draft.value,
+                            &material_terrain_layers::Choices {
+                                colour: &draft.base_colors,
+                                normal: &draft.normal_maps,
+                            },
+                        );
                         ui_kit::property_row_with_label(
                             ui,
                             Text::ComponentMaterialResponse.plain(),
@@ -2336,6 +2347,17 @@ impl ComponentWorkspace {
                 row["material"]["terrain_layer_tiling"] = json!((1..=value.terrain_layers.len())
                     .map(|layer| value.terrain_layer_scale(layer))
                     .collect::<Vec<_>>());
+                // One entry per layer once any layer has a normal map.
+                if value.terrain_layer_normals.iter().any(Option::is_some) {
+                    let layers = 1..=value.terrain_layers.len();
+                    row["material"]["terrain_layer_normals"] = json!(layers
+                        .clone()
+                        .map(|layer| value.terrain_layer_normal(layer))
+                        .collect::<Vec<_>>());
+                    row["material"]["terrain_layer_normal_strength"] = json!(layers
+                        .map(|layer| value.terrain_layer_normal_strength(layer))
+                        .collect::<Vec<_>>());
+                }
             }
             if let Some(graph) = &value.material_graph {
                 let authored = json!(graph.authored());
@@ -2492,6 +2514,68 @@ mod tests {
         editor.session.undo(1).unwrap();
         assert_eq!(editor.session.scene(), &scene);
         assert!(matches!(editor.session.undo(2), Err(SceneError::NoUndo)));
+    }
+
+    #[test]
+    fn a_layer_normal_map_and_its_strength_are_one_undo_step_each() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut scene = ComponentScene::read_json(
+            &include_bytes!("../../../../examples/content/unlit-materials/compare.scene.json")[..],
+        )
+        .unwrap();
+        scene.materials.get_mut("lit").unwrap().terrain_layers = vec!["grass".into()];
+        let mut assets = AssetStore::open(directory.path()).unwrap();
+        for (id, role) in [
+            ("grass", TextureRole::BaseColor),
+            ("ridge", TextureRole::Normal),
+        ] {
+            let source = format!("{id}.png");
+            let file = std::fs::File::create(directory.path().join(&source)).unwrap();
+            let mut encoder = png::Encoder::new(file, 2, 2);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[128; 16])
+                .unwrap();
+            assets.import_texture(id, &source, role).unwrap();
+        }
+        let path = directory.path().join("compare.scene.json");
+        let mut editor =
+            ComponentWorkspace::new(path, ComponentSession::new(scene.clone()).unwrap());
+        editor.assets = Some(assets);
+        editor.select(Some("lit".into()));
+        // Open the material editor, change the draft as its rows do, Apply.
+        let edit = |editor: &mut ComponentWorkspace, change: &dyn Fn(&mut OpaqueMaterial)| {
+            editor.begin_material(Request {
+                component: "lit-mesh_renderer".into(),
+                intent: Intent::Edit("lit".into()),
+            });
+            let mut draft = editor.material_draft.take().unwrap();
+            assert!(draft.normal_maps.contains_key("ridge"));
+            assert!(!draft.normal_maps.contains_key("grass"));
+            change(&mut draft.value);
+            editor.apply_material(&draft).unwrap();
+        };
+        edit(&mut editor, &|material| {
+            material_terrain_layers::set_normal(material, 0, Some("ridge".into()))
+        });
+        assert_eq!(editor.session.revision(), 1);
+        edit(&mut editor, &|material| {
+            material_terrain_layers::set_scale(&mut material.terrain_layer_normal_strength, 0, 0.4)
+        });
+        assert_eq!(editor.session.revision(), 2);
+        let lit = |editor: &ComponentWorkspace| editor.session.scene().materials["lit"].clone();
+        assert_eq!(lit(&editor).terrain_layer_normal(1), Some("ridge"));
+        assert_eq!(lit(&editor).terrain_layer_normal_strength(1), 0.4);
+
+        editor.session.undo(2).unwrap();
+        assert_eq!(lit(&editor).terrain_layer_normal(1), Some("ridge"));
+        assert_eq!(lit(&editor).terrain_layer_normal_strength(1), 1.0);
+        // Undo is itself a revision; each undo names the one it follows.
+        editor.session.undo(editor.session.revision()).unwrap();
+        assert_eq!(editor.session.scene(), &scene);
     }
 
     #[test]

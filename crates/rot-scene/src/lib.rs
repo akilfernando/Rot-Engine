@@ -311,6 +311,15 @@ pub struct OpaqueMaterial {
     /// missing entries are 1. Omitted when every value is 1.
     #[serde(skip_serializing_if = "is_identity_layer_tiling")]
     pub terrain_layer_tiling: Vec<f32>,
+    /// Entry *i* is terrain layer *i* + 1's normal map; None or a missing
+    /// entry is none. Omitted when no layer has one.
+    #[serde(skip_serializing_if = "no_layer_normals")]
+    pub terrain_layer_normals: Vec<Option<String>>,
+    /// Entry *i* scales terrain layer *i* + 1's normal map as
+    /// `normal_scale` does the Normal map; missing entries are 1. Omitted
+    /// when every value is 1.
+    #[serde(skip_serializing_if = "is_identity_layer_tiling")]
+    pub terrain_layer_normal_strength: Vec<f32>,
     /// The surface shader's own textures: the first is `texture_a`, the
     /// second `texture_b`. They use the terrain layers' bindings, so a
     /// material has one or the other.
@@ -343,6 +352,8 @@ pub const MAX_EMISSION_INTENSITY: f32 = 1000.0;
 pub const MAX_TERRAIN_LAYERS: usize = 3;
 /// Range of one terrain layer's tiling multiplier.
 pub const TERRAIN_LAYER_TILING_RANGE: std::ops::RangeInclusive<f32> = 0.05..=64.0;
+/// Range of one terrain layer's normal strength, as for `normal_scale`.
+pub const TERRAIN_LAYER_NORMAL_STRENGTH_RANGE: std::ops::RangeInclusive<f32> = 0.0..=2.0;
 /// Textures a surface shader reads by its own names.
 pub const MAX_SHADER_TEXTURES: usize = 2;
 /// The functions a surface shader calls to read them, in slot order.
@@ -383,6 +394,8 @@ impl Default for OpaqueMaterial {
             occlusion_texture: None,
             terrain_layers: Vec::new(),
             terrain_layer_tiling: Vec::new(),
+            terrain_layer_normals: Vec::new(),
+            terrain_layer_normal_strength: Vec::new(),
             shader_textures: Vec::new(),
             uv_tiling: identity_uv_tiling(),
             uv_offset: [0.0; 2],
@@ -422,6 +435,10 @@ fn is_zero_uv_offset(value: &[f32; 2]) -> bool {
 
 fn is_identity_layer_tiling(value: &[f32]) -> bool {
     value.iter().all(|scale| *scale == 1.0)
+}
+
+fn no_layer_normals(value: &[Option<String>]) -> bool {
+    value.iter().all(Option::is_none)
 }
 
 impl OpaqueMaterial {
@@ -510,6 +527,7 @@ impl OpaqueMaterial {
         .into_iter()
         .flatten()
         .chain(&self.terrain_layers)
+        .chain(self.terrain_layer_normals.iter().flatten())
         .chain(self.shader_texture_ids())
         {
             validate_id(id)?;
@@ -537,6 +555,31 @@ impl OpaqueMaterial {
                 TERRAIN_LAYER_TILING_RANGE.end()
             )));
         }
+        for (name, values) in [
+            ("terrain_layer_normals", self.terrain_layer_normals.len()),
+            (
+                "terrain_layer_normal_strength",
+                self.terrain_layer_normal_strength.len(),
+            ),
+        ] {
+            if values > self.terrain_layers.len() {
+                return Err(SceneError::Invalid(format!(
+                    "{name} has {values} values but the material has {} terrain layers",
+                    self.terrain_layers.len()
+                )));
+            }
+        }
+        if let Some(strength) = self
+            .terrain_layer_normal_strength
+            .iter()
+            .find(|strength| !TERRAIN_LAYER_NORMAL_STRENGTH_RANGE.contains(strength))
+        {
+            return Err(SceneError::Invalid(format!(
+                "terrain_layer_normal_strength value {strength} must be in {}..={}",
+                TERRAIN_LAYER_NORMAL_STRENGTH_RANGE.start(),
+                TERRAIN_LAYER_NORMAL_STRENGTH_RANGE.end()
+            )));
+        }
         if self.shader_textures.len() > MAX_SHADER_TEXTURES {
             return Err(SceneError::Invalid(format!(
                 "a material has at most {MAX_SHADER_TEXTURES} shader textures"
@@ -560,6 +603,23 @@ impl OpaqueMaterial {
             || self.occlusion_texture.is_some()
             || !self.terrain_layers.is_empty()
             || self.shader_texture_ids().next().is_some()
+    }
+    /// Terrain layer `layer`'s normal map, counted from 1 as in
+    /// [`Self::terrain_layer_scale`]; the Base Color layer's is the
+    /// material's Normal map.
+    pub fn terrain_layer_normal(&self, layer: usize) -> Option<&str> {
+        layer
+            .checked_sub(1)
+            .and_then(|index| self.terrain_layer_normals.get(index))
+            .and_then(Option::as_deref)
+    }
+    /// Normal strength of terrain layer `layer`, counted from 1; 1 unless set.
+    pub fn terrain_layer_normal_strength(&self, layer: usize) -> f32 {
+        layer
+            .checked_sub(1)
+            .and_then(|index| self.terrain_layer_normal_strength.get(index))
+            .copied()
+            .unwrap_or(1.0)
     }
     /// Tiling multiplier of terrain layer `layer`, counted from 1; the Base
     /// Color map is layer 0 and keeps the material's Tiling.

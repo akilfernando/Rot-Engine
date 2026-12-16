@@ -88,6 +88,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
                         emissive: None,
                         occlusion: None,
                         layers: Default::default(),
+                        layer_normals: Default::default(),
                         lod_bounds: None,
                         occluder_hint: Default::default(),
                         mesh: Some(mesh.clone()),

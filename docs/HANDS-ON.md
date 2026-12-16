@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 107 open rows of size `user` in
+This covers all 108 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (92 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (93 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 285 minutes of checks plus
+  grouped so each project is opened once. About 288 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 107 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, D5, E5, F4, G10, G11, G12, K5, P3, S2, W1, X1, Y1, Z1, AA1, AB1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, D5, E5, F4, F5, G10, G11, G12, K5, P3, S2, W1, X1, Y1, Z1, AA1, AB1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -253,6 +253,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Select **Pond** and press F to frame it. 2. **Play** and watch the pond for 15 s: the shoreline, the **Raft**, the **Floating Crate** and the **Buoy**. 3. **Stop**.
 - Works: The surface rises and falls, and the waterline moves up and down the shore and the floating objects. The raft starts tipped, rocks level within a few seconds and then leans with each wave without turning over. The crate and buoy bob and stay afloat.
 - Fault: The surface stays flat, tears or flickers, the raft stays tipped, spins faster and faster or flips, or anything sinks or jumps out of the water.
+
+### F5. Terrain, foliage, water — Nobody has judged the painted layers' normal maps by eye in the editor or a built game (3 min)
+- Open: Terrain copy, after F4. Needs an editor installed from main after P5B-228. Use the **Game** tab; layers show in Scene HDR only.
+- Do: 1. Look at the hill where rock meets dirt. 2. Select **Ground** and choose **Edit Material**. 3. On the rock layer's row set **Normal Strength** to `0`, look, then set it to `2`, and press Ctrl+Z twice. 4. Open that row's **Normal Map** and pick **Rock.png**, read the note, then press Ctrl+Z. 5. Hover **Tiling** on a layer row.
+- Works: With strength above 0 the rock looks rough and the dirt rutted, and the roughness fades where the two blend; at 0 the layer is flat. Each change is one Ctrl+Z. Picking a colour texture shows a note that it is not a normal map. **Tiling** has its own label and tip.
+- Fault: The bumps look inverted or do not follow the paint, strength changes nothing, a change needs more than one Ctrl+Z, or the note is missing. Say also whether the sample's small generated maps look good enough to show the feature.
 
 ## G. Game UI samples (four small projects, then chase camera, vehicle and network)
 

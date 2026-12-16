@@ -82,6 +82,8 @@ fn material_from_model(name: &str, source: &ModelMaterial) -> OpaqueMaterial {
         occlusion_texture: source.occlusion_texture.clone(),
         terrain_layers: Vec::new(),
         terrain_layer_tiling: Vec::new(),
+        terrain_layer_normals: Vec::new(),
+        terrain_layer_normal_strength: Vec::new(),
         shader_textures: Vec::new(),
         filter,
         address,

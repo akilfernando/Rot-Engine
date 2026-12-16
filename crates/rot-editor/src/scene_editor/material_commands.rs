@@ -150,6 +150,8 @@ pub(super) fn material(
                     "occlusion_texture",
                     "terrain_layers",
                     "terrain_layer_tiling",
+                    "terrain_layer_normals",
+                    "terrain_layer_normal_strength",
                     "shader_textures",
                     "emission_color",
                     "emission_intensity",
@@ -339,6 +341,49 @@ pub(super) fn material(
                 ))
             }
         },
+        // Omitted keeps them, null or [] clears them; null in the list is a
+        // layer without one.
+        terrain_layer_normals: match map.get("terrain_layer_normals") {
+            None => prior.map_or_else(Vec::new, |prior| prior.terrain_layer_normals.clone()),
+            Some(Value::Null) => Vec::new(),
+            Some(Value::Array(maps)) if maps.len() <= rot_scene::MAX_TERRAIN_LAYERS => maps
+                .iter()
+                .map(|map| match map {
+                    Value::Null => Ok(None),
+                    map => id(map).map(|id| Some(id.to_owned())),
+                })
+                .collect::<Result<_, _>>()?,
+            Some(_) => {
+                return Err(error(
+                    "invalid_arguments",
+                    "terrain_layer_normals must be up to three texture IDs or nulls",
+                ))
+            }
+        },
+        // Omitted keeps them, null or [] resets every layer to 1.
+        terrain_layer_normal_strength: match map.get("terrain_layer_normal_strength") {
+            None => prior.map_or_else(Vec::new, |prior| {
+                prior.terrain_layer_normal_strength.clone()
+            }),
+            Some(Value::Null) => Vec::new(),
+            Some(Value::Array(values)) if values.len() <= rot_scene::MAX_TERRAIN_LAYERS => values
+                .iter()
+                .map(|value| {
+                    value.as_f64().map(|value| value as f32).ok_or_else(|| {
+                        error(
+                            "invalid_arguments",
+                            "terrain_layer_normal_strength must be up to three numbers or null",
+                        )
+                    })
+                })
+                .collect::<Result<_, _>>()?,
+            Some(_) => {
+                return Err(error(
+                    "invalid_arguments",
+                    "terrain_layer_normal_strength must be up to three numbers or null",
+                ))
+            }
+        },
         // The same: omitted keeps them, null or [] clears them.
         shader_textures: match map.get("shader_textures") {
             None => prior.map_or_else(Vec::new, |prior| prior.shader_textures.clone()),
@@ -358,10 +403,16 @@ pub(super) fn material(
         address: serde_json::from_value(map["address"].clone())
             .map_err(|_| error("invalid_arguments", "Address must be repeat or clamp"))?,
     };
+    // Kept values follow the layers that remain.
+    let layers = candidate.terrain_layers.len();
     if !map.contains_key("terrain_layer_tiling") {
-        // Kept values follow the layers that remain.
-        let layers = candidate.terrain_layers.len();
         candidate.terrain_layer_tiling.truncate(layers);
+    }
+    if !map.contains_key("terrain_layer_normals") {
+        candidate.terrain_layer_normals.truncate(layers);
+    }
+    if !map.contains_key("terrain_layer_normal_strength") {
+        candidate.terrain_layer_normal_strength.truncate(layers);
     }
     apply_shader_fields(&mut candidate, map, functions)?;
     candidate

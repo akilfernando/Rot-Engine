@@ -81,15 +81,15 @@ Timeline and cinematics,left out,"Curves, multi-select, Animator state previews,
 "Terrain, foliage, water",flaw,"Lift acts at the centre of mass, so a floating body tumbles and never rights itself",P5B-97,package,done
 "Terrain, foliage, water",flaw,Raising Buoyancy from 0 during Play needs a physics rebuild,P5B-97,small,done
 "Terrain, foliage, water",left out,"Large worlds: a grid above 257 × 257 with chunks and level of detail (LOD alone buys little at 131,072 triangles)",,package,open
-"Terrain, foliage, water",left out,Per-layer normal maps and a height field collider,,package,open
+"Terrain, foliage, water",left out,A height field collider for terrain (per-layer normal maps landed in P5B-228),,package,open
 "Terrain, foliage, water",not verified,Shift-click and the menu-bar Terrain from Selected Image in a focused window,,user,open
 "Terrain, foliage, water",not verified,Painted layers in a standalone build,P5B-66,small,done
 "Terrain, foliage, water",not verified,Sculpt and paint drags were injected events only,P5B-83,user,open
 "Terrain, foliage, water",not verified,Sculpt preview cost at 257 × 257 is unmeasured,,small,open
 "Terrain, foliage, water",flaw,"The default `ui_drive.py` copy omits `.rotmeta` assets, so terrain samples need `--in-place`",,small,open
 "Terrain, foliage, water",not verified,The per-layer Tiling field was drawn but never typed into or dragged,P5B-93,user,open
-"Terrain, foliage, water",flaw,A terrain layer's pattern shifts when the material's UV offset is not zero,P5B-93,small,open
-"Terrain, foliage, water",flaw,The per-layer Tiling number has no label of its own,P5B-93,small,open
+"Terrain, foliage, water",flaw,A terrain layer's pattern shifts when the material's UV offset is not zero,P5B-93,small,done
+"Terrain, foliage, water",flaw,The per-layer Tiling number has no label of its own,P5B-93,small,done
 Navigation and AI,left out,Ground under roofs and bridges (needs stacked ground; agent height waits on it),,package,open
 Navigation and AI,left out,Moving obstacles and crowd avoidance,,package,done
 Navigation and AI,left out,MCP path queries,,small,done
@@ -925,3 +925,9 @@ Profiling and debugging,not verified,Snapshot cost was timed in a debug build on
 Profiling and debugging,not verified,"The Open Snapshot dialog was not driven; tests open the file directly, and the screenshots cover Take Snapshot and Compare",P5B-239,small,open
 Profiling and debugging,flaw,"In a memory comparison an unchanged row reads +0.00 MiB, and Other (resident minus Lua, sounds and clips) was 196 of 197 MiB in the Rot Yard capture",P5B-239,small,open
 Profiling and debugging,not verified,"P5B-239 moved the Windows working-set read and the winsafe dependency from rot-editor to rot-app; only the Windows CI build has compiled it",P5B-239,small,open
+"Terrain, foliage, water",not verified,Nobody has judged the painted layers' normal maps by eye in the editor or a built game,P5B-228,user,open
+"Terrain, foliage, water",not verified,"Layer normal map cost was measured under load (load average about 25); rerun the hills sample at 1080p on a quiet machine",P5B-228,small,open
+"Terrain, foliage, water",left out,"Layer normal maps are resampled into one RGBA8 stack, not kept as BC5, so a terrain with them uses more memory",P5B-228,small,open
+"Terrain, foliage, water",not verified,"Full-screen terrain pass at 1080p (Intel Iris Xe, under load): medians 1.62 to 1.63 ms before layer normals and 1.80 to 2.18 ms after; about +0.2 ms with a wide spread",P5B-228,small,open
+Materials,not verified,"P5B-228 made every material's Normal map binding a one-layer texture array; probes pass on Vulkan, and its cost for non-terrain materials was not measured",P5B-228,small,open
+"Terrain, foliage, water",not verified,"A layer's Normal Map and Normal Strength Undo test applies the draft directly; nobody typed or dragged the fields, and no built game was run",P5B-228,small,open
