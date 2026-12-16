@@ -847,3 +847,9 @@ Game UI,left out,"Input Field selection tint and caret colour are fixed (Unity's
 Game UI,flaw,"Input Field caret blinks 30 ticks on, 30 off at any fixed tick length, and can stay dark while the editor's Pause stops ticks",P5B-222,small,open
 Game UI,left out,"Input Field has no triple click, no Ctrl+Z inside the field and no IME composition; word moves stop at word ends as in egui, not Windows-style word starts",P5B-222,package,open
 Game UI,not verified,"No screenshot of an Input Field selection with the caret mid-text: the Game view takes keys and pointer only in a focused window, and ui_drive ran hidden",P5B-222,small,done
+Materials,not verified,Nobody has judged the dented crack and wet patch decals in the decals sample by eye; only probes and screenshots were read,P5B-227,user,open
+Materials,not verified,"Decal cost under load 14-18 (Intel Iris Xe, 1080p Scene pass): 10 plain 2.52 ms, 10 dented 2.60; 50 plain 2.81, 50 dented 2.91; none 1.10. Rerun decal_cost_timing quiet",P5B-227,small,open
+Materials,not verified,The decal normal-map shader and texture_b_grad were not compiled through naga's HLSL output for DX12; only Vulkan and Naga WGSL validation ran,P5B-227,small,open
+Materials,not verified,No real AI client set a decal's normal_texture or roughness; MCP was checked by an in-process round trip only,P5B-227,small,open
+Materials,flaw,"A decal lit as Dielectric picks up sky reflection the Legacy-lit floor lacks, so the sample's crack walls show a faint blue rim",P5B-227,small,open
+Materials,left out,Decal Metallic has no GPU probe; only its value reaching the material is tested,P5B-227,small,open

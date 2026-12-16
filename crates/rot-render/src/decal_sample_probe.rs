@@ -237,7 +237,7 @@ fn cost_scene(count: usize, dented: bool) -> ComponentScene {
     // At 10 m with a 45 degree view the image is 8.28 m tall and 14.7 m
     // wide; a quarter of it is a 7.36 by 4.14 m area, tiled in a grid.
     let (width, depth) = (7.36_f32, 4.14_f32);
-    let columns = (count as f32 * width / depth).sqrt().ceil() as usize;
+    let columns = (count as f32 * width / depth).sqrt().ceil().max(1.0) as usize;
     let rows = count.div_ceil(columns);
     let (cell_x, cell_z) = (width / columns as f32, depth / rows as f32);
     let shine = if dented {
