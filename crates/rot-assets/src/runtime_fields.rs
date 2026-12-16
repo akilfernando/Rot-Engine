@@ -525,6 +525,12 @@ pub const NOT_FIELDS: &[(&str, &str, &str)] = &[
     ("Vehicle", "throttle", "a driving input, not a saved field"),
     ("Vehicle", "brake", "a driving input, not a saved field"),
     ("Vehicle", "steer", "a driving input, not a saved field"),
+    ("Vehicle", "handbrake", "a driving input, not a saved field"),
+    (
+        "Vehicle",
+        "automatic",
+        "a choice a script makes while driving, not a saved field",
+    ),
     ("BehaviorTree", "set", "a blackboard key"),
 ];
 
