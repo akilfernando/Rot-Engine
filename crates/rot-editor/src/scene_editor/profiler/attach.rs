@@ -269,7 +269,11 @@ impl Live {
                 State::Ended => Text::ProfileGameEnded.plain(),
             });
             if self.dropped != 0 {
-                ui.weak(format!("{} frames dropped", self.dropped))
+                let dropped = match self.dropped {
+                    1 => "1 frame dropped".to_owned(),
+                    count => format!("{count} frames dropped"),
+                };
+                ui.weak(dropped)
                     .on_hover_text(Text::ProfileDroppedTip.plain());
             }
         });

@@ -308,13 +308,23 @@ struct Peer {
     framing: Framing,
     queue: VecDeque<Frame>,
     dropped: u64,
+    /// The last frame it was given on attaching. Those recent frames make
+    /// room for new ones without counting as dropped.
+    backfill: Option<u64>,
 }
 
-fn push_bounded(queue: &mut VecDeque<Frame>, frames: &[Frame], dropped: &mut u64) {
+fn push_bounded(
+    queue: &mut VecDeque<Frame>,
+    frames: &[Frame],
+    dropped: &mut u64,
+    backfill: Option<u64>,
+) {
     for frame in frames {
         if queue.len() == QUEUE {
-            queue.pop_front();
-            *dropped += 1;
+            let old = queue.pop_front();
+            if old.is_some_and(|old| backfill.is_none_or(|last| old.id > last)) {
+                *dropped += 1;
+            }
         }
         queue.push_back(frame.clone());
     }
@@ -337,6 +347,7 @@ fn serve(listener: Listener, shared: &Shared, hello: &Value) {
                 peers.push(Peer {
                     stream,
                     framing: Framing::default(),
+                    backfill: recent.back().map(|frame: &Frame| frame.id),
                     queue: recent.clone(),
                     dropped: 0,
                 });
@@ -349,10 +360,10 @@ fn serve(listener: Listener, shared: &Shared, hello: &Value) {
                 std::mem::take(&mut queue.dropped),
             )
         };
-        push_bounded(&mut recent, &frames, &mut 0);
+        push_bounded(&mut recent, &frames, &mut 0, None);
         for peer in &mut peers {
             peer.dropped += dropped;
-            push_bounded(&mut peer.queue, &frames, &mut peer.dropped);
+            push_bounded(&mut peer.queue, &frames, &mut peer.dropped, peer.backfill);
         }
         peers.retain_mut(Peer::answer);
         shared.readers.store(peers.len(), Ordering::Release);
