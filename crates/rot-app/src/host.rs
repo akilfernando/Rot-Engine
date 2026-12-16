@@ -1836,6 +1836,66 @@ mod tests {
         assert!(reader.ask().is_err());
     }
 
+    /// Frame time of a headless Development Build host with its Profiler
+    /// on, without and then with a reader attached that asks continuously.
+    /// Run by hand: `-- --ignored --nocapture profile_link_cost`.
+    #[test]
+    #[ignore]
+    fn profile_link_cost_with_and_without_a_reader() {
+        let root = tempfile::tempdir().unwrap();
+        let ctx = egui::Context::default();
+        let mut host = test_host(ProfiledApp::new(), true);
+        host.options.capture_folder = Some(root.path().join("Sample").join("logs"));
+        host.set_profiling(true);
+        let mean = |host: &mut Host<ProfiledApp>| {
+            for _ in 0..60 {
+                profiled_pass(host, &ctx, Vec::new());
+            }
+            let start = Instant::now();
+            for _ in 0..600 {
+                profiled_pass(host, &ctx, Vec::new());
+            }
+            start.elapsed().as_secs_f64() * 1000.0 / 600.0
+        };
+        let alone = mean(&mut host);
+        let running = crate::profile_link::list(root.path()).pop().unwrap();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopped = stop.clone();
+        let reader = std::thread::spawn(move || {
+            let mut reader = crate::profile_link::Reader::connect(&running).unwrap();
+            let mut frames = 0;
+            while !stopped.load(std::sync::atomic::Ordering::Acquire) {
+                frames += reader.ask().unwrap().frames.len();
+            }
+            frames
+        });
+        let watched = mean(&mut host);
+        stop.store(true, std::sync::atomic::Ordering::Release);
+        let received = reader.join().unwrap();
+        println!(
+            "profile link cost: {alone:.3} ms/frame alone, {watched:.3} ms/frame with a reader ({received} frames received)"
+        );
+    }
+
+    /// A headless Development Build with its Profiler on, for attaching the
+    /// editor by hand or with ui_drive.py: games under ROT_PROFILE_LINK_ROOT,
+    /// served until the file ROT_PROFILE_LINK_ROOT/stop appears (10 min at most).
+    #[test]
+    #[ignore]
+    fn profile_link_serves_a_headless_build_until_stopped() {
+        let root = std::path::PathBuf::from(std::env::var_os("ROT_PROFILE_LINK_ROOT").unwrap());
+        let ctx = egui::Context::default();
+        let mut host = test_host(ProfiledApp::new(), true);
+        host.options.title = "Headless Sample".into();
+        host.options.capture_folder = Some(root.join("Headless Sample").join("logs"));
+        host.set_profiling(true);
+        let start = Instant::now();
+        while !root.join("stop").exists() && start.elapsed() < Duration::from_secs(600) {
+            profiled_pass(&mut host, &ctx, Vec::new());
+            std::thread::sleep(Duration::from_millis(16));
+        }
+    }
+
     // The overlay must observe the same post-advance scene used by the viewport.
     // A sidebar callback runs earlier and would expose an older tick here.
     #[test]

@@ -2,8 +2,10 @@
 //!
 //! The frame ring and its chart are `rot_render::profiler::Recorder`. The
 //! editor keeps its Lua callback detail beside it, one entry per frame. A
-//! capture a Development Build saved opens read-only in place of the ring.
+//! capture a Development Build saved opens read-only in place of the ring,
+//! and so do the frames of a running one the pane is attached to.
 
+mod attach;
 pub(super) mod memory;
 mod scripts;
 pub(super) use scripts::Action as ScriptAction;
@@ -42,11 +44,13 @@ enum Tab {
     Memory,
 }
 
-/// A saved capture, shown read-only.
+/// A saved capture, or a running game's frames, shown read-only.
 struct Opened {
     /// The file, game and adapter it came from.
     title: String,
     recorder: Recorder,
+    /// The running game the frames come from, when attached.
+    live: Option<attach::Live>,
 }
 
 #[derive(Default)]
@@ -65,6 +69,8 @@ pub(super) struct Profiler {
     script_frames: VecDeque<ScriptFrame>,
     script_pending: Option<ScriptPending>,
     pub(super) memory: memory::View,
+    /// Attach to Running Game.
+    attach: attach::Menu,
     /// Tests: the next `ui_for_scene` returns this, as if its button were clicked.
     #[cfg(test)]
     pub(super) click: Option<ScriptAction>,
@@ -135,8 +141,8 @@ impl Profiler {
         });
         let mut value = json!({"recording":recorder.recording(), "frame_count":recorder.frames.len(), "frame":frame});
         if let Some(opened) = &self.opened {
-            value["open_capture"] =
-                json!({"title":opened.title, "frame_count":opened.recorder.frames.len()});
+            value["open_capture"] = json!({"title":opened.title, "frame_count":opened.recorder.frames.len(),
+                "live":opened.live.as_ref().map(attach::Live::state_key)});
         }
         if let Some(taken) = self.memory.latest() {
             let snapshot = &taken.snapshot;
@@ -216,10 +222,38 @@ impl Profiler {
             .len()
             .saturating_sub(rot_render::profiler::CAPACITY);
         recorder.frames = capture.frames.into_iter().skip(skip).collect();
-        self.opened = Some(Opened { title, recorder });
+        self.opened = Some(Opened {
+            title,
+            recorder,
+            live: None,
+        });
         self.open_error = None;
         if self.tab == Tab::Scripts {
             self.tab = Tab::Overview;
+        }
+    }
+
+    /// Attach to a running Development Build: its frames fill a live,
+    /// read-only recorder drawn with the built-game tracks.
+    fn attach(&mut self, running: &rot_app::profile_link::Running) {
+        match attach::Live::attach(running) {
+            Ok(live) => {
+                let mut recorder = Recorder::default();
+                // Shows "Waiting for frames" until the first arrive.
+                recorder.set_recording(true);
+                self.opened = Some(Opened {
+                    title: live.title(),
+                    recorder,
+                    live: Some(live),
+                });
+                self.open_error = None;
+                if self.tab == Tab::Scripts {
+                    self.tab = Tab::Overview;
+                }
+            }
+            Err(error) => {
+                self.open_error = Some(format!("Couldn't attach to the game. {error}."));
+            }
         }
     }
 
@@ -425,7 +459,19 @@ impl Profiler {
         if let Some(action) = self.click.take() {
             return Some(action);
         }
+        if let Some(Opened {
+            live: Some(live),
+            recorder,
+            ..
+        }) = &mut self.opened
+        {
+            live.drain(recorder);
+            if live.attached() {
+                ui.ctx().request_repaint_after(attach::REDRAW);
+            }
+        }
         let (mut open, mut close) = (false, false);
+        let mut attach_to = None;
         let frame_label = ui
             .horizontal(|ui| {
                 if self.opened.is_some() {
@@ -433,6 +479,14 @@ impl Profiler {
                         .button(Text::ProfileCloseCapture.plain())
                         .on_hover_text("Return to the editor's frames")
                         .clicked();
+                    if let Some(Opened {
+                        live: Some(live),
+                        recorder,
+                        ..
+                    }) = &mut self.opened
+                    {
+                        live.buttons(ui, &recorder.frames);
+                    }
                 } else {
                     let recording = self.recorder.recording();
                     let (button, tip) = if recording {
@@ -447,6 +501,7 @@ impl Profiler {
                         .button(Text::ProfileOpenCapture.plain())
                         .on_hover_text("Open a capture a Development Build saved")
                         .clicked();
+                    attach_to = self.attach.ui(ui);
                 }
                 ui.selectable_value(&mut self.tab, Tab::Overview, Text::ProfileOverview.plain());
                 ui.selectable_value(
@@ -505,12 +560,21 @@ impl Profiler {
         if close {
             self.opened = None;
         }
+        if let Some(running) = attach_to {
+            self.attach(&running);
+        }
         if let Some(error) = &self.open_error {
             ui.label(error.as_str());
         }
         if let Some(opened) = &self.opened {
-            ui.weak(opened.title.as_str())
-                .on_hover_text("A saved capture; read-only");
+            let tip = match &opened.live {
+                Some(_) => Text::ProfileRunningTip.plain(),
+                None => "A saved capture; read-only",
+            };
+            ui.weak(opened.title.as_str()).on_hover_text(tip);
+            if let Some(live) = &opened.live {
+                live.status_ui(ui);
+            }
         }
         if self.tab == Tab::Memory {
             // Snapshots are their own record; they need no recorded frames.
