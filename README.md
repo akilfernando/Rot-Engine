@@ -32,7 +32,7 @@ To start your own game, choose **New Project… → Basic 3D** in the project hu
 | What you want to do | Where to start |
 | --- | --- |
 | Build a world | Sculpt terrain, paint foliage, or lay out a 2D tilemap. Turn an object hierarchy into a prefab and update its instances together. [Scene authoring](docs/guide/scene.md) |
-| Set the look | Import glTF or GLB models, edit PBR materials, and light them with an HDR sky or local lights. Open the Rot Yard gallery to see how lights, shadows and fog work together. [Lighting guide](docs/guide/look.md) · [Rot Yard](examples/rot-yard/README.md) |
+| Set the look | Import glTF or GLB models, edit PBR materials, and light them with an HDR sky or local lights. Bake a room's soft light into Light Probes or a Light Probe Volume so moving objects match it. Open the Rot Yard gallery to see how lights, shadows and fog work together. [Lighting guide](docs/guide/look.md) · [Rot Yard](examples/rot-yard/README.md) |
 | Make a scene respond | Attach Lua scripts or wire events to actions in Visual Script. Canopy Crossing's moving ferry, coin pickups and checkpoints are examples you can open and change. [Lua scripting](docs/guide/scripting.md) · [Visual Script](docs/guide/visual-scripts.md) |
 | Bring a character to life | Blend animation clips as a runner changes speed, or trigger footsteps when its feet touch the ground. [Animation guide](docs/guide/animation.md) · [Canopy Crossing walkthrough](examples/rot-platformer/README.md#how-the-sample-is-built) |
 | Score a scene | Arrange notes and patterns in Music Composer, audition the cue, and export it as MIDI or WAV. [Music Composer](docs/guide/music.md) |

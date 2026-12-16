@@ -495,6 +495,14 @@ fn beacon_workshop_sample_rolls_the_cart_into_the_kiln_room() {
         assert_eq!(probes.len(), 1, "the kiln Light Probe ships baked");
         probes[0].weight_at(point)
     };
+    // How fully the kiln room's Light Probe Volume lights a point: 1 inside
+    // its box, easing to 0 over its blend distance outside.
+    let room_light = |run: &Run, point: [f32; 3]| {
+        let frame = game(run).draw_frame();
+        let volumes = frame.hierarchy().unwrap().light_probe_volumes();
+        assert_eq!(volumes.len(), 1, "the kiln Light Probe Volume ships baked");
+        volumes[0].weight_at(point)
+    };
     let mut run = play("beacon-workshop", "workshop.scene.json");
     // The room is Static and ships its baked lighting.
     let frame = game(&run).draw_frame();
@@ -503,21 +511,51 @@ fn beacon_workshop_sample_rolls_the_cart_into_the_kiln_room() {
     let texture = rows.texture().unwrap();
     let baked = run.app().content.textures().get(texture).cloned().unwrap();
     assert_eq!(baked.format, rot_assets::TextureFormat::Rgba16Float);
+    // The volume's baked file ships too: 19 texels for each of its probes.
+    let volume = frame.hierarchy().unwrap().light_probe_volumes()[0].clone();
+    let file = run.app().content.textures().get(&volume.texture).cloned();
+    let file = file.expect("the volume's baked file");
+    assert_eq!(file.format, rot_assets::TextureFormat::Rgba16Float);
+    let probes = volume.probes.iter().product::<u32>() as usize;
+    assert!(
+        file.mips[0].bytes.len() >= probes * 19 * 8,
+        "{probes} probes"
+    );
+    // The Chrome Beacon's centre, 1.03 m above the cart: the renderer
+    // lights each mesh from the centre of its bounds.
+    let globe = |run: &Run| {
+        let [x, y, z] = at(run, "cart");
+        [x, y + 1.03, z]
+    };
     let start = at(&run, "cart");
-    assert_eq!(kiln_light(&run, start), 0.0, "the yard has the sky's light");
-    // Hold D for three seconds at three metres a second.
+    assert_eq!(
+        kiln_light(&run, globe(&run)),
+        0.0,
+        "the yard has the sky's light"
+    );
+    assert_eq!(room_light(&run, start), 0.0, "the yard has the sky's light");
+    // Hold D for three seconds at three metres a second. On the way the
+    // cart passes the kiln probe at the furnace window.
+    let mut strongest: f32 = 0.0;
     for _ in 0..ticks(3.0) {
         step_input(&mut run, axes(&[("move_x", 1.0)]));
+        strongest = strongest.max(kiln_light(&run, globe(&run)));
     }
+    assert_eq!(strongest, 1.0, "the cart passes through the kiln probe");
     let end = at(&run, "cart");
     assert_eq!(
-        kiln_light(&run, end),
-        1.0,
-        "the kiln room's light at {end:?}"
+        kiln_light(&run, globe(&run)),
+        0.0,
+        "past the kiln probe at {end:?}"
     );
-    // The cart rolls past the probe's centre (X 2.8) into the kiln room
+    assert_eq!(
+        room_light(&run, globe(&run)),
+        1.0,
+        "the room's light at {end:?}"
+    );
+    // The cart rolls past the probe's centre (X 3.2) into the kiln room
     // and stops at the east Track Stop (X 5.63).
-    assert!((2.8..5.63).contains(&end[0]), "{start:?} -> {end:?}");
+    assert!((4.4..5.63).contains(&end[0]), "{start:?} -> {end:?}");
     assert!(
         (end[1] - start[1]).abs() < 0.1,
         "stays on the track: {end:?}"
