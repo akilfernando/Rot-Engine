@@ -1076,11 +1076,21 @@ meshes: see [Generate LODs for a model](assets.md#generate-lods-for-a-model).
 
 ## Compare occlusion culling
 
-In the built-in **Lit** view, large opaque cubes can hide meshes behind
-them. The renderer checks the current view and keeps drawing geometry
-when coverage is uncertain. In dense views, meshes with more geometry
-take priority in these tests. Picking and shadow casting still use the
-scene geometry. To compare a view with culling disabled, launch the
-editor or player with `ROT_DISABLE_OCCLUSION=1`.
+In the built-in **Lit** view, large opaque objects hide meshes behind
+them. There is nothing to set up: a cube, or any other mesh of up to 256
+triangles, such as an imported wall, floor or roof piece, can hide what
+is behind it while it covers enough of the view. Each frame the eight
+largest are used. A mesh with a cutout or blended material, a skinned
+mesh and a material that moves vertices never hide anything, and only
+the faces a mesh draws count: a one-sided wall seen from behind hides
+nothing. A mesh with more than 256 triangles in the level of detail it
+is drawn with does not hide things while that level is drawn.
+
+The renderer checks the current view and keeps drawing geometry when
+coverage is uncertain. Separate pieces hide less along the joins
+between them than one mesh would. In dense views, meshes with more
+geometry take priority in these tests. Picking and shadow casting still
+use the scene geometry. To compare a view with culling disabled, launch
+the editor or player with `ROT_DISABLE_OCCLUSION=1`.
 
 Next, [write a script](scripting.md).

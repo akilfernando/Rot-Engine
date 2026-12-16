@@ -931,3 +931,10 @@ Profiling and debugging,not verified,"P5B-239 moved the Windows working-set read
 "Terrain, foliage, water",not verified,"Full-screen terrain pass at 1080p (Intel Iris Xe, under load): medians 1.62 to 1.63 ms before layer normals and 1.80 to 2.18 ms after; about +0.2 ms with a wide spread",P5B-228,small,open
 Materials,not verified,"P5B-228 made every material's Normal map binding a one-layer texture array; probes pass on Vulkan, and its cost for non-terrain materials was not measured",P5B-228,small,open
 "Terrain, foliage, water",not verified,"A layer's Normal Map and Normal Strength Undo test applies the draft directly; nobody typed or dragged the fields, and no built game was run",P5B-228,small,open
+Rendering at scale,not verified,Nobody has walked a level of imported wall pieces looking for objects that vanish wrongly with occlusion on,P5B-243,user,open
+Rendering at scale,left out,"Wall pieces are stamped one mesh at a time, so the joins between neighbouring pieces leave unmarked cells and hide less than one mesh would",P5B-243,small,open
+Rendering at scale,flaw,"A mesh occluder is ranked by its projected box; one whose box crosses the near plane is skipped whole, so a wall running past the camera hides nothing",P5B-243,small,open
+Rendering at scale,left out,"Occlusion stamps the level of detail being drawn, not the coarsest (a coarser level can stick out); a drawn level over 256 triangles hides nothing",P5B-243,small,open
+Rendering at scale,flaw,"Any surface shader whose text contains position is kept out of mesh occluders, to avoid a parse each frame; a precomputed flag would be exact",P5B-243,small,open
+Rendering at scale,not verified,"Swaying Foliage is now never hidden by occlusion and never hides anything; no test covers it",P5B-243,small,open
+Rendering at scale,not verified,"The P5B-243 wall-piece benchmark ran on Intel Iris Xe under load (load average 15 to 18); not repeated quiet or on the NVIDIA GPU",P5B-243,small,open
