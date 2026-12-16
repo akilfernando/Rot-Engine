@@ -371,7 +371,11 @@ pub(super) fn scene_packet(
         sky: scene.sky,
         sky_image: resolve_sky_image(scene, textures),
         reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
-        light_probes: crate::light_probes::Plan::new(draw.light_probes),
+        light_probes: crate::light_probes::Plan::with_volumes(
+            draw.light_probes,
+            draw.light_probe_volumes,
+            textures,
+        ),
         baked_lighting: draw.baked_lighting(textures, baked_starts),
         fog: scene.fog,
         post_process: post.cloned(),

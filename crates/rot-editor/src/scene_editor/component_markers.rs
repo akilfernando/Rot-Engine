@@ -107,6 +107,12 @@ pub(super) fn guides(
                     }
                     continue;
                 }
+                Component::LightProbeVolume(volume) => {
+                    let half = DVec3::from_array(volume.size.map(f64::from)) * 0.5;
+                    let center = DVec3::ZERO;
+                    guides.outlines.push((owner, Outline::Box { center, half }));
+                    continue;
+                }
                 // Drawn while its object is selected, like a volume.
                 Component::CameraArea(area) => {
                     let half = DVec3::from_array(area.size.map(f64::from)) * 0.5;

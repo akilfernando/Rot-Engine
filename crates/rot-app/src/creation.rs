@@ -464,6 +464,10 @@ impl DrawDependencies {
                 Component::ReflectionProbe(probe) => {
                     probe.panorama.as_ref().map(|id| (id, "Reflection Probe"))
                 }
+                Component::LightProbeVolume(volume) => volume
+                    .baked
+                    .as_ref()
+                    .map(|baked| (&baked.texture, "Light Probe Volume")),
                 Component::UiImage(image) => image.texture.as_ref().map(|id| (id, "UI")),
                 Component::ParticleSystem(system) => {
                     system.texture.as_ref().map(|id| (id, "Particle System"))

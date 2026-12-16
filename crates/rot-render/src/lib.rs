@@ -45,6 +45,7 @@ mod ibl_gpu;
 mod instancing;
 #[cfg(test)]
 mod khronos_probe;
+pub mod light_probe_volume;
 mod light_probes;
 mod lighting_gpu;
 mod local_reflections;
@@ -1723,6 +1724,8 @@ struct DrawScene<'a> {
     scene: &'a Scene,
     reflection_probes: &'a [rot_scene::ResolvedReflectionProbe],
     light_probes: &'a [rot_scene::ResolvedLightProbe],
+    /// Baked Light Probe Volumes; their files are read from the textures.
+    light_probe_volumes: &'a [rot_scene::ResolvedLightProbeVolume],
     prepared: Option<&'a rot_scene::HierarchyDraw>,
     matrices: Option<&'a [Mat4]>,
     skin_matrices: &'a [Mat4],
@@ -1781,6 +1784,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             scene,
             reflection_probes: &scene.reflection_probes,
             light_probes: &scene.light_probes,
+            light_probe_volumes: &[],
             prepared: None,
             matrices: None,
             skin_matrices: &[],
@@ -1827,6 +1831,9 @@ impl<'a> DrawScene<'a> {
             } else {
                 &frame.scene().light_probes
             },
+            light_probe_volumes: prepared
+                .filter(|_| frame.is_component_frame())
+                .map_or(&[], rot_scene::HierarchyDraw::light_probe_volumes),
             prepared,
             matrices: prepared.map(rot_scene::HierarchyDraw::matrices),
             skin_matrices: prepared.map_or(&[][..], rot_scene::HierarchyDraw::skin_matrices),
@@ -3699,7 +3706,11 @@ fn render_draw_scene_to(
             sky: scene.sky,
             sky_image: resolve_sky_image(scene, textures),
             reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
-            light_probes: light_probes::Plan::new(draw.light_probes),
+            light_probes: light_probes::Plan::with_volumes(
+                draw.light_probes,
+                draw.light_probe_volumes,
+                textures,
+            ),
             baked_lighting: draw.baked_lighting(textures, baked_starts),
             fog: scene.fog,
             post_process: post.cloned().map(|mut post| {

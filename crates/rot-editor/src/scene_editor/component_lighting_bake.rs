@@ -113,6 +113,8 @@ type Key = (u64, u64, u64, usize, usize);
 pub(super) struct Freshness {
     checked: Option<Key>,
     out_of_date: bool,
+    /// A baked Light Probe Volume no longer matches its scenery or place.
+    volumes_out_of_date: bool,
     pending: Option<(Key, Receiver<Checked>)>,
     digests: Arc<Mutex<MeshDigests>>,
     /// Entries already reported, by texture and component.
@@ -122,6 +124,16 @@ pub(super) struct Freshness {
 struct Checked {
     inputs: String,
     mismatched: Vec<String>,
+    stale_volumes: bool,
+}
+
+/// Whether the scene has a Light Probe Volume with a bake to check.
+fn has_baked_volume(scene: &ComponentScene) -> bool {
+    scene.objects.iter().any(|object| {
+        object.components.iter().any(|component| {
+            matches!(&component.kind, Component::LightProbeVolume(volume) if volume.baked.is_some())
+        })
+    })
 }
 
 /// Every core but one: the result is the same for any count.
@@ -187,11 +199,12 @@ fn trace(
     })
 }
 
-/// What a bake of `scene` would read now, and the stored entries whose
-/// meshes changed their vertex count.
+/// What a bake of `scene` would read now, the stored entries whose meshes
+/// changed their vertex count, and whether a baked Light Probe Volume no
+/// longer matches what it would read.
 fn check(
     scene: &ComponentScene,
-    baked: &BakedLighting,
+    baked: Option<&BakedLighting>,
     meshes: &rot_app::MeshMap,
     textures: &rot_app::TextureMap,
     terrains: &BTreeSet<String>,
@@ -206,13 +219,32 @@ fn check(
         &|id| terrains.contains(id),
         &mut digests,
     );
+    let world = scene.world_matrices().ok()?;
+    let stale_volumes = scene.objects.iter().zip(&world).any(|(object, world)| {
+        object
+            .components
+            .iter()
+            .any(|component| match &component.kind {
+                Component::LightProbeVolume(volume) => {
+                    volume.baked.as_ref().is_some_and(|stored| {
+                        let positions = volume.probe_positions(*world);
+                        rot_render::light_probe_volume::inputs(collected.inputs(), &positions)
+                            != stored.inputs
+                    })
+                }
+                _ => false,
+            })
+    });
     let checked = Checked {
         inputs: collected.inputs().to_owned(),
-        mismatched: collected
-            .mismatched(baked)
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
+        mismatched: baked.map_or_else(Vec::new, |baked| {
+            collected
+                .mismatched(baked)
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        }),
+        stale_volumes,
     };
     drop(collected);
     digests.trim();
@@ -257,6 +289,11 @@ impl ComponentWorkspace {
         self.session.scene().baked_lighting.is_some() && self.lighting_freshness.out_of_date
     }
 
+    /// A baked Light Probe Volume and the last check found one out of date.
+    pub(super) fn light_probes_out_of_date(&self) -> bool {
+        self.lighting_freshness.volumes_out_of_date && has_baked_volume(self.session.scene())
+    }
+
     /// `scene_lighting_bake`: bake the open scene's static scenery.
     pub(in crate::scene_editor) fn dispatch_lighting_bake(
         &mut self,
@@ -297,8 +334,13 @@ impl ComponentWorkspace {
         Ok(())
     }
 
+    /// The mesh digests bakes and the freshness check share.
+    pub(super) fn bake_digests(&self) -> Arc<Mutex<MeshDigests>> {
+        Arc::clone(&self.lighting_freshness.digests)
+    }
+
     /// Mesh assets imported from terrain files: terrain never bakes.
-    fn terrain_meshes(&self) -> BTreeSet<String> {
+    pub(super) fn terrain_meshes(&self) -> BTreeSet<String> {
         let Some(assets) = self.assets.as_ref() else {
             return BTreeSet::new();
         };
@@ -638,6 +680,7 @@ impl ComponentWorkspace {
             self.refresh();
         }
         // The bake read this scene: it is current until something changes.
+        // Light Probe Volumes saw the old lighting; the next check says so.
         self.lighting_freshness.out_of_date = false;
         Ok(next)
     }
@@ -680,13 +723,15 @@ impl ComponentWorkspace {
     /// Check the stored bake against the scene on a worker thread, once per
     /// scene and asset change. Warn once about entries the renderer drops.
     fn poll_lighting_freshness(&mut self, ctx: &egui::Context) {
-        let Some(baked) = self.session.scene().baked_lighting.clone() else {
+        let baked = self.session.scene().baked_lighting.clone();
+        if baked.is_none() && !has_baked_volume(self.session.scene()) {
             let freshness = &mut self.lighting_freshness;
             freshness.checked = None;
             freshness.out_of_date = false;
+            freshness.volumes_out_of_date = false;
             freshness.pending = None;
             return;
-        };
+        }
         let key = self.freshness_key();
         if let Some((checked, receiver)) = &self.lighting_freshness.pending {
             let checked = *checked;
@@ -695,9 +740,13 @@ impl ComponentWorkspace {
                     self.lighting_freshness.pending = None;
                     if checked == key {
                         self.lighting_freshness.checked = Some(key);
-                        self.lighting_freshness.out_of_date = result.inputs != baked.inputs;
+                        self.lighting_freshness.out_of_date = baked
+                            .as_ref()
+                            .is_some_and(|baked| result.inputs != baked.inputs);
+                        self.lighting_freshness.volumes_out_of_date = result.stale_volumes;
+                        let texture = baked.as_ref().map_or("", |baked| baked.texture.as_str());
                         for component in result.mismatched {
-                            let warned = (baked.texture.clone(), component.clone());
+                            let warned = (texture.to_owned(), component.clone());
                             if self.lighting_freshness.warned.insert(warned) {
                                 self.console.push(
                                     Level::Warning,
@@ -729,7 +778,7 @@ impl ComponentWorkspace {
             .spawn(move || {
                 if let Some(checked) = check(
                     authored.scene(),
-                    &baked,
+                    baked.as_ref(),
                     &meshes,
                     &textures,
                     &terrains,
@@ -751,7 +800,9 @@ impl ComponentWorkspace {
     pub(super) fn lighting_overlay(&mut self, ui: &mut egui::Ui, rect: egui::Rect, blocked: bool) {
         self.poll_lighting_freshness(ui.ctx());
         let progress = self.lighting_bake_progress();
-        if progress.is_none() && !self.baked_lighting_out_of_date() {
+        let lighting_stale = self.baked_lighting_out_of_date();
+        let probes_stale = self.light_probes_out_of_date();
+        if progress.is_none() && !lighting_stale && !probes_stale {
             return;
         }
         use crate::ui_kit::tokens::{RADIUS_CONTROL, SPACE_S, SPACE_XS};
@@ -794,8 +845,17 @@ impl ComponentWorkspace {
                         }
                     }
                     None => {
-                        crate::ui_kit::status_warning(ui, Text::BakeLightingOutOfDate.plain())
-                            .on_hover_text(Text::BakeLightingOutOfDateTip.plain());
+                        if lighting_stale {
+                            crate::ui_kit::status_warning(ui, Text::BakeLightingOutOfDate.plain())
+                                .on_hover_text(Text::BakeLightingOutOfDateTip.plain());
+                        }
+                        if probes_stale {
+                            crate::ui_kit::status_warning(
+                                ui,
+                                Text::LightProbeVolumeOutOfDate.plain(),
+                            )
+                            .on_hover_text(Text::LightProbeVolumeOutOfDateTip.plain());
+                        }
                     }
                 });
             });

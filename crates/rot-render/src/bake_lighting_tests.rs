@@ -298,3 +298,26 @@ fn baked_lighting_takes_emission_and_lights_from_hits() {
         "{middle}"
     );
 }
+
+#[test]
+fn a_point_inside_a_closed_block_is_buried_and_one_beside_it_is_not() {
+    let input = Input {
+        surfaces: vec![block(Vec3::splat(-1.0), Vec3::splat(1.0), Vec3::ONE)],
+        lights: Vec::new(),
+        sky: None,
+    };
+    let points = [
+        Vec3::ZERO,
+        Vec3::new(0.5, -0.9, 0.2),
+        Vec3::new(2.0, 0.0, 0.0),
+        Vec3::new(0.0, 5.0, 0.0),
+    ];
+    assert_eq!(buried(&input, &points), [true, true, false, false]);
+    let mut open = input.clone();
+    open.surfaces[0].double_sided = true;
+    assert_eq!(
+        buried(&open, &points[..1]),
+        [false],
+        "two-sided walls are seen"
+    );
+}

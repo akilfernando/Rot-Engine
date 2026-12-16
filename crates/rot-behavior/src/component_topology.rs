@@ -287,6 +287,7 @@ impl ObjectSession {
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)
                     | Component::LightProbe(_)
+                    | Component::LightProbeVolume(_)
                     | Component::Tilemap(_)
                     | Component::Water(_)
                     | Component::Decal(_) => continue,
@@ -683,6 +684,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::SpriteRenderer(_)
                 | Component::ReflectionProbe(_)
                 | Component::LightProbe(_)
+                | Component::LightProbeVolume(_)
                     | Component::Water(_)
                 | Component::Decal(_)
                 | Component::CharacterController { .. } => {}

@@ -2115,6 +2115,7 @@ impl Engine {
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)
                     | Component::LightProbe(_)
+                    | Component::LightProbeVolume(_)
                     | Component::Water(_)
                     | Component::Decal(_) => {}
                 }

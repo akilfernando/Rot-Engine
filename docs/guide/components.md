@@ -301,6 +301,18 @@ Stores baked diffuse light for the objects inside its radius. Inspector header: 
 | Intensity | `intensity` | number | Nonnegative linear diffuse multiplier. | `1.0` |
 | Lighting, Bake from Scene | `sh` | array | Nine baked [r,g,b] irradiance coefficients, or null until baked. Bake from Scene or scene_light_probe_bake fills it; an unbaked probe lights nothing. | None |
 
+## Light Probe Volume
+
+Stores baked diffuse light at a grid of probes in a box and blends it across objects inside. Inspector header: **Light Probe Volume**. Catalog type: `light_probe_volume`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Size | `size` | number[3] | Full width, height and depth of the box, each positive. The object's transform places, turns and scales it. | `[8.0,3.0,8.0]` |
+| Probes | `probes` | integer[3] | Probes along X, Y and Z, corners included: 2..8 each, at most 256 in all. | `[4,2,4]` |
+| Intensity | `intensity` | number | Nonnegative linear diffuse multiplier. | `1.0` |
+| Blend Distance | `blend_distance` | number | Nonnegative distance outside the box over which its light fades to single Light Probes or the sky. | `1.0` |
+| Lighting, Bake from Scene, {count} inside scenery, Baked file missing. Bake again. | `baked` | object | {texture,inputs}: the baked Assets/BakedLighting .hdr and what the bake read, or null. scene_light_probe_bake fills it; an unbaked volume lights nothing. | None |
+
 ## Line Renderer
 
 Draws a camera-facing ribbon through a list of points: a beam, a rope or a path. Inspector header: **Line Renderer**. Catalog type: `line_renderer`.

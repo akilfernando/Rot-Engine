@@ -3136,6 +3136,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Light { .. } => "light",
         Component::ReflectionProbe(_) => "reflection_probe",
         Component::LightProbe(_) => "light_probe",
+        Component::LightProbeVolume(_) => "light_probe_volume",
         Component::Animator { .. } => "animator",
         Component::Skin { .. } => "skin",
         Component::AudioSource(_) => "audio_source",

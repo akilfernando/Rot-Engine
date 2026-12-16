@@ -51,6 +51,9 @@ pub struct ComponentPreview {
     probe_owners: Vec<usize>,
     /// Sorted owner indices parallel to the baked, enabled Light Probes.
     light_probe_owners: Vec<usize>,
+    /// Baked, enabled Light Probe Volumes and their sorted owner indices.
+    light_probe_volumes: Vec<rot_scene::ResolvedLightProbeVolume>,
+    light_probe_volume_owners: Vec<usize>,
     /// Enabled Post Process Volumes, resolved for the Scene view's camera
     /// when it draws; none in a scene without one.
     post_volumes: Option<Box<PreviewVolumes>>,
@@ -293,6 +296,7 @@ impl ComponentPreview {
         self.skin.is_some()
             || !self.probe_owners.is_empty()
             || !self.light_probe_owners.is_empty()
+            || !self.light_probe_volume_owners.is_empty()
             || self.post_volumes.is_some()
     }
 
@@ -327,6 +331,16 @@ impl ComponentPreview {
     }
 
     fn move_owner_volumes(&mut self, owner: usize, mut place: impl FnMut(&mut DMat4)) {
+        let first = self
+            .light_probe_volume_owners
+            .partition_point(|&index| index < owner);
+        for (slot, _) in self.light_probe_volume_owners[first..]
+            .iter()
+            .enumerate()
+            .take_while(|(_, &index)| index == owner)
+        {
+            place(&mut self.light_probe_volumes[first + slot].world);
+        }
         let Some(volumes) = self.post_volumes.as_deref_mut() else {
             return;
         };
@@ -431,6 +445,7 @@ impl ComponentPreview {
             scene: &self.scene,
             reflection_probes: &self.scene.reflection_probes,
             light_probes: &self.scene.light_probes,
+            light_probe_volumes: &self.light_probe_volumes,
             prepared: None,
             particles: None,
             sprites: self.sprites.as_deref(),
@@ -918,6 +933,8 @@ pub fn project_editor_keeping_lights(
     let mut skin_bindings = Vec::new();
     let mut probe_owners = Vec::new();
     let mut light_probe_owners = Vec::new();
+    let mut light_probe_volumes = Vec::new();
+    let mut light_probe_volume_owners = Vec::new();
     let mut post_volumes = Vec::new();
     let mut post_volume_owners = Vec::new();
     let object_indices: BTreeMap<&str, usize> = component_scene
@@ -980,6 +997,7 @@ pub fn project_editor_keeping_lights(
                         Component::Light { .. }
                             | Component::ReflectionProbe(_)
                             | Component::LightProbe(_)
+                            | Component::LightProbeVolume(_)
                     ))
         }) {
             match &component.kind {
@@ -1065,6 +1083,12 @@ pub fn project_editor_keeping_lights(
                     if let Some(descriptor) = probe.resolve(&component.id, world[index]) {
                         light_probe_owners.push(index);
                         scene.light_probes.push(descriptor);
+                    }
+                }
+                Component::LightProbeVolume(volume) => {
+                    if let Some(descriptor) = volume.resolve(&component.id, world[index]) {
+                        light_probe_volume_owners.push(index);
+                        light_probe_volumes.push(descriptor);
                     }
                 }
                 Component::Tilemap(tilemap) => {
@@ -1266,6 +1290,8 @@ pub fn project_editor_keeping_lights(
             skin,
             probe_owners,
             light_probe_owners,
+            light_probe_volumes,
+            light_probe_volume_owners,
             post_volumes: (!post_volume_owners.is_empty()).then(|| {
                 Box::new(PreviewVolumes {
                     frames: post_volumes,
@@ -1666,6 +1692,7 @@ mod tests {
             scene: preview.scene(),
             reflection_probes: &[],
             light_probes: &[],
+            light_probe_volumes: &[],
             prepared: None,
             particles: None,
             sprites: None,
