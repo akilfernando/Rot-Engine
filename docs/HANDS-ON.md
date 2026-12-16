@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 108 open rows of size `user` in
+This covers all 109 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (93 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (94 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 288 minutes of checks plus
+  grouped so each project is opened once. About 292 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 108 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, D5, E5, F4, F5, G10, G11, G12, K5, P3, S2, W1, X1, Y1, Z1, AA1, AB1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, D5, E5, F4, F5, G10, G11, G12, K5, P3, S2, W1, X1, Y1, Z1, AA1, AB1, AC1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -691,6 +691,16 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/runner-wave ~
 - Do: 1. Select **Runner** and click **Edit Graph…** beside Entry State in the Animator. 2. Drag the **Wave** box somewhere else. 3. Right-click empty graph space and choose **Add State**. 4. Drag from the edge of **Run** to the new box. 5. Click the new arrow and press Delete, then click the new box and press Delete. 6. Press Ctrl+Z four times. 7. Press **Play** and click **Wave** in the Game view.
 - Works: The box follows the pointer and stays where dropped. The drag from Run's edge draws an arrow to the new box, and the Inspector's transition list gains the same row. Each Ctrl+Z undoes one whole edit: the box returns, the arrow returns, the arrow goes, the state goes. In Play the running state is lit and the arrow fills while it cross-fades; the graph cannot be edited.
 - Fault: A drag moves the view instead of the box, an arrow lands on the wrong box, one edit needs more than one Ctrl+Z, the Inspector list and the graph disagree, or nothing lights in Play. Say also whether boxes and arrows are easy to hit and whether the layout reads well.
+
+## AC. Timeline Files copy (`~/rot-hands-on/timeline-files`, open `yard.scene.json`)
+
+In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/timeline-files ~/rot-hands-on/`.
+
+### AC1. Timeline and cinematics — Nobody has dragged a Timeline file's keys in the Timeline pane by hand or watched a second open scene pick up the change (4 min)
+- Open: the copy. Needs an editor installed from main after P5B-230.
+- Do: 1. Select **Director** and choose **Open in Timeline** on its Timeline card; read the pane's header. 2. Drag the **Gate** row's key at 2.5 s to about 3 s and release. 3. Press Ctrl+Z, then Ctrl+Shift+Z. 4. Press **Record**, move **Gate** with the gizmo, and press Ctrl+Z once. 5. Open `dock.scene.json` (File → Open Scene), select its **Director** and choose **Open in Timeline**.
+- Works: The header reads **Timeline File Gate · 2 scenes play it** with a Duration. The key follows the pointer and stays where dropped; the scene is not marked changed. One Ctrl+Z puts the key back and the redo moves it again. One Ctrl+Z after the recorded move undoes both the move and its key. In the dock scene the **Hatch** row shows the key where the yard left it.
+- Fault: The pane says the file cannot be edited, the key snaps back, an edit needs more than one Ctrl+Z, the yard scene is marked changed by a key drag, or the dock scene shows the old key time. Say also whether the header makes it clear enough that the edit changes every scene that plays the file.
 
 ## Decisions and things only you can supply
 

@@ -2882,12 +2882,14 @@ impl ComponentWorkspace {
             self.inspector_error = None;
             return true;
         }
+        let revision = self.session.revision();
         let result = self.draft_objects().and_then(|mut objects| {
             self.record_keys(&mut objects);
             self.commit_inspector_objects(objects)
         });
         match result {
             Ok(_) => {
+                self.finish_record(revision);
                 self.refresh();
                 true
             }
@@ -3851,6 +3853,7 @@ impl ComponentWorkspace {
             Ok(next) if next != revision => {
                 self.session
                     .label_edit(revision, menu.action.label().plain());
+                self.finish_record(revision);
                 self.refresh();
             }
             Ok(_) => {}
