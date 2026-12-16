@@ -80,9 +80,15 @@ mod runtime_look_at;
 mod runtime_shake;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
 mod component_topology;
+mod editor_canvas;
 mod editor_gizmos;
 mod editor_script;
 mod editor_script_shortcut;
+pub use editor_canvas::{
+    draw_editor_inspector, draw_editor_panel, CanvasAlign, CanvasColor, CanvasShape, EditorDrawing,
+    EditorDrawingPass, EditorInspectorDrawObject, EditorPanelDrawContext, DEFAULT_CANVAS_HEIGHT,
+    MAX_CANVAS_HEIGHT, MAX_CANVAS_SHAPES, MAX_CANVAS_TEXT_BYTES, MIN_CANVAS_HEIGHT,
+};
 pub use editor_gizmos::{
     draw_editor_gizmos, EditorGizmoHandle, EditorGizmoLimit, EditorGizmoObject, EditorGizmoPass,
     EditorGizmoRoom, EditorHandleKind, EditorHandleValue, MAX_GIZMO_HANDLES, MAX_GIZMO_OBJECTS,
@@ -90,10 +96,10 @@ pub use editor_gizmos::{
 };
 pub use editor_script::{
     inspect_editor_script, run_editor_handle, run_editor_panel_script, run_editor_script,
-    EditorScriptContext, EditorScriptDeclaration, EditorScriptGizmos, EditorScriptHost,
-    EditorScriptInspector, EditorScriptPanel, EditorScriptReportKind, EditorScriptReportLine,
-    EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS, MAX_EDITOR_SCRIPT_ARGUMENTS,
-    MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
+    EditorScriptContext, EditorScriptDeclaration, EditorScriptDrawing, EditorScriptGizmos,
+    EditorScriptHost, EditorScriptInspector, EditorScriptPanel, EditorScriptReportKind,
+    EditorScriptReportLine, EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS,
+    MAX_EDITOR_SCRIPT_ARGUMENTS, MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
 mod game_vars;
 pub use game_vars::GameVars;

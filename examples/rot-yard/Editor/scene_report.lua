@@ -1,7 +1,8 @@
 -- Window → Script Panels → Scene Report: list the objects that draw a mesh
 -- but have no collider, so the player would walk through them. Refresh
 -- lists them; Select Them also selects them. Click a row to select one.
--- Neither button changes the scene, so neither leaves an Undo step.
+-- Neither button changes the scene, so neither leaves an Undo step. A bar
+-- chart under the buttons shows the two counts.
 
 local MAX_OBJECTS = 900 -- each object costs one editor.call; a run makes at most 1024
 
@@ -46,9 +47,41 @@ local function unprotected(editor)
     end
 end
 
+-- A bar for each count the last run reported. It draws again when the
+-- report changes, and has no editor table, so it cannot change the scene.
+local function chart(canvas, context)
+    local counts = {}
+    for _, line in ipairs(context.report) do
+        if line.kind == "row" then
+            local value = tonumber(line.value:match("%d+")) or 0
+            counts[#counts + 1] = { label = line.text, value = value }
+        end
+    end
+    if #counts == 0 then
+        canvas.text(canvas.width / 2, canvas.height / 2, "Press Refresh to count",
+            { align = "center", color = "weak" })
+        return
+    end
+    local most = 1
+    for _, count in ipairs(counts) do
+        most = math.max(most, count.value)
+    end
+    local left = math.min(130, canvas.width * 0.4)
+    local room = canvas.width - left - 48
+    local row = canvas.height / #counts
+    for n, count in ipairs(counts) do
+        local middle = (n - 1) * row + row / 2
+        local length = math.max(room * count.value / most, 1)
+        canvas.text(8, middle, count.label, { color = "weak" })
+        canvas.rect(left, middle - row / 2 + 6, length, row - 12,
+            { fill = true, color = n == 1 and "accent" or "warning" })
+        canvas.text(left + length + 6, middle, count.value)
+    end
+end
+
 return {
     name = "Scene Report",
-    panel = { buttons = { "Refresh", "Select Them" } },
+    panel = { buttons = { "Refresh", "Select Them" }, height = 64, draw = chart },
     run = function(editor, args, context)
         local found, partial, checked = unprotected(editor)
         editor.report_heading("Meshes Without Colliders")

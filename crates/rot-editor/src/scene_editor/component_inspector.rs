@@ -1364,6 +1364,18 @@ pub(super) fn components(
                     }) {
                         editor_script = Some(click);
                     }
+                    if let Some(info) = info {
+                        use super::component_workspace::editor_scripts::canvas;
+                        let section = canvas::Section {
+                            source: &info.source,
+                            object: &draft_id,
+                            name: &draft_name,
+                            component: &component.id,
+                            declared,
+                            saved: &binding.properties,
+                        };
+                        canvas::inspector_drawings(ui, script_buttons.scripts(), section);
+                    }
                     if declared.is_none() {
                         use super::component_workspace::component_property::{
                             self, AddChoice, Kind, Request,

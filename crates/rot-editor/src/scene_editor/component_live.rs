@@ -1,7 +1,11 @@
 //! Live inspection and editing of the running/paused Play snapshot (`Play Values`).
 use super::component_inspector::{self, TransformEdit};
 use super::component_workspace::{
-    component_audio, component_game_ui, component_particles, viewport_transform::PointerRelease,
+    component_audio,
+    component_declared_properties::Metadata,
+    component_game_ui, component_particles,
+    editor_scripts::{canvas, EditorScripts},
+    viewport_transform::PointerRelease,
 };
 use crate::behavior_worker::{Frame, RunKey};
 use crate::{strings::Text, ui_kit};
@@ -9,7 +13,7 @@ use eframe::egui;
 use rot_behavior::{LiveAnimatorParamPatch, LiveComponentPatch, RuntimeParamValue};
 use rot_scene::component_scene::{CameraView, Component, ObjectNode, TransformLens};
 use rot_scene::{PropertyValue, StateValue, Transform};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(Default)]
 pub(super) struct LiveInspectorState {
@@ -352,6 +356,7 @@ pub(super) fn show(
     runtime: Option<usize>,
     assets: Option<&rot_assets::AssetStore>,
     layers: &rot_scene::sorting_layers::SortingLayers,
+    (scripts, declared): (&EditorScripts, &BTreeMap<String, Metadata>),
     state: &mut LiveInspectorState,
 ) -> LiveOutcome {
     let mut outcome = LiveOutcome::default();
@@ -843,6 +848,35 @@ pub(super) fn show(
                                         value,
                                         &mut state.text_draft,
                                     );
+                                }
+                                // Play names the script by its own id; the
+                                // scene's Script names the asset.
+                                let source_id = authored
+                                    .and_then(|object| {
+                                        object.components.iter().find(|item| item.id == comp_id)
+                                    })
+                                    .and_then(|item| match &item.kind {
+                                        Component::Script { binding, .. } => {
+                                            Some(binding.source_id.clone())
+                                        }
+                                        _ => None,
+                                    })
+                                    .unwrap_or_else(|| binding.source_id.clone());
+                                if let Some(info) =
+                                    assets.and_then(|store| store.asset_info(&source_id))
+                                {
+                                    let section = canvas::Section {
+                                        source: &info.source,
+                                        object: &live.id,
+                                        name: &live.name,
+                                        component: &comp_id,
+                                        declared: declared
+                                            .get(&source_id)
+                                            .and_then(|metadata| metadata.as_ref().as_ref().ok())
+                                            .and_then(Option::as_ref),
+                                        saved: &binding.properties,
+                                    };
+                                    canvas::inspector_drawings(ui, scripts, section);
                                 }
                                 if let Some(runtime_state) = frame.state.binding(&component.id) {
                                     if !runtime_state.is_empty() {

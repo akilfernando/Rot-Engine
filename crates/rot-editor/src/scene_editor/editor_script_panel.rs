@@ -22,6 +22,9 @@ pub(super) struct Panel {
     choice: Option<String>,
     /// Each panel script's last report, by file.
     reports: HashMap<String, Report>,
+    /// Successful runs so far, which a panel drawing reads to tell that the
+    /// report changed.
+    runs: u64,
     /// The last frame the pane was drawn. A gap means it has just been
     /// shown, which rereads the folder.
     shown_frame: Option<u64>,
@@ -44,8 +47,18 @@ struct Report {
 impl Panel {
     /// A successful run's report replaces the last one.
     pub(super) fn succeeded(&mut self, file: &str, lines: Vec<EditorScriptReportLine>) {
+        self.runs += 1;
         self.reports
             .insert(file.to_owned(), Report { lines, error: None });
+    }
+
+    /// The count of successful runs and this file's last report lines.
+    pub(super) fn report_lines(&self, file: &str) -> (u64, &[EditorScriptReportLine]) {
+        let lines = self
+            .reports
+            .get(file)
+            .map_or(&[][..], |report| report.lines.as_slice());
+        (self.runs, lines)
     }
 
     /// A failed run keeps the last report and shows why it failed.
@@ -136,6 +149,7 @@ impl ComponentWorkspace {
             .unwrap_or_default();
         let mut values = self.editor_scripts.arguments(&file, declaration);
         let hints = declaration.argument_hints.clone();
+        let drawing = declaration.panel_draw;
 
         egui::ComboBox::from_id_salt("script-panels-choice")
             .selected_text(&name)
@@ -160,6 +174,10 @@ impl ComponentWorkspace {
         }
         if let Some(button) = pressed {
             self.queue_panel_run(file.clone(), button, ui.ctx());
+        }
+        if let Some(drawing) = drawing {
+            ui.add_space(ui_kit::tokens::SPACE_S);
+            self.panel_drawing(ui, &file, &name, drawing);
         }
 
         ui.add_space(ui_kit::tokens::SPACE_S);
