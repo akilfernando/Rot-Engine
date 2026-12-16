@@ -30,6 +30,12 @@ Usage: rot-player [OPTIONS]
                         (a Development Build starts this way without the flag)
   --debug-draw          Draw the lines and shapes scripts draw with host.debug;
                         ROT_DEBUG_DRAW=1 does the same. Off by default
+  --play-player N       With --play-players M: this game is player N of M (1-4)
+  --play-players M      of an editor Play; scripts read host.net.play_player.
+                        With --headless the run also networks, ticks in real
+                        time and reports net_owners
+  --mute                Play no sound
+  --title-suffix TEXT   Add \" - TEXT\" to the window title
   -h, --help            Show help
 
 Creation mode reads app.json and resources relative to its directory, uses the
@@ -54,6 +60,22 @@ struct Options {
     commands: Option<PathBuf>,
     hud_activations: Option<PathBuf>,
     debug_draw: bool,
+    /// `--play-player N --play-players M`: player N of M of an editor Play.
+    play: Option<(u8, u8)>,
+    mute: bool,
+    title_suffix: Option<String>,
+}
+
+/// The most players an editor Play starts, the editor included.
+const MAX_PLAY_PLAYERS: u8 = 4;
+const MAX_TITLE_SUFFIX_BYTES: usize = 64;
+
+fn play_number(flag: &str, value: &str) -> Result<u8, String> {
+    value
+        .parse::<u8>()
+        .ok()
+        .filter(|n| (1..=MAX_PLAY_PLAYERS).contains(n))
+        .ok_or_else(|| format!("{flag} needs 1–{MAX_PLAY_PLAYERS}."))
 }
 
 fn parse() -> Result<Option<Options>, String> {
@@ -63,6 +85,7 @@ fn parse() -> Result<Option<Options>, String> {
 fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>, String> {
     let mut options = Options::default();
     let mut args = args.into_iter();
+    let (mut play_player, mut play_players) = (None, None);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => return Ok(None),
@@ -70,6 +93,31 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
             "--development" => options.development = true,
             "--play-check" => options.play_check = true,
             "--debug-draw" => options.debug_draw = true,
+            "--mute" => options.mute = true,
+            "--play-player" | "--play-players" | "--title-suffix" => {
+                let value = args
+                    .next()
+                    .ok_or_else(|| format!("{arg} requires a value. See --help."))?;
+                let slot = match arg.as_str() {
+                    "--play-player" => &mut play_player,
+                    "--play-players" => &mut play_players,
+                    _ => {
+                        if value.is_empty()
+                            || value.len() > MAX_TITLE_SUFFIX_BYTES
+                            || value.chars().any(char::is_control)
+                        {
+                            return Err(format!(
+                                "--title-suffix needs 1–{MAX_TITLE_SUFFIX_BYTES} bytes of text on one line."
+                            ));
+                        }
+                        options.title_suffix = Some(value);
+                        continue;
+                    }
+                };
+                if slot.replace(play_number(&arg, &value)?).is_some() {
+                    return Err(format!("Use one {arg}."));
+                }
+            }
             "--ticks" | "--frames" | "--creation" | "--input-frames" | "--commands"
             | "--hud-activations" => {
                 let value = args
@@ -112,10 +160,21 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
             _ => return Err(format!("Unknown option {arg:?}. See --help.")),
         }
     }
+    options.play = match (play_player, play_players) {
+        (None, None) => None,
+        (Some(player), Some(players)) if player <= players => Some((player, players)),
+        (Some(_), Some(_)) => {
+            return Err("--play-player cannot be more than --play-players.".into())
+        }
+        _ => return Err("Use --play-player and --play-players together.".into()),
+    };
     if options.play_check
         && (options.headless
             || options.development
             || options.debug_draw
+            || options.play.is_some()
+            || options.mute
+            || options.title_suffix.is_some()
             || options.frames.is_some()
             || options.ticks.is_some()
             || options.input_frames.is_some()
@@ -278,6 +337,7 @@ fn headless_runtime(
     path: Option<&Path>,
     commands_path: Option<&Path>,
     hud_activations_path: Option<&Path>,
+    real_time: bool,
 ) -> Result<HeadlessRun, String> {
     let frames = if app.has_scene_routes() {
         read_action_frames(path, ticks)?
@@ -308,7 +368,14 @@ fn headless_runtime(
     // A game that quits, or pauses in its Game UI and waits for the player,
     // takes no further input: the replay ends there and still reports.
     let mut ended = "ticks";
-    for _ in 0..ticks {
+    // An extra player of editor Play keeps time with the editor's game, so
+    // its session's pings and joins see real seconds.
+    let started = std::time::Instant::now();
+    for tick in 0..ticks {
+        if real_time {
+            let due = started + dt.saturating_mul(u32::try_from(tick).unwrap_or(u32::MAX));
+            std::thread::sleep(due.saturating_duration_since(std::time::Instant::now()));
+        }
         if runtime.app().quit_requested() {
             ended = "quit";
             break;
@@ -409,7 +476,14 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let root = ResourceRoot::new(parent)?;
-    let manifest = CreationManifest::load(&root)?;
+    let mut manifest = CreationManifest::load(&root)?;
+    if let Some(suffix) = &options.title_suffix {
+        let title = manifest.player.effective_title(&manifest.title);
+        manifest.player.title = Some(format!("{title} - {suffix}"));
+    }
+    // Player 2 and later of an editor Play share the game's folders with
+    // player 1's built copy; like editor Play, they write no log.
+    let extra_player = options.play.is_some_and(|(player, _)| player > 1);
     let player_icon = if options.headless {
         None
     } else {
@@ -435,10 +509,16 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         tick_duration,
     )?;
     app.set_debug_draw(debug_draw_requested(&options));
+    if let Some((player, players)) = options.play {
+        app.set_play_players(player, players);
+    }
+    if options.mute {
+        app.set_audio_muted(true);
+    }
     let game_name = manifest.save_game_name();
     // The Profiler's Save Capture writes beside the log.
     let mut capture_folder = None;
-    if !options.headless {
+    if !options.headless && !extra_player {
         let path = start_log(
             &manifest,
             descriptor,
@@ -510,7 +590,9 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     if let Some(route) = transition {
         app.set_start_transition(root, route);
     }
-    if !options.headless {
+    // A headless run stays offline unless it is a player of editor Play.
+    let networked = !options.headless || options.play.is_some();
+    if networked {
         // Every copy of a game, and editor Play of its project, shares the
         // name searches match on.
         app.enable_network(rot_app::Discovery::for_game(&game_name));
@@ -536,6 +618,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             options.input_frames.as_deref(),
             options.commands.as_deref(),
             options.hud_activations.as_deref(),
+            options.play.is_some(),
         )?;
         let app = runtime.app();
         let mut output = serde_json::json!({
@@ -564,6 +647,14 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         });
         if let Some(world_matrices) = app.world_matrices_json() {
             output["world_matrices"] = world_matrices;
+        }
+        if options.play.is_some() {
+            output["net_owners"] = serde_json::json!(app.net_owners().map(|owners| {
+                owners
+                    .into_iter()
+                    .map(|(id, (peer, mine))| (id, serde_json::json!({"peer": peer, "mine": mine})))
+                    .collect::<serde_json::Map<_, _>>()
+            }));
         }
         if routed {
             output["transition_phase"] = serde_json::json!(if app.switched_scene() {
@@ -844,6 +935,63 @@ mod tests {
         ] {
             assert!(options(&invalid).is_err(), "accepted invalid {invalid:?}");
         }
+    }
+
+    // P5B-242: the flags editor Play passes to each extra player.
+    #[test]
+    fn play_player_flags_come_together_and_keep_other_flags_meaning() {
+        let extra = options(&[
+            "--play-player",
+            "2",
+            "--play-players",
+            "3",
+            "--mute",
+            "--title-suffix",
+            "Player 2",
+        ])
+        .unwrap()
+        .unwrap();
+        assert_eq!(extra.play, Some((2, 3)));
+        assert!(extra.mute);
+        assert_eq!(extra.title_suffix.as_deref(), Some("Player 2"));
+        assert!(!extra.headless);
+        let headless = options(&[
+            "--headless",
+            "--ticks",
+            "600",
+            "--play-player",
+            "2",
+            "--play-players",
+            "2",
+        ])
+        .unwrap()
+        .unwrap();
+        assert!(headless.headless && headless.play == Some((2, 2)));
+        let plain = options(&[]).unwrap().unwrap();
+        assert!(plain.play.is_none() && !plain.mute && plain.title_suffix.is_none());
+        for invalid in [
+            vec!["--play-player", "2"],
+            vec!["--play-players", "2"],
+            vec!["--play-player", "3", "--play-players", "2"],
+            vec!["--play-player", "0", "--play-players", "2"],
+            vec!["--play-player", "1", "--play-players", "5"],
+            vec!["--play-player", "x", "--play-players", "2"],
+            vec![
+                "--play-player",
+                "1",
+                "--play-player",
+                "1",
+                "--play-players",
+                "2",
+            ],
+            vec!["--title-suffix", ""],
+            vec!["--title-suffix", "a\nb"],
+            vec!["--play-check", "--mute"],
+            vec!["--play-check", "--play-player", "1", "--play-players", "1"],
+        ] {
+            assert!(options(&invalid).is_err(), "accepted invalid {invalid:?}");
+        }
+        assert!(options(&["--title-suffix", &"x".repeat(65)]).is_err());
     }
 
     #[test]

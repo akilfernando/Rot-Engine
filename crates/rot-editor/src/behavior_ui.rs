@@ -2222,6 +2222,9 @@ pub(super) struct RuntimeUi {
     /// A test's Play renders its sound into memory.
     #[cfg(test)]
     offline_audio: bool,
+    /// Players beside Play (0 reads as 1), given to each new worker; the
+    /// editor's game is player 1 of them.
+    play_players: u8,
     /// The Game view's Language preview, given to each new Play.
     preview_language: Option<String>,
     /// The Audio Mixer pane's Mute and Solo, given to each new worker.
@@ -2850,6 +2853,23 @@ impl RuntimeUi {
         }
     }
 
+    /// Players beside Play: scripts in the editor's game read it as
+    /// `host.net.play_players`. A change while stopped makes the next Play
+    /// start from a fresh Reset, which reads it.
+    pub(super) fn set_play_players(&mut self, players: u8) {
+        let players = players.max(1);
+        if self.play_players.max(1) == players {
+            return;
+        }
+        self.play_players = players;
+        if let Some(worker) = &self.worker {
+            worker.set_play_players(players);
+        }
+        if !self.in_play_mode() && !self.playing {
+            self.ready = false;
+        }
+    }
+
     /// The Game view's Language preview: the next Play starts in this column
     /// over the saved choice. `None` is the project's normal start.
     pub(super) fn set_preview_language(&mut self, language: Option<String>) {
@@ -2969,6 +2989,7 @@ impl RuntimeUi {
             worker.observe_gamepad(self.input_control.gamepad_connected);
             worker.observe_pad_slots(self.input_control.pad_slots);
             worker.set_audio_muted(self.audio_muted);
+            worker.set_play_players(self.play_players.max(1));
             worker.set_audio_monitor(self.bus_monitor.clone());
             #[cfg(test)]
             if self.offline_audio {

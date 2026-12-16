@@ -910,6 +910,11 @@ pub(super) struct Preferences {
     pub reload_editor_scripts_on_save: bool,
     /// View Presets → Script Gizmos: draw editor scripts' gizmos.
     pub script_gizmos: bool,
+    /// Players beside Play, for each project folder that uses more than
+    /// one, newest first.
+    pub play_players: Vec<(PathBuf, u8)>,
+    /// Play's extra game windows make no sound.
+    pub mute_extra_players: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -986,6 +991,8 @@ impl Default for Preferences {
             scene_2d: false,
             reload_editor_scripts_on_save: true,
             script_gizmos: true,
+            play_players: Vec::new(),
+            mute_extra_players: true,
             scale: 1.0,
             movement_speed: 4.0,
             recent: Vec::new(),
@@ -1157,6 +1164,16 @@ impl Preferences {
             value["game_resolution"] = json!({"width": width, "height": height});
         }
         value["script_gizmos"] = json!(self.script_gizmos);
+        if !self.play_players.is_empty() {
+            value["play_players"] = json!(self
+                .play_players
+                .iter()
+                .map(|(project, players)| json!({"project": project, "players": players}))
+                .collect::<Vec<_>>());
+        }
+        if !self.mute_extra_players {
+            value["mute_extra_players"] = json!(false);
+        }
         value
     }
     fn json_without_icon_kinds(&self) -> Value {
@@ -1216,16 +1233,19 @@ impl Preferences {
             "game_resolution",
             "mute_game_audio",
             "script_gizmos",
+            "play_players",
+            "mute_extra_players",
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
         // style, animate_rot_logo, Scene and Game view preferences and
         // show_version_control, reload_editor_scripts_on_save,
-        // hidden_scene_icons, game_resolution, mute_game_audio and script_gizmos are
+        // hidden_scene_icons, game_resolution, mute_game_audio, script_gizmos,
+        // play_players and mute_extra_players are
         // optional later fields. themed_wording
         // is accepted and ignored: files saved before wording became the
         // same in every style still carry it.
-        if !(keys.len() - 18..=keys.len()).contains(&map.len())
+        if !(keys.len() - 20..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -1504,6 +1524,12 @@ impl Preferences {
             script_gizmos: v.get("script_gizmos").map_or(Ok(true), |value| {
                 value.as_bool().ok_or("Invalid Script Gizmos preference.")
             })?,
+            play_players: v.get("play_players").map_or(Ok(Vec::new()), play_players)?,
+            mute_extra_players: v.get("mute_extra_players").map_or(Ok(true), |value| {
+                value
+                    .as_bool()
+                    .ok_or("Invalid Mute Extra Players preference.")
+            })?,
             scale: number("ui_scale", 0.75, 2.0)?,
             movement_speed: number("movement_speed", 0.05, 1000.0)?,
             recent,
@@ -1514,6 +1540,40 @@ impl Preferences {
         })
     }
 }
+/// Players beside Play by project folder: `[{"project": PATH, "players":
+/// 2..4}]`, at most ten, each folder once.
+fn play_players(value: &Value) -> Result<Vec<(PathBuf, u8)>, String> {
+    let invalid = || "Invalid play_players preference.".to_string();
+    let entries = value
+        .as_array()
+        .filter(|entries| entries.len() <= MAX_PLAY_PLAYER_PROJECTS)
+        .ok_or_else(invalid)?;
+    let mut result: Vec<(PathBuf, u8)> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let project = entry["project"]
+            .as_str()
+            .filter(|path| path.len() <= 4096)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or_else(invalid)?;
+        let players = entry["players"]
+            .as_u64()
+            .and_then(|players| u8::try_from(players).ok())
+            .filter(|players| (2..=4).contains(players))
+            .ok_or_else(invalid)?;
+        if entry.as_object().is_none_or(|object| object.len() != 2)
+            || result.iter().any(|(old, _)| old == &project)
+        {
+            return Err(invalid());
+        }
+        result.push((project, players));
+    }
+    Ok(result)
+}
+
+/// Projects whose Players choice is remembered.
+const MAX_PLAY_PLAYER_PROJECTS: usize = 10;
+
 /// A fixed Game view size: `{"width": W, "height": H}`, each 16 to 4096.
 fn game_resolution(value: &Value) -> Result<[u32; 2], String> {
     let invalid = || {
@@ -1699,6 +1759,7 @@ impl Workspace {
     fn mute_when_driven(&mut self, driven: bool) {
         if driven {
             self.prefs.mute_game_audio = true;
+            self.prefs.mute_extra_players = true;
         }
     }
     fn at(path: Option<PathBuf>) -> Self {
@@ -2017,6 +2078,34 @@ impl Workspace {
         self.prefs.cameras.truncate(10);
         self.dirty = true;
     }
+    /// Players beside Play for the project in `root`: 1 unless set.
+    pub fn play_players(&self, root: &Path) -> u8 {
+        self.prefs
+            .play_players
+            .iter()
+            .find(|(project, _)| project == root)
+            .map_or(1, |(_, players)| *players)
+    }
+
+    /// Remember Players for the project in `root`, in the editor's own
+    /// settings: 1 forgets the project.
+    pub fn set_play_players(&mut self, root: &Path, players: u8) {
+        if self.play_players(root) == players {
+            return;
+        }
+        self.prefs
+            .play_players
+            .retain(|(project, _)| project != root);
+        if players > 1 {
+            self.prefs
+                .play_players
+                .insert(0, (root.to_path_buf(), players.min(4)));
+            self.prefs.play_players.truncate(MAX_PLAY_PLAYER_PROJECTS);
+        }
+        self.dirty = true;
+        self.flush();
+    }
+
     pub fn remember(&mut self, path: &Path) {
         if self.stage_recent(path) {
             self.flush();
@@ -2756,6 +2845,48 @@ mod tests {
         };
         let saved = serde_json::to_vec(&prefs.json()).unwrap();
         assert!(!Preferences::parse(&saved).unwrap().script_gizmos);
+    }
+
+    #[test]
+    fn play_players_preference_is_kept_per_project_and_checked() {
+        let defaults = Preferences::default();
+        assert!(defaults.json().get("play_players").is_none());
+        assert!(defaults.json().get("mute_extra_players").is_none());
+        let parsed = Preferences::parse(&serde_json::to_vec(&defaults.json()).unwrap()).unwrap();
+        assert!(parsed.play_players.is_empty() && parsed.mute_extra_players);
+
+        let folder = tempfile::tempdir().unwrap();
+        let (a, b) = (folder.path().join("a"), folder.path().join("b"));
+        let mut workspace = Workspace::at_for_test(folder.path().join("editor.json"));
+        assert_eq!(workspace.play_players(&a), 1);
+        workspace.set_play_players(&a, 3);
+        workspace.set_play_players(&b, 2);
+        workspace.prefs.mute_extra_players = false;
+        workspace.changed();
+        workspace.flush();
+        let saved = std::fs::read(folder.path().join("editor.json")).unwrap();
+        let loaded = Workspace::at_for_test(folder.path().join("editor.json"));
+        assert_eq!((loaded.play_players(&a), loaded.play_players(&b)), (3, 2));
+        assert!(!loaded.prefs.mute_extra_players);
+        workspace.set_play_players(&a, 1);
+        assert_eq!(workspace.prefs.play_players, vec![(b.clone(), 2)]);
+
+        let with = |players: serde_json::Value| {
+            let mut value: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+            value["play_players"] = players;
+            Preferences::parse(&serde_json::to_vec(&value).unwrap())
+        };
+        assert!(with(json!([{"project": b, "players": 4}])).is_ok());
+        for bad in [
+            json!([{"project": b, "players": 5}]),
+            json!([{"project": b, "players": 1}]),
+            json!([{"project": "relative", "players": 2}]),
+            json!([{"project": b, "players": 2}, {"project": b, "players": 3}]),
+            json!([{"project": b, "players": 2, "extra": 1}]),
+            json!(vec![json!({"project": b, "players": 2}); 11]),
+        ] {
+            assert!(with(bad.clone()).is_err(), "{bad}");
+        }
     }
 
     #[test]

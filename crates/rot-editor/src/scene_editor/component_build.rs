@@ -33,6 +33,7 @@ use std::time::{Duration, Instant};
 mod cook;
 mod notice;
 mod play_check;
+pub(super) mod play_players;
 mod project_request;
 mod publish;
 mod requested;
@@ -3790,6 +3791,10 @@ mod timeline_clip_build_test;
 #[cfg(test)]
 #[path = "component_build/cook_test.rs"]
 mod cook_test;
+
+#[cfg(test)]
+#[path = "component_build/play_players_test.rs"]
+pub(super) mod play_players_test;
 
 #[cfg(test)]
 #[path = "component_build/scene_part_test.rs"]

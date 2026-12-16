@@ -911,3 +911,10 @@ Timeline and cinematics,flaw,"A perspective camera whose clip has no far plane r
 Timeline and cinematics,not verified,Nobody has keyed or recorded the new light and camera fields or a UI rect number by hand; the editor checks were tests and injected ui_drive events,P5B-233,user,open
 Timeline and cinematics,not verified,"The timeline sample's keyed title opacity was checked by a test in the player runtime, not in a packaged game as the P5B-233 brief asked",P5B-233,small,open
 Scenes and game flow,flaw,"Under load three editor tests each failed once and passed alone: music_mcp_pins_score, the_first_run_after_save_check_runs_the_saved_check, editor_play_carries_the_markers_count_into_tally",P5B-233,small,open
+Networking,not verified,"Nobody has pressed Play with Players at 2 and seen the extra window open, join and close on Stop; tests ran the extra player headless",P5B-242,user,open
+Networking,left out,"Extra players run the saved scenes: unsaved edits in the open scene reach the editor game only, and the Console says so",P5B-242,small,open
+Networking,left out,"MCP Play does not start extra players; only the Play button, its shortcut and a Play restart do",P5B-242,small,open
+Networking,flaw,"Extra players share the built game save folder and write no log file; two players saving at once can overwrite each other",P5B-242,small,open
+Networking,flaw,"If the editor crashes, its extra players keep running; they are ended only by Stop, restart, a failed start or a normal close",P5B-242,small,open
+Networking,not verified,"Play with several players was not built or run on Windows here; its tests are listed in the Windows CI job",P5B-242,small,open
+Networking,not verified,"The two-player editor Play test is ignored without a built player; it ran once here against a debug player and is listed by name in the Windows CI job",P5B-242,small,open

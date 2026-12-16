@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 105 open rows of size `user` in
+This covers all 106 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (90 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (91 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 277 minutes of checks plus
+  grouped so each project is opened once. About 281 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 105 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, K5, P3, S2, W1, X1, Y1, Z1, AA1, AB1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, G12, K5, P3, S2, W1, X1, Y1, Z1, AA1, AB1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -320,6 +320,13 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Open **Window → Script Debugger**. Choose `Assets/scanner.lua`, enter line 76 and click **Add Breakpoint**. 2. Press **Play**. 3. Under **Watches**, type `angle` and click **Add Watch**, then add `hit.distance`. 4. Press **F11** (Step Into). 5. Add a watch for `inside`, then press **F10** twice. 6. Press **Shift+F11** (Step Out). 7. Untick the breakpoint, press **F5**, then **Stop**.
 - Works: Play stops at `scanner.lua:76` and both watches show numbers, or "not found" for `hit.distance` when the ray misses. Step Into stops at line 22 inside `watch_zone`, and **Call Stack** shows two rows. `inside` reads "not found" until the line that sets it has run, then shows a table. Step Out returns to line 76. Continue runs on.
 - Fault: A key does nothing or reaches the Game view, Step Into skips the function, a watch shows a stale value after a step, Step Out stops anywhere else, or the watch list is lost when Play restarts.
+
+### G12. Networking — Nobody has pressed Play with Players at 2 and seen the extra window open, join and close on Stop; tests ran the extra player headless (4 min)
+- Open: `~/rot-hands-on/net-session`, `session.scene.json`, after G7. Needs an editor installed from main after P5B-242.
+- Note: as in G7, the host announces itself. With Address left at `127.0.0.1` only this computer can find it.
+- Do: 1. Select **Session**, set **Start** to `auto` and save (Ctrl+S). 2. Open the menu to the right of Stop that reads **1 Player**, choose **2 Players**, and leave **Mute Extra Players** ticked. 3. Press **Play** and wait a few seconds. 4. Move with WASD in the editor's Game view, then click the **Player 2** window and move there. 5. Press **Stop**. 6. Press **Play** again, close the Player 2 window by hand, then press **Stop**. 7. Set the menu back to **1 Player**.
+- Works: A second window titled with **Player 2** opens by itself and joins within a few seconds; each window shows both capsules following. The extra window makes no sound. **Stop** closes it. The second Play starts faster than the first. Closing the window by hand gives no error in the Console. With **1 Player**, Play opens no window.
+- Fault: No window opens or it never joins, it opens on top of the editor and takes the keyboard from it in a way that stops you working, a window stays after Stop, an error appears when you close it by hand, or Play with 1 Player is slower than before.
 
 ## H. Built games (terminal, no editor needed)
 

@@ -21,6 +21,7 @@ class EditorEnvironmentTests(unittest.TestCase):
             editor.port = 1
             env = editor.launch_env()
             self.assertEqual(env["ROT_EDITOR_MUTE_AUDIO"], "1")
+            self.assertEqual(env["ROT_EDITOR_HEADLESS_PLAYERS"], "1")
             self.assertEqual(env["ROT_EDITOR_STATE"], str(editor.run / "state/editor.json"))
 
 

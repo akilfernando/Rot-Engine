@@ -572,7 +572,7 @@ Networking,Call a function on other players' games,Rpc attributes,"RPCs (Server,
 Networking,Replicate physics bodies,NetworkRigidbody,Replicated physics,common,done,Dynamic bodies follow kinematically elsewhere (P5B-91)
 Networking,Find games on the local network,,Online Subsystem Null LAN sessions,common,done,host.net.announce and search (P5B-90); one announcing game per computer
 Networking,See ping and bandwidth per connection,Network Profiler,stat net,common,done,host.net.stats and Stats overlay Network row (P5B-96)
-Networking,Test with several players from the editor,Multiplayer Play Mode,Play In Editor multiplayer options,common,partial,Editor Play joins built games; no multi-instance Play from the editor
+Networking,Test with several players from the editor,Multiplayer Play Mode,Play In Editor multiplayer options,common,done,Players 1 to 4 beside Play start extra game windows that join (P5B-242); they run the saved scenes
 Networking,Load a new scene for every player together,NetworkSceneManager,ServerTravel,common,done,host.net.load_scene keeps the session (P5B-154)
 Networking,Replicate animation state,NetworkAnimator,,common,done,Net Sync's Sync Animator; one state machine per object (P5B-154)
 Networking,Find games over the internet through lobbies,Lobby service,Online Subsystem sessions,common,none,

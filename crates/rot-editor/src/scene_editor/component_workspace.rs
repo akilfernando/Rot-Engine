@@ -145,6 +145,10 @@ use component_dock::{LayoutKind, Pane};
 #[path = "component_chrome.rs"]
 mod component_chrome;
 
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_play_players.rs"]
+mod component_play_players;
+
 #[path = "component_authoring_guides.rs"]
 mod component_authoring_guides;
 
@@ -378,6 +382,9 @@ mod nav_obstacle_mcp_tests;
 #[cfg(test)]
 #[path = "particle_preview_tests.rs"]
 mod particle_preview_tests;
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "play_players_play_tests.rs"]
+mod play_players_play_tests;
 #[cfg(test)]
 #[path = "post_volume_mcp_tests.rs"]
 mod post_volume_mcp_tests;
@@ -890,6 +897,9 @@ pub(super) struct ComponentWorkspace {
     browser: project_picker::FileBrowser,
     #[cfg(any(target_os = "linux", windows))]
     build: super::component_build::BuildUi,
+    /// Play's extra players and the cook that starts them.
+    #[cfg(any(target_os = "linux", windows))]
+    extra_players: super::extra_players::ExtraPlayers,
     #[cfg(any(target_os = "linux", windows))]
     build_after_save: Option<Action>,
     native_close: Option<NativeClose>,
@@ -1371,6 +1381,8 @@ impl ComponentWorkspace {
             browser: Default::default(),
             #[cfg(any(target_os = "linux", windows))]
             build: Default::default(),
+            #[cfg(any(target_os = "linux", windows))]
+            extra_players: Default::default(),
             #[cfg(any(target_os = "linux", windows))]
             build_after_save: None,
             native_close: None,

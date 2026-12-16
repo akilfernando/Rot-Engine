@@ -5,8 +5,11 @@
 -- Sync: the game that owns one sends where it is, and every other game
 -- shows it, smoothed, with no code here. The host owns them all and hands one to each game that
 -- joins. Set Start to "host", "find" or "join" to begin without a key
--- press, for example in a dedicated host build. The host announces itself
--- as Name; set Address to 0.0.0.0 to let other computers find and join it.
+-- press, for example in a dedicated host build. "auto" hosts in player 1
+-- and joins in every other player: set Players beside Play to 2 and press
+-- Play, and the editor hosts while each extra window joins it, trying again
+-- every two seconds while offline. The host announces itself as Name; set
+-- Address to 0.0.0.0 to let other computers find and join it.
 --
 -- Press B to throw a ball from your capsule. host.net.spawn creates it in
 -- every game with the same ID. The ball is a Dynamic Rigid Body with Net
@@ -32,6 +35,10 @@ local shown = {} -- capsule number -> whether its mesh is on
 local given = {} -- capsule number -> the peer the host gave it to
 local balls = {} -- {object, age, thrown} for each ball this game threw
 local started = false
+-- With Start "auto", a player after the first joins again this many
+-- seconds after it finds itself offline.
+local REJOIN_SECONDS = 2.0
+local rejoin_in = nil
 local searching = false
 local found_none = false
 
@@ -184,6 +191,20 @@ return {
         local port = math.floor(props.port)
         local start = not started and props.start or ""
         started = true
+        -- "auto": player 1 of editor Play (or any ordinary game) hosts;
+        -- every other player joins it, and joins again while offline.
+        if start == "auto" then
+            start = host.net.play_player == 1 and "host" or "join"
+            rejoin_in = start == "join" and REJOIN_SECONDS or nil
+        elseif rejoin_in and status == "offline" then
+            rejoin_in = rejoin_in - dt
+            if rejoin_in <= 0 then
+                start = "join"
+                rejoin_in = REJOIN_SECONDS
+            end
+        elseif rejoin_in then
+            rejoin_in = REJOIN_SECONDS
+        end
         if status == "offline" then
             if host.button("host").pressed or start == "host" then
                 host.net.host(port, props.address)
