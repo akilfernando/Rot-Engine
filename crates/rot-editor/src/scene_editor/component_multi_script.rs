@@ -105,8 +105,10 @@ impl Fields {
             let tip = row.and_then(|row| row.tip.as_deref());
             let name = declared.fields[field].0.clone();
             ui.push_id(("shared-property", &name), |ui| {
-                ui_kit::with_row_tip(ui, tip, |ui| {
-                    edit.merge(self.field(ui, declared, &name, tip, references));
+                ui.add_enabled_ui(!declared.read_only(field), |ui| {
+                    ui_kit::with_row_tip(ui, tip, |ui| {
+                        edit.merge(self.field(ui, declared, &name, tip, references));
+                    });
                 });
             });
         }

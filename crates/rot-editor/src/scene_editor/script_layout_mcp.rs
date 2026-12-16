@@ -7,7 +7,8 @@ use rot_behavior::{LayoutRow, ScriptProperties};
 use rot_scene::PropertyValue;
 use serde_json::{json, Value};
 
-/// Add `group`, `tooltip`, `show_if` and `shown` to one property row.
+/// Add `group`, `tooltip`, `show_if`, `shown` and `read_only` to one
+/// property row.
 /// `show_if` is the row's own condition or its group's; `shown` says
 /// whether the Inspector draws the row for these saved values. A hidden
 /// field can still be set.
@@ -26,5 +27,9 @@ pub(super) fn describe(
     if let Some(show_if) = declared.condition(layout_row) {
         row["show_if"] = json!({"property": show_if.property, "value": show_if.value});
         row["shown"] = json!(declared.shown(layout_row, saved));
+    }
+    // The Inspector does not edit it; MCP and scripts still can.
+    if declared.read_only(layout_row.field) {
+        row["read_only"] = json!(true);
     }
 }
