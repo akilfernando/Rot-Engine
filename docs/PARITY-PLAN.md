@@ -92,7 +92,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Particles and effects | 2 | 20 of 20 done, 0 partial | Curves beyond size, sub emitters on birth, sphere-cast collision, GPU simulation | 5B |
 | Terrain, foliage, water | 2 | 16 of 16 done, 0 partial | Large worlds (a higher grid limit with chunks and level of detail), a height field collider, water that reflects the scene | 5B |
 | Navigation and AI | 2 | 14 of 15 done, 1 partial | Behavior Tree graph view, decorators and script tasks; floors inside one mesh collider and an agent height | 5B |
-| Timeline and cinematics | 2 | 14 of 15 done, 1 partial | Tangents per channel, clip blending, editing a Timeline file's keys | 5B |
+| Timeline and cinematics | 2 | 15 of 15 done, 0 partial | Tangents per channel, clip blending | 5B |
 | Build and platforms | 1 | 14 of 17 done, 1 partial | Physical Windows proof of export and editor, an installer | 5A |
 | Profiling and debugging | 2 | 16 of 17 done, 1 partial | A live link to a running game, memory by scene object, watches on globals and physical Windows verification | 5A |
 | AI workflow | 3 | 6 of 11 done, 3 partial | ChatGPT first-run trial, new gameplay assets and levels, MCP build initiation, physical Windows transport proof | 5A, 5B |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 16 of 17 done, 1 partial | A node canvas, drag to reorder, breakpoints, vector and Collider properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 13 of 14 done, 1 partial | The system language on Windows, right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 490 done, 25 partial and 9 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 491 done, 24 partial and 9 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

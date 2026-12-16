@@ -2803,6 +2803,30 @@ impl ComponentSession {
         Ok(next)
     }
 
+    /// Write a project file as part of the scene edit just committed after
+    /// `previous`, so one Undo reverses both, as Record keying a Timeline
+    /// file does. Refused when that step already writes a file, or when no
+    /// step was just committed; the scene edit stays either way.
+    pub fn attach_project_file(
+        &mut self,
+        previous: u64,
+        edit: ProjectFileEdit,
+        publish: impl FnOnce() -> Result<(), SceneError>,
+    ) -> Result<(), SceneError> {
+        if self.prefab_root.is_some() {
+            return Err(SceneError::Invalid(
+                "Finish editing the prefab first.".into(),
+            ));
+        }
+        let entry = self
+            .just_committed(previous)
+            .filter(|entry| entry.project_file.is_none() && entry.prefab_files.is_empty())
+            .ok_or_else(|| SceneError::Invalid("The edit to add the file to is gone.".into()))?;
+        publish()?;
+        entry.project_file = Some(edit.inverse());
+        Ok(())
+    }
+
     /// Name a just-committed transaction for the editor's history controls.
     pub fn label_edit(&mut self, previous: u64, label: impl Into<String>) {
         if let Some(entry) = self.just_committed(previous) {

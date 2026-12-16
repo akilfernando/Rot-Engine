@@ -252,6 +252,7 @@ impl ComponentWorkspace {
             .put_objects(revision, edits)
             .map_err(|error| ("invalid_placement", error.to_string()))?;
         if next != revision {
+            self.finish_record(revision);
             self.refresh();
         }
         Ok(Placement {
