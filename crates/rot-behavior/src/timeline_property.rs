@@ -1,60 +1,27 @@
 //! Plays a Timeline's property tracks: each tick a playing Timeline writes
 //! its keyed values where a script's setter would, before scripts run.
+//!
+//! Which fields can be keyed and where each one's writes land come from the
+//! runtime field table (`rot_assets::runtime_fields`). A field that changes
+//! what is drawn is written through `DrawnWrites`, the same code the stopped
+//! preview draws with; every other field becomes the command its setter
+//! stages.
 use std::collections::{BTreeMap, HashMap};
 
+use rot_assets::runtime_fields::{RuntimeField, WriteLands};
 use rot_scene::component_audio::{AudioCommand, SourceAction};
-use rot_scene::component_scene::{CameraView, Component, ComponentScene, TransformLens};
+use rot_scene::component_scene::{Component, ComponentScene};
 use rot_scene::game_ui::UiOverride;
 use rot_scene::timeline::Timeline;
-use rot_scene::timeline_property::{KeyableField, TimelineValue};
-use rot_scene::{LightRuntimeOverride, MeshRuntimeOverride, RuntimeVisualOverrides};
+use rot_scene::timeline_property::{self as property, DrawnWrites, KeyableField, TimelineValue};
+use rot_scene::{
+    CameraLensOverride, LightRuntimeOverride, MeshRuntimeOverride, RuntimeVisualOverrides,
+};
 
+use crate::navigation::{AreaCommand, AreaStates, NavCommand, NavStates};
 use crate::source_audio::SourceStates;
 use crate::sprite_animation::{self, SpriteStates};
-
-/// Where a keyed field goes in Play: the same place the script setter for
-/// it writes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Route {
-    /// `Light:set_intensity`.
-    LightIntensity,
-    /// `Light:set_color`.
-    LightColor,
-    /// `MeshRenderer:set_tint`.
-    MeshTint,
-    /// `Camera:set_fov`.
-    CameraFov,
-    /// `AudioSource:set_volume`.
-    AudioVolume,
-    /// `AudioSource:set_pitch`.
-    AudioPitch,
-    /// `AudioSource:set_looping`.
-    AudioLooping,
-    /// `SpriteRenderer:set_frame`.
-    SpriteFrame,
-    /// `UiText:set_color` and `UiImage:set_color`.
-    UiColor,
-    /// `UiImage:set_fill`.
-    UiFill,
-}
-
-impl Route {
-    pub(crate) fn of(component_type: &str, field: &str) -> Option<Self> {
-        Some(match (component_type, field) {
-            ("light", "intensity") => Self::LightIntensity,
-            ("light", "color") => Self::LightColor,
-            ("mesh_renderer", "tint") => Self::MeshTint,
-            ("camera", "view.vertical_fov_degrees") => Self::CameraFov,
-            ("audio_source", "volume") => Self::AudioVolume,
-            ("audio_source", "pitch") => Self::AudioPitch,
-            ("audio_source", "looping") => Self::AudioLooping,
-            ("sprite_renderer", "frame") => Self::SpriteFrame,
-            ("ui_text" | "ui_image", "color") => Self::UiColor,
-            ("ui_image", "fill") => Self::UiFill,
-            _ => return None,
-        })
-    }
-}
+use crate::timeline::{TimelineCommand, TimelineStates};
 
 /// A property track found in the scene when Play read it.
 #[derive(Clone, Debug)]
@@ -66,7 +33,11 @@ pub(crate) struct PropertySlot {
     component: usize,
     component_id: String,
     field: KeyableField,
-    route: Route,
+    entry: &'static RuntimeField,
+    /// The field's value in the scene Play read, for a field no write has
+    /// changed yet. Play reads the scene again after any write that lands
+    /// in it.
+    authored: Option<TimelineValue>,
 }
 
 /// The property tracks of one Timeline that Play can follow. A track whose
@@ -84,85 +55,126 @@ pub(crate) fn resolve(
             let found = property
                 .resolve(scene, |id| indices.get(id).copied())
                 .ok()?;
+            let entry = property::entry(found.component_type, &property.field)?;
+            let instance = &scene.objects[found.owner].components[found.component];
             Some(PropertySlot {
                 track,
                 owner: found.owner,
                 component: found.component,
                 component_id: property.component.clone(),
                 field: found.field,
-                route: Route::of(found.component_type, &property.field)?,
+                entry,
+                authored: property::read_field(instance, &property.field),
             })
         })
         .collect()
 }
 
-/// What a keyed field shows now in Play, to skip writing the same value.
+/// What a keyed field shows now in Play, to skip writing the same value:
+/// the state each field's getter reads.
+#[derive(Clone, Copy)]
 pub(crate) struct Present<'a> {
     pub(crate) overrides: &'a RuntimeVisualOverrides,
     pub(crate) audio: &'a SourceStates,
     pub(crate) sprites: Option<&'a SpriteStates>,
+    pub(crate) ribbons: Option<&'a crate::particles::RibbonStates>,
+    pub(crate) nav: &'a NavStates,
+    pub(crate) areas: &'a AreaStates,
+    pub(crate) weights: &'a crate::two_bone_ik::Weights,
+    /// The Timelines' and Animation Players' states this tick.
+    pub(crate) timelines: Option<&'a TimelineStates>,
 }
 
 impl Present<'_> {
     fn value(&self, scene: &ComponentScene, slot: &PropertySlot) -> Option<TimelineValue> {
         let id = slot.component_id.as_str();
         let component = &scene.objects[slot.owner].components[slot.component].kind;
-        let light = self.overrides.lights.get(id);
-        let ui = self.overrides.ui.get(id);
-        let audio = self.audio.get(id);
-        Some(match (slot.route, component) {
-            (Route::LightIntensity, Component::Light { intensity, .. }) => TimelineValue::Number(
-                light
-                    .and_then(|light| light.intensity)
-                    .unwrap_or(*intensity),
-            ),
-            (Route::LightColor, Component::Light { color, .. }) => {
-                TimelineValue::Rgb(light.and_then(|light| light.color).unwrap_or(*color))
+        let number = |value: Option<f32>| value.map(TimelineValue::Number);
+        let toggle = |value: Option<bool>| value.map(TimelineValue::Toggle);
+        let changed = match (slot.entry.lands, slot.entry.field) {
+            (WriteLands::LightOverride, field) => {
+                let light = self.overrides.lights.get(id);
+                match field {
+                    "intensity" => number(light.and_then(|light| light.intensity)),
+                    "color" => light.and_then(|light| light.color).map(TimelineValue::Rgb),
+                    "kind.range" => number(light.and_then(|light| light.range)),
+                    "kind.outer_degrees" => number(light.and_then(|light| light.spot_angle)),
+                    _ => None,
+                }
             }
-            (Route::MeshTint, Component::MeshRenderer { tint, .. }) => TimelineValue::Rgba(
-                self.overrides
-                    .meshes
-                    .get(id)
-                    .and_then(|mesh| mesh.tint)
-                    .unwrap_or(*tint),
-            ),
-            (Route::CameraFov, Component::Camera { view, .. }) => {
-                let CameraView::Transform(TransformLens::Perspective(lens)) = view else {
-                    return None;
-                };
-                TimelineValue::Number(
-                    self.overrides
-                        .camera_fovs
-                        .get(id)
-                        .copied()
-                        .unwrap_or(lens.vertical_fov_degrees),
-                )
+            (WriteLands::MeshOverride, "tint") => self
+                .overrides
+                .meshes
+                .get(id)
+                .and_then(|mesh| mesh.tint)
+                .map(TimelineValue::Rgba),
+            (WriteLands::MeshOverride, "enabled") => {
+                toggle(self.overrides.meshes.get(id).and_then(|mesh| mesh.enabled))
             }
-            (Route::AudioVolume, Component::AudioSource(source)) => {
-                TimelineValue::Number(audio.map_or(source.volume, |state| state.volume))
+            (WriteLands::CameraFov, _) => number(self.overrides.camera_fovs.get(id).copied()),
+            (WriteLands::CameraLens, field) => {
+                let lens = self.overrides.camera_lenses.get(id);
+                number(lens.and_then(|lens| match field {
+                    "view.clip.near" => lens.near,
+                    "view.clip.far" => lens.far,
+                    _ => lens.size,
+                }))
             }
-            (Route::AudioPitch, Component::AudioSource(source)) => {
-                TimelineValue::Number(audio.map_or(source.pitch, |state| state.pitch))
+            (WriteLands::UiOverride, field) => {
+                let ui = self.overrides.ui.get(id);
+                match (component, field) {
+                    (_, "color") => ui.and_then(|ui| ui.color).map(TimelineValue::Rgba),
+                    (_, "fill") => number(ui.and_then(|ui| ui.fill)),
+                    (_, "interactable") => toggle(ui.and_then(|ui| ui.interactable)),
+                    (Component::UiSlider(slider), "value") => {
+                        number(ui.and_then(|ui| ui.value).map(|value| slider.clamp(value)))
+                    }
+                    (_, "is_on") => toggle(ui.and_then(|ui| ui.value).map(|value| value >= 0.5)),
+                    (_, "opacity") => number(ui.and_then(|ui| ui.opacity)),
+                    (_, "position.x") => number(ui.and_then(|ui| ui.anchored).map(|at| at[0])),
+                    (_, "position.y") => number(ui.and_then(|ui| ui.anchored).map(|at| at[1])),
+                    (_, "size.x") => number(ui.and_then(|ui| ui.size).map(|size| size[0])),
+                    (_, "size.y") => number(ui.and_then(|ui| ui.size).map(|size| size[1])),
+                    _ => None,
+                }
             }
-            (Route::AudioLooping, Component::AudioSource(source)) => {
-                TimelineValue::Toggle(audio.map_or(source.looping, |state| state.looping))
-            }
-            (Route::SpriteFrame, Component::SpriteRenderer(sprite)) => TimelineValue::Number(
+            (WriteLands::SoundCommand, field) => self.audio.get(id).and_then(|state| match field {
+                "volume" => Some(TimelineValue::Number(state.volume)),
+                "pitch" => Some(TimelineValue::Number(state.pitch)),
+                "looping" => Some(TimelineValue::Toggle(state.looping)),
+                _ => None,
+            }),
+            (WriteLands::SpriteCommand, _) => number(
                 self.sprites
                     .and_then(|states| states.get(id))
-                    .map_or(sprite.frame, |state| state.frame) as f32,
+                    .map(|state| state.frame as f32),
             ),
-            (Route::UiColor, Component::UiText(text)) => {
-                TimelineValue::Rgba(ui.and_then(|ui| ui.color).unwrap_or(text.color))
+            (WriteLands::TrailCommand, _) => toggle(
+                self.ribbons
+                    .and_then(|states| states.trail_emitting.get(id).copied()),
+            ),
+            (WriteLands::NavAgentCommand, _) => {
+                number(self.nav.get(id).and_then(|state| state.speed))
             }
-            (Route::UiColor, Component::UiImage(image)) => {
-                TimelineValue::Rgba(ui.and_then(|ui| ui.color).unwrap_or(image.color))
+            (WriteLands::NavAreaCommand, field) => {
+                let area = self.areas.get(id);
+                match field {
+                    "cost" => number(area.and_then(|area| area.cost)),
+                    "blocked" => toggle(area.and_then(|area| area.blocked)),
+                    _ => toggle(area.and_then(|area| area.enabled)),
+                }
             }
-            (Route::UiFill, Component::UiImage(image)) => {
-                TimelineValue::Number(ui.and_then(|ui| ui.fill).unwrap_or(image.fill))
-            }
-            _ => return None,
-        })
+            (WriteLands::TimelineCommand, _) => number(
+                self.timelines
+                    .and_then(|states| states.get(id))
+                    .and_then(|state| state.speed),
+            ),
+            (WriteLands::IkWeight, _) => number(self.weights.get(id).copied()),
+            // These land in the scene, which Play reads again after.
+            (WriteLands::CameraState | WriteLands::AnimatorSwitch, _) => None,
+            _ => None,
+        };
+        changed.or_else(|| slot.authored.clone())
     }
 }
 
@@ -173,9 +185,18 @@ pub(crate) struct PropertyWrites {
     pub(crate) lights: BTreeMap<String, LightRuntimeOverride>,
     pub(crate) meshes: BTreeMap<String, MeshRuntimeOverride>,
     pub(crate) fovs: BTreeMap<String, f32>,
+    pub(crate) lenses: BTreeMap<String, CameraLensOverride>,
     pub(crate) ui: BTreeMap<String, UiOverride>,
     pub(crate) sprites: Vec<sprite_animation::Command>,
     pub(crate) audio: Vec<AudioCommand>,
+    priorities: BTreeMap<String, i32>,
+    cameras_enabled: BTreeMap<String, bool>,
+    particles: Vec<crate::particles::Command>,
+    nav: Vec<(String, NavCommand)>,
+    areas: Vec<(String, AreaCommand)>,
+    timelines: Vec<(String, TimelineCommand)>,
+    animators: BTreeMap<String, bool>,
+    weights: crate::two_bone_ik::Weights,
 }
 
 impl PropertyWrites {
@@ -183,9 +204,18 @@ impl PropertyWrites {
         self.lights.is_empty()
             && self.meshes.is_empty()
             && self.fovs.is_empty()
+            && self.lenses.is_empty()
             && self.ui.is_empty()
             && self.sprites.is_empty()
             && self.audio.is_empty()
+            && self.priorities.is_empty()
+            && self.cameras_enabled.is_empty()
+            && self.particles.is_empty()
+            && self.nav.is_empty()
+            && self.areas.is_empty()
+            && self.timelines.is_empty()
+            && self.animators.is_empty()
+            && self.weights.is_empty()
     }
 
     /// Write each track's value at `time` that differs from what shows now.
@@ -209,52 +239,83 @@ impl PropertyWrites {
             if present.value(scene, slot).as_ref() == Some(&value) {
                 continue;
             }
-            self.write(slot, value);
+            self.write(scene, slot, value, present);
         }
     }
 
-    fn write(&mut self, slot: &PropertySlot, value: TimelineValue) {
+    /// Stage a value where the field's setter stages it.
+    fn write(
+        &mut self,
+        scene: &ComponentScene,
+        slot: &PropertySlot,
+        value: TimelineValue,
+        present: &Present<'_>,
+    ) {
+        let instance = &scene.objects[slot.owner].components[slot.component];
         let id = slot.component_id.clone();
+        let drawn = DrawnWrites {
+            lights: &mut self.lights,
+            meshes: &mut self.meshes,
+            fovs: &mut self.fovs,
+            lenses: &mut self.lenses,
+            ui: &mut self.ui,
+        }
+        .write(slot.entry, instance, &value, present.overrides.ui.get(&id));
+        if drawn {
+            return;
+        }
         let audio = |action| AudioCommand {
             source_id: id.clone(),
             action,
         };
-        match (slot.route, value) {
-            (Route::LightIntensity, TimelineValue::Number(value)) => {
-                self.lights.entry(id).or_default().intensity = Some(value);
+        match (slot.entry.lands, slot.entry.field, value) {
+            (WriteLands::SoundCommand, "volume", TimelineValue::Number(volume)) => {
+                self.audio.push(audio(SourceAction::SetVolume(volume)));
             }
-            (Route::LightColor, TimelineValue::Rgb(color)) => {
-                self.lights.entry(id).or_default().color = Some(color);
+            (WriteLands::SoundCommand, "pitch", TimelineValue::Number(pitch)) => {
+                self.audio.push(audio(SourceAction::SetPitch(pitch)));
             }
-            (Route::MeshTint, TimelineValue::Rgba(tint)) => {
-                self.meshes.entry(id).or_default().tint = Some(tint);
+            (WriteLands::SoundCommand, "looping", TimelineValue::Toggle(looping)) => {
+                self.audio.push(audio(SourceAction::SetLooping(looping)));
             }
-            (Route::CameraFov, TimelineValue::Number(fov)) => {
-                self.fovs.insert(id, fov);
-            }
-            (Route::AudioVolume, TimelineValue::Number(volume)) => {
-                let command = audio(SourceAction::SetVolume(volume));
-                self.audio.push(command);
-            }
-            (Route::AudioPitch, TimelineValue::Number(pitch)) => {
-                let command = audio(SourceAction::SetPitch(pitch));
-                self.audio.push(command);
-            }
-            (Route::AudioLooping, TimelineValue::Toggle(looping)) => {
-                let command = audio(SourceAction::SetLooping(looping));
-                self.audio.push(command);
-            }
-            (Route::SpriteFrame, TimelineValue::Number(frame)) => {
+            (WriteLands::SpriteCommand, _, TimelineValue::Number(frame)) => {
                 self.sprites.push(sprite_animation::Command {
                     id,
                     action: sprite_animation::Action::SetFrame(frame.max(0.0) as u32),
                 });
             }
-            (Route::UiColor, TimelineValue::Rgba(color)) => {
-                self.ui.entry(id).or_default().color = Some(color);
+            (WriteLands::CameraState, "priority", TimelineValue::Number(priority)) => {
+                self.priorities.insert(id, priority as i32);
             }
-            (Route::UiFill, TimelineValue::Number(fill)) => {
-                self.ui.entry(id).or_default().fill = Some(fill);
+            (WriteLands::CameraState, "enabled", TimelineValue::Toggle(on)) => {
+                self.cameras_enabled.insert(id, on);
+            }
+            (WriteLands::TrailCommand, _, TimelineValue::Toggle(on)) => {
+                self.particles.push(crate::particles::Command {
+                    id,
+                    action: crate::particles::Action::TrailEmitting(on),
+                });
+            }
+            (WriteLands::NavAgentCommand, _, TimelineValue::Number(speed)) => {
+                self.nav.push((id, NavCommand::Speed(speed)));
+            }
+            (WriteLands::NavAreaCommand, "cost", TimelineValue::Number(cost)) => {
+                self.areas.push((id, AreaCommand::Cost(cost)));
+            }
+            (WriteLands::NavAreaCommand, "blocked", TimelineValue::Toggle(on)) => {
+                self.areas.push((id, AreaCommand::Blocked(on)));
+            }
+            (WriteLands::NavAreaCommand, _, TimelineValue::Toggle(on)) => {
+                self.areas.push((id, AreaCommand::Enabled(on)));
+            }
+            (WriteLands::TimelineCommand, _, TimelineValue::Number(speed)) => {
+                self.timelines.push((id, TimelineCommand::Speed(speed)));
+            }
+            (WriteLands::AnimatorSwitch, _, TimelineValue::Toggle(on)) => {
+                self.animators.insert(id, on);
+            }
+            (WriteLands::IkWeight, _, TimelineValue::Number(weight)) => {
+                self.weights.insert(id, weight);
             }
             _ => {}
         }
@@ -270,36 +331,56 @@ impl PropertyWrites {
             let entry = writes.lights.entry(id).or_default();
             entry.intensity = entry.intensity.or(light.intensity);
             entry.color = entry.color.or(light.color);
+            entry.enabled = entry.enabled.or(light.enabled);
+            entry.range = entry.range.or(light.range);
+            entry.spot_angle = entry.spot_angle.or(light.spot_angle);
         }
         for (id, mesh) in std::mem::take(&mut self.meshes) {
             let entry = writes.meshes.entry(id).or_default();
             entry.tint = entry.tint.or(mesh.tint);
+            entry.enabled = entry.enabled.or(mesh.enabled);
         }
         for (id, fov) in std::mem::take(&mut self.fovs) {
             writes.cameras.fovs.entry(id).or_insert(fov);
+        }
+        for (id, lens) in std::mem::take(&mut self.lenses) {
+            let entry = writes.cameras.lenses.entry(id).or_default();
+            entry.near = entry.near.or(lens.near);
+            entry.far = entry.far.or(lens.far);
+            entry.size = entry.size.or(lens.size);
         }
         for (id, ui) in std::mem::take(&mut self.ui) {
             let entry = writes.ui.entry(id).or_default();
             entry.color = entry.color.or(ui.color);
             entry.fill = entry.fill.or(ui.fill);
+            entry.interactable = entry.interactable.or(ui.interactable);
+            entry.value = entry.value.or(ui.value);
             entry.anchored = entry.anchored.or(ui.anchored);
             entry.size = entry.size.or(ui.size);
             entry.opacity = entry.opacity.or(ui.opacity);
             entry.tweens = entry.tweens.or(ui.tweens);
         }
-        writes.sprites.splice(0..0, self.sprites.drain(..));
-        true
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_field_play_changes_has_a_route() {
-        for (kind, field) in rot_scene::timeline_property::PLAYED_FIELDS {
-            assert!(Route::of(kind, field).is_some(), "{kind}.{field}");
+        for (id, priority) in std::mem::take(&mut self.priorities) {
+            writes.cameras.priorities.entry(id).or_insert(priority);
         }
+        for (id, on) in std::mem::take(&mut self.cameras_enabled) {
+            writes.cameras.enabled.entry(id).or_insert(on);
+        }
+        for (id, on) in std::mem::take(&mut self.animators) {
+            writes.animators_enabled.entry(id).or_insert(on);
+        }
+        for (id, weight) in std::mem::take(&mut self.weights) {
+            writes.two_bone_ik_weights.entry(id).or_insert(weight);
+        }
+        // Commands go first, so a script's command for the same field,
+        // applied after, wins.
+        writes.sprites.splice(0..0, self.sprites.drain(..));
+        writes.particles.splice(0..0, self.particles.drain(..));
+        writes.nav_commands.splice(0..0, self.nav.drain(..));
+        writes.nav_area_commands.splice(0..0, self.areas.drain(..));
+        writes
+            .timeline_commands
+            .splice(0..0, self.timelines.drain(..));
+        true
     }
 }

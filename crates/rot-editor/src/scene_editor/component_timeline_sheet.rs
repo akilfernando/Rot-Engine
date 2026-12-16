@@ -294,6 +294,43 @@ fn row_name(timeline: &Timeline, row: Row, objects: &[ObjectNode]) -> String {
     }
 }
 
+/// A property track's value at `time`, as the Timeline sets it, for the
+/// right of its row: a number, On or Off, or a colour in hex. Shown for
+/// every field, so one the views do not draw, such as a sound's volume,
+/// is seen while scrubbing.
+fn row_value(timeline: &Timeline, row: Row, objects: &[ObjectNode], time: f32) -> Option<String> {
+    use rot_scene::timeline_property::{self as property, TimelineValue};
+    let Row::Property(index) = row else {
+        return None;
+    };
+    let track = timeline.property_tracks.get(index)?;
+    let part = objects
+        .iter()
+        .find(|object| object.id == track.target)?
+        .components
+        .iter()
+        .find(|part| part.id == track.component)?;
+    let field = property::keyable(property::component_type(&part.kind), &track.field).ok()?;
+    let hex = |channels: &[f32]| {
+        channels.iter().fold(String::from("#"), |text, channel| {
+            format!(
+                "{text}{:02X}",
+                (channel.clamp(0.0, 1.0) * 255.0).round() as u8
+            )
+        })
+    };
+    Some(match track.sample(time, field)? {
+        TimelineValue::Toggle(true) => Text::TimelineValueOn.plain().to_owned(),
+        TimelineValue::Toggle(false) => Text::TimelineValueOff.plain().to_owned(),
+        TimelineValue::Number(number) if field.kind == property::FieldKind::Whole => {
+            format!("{number:.0}")
+        }
+        TimelineValue::Number(number) => format!("{number:.2}"),
+        TimelineValue::Rgb(rgb) => hex(&rgb),
+        TimelineValue::Rgba(rgba) => hex(&rgba),
+    })
+}
+
 fn mark_count(timeline: &Timeline, row: Row) -> usize {
     match row {
         Row::Track(track) => timeline
@@ -1280,10 +1317,26 @@ fn paint(
         let middle = top + ROW_HEIGHT / 2.0;
         lane_painter.hline(lanes.x_range(), top + ROW_HEIGHT, thin);
         let name = row_name(timeline, row, objects);
+        // The value at the Playhead, at the right of the name.
+        let mut name_width = label_width - SPACE_S;
+        if let Some(value) = playhead.and_then(|time| row_value(timeline, row, objects, time)) {
+            let value = egui::WidgetText::from(value).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Truncate),
+                (label_width / 2.0).max(1.0),
+                egui::TextStyle::Small,
+            );
+            let at = egui::pos2(
+                rect.left() + label_width - SPACE_S - value.size().x,
+                middle - value.size().y / 2.0,
+            );
+            name_width -= value.size().x + SPACE_S;
+            lane_painter.galley(at, value, palette.secondary);
+        }
         let galley = egui::WidgetText::from(name).into_galley(
             ui,
             Some(egui::TextWrapMode::Truncate),
-            (label_width - SPACE_S).max(1.0),
+            name_width.max(1.0),
             egui::TextStyle::Body,
         );
         let at = egui::pos2(rect.left(), middle - galley.size().y / 2.0);

@@ -296,6 +296,28 @@ fn timeline_sample_dims_the_sun_and_fades_the_title_in_with_no_script() {
     assert_eq!(sun_and_title(), seen);
 }
 
+/// The title's panel dims to 0.4 from 2.5 s to 3.5 s and is back by 5 s, from
+/// a Rect Transform opacity key, with no script.
+#[test]
+fn timeline_sample_dims_the_title_panel_from_its_opacity_key() {
+    let (_temp, mut runtime) = sample_player();
+    let opacity: Vec<f32> = (0..330)
+        .map(|_| {
+            runtime.step().unwrap();
+            let game = runtime.app().runtime.as_ref().unwrap();
+            game.visual_overrides_snapshot()
+                .and_then(|overrides| overrides.ui.get("title-rect")?.opacity)
+                .unwrap_or(1.0)
+        })
+        .collect();
+    let close = |tick: usize, wanted: f32| (opacity[tick] - wanted).abs() < 1e-3;
+    assert!(close(60, 1.0) && close(150, 1.0), "{:?}", &opacity[..160]);
+    assert!(close(180, 0.7), "half way at 3 s: {}", opacity[180]);
+    assert!(close(210, 0.4), "{}", opacity[210]);
+    assert!(close(255, 0.7), "half way back at 4.25 s: {}", opacity[255]);
+    assert!(close(300, 1.0), "{}", opacity[300]);
+}
+
 /// The door the player shows is the door the editor's Play shows: the same
 /// rot-behavior engine, at the tick editor Play uses, runs the same baked
 /// scene tick by tick.

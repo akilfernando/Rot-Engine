@@ -2597,6 +2597,10 @@ struct LightSlot {
     authored_enabled: bool,
     authored_intensity: f32,
     authored_color: [f32; 3],
+    /// A point or spot light's range; none on a directional light.
+    authored_range: Option<f32>,
+    /// A spot light's outer half-angle.
+    authored_spot_angle: Option<f32>,
 }
 
 #[derive(Debug)]
@@ -2617,8 +2621,46 @@ struct CameraSlot {
     authored_fov: Option<f32>,
     authored_priority: i32,
     primary: bool,
+    /// A Transform view's clip planes (`far` infinite when the view has a
+    /// clip without one) and an orthographic view's size.
+    authored_lens: Option<AuthoredLens>,
     /// The Third Person Follow view, which `look_yaw` and `look_pitch` turn.
     follow: Option<Box<rot_scene::component_scene::ThirdPersonFollowView>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct AuthoredLens {
+    near: f32,
+    far: f32,
+    size: Option<f32>,
+}
+
+impl AuthoredLens {
+    fn of(view: &rot_scene::component_scene::CameraView) -> Option<Self> {
+        let rot_scene::component_scene::CameraView::Transform(lens) = view else {
+            return None;
+        };
+        let (near, far) = rot_scene::DEFAULT_CLIP;
+        Some(match lens {
+            TransformLens::Perspective(lens) => match lens.clip {
+                None => Self {
+                    near,
+                    far,
+                    size: None,
+                },
+                Some(clip) => Self {
+                    near: clip.near,
+                    far: clip.far.unwrap_or(f32::INFINITY),
+                    size: None,
+                },
+            },
+            TransformLens::Orthographic(lens) => Self {
+                near: lens.clip.near,
+                far: lens.clip.far,
+                size: Some(lens.vertical_size),
+            },
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -2726,7 +2768,10 @@ impl ObjectLookup {
                         ui_components.insert(component.id.clone());
                     }
                     Component::Light {
-                        color, intensity, ..
+                        color,
+                        intensity,
+                        kind,
+                        ..
                     } => {
                         first_light_indices.entry(index).or_insert(lights.len());
                         light_indices.insert(component.id.clone(), lights.len());
@@ -2736,6 +2781,17 @@ impl ObjectLookup {
                             authored_enabled: component.enabled,
                             authored_intensity: *intensity,
                             authored_color: *color,
+                            authored_range: match kind {
+                                rot_scene::LightKind::Directional { .. } => None,
+                                rot_scene::LightKind::Point { range, .. }
+                                | rot_scene::LightKind::Spot { range, .. } => Some(*range),
+                            },
+                            authored_spot_angle: match kind {
+                                rot_scene::LightKind::Spot { outer_degrees, .. } => {
+                                    Some(*outer_degrees)
+                                }
+                                _ => None,
+                            },
                         });
                     }
                     Component::MeshRenderer {
@@ -2778,6 +2834,7 @@ impl ObjectLookup {
                             authored_enabled: component.enabled,
                             authored_fov: fov,
                             authored_priority: *priority,
+                            authored_lens: AuthoredLens::of(view),
                             primary: rot_scene::camera_output::CameraOutput::is_primary(
                                 output.as_ref(),
                             ),
@@ -3241,6 +3298,20 @@ impl CallbackSnapshot {
         let color = ov.and_then(|o| o.color).unwrap_or(light.authored_color);
         let enabled = ov.and_then(|o| o.enabled).unwrap_or(light.authored_enabled);
         (intensity, color, enabled)
+    }
+
+    /// A Transform camera's clip plane or orthographic size after the last
+    /// tick: `None` on a view without it.
+    fn camera_lens(&self, index: usize, part: LensPart) -> Option<f32> {
+        let camera = &self.lookup.cameras[index];
+        let authored = camera.authored_lens?;
+        let staged = self.visual_overrides.camera_lenses.get(&camera.id);
+        let (authored, staged) = match part {
+            LensPart::Near => (Some(authored.near), staged.and_then(|lens| lens.near)),
+            LensPart::Far => (Some(authored.far), staged.and_then(|lens| lens.far)),
+            LensPart::Size => (authored.size, staged.and_then(|lens| lens.size)),
+        };
+        authored.map(|authored| staged.unwrap_or(authored))
     }
 
     fn mesh_state(&self, mesh: &MeshSlot) -> ([f32; 4], bool) {
@@ -4308,6 +4379,26 @@ impl UserData for LightHandle {
                 .index_in(&snapshot)
                 .map(|index| snapshot.light_state(&snapshot.lookup.lights[index]).2))
         });
+        fields.add_field_method_get("range", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.index_in(&snapshot).and_then(|index| {
+                let light = &snapshot.lookup.lights[index];
+                let ov = snapshot.visual_overrides.lights.get(&light.id);
+                light
+                    .authored_range
+                    .map(|range| ov.and_then(|o| o.range).unwrap_or(range))
+            }))
+        });
+        fields.add_field_method_get("spot_angle", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.index_in(&snapshot).and_then(|index| {
+                let light = &snapshot.lookup.lights[index];
+                let ov = snapshot.visual_overrides.lights.get(&light.id);
+                light
+                    .authored_spot_angle
+                    .map(|angle| ov.and_then(|o| o.spot_angle).unwrap_or(angle))
+            }))
+        });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -4347,6 +4438,58 @@ impl UserData for LightHandle {
                 .entry(handle.id.clone())
                 .or_default()
                 .color = Some(rgb);
+            Ok(())
+        });
+        methods.add_method("set_range", |lua, handle, range: f64| {
+            let snapshot = current_callback(lua)?;
+            let index = handle.index_in(&snapshot).ok_or_else(|| {
+                mlua::Error::runtime("set_range requires a Light from the current Play session")
+            })?;
+            if snapshot.lookup.lights[index].authored_range.is_none() {
+                return Err(mlua::Error::runtime(
+                    "set_range requires a point or spot Light",
+                ));
+            }
+            let (low, high) = rot_scene::LIGHT_RANGE;
+            if !(f64::from(low)..=f64::from(high)).contains(&range) {
+                return Err(mlua::Error::runtime(
+                    "light range must be between 0.1 and 10000",
+                ));
+            }
+            snapshot.writes_dirty.set(true);
+            snapshot
+                .writes
+                .borrow_mut()
+                .lights
+                .entry(handle.id.clone())
+                .or_default()
+                .range = Some(range as f32);
+            Ok(())
+        });
+        methods.add_method("set_spot_angle", |lua, handle, degrees: f64| {
+            let snapshot = current_callback(lua)?;
+            let index = handle.index_in(&snapshot).ok_or_else(|| {
+                mlua::Error::runtime(
+                    "set_spot_angle requires a Light from the current Play session",
+                )
+            })?;
+            if snapshot.lookup.lights[index].authored_spot_angle.is_none() {
+                return Err(mlua::Error::runtime("set_spot_angle requires a spot Light"));
+            }
+            let (low, high) = rot_scene::SPOT_ANGLE;
+            if !(f64::from(low)..=f64::from(high)).contains(&degrees) {
+                return Err(mlua::Error::runtime(
+                    "spot angle must be between 1 and 90 degrees",
+                ));
+            }
+            snapshot.writes_dirty.set(true);
+            snapshot
+                .writes
+                .borrow_mut()
+                .lights
+                .entry(handle.id.clone())
+                .or_default()
+                .spot_angle = Some(degrees as f32);
             Ok(())
         });
         methods.add_method("set_enabled", |lua, handle, enabled: bool| {
@@ -4537,6 +4680,32 @@ impl CameraHandle {
     }
 }
 
+/// A camera lens value scripts read and set.
+#[derive(Clone, Copy)]
+enum LensPart {
+    Near,
+    Far,
+    Size,
+}
+
+impl LensPart {
+    fn range(self) -> (f32, f32) {
+        match self {
+            Self::Near => rot_scene::NEAR_CLIP,
+            Self::Far => rot_scene::FAR_CLIP,
+            Self::Size => rot_scene::ORTHOGRAPHIC_SIZE,
+        }
+    }
+
+    fn slot(self, lens: &mut rot_scene::CameraLensOverride) -> &mut Option<f32> {
+        match self {
+            Self::Near => &mut lens.near,
+            Self::Far => &mut lens.far,
+            Self::Size => &mut lens.size,
+        }
+    }
+}
+
 impl UserData for CameraHandle {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_field_method_get("fov", |lua, handle| {
@@ -4563,6 +4732,18 @@ impl UserData for CameraHandle {
                 .index_in(&snapshot)
                 .map(|index| snapshot.lookup.cameras[index].authored_priority))
         });
+        for (name, part) in [
+            ("near_clip", LensPart::Near),
+            ("far_clip", LensPart::Far),
+            ("orthographic_size", LensPart::Size),
+        ] {
+            fields.add_field_method_get(name, move |lua, handle| {
+                let snapshot = current_callback(lua)?;
+                Ok(handle
+                    .index_in(&snapshot)
+                    .and_then(|index| snapshot.camera_lens(index, part)))
+            });
+        }
         fields.add_field_method_get("look_yaw", |lua, handle| {
             let snapshot = current_callback(lua)?;
             Ok(handle
@@ -4633,6 +4814,39 @@ impl UserData for CameraHandle {
                 .insert(handle.id.clone(), enabled);
             Ok(())
         });
+        for (name, part) in [
+            ("set_near_clip", LensPart::Near),
+            ("set_far_clip", LensPart::Far),
+            ("set_orthographic_size", LensPart::Size),
+        ] {
+            methods.add_method(name, move |lua, handle, value: f64| {
+                let snapshot = current_callback(lua)?;
+                let index = handle.index_in(&snapshot).ok_or_else(|| {
+                    mlua::Error::runtime(format!(
+                        "{name} requires a Camera from the current Play session"
+                    ))
+                })?;
+                if snapshot.camera_lens(index, part).is_none() {
+                    return Err(mlua::Error::runtime(match part {
+                        LensPart::Size => {
+                            format!("{name} requires an orthographic Transform Camera")
+                        }
+                        _ => format!("{name} requires a Transform Camera"),
+                    }));
+                }
+                let (low, high) = part.range();
+                if !(f64::from(low)..=f64::from(high)).contains(&value) {
+                    return Err(mlua::Error::runtime(format!(
+                        "{name} takes a number from {low} to {high}"
+                    )));
+                }
+                snapshot.writes_dirty.set(true);
+                let mut writes = snapshot.writes.borrow_mut();
+                let lens = writes.cameras.lenses.entry(handle.id.clone()).or_default();
+                *part.slot(lens) = Some(value as f32);
+                Ok(())
+            });
+        }
         methods.add_method("set_priority", |lua, handle, value: Value| {
             let snapshot = current_callback(lua)?;
             let index = handle.index_in(&snapshot).ok_or_else(|| {

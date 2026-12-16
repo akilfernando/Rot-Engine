@@ -190,12 +190,12 @@ any value and shows it as text, as **Log** does. **Target** works as for
 
 | Component | Properties |
 | --- | --- |
-| Light | Color (0..1), Enabled, Intensity (0..16) |
+| Light | Color (0..1), Enabled, Intensity (0..16), Range (0.1..10000), Spot Angle (1..90) |
 | Mesh Renderer | Enabled, Tint (0..1) |
 | Audio Source | Loop, Pitch (0.1..3), Volume (0..1) |
 | Image | Color (0..1), Fill (0..1) |
 | Text | Color (0..1), Text |
-| Camera | Enabled, Priority (whole number), Field of View (10..120) |
+| Camera | Enabled, Priority (whole number), Field of View (10..120), Near Clip (0.01..1000), Far Clip (0.1..1000000), Orthographic Size (0.01..10000) |
 | Sprite Renderer | Frame (whole number) |
 | Trail Renderer | Emitting |
 | Button | Interactable |
@@ -203,7 +203,7 @@ any value and shows it as text, as **Log** does. **Target** works as for
 | Toggle | Interactable, Is On |
 | Input Field | Interactable, Text |
 | Dropdown | Interactable |
-| Rect Transform | Opacity (0..1) |
+| Rect Transform | Opacity (0..1), Position X (-1000000..1000000), Position Y (-1000000..1000000), Width (-1000000..1000000), Height (-1000000..1000000) |
 | Nav Agent | Speed (0..1000) |
 | Navigation Area | Blocked, Cost (0.1..100), Enabled |
 | Navigation Obstacle | Enabled |
