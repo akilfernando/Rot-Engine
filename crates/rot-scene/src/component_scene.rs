@@ -36,8 +36,8 @@ pub use session::{ComponentSave, PreparedComponentSave};
 #[path = "component_prefab.rs"]
 mod prefab;
 pub use prefab::{
-    PrefabFields, PrefabInstance, PrefabPart, PrefabProperty, PrefabSource, RuntimePrefab,
-    RuntimePrefabInstance,
+    component_field, names_scene_ids, PrefabFields, PrefabInstance, PrefabPart, PrefabProperty,
+    PrefabSource, RuntimePrefab, RuntimePrefabInstance,
 };
 #[path = "component_prefab_nesting.rs"]
 mod prefab_nesting;

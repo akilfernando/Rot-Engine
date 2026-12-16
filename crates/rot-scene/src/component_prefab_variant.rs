@@ -54,15 +54,28 @@ impl ComponentSession {
         self.variant_base = Some(name.into());
     }
 
-    /// The refusal for a change a variant cannot make, when this session is
+    /// The refusal for adding or removing an object, when this session is
     /// a Prefab Mode draft of a variant.
     pub(super) fn variant_refusal(&self) -> Option<SceneError> {
+        let base = self.variant_base_name()?;
+        Some(SceneError::Invalid(format!(
+            "A Prefab Variant cannot add or remove child objects. Open {base} for that."
+        )))
+    }
+
+    /// The refusal for another change a variant cannot hold, such as a
+    /// renamed child or reordered components.
+    pub(super) fn variant_value_refusal(&self) -> Option<SceneError> {
+        let base = self.variant_base_name()?;
+        Some(SceneError::Invalid(format!(
+            "A Prefab Variant cannot change this. Open {base} to change it."
+        )))
+    }
+
+    fn variant_base_name(&self) -> Option<&str> {
         let root = self.prefab_root()?;
         let link = self.scene().prefabs.get(root)?;
-        let base = self.variant_base.as_deref().unwrap_or(&link.asset);
-        Some(SceneError::Invalid(format!(
-            "A Prefab Variant can change values only. Open {base} to add or remove objects or components."
-        )))
+        Some(self.variant_base.as_deref().unwrap_or(&link.asset))
     }
 }
 

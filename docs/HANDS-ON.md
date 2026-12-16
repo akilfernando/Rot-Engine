@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 100 open rows of size `user` in
+This covers all 101 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (85 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (86 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 259 minutes of checks plus
+  grouped so each project is opened once. About 263 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 100 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, S2, W1, X1, Y1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, P3, S2, W1, X1, Y1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -525,6 +525,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/nested-prefabs ~/ro
 - Do: 1. Choose **Tools → Snap Vertex to Vertex** in the viewport, or press **Shift+V**. 2. Move the pointer over the stall and watch for a handle on its nearest corner. 3. Drag that handle onto a corner of another object and release. 4. Press **Ctrl+Z**. 5. Arm it again and press **Escape**.
 - Works: The handle follows the nearest vertex of the selection; on release the stall moves so the two corners meet exactly; one Undo puts it back; Escape leaves the mode. **V** alone still arms Snap Selection to Surface.
 - Fault: No handle shows, the drag moves the camera or selects something else, the corners end apart, Undo takes more than one step, or the mode stays armed after Escape.
+
+### P3. Prefabs — Nobody has changed a field or added or removed a component by hand in a variant or on a placed prefab, or used the new Overrides rows; checks were tests and injected events (4 min)
+- Open: the copy above. Needs an editor installed from main after P5B-231. In the Hierarchy, select **Fire Brazier** and choose **Open Prefab** in the Inspector, then select **Fire**.
+- Do: 1. Read **Overrides**. 2. Type `5` in the Point Light's **Range** and read the first row. 3. Click **Revert** on the *Particle System · Added* row, then press Ctrl+Z once. 4. Click **Revert** on the *Mesh Renderer · Removed* row, then Ctrl+Z once. 5. With **Fire** selected choose **Create** in the Hierarchy and try to add a child object. 6. Choose **Back to Scene** without saving. Select a **Market Stall**'s part in the scene, add any component from the **Component** menu and read **Overrides**.
+- Works: The list reads *Fire · Point Light Range 3 → 8*, *Fire · Particle System · Added* and *Fire · Mesh Renderer · Removed*. After step 2 the first row ends in *→ 5*. Each Revert removes its row and the component goes or returns; one Ctrl+Z undoes each. The child object is refused with a message saying a Prefab Variant cannot add or remove child objects. On the placed stall the new component shows as an *Added* row.
+- Fault: A row is missing or shows the wrong values, a Revert needs more than one Ctrl+Z, the child object is added, or the placed stall refuses the component.
 
 ## Q. Graphics Settings copy (`~/rot-hands-on/graphics-settings`, open `settings.scene.json`)
 

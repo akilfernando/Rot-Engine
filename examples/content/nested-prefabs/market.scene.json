@@ -1067,6 +1067,293 @@
             ]
           }
         ]
+      },
+      {
+        "id": "square-brazier",
+        "name": "Brazier",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.0,
+            0.0,
+            3.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-027cab12736113cfecb4568727b13e781249281363c24a8f713a5ab22ba6deeb",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.45,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.4,
+                0.45,
+                0.4
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "prefab-59a492d255d23e29ac3ee884a1250ad310725d90dca29a6c65cfea5fa42cb963",
+        "name": "Bowl",
+        "enabled": true,
+        "parent": "square-brazier",
+        "transform": {
+          "translation": [
+            0.0,
+            0.45,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.7,
+            0.9,
+            0.7
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-e2aaa8b27010b5c239811c19812ba0ade0c8c707d5c2394209c731dd08746f92",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              0.2,
+              0.18,
+              0.17,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prefab-4012941120cb250d634e8219a35303c78f9d40d21ba316e55becc87dea864a5c",
+        "name": "Fire",
+        "enabled": true,
+        "parent": "square-brazier",
+        "transform": {
+          "translation": [
+            0.0,
+            1.05,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            0.3,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-9156f0b55449a5770010329202dd17045eb0560c1ba4c060230913f048a6501b",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              0.55,
+              0.15,
+              1.0
+            ]
+          },
+          {
+            "id": "prefab-930e87c212800f7f6d48ff5669d5483c9514bc2a82ba5fa717daf24529c4878f",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.62,
+              0.3
+            ],
+            "intensity": 2.0,
+            "kind": {
+              "type": "point",
+              "range": 3.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "fire-brazier",
+        "name": "Fire Brazier",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.0,
+            0.0,
+            3.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-093bffb1f6f079e50335bdab77681a7a300cb4adfd15de0e19b309727cd97f24",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.45,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.4,
+                0.45,
+                0.4
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "prefab-1c5253640dc5a2c0a2058bb2c2fe813d9292683f2da1355c4268fe09174f3eb3",
+        "name": "Bowl",
+        "enabled": true,
+        "parent": "fire-brazier",
+        "transform": {
+          "translation": [
+            0.0,
+            0.45,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.7,
+            0.9,
+            0.7
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-049afa78e0b07380b08524e0fd41454f3eb222b9b73f96edd5ab4003d6f3d587",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              0.2,
+              0.18,
+              0.17,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prefab-35c4d27e33a92396719f7814cad6e299fcbe493b3f5ba1d5246dcbde6f5571c8",
+        "name": "Fire",
+        "enabled": true,
+        "parent": "fire-brazier",
+        "transform": {
+          "translation": [
+            0.0,
+            1.05,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.35,
+            0.3,
+            0.35
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-e32aca1fbdbe6143f63b7930bfacd109add6dacd0b69996d3e76be3f39b42aa1",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.62,
+              0.3
+            ],
+            "intensity": 2.0,
+            "kind": {
+              "type": "point",
+              "range": 8.0
+            }
+          },
+          {
+            "id": "prefab-0b9c5dc4a98d2a2b0d717f00dfb78a2f2bf0f137a4726c230a34c600e791c772",
+            "enabled": true,
+            "type": "particle_system",
+            "start_lifetime": [
+              0.4,
+              0.9
+            ],
+            "start_speed": [
+              0.6,
+              1.4
+            ],
+            "start_size": [
+              0.08,
+              0.18
+            ],
+            "start_color": [
+              1.0,
+              0.6,
+              0.2,
+              1.0
+            ],
+            "emission_rate": 40.0,
+            "blend": "additive"
+          }
+        ]
       }
     ],
     "prefabs": {
@@ -1121,6 +1408,32 @@
           }
         }
       },
+      "fire-brazier": {
+        "asset": "prefab-nested-fire-brazier",
+        "source_hash": "c26c8f9fea310abe20b5b2335a1c772ecdf5c5e91f5c9eb1756c4d2d484e391f",
+        "source_root": "fire-brazier",
+        "parts": {
+          "fire-brazier": {
+            "object": "fire-brazier",
+            "components": {
+              "prefab-41a75629972bc8d0011901e65ff4547d5120d3d7ca5eec59e56bac513883396b": "prefab-093bffb1f6f079e50335bdab77681a7a300cb4adfd15de0e19b309727cd97f24"
+            }
+          },
+          "prefab-19d466c29763631861acb50b5b5e6bfeb733ab1691d257d6cf2c5ad8e986279f": {
+            "object": "prefab-1c5253640dc5a2c0a2058bb2c2fe813d9292683f2da1355c4268fe09174f3eb3",
+            "components": {
+              "prefab-a953451c9670c651a8a41044a48c4c2af560c8f68fd1e9b53bac562651520f2a": "prefab-049afa78e0b07380b08524e0fd41454f3eb222b9b73f96edd5ab4003d6f3d587"
+            }
+          },
+          "prefab-da24a869fb9ca1c096491f80957999aca74ed7757aa7f5fd33270e5cff1766ae": {
+            "object": "prefab-35c4d27e33a92396719f7814cad6e299fcbe493b3f5ba1d5246dcbde6f5571c8",
+            "components": {
+              "fire-sparks": "prefab-0b9c5dc4a98d2a2b0d717f00dfb78a2f2bf0f137a4726c230a34c600e791c772",
+              "prefab-7dbb563ccc94cf1add3bc7b31e9561f86221a404f54e7b5122ac7e94ed83185f": "prefab-e32aca1fbdbe6143f63b7930bfacd109add6dacd0b69996d3e76be3f39b42aa1"
+            }
+          }
+        }
+      },
       "north-stall": {
         "asset": "prefab-nested-blue-stall",
         "source_hash": "c8466db905f9c8f61b1409f30d3d8ace8af8c6eee88e6fc249edf47303ec6e8e",
@@ -1168,6 +1481,32 @@
             "object": "prefab-6613621ece9928f741cb7e8cab6ee2fccf0c69b34caf5a08dc155c9e5c14aeca",
             "components": {
               "prefab-a90e4dd558fc4b671db20af716ab7bda623471891aedf7147d529da87ef405a8": "prefab-8e84428075da7a14dfc279e07aca6cca7b4f44822d568db9ff7d5bbc3a28ff79"
+            }
+          }
+        }
+      },
+      "square-brazier": {
+        "asset": "prefab-nested-brazier",
+        "source_hash": "c083231862da4bba699e53044f07ba936eab43628c35a202bdf7da2a55852281",
+        "source_root": "brazier",
+        "parts": {
+          "bowl": {
+            "object": "prefab-59a492d255d23e29ac3ee884a1250ad310725d90dca29a6c65cfea5fa42cb963",
+            "components": {
+              "bowl-renderer": "prefab-e2aaa8b27010b5c239811c19812ba0ade0c8c707d5c2394209c731dd08746f92"
+            }
+          },
+          "brazier": {
+            "object": "square-brazier",
+            "components": {
+              "brazier-collider": "prefab-027cab12736113cfecb4568727b13e781249281363c24a8f713a5ab22ba6deeb"
+            }
+          },
+          "fire": {
+            "object": "prefab-4012941120cb250d634e8219a35303c78f9d40d21ba316e55becc87dea864a5c",
+            "components": {
+              "fire-light": "prefab-930e87c212800f7f6d48ff5669d5483c9514bc2a82ba5fa717daf24529c4878f",
+              "fire-renderer": "prefab-9156f0b55449a5770010329202dd17045eb0560c1ba4c060230913f048a6501b"
             }
           }
         }

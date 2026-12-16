@@ -41,6 +41,9 @@ pub struct ComponentSession {
     /// Redo set aside while a guarded command runs; see `hold_redo`.
     held_redo: Option<history_runs::HeldRedo>,
     saved: Option<SavedDocument>,
+    /// Changed prefab fields the last prefab refresh dropped; see
+    /// [`Self::take_prefab_drops`].
+    prefab_drops: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -530,6 +533,7 @@ impl ComponentSession {
             redo: Vec::new(),
             held_redo: None,
             saved: None,
+            prefab_drops: Vec::new(),
         })
     }
 
@@ -548,6 +552,7 @@ impl ComponentSession {
             redo: Vec::new(),
             held_redo: None,
             saved: None,
+            prefab_drops: Vec::new(),
         }
     }
 
@@ -584,6 +589,7 @@ impl ComponentSession {
             redo: Vec::new(),
             held_redo: None,
             saved: None,
+            prefab_drops: Vec::new(),
         }
     }
 
@@ -663,6 +669,7 @@ impl ComponentSession {
             redo: Vec::new(),
             held_redo: None,
             saved: Some(saved),
+            prefab_drops: Vec::new(),
         }
     }
 
@@ -2097,11 +2104,12 @@ impl ComponentSession {
         source: &PrefabSource,
     ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
-        let changes = self.prefab_refresh_changes(asset, hash, source, None)?;
+        let (changes, dropped) = self.prefab_refresh_changes(asset, hash, source, None)?;
         if changes.is_empty() {
             return Ok(self.revision);
         }
         let revision = self.commit_with_file(changes, None, no_prefab_publisher)?;
+        self.prefab_drops.extend(dropped);
         // An externally changed source is the new baseline. Historical
         // indexed object snapshots predate that source and may refer to
         // removed parts. Keep the accepted scene and start new history.
@@ -2157,8 +2165,9 @@ impl ComponentSession {
             let after = edit.after.clone().expect("prefab draft bytes");
             library.check_save(&edit.asset, Arc::clone(&after))?;
             let library = library.with_file(&edit.asset, &edit.path_hint, after);
-            let (changes, _) = self.prefab_refresh_library(&library, &edit.asset, None)?;
+            let (changes, _, dropped) = self.prefab_refresh_library(&library, &edit.asset, None)?;
             self.commit_with_file(changes, Some(edit), publish)?;
+            self.prefab_drops.extend(dropped);
         } else {
             publish(&edit)?;
         }
@@ -2250,7 +2259,7 @@ impl ComponentSession {
                 .hash
         };
         let mut instance = self.prefab_instance(root, &hash)?.clone();
-        let (source_id, source_property) = instance.take_override(object, property)?;
+        let (source_id, mut source_property) = instance.take_override(object, property)?;
         if let Some(inner) = source
             .scene()
             .prefabs
@@ -2263,6 +2272,30 @@ impl ComponentSession {
             )));
         }
         let object = &self.scene.objects[self.object_index(object)?];
+        if super::names_scene_ids(&self.scene, object, property) {
+            return Err(SceneError::Invalid(
+                "An object reference can't be applied. Change it in the prefab.".into(),
+            ));
+        }
+        if let PrefabProperty::Added(id) = property {
+            // The prefab takes the component under an unused ID, and this
+            // instance keeps its own.
+            let used: HashSet<&str> = source
+                .scene()
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .map(|component| component.id.as_str())
+                .collect();
+            let local = std::iter::once(id.clone())
+                .chain((2..).map(|n| format!("{id}-{n}")))
+                .find(|local| !used.contains(local.as_str()))
+                .expect("an unused component ID");
+            if let Some(part) = instance.parts.get_mut(&source_id) {
+                part.components.insert(local.clone(), id.clone());
+            }
+            source_property = PrefabProperty::Added(local);
+        }
         let edited = source.with_override(
             &source_id,
             source_property,
@@ -2271,15 +2304,16 @@ impl ComponentSession {
             &self.scene.materials,
         )?;
         let bytes: Arc<[u8]> = edited.bytes()?.into();
-        let changes = if edited.scene().prefabs.is_empty() && library.is_empty() {
+        let (changes, dropped) = if edited.scene().prefabs.is_empty() && library.is_empty() {
             let digest = prefab_hash(&bytes);
             self.prefab_refresh_changes(&asset, &digest, &edited, Some((root, instance)))?
         } else {
             let library = library.with_file(&asset, &path_hint, Arc::clone(&bytes));
-            self.prefab_refresh_library(&library, &asset, Some((root, instance)))?
-                .0
+            let (changes, _, dropped) =
+                self.prefab_refresh_library(&library, &asset, Some((root, instance)))?;
+            (changes, dropped)
         };
-        self.commit_with_file(
+        let revision = self.commit_with_file(
             changes,
             Some(PrefabFileEdit {
                 asset,
@@ -2288,7 +2322,9 @@ impl ComponentSession {
                 after: Some(bytes),
             }),
             publish,
-        )
+        )?;
+        self.prefab_drops.extend(dropped);
+        Ok(revision)
     }
 
     /// Detach one accepted instance without changing its materialized scene data.
@@ -2346,11 +2382,18 @@ impl ComponentSession {
         &mut self,
         resolve: impl Fn(&str) -> Option<(&'a str, &'a PrefabSource)>,
     ) -> Result<(), SceneError> {
-        let changes = self.prefab_refresh_matching(resolve, None)?;
+        let (changes, dropped) = self.prefab_refresh_matching(resolve, None)?;
         if !changes.is_empty() {
             self.commit_with_file(changes, None, no_prefab_publisher)?;
+            self.prefab_drops.extend(dropped);
         }
         Ok(())
+    }
+
+    /// Changed prefab fields that refreshes since the last call dropped
+    /// because the base no longer has them, one message each.
+    pub fn take_prefab_drops(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.prefab_drops)
     }
 
     /// Refresh `edited`'s instances and every instance of another prefab
@@ -2360,7 +2403,7 @@ impl ComponentSession {
         library: &PrefabLibrary,
         edited: &str,
         changed: Option<(&str, PrefabInstance)>,
-    ) -> Result<(Vec<SceneChange>, ResolvedPrefab), SceneError> {
+    ) -> Result<(Vec<SceneChange>, ResolvedPrefab, Vec<String>), SceneError> {
         let assets: BTreeSet<&str> = self
             .scene
             .prefabs
@@ -2379,7 +2422,7 @@ impl ComponentSession {
                     .map(|other| (asset, other))
             })
             .collect();
-        let changes = self.prefab_refresh_matching(
+        let (changes, dropped) = self.prefab_refresh_matching(
             |asset| {
                 if asset == edited {
                     Some((own.hash.as_str(), &own.source))
@@ -2391,7 +2434,7 @@ impl ComponentSession {
             },
             changed,
         )?;
-        Ok((changes, own))
+        Ok((changes, own, dropped))
     }
 
     fn prefab_refresh_changes(
@@ -2400,7 +2443,7 @@ impl ComponentSession {
         hash: &str,
         source: &PrefabSource,
         changed: Option<(&str, PrefabInstance)>,
-    ) -> Result<Vec<SceneChange>, SceneError> {
+    ) -> Result<(Vec<SceneChange>, Vec<String>), SceneError> {
         self.prefab_refresh_matching(|other| (other == asset).then_some((hash, source)), changed)
     }
 
@@ -2408,7 +2451,7 @@ impl ComponentSession {
         &self,
         resolve: impl Fn(&str) -> Option<(&'a str, &'a PrefabSource)>,
         changed: Option<(&str, PrefabInstance)>,
-    ) -> Result<Vec<SceneChange>, SceneError> {
+    ) -> Result<(Vec<SceneChange>, Vec<String>), SceneError> {
         let current = self.prefab_objects();
         let updates = self
             .scene
@@ -2434,7 +2477,11 @@ impl ComponentSession {
                 ))
             })
             .collect::<Result<Vec<_>, SceneError>>()?;
-        self.prefab_changes(updates, false)
+        let dropped = updates
+            .iter()
+            .flat_map(|(_, update)| update.dropped.iter().cloned())
+            .collect();
+        Ok((self.prefab_changes(updates, false)?, dropped))
     }
 
     fn prefab_changes(
@@ -2578,7 +2625,9 @@ impl ComponentSession {
             if self.changes_variant_structure(&changes) {
                 return Err(refusal);
             }
-            let edits = self.prefab_object_edits(&changes).map_err(|_| refusal)?;
+            let edits = self
+                .prefab_object_edits(&changes)
+                .map_err(|_| self.variant_value_refusal().unwrap_or(refusal))?;
             changes.extend(edits);
         } else if !self.scene.prefabs.is_empty() {
             changes.extend(self.prefab_object_edits(&changes)?);
@@ -2586,26 +2635,19 @@ impl ComponentSession {
         self.commit_with_file(changes, None, no_prefab_publisher)
     }
 
-    /// Whether `changes` add or remove objects or components: what a
-    /// Prefab Variant draft refuses.
+    /// Whether `changes` add or remove objects: what a Prefab Variant draft
+    /// refuses. Its parts record added and removed components.
     fn changes_variant_structure(&self, changes: &[SceneChange]) -> bool {
-        changes.iter().any(|change| match change {
-            SceneChange::Replace { index, object } => {
-                let old = &self.scene.objects[*index];
-                old.components.len() != object.components.len()
-                    || old
-                        .components
-                        .iter()
-                        .zip(&object.components)
-                        .any(|(old, new)| old.id != new.id)
-            }
-            SceneChange::Insert { .. }
-            | SceneChange::InsertCopies(_)
-            | SceneChange::InsertObjects(_)
-            | SceneChange::Remove { .. }
-            | SceneChange::RemoveCopies(_)
-            | SceneChange::RemoveObjects(_) => true,
-            _ => false,
+        changes.iter().any(|change| {
+            matches!(
+                change,
+                SceneChange::Insert { .. }
+                    | SceneChange::InsertCopies(_)
+                    | SceneChange::InsertObjects(_)
+                    | SceneChange::Remove { .. }
+                    | SceneChange::RemoveCopies(_)
+                    | SceneChange::RemoveObjects(_)
+            )
         })
     }
 

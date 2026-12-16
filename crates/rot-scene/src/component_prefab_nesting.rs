@@ -102,7 +102,8 @@ impl PrefabLibrary {
     ) -> Result<(PrefabSource, Vec<String>), SceneError> {
         let resolver = Resolver::new(self);
         let mut stack = vec![asset.to_owned()];
-        let entry = resolver.links(document, String::new(), &mut stack)?;
+        let mut entry = resolver.links(document, String::new(), &mut stack)?;
+        entry.warnings.append(&mut entry.dropped);
         Ok((entry.source, entry.warnings))
     }
 
@@ -175,10 +176,14 @@ struct Entry {
     height: usize,
     files: BTreeSet<String>,
     warnings: Vec<String>,
+    /// Changed fields a base no longer has, dropped. Unlike `warnings`,
+    /// they do not stop a base from being saved.
+    dropped: Vec<String>,
 }
 
 impl Entry {
-    fn public(self) -> ResolvedPrefab {
+    fn public(mut self) -> ResolvedPrefab {
+        self.warnings.append(&mut self.dropped);
         ResolvedPrefab {
             source: self.source,
             hash: self.hash,
@@ -271,6 +276,7 @@ impl<'a> Resolver<'a> {
                 height: 0,
                 files: BTreeSet::new(),
                 warnings: Vec::new(),
+                dropped: Vec::new(),
             });
         }
         let outer = stack.last().cloned().unwrap_or_default();
@@ -281,6 +287,7 @@ impl<'a> Resolver<'a> {
         let mut height = 0;
         let mut files = BTreeSet::new();
         let mut warnings = Vec::new();
+        let mut dropped = Vec::new();
         for (root, link) in &document.scene().prefabs {
             if !inner.contains_key(link.asset.as_str()) {
                 let entry = self.file(&link.asset, stack)?;
@@ -289,6 +296,7 @@ impl<'a> Resolver<'a> {
                         height = height.max(entry.height + 1);
                         files.extend(entry.files.iter().cloned());
                         warnings.extend(entry.warnings.iter().cloned());
+                        dropped.extend(entry.dropped.iter().cloned());
                     }
                     None => warnings.push(format!(
                         "{} contains the missing prefab {}. Its saved objects stay as they are.",
@@ -326,6 +334,13 @@ impl<'a> Resolver<'a> {
                 ));
             }
         }
+        let name = self.library.name(&outer);
+        dropped.extend(
+            draft
+                .take_prefab_drops()
+                .into_iter()
+                .map(|message| format!("{name}: {message}")),
+        );
         let source = if draft.revision() == 0 {
             document
         } else {
@@ -337,6 +352,7 @@ impl<'a> Resolver<'a> {
             height,
             files,
             warnings,
+            dropped,
         })
     }
 }
