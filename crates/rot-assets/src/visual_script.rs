@@ -15,14 +15,17 @@ mod calc;
 pub use calc::{sentence, Calc, CalcOp, Shape, MAX_CALC_DEPTH};
 #[path = "visual_script_property.rs"]
 mod property;
-pub use property::{
-    component_property, properties_of, property_components, ComponentProperty, COMPONENT_PROPERTIES,
+pub use crate::runtime_fields::{
+    field_components, fields_of, runtime_field, RuntimeField, Setter, ValueKind, WriteLands,
+    RUNTIME_FIELDS,
 };
 
 pub const EXTENSION: &str = ".vscript";
 /// A Target spelling that cannot be a declared variable name.
 pub const CURRENT_OBJECT_TARGET: &str = "$current";
 const MAX_DEPTH: usize = 32;
+/// The component and field a new Component Property starts with.
+const DEFAULT_PROPERTY: (&str, &str) = ("light", "intensity");
 /// Repeat and While run at most this many times in all, per event each
 /// time it runs and per tick; a Wait starts the count again.
 pub const MAX_LOOP_STEPS: usize = 10_000;
@@ -142,7 +145,7 @@ pub enum FieldKind {
     Variable(&'static [VariableType]),
     /// The name of one of the project's Game Variables.
     GameVariable,
-    /// A component's `type` from [`COMPONENT_PROPERTIES`].
+    /// A component's `type` from [`RUNTIME_FIELDS`].
     Component,
     /// A field of the component the node's `component` key names.
     Property,
@@ -170,8 +173,8 @@ impl FieldKind {
                 Arg::Name(String::new())
             }
             Self::Inputs => Arg::Inputs(Vec::new()),
-            Self::Component => Arg::Name(COMPONENT_PROPERTIES[0].component.into()),
-            Self::Property => Arg::Name(COMPONENT_PROPERTIES[0].field.into()),
+            Self::Component => Arg::Name(DEFAULT_PROPERTY.0.into()),
+            Self::Property => Arg::Name(DEFAULT_PROPERTY.1.into()),
             Self::Condition => Arg::Condition(Condition::Compare {
                 left: Expr::Number(0.0),
                 op: Op::Eq,
@@ -750,6 +753,12 @@ fn calc_example(op: CalcOp) -> String {
 const EXAMPLE_VARIABLES: &str = r#"[{ "name": "count", "value": 0 }, { "name": "door", "type": "object" },
     { "name": "coin", "type": "prefab" }, { "name": "hit", "type": "sound" }]"#;
 
+/// The creator guide's table of the fields Set Component Property reaches,
+/// one row per component, from [`RUNTIME_FIELDS`].
+pub fn guide_fields_markdown() -> String {
+    property::guide_fields()
+}
+
 /// Markdown reference for `rot_tools` `topic:visual_script`.
 pub fn reference_markdown() -> String {
     let mut out = String::from(
@@ -975,7 +984,7 @@ impl Expr {
 }
 
 /// A Component Property value. The names are checked against
-/// [`COMPONENT_PROPERTIES`] when the script compiles.
+/// [`RUNTIME_FIELDS`] when the script compiles.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PropertyRead {
     /// The component's `type`, such as `light`.
@@ -988,8 +997,8 @@ pub struct PropertyRead {
 
 impl PropertyRead {
     /// The row this value reads, if its names are in the list.
-    pub fn row(&self) -> Option<&'static ComponentProperty> {
-        component_property(&self.component, &self.field)
+    pub fn row(&self) -> Option<&'static RuntimeField> {
+        runtime_field(&self.component, &self.field)
     }
 }
 
@@ -1917,7 +1926,9 @@ fn validate_source_text(text: &str) -> Result<()> {
             "the file is over {MAX_LUA_SOURCE_BYTES} bytes"
         )));
     }
-    compile(text).map(|_| ())
+    let script = VisualScript::parse(text)?;
+    script.compile()?;
+    property::check_ranges(&script)
 }
 
 fn publish_visual_script(
@@ -2012,6 +2023,10 @@ struct Compiler {
     scope: std::cell::Cell<(bool, bool)>,
     /// Whether the Lua reads or sets a component property.
     properties: std::cell::Cell<bool>,
+    /// Whether the Lua assigns a component property with `set_field`.
+    assigns: std::cell::Cell<bool>,
+    /// Whether the Lua rounds a whole number with `whole`.
+    wholes: std::cell::Cell<bool>,
     /// The file's functions, for `run_function`.
     functions: Vec<FunctionInfo>,
     /// The inputs of the function being compiled; `None` in an event.
@@ -2154,6 +2169,8 @@ impl VisualScript {
             action: std::cell::Cell::new(""),
             scope: std::cell::Cell::new((false, false)),
             properties: std::cell::Cell::new(false),
+            assigns: std::cell::Cell::new(false),
+            wholes: std::cell::Cell::new(false),
             functions: Vec::new(),
             inputs: None,
         };
@@ -2338,6 +2355,12 @@ impl VisualScript {
         }
         if compiler.properties.get() {
             out.push_str(property::LUA_HELPERS);
+        }
+        if compiler.assigns.get() {
+            out.push_str(property::ASSIGN_HELPER);
+        }
+        if compiler.wholes.get() {
+            out.push_str(property::WHOLE_HELPER);
         }
         out.push_str(&functions);
         out.push_str(
@@ -3005,10 +3028,10 @@ impl Compiler {
         path: &str,
         component: Option<&str>,
         field: Option<&str>,
-    ) -> Result<&'static ComponentProperty> {
+    ) -> Result<&'static RuntimeField> {
         let component_path = format!("{path}.component");
         let component = name(&component_path, component)?;
-        let components = property_components();
+        let components = field_components();
         let Some((_, title)) = components.iter().find(|(known, _)| *known == component) else {
             return Err(at(
                 &component_path,
@@ -3024,12 +3047,12 @@ impl Compiler {
         };
         let field_path = format!("{path}.field");
         let field = name(&field_path, field)?;
-        component_property(component, field).ok_or_else(|| {
+        runtime_field(component, field).ok_or_else(|| {
             at(
                 &field_path,
                 format!(
                     "{title} has no property {field:?}; expected one of {}",
-                    properties_of(component)
+                    fields_of(component)
                         .map(|row| row.field)
                         .collect::<Vec<_>>()
                         .join(", ")
@@ -3048,7 +3071,7 @@ impl Compiler {
             self.scope.get(),
         )?;
         let handle = target.unwrap_or_else(|| "host.self".into());
-        let (fallback, ty) = match row.ty {
+        let (fallback, ty) = match row.ty() {
             VariableType::Number => ("0", Ty::Number),
             VariableType::Boolean => ("false", Ty::Bool),
             VariableType::Text => ("\"\"", Ty::Text),
@@ -3282,16 +3305,21 @@ impl Compiler {
                     None => code.to_owned(),
                 };
                 let _ = writeln!(out, "{i}do");
-                let value = match row.ty {
-                    VariableType::Text => {
+                let value = match row.kind {
+                    ValueKind::Text => {
                         let (code, _) = self.value(&value_path, expr, depth)?;
                         format!("text({code})")
                     }
-                    VariableType::Number => {
+                    ValueKind::Number => {
                         hold(&self.expect(&value_path, expr, Ty::Number, depth)?)
                     }
-                    VariableType::Boolean => self.expect(&value_path, expr, Ty::Bool, depth)?,
-                    _ => {
+                    ValueKind::Whole => {
+                        self.wholes.set(true);
+                        let code = self.expect(&value_path, expr, Ty::Number, depth)?;
+                        format!("whole({})", hold(&code))
+                    }
+                    ValueKind::Toggle => self.expect(&value_path, expr, Ty::Bool, depth)?,
+                    ValueKind::Color => {
                         let code = self.expect(&value_path, expr, Ty::Vector, depth)?;
                         let _ = writeln!(out, "{i}    local d = {code}");
                         format!("{{ {}, {}, {} }}", hold("d[1]"), hold("d[2]"), hold("d[3]"))
@@ -3300,11 +3328,18 @@ impl Compiler {
                 self.warns.set(true);
                 self.properties.set(true);
                 let place = format!("{} › {} ({path})", self.event, node.spec.title);
+                let (helper, key) = match row.write {
+                    Setter::Method(method) => ("set_property", method),
+                    Setter::Assign => {
+                        self.assigns.set(true);
+                        ("set_field", row.read)
+                    }
+                };
                 let _ = writeln!(
                     out,
-                    "{i}    set_property(host, {handle}, {}, {}, {value}, {})",
+                    "{i}    {helper}(host, {handle}, {}, {}, {value}, {})",
                     lua_string(row.lua_kind),
-                    lua_string(row.write),
+                    lua_string(key),
                     lua_string(&place)
                 );
                 let _ = writeln!(out, "{i}end");

@@ -3638,6 +3638,8 @@ impl CurrentCallback {
             return None;
         }
         let mut writes = snapshot.writes.take();
+        #[cfg(test)]
+        crate::visual_script_runtime_fields_tests::record(&writes);
         for (index, pose) in std::mem::take(&mut writes.transforms) {
             let current = staged.as_deref().unwrap_or(committed);
             if !same_transform(&current[index], &pose) {

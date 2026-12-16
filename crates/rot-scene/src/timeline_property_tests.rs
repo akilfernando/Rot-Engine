@@ -511,34 +511,67 @@ fn the_game_view_preview_draws_keyed_values_and_leaves_the_scene_alone() {
     assert_eq!(scene, before);
 }
 
-/// Every property a Visual Script reads and sets names a catalog field of
-/// the matching kind, and holds a number to the catalog's range.
+/// Every field a game can read and set while it runs names a catalog field
+/// of the matching kind, holds a number to the catalog's range, and comes in
+/// the catalog's order. Every field the Timeline keys is one of them, since a
+/// track writes where the script setter writes.
 #[test]
-fn visual_script_component_properties_match_the_component_catalog() {
-    use rot_assets::visual_script::{VariableType, COMPONENT_PROPERTIES};
-    for row in COMPONENT_PROPERTIES {
+fn runtime_fields_match_the_component_catalog() {
+    use rot_assets::runtime_fields::{ValueKind, RUNTIME_FIELDS};
+    let mut last: Option<(&str, usize)> = None;
+    for row in RUNTIME_FIELDS {
         let at = format!("{}.{}", row.component, row.field);
         let entry = catalog_entry(row.component, row.field)
             .unwrap_or_else(|| panic!("{at} is in the catalog"));
         let kind = entry["kind"].as_str().unwrap();
-        let fits = match row.ty {
-            VariableType::Number => kind == "number",
-            VariableType::Boolean => kind == "boolean",
-            VariableType::Text => kind == "string",
-            VariableType::Vector => matches!(kind, "RGB" | "RGBA"),
-            _ => false,
+        let fits = match row.kind {
+            ValueKind::Number => kind == "number",
+            ValueKind::Whole => kind == "integer",
+            ValueKind::Toggle => kind == "boolean",
+            ValueKind::Text => kind == "string",
+            ValueKind::Color => matches!(kind, "RGB" | "RGBA"),
         };
-        assert!(fits, "{at}: {:?} for catalog kind {kind}", row.ty);
+        assert!(fits, "{at}: {:?} for catalog kind {kind}", row.kind);
         let range = entry["range"].as_str().and_then(numeric_range);
         let held = row.range.map(|(low, high)| (low as f32, high as f32));
-        match row.ty {
-            VariableType::Number | VariableType::Vector => assert_eq!(held, range, "{at}: range"),
+        match row.kind {
+            ValueKind::Number | ValueKind::Whole | ValueKind::Color => {
+                assert_eq!(held, range, "{at}: range")
+            }
             _ => assert_eq!(row.range, None, "{at}: no range"),
         }
-        // Play changes the field the way a script's setter does, except text.
-        assert!(
-            PLAYED_FIELDS.contains(&(row.component, row.field)) || row.ty == VariableType::Text,
-            "{at} is not changed by Play"
+        // The catalog's order within a component.
+        let keys: Vec<&String> = catalog()[row.component]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect();
+        let top = row.field.split('.').next().unwrap();
+        let position = keys.iter().position(|key| key.as_str() == top).unwrap();
+        if let Some((component, before)) = last.filter(|(component, _)| *component == row.component)
+        {
+            assert!(
+                before < position,
+                "{at} comes after {component}'s earlier fields"
+            );
+        }
+        last = Some((row.component, position));
+    }
+    // The components come together.
+    let mut seen: Vec<&str> = Vec::new();
+    for row in RUNTIME_FIELDS {
+        if seen.last() != Some(&row.component) {
+            assert!(!seen.contains(&row.component), "{} is split", row.component);
+            seen.push(row.component);
+        }
+    }
+    for (component, field) in PLAYED_FIELDS {
+        let row = rot_assets::runtime_fields::runtime_field(component, field)
+            .unwrap_or_else(|| panic!("{component}.{field} is keyed but has no runtime field"));
+        let keyed = keyable(component, field).unwrap();
+        assert_eq!(
+            keyed.range,
+            row.range.map(|(low, high)| (low as f32, high as f32))
         );
     }
 }

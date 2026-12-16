@@ -1496,16 +1496,18 @@ the second argument. The fields read the authored values.
 Use `host.find("coin-counter"):component("UiText")` or
 `host.find("health-bar"):component("UiImage")`. The optional second argument
 selects a component by ID. Setters stage values for the end of the tick.
-Text and fill getters read the last committed frame.
+Text, colour and fill getters read the last committed frame.
 
 | Signature | Behavior |
 | --- | --- |
 | `UiText.text` | The current UTF-8 text. |
+| `UiText.color` | The current RGBA colour, `{r, g, b, a}` each in 0 to 1, as of the last committed frame. |
 | `UiText:set_text(text)` | Stages up to 16 KiB of UTF-8 text. |
 | `UiText:set_values(values)` | Stages values for the places in the string of the Text's **Localization Key**, shown in each language the game switches to. `nil` shows the string as written. It replaces text from `set_text`, and `set_text` replaces it. A Text without a key raises an error. See [Values in strings](#values-in-strings). |
 | `UiText:set_color(color)` | Stages RGB or RGBA channels in 0 to 1. Omitted alpha keeps its current value. |
 | `UiText:set_screen_position(x, y)` | Stages where the centre of the Text's object goes: pixel `x, y` of the Game content, measured as `host.mouse_position()` and `Camera:world_to_screen` are. The rectangle keeps its size, its children move with it, and it stays there for the rest of Play. Use it to pin a label over a moving object. |
 | `UiImage.fill` | The currently visible fraction from 0 to 1. |
+| `UiImage.color` | The current RGBA colour, `{r, g, b, a}` each in 0 to 1, as of the last committed frame. |
 | `UiImage:set_fill(fraction)` | Stages a visible fraction from 0 to 1 along the Image's fill direction. |
 | `UiImage:set_color(color)` | Stages RGB or RGBA channels in 0 to 1. Omitted alpha keeps its current value. |
 | `UiImage:set_screen_position(x, y)` | The same as `UiText:set_screen_position` for the Image's object. |

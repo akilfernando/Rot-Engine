@@ -2727,6 +2727,8 @@ mod visual_script_function_tests;
 #[cfg(test)]
 mod visual_script_property_tests;
 #[cfg(test)]
+mod visual_script_runtime_fields_tests;
+#[cfg(test)]
 mod visual_script_tests;
 #[cfg(test)]
 mod water_tests;
