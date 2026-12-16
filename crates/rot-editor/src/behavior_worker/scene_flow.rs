@@ -279,6 +279,12 @@ fn install_scene(
             let mut engine =
                 Engine::with_cancellation(execution.limits.clone(), shared.cancel.clone())
                     .map_err(|error| format!("{error:?}"))?;
+            engine.set_play_players(
+                1,
+                shared
+                    .play_players
+                    .load(std::sync::atomic::Ordering::Relaxed),
+            );
             engine.set_clips(target.clips);
             engine.set_sound_durations(rot_app::audio::sound_durations(&target.sounds));
             engine.set_collision_meshes(target.meshes);

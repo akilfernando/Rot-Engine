@@ -601,6 +601,8 @@ struct Shared {
     pad_slots: std::sync::atomic::AtomicU8,
     /// Mute Audio on the Game view.
     audio_muted: AtomicBool,
+    /// How many players Play starts; the editor's game is player 1.
+    play_players: std::sync::atomic::AtomicU8,
     /// The Audio Mixer pane's Mute and Solo.
     audio_monitor: Mutex<BusMonitor>,
     /// Peaks a headless test plays in place of an audio device.
@@ -764,6 +766,7 @@ impl Worker {
             gamepad_connected: AtomicBool::new(false),
             pad_slots: std::sync::atomic::AtomicU8::new(0),
             audio_muted: AtomicBool::new(false),
+            play_players: std::sync::atomic::AtomicU8::new(1),
             audio_monitor: Mutex::default(),
             #[cfg(test)]
             test_peaks: Mutex::default(),
@@ -932,6 +935,12 @@ impl Worker {
     #[cfg(test)]
     pub fn audio_muted(&self) -> bool {
         self.shared.audio_muted.load(Ordering::Relaxed)
+    }
+
+    /// How many players the next Reset's game says Play started, read by
+    /// scripts as `host.net.play_players`. The editor's game is player 1.
+    pub fn set_play_players(&self, players: u8) {
+        self.shared.play_players.store(players, Ordering::Relaxed);
     }
 
     /// The Audio Mixer pane's Mute and Solo: only what is heard changes.
@@ -2061,7 +2070,10 @@ fn prepare_reset_engine(
         return Break(None);
     }
     let mut engine = match Engine::with_cancellation(limits.clone(), shared.cancel.clone()) {
-        Ok(engine) => engine,
+        Ok(mut engine) => {
+            engine.set_play_players(1, shared.play_players.load(Ordering::Relaxed));
+            engine
+        }
         Err(diagnostic) => {
             return Break(Some(Event::Error {
                 key,
@@ -4436,6 +4448,65 @@ mod tests {
             spawned.component_world_matrices.as_ref().unwrap(),
             quiet.component_world_matrices.as_ref().unwrap()
         ));
+        close(&mut worker);
+    }
+
+    // P5B-242: the editor's game is player 1, of 1 unless Players asks for
+    // more; scripts read both values from the first Reset.
+    #[test]
+    fn editor_play_is_player_one_of_the_players_chosen() {
+        use rot_scene::component_scene::{Component, ComponentInstance, ScriptFile};
+
+        let scene = || {
+            let mut base = Scene::empty("worker-players");
+            base.objects = vec![Object::cube("session", None)];
+            let mut scene =
+                ComponentScene::from_legacy(&rot_scene::Session::new(base).unwrap()).unwrap();
+            scene.objects[0].components.push(ComponentInstance {
+                id: "players-script".into(),
+                enabled: true,
+                kind: Component::Script {
+                    binding: BehaviorBinding {
+                        target: rot_scene::BindingTarget::Object("session".into()),
+                        commands: Default::default(),
+                        state_defaults: Default::default(),
+                        source_id: "players".into(),
+                        enabled: true,
+                        properties: Default::default(),
+                    },
+                    source_kind: None,
+                    movement: Default::default(),
+                },
+            });
+            scene.script_files.insert("players".into(), ScriptFile {
+                asset_id: "players".into(),
+                path: "Assets/Players.lua".into(),
+                text: "return {on_start=function(_, _, host) host.log('player ' .. host.net.play_player .. ' of ' .. host.net.play_players) end}".into(),
+            });
+            Arc::new(scene)
+        };
+        let (mut worker, pulses) = worker(Limits::default());
+        for (players, expected) in [(1, "player 1 of 1"), (3, "player 1 of 3")] {
+            worker.set_play_players(players);
+            let key = worker.advance(1, u64::from(players)).unwrap();
+            worker
+                .try_request(Command::ResetComponent {
+                    physics: Default::default(),
+                    meshes: Default::default(),
+                    key,
+                    scene: scene(),
+                    sounds: Sounds::new(),
+                    clips: Default::default(),
+                })
+                .unwrap();
+            assert!(matches!(wait_event(&worker, &pulses), Event::Reset { .. }));
+            let logs: Vec<_> = worker
+                .take_script_logs()
+                .into_iter()
+                .map(|log| log.message)
+                .collect();
+            assert_eq!(logs, [expected]);
+        }
         close(&mut worker);
     }
 

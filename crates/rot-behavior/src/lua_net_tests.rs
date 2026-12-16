@@ -388,3 +388,45 @@ fn calls_past_the_limits_fail_the_tick() {
         assert!(runtime.take_net_outbox().is_empty(), "{call}");
     }
 }
+
+// P5B-242: an ordinary game is player 1 of 1; an editor Play with several
+// players numbers each game, and no script can change either value.
+#[test]
+fn play_player_values_are_fixed_numbers_scripts_cannot_set() {
+    let code = r#"return {
+      on_start = function(_, _, h)
+        h.log("player " .. h.net.play_player .. " of " .. h.net.play_players)
+        h.log(type(h.net.play_player) .. " " .. type(h.net.play_players))
+      end,
+    }"#;
+    let (_, runtime) = start(code);
+    assert_eq!(logs(&runtime), ["player 1 of 1", "number number"]);
+
+    let mut scene = empty_component_scene("net");
+    scene.objects.push(simple_object("peer", None));
+    attach_file_script(
+        &mut scene,
+        "peer",
+        "peer-script",
+        "net",
+        "Assets/net.lua",
+        code,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    engine.set_play_players(3, 4);
+    let runtime = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(logs(&runtime), ["player 3 of 4", "number number"]);
+    // A second Reset of the same engine keeps the values.
+    let runtime = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(logs(&runtime), ["player 3 of 4", "number number"]);
+
+    for write in ["h.net.play_player = 2", "h.net.play_players = 4"] {
+        let (mut engine, mut runtime) = start(&format!(
+            "return {{ on_update = function(_, _, _, h) {write} end }}"
+        ));
+        let error = engine.step(&mut runtime).unwrap_err();
+        let message = format!("{error:?}");
+        assert!(message.contains("read-only"), "{write}: {message}");
+    }
+}

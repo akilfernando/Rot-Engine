@@ -889,6 +889,20 @@ impl Engine {
         self.lua.set_app_data(crate::lua_debug_draw::LogPath(path));
     }
 
+    /// Which player of an editor Play with several players this game is,
+    /// and how many: `host.net.play_player` and `host.net.play_players`.
+    /// Both are 1 unless set; values outside 1 to 4 are clamped.
+    pub fn set_play_players(&mut self, player: u8, players: u8) {
+        let players = players.clamp(1, 4);
+        let play = lua_net::PlayPlayers {
+            player: player.clamp(1, players),
+            players,
+        };
+        // Two writes to an existing table fail only when Lua is out of
+        // memory, and the next Reset reports that.
+        let _ = lua_net::set_play_players(&self.lua, play);
+    }
+
     pub fn debug_draw(&self) -> bool {
         self.debug_draw
     }

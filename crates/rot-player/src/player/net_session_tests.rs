@@ -606,3 +606,64 @@ fn a_paused_host_stays_in_its_session() {
     pause(&mut a, &mut b, 6, false);
     assert!(status(&b).starts_with("Offline."), "{}", status(&b));
 }
+
+// P5B-242: an ordinary game is player 1 of 1; one the editor starts as an
+// extra player (`--play-player 2 --play-players 3`) reads its own number.
+#[test]
+fn an_extra_player_reads_its_number_and_an_ordinary_game_reads_one() {
+    use rot_scene::component_scene::ComponentInstance;
+    let (mut scene, assets, _temp) = sample_scene(7777);
+    let session = scene
+        .objects
+        .iter_mut()
+        .find(|o| o.id == "session")
+        .unwrap();
+    session.components.push(ComponentInstance {
+        id: "players-script".into(),
+        enabled: true,
+        kind: Component::Script {
+            binding: rot_scene::BehaviorBinding {
+                target: rot_scene::BindingTarget::Object("session".into()),
+                commands: Default::default(),
+                state_defaults: Default::default(),
+                source_id: "players".into(),
+                enabled: true,
+                properties: Default::default(),
+            },
+            source_kind: None,
+            movement: Default::default(),
+        },
+    });
+    scene.script_files.insert(
+        "players".into(),
+        ScriptFile {
+            asset_id: "players".into(),
+            path: "Assets/Players.lua".into(),
+            text: "return {on_update=function(_, _, _, host) host.log('player ' .. host.net.play_player .. ' of ' .. host.net.play_players) end}".into(),
+        },
+    );
+    for (play, expected) in [(None, "player 1 of 1"), (Some((2, 3)), "player 2 of 3")] {
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let mut app = PlayerApp::from_component_scene(
+            "Net Session".into(),
+            Box::new(scene.clone()),
+            assets.mesh_snapshots(),
+            assets.texture_snapshots(),
+            dt,
+        )
+        .unwrap();
+        if let Some((player, players)) = play {
+            app.set_play_players(player, players);
+        }
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        step(&mut runtime, frame(None, 0.0));
+        let logs: Vec<_> = game(&runtime)
+            .script_logs()
+            .iter()
+            .map(|log| log.message.as_str())
+            .filter(|message| message.starts_with("player "))
+            .collect();
+        assert_eq!(logs, [expected]);
+    }
+}

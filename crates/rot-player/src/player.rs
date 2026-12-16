@@ -202,6 +202,9 @@ pub struct PlayerApp {
     script_reports: Vec<(u64, rot_behavior::script_profile::Report)>,
     /// The log file `host.log_path()` returns.
     log_path: Option<String>,
+    /// `host.net.play_player` and `host.net.play_players`: (1, 1) unless
+    /// the editor started this game as an extra player.
+    play_players: (u8, u8),
     pending_input: Option<ActionFrame>,
     last_input: Option<(u64, ActionFrame, &'static str)>,
     run_epoch: u64,
@@ -300,6 +303,7 @@ impl PlayerApp {
             script_timing: false,
             script_reports: Vec::new(),
             log_path: None,
+            play_players: (1, 1),
             pending_input: None,
             last_input: None,
             run_epoch: 0,
@@ -355,6 +359,25 @@ impl PlayerApp {
         if let Some(engine) = &mut self.engine {
             engine.set_log_path(path);
         }
+    }
+
+    /// Which player of the editor's Play this game is, and how many there
+    /// are (`--play-player`, `--play-players`). Fixed for the run.
+    pub fn set_play_players(&mut self, player: u8, players: u8) {
+        self.play_players = (player, players);
+        if let Some(engine) = &mut self.engine {
+            engine.set_play_players(player, players);
+        }
+    }
+
+    /// Each Net Sync object's owner while in a session: (peer, this game).
+    pub fn net_owners(&self) -> Option<std::collections::BTreeMap<String, (u32, bool)>> {
+        self.runtime.as_ref()?.net_owners()
+    }
+
+    /// Silence everything this game plays (`--mute`).
+    pub fn set_audio_muted(&mut self, muted: bool) {
+        self.audio.set_muted(muted);
     }
 
     /// Keep headless stdout available for the JSON report, including during scene transitions.
@@ -595,6 +618,8 @@ impl PlayerApp {
         candidate.script_logs_to_stderr = self.script_logs_to_stderr;
         candidate.debug_draw = self.debug_draw;
         candidate.log_path = self.log_path.clone();
+        candidate.play_players = self.play_players;
+        candidate.audio.set_muted(self.audio.muted());
         candidate.set_sounds(target.sounds);
         candidate.set_clips(target.clips);
         candidate.set_input_settings(self.input_settings);
@@ -1306,6 +1331,7 @@ impl Application for PlayerApp {
             let mut engine = self.report(result)?;
             engine.set_debug_draw(self.debug_draw);
             engine.set_log_path(self.log_path.clone());
+            engine.set_play_players(self.play_players.0, self.play_players.1);
             self.engine = Some(engine);
         }
         // Without a save store nothing remembers the player's language, so
