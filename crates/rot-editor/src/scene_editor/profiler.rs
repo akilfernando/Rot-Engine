@@ -577,25 +577,8 @@ impl Profiler {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub(super) fn resident_bytes() -> Option<u64> {
-    rot_render::profiler::resident_bytes()
-}
-
-#[cfg(windows)]
-pub(super) fn resident_bytes() -> Option<u64> {
-    Some(
-        winsafe::HPROCESS::GetCurrentProcess()
-            .GetProcessMemoryInfo()
-            .ok()?
-            .WorkingSetSize as u64,
-    )
-}
-
-#[cfg(not(any(target_os = "linux", windows)))]
-pub(super) fn resident_bytes() -> Option<u64> {
-    None
-}
+/// Process Resident, read the same way as in a Development Build.
+pub(super) use rot_app::resident_bytes;
 
 #[cfg(test)]
 mod tests {
@@ -999,6 +982,32 @@ mod tests {
             .unwrap()
             .contains(&json!({"kind":"lua_heap","bytes":5 << 20})));
         assert_eq!(profiler.inspect_frame()["memory"]["rows"], json!([]));
+    }
+
+    #[test]
+    fn memory_tab_opens_a_snapshot_a_development_build_saved() {
+        use rot_app::memory_snapshot::{MemoryKind, MemoryRow, MemorySnapshot};
+        let folder = tempfile::tempdir().unwrap();
+        let rows = vec![MemoryRow::named(MemoryKind::LuaHeap, "Lua heap", 3 << 20)];
+        let saved = MemorySnapshot::new("Yard", Some(64 << 20), None, rows);
+        let path = rot_app::memory_snapshot::save(folder.path(), &saved).unwrap();
+        let mut profiler = Profiler::default();
+        profiler.open_snapshot(&folder.path().join("missing.json"));
+        assert!(profiler
+            .memory
+            .error
+            .as_deref()
+            .unwrap()
+            .starts_with("Couldn't open"));
+        profiler.open_snapshot(&path);
+        assert_eq!(profiler.tab, Tab::Memory);
+        assert!(profiler.memory.error.is_none());
+        let ctx = egui::Context::default();
+        let texts = memory_pass(&ctx, &mut profiler, vec![]);
+        let shown = |text: &str| texts.iter().any(|t| t.0.contains(text));
+        assert!(shown("Yard"), "{texts:?}");
+        assert!(shown("Lua heap") && shown("3.00 MiB"), "{texts:?}");
+        assert_eq!(profiler.inspect_frame()["memory"]["source"], "Yard");
     }
 
     #[test]

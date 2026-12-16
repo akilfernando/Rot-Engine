@@ -589,7 +589,7 @@ impl<A: Application> Host<A> {
                 recorder.set_cpu(Arc::new(cpu));
             }
         }
-        recorder.arm(id, rot_render::profiler::resident_bytes);
+        recorder.arm(id, crate::resident_bytes);
     }
 
     fn profiler_window(&mut self, ctx: &egui::Context) {
@@ -628,6 +628,23 @@ impl<A: Application> Host<A> {
                             Some(match crate::profile_capture::save(folder, &capture) {
                                 Ok(path) => format!("Saved {}", path.display()),
                                 Err(error) => format!("Capture not saved: {error}"),
+                            });
+                    }
+                    let snapshot = ui
+                        .add_enabled(folder.is_some(), egui::Button::new("Save Memory Snapshot"))
+                        .on_hover_text("Save what is using memory now to the game's logs folder")
+                        .on_disabled_hover_text("This run has no logs folder");
+                    if let Some(folder) = folder.filter(|_| snapshot.clicked()) {
+                        let snapshot = crate::memory_snapshot::MemorySnapshot::new(
+                            self.options.title.clone(),
+                            crate::resident_bytes(),
+                            self.render.as_ref().and_then(rot_render::memory_rows),
+                            self.runtime.app().memory_rows(),
+                        );
+                        self.profiler_note =
+                            Some(match crate::memory_snapshot::save(folder, &snapshot) {
+                                Ok(path) => format!("Saved {}", path.display()),
+                                Err(error) => format!("Snapshot not saved: {error}"),
                             });
                     }
                 });
@@ -1468,6 +1485,10 @@ mod tests {
         fn set_script_timing(&mut self, on: bool) {
             self.timing = on;
         }
+        fn memory_rows(&self) -> Vec<crate::memory_snapshot::MemoryRow> {
+            use crate::memory_snapshot::{MemoryKind, MemoryRow};
+            vec![MemoryRow::named(MemoryKind::LuaHeap, "Lua heap", 4 << 20)]
+        }
         fn take_script_reports(
             &mut self,
         ) -> Option<Vec<(u64, rot_behavior::script_profile::Report)>> {
@@ -1729,6 +1750,20 @@ mod tests {
             last.cpu.as_ref().unwrap().scripts[0].script,
             "Assets/Door.lua"
         );
+        // A memory snapshot saves beside the capture, and the editor opens it.
+        let texts = profiled_pass(&mut host, &ctx, Vec::new()).0;
+        let take = at(&texts, "Save Memory Snapshot").expect("Save Memory Snapshot");
+        profiled_pass(&mut host, &ctx, click(take));
+        let note = host.profiler_note.clone().expect("snapshot saved");
+        let path = note.strip_prefix("Saved ").expect(&note);
+        assert_eq!(std::path::Path::new(path).parent(), Some(folder.path()));
+        let snapshot = crate::memory_snapshot::open(std::path::Path::new(path)).unwrap();
+        assert_eq!(snapshot.source, host.options.title);
+        let heap = crate::memory_snapshot::MemoryKind::LuaHeap;
+        assert_eq!(snapshot.total(heap), 4 << 20);
+        // Process Resident moves between reads; it is only known or not.
+        assert_eq!(snapshot.resident.is_some(), crate::resident_bytes().is_some());
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
 
         profiled_pass(&mut host, &ctx, click(toggle));
         assert!(host.profiler.is_none() && !host.runtime.app().timing);

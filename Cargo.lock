@@ -3589,6 +3589,7 @@ dependencies = [
  "unicode-segmentation",
  "wgpu",
  "winit",
+ "winsafe",
  "x11rb",
 ]
 
@@ -3662,7 +3663,6 @@ dependencies = [
  "transform-gizmo-egui",
  "wgpu",
  "wgpu-hal",
- "winsafe",
 ]
 
 [[package]]

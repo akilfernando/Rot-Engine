@@ -1256,6 +1256,16 @@ impl Application for PlayerApp {
             .then(|| std::mem::take(&mut self.script_reports))
     }
 
+    fn memory_rows(&self) -> Vec<rot_app::memory_snapshot::MemoryRow> {
+        let mut rows = self
+            .engine
+            .as_ref()
+            .map(rot_app::memory_snapshot::engine_rows)
+            .unwrap_or_default();
+        rows.extend(rot_app::memory_snapshot::sound_rows(&self.sounds));
+        rows
+    }
+
     fn script_path(&self, source_id: &str) -> Option<String> {
         let scene = self.prepared.scene();
         scene

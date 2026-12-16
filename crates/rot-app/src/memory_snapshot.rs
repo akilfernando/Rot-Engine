@@ -5,7 +5,7 @@
 //! Profiler capture format is unchanged.
 
 use rot_behavior::Engine;
-use rot_render::profiler::memory::{MemoryKind, MemoryRow, MemorySnapshot};
+pub use rot_render::profiler::memory::{MemoryKind, MemoryRow, MemorySnapshot};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 

@@ -37,6 +37,29 @@ pub use eframe::egui;
 pub use egui_winit::rot_set_clipboard_key_routing;
 pub use host::{run, run_packaged_player, run_with_deferred_scene_renderer, HostOptions};
 
+/// Process Resident: the resident set on Linux, the working set on Windows.
+/// The editor and a Development Build both read it here.
+#[cfg(target_os = "linux")]
+pub fn resident_bytes() -> Option<u64> {
+    rot_render::profiler::resident_bytes()
+}
+
+/// Process Resident: the resident set on Linux, the working set on Windows.
+#[cfg(windows)]
+pub fn resident_bytes() -> Option<u64> {
+    Some(
+        winsafe::HPROCESS::GetCurrentProcess()
+            .GetProcessMemoryInfo()
+            .ok()?
+            .WorkingSetSize as u64,
+    )
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn resident_bytes() -> Option<u64> {
+    None
+}
+
 /// Sample the current committed endpoints at presentation time in either game host.
 pub fn blended_game_camera(
     frame: &rot_scene::SceneDrawFrame,
@@ -363,6 +386,11 @@ pub trait Application: 'static {
     /// The window as it is now, reported before each frame's ticks for
     /// `host.window.get()`. Only a host that owns a window calls it.
     fn set_window_state(&mut self, _state: rot_scene::window_settings::WindowState) {}
+    /// The runtime's part of a memory snapshot: the Lua heap, decoded clips
+    /// and sounds. Read only when the Profiler asks.
+    fn memory_rows(&self) -> Vec<memory_snapshot::MemoryRow> {
+        Vec::new()
+    }
     /// What scripts asked of the window since the last call (`host.window`),
     /// taken once per frame after the frame's ticks.
     fn take_window_request(&mut self) -> Option<rot_scene::window_settings::WindowRequest> {
