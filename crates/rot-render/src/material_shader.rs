@@ -1237,6 +1237,10 @@ mod noise_tests;
 mod normal_tests;
 
 #[cfg(test)]
+#[path = "shader_reemit_tests.rs"]
+mod reemit_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

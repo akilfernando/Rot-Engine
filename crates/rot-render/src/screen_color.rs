@@ -383,6 +383,12 @@ pub fn validate_screen_color(source: &str) -> Result<(), String> {
     with_shader_stack(source, || validated_function(source).map(drop))
 }
 
+/// The function a screen colour source re-emits, for tests that pin it.
+#[cfg(test)]
+pub(crate) fn emitted_screen_color(source: &str) -> Result<String, String> {
+    with_shader_stack(source, || validated_function(source)).map(|(function, _)| function)
+}
+
 /// The checked function and whether it takes `time`. `scene_color` is
 /// offered only to a source that names it, so one that does not checks and
 /// emits as it did before the function existed.
