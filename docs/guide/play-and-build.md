@@ -51,7 +51,11 @@ when the player reaches the summit flag. See the [Lua Camera API](../LUA-API.md#
 2. Select an object and switch the **Inspector** to **Play Values** to
    inspect or try changes to its running state. Use **Apply to Scene**
    to keep the available changes in the scene, or **Scene Values** to
-   edit the scene values directly.
+   edit the scene values directly. With **Play Values** shown, the
+   Hierarchy also lists the objects the game creates while it runs; see
+   [See objects the game creates](scene.md#see-objects-the-game-creates).
+   An AI app reads the same list from `behavior_runtime_inspect`
+   (`runtime_objects`, with ID, name and parent).
 3. Click **Stop** to return to editing. Temporary Play Values are
    discarded.
 

@@ -1573,6 +1573,7 @@ impl ComponentWorkspace {
             .input(|input| input.pointer.any_released())
             .then(|| self.hierarchy_name_click.take())
             .flatten();
+        self.sync_runtime_rows();
         if self.show_hierarchy_search(ui, blocked || transform_active, popup_was_open) {
             self.hierarchy_rename = None;
             return;
@@ -1588,7 +1589,7 @@ impl ComponentWorkspace {
         let root = ui
             .selectable_label(self.selection.is_empty(), Text::ComponentSceneRoot.plain())
             .on_hover_text(Text::HierarchySceneRootTip.plain());
-        if self.rows.is_empty() {
+        if self.rows.is_empty() && !self.runtime_rows.active() {
             ui.weak(Text::EmptyHierarchy.plain());
         }
         let mut selected = root.clicked().then_some(None);
@@ -1607,6 +1608,7 @@ impl ComponentWorkspace {
         let mut toggle = None;
         let mut selection_focus = None;
         let mut clipboard_focus = None;
+        let mut runtime_action = None;
         let revision = self.session.revision();
         let mut moved = hierarchy_drop(ui, &root, None, revision, &self.selection);
         let mut scroll = egui::ScrollArea::vertical().id_salt("hierarchy_tree");
@@ -1631,6 +1633,8 @@ impl ComponentWorkspace {
         if let Some(row) = focus
             .filter(|&(_, scroll)| scroll)
             .and_then(|(index, _)| self.visible_row_of(index))
+            .map(|row| self.runtime_rows.display_of(row))
+            .or_else(|| self.runtime_focus_scroll())
         {
             scroll = scroll
                 .vertical_scroll_offset(row as f32 * (ROW_HEIGHT + ui.spacing().item_spacing.y));
@@ -1641,8 +1645,23 @@ impl ComponentWorkspace {
             .filter(egui::Response::has_focus)
             .map(|response| response.rect.center());
         self.update_prefab_marks();
-        scroll.show_rows(ui, ROW_HEIGHT, self.visible_row_count(), |ui, range| {
-            for row in range.clone() {
+        let row_count = self.runtime_rows.count(self.visible_row_count());
+        scroll.show_rows(ui, ROW_HEIGHT, row_count, |ui, range| {
+            for display in range.clone() {
+                use component_hierarchy_runtime::Row;
+                let row = match self.runtime_rows.row(display) {
+                    Row::Authored(row) => row,
+                    Row::Runtime(shown) => {
+                        if let Some(action) = self.runtime_row_ui(ui, display, shown, &range) {
+                            runtime_action = Some(action);
+                        }
+                        continue;
+                    }
+                    Row::More => {
+                        self.runtime_more_row(ui);
+                        continue;
+                    }
+                };
                 let full_row = self.full_row_at(row);
                 let (index, depth) = self.rows[full_row];
                 let has_children = self
@@ -1828,34 +1847,62 @@ impl ComponentWorkspace {
                             })
                             .and_then(|id| hierarchy_key(ui, id));
                         if let Some((key, modifiers)) = tree_key {
-                            let target = match key {
-                                egui::Key::ArrowLeft | egui::Key::ArrowRight if modifiers.alt => {
-                                    if has_children {
-                                        let close = key == egui::Key::ArrowLeft;
-                                        toggle = Some((index, Some(close)));
+                            let runtime_step = self.runtime_rows.active()
+                                && matches!(key, egui::Key::ArrowUp | egui::Key::ArrowDown);
+                            let target = if runtime_step {
+                                let next = if key == egui::Key::ArrowUp {
+                                    display.checked_sub(1)
+                                } else {
+                                    Some(display + 1)
+                                };
+                                match next.and_then(|next| self.row_target(next, modifiers, &range))
+                                {
+                                    Some(component_hierarchy_runtime::RowAction::Authored {
+                                        row,
+                                        modifiers,
+                                        focus,
+                                    }) => {
+                                        selection_focus = Some(focus);
+                                        selected = Some(Some((row, modifiers)));
                                     }
-                                    None
+                                    Some(action) => runtime_action = Some(action),
+                                    None => {}
                                 }
-                                egui::Key::ArrowLeft if has_children && !collapsed => {
-                                    toggle = Some((index, None));
-                                    None
+                                None
+                            } else {
+                                match key {
+                                    egui::Key::ArrowLeft | egui::Key::ArrowRight
+                                        if modifiers.alt =>
+                                    {
+                                        if has_children {
+                                            let close = key == egui::Key::ArrowLeft;
+                                            toggle = Some((index, Some(close)));
+                                        }
+                                        None
+                                    }
+                                    egui::Key::ArrowLeft if has_children && !collapsed => {
+                                        toggle = Some((index, None));
+                                        None
+                                    }
+                                    egui::Key::ArrowRight if collapsed => {
+                                        toggle = Some((index, None));
+                                        None
+                                    }
+                                    egui::Key::ArrowLeft => self.parents[index]
+                                        .and_then(|parent| self.visible_row_of(parent)),
+                                    egui::Key::ArrowRight if has_children => Some(row + 1),
+                                    egui::Key::ArrowUp => row.checked_sub(1),
+                                    egui::Key::ArrowDown if row + 1 < self.visible_row_count() => {
+                                        Some(row + 1)
+                                    }
+                                    _ => None,
                                 }
-                                egui::Key::ArrowRight if collapsed => {
-                                    toggle = Some((index, None));
-                                    None
-                                }
-                                egui::Key::ArrowLeft => self.parents[index]
-                                    .and_then(|parent| self.visible_row_of(parent)),
-                                egui::Key::ArrowRight if has_children => Some(row + 1),
-                                egui::Key::ArrowUp => row.checked_sub(1),
-                                egui::Key::ArrowDown if row + 1 < self.visible_row_count() => {
-                                    Some(row + 1)
-                                }
-                                _ => None,
                             };
                             if let Some(target) = target {
-                                selection_focus =
-                                    Some((self.row_at(target).0, !range.contains(&target)));
+                                selection_focus = Some((
+                                    self.row_at(target).0,
+                                    !range.contains(&self.runtime_rows.display_of(target)),
+                                ));
                                 selected = Some(Some((target, modifiers)));
                             }
                         }
@@ -2092,6 +2139,8 @@ impl ComponentWorkspace {
             self.report_prefab_result(Text::PrefabSave, result);
         } else if let Some(id) = deleted {
             self.delete(Some(&id));
+        } else if let Some(action) = runtime_action.filter(|_| !self.authored_edit_pending()) {
+            self.apply_runtime_row_action(ui.ctx(), action);
         } else if let Some(selected) = selected.filter(|_| !self.authored_edit_pending()) {
             let selection = match selected {
                 Some((row, modifiers)) => DeferredSelection::Row {
@@ -2226,6 +2275,7 @@ impl ComponentWorkspace {
             if !self.edit_scene_during_play {
                 let frame = self.live_inspector_frame().cloned();
                 let inspected_index = self.inspected_index;
+                let runtime_index = self.inspected_runtime_index();
                 let outcome = egui::ScrollArea::both()
                     .id_salt("play_values")
                     .show(ui, |ui| {
@@ -2239,6 +2289,7 @@ impl ComponentWorkspace {
                             self.inspector_lock.as_ref().unwrap_or(&self.selection),
                             inspected_index,
                             authored,
+                            runtime_index,
                             self.assets.as_ref(),
                             self.physics_settings.sorting_layers(),
                             &mut self.live_inspector,

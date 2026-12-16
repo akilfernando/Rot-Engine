@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 98 open rows of size `user` in
+This covers all 99 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (83 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (84 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 253 minutes of checks plus
+  grouped so each project is opened once. About 256 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 98 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, S2, W1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, S2, W1, X1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -610,6 +610,16 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/save-objects 
 - Do: 1. **Play**, click **Game**, and choose **Load**. 2. Choose **Throw**, wait for the crates to settle, then choose **Save**. 3. Choose **Throw** again, wait, then choose **Load**. 4. **Stop**, **Play** again and choose **Load**.
 - Works: The first Load reads *Nothing saved yet*. Save reads *Saved 8 objects*. After the second Throw, Load puts every crate back where it lay at the save, and the ball returns to where it lay. One yellow Marker stays at the bottom left (partly behind **Throw**). After the restart the stack stands, and Load knocks it over as it was saved, with the ball among the crates.
 - Fault: A crate comes back somewhere else or jumps after the Load, a Marker is left over or missing, the first Load changes something, or nothing is restored after the restart. If the first Load reads *Loaded the save*, an earlier run's save is still there: choose **Edit → Clear Play Save Data** and start again.
+
+## X. Additive Scenes copy (`~/rot-hands-on/additive-scenes`, open `hub.scene.json`)
+
+In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/additive-scenes ~/rot-hands-on/`.
+
+### X1. Hierarchy — Nobody has watched runtime rows appear, select and go by hand; tests and ui_drive.py used injected events (3 min)
+- Open: the copy. Needs an editor installed from main after P5B-226.
+- Do: 1. **Play** and watch the Hierarchy while the Courier reaches the green **Garden Door**. 2. Click **Garden Lawn** in the Hierarchy and read the Inspector; press F2, then Delete. 3. Type `Planter` in **Search Hierarchy**, then clear it. 4. Keep watching until the Courier reaches the **Workshop Door**, then **Stop**.
+- Works: At the Garden Door a **garden** row appears at the end of the list with its objects beneath it, in italics with **Runtime** beside each. The Inspector shows the lawn's components greyed out, with **Runtime** beside the name. F2 and Delete change nothing and the status bar says *The game created this object. Stop Play to change the scene.* Search finds **Planter**. At the Workshop Door the garden rows go, the selection clears and workshop rows appear. After Stop only the hub's own objects are listed, and Console lines name objects such as *[Planter]*.
+- Fault: No rows appear, a row stays after its object is gone, a runtime object can be renamed or deleted, the Inspector is empty or shows an error, or a Console line shows an id such as `prefab-…` where a name should be.
 
 ## Decisions and things only you can supply
 

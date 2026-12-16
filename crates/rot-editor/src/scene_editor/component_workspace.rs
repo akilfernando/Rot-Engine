@@ -118,6 +118,8 @@ mod component_spot;
 
 #[path = "component_hierarchy_branch.rs"]
 mod component_hierarchy_branch;
+#[path = "component_hierarchy_runtime.rs"]
+mod component_hierarchy_runtime;
 #[path = "component_hierarchy_search.rs"]
 mod component_hierarchy_search;
 
@@ -777,6 +779,13 @@ pub(super) struct ComponentWorkspace {
     hierarchy_search: component_hierarchy_search::Search,
     hierarchy_search_index: component_hierarchy_search::SearchIndex,
     hierarchy_search_reveal: Option<String>,
+    /// Objects only the running game has, as Hierarchy rows in Play.
+    runtime_rows: component_hierarchy_runtime::RuntimeRows,
+    /// Script logs waiting, in order, for a frame that names their object,
+    /// with the frames each has waited.
+    held_logs: std::collections::VecDeque<(rot_behavior::ScriptLog, u8)>,
+    /// Changes whenever `rows` or `visible_rows` change.
+    hierarchy_layout: u64,
     parents: Vec<Option<usize>>,
     scene_view: SceneViewState,
     view_flags: Vec<ViewFlags>,
@@ -1134,6 +1143,9 @@ impl ComponentWorkspace {
             hierarchy_name_click: None,
             hierarchy_search: Default::default(),
             hierarchy_search_index: Default::default(),
+            runtime_rows: Default::default(),
+            held_logs: Default::default(),
+            hierarchy_layout: 0,
             hierarchy_search_reveal: None,
             parents,
             scene_view: SceneViewState::default(),
@@ -2476,6 +2488,7 @@ impl ComponentWorkspace {
     }
 
     fn refresh_disclosure(&mut self) {
+        self.hierarchy_layout += 1;
         if self.collapsed_objects.is_empty() {
             self.visible_rows = None;
             return;
@@ -4030,6 +4043,9 @@ impl ComponentWorkspace {
         if !self.prefab_stage_allows(action) {
             return Handled::Done;
         }
+        if self.refuse_runtime_edit(action) {
+            return Handled::Done;
+        }
         match action {
             Action::ClearPlaySaveData => {
                 if self.can_clear_play_save_data() {
@@ -4808,6 +4824,16 @@ impl ComponentWorkspace {
                         .then_some(component.id.as_str())
                 }));
             }
+        }
+        // Objects the game created frame from their running pose.
+        let runtime_ids = if running && target.is_none() {
+            self.selected_runtime_branches()
+        } else {
+            HashSet::new()
+        };
+        ids.extend(runtime_ids.iter().map(String::as_str));
+        if let Some(target) = target.filter(|id| running && self.runtime_rows.is_runtime(id)) {
+            ids.insert(target);
         }
         if ids.is_empty() {
             return Err("Choose an object to frame.");
@@ -5951,6 +5977,7 @@ impl ComponentWorkspace {
             .set_game_audio_muted(self.workspace.prefs.mute_game_audio);
         self.run_queued_editor_script();
         self.reload_saved_editor_scripts(&ctx);
+        self.sync_runtime_rows();
         crate::focus::track_focus(&ctx);
         let raw_close =
             !close_already_handled && ctx.input(|input| input.viewport().close_requested());
