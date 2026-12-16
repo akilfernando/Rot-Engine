@@ -136,11 +136,32 @@ fn renderer(
 }
 
 fn frame(
-    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    gpu: (&wgpu::Device, &wgpu::Queue),
     resources: &mut egui_wgpu::CallbackResources,
     context: &egui::Context,
     step: &Step,
     scene: &Scene,
+    view: Mat4,
+    projection: Mat4,
+) -> (Vec<u8>, Metrics) {
+    let meshes = BTreeMap::new();
+    frame_with(
+        gpu,
+        resources,
+        context,
+        step,
+        (scene, &meshes),
+        view,
+        projection,
+    )
+}
+
+fn frame_with(
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    resources: &mut egui_wgpu::CallbackResources,
+    context: &egui::Context,
+    step: &Step,
+    (scene, meshes): (&Scene, &BTreeMap<String, Arc<rot_assets::Mesh>>),
     view: Mat4,
     projection: Mat4,
 ) -> (Vec<u8>, Metrics) {
@@ -154,7 +175,7 @@ fn frame(
     } = build_draw_groups::<false>(
         &DrawScene::from(scene),
         scene,
-        &BTreeMap::new(),
+        meshes,
         &BTreeMap::new(),
         &["selected"],
         true,
@@ -447,5 +468,194 @@ fn conservative_occlusion_gpu_probe() {
                 [r, g, b]
             );
         }
+    }
+}
+
+/// A unit box as an imported wall piece: 12 triangles, counter-clockwise
+/// seen from outside.
+const WALL_PIECE: &[u8] = b"v -.5 -.5 -.5\nv .5 -.5 -.5\nv -.5 .5 -.5\nv .5 .5 -.5\nv -.5 -.5 .5\nv .5 -.5 .5\nv -.5 .5 .5\nv .5 .5 .5\nf 5 6 8\nf 5 8 7\nf 1 3 4\nf 1 4 2\nf 2 4 8\nf 2 8 6\nf 1 5 7\nf 1 7 3\nf 3 7 8\nf 3 8 4\nf 1 2 6\nf 1 6 5\n";
+/// A one-sided unit square facing +Z: two triangles.
+const PANEL: &[u8] = b"v -.5 -.5 0\nv .5 -.5 0\nv .5 .5 0\nv -.5 .5 0\nf 1 2 3\nf 1 3 4\n";
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Imported {
+    Closed,
+    Rotated,
+    Doorway,
+    Cutout,
+    Blended,
+    PanelFromBehind,
+    TwoSidedPanelFromBehind,
+}
+
+/// Imported wall pieces between the camera and two cubes: `secret` in the
+/// middle of the view and `behind-left` behind where a doorway's left
+/// piece stands.
+fn imported_scene(arrangement: Imported) -> Scene {
+    let mut scene = Scene::empty("imported occlusion probe");
+    scene.objects = vec![
+        object("secret", [0., 0., -8.], [0.6; 3], [0.03, 1., 0.03, 1.]),
+        object(
+            "behind-left",
+            [-1.4, 0., -8.],
+            [0.6; 3],
+            [0.9, 0.1, 0.1, 1.],
+        ),
+        object(
+            "edge-witness",
+            [3.4, -1.4, -7.],
+            [0.6; 3],
+            [1., 0.9, 0.1, 1.],
+        ),
+    ];
+    let mut wall = object("wall", [0., 0., -4.], [3., 3., 0.2], [0.22, 0.16, 0.28, 1.]);
+    wall.mesh = Some("wall-piece".into());
+    let material = |scene: &mut Scene, wall: &mut Object, material: OpaqueMaterial| {
+        scene.materials.insert("wall".into(), material);
+        wall.material = Some("wall".into());
+    };
+    match arrangement {
+        Imported::Closed => {}
+        Imported::Rotated => wall.transform.rotation = [0., 0.35, std::f32::consts::FRAC_PI_4],
+        Imported::Doorway => {
+            wall.transform.translation[0] = -1.;
+            wall.transform.scale[0] = 1.4;
+            let mut right = wall.clone();
+            right.id = "right-wall".into();
+            right.transform.translation[0] = 1.;
+            scene.objects.push(right);
+        }
+        Imported::Cutout | Imported::Blended => {
+            let (alpha_mode, opacity) = if arrangement == Imported::Cutout {
+                (AlphaMode::Mask, 0.)
+            } else {
+                (AlphaMode::Blend, 0.3)
+            };
+            let wall_material = OpaqueMaterial {
+                alpha_mode,
+                opacity,
+                ..Default::default()
+            };
+            material(&mut scene, &mut wall, wall_material);
+        }
+        Imported::PanelFromBehind | Imported::TwoSidedPanelFromBehind => {
+            wall.mesh = Some("panel".into());
+            // Turned away from the camera: only its back face is in view.
+            wall.transform.rotation[1] = std::f32::consts::PI;
+            let double_sided = arrangement == Imported::TwoSidedPanelFromBehind;
+            let wall_material = OpaqueMaterial {
+                double_sided,
+                ..Default::default()
+            };
+            material(&mut scene, &mut wall, wall_material);
+        }
+    }
+    scene.objects.push(wall);
+    scene
+}
+
+/// Walls of imported meshes: with occlusion on, each frame equals the one
+/// with it off; a wall hides what is behind it and a doorway does not.
+#[test]
+#[ignore = "requires GPU Vulkan adapter"]
+fn imported_wall_occlusion_gpu_probe() {
+    let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+    setup.instance_descriptor.backends = wgpu::Backends::VULKAN;
+    configure_setup(&mut setup);
+    let instance = wgpu::Instance::new(setup.instance_descriptor);
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&(setup.device_descriptor)(&adapter))).unwrap();
+    let context = egui::Context::default();
+    let mut on = renderer(&device, &queue, true);
+    let mut off = renderer(&device, &queue, false);
+    let meshes = BTreeMap::from([
+        (
+            "wall-piece".to_owned(),
+            Arc::new(rot_assets::parse_obj(WALL_PIECE).unwrap()),
+        ),
+        (
+            "panel".to_owned(),
+            Arc::new(rot_assets::parse_obj(PANEL).unwrap()),
+        ),
+    ]);
+    let size = [320, 240];
+    // Arrangement, objects the stage should hide (None: any number), and
+    // whether the middle of the frame shows `secret`.
+    let steps = [
+        (Imported::Closed, Some(2), false),
+        (Imported::Rotated, None, false),
+        (Imported::Doorway, Some(1), true),
+        (Imported::Cutout, Some(0), true),
+        (Imported::Blended, Some(0), true),
+        (Imported::PanelFromBehind, Some(0), true),
+        (Imported::TwoSidedPanelFromBehind, Some(2), false),
+    ];
+    let view = Mat4::look_to_rh(Vec3::ZERO, -Vec3::Z, Vec3::Y);
+    let projection = Mat4::perspective_rh(
+        60_f32.to_radians(),
+        size[0] as f32 / size[1] as f32,
+        0.1,
+        50.,
+    );
+    let step = Step {
+        label: "imported",
+        eye: Vec3::ZERO,
+        wall: Wall::Closed,
+        size,
+        witness: None,
+        culls: false,
+    };
+    for (arrangement, hidden, secret_seen) in steps {
+        let label = format!("{arrangement:?}");
+        let scene = imported_scene(arrangement);
+        let draw = |resources: &mut _| {
+            context
+                .run_pass(egui::RawInput::default(), |_| {})
+                .drop_without_applying_deltas();
+            frame_with(
+                (&device, &queue),
+                resources,
+                &context,
+                &step,
+                (&scene, &meshes),
+                view,
+                projection,
+            )
+        };
+        // The first frame after a mesh arrives may still be uploading it.
+        draw(&mut on);
+        draw(&mut off);
+        let (actual, with) = draw(&mut on);
+        let (reference, without) = draw(&mut off);
+        let differing = actual
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(reference.as_chunks::<4>().0)
+            .filter(|(a, b)| a.iter().zip(*b).any(|(&a, &b)| a.abs_diff(b) > 1))
+            .count();
+        assert_eq!(
+            differing, 0,
+            "arrangement {label}: RGBA8 pixels beyond one channel value"
+        );
+        assert_eq!(without.occlusion_culled, 0);
+        assert_eq!(without.objects, with.objects);
+        assert_eq!(
+            without.color_submitted_instances - with.color_submitted_instances,
+            with.occlusion_culled
+        );
+        if let Some(hidden) = hidden {
+            assert_eq!(with.occlusion_culled, hidden, "arrangement {label}");
+        }
+        let [w, h] = size.map(|v| v as usize);
+        let pixel = (h / 2 * w + w / 2) * 4;
+        let [r, g, b] = actual[pixel..pixel + 3].try_into().unwrap();
+        assert_eq!(
+            g > r.max(b).saturating_add(30),
+            secret_seen,
+            "arrangement {label}: RGB {:?}",
+            [r, g, b]
+        );
     }
 }
