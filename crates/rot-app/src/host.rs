@@ -239,6 +239,7 @@ fn run_host<A: Application>(
             last_buffered_input_frame: None,
             navigation: initial_navigation(options.initial_camera, development, development_build),
             profiler: None,
+            link: None,
             profiler_note: None,
             adapter: Some(adapter),
             runtime, metrics, defer_scene_renderer, screen_color: Default::default(), render: Some(render.clone()), options, last_frame: Instant::now(), error: None,
@@ -272,6 +273,8 @@ struct Host<A: Application> {
     navigation: rot_render::NavigationOptions,
     /// The Development Build's Profiler; `None` while it is off.
     profiler: Option<rot_render::profiler::Recorder>,
+    /// The editor's live link to the Profiler; open only while it is on.
+    link: Option<crate::profile_link::Link>,
     /// Where the last Save Capture went, or why it failed.
     profiler_note: Option<String>,
     /// The graphics adapter a saved capture names.
@@ -541,6 +544,8 @@ impl<A: Application> Host<A> {
     }
 
     fn set_profiling(&mut self, on: bool) {
+        // The link closes before a new one opens; off, there is none.
+        self.link = None;
         self.profiler = on.then(|| {
             let mut recorder = rot_render::profiler::Recorder::default();
             recorder.set_recording(true);
@@ -549,6 +554,18 @@ impl<A: Application> Host<A> {
         self.navigation.profiler = None;
         self.profiler_note = None;
         self.runtime.app_mut().set_script_timing(on);
+        // The editor can attach while a run with a logs folder profiles.
+        let folder = self.options.capture_folder.as_deref();
+        if let Some(folder) = folder.filter(|_| on && self.development) {
+            match crate::profile_link::Link::open(
+                folder,
+                &self.options.title,
+                self.adapter.as_deref(),
+            ) {
+                Ok(link) => self.link = Some(link),
+                Err(error) => self.profiler_note = Some(format!("Editor link not opened: {error}")),
+            }
+        }
     }
 
     /// Before the frame's ticks: Stats' frame time, and the Profiler's frame.
@@ -565,31 +582,7 @@ impl<A: Application> Host<A> {
         let Some(recorder) = &mut self.profiler else {
             return;
         };
-        if let Some(reports) = self.runtime.app_mut().take_script_reports() {
-            let time = reports.iter().map(|(_, report)| report.totals.time).sum();
-            recorder.add_lua(time);
-            let app = self.runtime.app();
-            let labels: Vec<Vec<String>> = reports
-                .iter()
-                .map(|(_, report)| {
-                    let label = |row: &rot_behavior::script_profile::Row| {
-                        app.script_path(&row.source_id)
-                            .unwrap_or_else(|| crate::profile_capture::script_label(row).to_owned())
-                    };
-                    report.rows.iter().map(label).collect()
-                })
-                .collect();
-            let cpu = crate::profile_capture::cpu_frame_labelled(
-                reports
-                    .iter()
-                    .zip(&labels)
-                    .map(|((tick, report), labels)| (Some(*tick), report, labels.as_slice())),
-            );
-            if let Some(cpu) = cpu {
-                recorder.set_cpu(Arc::new(cpu));
-            }
-        }
-        recorder.arm(id, crate::resident_bytes);
+        crate::profile_link::end_frame(recorder, self.runtime.app_mut(), id, self.link.as_mut());
     }
 
     fn profiler_window(&mut self, ctx: &egui::Context) {
@@ -1555,6 +1548,7 @@ mod tests {
             last_buffered_input_frame: None,
             navigation: rot_render::NavigationOptions::default(),
             profiler: None,
+            link: None,
             profiler_note: None,
             adapter: Some("Test Adapter".into()),
             runtime: Runtime::new(app, options.tick_duration).unwrap(),
@@ -1781,6 +1775,67 @@ mod tests {
         assert!(host.profiler.is_none() && host.navigation.profiler.is_none());
     }
 
+    #[test]
+    fn profile_link_opens_only_while_a_development_profiler_is_on() {
+        use crate::profile_link::{list, Reader, FOLDER};
+        let root = tempfile::tempdir().unwrap();
+        let logs = root.path().join("Sample").join("logs");
+        let ctx = egui::Context::default();
+        // A normal build never opens one, even with a logs folder.
+        let mut normal = test_host(ProfiledApp::new(), false);
+        normal.options.capture_folder = Some(logs.clone());
+        normal.set_profiling(true);
+        assert!(normal.link.is_none());
+        normal.set_profiling(false);
+
+        let mut host = test_host(ProfiledApp::new(), true);
+        host.options.title = "Sample".into();
+        host.options.capture_folder = Some(logs.clone());
+        for _ in 0..3 {
+            profiled_pass(&mut host, &ctx, Vec::new());
+        }
+        assert!(host.link.is_none() && !logs.join(FOLDER).exists(), "off");
+        host.set_profiling(true);
+        assert!(host.profiler_note.is_none(), "{:?}", host.profiler_note);
+        let running = list(root.path());
+        assert_eq!(running.len(), 1);
+        let mut reader = Reader::connect(&running[0]).unwrap();
+        assert_eq!(reader.hello().adapter.as_deref(), Some("Test Adapter"));
+        for _ in 0..8 {
+            profiled_pass(&mut host, &ctx, Vec::new());
+        }
+        let recorded: Vec<u64> = host
+            .profiler
+            .as_ref()
+            .unwrap()
+            .frames
+            .iter()
+            .map(|frame| frame.id)
+            .collect();
+        let mut frames = Vec::new();
+        assert!(crate::profile_link::wait_for(
+            Duration::from_secs(20),
+            || {
+                frames.extend(reader.ask().unwrap().frames);
+                frames.len() >= recorded.len()
+            }
+        ));
+        let received: Vec<u64> = frames.iter().map(|frame| frame.id).collect();
+        assert_eq!(received, recorded);
+        let last = frames.last().unwrap();
+        assert_eq!(last.lua_ms, Some(0.5));
+        let cpu = last.cpu.as_ref().unwrap();
+        assert_eq!(cpu.ticks[0].spans[0].system, "Physics");
+        assert_eq!(cpu.scripts[0].script, "Assets/Door.lua");
+
+        // Off again: the locator is gone and the reader learns it.
+        let locator = host.link.as_ref().unwrap().locator().to_owned();
+        host.set_profiling(false);
+        assert!(host.link.is_none() && !locator.exists());
+        assert!(list(root.path()).is_empty());
+        assert!(reader.ask().is_err());
+    }
+
     // The overlay must observe the same post-advance scene used by the viewport.
     // A sidebar callback runs earlier and would expose an older tick here.
     #[test]
@@ -1889,6 +1944,7 @@ mod tests {
                 last_buffered_input_frame: None,
                 navigation: rot_render::NavigationOptions::default(),
                 profiler: None,
+                link: None,
                 profiler_note: None,
                 adapter: Some("Test Adapter".into()),
                 runtime: Runtime::new(app, options.tick_duration).unwrap(),
@@ -2126,6 +2182,7 @@ mod tests {
             last_buffered_input_frame: None,
             navigation: rot_render::NavigationOptions::default(),
             profiler: None,
+            link: None,
             profiler_note: None,
             adapter: Some("Test Adapter".into()),
             runtime: Runtime::new(app, options.tick_duration).unwrap(),
@@ -2540,6 +2597,7 @@ mod tests {
             last_buffered_input_frame: None,
             navigation: rot_render::NavigationOptions::default(),
             profiler: None,
+            link: None,
             profiler_note: None,
             adapter: Some("Test Adapter".into()),
             runtime: Runtime::new(app, options.tick_duration).unwrap(),
@@ -2746,6 +2804,7 @@ mod tests {
             last_buffered_input_frame: None,
             navigation: rot_render::NavigationOptions::default(),
             profiler: None,
+            link: None,
             profiler_note: None,
             adapter: Some("Test Adapter".into()),
             runtime: Runtime::new(app, options.tick_duration).unwrap(),

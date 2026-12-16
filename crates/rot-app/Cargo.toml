@@ -12,7 +12,7 @@ inspection = ["eframe/inspection"]
 audio-output = []
 
 [dependencies]
-rot-support = { path = "../rot-support", features = ["audio-device"] }
+rot-support = { path = "../rot-support", features = ["audio-device", "ipc"] }
 cpal = "=0.18.2"
 kira = { version = "=0.12.6", default-features = false }
 glam = { version = "0.30", features = ["mint"] }

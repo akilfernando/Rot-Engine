@@ -26,6 +26,7 @@ pub mod hud;
 pub mod memory_snapshot;
 mod net;
 pub mod profile_capture;
+pub mod profile_link;
 pub use net::{
     game_key, Dialer, Discovery, NetDriver, DISCOVERY_PORT, JOIN_TIMEOUT, SERVICE_INTERVAL,
 };
