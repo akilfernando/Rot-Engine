@@ -461,3 +461,69 @@ fn a_build_warns_about_a_missing_inner_prefab_and_keeps_the_saved_objects() {
     let scene = super::tests::built_scene(&output);
     assert_eq!(scene.objects.len(), 3, "house, door and panel as saved");
 }
+
+/// The nested-prefabs sample built as a game: the Fire Brazier variant
+/// arrives with its changed Light range, its added Particle System and
+/// without the base's flame Mesh Renderer; the plain Brazier keeps them.
+#[test]
+fn the_built_sample_contains_the_fire_brazier_variant_changes() {
+    let sample =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/nested-prefabs");
+    let temporary_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&temporary_root).unwrap();
+    let folder = tempfile::Builder::new()
+        .prefix("fire-brazier-build-")
+        .tempdir_in(temporary_root.canonicalize().unwrap())
+        .unwrap();
+    let root = folder.path().join("Project");
+    fs::create_dir_all(root.join("Assets")).unwrap();
+    for entry in fs::read_dir(sample.join("Assets")).unwrap() {
+        let path = entry.unwrap().path();
+        fs::copy(&path, root.join("Assets").join(path.file_name().unwrap())).unwrap();
+    }
+    fs::copy(
+        sample.join("market.scene.json"),
+        root.join("scene.json"), // the scene a project without build settings builds
+    )
+    .unwrap();
+    let player = folder.path().join(PLAYER);
+    fs::write(&player, b"test player").unwrap();
+    super::tests::executable_fixture(&player, 0o755);
+    let output = folder.path().join("Build");
+    let built = build_project(
+        &root,
+        &output,
+        false,
+        &player,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(built.warnings().is_empty(), "{:?}", built.warnings());
+    let scene = super::tests::built_scene(&output);
+    assert!(scene.prefabs.is_empty());
+    let fire_of = |root: &str| {
+        let fire = scene
+            .objects
+            .iter()
+            .find(|object| object.parent.as_deref() == Some(root) && object.name == "Fire")
+            .unwrap_or_else(|| panic!("{root} has a Fire"));
+        let range = fire.components.iter().find_map(|c| match &c.kind {
+            Component::Light {
+                kind: rot_scene::LightKind::Point { range, .. },
+                ..
+            } => Some(*range),
+            _ => None,
+        });
+        let kinds = |matches: fn(&Component) -> bool| {
+            fire.components.iter().filter(|c| matches(&c.kind)).count()
+        };
+        (
+            range,
+            kinds(|c| matches!(c, Component::MeshRenderer { .. })),
+            kinds(|c| matches!(c, Component::ParticleSystem(_))),
+        )
+    };
+    assert_eq!(fire_of("square-brazier"), (Some(3.0), 1, 0), "the base");
+    assert_eq!(fire_of("fire-brazier"), (Some(8.0), 0, 1), "the variant");
+}

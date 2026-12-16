@@ -256,6 +256,9 @@ fn a_hidden_field_s_prefab_override_still_lists_under_overrides() {
                 .into(),
                 tag_override: None,
                 layer_override: None,
+                field_overrides: Default::default(),
+                added_components: Default::default(),
+                removed_components: Default::default(),
             };
             scene.prefabs.insert(
                 owner,
