@@ -9,6 +9,7 @@
 //! and starts it with [`crate::SceneSession::with_kept`]. Scripts start again
 //! in the destination's new Lua VM; their properties are what the scene held.
 use crate::lua_component::{current_callback, push_script_log, ObjectHandle};
+use crate::source_audio::SourceStates;
 use crate::{Runtime, ScriptLogLevel};
 use mlua::{AnyUserData, Lua, Table, Value};
 use rot_scene::camera_output::CameraOutput;
@@ -83,6 +84,8 @@ pub struct KeptArrival {
     pub(super) velocities: BTreeMap<String, ([f32; 3], [f32; 3])>,
     /// What each kept script's `on_carry` returned, by component ID.
     pub(super) carried: crate::carried::CarriedData,
+    /// Kept Audio Sources' playback, by component ID.
+    pub(super) audio: Arc<SourceStates>,
 }
 
 impl KeptArrival {
@@ -109,6 +112,9 @@ pub struct KeptObjects {
     runtime_prefabs: BTreeMap<String, RuntimePrefab>,
     /// What each kept script's `on_carry` returned, by component ID.
     carried: crate::carried::CarriedData,
+    /// Kept Audio Sources' playback at the last committed tick, by
+    /// component ID: transport, seconds, variation, fade and volume.
+    audio: Arc<SourceStates>,
 }
 
 impl KeptObjects {
@@ -302,6 +308,7 @@ impl KeptObjects {
             objects: kept.into_iter().map(str::to_owned).collect(),
             velocities: self.velocities.clone(),
             carried: Arc::clone(&self.carried),
+            audio: Arc::clone(&self.audio),
         })
     }
 }
@@ -562,6 +569,14 @@ impl Runtime {
                     .collect(),
             )
         };
+        let audio = Arc::new(
+            self.source_audio
+                .states
+                .iter()
+                .filter(|(id, _)| components.contains(id.as_str()))
+                .map(|(id, state)| (id.clone(), state.clone()))
+                .collect(),
+        );
         let pick = |map: &BTreeMap<String, ScriptFile>| -> BTreeMap<String, ScriptFile> {
             map.iter()
                 .filter(|(id, _)| used.contains(id.as_str()))
@@ -588,6 +603,7 @@ impl Runtime {
             runtime_prefabs: scene.runtime_prefabs.clone(),
             objects,
             carried,
+            audio,
         })))
     }
 
@@ -602,6 +618,26 @@ impl Runtime {
             message: format!("Scene load refused. {message}"),
             location: None,
         });
+    }
+
+    /// The Audio Sources that arrived on kept objects and still play or are
+    /// paused, by component ID. A host keeps their voices when this scene
+    /// replaces the one they came from and retires every other voice.
+    pub fn kept_sounds(&self) -> BTreeSet<String> {
+        let Some(arrival) = self.scene_flow.arrival.as_ref() else {
+            return BTreeSet::new();
+        };
+        arrival
+            .audio
+            .keys()
+            .filter(|id| {
+                self.source_audio
+                    .states
+                    .get(*id)
+                    .is_some_and(|state| state.is_started())
+            })
+            .cloned()
+            .collect()
     }
 
     /// Kept objects and merge them into `destination`: one call for hosts

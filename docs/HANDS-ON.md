@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 102 open rows of size `user` in
+This covers all 103 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (87 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (88 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 266 minutes of checks plus
+  grouped so each project is opened once. About 269 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 102 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, P3, S2, W1, X1, Y1, Z1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, P3, S2, W1, X1, Y1, Z1, AA1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -646,6 +646,16 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/decals ~/rot-
 - Do: 1. Look at the crack and the wet patch. 2. Select **Dented Crack** and set **Normal Strength** to `0`, then back to `1.5`. 3. Select **Wet Patch** and set **Roughness** to `0.9`, then back to `0.1`. 4. Open **Normal Map** on the crack and pick **crack.png**, read the note, then press Ctrl+Z.
 - Works (look): With strength 1.5 the crack reads as a groove, lit on one wall and shaded on the other; at 0 it looks printed on. At roughness 0.1 the patch shows the sun as a bright highlight and looks wet; at 0.9 the highlight goes. Picking a colour texture shows *Import this texture as Linear data to use it as a normal map.* Each change is one Ctrl+Z.
 - Fault: The groove looks raised or lit from the wrong side, the highlight does not move with the value, the note is missing, or a change needs more than one Ctrl+Z. Say also whether the faint blue rim on the crack's walls bothers you: it is a known flaw.
+
+## AA. Kept Music copy (`~/rot-hands-on/kept-music`, open `first.scene.json`)
+
+In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/kept-music ~/rot-hands-on/`.
+
+### AA1. Audio — Nobody has listened to the kept music across a scene change; the Kept Music sample was checked by offline renders and voice positions only (3 min)
+- Open: the copy. Needs an editor installed from main after P5B-236, and speakers or headphones.
+- Do: 1. In the **Game** tab switch **Mute Audio** off. 2. Press **Play** and listen for a few seconds: a low tone and a higher hum. 3. Click **Next Scene** (or press N). 4. Listen, then click **Back**. 5. Go back and forth a few more times, then press Stop.
+- Works (listen): The low tone goes on unbroken through each change: no click, gap or restart. The higher hum stops in the Second Room and starts again in the First Room. Stop silences everything.
+- Fault: The tone clicks, drops out, restarts or doubles at a change, the hum carries into the Second Room, or sound goes on after Stop.
 
 ## Decisions and things only you can supply
 

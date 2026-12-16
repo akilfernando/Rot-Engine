@@ -585,10 +585,14 @@ At the change the objects are copied as they are at that tick: components,
 script property values, a kept root's pose in world space and a Rigid
 Body's velocity. The scripts, modules, materials, prefabs, meshes,
 textures, sounds and animation clips they use come too. An object that
-arrived kept stays kept for the next change until it is released. Sound
-does not continue across the change: a kept Audio Source stops with the
-old scene and, with **Play On Start**, plays its clip again from the
-beginning in the new one.
+arrived kept stays kept for the next change until it is released. A kept
+Audio Source plays on through the change without a gap: its place in the
+clip, picked variation, volume, pitch and a fade in progress carry over,
+**Play On Start** does not pick again, and `is_playing` and `volume` read
+the same in the new scene's `on_start`. Its voice follows the object's
+position, bus and the new scene's listener and reverb zones. Every other
+sound stops. A kept source whose clip the next scene has no sound for
+stops with a Console warning.
 
 Scripts on a kept object start again in the new scene: `on_start` runs,
 module locals start fresh, and coroutines and `host.on` subscriptions do

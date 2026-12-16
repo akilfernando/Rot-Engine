@@ -110,6 +110,14 @@ impl Sink {
         each!(self, device => device.stop_source(id))
     }
 
+    pub(super) fn keep_sources(&mut self, kept: &std::collections::BTreeSet<String>) {
+        each!(self, device => device.keep_sources(kept))
+    }
+
+    pub(super) fn source_positions(&self) -> std::collections::BTreeMap<String, (f64, bool)> {
+        each!(self, device => device.source_positions())
+    }
+
     pub(super) fn pause_source(&mut self, id: &str) {
         each!(self, device => device.pause_source(id))
     }
