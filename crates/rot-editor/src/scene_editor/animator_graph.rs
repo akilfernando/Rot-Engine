@@ -31,7 +31,7 @@ const GRID: Vec2 = egui::vec2(216.0, 96.0);
 const ANY_STATE: Pos2 = egui::pos2(-GRID.x, 0.0);
 /// The gap between transitions drawn side by side, in graph units.
 const PARALLEL_GAP: f32 = 10.0;
-const SIDE_WIDTH: f32 = 260.0;
+const SIDE_WIDTH: f32 = 300.0;
 
 /// The place of state `index` of `count` that has no position of its own.
 pub(in crate::scene_editor) fn grid_position(index: usize, count: usize) -> [f32; 2] {
@@ -200,9 +200,12 @@ fn scene(
             scene.nodes[pair.1].rect.center(),
         );
         let side = (b - a).normalized().rot90() * offset * PARALLEL_GAP;
+        // From edge to edge, so the arrow is not hidden under the boxes.
+        let (from_rect, to_rect) = (scene.nodes[from].rect, scene.nodes[to].rect);
+        let direction = (to_rect.center() - from_rect.center()).normalized();
         let (start, end) = (
-            scene.nodes[from].rect.center() + side,
-            scene.nodes[to].rect.center() + side,
+            edge_point(from_rect, direction) + side,
+            edge_point(to_rect, -direction) + side,
         );
         let base = Text::GraphLinkName
             .plain()
@@ -229,6 +232,24 @@ fn scene(
         });
     }
     scene
+}
+
+/// Where a ray from the centre of `rect` along `direction` leaves it.
+fn edge_point(rect: Rect, direction: Vec2) -> Pos2 {
+    let half = rect.size() * 0.5;
+    let reach = |half: f32, d: f32| {
+        if d.abs() > f32::EPSILON {
+            half / d.abs()
+        } else {
+            f32::INFINITY
+        }
+    };
+    let t = reach(half.x, direction.x).min(reach(half.y, direction.y));
+    if t.is_finite() {
+        rect.center() + direction * t
+    } else {
+        rect.center()
+    }
 }
 
 /// The transitions that `scene.links` draws, in its order.
