@@ -140,7 +140,7 @@ fn normal_map_field(ui: &mut egui::Ui, texture: &mut Option<String>, assets: Opt
                         info.source.rsplit('/').next().unwrap_or(&info.source)
                     })
             })
-            .unwrap_or(Text::UiNoTexture.plain());
+            .unwrap_or(Text::ComponentNoTexture.plain());
         let focus = ComboFocus::capture(ui, "decal-normal-map");
         let response = egui::ComboBox::from_id_salt("decal-normal-map")
             .width(ui.available_width())
@@ -148,7 +148,7 @@ fn normal_map_field(ui: &mut egui::Ui, texture: &mut Option<String>, assets: Opt
             .selected_text(caption)
             .show_ui(ui, |ui| {
                 if ui
-                    .selectable_label(texture.is_none(), Text::UiNoTexture.plain())
+                    .selectable_label(texture.is_none(), Text::ComponentNoTexture.plain())
                     .clicked()
                 {
                     *texture = None;

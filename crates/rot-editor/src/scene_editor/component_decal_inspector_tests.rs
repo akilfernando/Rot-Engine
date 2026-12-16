@@ -160,7 +160,7 @@ fn decal_normal_map_picker_is_one_undo_step_and_notes_a_colour_texture() {
     assert!(!shows(&shapes, Text::DecalNormalStrength.plain()));
     assert!(!shows(&shapes, Text::DecalNormalMapNotData.plain()));
     // The Texture shows paint.png; the Normal Map is the only None.
-    click(&mut rig, Text::UiNoTexture.plain());
+    click(&mut rig, Text::ComponentNoTexture.plain());
     let shapes = click(&mut rig, "dents.png");
     assert_eq!(
         stored(rig.editor.session.scene()).normal_texture.as_deref(),
@@ -171,8 +171,8 @@ fn decal_normal_map_picker_is_one_undo_step_and_notes_a_colour_texture() {
     rig.assert_change(before, Text::DecalNormalMap.plain(), |scene| {
         assert_eq!(stored(scene).normal_texture.as_deref(), Some("dents"));
     });
-    // A Base Color texture may be picked; the Inspector says it needs Linear data.
-    click(&mut rig, Text::UiNoTexture.plain());
+    // After Undo: a Base Color texture may be picked; the Inspector says it needs Linear data.
+    click(&mut rig, Text::ComponentNoTexture.plain());
     let shapes = click(&mut rig, "paint.png");
     assert_eq!(
         stored(rig.editor.session.scene()).normal_texture.as_deref(),
