@@ -69,7 +69,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-228](briefs/P5B-228.md) | Terrain: a normal map for each painted layer | Play | ready |
 | [P5B-229](briefs/P5B-229.md) | Lighting: a Light Probe Volume for moving objects | Play | ready |
 | [P5B-230](briefs/P5B-230.md) | Timeline: edit a Timeline file's keys in the Timeline pane | Play | ready |
-| [P5B-231](briefs/P5B-231.md) | Prefabs: a variant that changes any field and adds or removes components | Play | ready |
+| [P5B-231](briefs/P5B-231.md) | Prefabs: a variant that changes any field and adds or removes components | Play | in progress — Opus helper, 2026-12-17 |
 | [P5B-232](briefs/P5B-232.md) | Visual scripting: read and set every field a script can set | Play | in progress — Opus helper, 2026-12-16 |
 | [P5B-233](briefs/P5B-233.md) | Timeline: key every field a script can set, and light and camera fields | Play | ready after P5B-232 |
 | [P5B-234](briefs/P5B-234.md) | Animation: edit the Animator's state machine as a graph | Play | ready |
