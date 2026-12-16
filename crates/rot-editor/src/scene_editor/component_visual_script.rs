@@ -10,10 +10,10 @@ use crate::workspace::{Action, Workspace};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_assets::visual_script::{
-    component_property, properties_of, property_components, Arg, Calc, CalcOp, Condition, Expr,
-    FieldKind, Function, FunctionInput, Get, InputValue, Node, Op, PropertyRead, Shape, Spec,
-    Variable, VariableType, VariableValue, VisualScript, ACTIONS, CURRENT_OBJECT_TARGET, EVENTS,
-    MAX_FUNCTIONS, MAX_INPUTS,
+    field_components, fields_of, runtime_field, Arg, Calc, CalcOp, Condition, Expr, FieldKind,
+    Function, FunctionInput, Get, InputValue, Node, Op, PropertyRead, RuntimeField, Shape, Spec,
+    ValueKind, Variable, VariableType, VariableValue, VisualScript, ACTIONS, CURRENT_OBJECT_TARGET,
+    EVENTS, MAX_FUNCTIONS, MAX_INPUTS,
 };
 use rot_scene::game_variables::{GameVariable, GameVariableType};
 use std::collections::VecDeque;
@@ -156,7 +156,7 @@ impl Owner {
 /// The warning for a component property on the script's own object, when an
 /// object the script is on lacks the component.
 fn component_warning(component: &str, owners: &[Owner]) -> Option<String> {
-    let (_, title) = property_components()
+    let (_, title) = field_components()
         .into_iter()
         .find(|(known, _)| *known == component)?;
     let owner = owners
@@ -1486,11 +1486,15 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: Act
             });
         });
     }
-    // Choosing another component chooses its first property.
+    // Choosing another component chooses its first property of the type
+    // the value had, so the value stays, or else its first property.
     if let Some(component) = node_name(node, "component") {
         let field = node_name(node, "field").unwrap_or_default();
-        if component_property(&component, &field).is_none() {
-            if let Some(first) = properties_of(&component).next() {
+        if runtime_field(&component, &field).is_none() {
+            let first = fields_of(&component)
+                .find(|row| Some(row.ty()) == before)
+                .or_else(|| fields_of(&component).next());
+            if let Some(first) = first {
                 for (field, arg) in spec.fields.iter().zip(&mut node.args) {
                     if field.kind == FieldKind::Property {
                         *arg = Some(Arg::Name(first.field.into()));
@@ -1565,7 +1569,7 @@ fn variable_type(
 ) -> Option<VariableType> {
     if let (Some(component), Some(field)) = (node_name(node, "component"), node_name(node, "field"))
     {
-        return component_property(&component, &field).map(|row| row.ty);
+        return runtime_field(&component, &field).map(|row| row.ty());
     }
     node.spec
         .fields
@@ -1991,6 +1995,43 @@ fn arg_ui(
     }
 }
 
+/// A list longer than this gets a search box above it.
+const SEARCH_FROM: usize = 8;
+
+/// A search box above a list of more than [`SEARCH_FROM`] items, keeping its
+/// text while the list is open; the lowercase text to filter by.
+fn list_search(ui: &mut egui::Ui, count: usize) -> String {
+    if count <= SEARCH_FROM {
+        return String::new();
+    }
+    let id = ui.make_persistent_id("list search");
+    let mut query = ui.data_mut(|data| data.get_temp::<String>(id).unwrap_or_default());
+    ui_kit::search_field(ui, &mut query, Text::VisualScriptSearchList.plain())
+        .on_hover_text(Text::VisualScriptSearchListTip.plain());
+    ui.data_mut(|data| data.insert_temp(id, query.clone()));
+    query.to_lowercase()
+}
+
+/// A field as a list shows it: its label and, when it has one, its range.
+fn field_label(row: &RuntimeField) -> String {
+    match row.range {
+        Some((low, high)) => format!("{}  {low}..{high}", row.label),
+        None => row.label.to_owned(),
+    }
+}
+
+/// What a field holds, for its hover tip.
+fn field_tip(row: &RuntimeField) -> &'static str {
+    match row.kind {
+        ValueKind::Number => Text::VisualScriptFieldNumber,
+        ValueKind::Whole => Text::VisualScriptFieldWhole,
+        ValueKind::Toggle => Text::VisualScriptFieldToggle,
+        ValueKind::Color => Text::VisualScriptFieldColor,
+        ValueKind::Text => Text::VisualScriptFieldText,
+    }
+    .plain()
+}
+
 /// The components with properties, by title.
 fn component_combo(
     ui: &mut egui::Ui,
@@ -1999,7 +2040,7 @@ fn component_combo(
     width: Option<f32>,
     label: egui::Id,
 ) {
-    let components = property_components();
+    let components = field_components();
     let shown = components
         .iter()
         .find(|(known, _)| *known == name.as_str())
@@ -2009,9 +2050,20 @@ fn component_combo(
     let response = egui::ComboBox::from_id_salt("component")
         .width(width.unwrap_or_else(|| ui.available_width()))
         .selected_text(shown)
+        // Tall enough for every component; the search box narrows the list,
+        // and clicking into it keeps the list open.
+        .height(560.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
-            for (component, title) in &components {
+            let query = list_search(ui, components.len());
+            for (component, title) in components
+                .iter()
+                .filter(|(_, title)| title.to_lowercase().contains(&query))
+            {
                 let item = ui.selectable_value(&mut chosen, (*component).to_owned(), *title);
+                if item.clicked() {
+                    ui.close();
+                }
                 #[cfg(test)]
                 remember(ui, &format!("{path}={component}"), item.id);
                 let _ = item;
@@ -2037,18 +2089,29 @@ fn property_combo(
     width: Option<f32>,
     label: egui::Id,
 ) {
-    let shown = component_property(component, name)
+    let shown = runtime_field(component, name)
         .map_or(name.as_str(), |row| row.label)
         .to_owned();
     let mut chosen = name.clone();
     let response = egui::ComboBox::from_id_salt("property")
         .width(width.unwrap_or_else(|| ui.available_width()))
         .selected_text(shown)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
-            for row in properties_of(component)
-                .filter(|row| types.is_none_or(|types| types.contains(&row.ty)))
+            let rows: Vec<_> = fields_of(component)
+                .filter(|row| types.is_none_or(|types| types.contains(&row.ty())))
+                .collect();
+            let query = list_search(ui, rows.len());
+            for row in rows
+                .into_iter()
+                .filter(|row| row.label.to_lowercase().contains(&query))
             {
-                let item = ui.selectable_value(&mut chosen, row.field.to_owned(), row.label);
+                let item = ui
+                    .selectable_value(&mut chosen, row.field.to_owned(), field_label(row))
+                    .on_hover_text(field_tip(row));
+                if item.clicked() {
+                    ui.close();
+                }
                 #[cfg(test)]
                 remember(ui, &format!("{path}={}", row.field), item.id);
                 let _ = item;
@@ -2214,9 +2277,9 @@ fn value_row(
                     } = read.as_mut();
                     let width = Some((ui.available_width() / 3.0).clamp(80.0, 140.0));
                     component_combo(ui, &format!("{path}.component"), component, width, label);
-                    if component_property(component, field).is_none() {
+                    if runtime_field(component, field).is_none() {
                         if let Some(first) =
-                            properties_of(component).find(|row| value_types(kind).contains(&row.ty))
+                            fields_of(component).find(|row| value_types(kind).contains(&row.ty()))
                         {
                             *field = first.field.into();
                         }
@@ -2541,19 +2604,19 @@ fn value_menu(
                 remember(ui, &format!("{path}~Game Variable"), menu.response.id);
                 let _ = menu;
             });
-            let components: Vec<(&str, &str)> = property_components()
+            let components: Vec<(&str, &str)> = field_components()
                 .into_iter()
-                .filter(|(component, _)| {
-                    properties_of(component).any(|row| types.contains(&row.ty))
-                })
+                .filter(|(component, _)| fields_of(component).any(|row| types.contains(&row.ty())))
                 .collect();
             let menu = ui.menu_button(Text::VisualScriptComponentProperty.plain(), |ui| {
                 for (component, title) in &components {
                     let menu = ui.menu_button(*title, |ui| {
-                        for row in properties_of(component).filter(|row| types.contains(&row.ty)) {
+                        for row in fields_of(component).filter(|row| types.contains(&row.ty())) {
                             let selected = matches!(expr, Expr::Property(read)
                                 if read.component == row.component && read.field == row.field);
-                            let item = ui.selectable_label(selected, row.label);
+                            let item = ui
+                                .selectable_label(selected, field_label(row))
+                                .on_hover_text(field_tip(row));
                             #[cfg(test)]
                             remember(
                                 ui,
@@ -2665,7 +2728,11 @@ fn shape(expr: &Expr, cx: &Cx) -> Shape {
                 .map_or(Shape::Number, |arg| shape(arg, cx));
             calc.op.operands(first).1
         }
-        Expr::Property(read) if read.row().is_some_and(|row| row.ty == VariableType::Vector) => {
+        Expr::Property(read)
+            if read
+                .row()
+                .is_some_and(|row| row.ty() == VariableType::Vector) =>
+        {
             Shape::Vector
         }
         _ => Shape::Number,
@@ -2702,7 +2769,7 @@ fn new_calc(op: CalcOp, expr: &Expr, kind: FieldKind, cx: &Cx) -> Expr {
         Expr::Bool(_) | Expr::Text(_) | Expr::Get(Get::Button(_))
     ) && !matches!(expr, Expr::Game(_, ty) if *ty != VariableType::Number)
         && !matches!(expr, Expr::Property(read) if read.row().is_none_or(|row| {
-            !matches!(row.ty, VariableType::Number | VariableType::Vector)
+            !matches!(row.ty(), VariableType::Number | VariableType::Vector)
         }))
         && !matches!(expr, Expr::Input(name) if !cx.function_inputs.unwrap_or_default().iter().any(|input| {
             input.name == *name && matches!(input.ty, VariableType::Number | VariableType::Vector)

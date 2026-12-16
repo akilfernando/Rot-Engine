@@ -1102,3 +1102,98 @@ fn renaming_a_function_or_an_input_updates_its_uses_in_one_undo_step() {
 
 #[path = "component_visual_script_tests/viewport.rs"]
 mod viewport;
+
+/// The Set Component Property list reaches the fields added from the runtime
+/// field table: a Light's Enabled and a Slider's Value, each chosen as one
+/// Undo step, save as the file names them.
+#[test]
+fn set_component_property_reaches_a_light_enabled_and_a_slider_value_one_undo_step_each() {
+    let ctx = egui::Context::default();
+    let mut editor = Editor::open(
+        "panel".into(),
+        "Assets/Panel.vscript".into(),
+        Ok(r#"{ "events": [{ "on": "start", "actions": [] }] }"#.into()),
+    );
+    let undo = |ctx: &egui::Context, editor: &mut Editor| {
+        frame(ctx, editor, vec![key(egui::Key::Z, egui::Modifiers::CTRL)]);
+    };
+    let redo = |ctx: &egui::Context, editor: &mut Editor| {
+        frame(
+            ctx,
+            editor,
+            vec![key(
+                egui::Key::Z,
+                egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+            )],
+        );
+    };
+    let names = |editor: &Editor, index: usize| {
+        let action = &event_actions(editor, 0)[index];
+        (
+            action.arg("component").cloned(),
+            action.arg("field").cloned(),
+            action.arg("value").cloned(),
+        )
+    };
+    let name = |text: &str| Some(Arg::Name(text.into()));
+    frame(&ctx, &mut editor, Vec::new());
+    for _ in 0..2 {
+        click(&ctx, &mut editor, "events[0].actions+");
+        click(
+            &ctx,
+            &mut editor,
+            "events[0].actions+set_component_property",
+        );
+    }
+    // The Light's fields, in the catalog's order, include Enabled.
+    let first = "events[0].actions[0]";
+    click(&ctx, &mut editor, &format!("{first}.field"));
+    for field in ["color", "enabled", "intensity"] {
+        assert!(drawn(&ctx, &format!("{first}.field={field}")), "{field}");
+    }
+    click(&ctx, &mut editor, &format!("{first}.field=enabled"));
+    assert_eq!(
+        names(&editor, 0),
+        (
+            name("light"),
+            name("enabled"),
+            Some(Arg::Value(Expr::Bool(false)))
+        )
+    );
+    undo(&ctx, &mut editor);
+    assert_eq!(names(&editor, 0).1, name("intensity"), "one step back");
+    redo(&ctx, &mut editor);
+    assert_eq!(names(&editor, 0).1, name("enabled"));
+    // Choosing the Slider keeps a number and chooses its Value.
+    let second = "events[0].actions[1]";
+    click(&ctx, &mut editor, &format!("{second}.component"));
+    click(&ctx, &mut editor, &format!("{second}.component=ui_slider"));
+    assert_eq!(
+        names(&editor, 1),
+        (
+            name("ui_slider"),
+            name("value"),
+            Some(Arg::Value(Expr::Number(0.0)))
+        )
+    );
+    undo(&ctx, &mut editor);
+    assert_eq!(
+        (names(&editor, 1).0, names(&editor, 1).1),
+        (name("light"), name("intensity")),
+        "one step back"
+    );
+    redo(&ctx, &mut editor);
+    type_into(&ctx, &mut editor, &format!("{second}.value"), "0.5");
+    let Some(Outcome::Save(text)) = click(&ctx, &mut editor, "save") else {
+        panic!("the script compiles: {:?}", editor.checked);
+    };
+    for expected in [
+        r#"{ "do": "set_component_property", "component": "light", "field": "enabled", "value": false }"#,
+        r#"{ "do": "set_component_property", "component": "ui_slider", "field": "value", "value": 0.5 }"#,
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+    assert!(compile(&text)
+        .unwrap()
+        .contains("\"UiSlider\", \"set_value\", 0.5, "));
+}
