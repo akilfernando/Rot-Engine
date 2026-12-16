@@ -34,6 +34,35 @@ Page Up, Page Down, Home or End to scroll.
 5. Click **Play** to check the transition. Use **Stop** when finished and
    **File → Save** to keep your Animator settings.
 
+### Edit the state machine as a graph
+
+Click **Edit Graph…** at the top of the **State Machine** section, or open
+**Window → Animator** with the object selected. The pane shows a box for
+each state, with the entry state filled, an **Any State** box and an
+arrow for each transition. Two transitions between the same states draw
+side by side.
+
+- Drag from the edge of a box to another box to add a transition. Start
+  on **Any State** for a transition from any state.
+- Double-click empty space to add a state there.
+- Right-click a box for **Set as Default State**, **Rename** and
+  **Delete**. Deleting a state removes its transitions too. F2 renames
+  the selected box and Delete removes the selection.
+- Click a box or an arrow to edit it beside the graph, with the same
+  fields as the lists in the Inspector.
+- Drag boxes to arrange them, or drag a rectangle on empty space to
+  select several. Middle-drag pans, the wheel zooms and **Frame All** (F)
+  shows every box.
+
+Each edit is one Undo step, and the Inspector's lists show it at once.
+A box keeps its place in the scene file once moved; until then the boxes
+are laid out in a grid. **Layers** at the top of the pane switches to
+another layer, which plays one clip and shows as one box.
+
+During Play the graph is read only. The running state's box is outlined
+and shows its progress, a cross-fade lights the arrow it comes by, and
+the parameters beside the graph show their live values.
+
 For a character controlled by a Lua script, [the Animator API](../LUA-API.md#animator)
 covers setting parameters, firing triggers and choosing states from code.
 
