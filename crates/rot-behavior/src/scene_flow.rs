@@ -325,6 +325,8 @@ pub(super) struct SceneFlow {
     pub(super) carry: crate::carried::CarriedData,
     /// A scene load behind a loading screen; a new scene starts without.
     load: load::LoadState,
+    /// What `host.save.restore` hands objects at the next tick's start.
+    loads: Arc<Vec<lua_save::ObjectLoad>>,
 }
 
 impl Default for SceneFlow {
@@ -355,6 +357,7 @@ impl SceneFlow {
             arrival,
             carry: Default::default(),
             load: Default::default(),
+            loads: Arc::default(),
         }
     }
 
@@ -512,6 +515,7 @@ impl SceneFlow {
             debug: self.debug.view(time),
             kept: self.kept.clone(),
             load: self.load.current.clone(),
+            loads: Arc::clone(&self.loads),
             writes: RefCell::default(),
         }
     }
@@ -765,6 +769,12 @@ impl SceneFlow {
         self.debug
             .commit(std::mem::take(&mut writes.debug), self.session.time);
         self.kept.commit(std::mem::take(&mut writes.kept));
+        if writes.loads_taken {
+            self.loads = Arc::default();
+        }
+        if !writes.loads.is_empty() {
+            Arc::make_mut(&mut self.loads).append(&mut writes.loads);
+        }
         let net_load = self.net.has_load();
         self.commit_load(
             std::mem::take(&mut writes.load),
@@ -819,6 +829,10 @@ pub(super) struct SceneWrites {
     kept: BTreeMap<String, bool>,
     /// `host.load_scene_async` and `host.activate_scene`.
     load: load::LoadWrites,
+    /// What `host.save.restore` staged for the next tick.
+    loads: Vec<lua_save::ObjectLoad>,
+    /// This pass handed out the loads staged before it.
+    loads_taken: bool,
 }
 
 pub(super) struct SceneCallback {
@@ -846,10 +860,27 @@ pub(super) struct SceneCallback {
     kept: crate::kept::KeptMarks,
     /// The scene load as it was when the callback began.
     load: Option<load::SceneLoad>,
+    /// What `host.save.restore` staged in an earlier tick.
+    loads: Arc<Vec<lua_save::ObjectLoad>>,
     writes: RefCell<SceneWrites>,
 }
 
 impl SceneCallback {
+    /// Loads a restore staged in an earlier tick, for this pass to hand out.
+    pub(super) fn pending_loads(&self) -> Arc<Vec<lua_save::ObjectLoad>> {
+        Arc::clone(&self.loads)
+    }
+
+    /// This pass handed out [`Self::pending_loads`]; they go with its commit.
+    pub(super) fn take_loads(&self) {
+        self.writes.borrow_mut().loads_taken = true;
+    }
+
+    /// Stage loads for the tick after this one.
+    pub(super) fn stage_loads(&self, loads: Vec<lua_save::ObjectLoad>) {
+        self.writes.borrow_mut().loads.extend(loads);
+    }
+
     pub(super) fn kept_marks(&self) -> &crate::kept::KeptMarks {
         &self.kept
     }

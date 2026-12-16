@@ -312,18 +312,31 @@ impl Diagnostic {
             self.source_id = Some(binding.source_id.clone().into_boxed_str());
             self.source_hash = source.map(|s| source_hash(&s.text).into_boxed_str());
             let prefix = format!("rot/{}:", binding.source_id);
-            self.line = self.message.find(&prefix).and_then(|start| {
-                self.message[start + prefix.len()..]
-                    .split(':')
-                    .next()?
-                    .parse()
-                    .ok()
-            });
+            self.line = self
+                .message
+                .find(&prefix)
+                .map(|start| start + prefix.len())
+                .or_else(|| shortened_chunk_end(&self.message, &prefix))
+                .and_then(|start| self.message[start..].split(':').next()?.parse().ok());
         }
         self.binding_id = Some(binding_id.into());
         self.object_id = binding.object_id().map(Into::into);
         self
     }
+}
+/// Where the line number starts after a chunk name Lua shortened to
+/// "...<its end>:", when that end is the end of `prefix` ("rot/{id}:").
+fn shortened_chunk_end(message: &str, prefix: &str) -> Option<usize> {
+    let mut from = 0;
+    while let Some(found) = message[from..].find("...") {
+        let start = from + found + 3;
+        let colon = start + message[start..].find(':')?;
+        if colon > start && prefix.ends_with(&message[start..=colon]) {
+            return Some(colon + 1);
+        }
+        from = start;
+    }
+    None
 }
 pub fn source_hash(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
@@ -2693,6 +2706,8 @@ mod root_motion_height_tests;
 mod root_motion_layer_tests;
 #[cfg(test)]
 mod root_motion_tests;
+#[cfg(test)]
+mod save_objects_tests;
 #[cfg(test)]
 mod scene_load_tests;
 #[cfg(test)]

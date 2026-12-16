@@ -14,6 +14,15 @@ use rot_scene::{PropertyValue, Transform};
 /// even when Lua can issue many native calls under its instruction limit.
 pub(super) const MAX_RUNTIME_ROWS: usize = 100_000;
 
+/// What a spawned root was made from, so a save can spawn it again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum SpawnOrigin {
+    /// `host.spawn` of a prefab (or a scene part), by asset key.
+    Prefab(Arc<str>),
+    /// `host.spawn` of an authored template object, by its ID.
+    Template(String),
+}
+
 #[derive(Debug)]
 pub(super) struct ObjectSession {
     authored: RefCell<Arc<ComponentScene>>,
@@ -22,6 +31,9 @@ pub(super) struct ObjectSession {
     next_id: Cell<u64>,
     children: OnceCell<Vec<Vec<usize>>>,
     reserved: OnceCell<HashSet<String>>,
+    /// Roots `host.spawn` queued this session, by object ID. A root a
+    /// failed tick queued stays listed; its ID is never used again.
+    spawned: RefCell<HashMap<String, SpawnOrigin>>,
 }
 
 impl ObjectSession {
@@ -39,7 +51,42 @@ impl ObjectSession {
             next_id: Cell::new(1),
             children: OnceCell::new(),
             reserved: OnceCell::new(),
+            spawned: RefCell::default(),
         }
+    }
+
+    /// What the spawned root `id` was made from; `None` for authored
+    /// objects, parts below a spawned root and `host.net.spawn` objects.
+    pub(super) fn spawn_origin(&self, id: &str) -> Option<SpawnOrigin> {
+        self.spawned.borrow().get(id).cloned()
+    }
+
+    /// Forget spawned roots that left the scene.
+    pub(super) fn forget_spawns<'a>(&self, ids: impl Iterator<Item = &'a str>) {
+        let mut spawned = self.spawned.borrow_mut();
+        if spawned.is_empty() {
+            return;
+        }
+        for id in ids {
+            spawned.remove(id);
+        }
+    }
+
+    /// IDs of the authored objects with `tag`, in scene order, whether or
+    /// not they are still in the scene.
+    pub(super) fn authored_with_tag(&self, tag: &str) -> Vec<String> {
+        self.authored
+            .borrow()
+            .objects
+            .iter()
+            .filter(|object| object.tags.iter().any(|value| value == tag))
+            .map(|object| object.id.clone())
+            .collect()
+    }
+
+    /// Whether this session can spawn the prefab or scene part `asset`.
+    pub(super) fn has_runtime_prefab(&self, asset: &str) -> bool {
+        self.authored.borrow().runtime_prefabs.contains_key(asset)
     }
 
     /// The script session and slots a population rebuild carries over. A
@@ -110,6 +157,9 @@ impl ObjectSession {
             if let Some(instance) =
                 self.instantiate(asset, &root, pose.clone(), parent, remaining)?
             {
+                self.spawned
+                    .borrow_mut()
+                    .insert(root, SpawnOrigin::Prefab(asset.into()));
                 return Ok(instance);
             }
         }
@@ -286,6 +336,10 @@ impl ObjectSession {
             assigned.insert(index, object.id.clone());
             objects.push(object);
         }
+        self.spawned.borrow_mut().insert(
+            objects[0].id.clone(),
+            SpawnOrigin::Template(authored.objects[template].id.clone()),
+        );
         for object in &mut objects {
             for component in &mut object.components {
                 let ids: Box<dyn Iterator<Item = &mut String>> = match &mut component.kind {
@@ -413,6 +467,15 @@ impl TopologyEdits {
         }
         let removed = self.removed_indices(scene, hierarchy, object_indices);
         let removed_count = removed.iter().filter(|&&removed| removed).count();
+        if removed_count > 0 {
+            session.forget_spawns(
+                removed
+                    .iter()
+                    .zip(&scene.objects)
+                    .filter(|(removed, _)| **removed)
+                    .map(|(_, object)| object.id.as_str()),
+            );
+        }
         let mut accepted_roots = HashSet::new();
         let mut additions = Vec::new();
         let mut origins = Vec::new();

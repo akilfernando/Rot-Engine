@@ -434,7 +434,66 @@ impl ComponentWorkspace {
                     .get(id)
                     .map(|file| file.path.as_str())
             })
+            .or_else(|| self.inline_script_label(id))
             .unwrap_or(id)
+    }
+
+    /// An inline script has no file: its label, or the name of the object
+    /// that runs it. A placed prefab's copy has a generated ID (P5B-226).
+    fn inline_script_label(&self, id: &str) -> Option<&str> {
+        let scene = self.session.scene();
+        if let Some(label) = scene
+            .sources
+            .get(id)
+            .and_then(|source| source.label.as_deref())
+        {
+            return Some(label);
+        }
+        scene
+            .objects
+            .iter()
+            .find(|object| {
+                object.components.iter().any(|component| {
+                    matches!(&component.kind,
+                        rot_scene::component_scene::Component::Script { binding, .. }
+                            if binding.source_id == id)
+                })
+            })
+            .map(|object| object.name.as_str())
+    }
+
+    /// The Console's name for the object a script log came from. An object
+    /// inside a placed prefab or a loaded scene has a generated ID
+    /// ("prefab-<hash>"), so it is named instead; other IDs stay as they are.
+    pub(super) fn console_object_label(&self, id: &str) -> String {
+        if !id.starts_with("prefab-") {
+            return id.to_owned();
+        }
+        let named = |objects: &[rot_scene::component_scene::ObjectNode]| {
+            objects
+                .iter()
+                .find(|object| object.id == id && !object.name.trim().is_empty())
+                .map(|object| object.name.clone())
+        };
+        named(&self.session.scene().objects)
+            .or_else(|| {
+                self.runtime
+                    .displayed_frame()
+                    .and_then(|frame| frame.component_scene.as_ref())
+                    .and_then(|scene| named(&scene.objects))
+            })
+            // An object destroyed this frame, or by Stop (its on_destroy log),
+            // is still in a scene the Hierarchy listed before.
+            .or_else(|| {
+                [
+                    self.runtime_rows.scene(),
+                    self.runtime_rows.previous_scene(),
+                ]
+                .into_iter()
+                .flatten()
+                .find_map(|scene| named(&scene.objects))
+            })
+            .unwrap_or_else(|| id.to_owned())
     }
 
     pub(super) fn console_location(

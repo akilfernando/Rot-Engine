@@ -69,7 +69,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Area | Level | Common jobs | Missing against Unity and Unreal | Planned |
 | --- | --- | --- | --- | --- |
 | Editor shell | 2 | 14 of 16 done, 2 partial | Commit, revert, diff and history in the editor; native Windows authoring and cross-platform M1 walkthrough; Scene, Game and Agent in their own windows | 5A |
-| Hierarchy | 2 | 17 of 18 done, 1 partial | Larger production hierarchies | 5A |
+| Hierarchy | 2 | 18 of 18 done, 0 partial | Larger production hierarchies; editing objects the game created during Play | 5A |
 | Inspector | 2 | 19 of 19 done, 0 partial | Multi-object editing for the rarer components, a second Inspector pane, curve tangents and zoom | 5B |
 | Scene view | 2 | 17 of 17 done, 0 partial | Saved views and several viewports; edge and face snapping; a vertex drag by hand | 5A |
 | Game view and Play | 2 | 15 of 15 done, 0 partial | Tests written in Lua, more than one check per scene, expectations before the final tick, a Play From Scene View start checked against colliders | 5A |
@@ -88,7 +88,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Game UI | 2 | 18 of 18 done, 0 partial | Composed text (IME), several lines and Undo in input fields | Future UI work |
 | Cameras | 2 | 17 of 17 done, 0 partial | Cursor lock with a real mouse, camera rails, group framing and 3D confiners | 5A, 5B |
 | Scenes and game flow | 2 | 11 of 12 done, 1 partial | Streaming (a part's assets load with the scene that refers to it), kept objects whose sound carries on, loading progress by size, a timed built-game load | 5B |
-| Save data | 2 | 8 of 9 done, 1 partial | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
+| Save data | 2 | 9 of 9 done, 0 partial | Native Windows end-to-end proof, a creator-facing save inspector, and saving a spawned object's children | 5A; inspector unplanned |
 | Particles and effects | 2 | 20 of 20 done, 0 partial | Curves beyond size, sub emitters on birth, sphere-cast collision, GPU simulation | 5B |
 | Terrain, foliage, water | 2 | 15 of 16 done, 1 partial | Normal maps on terrain layers, large worlds (a higher grid limit with chunks and level of detail), water that reflects the scene | 5B |
 | Navigation and AI | 2 | 14 of 15 done, 1 partial | Behavior Tree graph view, decorators and script tasks; floors inside one mesh collider and an agent height | 5B |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 15 of 17 done, 2 partial | A node canvas, drag to reorder, breakpoints, more component properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 13 of 14 done, 1 partial | The system language on Windows, right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 479 done, 36 partial and 9 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 481 done, 34 partial and 9 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

@@ -630,7 +630,26 @@ impl ComponentWorkspace {
             self.console
                 .push(Level::Info, Text::ComponentScript.plain(), note);
         }
-        for log in self.runtime.take_script_logs() {
+        let logs: Vec<_> = self.runtime.take_script_logs().collect();
+        self.held_logs.extend(logs.into_iter().map(|log| (log, 0)));
+        let playing = self.runtime.in_play_mode();
+        while let Some((log, waited)) = self.held_logs.front() {
+            // A log can arrive before the frame that shows a new object in a
+            // loaded scene or placed prefab; wait a little for its name.
+            const MAX_WAIT: u8 = 30;
+            if playing
+                && *waited < MAX_WAIT
+                && log.object_id.starts_with("prefab-")
+                && self.console_object_label(&log.object_id) == log.object_id
+            {
+                if let Some((_, waited)) = self.held_logs.front_mut() {
+                    *waited += 1;
+                }
+                break;
+            }
+            let Some((log, _)) = self.held_logs.pop_front() else {
+                break;
+            };
             let level = match log.level {
                 rot_behavior::ScriptLogLevel::Info => Level::Info,
                 rot_behavior::ScriptLogLevel::Warning => Level::Warning,
@@ -638,7 +657,11 @@ impl ComponentWorkspace {
             self.console.push_entry(crate::console::Entry {
                 level,
                 source: Text::ComponentScript.plain(),
-                text: format!("[{}] {}", log.object_id, log.message),
+                text: format!(
+                    "[{}] {}",
+                    self.console_object_label(&log.object_id),
+                    log.message
+                ),
                 location: log.location.as_ref().map(|(source, line)| {
                     self.console_location(source, *line, self.runtime.project_script_source(source))
                 }),
@@ -675,17 +698,22 @@ impl ComponentWorkspace {
         let fault = None;
         let mut message =
             std::borrow::Cow::Borrowed(diagnostic.map_or("", |error| error.message.as_str()));
-        if let Some((source, location)) =
-            diagnostic.and_then(|error| error.source_id.as_deref()).zip(
-                location
-                    .as_ref()
-                    .filter(|location| location.asset.is_some()),
-            )
+        if let Some((source, location)) = diagnostic
+            .and_then(|error| error.source_id.as_deref())
+            .zip(location.as_ref())
+            .filter(|(source, location)| location.asset.is_some() || location.path != *source)
         {
             let generated = format!("rot/{source}:{}:", location.line);
             if message.contains(&generated) {
                 message = std::borrow::Cow::Owned(message.replacen(
                     &generated,
+                    &format!("{}:{}:", location.path, location.line),
+                    1,
+                ));
+            } else if let Some(shortened) = shortened_chunk(&message, source, location.line) {
+                // Lua shortens a long chunk name to "...<its end>".
+                message = std::borrow::Cow::Owned(message.replacen(
+                    &shortened,
                     &format!("{}:{}:", location.path, location.line),
                     1,
                 ));
@@ -1126,4 +1154,15 @@ mod tests {
             );
         }
     }
+}
+
+/// The "...<end of rot/{source}>:{line}:" Lua writes for a chunk name too
+/// long to show whole, when `message` holds one.
+fn shortened_chunk(message: &str, source: &str, line: u32) -> Option<String> {
+    let suffix = format!(":{line}:");
+    let end = message.find(&suffix)?;
+    let start = message[..end].rfind("...")?;
+    let tail = &message[start + 3..end];
+    (!tail.is_empty() && format!("rot/{source}").ends_with(tail))
+        .then(|| format!("{}{suffix}", &message[start..end]))
 }

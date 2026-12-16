@@ -1,0 +1,45 @@
+{
+  "startup_scene": {
+    "file": "crates.scene.json",
+    "scene_id": "save-objects"
+  },
+  "scenes_in_build": [
+    {
+      "file": "crates.scene.json",
+      "scene_id": "save-objects"
+    }
+  ],
+  "player": {
+    "title": "Save Objects",
+    "product_version": "1.0.0"
+  },
+  "actions": {
+    "throw": {
+      "label": "Throw",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "space"
+        ]
+      }
+    },
+    "save": {
+      "label": "Save",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "s"
+        ]
+      }
+    },
+    "load": {
+      "label": "Load",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "l"
+        ]
+      }
+    }
+  }
+}

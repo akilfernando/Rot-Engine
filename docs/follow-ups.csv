@@ -158,7 +158,7 @@ Scenes and game flow,flaw,"A Timeline inside an additive part or a spawned prefa
 Scenes and game flow,left out,Streaming: loading a part's assets on demand or in the background; objects that survive `load_scene`,P5B-108,package,open
 Scenes and game flow,flaw,"Loading a 1,001-object part into a 5,001-object scene took about 50 ms in one tick (busy machine); every spawn rebuilds the population",P5B-108,package,open
 Scenes and game flow,not verified,Additive parts with a real AI client; loading the same part twice with a skinned character in it (joint ids remapped) has no test,P5B-108,small,open
-Scenes and game flow,flaw,The Hierarchy does not list runtime-loaded objects in Play; an inline script inside a placed prefab still shows an internal id in the Console,P5B-108,small,open
+Scenes and game flow,flaw,The Hierarchy does not list runtime-loaded objects in Play; an inline script inside a placed prefab still shows an internal id in the Console,P5B-108,small,done
 Materials,flaw,The plain material editor's colour button may drift a colour by a rounding step when only drawn (fixed for instance rows only),P5B-110,small,done
 Materials,flaw,MCP cannot override a map to no texture on an instance (null means revert); creating an instance file is not an Undo step,P5B-110,small,open
 Materials,not verified,Assets > Create > Material Instance and Open Parent were not driven in the real editor; only tests cover them,P5B-110,small,done
@@ -851,3 +851,18 @@ Physics,not verified,Nobody has driven the buggy by hand with the new gearbox an
 Physics,left out,"Engine braking, a clutch and stalling, and free revving in neutral; revs sit at idle while the driving wheels are still",P5B-224,package,open
 Physics,not verified,The Vehicle Engine fields were not edited from a real AI client; MCP edit and inspect were checked in editor tests only,P5B-224,small,open
 Physics,not verified,"The buggy settles at 30.87 m/s on a long flat floor: 2.6% above the 30.08 m/s its top gear and maximum revs give; cause not examined",P5B-224,small,open
+Save data,left out,"A restore spawns a saved prefab's children as the prefab has them; changes to a spawned object's children are not saved",P5B-225,package,open
+Save data,left out,An object spawned under another spawned object is refused by host.save.objects instead of being saved with its parent,P5B-225,small,open
+Save data,left out,Objects from host.net.spawn cannot be saved; host.save.objects refuses them with an error,P5B-225,small,open
+Save data,left out,"An authored object destroyed since the save does not come back on restore; a Console warning says so",P5B-225,small,open
+Save data,left out,"A save by a list of objects does not remove spawns made since the save; only a save by tag does",P5B-225,small,open
+Save data,not verified,"A restored body is woken, but that it falls asleep again on its own was not asserted",P5B-225,small,open
+Save data,flaw,"Physics after a restore can differ from the first run in the last bits, as poses are saved as f32 and Rapier runs in f64",P5B-225,small,open
+Save data,not verified,"The Save Objects sample was checked with tests and injected input screenshots, not played by a person",P5B-225,user,open
+Save data,not verified,"No knocked-over or after-Load screenshot: ui_drive's hidden window has no OS focus, so injected clicks and keys do not reach the Game view; tests cover it",P5B-225,small,done
+Save data,flaw,"In the Save Objects sample the first yellow Marker lies partly behind the Throw button at the default Game view size; seen in a driven screenshot",P5B-225,small,open
+Hierarchy,not verified,"Nobody has watched runtime rows appear, select and go by hand; tests and ui_drive.py used injected events",P5B-226,user,open
+Hierarchy,not verified,"Play after host.load_scene (and Keep Across Scenes) was not tried: the visited scene's objects would list as runtime rows beside the opened scene",P5B-226,small,open
+Hierarchy,left out,"Runtime rows have no disclosure arrow, so a spawned branch cannot be collapsed; Shift or Ctrl+click on one selects it alone",P5B-226,small,open
+Hierarchy,left out,"Runtime objects are read-only in Play Values, where authored objects can be tried live",P5B-226,small,open
+Hierarchy,not verified,"A runtime row's context menu was not captured on screen, and a runtime object's Scene view outline and network spawns have no test",P5B-226,small,open

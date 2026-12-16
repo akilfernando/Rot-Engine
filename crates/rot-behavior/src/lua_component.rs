@@ -1416,6 +1416,9 @@ pub(super) struct Module {
     on_late_update: Option<Function>,
     /// `on_carry()`: this script's data for the next scene when it is kept.
     on_carry: Option<Function>,
+    /// `on_load(transform, properties, data, host)`: what `on_save`
+    /// returned, handed back by `host.save.restore`.
+    on_load: Option<Function>,
     pub(super) host: Table,
     pub(super) props: Table,
     /// What other scripts reach through `Script:call` and `Script.properties`.
@@ -1427,6 +1430,8 @@ pub(super) struct Module {
 
 #[path = "lua_bus_tuning.rs"]
 mod bus_tuning;
+#[path = "lua_save_objects.rs"]
+pub(crate) mod save_objects;
 #[path = "lua_script_calls.rs"]
 mod script_calls;
 pub(super) use script_calls::ScriptCalls;
@@ -3958,18 +3963,7 @@ impl UserData for ObjectHandle {
                 }
                 return Err(mlua::Error::runtime(reason.as_str()));
             }
-            snapshot.writes_dirty.set(true);
-            snapshot.transforms_dirty.set(true);
-            let cursor = snapshot.current_cursor();
-            let mut writes = snapshot.writes.borrow_mut();
-            if snapshot.batch_state.is_some() && snapshot.batch_override_depth.get() == 0 {
-                writes.transform_log.push((cursor, index, transform));
-            } else if let Some(cursor) = snapshot.call_cursor.get() {
-                // A callee of a batched update writes at its caller's place.
-                writes.transform_log.push((cursor, index, transform));
-            } else {
-                writes.transforms.insert(index, transform);
-            }
+            snapshot.stage_object_transform(index, transform);
             Ok(())
         });
         methods.add_method("set_enabled", |lua, object, enabled: bool| {
@@ -6511,6 +6505,8 @@ impl Engine {
             let on_particle_hit: Option<Function> = module.raw_get("on_particle_hit")?;
             let on_late_update: Option<Function> = module.raw_get("on_late_update")?;
             let on_carry: Option<Function> = module.raw_get("on_carry")?;
+            let on_save: Option<Function> = module.raw_get("on_save")?;
+            let on_load: Option<Function> = module.raw_get("on_load")?;
             let functions = script_calls::offered_functions(&self.lua, module)?;
             if start.is_none()
                 && on_enable.is_none()
@@ -6529,6 +6525,8 @@ impl Engine {
                 && on_particle_hit.is_none()
                 && on_late_update.is_none()
                 && on_carry.is_none()
+                && on_save.is_none()
+                && on_load.is_none()
                 && functions.is_none()
             {
                 return Ok(None);
@@ -6546,7 +6544,8 @@ impl Engine {
                 defaults.as_ref(),
                 session,
             )?;
-            let call = script_calls::CallTarget::new(functions, host.clone(), props.clone());
+            let call =
+                script_calls::CallTarget::new(functions, host.clone(), props.clone(), on_save);
             Ok(Some(Module {
                 start,
                 on_enable,
@@ -6566,6 +6565,7 @@ impl Engine {
                 on_particle_hit,
                 on_late_update,
                 on_carry,
+                on_load,
                 host,
                 props,
                 call,
