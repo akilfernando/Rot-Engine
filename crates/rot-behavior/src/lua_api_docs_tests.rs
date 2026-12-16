@@ -272,7 +272,7 @@ fn each_handle(
         "UiDropdown",
         "UiRect",
     ] {
-        each(super::game_ui::documentation_handle(&lua, kind)?, kind)?;
+        each(super::game_ui::documentation_handle(lua, kind)?, kind)?;
     }
     Ok(())
 }
