@@ -70,7 +70,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-233](briefs/P5B-233.md) | Timeline: key every field a script can set, and light and camera fields | Play | in progress — Opus helper, 2026-12-16 |
 | [P5B-234](briefs/P5B-234.md) | Animation: edit the Animator's state machine as a graph | Play | in progress — Opus helper, 2026-12-16 |
 | [P5B-235](briefs/P5B-235.md) | Assets: packages on Windows, with what the folder uses from outside | Play | ready |
-| [P5B-236](briefs/P5B-236.md) | Scenes: a kept object's sound carries on through a scene change | Play | ready |
+| [P5B-236](briefs/P5B-236.md) | Scenes: a kept object's sound carries on through a scene change | Play | in progress — Opus helper, 2026-12-16 |
 | [P5B-237](briefs/P5B-237.md) | Shaders: branches, local variables and helper functions in a material shader | Play | ready |
 | [P5B-238](briefs/P5B-238.md) | Shaders: a full-screen effect that reads depth, for a scene, camera or volume | Play | ready after P5B-237 |
 | [P5B-239](briefs/P5B-239.md) | Profiling: a memory snapshot by asset, with a comparison | Play | ready |
