@@ -88,8 +88,8 @@ Timeline and cinematics,left out,"Curves, multi-select, Animator state previews,
 "Terrain, foliage, water",not verified,Sculpt preview cost at 257 × 257 is unmeasured,,small,open
 "Terrain, foliage, water",flaw,"The default `ui_drive.py` copy omits `.rotmeta` assets, so terrain samples need `--in-place`",,small,open
 "Terrain, foliage, water",not verified,The per-layer Tiling field was drawn but never typed into or dragged,P5B-93,user,open
-"Terrain, foliage, water",flaw,A terrain layer's pattern shifts when the material's UV offset is not zero,P5B-93,small,open
-"Terrain, foliage, water",flaw,The per-layer Tiling number has no label of its own,P5B-93,small,open
+"Terrain, foliage, water",flaw,A terrain layer's pattern shifts when the material's UV offset is not zero,P5B-93,small,done
+"Terrain, foliage, water",flaw,The per-layer Tiling number has no label of its own,P5B-93,small,done
 Navigation and AI,left out,Ground under roofs and bridges (needs stacked ground; agent height waits on it),,package,open
 Navigation and AI,left out,Moving obstacles and crowd avoidance,,package,done
 Navigation and AI,left out,MCP path queries,,small,done
@@ -888,3 +888,6 @@ Materials,not verified,The decal normal-map shader and texture_b_grad were not c
 Materials,not verified,No real AI client set a decal's normal_texture or roughness; MCP was checked by an in-process round trip only,P5B-227,small,open
 Materials,flaw,"A decal lit as Dielectric picks up sky reflection the Legacy-lit floor lacks, so the sample's crack walls show a faint blue rim",P5B-227,small,open
 Materials,left out,Decal Metallic has no GPU probe; only its value reaching the material is tested,P5B-227,small,open
+"Terrain, foliage, water",not verified,Nobody has judged the painted layers' normal maps by eye in the editor or a built game,P5B-228,user,open
+"Terrain, foliage, water",not verified,"Layer normal map cost was measured under load (load average about 25); rerun the hills sample at 1080p on a quiet machine",P5B-228,small,open
+"Terrain, foliage, water",left out,"Layer normal maps are resampled into one RGBA8 stack, not kept as BC5, so a terrain with them uses more memory",P5B-228,small,open
