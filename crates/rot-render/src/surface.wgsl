@@ -882,7 +882,10 @@ fn shade(input: Output, normal: vec3<f32>) -> vec4<f32> {
             var scaled_n = safe_unit(vec3<f32>(raw_n.xy * v.pbr_params.y, raw_n.z));
             if v.terrain_weights.w > 0.5 {
                 let w = clamp(v.terrain_weights.xyz, vec3<f32>(0.0), vec3<f32>(1.0));
-                scaled_n = terrain_normal(scaled_n, w, layer_uv, uv_dx, uv_dy);
+                // Recomputed: a material normal function moves this block
+                // into a function of its own, without shade()'s locals.
+                let normal_uv = v.uv - instances[v.instance].uv_transform.zw;
+                scaled_n = terrain_normal(scaled_n, w, normal_uv, uv_dx, uv_dy);
             }
             n = safe_unit(t * scaled_n.x + b * scaled_n.y + n * scaled_n.z);
         }
