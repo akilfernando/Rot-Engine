@@ -52,6 +52,7 @@ pub enum Callback {
     Command,
     LateUpdate,
     Call,
+    Load,
 }
 
 impl Callback {
@@ -79,6 +80,7 @@ impl Callback {
             Self::Command => "command",
             Self::LateUpdate => "on_late_update",
             Self::Call => "Script:call",
+            Self::Load => "on_load",
         }
     }
 }

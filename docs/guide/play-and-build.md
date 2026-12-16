@@ -376,6 +376,27 @@ game keeps its saves in the current user's application data directory
 under the game's save directory name, so the game can be moved without
 losing progress. See the [Lua save API](../LUA-API.md#save-data).
 
+### Save the objects in a level
+
+`host.save.objects("level", "crate")` saves every object with the
+`crate` tag under the key `level`; pass a list of objects instead of a
+tag to choose them one by one. `host.save.restore("level")` puts them
+back. For each object a save holds where it is (its local position,
+rotation and scale), whether it is on, a Dynamic Rigid Body's velocity
+and spin, and the table each of its scripts returns from `on_save()`;
+that script gets the table back in `on_load`. An object that was
+destroyed when it was saved is destroyed again on restore. An object the
+game spawned from a prefab is saved by its prefab and pose, so a restore
+spawns it again if it has gone, and a tag save removes spawns with the
+tag made since the save.
+
+A save does not hold Tilemap cells, Animator or Timeline state, sounds
+or particles in flight, or objects in another loaded scene. An object
+removed from the level in the editor since the save is skipped with a
+warning in the Console; an object added since is left as it is.
+`examples/content/save-objects` knocks over a stack of crates and keeps
+it across a restart.
+
 ## Run a saved check in a Development Build
 
 Save a single-scene Play Check on the startup scene, then select

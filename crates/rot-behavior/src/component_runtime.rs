@@ -788,6 +788,8 @@ mod component_ui;
 mod component_animation_events;
 #[path = "component_net_messages.rs"]
 mod component_net_messages;
+#[path = "component_object_loads.rs"]
+mod component_object_loads;
 #[path = "component_particle_hits.rs"]
 mod component_particle_hits;
 use component_lifecycle::run_lifecycle_changes;
@@ -4957,6 +4959,24 @@ impl Engine {
                 .dispatch_net(|name| component_ui::mark_event_attempt(modules, name, next))
                 .map_err(|error| self.error(error, Phase::Update, DiagnosticCode::Runtime))?;
         }
+        // What `host.save.restore` staged reaches its objects' scripts
+        // first, after spawned scripts start.
+        let mut had_load_writes = false;
+        if let (true, Some(modules), Some(callback)) =
+            (advance, modules.as_deref_mut(), callback.as_ref())
+        {
+            if !callback.snapshot().scene.pending_loads().is_empty() {
+                had_load_writes = component_object_loads::dispatch(
+                    self,
+                    world,
+                    &runtime.authoring,
+                    modules,
+                    callback,
+                    next,
+                    &mut staged_transforms,
+                )?;
+            }
+        }
         // `host.net.send_to` messages reach the scripts on their object.
         let mut net_messages_dropped = 0;
         let mut had_net_message_writes = false;
@@ -4981,6 +5001,7 @@ impl Engine {
                 )?;
             }
         }
+        had_net_message_writes |= had_load_writes;
         if let (Some(event), Some(modules), Some(callback)) =
             (ui_event, modules.as_deref_mut(), callback.as_ref())
         {

@@ -1,0 +1,873 @@
+//! `host.save.objects` and `host.save.restore`: the state of chosen objects
+//! in a save slot, and putting it back.
+//!
+//! A save is one plain value under a key, so it is staged and committed
+//! like any other `host.save.set`. For each object it holds the local
+//! transform, the enabled switch, a Dynamic Rigid Body's velocity and spin
+//! and the table each script's `on_save()` returns. An authored object is
+//! named by its ID; a spawned root by what it was spawned from, its parent
+//! and pose, since its ID differs every run. A restore stages transform,
+//! switch, velocity, spawn and destroy writes in the calling tick; scripts'
+//! `on_load` and a respawned body's velocity follow at the start of the
+//! next tick, once spawned objects exist.
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
+
+use serde_json::{Map, Value as Json};
+
+use super::*;
+use crate::component_topology::SpawnOrigin;
+use crate::lua_save::{capture, ObjectLoad};
+
+/// The `format` field of a saved object list.
+pub const OBJECTS_FORMAT: &str = "rot-objects";
+/// The newest saved object list this engine reads and the one it writes.
+pub const OBJECTS_VERSION: u64 = 1;
+/// Most objects one `host.save.objects` call saves.
+pub const MAX_SAVED_OBJECTS: usize = 10_000;
+/// Most bytes one `host.save.objects` call writes, as JSON.
+pub const MAX_SAVED_BYTES: usize = 4 * 1024 * 1024;
+
+thread_local! {
+    /// Set while `host.save.objects` runs scripts' `on_save`.
+    static SAVING: Cell<bool> = const { Cell::new(false) };
+}
+
+struct SavingGuard;
+
+impl SavingGuard {
+    fn enter() -> mlua::Result<Self> {
+        if SAVING.with(Cell::get) {
+            return Err(mlua::Error::runtime(
+                "host.save.objects cannot run inside on_save",
+            ));
+        }
+        SAVING.with(|saving| saving.set(true));
+        Ok(Self)
+    }
+}
+
+impl Drop for SavingGuard {
+    fn drop(&mut self) {
+        SAVING.with(|saving| saving.set(false));
+    }
+}
+
+fn refuse(message: String) -> mlua::Error {
+    mlua::Error::runtime(message)
+}
+
+fn numbers(values: &[f32]) -> Json {
+    Json::Array(
+        values
+            .iter()
+            .map(|value| {
+                serde_json::Number::from_f64(f64::from(*value)).map_or(Json::Null, Json::Number)
+            })
+            .collect(),
+    )
+}
+
+/// The objects a call names: a tag, or a list of Object handles.
+struct Chosen {
+    tag: Option<String>,
+    ids: Vec<String>,
+}
+
+fn choose(snapshot: &CallbackSnapshot, what: Value) -> mlua::Result<Chosen> {
+    let too_many = |count: usize| {
+        refuse(format!(
+            "host.save.objects: {count} objects; a call saves at most {MAX_SAVED_OBJECTS}"
+        ))
+    };
+    match what {
+        Value::String(tag) => {
+            let tag = tag.to_str()?.to_owned();
+            let session = &snapshot.lookup.session;
+            let mut ids = session.authored_with_tag(&tag);
+            if let Some(live) = snapshot.lookup.tags.get(&tag) {
+                let mut spawned: Vec<usize> = live
+                    .iter()
+                    .copied()
+                    .filter(|&index| {
+                        session
+                            .spawn_origin(&snapshot.lookup.scene.objects[index].id)
+                            .is_some()
+                    })
+                    .collect();
+                spawned.sort_unstable();
+                ids.extend(
+                    spawned
+                        .into_iter()
+                        .map(|index| snapshot.lookup.scene.objects[index].id.clone()),
+                );
+            }
+            if ids.len() > MAX_SAVED_OBJECTS {
+                return Err(too_many(ids.len()));
+            }
+            Ok(Chosen {
+                tag: Some(tag),
+                ids,
+            })
+        }
+        Value::Table(list) => {
+            let count = list.raw_len();
+            if count > MAX_SAVED_OBJECTS {
+                return Err(too_many(count));
+            }
+            let mut seen = HashSet::with_capacity(count);
+            let mut ids = Vec::with_capacity(count);
+            for item in 1..=count {
+                let handle = match list.raw_get::<Value>(item)? {
+                    Value::UserData(data) => {
+                        data.borrow::<ObjectHandle>().ok().and_then(|handle| {
+                            snapshot.owns(&handle.session).then(|| handle.id.clone())
+                        })
+                    }
+                    _ => None,
+                };
+                let Some(id) = handle else {
+                    return Err(refuse(format!(
+                        "host.save.objects: item {item} is not an object from this game"
+                    )));
+                };
+                if seen.insert(id.clone()) {
+                    ids.push(id);
+                }
+            }
+            Ok(Chosen { tag: None, ids })
+        }
+        _ => Err(mlua::Error::runtime(
+            "host.save.objects takes a list of objects or a tag",
+        )),
+    }
+}
+
+/// The key each script on an object saves under: its file's name, with
+/// `#2`, `#3` for a second and third script of the same name.
+fn script_keys(scene: &ComponentScene, object: usize) -> Vec<(usize, String)> {
+    let mut seen = HashMap::<&str, usize>::new();
+    let mut keys = Vec::new();
+    for (column, component) in scene.objects[object].components.iter().enumerate() {
+        let Component::Script { binding, .. } = &component.kind else {
+            continue;
+        };
+        let name = script_calls::script_name(scene, &binding.source_id);
+        let count = seen.entry(name).or_insert(0);
+        *count += 1;
+        let key = if *count == 1 {
+            name.to_owned()
+        } else {
+            format!("{name}#{count}")
+        };
+        keys.push((column, key));
+    }
+    keys
+}
+
+/// The live state of the object at `index` into `record`, running each of
+/// its scripts' `on_save`.
+fn fill(
+    snapshot: &CallbackSnapshot,
+    index: usize,
+    record: &mut Map<String, Json>,
+    remaining: &mut usize,
+) -> mlua::Result<()> {
+    let transform = &snapshot.transforms[index];
+    record.insert("position".into(), numbers(&transform.translation));
+    record.insert("rotation".into(), numbers(&transform.rotation));
+    record.insert("scale".into(), numbers(&transform.scale));
+    record.insert("enabled".into(), Json::Bool(snapshot.object_enabled(index)));
+    if let Some(&body) = snapshot.lookup.first_rigid_body_indices.get(&index) {
+        let body = &snapshot.lookup.rigid_bodies[body];
+        let velocities = (body.body_type == RigidBodyType::Dynamic)
+            .then(|| {
+                snapshot
+                    .physics
+                    .as_ref()
+                    .and_then(|physics| physics.borrow().component_velocities(&body.id))
+            })
+            .flatten();
+        if let Some((velocity, spin)) = velocities {
+            record.insert("velocity".into(), numbers(&velocity));
+            record.insert("spin".into(), numbers(&spin));
+        }
+    }
+    let scene = &snapshot.lookup.scene;
+    let object = &scene.objects[index];
+    let mut scripts = Map::new();
+    for (column, key) in script_keys(scene, index) {
+        let component = &object.components[column];
+        let Some(slot) = snapshot.lookup.slot_index(&component.id) else {
+            continue;
+        };
+        let Some(calls) = snapshot.calls.as_ref() else {
+            continue;
+        };
+        let Some(target) = calls.ready(slot) else {
+            continue;
+        };
+        let Some(function) = target.save_callback().cloned() else {
+            continue;
+        };
+        calls.note_ran(slot);
+        let value = {
+            let _slot = push_slot_override(snapshot, slot);
+            function.call::<Value>(())?
+        };
+        let place = || format!("on_save of {key} on \"{}\"", object.name);
+        match value {
+            Value::Nil => {}
+            value @ Value::Table(_) => {
+                let data = capture(value, 0, &mut HashSet::new(), remaining).map_err(|error| {
+                    let problem = match error {
+                        mlua::Error::RuntimeError(problem) => problem,
+                        other => other.to_string(),
+                    };
+                    refuse(format!("{}: {problem}", place()))
+                })?;
+                scripts.insert(key, data);
+            }
+            other => {
+                return Err(refuse(format!(
+                    "{} returns a table or nil, not {}",
+                    place(),
+                    other.type_name()
+                )))
+            }
+        }
+    }
+    if !scripts.is_empty() {
+        record.insert("scripts".into(), Json::Object(scripts));
+    }
+    Ok(())
+}
+
+/// One saved object, or `None` for a spawned object that is gone.
+fn record(
+    snapshot: &CallbackSnapshot,
+    id: &str,
+    remaining: &mut usize,
+) -> mlua::Result<Option<Json>> {
+    let session = &snapshot.lookup.session;
+    let live = snapshot.lookup.ids.get(id).copied();
+    let mut record = Map::new();
+    if session.template_index(id).is_some() {
+        record.insert("id".into(), Json::String(id.to_owned()));
+        match live {
+            Some(index) => fill(snapshot, index, &mut record, remaining)?,
+            None => {
+                record.insert("destroyed".into(), Json::Bool(true));
+            }
+        }
+        return Ok(Some(Json::Object(record)));
+    }
+    let Some(index) = live else {
+        return Ok(None);
+    };
+    let name = &snapshot.lookup.scene.objects[index].name;
+    let Some(origin) = session.spawn_origin(id) else {
+        let mut parent = snapshot.lookup.parents[index];
+        while let Some(above) = parent {
+            let above_id = &snapshot.lookup.scene.objects[above].id;
+            if session.spawn_origin(above_id).is_some() {
+                return Err(refuse(format!(
+                    "host.save.objects: \"{name}\" is part of a spawned object; save its root"
+                )));
+            }
+            parent = snapshot.lookup.parents[above];
+        }
+        return Err(refuse(format!(
+            "host.save.objects: \"{name}\" came from host.net.spawn, which a save cannot hold"
+        )));
+    };
+    record.insert("spawn".into(), Json::String(id.to_owned()));
+    match origin {
+        SpawnOrigin::Prefab(asset) => {
+            record.insert("prefab".into(), Json::String(asset.to_string()))
+        }
+        SpawnOrigin::Template(template) => record.insert("template".into(), Json::String(template)),
+    };
+    if let Some(parent) = snapshot.lookup.parents[index] {
+        let parent = &snapshot.lookup.scene.objects[parent].id;
+        if session.template_index(parent).is_none() {
+            return Err(refuse(format!(
+                "host.save.objects: \"{name}\" was spawned under a spawned object"
+            )));
+        }
+        record.insert("parent".into(), Json::String(parent.clone()));
+    }
+    fill(snapshot, index, &mut record, remaining)?;
+    Ok(Some(Json::Object(record)))
+}
+
+/// `host.save.objects(key, objects)`: stage the state of `objects` (a list
+/// of Object handles, or a tag) under `key`. Returns how many were saved.
+pub(crate) fn save(lua: &Lua, slot: &str, key: String, what: Value) -> mlua::Result<usize> {
+    let snapshot = current_callback(lua)?;
+    let guard = SavingGuard::enter()?;
+    let chosen = choose(&snapshot, what)?;
+    // The value rules allow up to a slot's 16 MiB; the call's own limit
+    // is checked on the whole save below.
+    let mut remaining = rot_support::save_data::MAX_SAVE_BYTES;
+    let mut records = Vec::with_capacity(chosen.ids.len());
+    for id in &chosen.ids {
+        if let Some(record) = record(&snapshot, id, &mut remaining)? {
+            records.push(record);
+        }
+    }
+    drop(guard);
+    let count = records.len();
+    let mut saved = Map::new();
+    saved.insert("format".into(), Json::String(OBJECTS_FORMAT.into()));
+    saved.insert("version".into(), Json::from(OBJECTS_VERSION));
+    if let Some(tag) = chosen.tag {
+        saved.insert("tag".into(), Json::String(tag));
+    }
+    saved.insert("objects".into(), Json::Array(records));
+    let saved = Json::Object(saved);
+    let bytes = serde_json::to_vec(&saved)
+        .map_err(mlua::Error::external)?
+        .len();
+    if bytes > MAX_SAVED_BYTES {
+        return Err(refuse(format!(
+            "host.save.objects: {bytes} bytes; a call saves at most 4 MiB"
+        )));
+    }
+    snapshot.scene.update_save(slot, move |data| {
+        data.insert(key, saved);
+    })?;
+    Ok(count)
+}
+
+/// Who a saved record names.
+enum Who {
+    Authored(String),
+    Spawn {
+        id: String,
+        origin: SpawnOrigin,
+        parent: Option<String>,
+    },
+}
+
+/// One saved object, read back and checked.
+struct Record {
+    who: Who,
+    destroyed: bool,
+    pose: Option<Transform>,
+    enabled: Option<bool>,
+    velocity: Option<([f32; 3], [f32; 3])>,
+    scripts: Vec<(String, Json)>,
+}
+
+const FIELDS: [&str; 13] = [
+    "id",
+    "destroyed",
+    "spawn",
+    "prefab",
+    "template",
+    "parent",
+    "position",
+    "rotation",
+    "scale",
+    "enabled",
+    "velocity",
+    "spin",
+    "scripts",
+];
+
+fn text(record: &Map<String, Json>, field: &str) -> Result<Option<String>, String> {
+    match record.get(field) {
+        None => Ok(None),
+        Some(Json::String(value)) if !value.is_empty() => Ok(Some(value.clone())),
+        Some(_) => Err(format!("{field} is not text")),
+    }
+}
+
+fn three(record: &Map<String, Json>, field: &str) -> Result<Option<[f32; 3]>, String> {
+    let Some(value) = record.get(field) else {
+        return Ok(None);
+    };
+    let bad = || format!("{field} is not three numbers");
+    let Json::Array(values) = value else {
+        return Err(bad());
+    };
+    if values.len() != 3 {
+        return Err(bad());
+    }
+    let mut out = [0.0f32; 3];
+    for (slot, value) in out.iter_mut().zip(values) {
+        let number = value.as_f64().ok_or_else(bad)? as f32;
+        if !number.is_finite() {
+            return Err(bad());
+        }
+        *slot = number;
+    }
+    Ok(Some(out))
+}
+
+impl Record {
+    fn read(value: &Json) -> Result<Self, String> {
+        let Json::Object(record) = value else {
+            return Err("an entry is not a table".into());
+        };
+        if let Some(field) = record.keys().find(|key| !FIELDS.contains(&key.as_str())) {
+            return Err(format!("unknown field {field:?}"));
+        }
+        let destroyed = match record.get("destroyed") {
+            None => false,
+            Some(Json::Bool(true)) => true,
+            Some(_) => return Err("destroyed is not true".into()),
+        };
+        let who = match (text(record, "id")?, text(record, "spawn")?) {
+            (Some(id), None) => Who::Authored(id),
+            (None, Some(id)) if !destroyed => {
+                let origin = match (text(record, "prefab")?, text(record, "template")?) {
+                    (Some(asset), None) => SpawnOrigin::Prefab(asset.into()),
+                    (None, Some(template)) => SpawnOrigin::Template(template),
+                    _ => return Err(format!("spawn {id:?} needs one prefab or template")),
+                };
+                Who::Spawn {
+                    id,
+                    origin,
+                    parent: text(record, "parent")?,
+                }
+            }
+            _ => return Err("an entry needs one id or spawn".into()),
+        };
+        if destroyed {
+            if record.len() > 2 {
+                return Err("a destroyed entry holds only its id".into());
+            }
+            return Ok(Self {
+                who,
+                destroyed,
+                pose: None,
+                enabled: None,
+                velocity: None,
+                scripts: Vec::new(),
+            });
+        }
+        let pose = match (
+            three(record, "position")?,
+            three(record, "rotation")?,
+            three(record, "scale")?,
+        ) {
+            (Some(translation), Some(rotation), Some(scale)) => Some(Transform {
+                translation,
+                rotation,
+                scale,
+            }),
+            _ => return Err("an entry needs position, rotation and scale".into()),
+        };
+        let enabled = match record.get("enabled") {
+            Some(Json::Bool(enabled)) => Some(*enabled),
+            _ => return Err("enabled is not true or false".into()),
+        };
+        let velocity = match (three(record, "velocity")?, three(record, "spin")?) {
+            (Some(velocity), Some(spin)) => Some((velocity, spin)),
+            (None, None) => None,
+            _ => return Err("velocity and spin go together".into()),
+        };
+        let scripts = match record.get("scripts") {
+            None => Vec::new(),
+            Some(Json::Object(scripts)) => scripts
+                .iter()
+                .map(|(key, data)| match data {
+                    Json::Object(_) | Json::Array(_) => Ok((key.clone(), data.clone())),
+                    _ => Err(format!("script data for {key:?} is not a table")),
+                })
+                .collect::<Result<_, _>>()?,
+            Some(_) => return Err("scripts is not a table".into()),
+        };
+        Ok(Self {
+            who,
+            destroyed,
+            pose,
+            enabled,
+            velocity,
+            scripts,
+        })
+    }
+}
+
+/// A saved object list, checked before anything is changed.
+struct Saved {
+    tag: Option<String>,
+    records: Vec<Record>,
+}
+
+impl Saved {
+    fn read(value: &Json) -> Result<Self, String> {
+        let Json::Object(saved) = value else {
+            return Err("it is not a saved object list".into());
+        };
+        if saved.get("format").and_then(Json::as_str) != Some(OBJECTS_FORMAT) {
+            return Err("it is not a saved object list".into());
+        }
+        match saved.get("version").and_then(Json::as_u64) {
+            Some(OBJECTS_VERSION) => {}
+            Some(version) if version > OBJECTS_VERSION => {
+                return Err(format!(
+                    "it was saved by a newer version ({version}); this game reads {OBJECTS_VERSION}"
+                ))
+            }
+            _ => return Err("its version is damaged".into()),
+        }
+        if let Some(field) = saved
+            .keys()
+            .find(|key| !matches!(key.as_str(), "format" | "version" | "tag" | "objects"))
+        {
+            return Err(format!("it is damaged: unknown field {field:?}"));
+        }
+        let tag = match saved.get("tag") {
+            None => None,
+            Some(Json::String(tag)) => Some(tag.clone()),
+            Some(_) => return Err("it is damaged: tag is not text".into()),
+        };
+        let Some(Json::Array(objects)) = saved.get("objects") else {
+            return Err("it is damaged: objects is not a list".into());
+        };
+        if objects.len() > MAX_SAVED_OBJECTS {
+            return Err(format!(
+                "it is damaged: more than {MAX_SAVED_OBJECTS} objects"
+            ));
+        }
+        let records = objects
+            .iter()
+            .map(Record::read)
+            .collect::<Result<_, _>>()
+            .map_err(|error| format!("it is damaged: {error}"))?;
+        Ok(Self { tag, records })
+    }
+}
+
+/// A spawn a restore made and has yet to queue.
+enum Made {
+    Prefab(rot_scene::component_scene::RuntimePrefabInstance),
+    Template(Vec<rot_scene::component_scene::ObjectNode>),
+}
+
+/// What a restore does to one live object.
+struct Set {
+    index: usize,
+    pose: Transform,
+    enabled: bool,
+    velocity: Option<([f32; 3], [f32; 3])>,
+    scripts: Vec<(String, Json)>,
+}
+
+/// `host.save.restore(key)`: put the objects saved under `key` back.
+/// Returns false when nothing is saved under it.
+pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
+    let snapshot = current_callback(lua)?;
+    let Some(saved) = snapshot
+        .scene
+        .with_save_data(slot, |data| data.get(key).cloned())?
+    else {
+        return Ok(false);
+    };
+    let saved = Saved::read(&saved)
+        .map_err(|problem| refuse(format!("host.save.restore: {key:?}: {problem}")))?;
+    let lookup = &snapshot.lookup;
+    let session = &lookup.session;
+    let mut warnings = Vec::new();
+    let mut destroy = Vec::<String>::new();
+    let mut sets = Vec::new();
+    let mut matched = HashSet::new();
+    let mut spawns = Vec::new();
+    for record in saved.records {
+        let Record {
+            who,
+            destroyed,
+            pose,
+            enabled,
+            velocity,
+            scripts,
+        } = record;
+        let live = match &who {
+            Who::Authored(id) => lookup.ids.get(id).copied(),
+            Who::Spawn { id, origin, .. } => lookup
+                .ids
+                .get(id)
+                .copied()
+                .filter(|_| !matched.contains(id))
+                .filter(|_| session.spawn_origin(id).as_ref() == Some(origin)),
+        };
+        if destroyed {
+            if let (Some(_), Who::Authored(id)) = (live, &who) {
+                destroy.push(id.clone());
+            }
+            continue;
+        }
+        let pose = pose.expect("a kept entry has a pose");
+        let enabled = enabled.expect("a kept entry has a switch");
+        if let Some(index) = live {
+            if let Some(reason) = lookup.protected.get(&index) {
+                if !same_transform(&snapshot.transforms[index], &pose) {
+                    return Err(refuse(format!("host.save.restore: {reason}")));
+                }
+            }
+            if let Who::Spawn { id, .. } = &who {
+                matched.insert(id.clone());
+            }
+            sets.push(Set {
+                index,
+                pose,
+                enabled,
+                velocity,
+                scripts,
+            });
+            continue;
+        }
+        match who {
+            Who::Authored(id) if session.template_index(&id).is_some() => warnings.push(format!(
+                "host.save.restore: \"{id}\" was destroyed and does not come back"
+            )),
+            Who::Authored(id) => warnings.push(format!(
+                "host.save.restore: saved object \"{id}\" is not in this scene"
+            )),
+            Who::Spawn { origin, parent, .. } => {
+                let known = match &origin {
+                    SpawnOrigin::Prefab(asset) => session.has_runtime_prefab(asset),
+                    SpawnOrigin::Template(template) => session.template_index(template).is_some(),
+                };
+                let name = match &origin {
+                    SpawnOrigin::Prefab(asset) => asset.to_string(),
+                    SpawnOrigin::Template(template) => template.clone(),
+                };
+                if !known {
+                    warnings.push(format!(
+                        "host.save.restore: \"{name}\" is not in this game to spawn"
+                    ));
+                    continue;
+                }
+                if let Some(parent) = &parent {
+                    if !lookup.ids.contains_key(parent) || destroy.contains(parent) {
+                        warnings.push(format!(
+                            "host.save.restore: \"{name}\" has no parent \"{parent}\" to spawn under"
+                        ));
+                        continue;
+                    }
+                }
+                spawns.push((origin, parent, pose, enabled, velocity, scripts));
+            }
+        }
+    }
+    // A tag save also covers spawns made since: those it does not hold go.
+    if let Some(tag) = &saved.tag {
+        if let Some(live) = lookup.tags.get(tag) {
+            let mut covered: Vec<usize> = live.clone();
+            covered.sort_unstable();
+            for index in covered {
+                let id = &lookup.scene.objects[index].id;
+                if session.spawn_origin(id).is_some() && !matched.contains(id) {
+                    destroy.push(id.clone());
+                }
+            }
+        }
+    }
+    // Make every spawn before staging anything, so a refusal stages none.
+    let mut topology = snapshot.topology.borrow_mut();
+    let mut remaining = topology.remaining_queue_rows();
+    let mut made = Vec::with_capacity(spawns.len());
+    for (origin, parent, pose, enabled, velocity, scripts) in spawns {
+        let mut objects = match &origin {
+            SpawnOrigin::Prefab(asset) => {
+                let instance = session
+                    .spawn_prefab(asset, pose, parent.as_deref(), remaining)
+                    .map_err(|error| refuse(format!("host.save.restore: {error}")))?;
+                Made::Prefab(instance)
+            }
+            SpawnOrigin::Template(template) => {
+                let index = session.template_index(template).expect("checked template");
+                Made::Template(
+                    session
+                        .spawn(index, pose, parent.as_deref(), remaining)
+                        .map_err(|error| refuse(format!("host.save.restore: {error}")))?,
+                )
+            }
+        };
+        let rows = match &mut objects {
+            Made::Prefab(instance) => {
+                instance.objects[0].enabled = enabled;
+                &instance.objects
+            }
+            Made::Template(objects) => {
+                objects[0].enabled = enabled;
+                &*objects
+            }
+        }
+        .iter()
+        .map(|object| 1 + object.components.len())
+        .sum::<usize>();
+        remaining = remaining.saturating_sub(rows);
+        made.push((objects, velocity, scripts));
+    }
+    let mut loads = Vec::new();
+    if !made.is_empty() || !destroy.is_empty() {
+        for id in &destroy {
+            topology.destroy(id);
+        }
+        for (objects, velocity, scripts) in made {
+            let root = match objects {
+                Made::Prefab(instance) => {
+                    let root = instance.objects[0].id.clone();
+                    topology.spawn_prefab(instance);
+                    root
+                }
+                Made::Template(objects) => {
+                    let root = objects[0].id.clone();
+                    topology.spawn(objects);
+                    root
+                }
+            };
+            if velocity.is_some() || !scripts.is_empty() {
+                loads.push(ObjectLoad {
+                    object: root,
+                    velocity,
+                    scripts,
+                });
+            }
+        }
+        topology.attribute(snapshot.active_binding_id());
+        snapshot.topology_dirty.set(true);
+    }
+    drop(topology);
+    for set in sets {
+        let Set {
+            index,
+            pose,
+            enabled,
+            velocity,
+            scripts,
+        } = set;
+        snapshot.stage_object_transform(index, pose);
+        snapshot.writes_dirty.set(true);
+        let mut writes = snapshot.writes.borrow_mut();
+        writes.object_enabled.insert(index, enabled);
+        if let (Some((velocity, spin)), Some(&body)) =
+            (velocity, lookup.first_rigid_body_indices.get(&index))
+        {
+            let write = writes
+                .rigid_bodies
+                .entry(lookup.rigid_bodies[body].id.clone())
+                .or_default();
+            write.velocity = Some(velocity);
+            write.angular_velocity = Some(spin);
+        }
+        if !scripts.is_empty() {
+            loads.push(ObjectLoad {
+                object: lookup.scene.objects[index].id.clone(),
+                velocity: None,
+                scripts,
+            });
+        }
+    }
+    if !loads.is_empty() {
+        snapshot.scene.stage_loads(loads);
+    }
+    drop(snapshot);
+    for warning in warnings {
+        push_script_log(
+            lua,
+            ScriptLogLevel::Warning,
+            Value::String(lua.create_string(warning)?),
+        )?;
+    }
+    Ok(true)
+}
+
+impl CallbackSnapshot {
+    /// Stage a local transform for the object at `index`, in call order
+    /// when a batched update is running, as `Object:set_transform` does.
+    pub(super) fn stage_object_transform(&self, index: usize, transform: Transform) {
+        self.writes_dirty.set(true);
+        self.transforms_dirty.set(true);
+        let cursor = self.current_cursor();
+        let mut writes = self.writes.borrow_mut();
+        if self.batch_state.is_some() && self.batch_override_depth.get() == 0 {
+            writes.transform_log.push((cursor, index, transform));
+        } else if let Some(cursor) = self.call_cursor.get() {
+            // A callee of a batched update writes at its caller's place.
+            writes.transform_log.push((cursor, index, transform));
+        } else {
+            writes.transforms.insert(index, transform);
+        }
+    }
+
+    /// Stage a respawned body's saved velocity and spin, at the tick after
+    /// its restore, when it exists.
+    pub(crate) fn stage_loaded_velocity(&self, object: usize, velocity: ([f32; 3], [f32; 3])) {
+        let Some(&body) = self.lookup.first_rigid_body_indices.get(&object) else {
+            return;
+        };
+        let body = &self.lookup.rigid_bodies[body];
+        if body.body_type != RigidBodyType::Dynamic {
+            return;
+        }
+        self.writes_dirty.set(true);
+        let mut writes = self.writes.borrow_mut();
+        let write = writes.rigid_bodies.entry(body.id.clone()).or_default();
+        write.velocity = Some(velocity.0);
+        write.angular_velocity = Some(velocity.1);
+    }
+}
+
+/// The Script component on the object at `index` each saved table goes
+/// to, with the table, in the object's component order.
+pub(crate) fn load_targets<'a>(
+    scene: &ComponentScene,
+    index: usize,
+    scripts: &'a [(String, Json)],
+) -> Vec<(String, &'a Json)> {
+    script_keys(scene, index)
+        .into_iter()
+        .filter_map(|(column, key)| {
+            scripts
+                .iter()
+                .find(|(saved, _)| *saved == key)
+                .map(|(_, data)| (scene.objects[index].components[column].id.clone(), data))
+        })
+        .collect()
+}
+
+impl Module {
+    pub(crate) fn handles_load(&self) -> bool {
+        self.on_load.is_some()
+    }
+
+    /// `on_load(transform, properties, data, host)`, where `data` is a
+    /// fresh copy of what this script's `on_save` returned.
+    pub(crate) fn invoke_load(
+        &mut self,
+        engine: &Engine,
+        transform: &Transform,
+        data: &Json,
+        attempt: u64,
+    ) -> Result<Transform, Diagnostic> {
+        let callback = self.on_load.as_ref().expect("checked load callback");
+        self.last_attempt = attempt;
+        engine.debug_phase(Phase::Update);
+        let invoke = || -> mlua::Result<Table> {
+            let lua = &engine.lua;
+            let pose = transform_table(lua, transform)?;
+            let data = crate::lua_json::to_lua(lua, data, None)?;
+            engine.profile_callback(Profile::Load, callback, Some(&self.source_hash), || {
+                callback.call::<()>((&pose, &self.props, data, &self.host))
+            })?;
+            Ok(pose)
+        };
+        let output =
+            invoke().map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))?;
+        if let Some(code) = engine.failure.get() {
+            return Err(Diagnostic::plain(
+                code,
+                Phase::Update,
+                "behavior instruction budget or cancellation triggered",
+            ));
+        }
+        read_transform(&output)
+            .map_err(|e| engine.error(e, Phase::Output, DiagnosticCode::InvalidOutput))
+    }
+}

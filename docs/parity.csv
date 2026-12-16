@@ -395,7 +395,7 @@ Save data,Save the player's key bindings and volume settings,Rebinding overrides
 Save data,Keep saves in the user's data folder so the game can move,Application.persistentDataPath,Saved/SaveGames folder,common,done,play-and-build.md Save progress and settings
 Save data,Clear test saves while working in the editor,Clear All PlayerPrefs,,common,done,Edit > Clear Play Save Data; separate .rot-cache/play-saves
 Save data,Survive a crash or power loss during a save,,,common,done,lua_save.rs and save_data.rs open the last valid backup
-Save data,Save the state of objects in a level,,SaveGame property flag,common,partial,By hand in Lua tables; no object serialization helper
+Save data,Save the state of objects in a level,,SaveGame property flag,common,done,host.save.objects and restore: poses switches velocities spawns and each script's on_save table (P5B-225)
 Save data,Save without stalling the frame,,Async Save Game to Slot,advanced,none,Writes at the end of the tick
 Save data,Upgrade old save files when the format changes,,Custom Version,advanced,none,By hand in Lua only
 Save data,Protect saves from editing,,,advanced,none,

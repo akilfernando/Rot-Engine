@@ -59,6 +59,8 @@ mod platformer_2d_tests;
 mod reference_sample_tests;
 #[cfg(test)]
 mod ribbon_sample_tests;
+#[cfg(test)]
+mod save_objects_sample_tests;
 mod scene_load;
 #[cfg(test)]
 mod sprite_sample_tests;

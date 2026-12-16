@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 97 open rows of size `user` in
+This covers all 98 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (82 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (83 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 250 minutes of checks plus
+  grouped so each project is opened once. About 253 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 97 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, S2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, S2, W1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -600,6 +600,16 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/retarget ~/Pr
 - Do: 1. In **Assets**, select **Mannequin.glb**. In the Inspector open **Humanoid** and, beside **Neck**, pick **None**. 2. Read the **Neck** row and the **Copies** line, then **Play** for 3 s and **Stop**. 3. Press Ctrl+Z once and read the **Neck** row again. 4. Open **Left Fingers** and read the rows. 5. Open `climb.scene.json` from the `root-motion` copy, **Play**, watch for 5 s, then **Stop**.
 - Works: After the pick the row reads **None**, **Reset to Automatic** can be chosen, **Copies** still lists Run and Wave, and the Mannequin still runs in Play. One Ctrl+Z puts **neck_01** back. The finger rows name a node for the thumb and index bones and **None** for the others. In the climb scene the walker rises onto the ledge and stands on it.
 - Fault: The pick does not show, the copies vanish, Ctrl+Z needs more than one press, a finger row names the wrong hand, or the walker sinks through the ledge, floats above it or keeps climbing.
+
+## W. Save Objects copy (`~/rot-hands-on/save-objects`, open `crates.scene.json`)
+
+In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/save-objects ~/rot-hands-on/`.
+
+### W1. Save data — The Save Objects sample was checked with tests and injected input screenshots, not played by a person (3 min)
+- Open: the copy. Needs an editor installed from main after P5B-225.
+- Do: 1. **Play**, click **Game**, and choose **Load**. 2. Choose **Throw**, wait for the crates to settle, then choose **Save**. 3. Choose **Throw** again, wait, then choose **Load**. 4. **Stop**, **Play** again and choose **Load**.
+- Works: The first Load reads *Nothing saved yet*. Save reads *Saved 8 objects*. After the second Throw, Load puts every crate back where it lay at the save, and the ball returns to where it lay. One yellow Marker stays at the bottom left (partly behind **Throw**). After the restart the stack stands, and Load knocks it over as it was saved, with the ball among the crates.
+- Fault: A crate comes back somewhere else or jumps after the Load, a Marker is left over or missing, the first Load changes something, or nothing is restored after the restart. If the first Load reads *Loaded the save*, an earlier run's save is still there: choose **Edit → Clear Play Save Data** and start again.
 
 ## Decisions and things only you can supply
 

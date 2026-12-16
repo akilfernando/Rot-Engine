@@ -2694,6 +2694,8 @@ mod root_motion_layer_tests;
 #[cfg(test)]
 mod root_motion_tests;
 #[cfg(test)]
+mod save_objects_tests;
+#[cfg(test)]
 mod scene_load_tests;
 #[cfg(test)]
 mod script_group_tests;
