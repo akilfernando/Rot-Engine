@@ -33,7 +33,7 @@ use rot_scene::{
     component_audio::{AudioFrame, AudioPose, AudioSource, Variation},
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{atomic::Ordering, Arc},
     time::Duration,
 };
@@ -1111,6 +1111,31 @@ impl<B: Backend> Device<B> {
         });
     }
 
+    /// Stop every voice except those of the sources in `kept`, which go on
+    /// where they are on their own bus tracks.
+    pub(super) fn keep_sources(&mut self, kept: &BTreeSet<String>) {
+        self.voices.retain_mut(|voice| {
+            let keep = matches!(&voice.request.route, Route::Source(id) if kept.contains(id));
+            if !keep {
+                voice.stop();
+            }
+            keep
+        });
+    }
+
+    /// Each source's voice now: its position in seconds in the clip, and
+    /// whether it is paused. Read after rendering, as the output plays it.
+    pub(super) fn source_positions(&self) -> BTreeMap<String, (f64, bool)> {
+        self.voices
+            .iter()
+            .filter(|voice| voice.dry.state() != PlaybackState::Stopped)
+            .filter_map(|voice| {
+                let id = voice.request.managed.clone()?;
+                Some((id, (voice.dry.position(), voice.paused)))
+            })
+            .collect()
+    }
+
     pub(super) fn stop_source(&mut self, id: &str) {
         if let Some(index) = self
             .voices
@@ -2095,4 +2120,6 @@ mod tests {
     mod start;
 
     mod effects;
+
+    mod carry;
 }

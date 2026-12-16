@@ -49,6 +49,27 @@ impl PlayerApp {
         Ok(arrival)
     }
 
+    /// After this destination started: when Audio Sources arrived kept and
+    /// still play, take over the running scene's output so their voices go
+    /// on, retiring every other voice. Otherwise the destination keeps the
+    /// fresh output its Reset made and the old one closes with its scene.
+    pub(super) fn carry_audio(&mut self, previous: &mut rot_app::audio::Output) {
+        let Some(runtime) = self.runtime.as_ref() else {
+            return;
+        };
+        let kept = runtime.kept_sounds();
+        if kept.is_empty() {
+            return;
+        }
+        let mut audio = std::mem::take(previous);
+        audio.carry(self.sounds.clone(), None, &kept);
+        audio.set_mixer(
+            runtime.audio_mixer(),
+            runtime.ui_session().paused || runtime.time_scale() == 0.0,
+        );
+        self.audio = audio;
+    }
+
     /// Report a refused load and go on with the running scene from
     /// `host_tick`.
     pub(super) fn refuse_load(&mut self, message: String, host_tick: Option<u64>) {

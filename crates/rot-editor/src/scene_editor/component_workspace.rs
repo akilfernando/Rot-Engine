@@ -359,6 +359,9 @@ mod component_recovery_tests;
 #[path = "keep_across_scenes_tests.rs"]
 mod keep_across_scenes_tests;
 #[cfg(test)]
+#[path = "kept_music_play_tests.rs"]
+mod kept_music_play_tests;
+#[cfg(test)]
 #[path = "loading_screen_play_tests.rs"]
 mod loading_screen_play_tests;
 #[cfg(test)]

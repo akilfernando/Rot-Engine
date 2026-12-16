@@ -146,6 +146,35 @@ impl Output {
         };
     }
 
+    /// Start the next scene's run on this output, keeping the voices of
+    /// the Audio Sources in `kept` (those that arrived on kept objects; see
+    /// `rot_behavior::Runtime::kept_sounds`) where they are, and retiring
+    /// every other voice. The next scene's commit revisions count from the
+    /// start again. With nothing kept this is [`Output::reset_scoped`].
+    pub fn carry(&mut self, sounds: Sounds, guard: Option<PlaybackGuard>, kept: &BTreeSet<String>) {
+        if kept.is_empty() {
+            return self.reset_scoped(sounds, guard);
+        }
+        if let Some(device) = &mut self.device {
+            device.keep_sources(kept);
+        }
+        self.sounds = sounds;
+        self.guard = guard;
+        self.last_commit = None;
+        self.values.retain(|id, _| kept.contains(id));
+        self.pending_plays.retain(|id, _| kept.contains(id));
+    }
+
+    /// Each Audio Source voice the output holds: its position in seconds in
+    /// its clip, and whether it is paused. Empty with no device. An offline
+    /// output moves only as [`Output::render`] renders.
+    pub fn source_positions(&self) -> BTreeMap<String, (f64, bool)> {
+        self.device
+            .as_ref()
+            .map(Sink::source_positions)
+            .unwrap_or_default()
+    }
+
     pub fn stop(&mut self) {
         *self = Self {
             offline: self.offline,
