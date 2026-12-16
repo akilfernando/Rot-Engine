@@ -403,8 +403,9 @@ saved scenes play it, and holds the file's **Duration**.
 - An edit changes the file for every scene that plays it. Another open
   editor that plays the file shows the new keys without reopening.
 - Entries of a slot this scene leaves unbound are kept as they are.
-- A track for an object without a slot offers **Add Slot**: it binds a
-  new slot, named after the object, and makes the edit as one step. That
+- A track for an object without a slot offers a button, Add Slot
+  and the object's name: it binds a new slot named after the object and
+  makes the edit as one step. That
   step changes the scene too. **Cancel** drops the edit.
 - An edit the file cannot hold is refused with the reason, for example a
   second Camera or Light on one object: a slot uses only the first.
