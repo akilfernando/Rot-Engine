@@ -218,6 +218,18 @@ impl UserData for UiRectHandle {
             let snapshot = current_callback(lua)?;
             Ok(f64::from(handle.shown(&snapshot, Animated::Opacity)?[0]))
         });
+        // One number at a time, as a Timeline keys them.
+        for (name, what, axis) in [
+            ("x", Animated::Position, 0),
+            ("y", Animated::Position, 1),
+            ("width", Animated::Size, 0),
+            ("height", Animated::Size, 1),
+        ] {
+            fields.add_field_method_get(name, move |lua, handle| {
+                let snapshot = current_callback(lua)?;
+                Ok(f64::from(handle.shown(&snapshot, what)?[axis]))
+            });
+        }
         for (name, what) in [
             ("moving", Animated::Position),
             ("resizing", Animated::Size),
@@ -246,6 +258,26 @@ impl UserData for UiRectHandle {
         methods.add_method("set_opacity", |lua, handle, value: f64| {
             handle.set(lua, Animated::Opacity, opacity(value)?)
         });
+        for (name, what, axis) in [
+            ("set_x", Animated::Position, 0),
+            ("set_y", Animated::Position, 1),
+            ("set_width", Animated::Size, 0),
+            ("set_height", Animated::Size, 1),
+        ] {
+            methods.add_method(name, move |lua, handle, value: f64| {
+                let mut pair = {
+                    let snapshot = current_callback(lua)?;
+                    handle.shown(&snapshot, what)?
+                };
+                if !value.is_finite() || !(-1.0e6..=1.0e6).contains(&value) {
+                    return Err(mlua::Error::runtime(format!(
+                        "{name} takes a number from -1000000 to 1000000"
+                    )));
+                }
+                pair[axis] = value as f32;
+                handle.set(lua, what, pair)
+            });
+        }
         methods.add_method(
             "move_to",
             |lua, handle, (x, y, seconds, ease): (f64, f64, f64, Option<LuaString>)| {

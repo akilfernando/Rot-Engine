@@ -38,6 +38,8 @@ mod frustum;
 #[cfg(test)]
 mod geometry_probe;
 mod gpu_workers;
+#[cfg(test)]
+mod timeline_fields_probe;
 pub use gpu_workers::GpuWorkers;
 mod ibl_gpu;
 mod instancing;

@@ -819,7 +819,11 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
         if ov.color == Some(authored_color) {
             ov.color = None;
         }
-        ov.intensity.is_some() || ov.color.is_some() || ov.enabled.is_some()
+        ov.intensity.is_some()
+            || ov.color.is_some()
+            || ov.enabled.is_some()
+            || ov.range.is_some()
+            || ov.spot_angle.is_some()
     });
     overrides.meshes.retain(|id, ov| {
         if !lookup.contains_mesh(id) {
@@ -855,6 +859,9 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
     overrides
         .camera_fovs
         .retain(|id, _| lookup.contains_camera(id));
+    overrides
+        .camera_lenses
+        .retain(|id, lens| lookup.contains_camera(id) && !lens.is_empty());
 }
 
 fn has_visual_writes(writes: &CallbackWrites) -> bool {
@@ -862,6 +869,7 @@ fn has_visual_writes(writes: &CallbackWrites) -> bool {
         || !writes.meshes.is_empty()
         || !writes.ui.is_empty()
         || !writes.cameras.fovs.is_empty()
+        || !writes.cameras.lenses.is_empty()
 }
 
 /// The overrides after a tick's writes. Without a lookup (no scripts) the
@@ -882,7 +890,7 @@ fn build_trial_overrides(
             if !contains(ObjectLookup::contains_light, id) {
                 continue;
             }
-            if ov.intensity.is_some() || ov.color.is_some() {
+            if ov.draws() {
                 let entry = next.lights.entry(id.clone()).or_default();
                 if let Some(v) = ov.intensity {
                     entry.intensity = Some(v);
@@ -890,6 +898,14 @@ fn build_trial_overrides(
                 }
                 if let Some(c) = ov.color {
                     entry.color = Some(c);
+                    visual_changed = true;
+                }
+                if let Some(range) = ov.range {
+                    entry.range = Some(range);
+                    visual_changed = true;
+                }
+                if let Some(angle) = ov.spot_angle {
+                    entry.spot_angle = Some(angle);
                     visual_changed = true;
                 }
             }
@@ -968,6 +984,10 @@ fn build_trial_overrides(
         }
         if !writes.cameras.fovs.is_empty() {
             next.camera_fovs.extend(writes.cameras.fovs.clone());
+            visual_changed = true;
+        }
+        if !writes.cameras.lenses.is_empty() {
+            super::runtime_camera::merge_lenses(&mut next.camera_lenses, &writes.cameras.lenses);
             visual_changed = true;
         }
     }
@@ -1902,6 +1922,9 @@ impl Engine {
                     }
                     Component::Camera { .. } => {
                         if next_overrides.camera_fovs.remove(&updated.id).is_some() {
+                            overrides_changed = true;
+                        }
+                        if next_overrides.camera_lenses.remove(&updated.id).is_some() {
                             overrides_changed = true;
                         }
                     }
@@ -4595,6 +4618,7 @@ impl Engine {
         // Timelines pose their targets first; animators and scripts may then
         // move the same objects.
         let (mut timeline_events, mut timeline_writes) = (Vec::new(), TimelineWrites::default());
+        let ribbon_states = world.particles.ribbon_states();
         let staged_timeline = world.timeline.step(
             &world.scene,
             &world.object_indices,
@@ -4617,6 +4641,11 @@ impl Engine {
                 overrides: &world.visual_overrides,
                 audio: &runtime.source_audio.states,
                 sprites: world.sprites.states().as_deref(),
+                ribbons: ribbon_states.as_deref(),
+                nav: &world.nav.states,
+                areas: &world.nav.area_states,
+                weights: world.two_bone_ik.weights(),
+                timelines: None,
             },
         );
         // Timed Rect Transform changes advance on game time, as Timeline

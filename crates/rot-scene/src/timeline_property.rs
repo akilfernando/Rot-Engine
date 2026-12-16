@@ -1,8 +1,14 @@
 //! Property tracks: a Timeline keying one number, whole number, toggle or
 //! colour field of one component. A track names its component by ID and its
 //! field by the name the component catalog and `scene_components_edit` use.
+//!
+//! The fields come from `rot_assets::runtime_fields`, the table of fields a
+//! game can set while it runs: every entry that is not text can be keyed, and
+//! a track writes where the entry says the script setter writes.
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
+use rot_assets::runtime_fields::{self, RuntimeField, ValueKind, WriteLands};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -12,27 +18,19 @@ use crate::component_scene::{
 use crate::timeline::{
     curve_problem, CurveHandles, TimelineEase, MAX_TIMELINE_KEYS, MAX_TIMELINE_TRACKS,
 };
+use crate::LightKind;
 use crate::SceneError;
 
 /// Longest field name a track may hold, in bytes.
 pub const MAX_PROPERTY_FIELD: usize = 128;
 
-/// The fields Play changes while it runs, the way a script's setter does.
-/// A field can be keyed only if it is here and its catalog kind is a number,
-/// whole number, toggle or colour.
-pub const PLAYED_FIELDS: &[(&str, &str)] = &[
-    ("light", "intensity"),
-    ("light", "color"),
-    ("mesh_renderer", "tint"),
-    ("camera", "view.vertical_fov_degrees"),
-    ("audio_source", "volume"),
-    ("audio_source", "pitch"),
-    ("audio_source", "looping"),
-    ("sprite_renderer", "frame"),
-    ("ui_text", "color"),
-    ("ui_image", "color"),
-    ("ui_image", "fill"),
-];
+/// The fields a track can key, in the table's order: every field a game can
+/// set while it runs that holds a number, whole number, toggle or colour.
+pub fn keyable_fields() -> impl Iterator<Item = &'static RuntimeField> {
+    runtime_fields::RUNTIME_FIELDS
+        .iter()
+        .filter(|entry| entry.kind != ValueKind::Text)
+}
 
 /// A keyed value: a toggle, a number (whole numbers too), or a colour of
 /// three or four channels as the field stores it.
@@ -167,7 +165,8 @@ pub enum NotKeyable {
     /// The field holds something other than a number, whole number, toggle
     /// or colour; the catalog's name for what it holds.
     Kind(String),
-    /// Play has no way to change the field while it runs.
+    /// The field cannot change while the game runs: no script setter and no
+    /// track writes it.
     NotPlayed,
 }
 
@@ -179,7 +178,7 @@ impl std::fmt::Display for NotKeyable {
                 f,
                 "it holds {kind}; only numbers, whole numbers, toggles and colours can be keyed"
             ),
-            Self::NotPlayed => f.write_str("Play cannot change it while running"),
+            Self::NotPlayed => f.write_str("it cannot change during Play"),
         }
     }
 }
@@ -201,6 +200,7 @@ fn catalog_entry(component_type: &str, field: &str) -> Option<&'static Value> {
 
 /// The first `min..max` in a catalog range text, such as "0..16" or "Each
 /// channel 0..1".
+#[cfg(test)]
 fn numeric_range(text: &str) -> Option<(f32, f32)> {
     let bytes = text.as_bytes();
     let number_char = |byte: u8| byte.is_ascii_digit() || byte == b'.' || byte == b'-';
@@ -227,47 +227,84 @@ fn numeric_range(text: &str) -> Option<(f32, f32)> {
     None
 }
 
-/// Whether a field of a component kind can be keyed, read from the component
-/// catalog, and how.
+/// Whether a field of a component kind can be keyed, and how: the runtime
+/// field table says which, the component catalog whether a colour has three
+/// channels or four.
 pub fn keyable(component_type: &str, field: &str) -> Result<KeyableField, NotKeyable> {
-    let entry = catalog_entry(component_type, field).ok_or(NotKeyable::Unknown)?;
-    let kind_name = entry["kind"].as_str().unwrap_or_default();
-    let kind = match kind_name {
-        "number" => FieldKind::Number,
-        "integer" => FieldKind::Whole,
-        "boolean" => FieldKind::Toggle,
-        "RGB" => FieldKind::Rgb,
-        "RGBA" => FieldKind::Rgba,
-        other => return Err(NotKeyable::Kind(other.to_owned())),
+    let catalog_kind = match catalog_entry(component_type, field) {
+        Some(found) => Some(found["kind"].as_str().unwrap_or_default()),
+        // A Rect Transform's position and size have no catalog entry.
+        None if rect_placement(component_type, field) => None,
+        None => return Err(NotKeyable::Unknown),
     };
-    if !PLAYED_FIELDS.contains(&(component_type, field)) {
-        return Err(NotKeyable::NotPlayed);
+    if let Some(other) = catalog_kind
+        .filter(|kind| !matches!(*kind, "number" | "integer" | "boolean" | "RGB" | "RGBA"))
+    {
+        return Err(NotKeyable::Kind(other.to_owned()));
     }
-    let range = entry["range"].as_str().and_then(numeric_range);
+    let entry =
+        runtime_fields::runtime_field(component_type, field).ok_or(NotKeyable::NotPlayed)?;
+    let kind = match entry.kind {
+        ValueKind::Number => FieldKind::Number,
+        ValueKind::Whole => FieldKind::Whole,
+        ValueKind::Toggle => FieldKind::Toggle,
+        ValueKind::Color if catalog_kind == Some("RGBA") => FieldKind::Rgba,
+        ValueKind::Color => FieldKind::Rgb,
+        ValueKind::Text => return Err(NotKeyable::Kind("string".into())),
+    };
+    let range = entry.range.map(|(low, high)| (low as f32, high as f32));
     Ok(KeyableField { kind, range })
 }
 
+/// Whether a field is one of a Rect Transform's position and size numbers,
+/// which its file stores as anchors and offsets.
+fn rect_placement(component_type: &str, field: &str) -> bool {
+    component_type == "ui_rect" && runtime_fields::RECT_PLACEMENT.contains(&field)
+}
+
+/// The runtime field entry of a keyable field.
+pub fn entry(component_type: &str, field: &str) -> Option<&'static RuntimeField> {
+    runtime_fields::runtime_field(component_type, field)
+        .filter(|entry| entry.kind != ValueKind::Text)
+}
+
 /// Every field of a component kind with its catalog name and whether it can
-/// be keyed, in catalog order. `id`, `enabled` and `type` are left out.
+/// be keyed: the catalog's fields in its order, each followed by the nested
+/// fields it describes (a camera view's, and its clip's), then the fields a
+/// script can set that the catalog does not list, such as `enabled` and a
+/// Rect Transform's numbers. `id` and `type` are left out.
 pub fn fields(component_type: &str) -> Vec<(String, Result<KeyableField, NotKeyable>)> {
-    let Some(entries) = catalog().get(component_type).and_then(Value::as_object) else {
-        return Vec::new();
-    };
     let mut fields = Vec::new();
-    for (name, entry) in entries {
-        if matches!(name.as_str(), "id" | "enabled" | "type") {
-            continue;
-        }
-        fields.push((name.clone(), keyable(component_type, name)));
-        // Nested fields the catalog describes, such as a camera view's.
-        if let Some(nested) = entry.as_object() {
+    let push = |name: String, fields: &mut Vec<_>| {
+        let result = keyable(component_type, &name);
+        fields.push((name, result));
+    };
+    if let Some(entries) = catalog().get(component_type).and_then(Value::as_object) {
+        for (name, entry) in entries {
+            if matches!(name.as_str(), "id" | "enabled" | "type") {
+                continue;
+            }
+            push(name.clone(), &mut fields);
+            let Some(nested) = entry.as_object() else {
+                continue;
+            };
             for (part, value) in nested {
                 if value.get("kind").is_some() {
-                    let dotted = format!("{name}.{part}");
-                    let result = keyable(component_type, &dotted);
-                    fields.push((dotted, result));
+                    push(format!("{name}.{part}"), &mut fields);
+                } else if let Some(deeper) = value.as_object() {
+                    // A group of fields, such as a view's clip planes.
+                    for (inner, value) in deeper {
+                        if value.get("kind").is_some() {
+                            push(format!("{name}.{part}.{inner}"), &mut fields);
+                        }
+                    }
                 }
             }
+        }
+    }
+    for entry in runtime_fields::fields_of(component_type) {
+        if !fields.iter().any(|(name, _)| name == entry.field) {
+            push(entry.field.to_owned(), &mut fields);
         }
     }
     fields
@@ -327,22 +364,54 @@ pub fn component_type(component: &Component) -> &'static str {
 }
 
 /// Whether the component holds the field now. A camera's field of view is
-/// there only while its view is a Transform Perspective.
-fn holds(component: &Component, field: &str) -> bool {
+/// there only while its view is a Transform Perspective, its size only while
+/// it is a Transform Orthographic and its clip planes only on a Transform
+/// view; a light's range only on a point or spot light, its spot angle only
+/// on a spot light.
+pub fn holds(component: &Component, field: &str) -> bool {
     match (component, field) {
         (Component::Camera { view, .. }, "view.vertical_fov_degrees") => {
             matches!(view, CameraView::Transform(TransformLens::Perspective(_)))
+        }
+        (Component::Camera { view, .. }, "view.vertical_size") => {
+            matches!(view, CameraView::Transform(TransformLens::Orthographic(_)))
+        }
+        (Component::Camera { view, .. }, "view.clip.near" | "view.clip.far") => {
+            matches!(view, CameraView::Transform(_))
+        }
+        (Component::Light { kind, .. }, "kind.range") => {
+            !matches!(kind, LightKind::Directional { .. })
+        }
+        (Component::Light { kind, .. }, "kind.outer_degrees") => {
+            matches!(kind, LightKind::Spot { .. })
         }
         _ => true,
     }
 }
 
+/// A Rect Transform placement field: whether it is a size, and its axis.
+fn placement_axis(field: &str) -> Option<(bool, usize)> {
+    Some(match field {
+        "position.x" => (false, 0),
+        "position.y" => (false, 1),
+        "size.x" => (true, 0),
+        "size.y" => (true, 1),
+        _ => return None,
+    })
+}
+
 /// The field's present value on a component: what the file holds, or the
-/// catalog's default when the file leaves it out.
+/// catalog's default when the file leaves it out. A Rect Transform's
+/// position and size come from its anchors and offsets.
 pub fn read_field(component: &ComponentInstance, field: &str) -> Option<TimelineValue> {
     let kind = keyable(component_type(&component.kind), field).ok()?;
     if !holds(&component.kind, field) {
         return None;
+    }
+    if let (Component::UiRect(rect), Some((size, axis))) = (&component.kind, placement_axis(field))
+    {
+        let shown = if size { rect.size() } else { rect.position() };
+        return Some(TimelineValue::Number(shown[axis]));
     }
     let wire = serde_json::to_value(component).ok()?;
     let mut at = &wire;
@@ -375,21 +444,96 @@ pub fn write_field(
     if !holds(&component.kind, field) {
         return Err(invalid("the component does not hold this field now".into()));
     }
+    let held = kind.clamp(value.clone());
+    if let (Component::UiRect(rect), Some((size, axis)), TimelineValue::Number(number)) =
+        (&mut component.kind, placement_axis(field), &held)
+    {
+        let (mut position, mut extent) = (rect.position(), rect.size());
+        if size {
+            extent[axis] = *number;
+        } else {
+            position[axis] = *number;
+        }
+        *rect = rect.placed(position, extent);
+        return Ok(());
+    }
+    let type_name = component_type(&component.kind);
     let mut wire = serde_json::to_value(&*component).map_err(SceneError::Format)?;
     let mut at = &mut wire;
     let parts: Vec<&str> = field.split('.').collect();
-    for part in &parts[..parts.len() - 1] {
-        at = at
-            .get_mut(*part)
+    for (depth, part) in parts[..parts.len() - 1].iter().enumerate() {
+        let object = at
+            .as_object_mut()
             .ok_or_else(|| invalid("the component does not hold this field now".into()))?;
+        // A part the file leaves out, such as a perspective view's clip,
+        // starts from the catalog's defaults.
+        if !object.contains_key(*part) {
+            let path = parts[..=depth].join(".");
+            let defaults = catalog_defaults(type_name, &path)
+                .ok_or_else(|| invalid("the component does not hold this field now".into()))?;
+            object.insert((*part).to_owned(), defaults);
+        }
+        at = object.get_mut(*part).expect("present or inserted");
     }
     let last = parts[parts.len() - 1];
     let object = at
         .as_object_mut()
         .ok_or_else(|| invalid("the component does not hold this field now".into()))?;
-    object.insert(last.to_owned(), kind.clamp(value.clone()).to_json());
+    object.insert(last.to_owned(), held.to_json());
     *component = serde_json::from_value(wire).map_err(SceneError::Format)?;
+    settle(&mut component.kind, field);
     Ok(())
+}
+
+/// An object of the catalog's defaults for the fields under a nested name,
+/// such as a camera view's `clip`; `None` when the catalog has none there.
+fn catalog_defaults(component_type: &str, path: &str) -> Option<Value> {
+    let mut entry = catalog().get(component_type)?;
+    for part in path.split('.') {
+        entry = entry.get(part)?;
+    }
+    let defaults: serde_json::Map<String, Value> = entry
+        .as_object()?
+        .iter()
+        .filter_map(|(name, child)| {
+            let default = child.get("default").filter(|value| !value.is_null())?;
+            Some((name.clone(), default.clone()))
+        })
+        .collect();
+    (!defaults.is_empty()).then_some(Value::Object(defaults))
+}
+
+/// Keep a component valid after one of its fields was written, as Play
+/// holds it: a spot's inner angle below its outer one, a far clip plane
+/// beyond the near one.
+fn settle(component: &mut Component, field: &str) {
+    match component {
+        Component::Light {
+            kind:
+                LightKind::Spot {
+                    inner_degrees,
+                    outer_degrees,
+                    ..
+                },
+            ..
+        } if field == "kind.outer_degrees" => {
+            *inner_degrees = inner_degrees.min(*outer_degrees * 0.99);
+        }
+        Component::Camera {
+            view: CameraView::Transform(lens),
+            ..
+        } if field.starts_with("view.clip.") => match lens {
+            TransformLens::Perspective(lens) => {
+                if let Some(clip) = &mut lens.clip {
+                    clip.far = clip.far.map(|far| far.max(clip.near * 1.001));
+                }
+            }
+            TransformLens::Orthographic(lens) => {
+                lens.clip.far = lens.clip.far.max(lens.clip.near * 1.001);
+            }
+        },
+        _ => {}
+    }
 }
 
 /// Why a property track does nothing.
@@ -627,10 +771,125 @@ pub fn resolve_all(
         .collect()
 }
 
+/// Whether a field's writes change what is drawn: the light, mesh, camera
+/// lens and Game UI overrides. The stopped preview draws these; the pane
+/// shows the others' values beside their tracks.
+pub fn drawn(lands: WriteLands) -> bool {
+    matches!(
+        lands,
+        WriteLands::LightOverride
+            | WriteLands::MeshOverride
+            | WriteLands::CameraFov
+            | WriteLands::CameraLens
+            | WriteLands::UiOverride
+    )
+}
+
+/// The overrides a field that changes what is drawn is written to: the ones
+/// a script's setter stages in Play, or the ones the stopped preview draws.
+pub struct DrawnWrites<'a> {
+    pub lights: &'a mut BTreeMap<String, crate::LightRuntimeOverride>,
+    pub meshes: &'a mut BTreeMap<String, crate::MeshRuntimeOverride>,
+    pub fovs: &'a mut BTreeMap<String, f32>,
+    pub lenses: &'a mut BTreeMap<String, crate::CameraLensOverride>,
+    pub ui: &'a mut BTreeMap<String, crate::game_ui::UiOverride>,
+}
+
+impl DrawnWrites<'_> {
+    /// Write a keyed value of `component` as the field's setter does.
+    /// `shown` is the component's Game UI override from earlier ticks, for
+    /// the other axis of a Rect Transform's position or size. Returns
+    /// whether the field lands here.
+    pub fn write(
+        &mut self,
+        entry: &RuntimeField,
+        component: &ComponentInstance,
+        value: &TimelineValue,
+        shown: Option<&crate::game_ui::UiOverride>,
+    ) -> bool {
+        let id = || component.id.clone();
+        match (entry.lands, entry.field, value) {
+            (WriteLands::LightOverride, field, value) => {
+                let light = self.lights.entry(id()).or_default();
+                match (field, value) {
+                    ("intensity", TimelineValue::Number(value)) => light.intensity = Some(*value),
+                    ("color", TimelineValue::Rgb(color)) => light.color = Some(*color),
+                    ("enabled", TimelineValue::Toggle(on)) => light.enabled = Some(*on),
+                    ("kind.range", TimelineValue::Number(range)) => light.range = Some(*range),
+                    ("kind.outer_degrees", TimelineValue::Number(angle)) => {
+                        light.spot_angle = Some(*angle);
+                    }
+                    _ => {}
+                }
+            }
+            (WriteLands::MeshOverride, field, value) => {
+                let mesh = self.meshes.entry(id()).or_default();
+                match (field, value) {
+                    ("tint", TimelineValue::Rgba(tint)) => mesh.tint = Some(*tint),
+                    ("enabled", TimelineValue::Toggle(on)) => mesh.enabled = Some(*on),
+                    _ => {}
+                }
+            }
+            (WriteLands::CameraFov, _, TimelineValue::Number(fov)) => {
+                self.fovs.insert(id(), *fov);
+            }
+            (WriteLands::CameraLens, field, TimelineValue::Number(number)) => {
+                let lens = self.lenses.entry(id()).or_default();
+                match field {
+                    "view.clip.near" => lens.near = Some(*number),
+                    "view.clip.far" => lens.far = Some(*number),
+                    "view.vertical_size" => lens.size = Some(*number),
+                    _ => {}
+                }
+            }
+            (WriteLands::UiOverride, field, value) => {
+                let ui = self.ui.entry(id()).or_default();
+                match (&component.kind, field, value) {
+                    (_, "color", TimelineValue::Rgba(color)) => ui.color = Some(*color),
+                    (_, "fill", TimelineValue::Number(fill)) => ui.fill = Some(*fill),
+                    (_, "interactable", TimelineValue::Toggle(on)) => {
+                        ui.interactable = Some(*on);
+                    }
+                    (Component::UiSlider(slider), "value", TimelineValue::Number(value)) => {
+                        ui.value = Some(slider.clamp(*value));
+                    }
+                    (_, "is_on", TimelineValue::Toggle(on)) => {
+                        ui.value = Some(f32::from(u8::from(*on)));
+                    }
+                    (_, "opacity", TimelineValue::Number(opacity)) => ui.opacity = Some(*opacity),
+                    (Component::UiRect(rect), field, TimelineValue::Number(number)) => {
+                        let Some((size, axis)) = placement_axis(field) else {
+                            return true;
+                        };
+                        let (staged, earlier, authored) = if size {
+                            (ui.size, shown.and_then(|ui| ui.size), rect.size())
+                        } else {
+                            (
+                                ui.anchored,
+                                shown.and_then(|ui| ui.anchored),
+                                rect.position(),
+                            )
+                        };
+                        let mut pair = staged.or(earlier).unwrap_or(authored);
+                        pair[axis] = *number;
+                        if size {
+                            ui.size = Some(pair);
+                        } else {
+                            ui.anchored = Some(pair);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
 /// What property tracks show at a time, as the overrides Play writes for
-/// them: light, mesh tint, camera and Game UI values. Sounds and sprite
-/// frames have no override here. A track whose object is off in `enabled`
-/// writes nothing, as in Play.
+/// them: the fields that change what is drawn. A track whose object is off
+/// in `enabled` writes nothing, as in Play.
 pub fn preview_overrides(
     scene: &ComponentScene,
     tracks: &[(TimelinePropertyTrack, ResolvedProperty)],
@@ -638,6 +897,14 @@ pub fn preview_overrides(
     enabled: &[bool],
 ) -> crate::RuntimeVisualOverrides {
     let mut overrides = crate::RuntimeVisualOverrides::default();
+    let mut ui = BTreeMap::new();
+    let mut drawn = DrawnWrites {
+        lights: &mut overrides.lights,
+        meshes: &mut overrides.meshes,
+        fovs: &mut overrides.camera_fovs,
+        lenses: &mut overrides.camera_lenses,
+        ui: &mut ui,
+    };
     for (track, found) in tracks {
         if !enabled.get(found.owner).copied().unwrap_or(true) {
             continue;
@@ -652,34 +919,12 @@ pub fn preview_overrides(
         else {
             continue;
         };
-        let id = instance.id.clone();
-        match (found.component_type, track.field.as_str(), value) {
-            ("light", "intensity", TimelineValue::Number(value)) => {
-                overrides.lights.entry(id).or_default().intensity = Some(value);
-            }
-            ("light", "color", TimelineValue::Rgb(color)) => {
-                overrides.lights.entry(id).or_default().color = Some(color);
-            }
-            ("mesh_renderer", "tint", TimelineValue::Rgba(tint)) => {
-                overrides.meshes.entry(id).or_default().tint = Some(tint);
-            }
-            ("camera", "view.vertical_fov_degrees", TimelineValue::Number(fov)) => {
-                overrides.camera_fovs.insert(id, fov);
-            }
-            ("ui_text" | "ui_image", "color", TimelineValue::Rgba(color)) => {
-                std::sync::Arc::make_mut(&mut overrides.ui)
-                    .entry(id)
-                    .or_default()
-                    .color = Some(color);
-            }
-            ("ui_image", "fill", TimelineValue::Number(fill)) => {
-                std::sync::Arc::make_mut(&mut overrides.ui)
-                    .entry(id)
-                    .or_default()
-                    .fill = Some(fill);
-            }
-            _ => {}
+        if let Some(entry) = entry(found.component_type, &track.field) {
+            drawn.write(entry, instance, &value, None);
         }
+    }
+    if !ui.is_empty() {
+        overrides.ui = std::sync::Arc::new(ui);
     }
     overrides
 }

@@ -711,12 +711,16 @@ impl TimelineRuntime {
             }
             // Keyed fields follow, written where a script's setter writes.
             if !slot.properties.is_empty() {
+                let present = Present {
+                    timelines: Some(&next.states),
+                    ..*present
+                };
                 writes.properties.sample(
                     scene,
                     timeline,
                     &slot.properties,
                     state.time as f32,
-                    present,
+                    &present,
                     &enabled,
                 );
                 writes.audio.append(&mut writes.properties.audio);

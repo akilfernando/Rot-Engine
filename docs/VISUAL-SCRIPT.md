@@ -96,6 +96,8 @@ A value can be `{ "component": type, "field": name, "target": ... }`: a property
 | `light` (Light) | `color` (Color) | [r, g, b] vector | 0..1 | `Light.color`, `:set_color(value)` |
 | `light` (Light) | `enabled` (Enabled) | Boolean | — | `Light.enabled`, `:set_enabled(value)` |
 | `light` (Light) | `intensity` (Intensity) | number | 0..16 | `Light.intensity`, `:set_intensity(value)` |
+| `light` (Light) | `kind.range` (Range) | number | 0.1..10000 | `Light.range`, `:set_range(value)` |
+| `light` (Light) | `kind.outer_degrees` (Spot Angle) | number | 1..90 | `Light.spot_angle`, `:set_spot_angle(value)` |
 | `mesh_renderer` (Mesh Renderer) | `enabled` (Enabled) | Boolean | — | `MeshRenderer.enabled`, `:set_enabled(value)` |
 | `mesh_renderer` (Mesh Renderer) | `tint` (Tint) | [r, g, b] vector | 0..1 | `MeshRenderer.tint`, `:set_tint(value)` |
 | `audio_source` (Audio Source) | `looping` (Loop) | Boolean | — | `AudioSource.looping`, `:set_looping(value)` |
@@ -108,6 +110,9 @@ A value can be `{ "component": type, "field": name, "target": ... }`: a property
 | `camera` (Camera) | `enabled` (Enabled) | Boolean | — | `Camera.enabled`, `:set_enabled(value)` |
 | `camera` (Camera) | `priority` (Priority) | whole number | — | `Camera.priority`, `:set_priority(value)` |
 | `camera` (Camera) | `view.vertical_fov_degrees` (Field of View) | number | 10..120 | `Camera.fov`, `:set_fov(value)` |
+| `camera` (Camera) | `view.clip.near` (Near Clip) | number | 0.01..1000 | `Camera.near_clip`, `:set_near_clip(value)` |
+| `camera` (Camera) | `view.clip.far` (Far Clip) | number | 0.1..1000000 | `Camera.far_clip`, `:set_far_clip(value)` |
+| `camera` (Camera) | `view.vertical_size` (Orthographic Size) | number | 0.01..10000 | `Camera.orthographic_size`, `:set_orthographic_size(value)` |
 | `sprite_renderer` (Sprite Renderer) | `frame` (Frame) | whole number | — | `SpriteRenderer.frame`, `:set_frame(value)` |
 | `trail_renderer` (Trail Renderer) | `emitting` (Emitting) | Boolean | — | `TrailRenderer.emitting`, `:set_emitting(value)` |
 | `ui_button` (Button) | `interactable` (Interactable) | Boolean | — | `UiButton.interactable`, `:set_interactable(value)` |
@@ -119,6 +124,10 @@ A value can be `{ "component": type, "field": name, "target": ... }`: a property
 | `ui_input_field` (Input Field) | `text` (Text) | text | — | `UiInputField.text`, `:set_text(value)` |
 | `ui_dropdown` (Dropdown) | `interactable` (Interactable) | Boolean | — | `UiDropdown.interactable`, `:set_interactable(value)` |
 | `ui_rect` (Rect Transform) | `opacity` (Opacity) | number | 0..1 | `UiRect.opacity`, `:set_opacity(value)` |
+| `ui_rect` (Rect Transform) | `position.x` (Position X) | number | -1000000..1000000 | `UiRect.x`, `:set_x(value)` |
+| `ui_rect` (Rect Transform) | `position.y` (Position Y) | number | -1000000..1000000 | `UiRect.y`, `:set_y(value)` |
+| `ui_rect` (Rect Transform) | `size.x` (Width) | number | -1000000..1000000 | `UiRect.width`, `:set_width(value)` |
+| `ui_rect` (Rect Transform) | `size.y` (Height) | number | -1000000..1000000 | `UiRect.height`, `:set_height(value)` |
 | `nav_agent` (Nav Agent) | `speed` (Speed) | number | 0..1000 | `NavAgent.speed`, `:set_speed(value)` |
 | `nav_area` (Navigation Area) | `blocked` (Blocked) | Boolean | — | `NavArea.blocked`, `:set_blocked(value)` |
 | `nav_area` (Navigation Area) | `cost` (Cost) | number | 0.1..100 | `NavArea.cost`, `:set_cost(value)` |

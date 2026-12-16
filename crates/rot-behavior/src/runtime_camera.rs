@@ -14,6 +14,9 @@ pub(super) struct CameraWrites {
     pub(super) priorities: BTreeMap<String, i32>,
     pub(super) enabled: BTreeMap<String, bool>,
     pub(super) fovs: BTreeMap<String, f32>,
+    /// Clip planes and orthographic sizes, from `set_near_clip`,
+    /// `set_far_clip` and `set_orthographic_size`.
+    pub(super) lenses: BTreeMap<String, rot_scene::CameraLensOverride>,
     pub(super) switch: Option<CameraSwitch>,
     /// Follow camera aims. They change only the chase sample, never the
     /// scene, so they are not part of `is_empty`.
@@ -29,6 +32,7 @@ impl CameraWrites {
         self.priorities.is_empty()
             && self.enabled.is_empty()
             && self.fovs.is_empty()
+            && self.lenses.is_empty()
             && self.switch.is_none()
     }
 
@@ -67,6 +71,7 @@ impl CameraReload {
         };
         let mut overrides = world.visual_overrides.as_ref().clone();
         overrides.camera_fovs.extend(writes.fovs.clone());
+        merge_lenses(&mut overrides.camera_lenses, &writes.lenses);
         let (scene, draw_plan) = if writes.priorities.is_empty() && writes.enabled.is_empty() {
             (Arc::clone(&world.scene), Arc::clone(&world.draw_plan))
         } else {
@@ -102,6 +107,19 @@ impl CameraReload {
             overrides,
             draw,
         }))
+    }
+}
+
+/// Put a tick's clip plane and size writes over the ones from earlier ticks.
+pub(super) fn merge_lenses(
+    into: &mut BTreeMap<String, rot_scene::CameraLensOverride>,
+    writes: &BTreeMap<String, rot_scene::CameraLensOverride>,
+) {
+    for (id, lens) in writes {
+        let entry = into.entry(id.clone()).or_default();
+        entry.near = lens.near.or(entry.near);
+        entry.far = lens.far.or(entry.far);
+        entry.size = lens.size.or(entry.size);
     }
 }
 

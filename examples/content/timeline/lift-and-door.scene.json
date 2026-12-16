@@ -903,6 +903,31 @@
                     ]
                   }
                 ]
+              },
+              {
+                "target": "title",
+                "component": "title-rect",
+                "field": "opacity",
+                "keys": [
+                  {
+                    "time": 0.0,
+                    "value": 1.0
+                  },
+                  {
+                    "time": 2.5,
+                    "value": 1.0,
+                    "ease": "smooth"
+                  },
+                  {
+                    "time": 3.5,
+                    "value": 0.4,
+                    "ease": "smooth"
+                  },
+                  {
+                    "time": 5.0,
+                    "value": 1.0
+                  }
+                ]
               }
             ]
           },

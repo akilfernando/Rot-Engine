@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 104 open rows of size `user` in
+This covers all 105 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (89 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (90 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 273 minutes of checks plus
+  grouped so each project is opened once. About 277 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 104 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, P3, S2, W1, X1, Y1, Z1, AA1, AB1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, K5, P3, S2, W1, X1, Y1, Z1, AA1, AB1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -412,6 +412,12 @@ menu, Space closes it.
 - Do: 1. Select **Director** and choose **Open in Timeline**. In the **Timeline** pane choose **Curves**, then pick **Door** from the track menu beside the channel names. 2. Drag the point at 2.5 s up a little, then press Ctrl+Z. 3. Drag one of the two small square handles on the rising stretch, then press Ctrl+Z. 4. Click **Position X** above the plot twice. 5. Choose **Curves** again. In the Inspector, open the Door track's **Key at 1.00 s** and pick **Ease In Out** from **Preset** under its curve plot. Press Ctrl+Z. 6. **Play**, watch the door for 6 s, then **Stop**.
 - Works: The plot shows the door's height over time, rising a little past its open height and settling back. Each drag redraws the line, the door in the Scene view follows, and one Ctrl+Z undoes it. **Position X** hides its line and brings it back. The preset changes the plot's shape. In Play the door rises just past open and settles.
 - Fault: A drag moves the wrong point or more than one line, Ctrl+Z takes more than one step, a hidden line does not return, the preset leaves the plot unchanged, or the door stops dead with no settle.
+
+### K5. Timeline and cinematics — Nobody has keyed or recorded the new light and camera fields or a UI rect number by hand; the editor checks were tests and injected ui_drive events (4 min)
+- Open: Timeline copy, after K4. Needs an editor installed from main after P5B-233.
+- Do: 1. Select **Director** and choose **Open in Timeline**. Press **Next Key** twice (2.50 s). 2. Choose **New Track**, type `range`, and pick **Range** under **Lamp · Light**; hover the dimmed **Range** under **Sun · Light**. 3. Press Ctrl+Z, then Ctrl+Y. 4. Choose **Record**, select **Lamp** and set its Light's **Range** to `2`. 5. Select **Director** again and drag the Playhead between 0 s and 2.5 s, watching the Scene view near the lamp.
+- Works: The menu lists fields under each object and component, and typing narrows it. The dimmed row says why it cannot be keyed. A **Lamp · range** row appears with a key at 2.50 s and its value beside the name; one Ctrl+Z removes the track. While recording, the Range change adds or updates the key at the Playhead in the same Undo step. Dragging the Playhead changes how far the lamp's light reaches.
+- Fault: The menu misses the field or picks another, the dimmed row gives no reason, Record adds no key or needs two Ctrl+Z, or the light does not change as the Playhead moves.
 
 ## L. Particle copy (`~/rot-hands-on/particle-collision`, open `brazier.scene.json`)
 

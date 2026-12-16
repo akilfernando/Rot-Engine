@@ -242,9 +242,8 @@ fn animation_player_entry() -> Value {
 /// The Timeline's keyed component fields. Kept apart so the catalog's other
 /// entries stay as they were.
 fn property_tracks_entry() -> Value {
-    let played = crate::timeline_property::PLAYED_FIELDS
-        .iter()
-        .map(|(kind, field)| format!("{kind}.{field}"))
+    let played = crate::timeline_property::keyable_fields()
+        .map(|entry| format!("{}.{}", entry.component, entry.field))
         .collect::<Vec<_>>()
         .join(", ");
     optional(
@@ -662,6 +661,25 @@ pub fn catalog() -> Value {
         "number",
         60,
         "10..120 degrees. Field of view of a transform_perspective view.",
+    );
+    catalog["camera"]["view"]["vertical_size"] = optional(
+        "number",
+        5,
+        "0.01..10000 scene units. Height of a transform_orthographic view.",
+    );
+    catalog["camera"]["view"]["clip"] = json!({
+        "near": optional("number", crate::draw_frame::DEFAULT_CLIP.0, "0.01..1000 scene units when set in Play. Near clip plane of a Transform view; a perspective view without clip uses 0.1."),
+        "far": optional("number", crate::draw_frame::DEFAULT_CLIP.1, "0.1..1000000 scene units when set in Play, beyond near. A perspective view without clip draws to 1000; with clip but no far, without limit.")
+    });
+    catalog["light"]["kind"]["range"] = optional(
+        "number",
+        5,
+        "0.1..10000 scene units. Reach of a point or spot light.",
+    );
+    catalog["light"]["kind"]["outer_degrees"] = optional(
+        "number",
+        45,
+        "1..90 degrees when set in Play. A spot light's outer half-angle; inner_degrees stays below it.",
     );
     catalog["camera"]["view"]["look_at"] = optional(
         "object or null",

@@ -467,7 +467,7 @@ Timeline and cinematics,Scrub and preview the sequence in the editor,Timeline pr
 Timeline and cinematics,Drag keys to retime them,Timeline clip and key editing,Sequencer key editing,common,done,Drag marks with one Undo step
 Timeline and cinematics,Shape motion between keys with curves,Curves view,Sequencer Curve Editor,common,done,Ease in or out or a two-handle curve per key; a Curves view plots and drags; no per-channel tangents (P5B-211)
 Timeline and cinematics,Record keys by moving objects in the scene,Record mode,Auto Key,common,done,Record in the Timeline pane keys the changed channels of a moved object at the Playhead (P5B-161)
-Timeline and cinematics,Animate any component property such as light intensity,Animation Track property keys,Property Track,common,partial,"Property tracks key eleven light, mesh, camera, sound, sprite and UI fields; others refused (P5B-137)"
+Timeline and cinematics,Animate any component property such as light intensity,Animation Track property keys,Property Track,common,done,Tracks key the 42 number toggle and colour fields a script can set (P5B-137 and 233); text is not keyed
 Timeline and cinematics,Switch objects on and off at set times,Activation Track,Visibility Track,common,done,Activation ranges (P5B-67)
 Timeline and cinematics,Play a sound at a set time,Audio Track,Audio Track,common,done,Sound clips trim by length and clip-in with fades and follow the Timeline's pause and seek (P5B-210)
 Timeline and cinematics,Cut and blend between cameras,Cinemachine Track,Camera Cut Track,common,done,Camera Cuts with Blend; Signal Run

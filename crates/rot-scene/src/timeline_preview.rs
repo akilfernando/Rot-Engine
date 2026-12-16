@@ -10,11 +10,12 @@ use crate::component_scene::{Component, ComponentScene, ObjectHierarchy, Transfo
 use crate::timeline::{
     clip_at, Timeline, TimelineClip, TimelineTrack, MAX_TIMELINE_DURATION, MAX_TIMELINE_SPEED,
 };
-use crate::timeline_property::{self, ResolvedProperty, TimelinePropertyTrack};
+use crate::timeline_property::{self, ResolvedProperty, TimelinePropertyTrack, TimelineValue};
 use crate::{
     hold_in_place, raise_camera_priorities, CameraBlend, Clip, ComponentDrawPlan, RootClip,
     RuntimeVisualOverrides, SceneDrawFrame, SceneError, Transform,
 };
+use rot_assets::runtime_fields::WriteLands;
 
 /// A Timeline clip a preview poses, as Play shows it: its entry, the
 /// decoded clip, each channel's object and, for an Animator with Root
@@ -142,6 +143,9 @@ pub struct TimelinePreview {
     transforms: Transforms,
     /// Property tracks that find their field, drawn as Play's overrides.
     properties: Vec<(TimelinePropertyTrack, ResolvedProperty)>,
+    /// Keyed camera Enabled and Priority values the draw plan was built
+    /// with: owner, component, field and value.
+    keyed_cameras: Vec<(usize, usize, String, TimelineValue)>,
     /// The Timeline's clips, and those of them that pose.
     clip_entries: Vec<TimelineClip>,
     clips: Vec<PreviewClip>,
@@ -385,6 +389,7 @@ impl TimelinePreview {
             plan: None,
             transforms: Transforms::new(scene),
             properties: timeline_property::resolve_all(scene, timeline),
+            keyed_cameras: Vec::new(),
             clip_entries: timeline.clips.clone(),
             clips: Vec::new(),
         };
@@ -450,10 +455,12 @@ impl TimelinePreview {
             blend,
             ..
         } = &self.marks[index];
+        let keyed_cameras = self.keyed(seconds as f32, WriteLands::CameraState);
         if self
             .plan
             .as_ref()
             .is_none_or(|(previous, _)| *previous != index)
+            || keyed_cameras != self.keyed_cameras
         {
             set_enabled(
                 &mut self.scene,
@@ -462,6 +469,13 @@ impl TimelinePreview {
                 enabled,
             );
             set_priorities(&mut self.scene, &self.authored_priorities, priorities);
+            // A keyed camera Enabled or Priority changes which camera is
+            // drawn, as Play's camera writes do.
+            for (owner, component, field, value) in &keyed_cameras {
+                let part = &mut self.scene.objects[*owner].components[*component];
+                timeline_property::write_field(part, field, value)?;
+            }
+            self.keyed_cameras = keyed_cameras;
             let plan = ComponentDrawPlan::new(
                 &self.scene,
                 &self.hierarchy,
@@ -501,6 +515,7 @@ impl TimelinePreview {
                 &overrides,
             )?
         };
+        self.show_sprite_frames(&mut frame, seconds as f32);
         let mut shot = TimelineShot {
             seconds,
             active_camera_id: frame
@@ -524,6 +539,62 @@ impl TimelinePreview {
             }
         }
         Ok(TimelinePreviewSample { frame, shot })
+    }
+
+    /// The keyed values at a time of the tracks whose writes land in
+    /// `lands`, for objects that are on: owner, component, field and value.
+    fn keyed(&self, time: f32, lands: WriteLands) -> Vec<(usize, usize, String, TimelineValue)> {
+        self.properties
+            .iter()
+            .filter(|(track, found)| {
+                timeline_property::entry(found.component_type, &track.field)
+                    .is_some_and(|entry| entry.lands == lands)
+                    && self
+                        .hierarchy
+                        .effectively_enabled
+                        .get(found.owner)
+                        .copied()
+                        .unwrap_or(true)
+            })
+            .filter_map(|(track, found)| {
+                let value = track.sample(time, found.field)?;
+                Some((found.owner, found.component, track.field.clone(), value))
+            })
+            .collect()
+    }
+
+    /// Draw each keyed sprite frame as Play's sprite table does.
+    fn show_sprite_frames(&self, frame: &mut SceneDrawFrame, time: f32) {
+        let keyed = self.keyed(time, WriteLands::SpriteCommand);
+        if keyed.is_empty() {
+            return;
+        }
+        let mut table = frame
+            .sprites()
+            .map(|table| (**table).clone())
+            .unwrap_or_default();
+        for (owner, component, _, value) in keyed {
+            let part = &self.scene.objects[owner].components[component];
+            let (Component::SpriteRenderer(sprite), TimelineValue::Number(shown)) =
+                (&part.kind, value)
+            else {
+                continue;
+            };
+            let shown = shown.max(0.0) as u32;
+            if shown == sprite.frame {
+                continue;
+            }
+            let (flip_x, flip_y) = (sprite.flip_x, sprite.flip_y);
+            table.0.insert(
+                crate::sprite::SpriteRenderer::material_id(&part.id),
+                crate::sprite::SpriteDraw {
+                    uv_transform: Some(sprite.uv_transform_flipped(shown, flip_x, flip_y)),
+                    quad: sprite.quad_change(shown, flip_x, flip_y),
+                    sorting_order: sprite.sort_key(&Default::default()),
+                },
+            );
+        }
+        frame.set_sprites((!table.0.is_empty()).then(|| Arc::new(table)));
     }
 
     fn prepare_marks(

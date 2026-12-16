@@ -2727,6 +2727,8 @@ mod system_profile_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod timeline_property_fields_tests;
+#[cfg(test)]
 mod timeline_property_tests;
 #[cfg(test)]
 mod timeline_tests;
