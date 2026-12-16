@@ -39,7 +39,6 @@ pub(in crate::scene_editor) struct Pin {
 /// A link's path in graph units.
 pub(in crate::scene_editor) enum Path {
     Curve([Pos2; 4]),
-    #[allow(dead_code)] // The Animator graph uses it next.
     Line(Pos2, Pos2),
 }
 
@@ -217,7 +216,6 @@ impl Canvas {
     }
 
     /// The selected link or box under the last right-click.
-    #[allow(dead_code)] // The Animator graph uses it next.
     pub(in crate::scene_editor) fn context_target(&self) -> Option<Hit> {
         self.context
     }
@@ -231,7 +229,6 @@ impl Canvas {
     }
 
     /// How far the selected boxes have moved in the drag under way.
-    #[allow(dead_code)] // The Animator graph uses it next.
     pub(in crate::scene_editor) fn moving(&self) -> Option<Vec2> {
         match self.gesture {
             Some(Gesture::Move { moved }) => Some(moved),
@@ -622,7 +619,6 @@ pub(in crate::scene_editor) fn wire(
 
 /// Paint a straight arrow between two screen points with its head at the
 /// middle, as a state machine draws a transition.
-#[allow(dead_code)] // The Animator graph uses it next.
 pub(in crate::scene_editor) fn arrow(
     painter: &egui::Painter,
     start: Pos2,

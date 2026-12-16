@@ -11,11 +11,10 @@ use rot_scene::component_scene::{
     TransformOrthographic,
 };
 use rot_scene::{
-    AnimatorCondition, AnimatorParam, AnimatorState, AnimatorStateMachine, AnimatorTransition,
-    BehaviorBinding, BindingTarget, ColliderRole, ColliderShape, Light, LightKind, LocalShadow,
-    OpaqueMaterial, Primitive, ShadowQuality, SunShadow, MAX_ANIMATOR_NAME_LEN,
-    MAX_ANIMATOR_PARAMS, MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS, MAX_TRANSITION_CONDITIONS,
-    MAX_TRANSITION_DURATION_SECS,
+    AnimatorParam, AnimatorState, AnimatorStateMachine, AnimatorTransition, BehaviorBinding,
+    BindingTarget, ColliderRole, ColliderShape, Light, LightKind, LocalShadow, OpaqueMaterial,
+    Primitive, ShadowQuality, SunShadow, MAX_ANIMATOR_NAME_LEN, MAX_ANIMATOR_PARAMS,
+    MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -1948,7 +1947,7 @@ pub(super) fn sanitize_animator_name(raw: &str, fallback: &str) -> String {
     }
 }
 
-fn unique_state_name(existing: &[AnimatorState], base: &str) -> String {
+pub(super) fn unique_state_name(existing: &[AnimatorState], base: &str) -> String {
     let base = sanitize_animator_name(base, "State");
     if !existing.iter().any(|s| s.name == base) {
         return base;
@@ -1966,37 +1965,6 @@ fn unique_state_name(existing: &[AnimatorState], base: &str) -> String {
     unreachable!()
 }
 
-fn default_condition_for(param_name: &str, param: &AnimatorParam) -> AnimatorCondition {
-    match param {
-        AnimatorParam::Bool { .. } => AnimatorCondition::IsTrue {
-            parameter: param_name.to_owned(),
-        },
-        AnimatorParam::Float { .. } => AnimatorCondition::FloatGreater {
-            parameter: param_name.to_owned(),
-            value: 0.5,
-        },
-        AnimatorParam::Int { .. } => AnimatorCondition::IntEquals {
-            parameter: param_name.to_owned(),
-            value: 0,
-        },
-        AnimatorParam::Trigger {} => AnimatorCondition::Triggered {
-            parameter: param_name.to_owned(),
-        },
-    }
-}
-
-fn condition_op_label(cond: &AnimatorCondition) -> &'static str {
-    match cond {
-        AnimatorCondition::IsTrue { .. } => "is true",
-        AnimatorCondition::IsFalse { .. } => "is false",
-        AnimatorCondition::Triggered { .. } => "triggered",
-        AnimatorCondition::FloatGreater { .. } | AnimatorCondition::IntGreater { .. } => ">",
-        AnimatorCondition::FloatLess { .. } | AnimatorCondition::IntLess { .. } => "<",
-        AnimatorCondition::IntEquals { .. } => "==",
-        AnimatorCondition::IntNotEquals { .. } => "!=",
-    }
-}
-
 fn animator_state_machine_fields(
     ui: &mut egui::Ui,
     component_id: &str,
@@ -2006,20 +1974,7 @@ fn animator_state_machine_fields(
 ) -> Option<u64> {
     let mut draft_revision = None;
     let source = assets.and_then(|store| store.clip_owner(&binding.clip));
-    let compatible_clips: Vec<(String, String, f32)> = if let Some((model, _)) = source {
-        model
-            .clips
-            .iter()
-            .filter(|(_, clip)| {
-                clip.targets
-                    .iter()
-                    .all(|target| binding.targets.contains_key(&target.node))
-            })
-            .map(|(name, clip)| (name.clone(), clip.id.clone(), clip.duration))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let compatible_clips = super::component_animator_rows::compatible_clips(binding, assets);
 
     let Some(sm) = state_machine else {
         if ui.button(Text::AnimatorAddStateMachine.plain()).clicked() {
@@ -2065,7 +2020,7 @@ fn animator_state_machine_fields(
         .id_salt((component_id, "state_machine"))
         .default_open(true)
         .show(ui, |ui| {
-            // Entry State
+            // Entry State, and Edit Graph… beside it
             ui_kit::property_row_with_label(ui, Text::AnimatorEntryState.plain(), |ui, label| {
                 let salt = format!("{component_id}_sm_entry_state");
                 let focus = super::combo_focus::ComboFocus::capture(ui, &salt);
@@ -2086,6 +2041,7 @@ fn animator_state_machine_fields(
                     });
                 focus.restore(ui, &response.response, selected);
                 response.response.labelled_by(label);
+                super::component_animator_rows::edit_graph_button(ui, component_id);
             });
 
             // Parameters
@@ -2272,67 +2228,27 @@ fn animator_state_machine_fields(
                     .collect();
                 for (state_idx, state) in sm.states.iter_mut().enumerate() {
                     ui.push_id(("sm_state_row", state_idx), |ui| {
-                        ui.group(|ui| {
-                            ui.horizontal(|ui| {
-                                let mut name = state.name.clone();
-                                component_field::text(ui, &mut name, |edit| {
-                                    edit.desired_width(88.0)
-                                });
-                                let candidate = sanitize_animator_name(&name, &state.name);
-                                if candidate != state.name {
-                                    pending_rename = Some((state_idx, candidate));
-                                }
-                                if ui
-                                    .add_enabled(state_count > 1, egui::Button::new("×"))
-                                    .clicked()
-                                {
-                                    remove_state = Some(state_idx);
-                                }
-                            });
-                            if super::component_animator_motion::fields(
-                                ui,
-                                state,
-                                &float_parameters,
-                                &float_defaults,
-                                &compatible_clips,
-                            ) {
-                                draft_revision = assets.map(rot_assets::AssetStore::revision);
-                            }
-                            ui.horizontal(|ui| {
-                                ui.checkbox(&mut state.looping, Text::Loop.plain());
-                                ui.label(Text::AnimatorPlaybackSpeed.plain());
-                                component_field::number_with_suffix(
-                                    ui,
-                                    &mut state.speed,
-                                    Text::AnimatorPlaybackSpeed,
-                                    0.05,
-                                    0.01..=100.0,
-                                    "×",
-                                );
-                            });
-                        });
+                        let row = super::component_animator_rows::state_row(
+                            ui,
+                            state,
+                            state_count > 1,
+                            &float_parameters,
+                            &float_defaults,
+                            &compatible_clips,
+                        );
+                        if let Some(candidate) = row.rename {
+                            pending_rename = Some((state_idx, candidate));
+                        }
+                        if row.remove {
+                            remove_state = Some(state_idx);
+                        }
+                        if row.motion {
+                            draft_revision = assets.map(rot_assets::AssetStore::revision);
+                        }
                     });
                 }
                 if let Some((idx, new_name)) = pending_rename {
-                    if !sm
-                        .states
-                        .iter()
-                        .enumerate()
-                        .any(|(i, s)| i != idx && s.name == new_name)
-                    {
-                        let old_name = sm.states[idx].name.clone();
-                        sm.states[idx].name.clone_from(&new_name);
-                        if sm.entry_state == old_name {
-                            sm.entry_state.clone_from(&new_name);
-                        }
-                        for transition in &mut sm.transitions {
-                            if transition.from.as_deref() == Some(old_name.as_str()) {
-                                transition.from = Some(new_name.clone());
-                            }
-                            if transition.to == old_name {
-                                transition.to.clone_from(&new_name);
-                            }
-                        }
+                    if super::component_animator_rows::rename_state(sm, idx, &new_name) {
                         let rm_id = ui.make_persistent_id((component_id, "state_rename", idx));
                         ui.data_mut(|d| {
                             d.remove::<String>(rm_id);
@@ -2341,13 +2257,7 @@ fn animator_state_machine_fields(
                 }
                 if let Some(idx) = remove_state {
                     draft_revision = assets.map(rot_assets::AssetStore::revision);
-                    let removed = sm.states.remove(idx);
-                    if sm.entry_state == removed.name {
-                        sm.entry_state = sm.states[0].name.clone();
-                    }
-                    sm.transitions.retain(|t| {
-                        t.from.as_deref() != Some(removed.name.as_str()) && t.to != removed.name
-                    });
+                    super::component_animator_rows::remove_state(sm, idx);
                     let rm_ids: Vec<_> = (0..=sm.states.len())
                         .map(|i| ui.make_persistent_id((component_id, "state_rename", i)))
                         .collect();
@@ -2398,293 +2308,17 @@ fn animator_state_machine_fields(
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
                 for (t_idx, transition) in sm.transitions.iter_mut().enumerate() {
-                    ui.group(|ui| {
-                        ui.horizontal(|ui| {
-                            let from_label = transition
-                                .from
-                                .as_deref()
-                                .unwrap_or(Text::AnimatorAnyState.plain());
-                            egui::ComboBox::from_id_salt((component_id, "tr_from", t_idx))
-                                .selected_text(from_label)
-                                .width(84.0)
-                                .show_ui(ui, |ui| {
-                                    if ui
-                                        .selectable_label(
-                                            transition.from.is_none(),
-                                            Text::AnimatorAnyState.plain(),
-                                        )
-                                        .clicked()
-                                    {
-                                        transition.from = None;
-                                        ui.close();
-                                    }
-                                    for st in &sm.states {
-                                        if st.name != transition.to
-                                            && ui
-                                                .selectable_label(
-                                                    transition.from.as_deref()
-                                                        == Some(st.name.as_str()),
-                                                    &st.name,
-                                                )
-                                                .clicked()
-                                        {
-                                            transition.from = Some(st.name.clone());
-                                            ui.close();
-                                        }
-                                    }
-                                });
-                            ui.label("->");
-                            egui::ComboBox::from_id_salt((component_id, "tr_to", t_idx))
-                                .selected_text(&transition.to)
-                                .width(84.0)
-                                .show_ui(ui, |ui| {
-                                    for st in &sm.states {
-                                        if transition.from.as_deref() != Some(st.name.as_str())
-                                            && ui
-                                                .selectable_label(
-                                                    transition.to == st.name,
-                                                    &st.name,
-                                                )
-                                                .clicked()
-                                        {
-                                            transition.to.clone_from(&st.name);
-                                            ui.close();
-                                        }
-                                    }
-                                });
-                            if ui.small_button("×").clicked() {
-                                remove_transition = Some(t_idx);
-                            }
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label(Text::AnimatorTransitionDuration.plain());
-                            component_field::number_with_suffix(
-                                ui,
-                                &mut transition.duration,
-                                Text::AnimatorTransitionDuration,
-                                0.02,
-                                0.0..=MAX_TRANSITION_DURATION_SECS,
-                                " s",
-                            );
-                            let can_disable_exit = !transition.conditions.is_empty();
-                            ui.add_enabled(
-                                can_disable_exit || !transition.has_exit_time,
-                                egui::Checkbox::new(
-                                    &mut transition.has_exit_time,
-                                    Text::AnimatorHasExitTime.plain(),
-                                ),
-                            );
-                            if transition.has_exit_time {
-                                component_field::number(
-                                    ui,
-                                    &mut transition.exit_time,
-                                    Text::AnimatorHasExitTime,
-                                    0.02,
-                                    0.0..=1.0,
-                                );
-                            }
-                        });
-                        let mut remove_cond: Option<usize> = None;
-                        for (c_idx, cond) in transition.conditions.iter_mut().enumerate() {
-                            ui.horizontal(|ui| {
-                                let current_param = cond.parameter().to_owned();
-                                egui::ComboBox::from_id_salt((
-                                    component_id,
-                                    "tr_c_param",
-                                    t_idx,
-                                    c_idx,
-                                ))
-                                .selected_text(&current_param)
-                                .width(76.0)
-                                .show_ui(ui, |ui| {
-                                    for (pname, pdef) in &param_list {
-                                        if ui
-                                            .selectable_label(pname == &current_param, pname)
-                                            .clicked()
-                                        {
-                                            if pname != &current_param {
-                                                *cond = default_condition_for(pname, pdef);
-                                            }
-                                            ui.close();
-                                        }
-                                    }
-                                });
-                                let param_def = sm.parameters.get(cond.parameter());
-                                egui::ComboBox::from_id_salt((
-                                    component_id,
-                                    "tr_c_op",
-                                    t_idx,
-                                    c_idx,
-                                ))
-                                .selected_text(condition_op_label(cond))
-                                .width(68.0)
-                                .show_ui(ui, |ui| match param_def {
-                                    Some(AnimatorParam::Bool { .. }) => {
-                                        let p = cond.parameter().to_owned();
-                                        if ui
-                                            .selectable_label(
-                                                matches!(cond, AnimatorCondition::IsTrue { .. }),
-                                                "is true",
-                                            )
-                                            .clicked()
-                                        {
-                                            *cond = AnimatorCondition::IsTrue { parameter: p };
-                                            ui.close();
-                                        } else if ui
-                                            .selectable_label(
-                                                matches!(cond, AnimatorCondition::IsFalse { .. }),
-                                                "is false",
-                                            )
-                                            .clicked()
-                                        {
-                                            *cond = AnimatorCondition::IsFalse {
-                                                parameter: cond.parameter().to_owned(),
-                                            };
-                                            ui.close();
-                                        }
-                                    }
-                                    Some(AnimatorParam::Float { .. }) => {
-                                        let p = cond.parameter().to_owned();
-                                        let current = match cond {
-                                            AnimatorCondition::FloatGreater { value, .. }
-                                            | AnimatorCondition::FloatLess { value, .. } => *value,
-                                            _ => 0.0,
-                                        };
-                                        if ui
-                                            .selectable_label(
-                                                matches!(
-                                                    cond,
-                                                    AnimatorCondition::FloatGreater { .. }
-                                                ),
-                                                ">",
-                                            )
-                                            .clicked()
-                                        {
-                                            *cond = AnimatorCondition::FloatGreater {
-                                                parameter: p,
-                                                value: current,
-                                            };
-                                            ui.close();
-                                        } else if ui
-                                            .selectable_label(
-                                                matches!(cond, AnimatorCondition::FloatLess { .. }),
-                                                "<",
-                                            )
-                                            .clicked()
-                                        {
-                                            *cond = AnimatorCondition::FloatLess {
-                                                parameter: p,
-                                                value: current,
-                                            };
-                                            ui.close();
-                                        }
-                                    }
-                                    Some(AnimatorParam::Int { .. }) => {
-                                        let p = cond.parameter().to_owned();
-                                        let current = match cond {
-                                            AnimatorCondition::IntEquals { value, .. }
-                                            | AnimatorCondition::IntNotEquals { value, .. }
-                                            | AnimatorCondition::IntGreater { value, .. }
-                                            | AnimatorCondition::IntLess { value, .. } => *value,
-                                            _ => 0,
-                                        };
-                                        for (label, candidate) in [
-                                            (
-                                                "==",
-                                                AnimatorCondition::IntEquals {
-                                                    parameter: p.clone(),
-                                                    value: current,
-                                                },
-                                            ),
-                                            (
-                                                "!=",
-                                                AnimatorCondition::IntNotEquals {
-                                                    parameter: p.clone(),
-                                                    value: current,
-                                                },
-                                            ),
-                                            (
-                                                ">",
-                                                AnimatorCondition::IntGreater {
-                                                    parameter: p.clone(),
-                                                    value: current,
-                                                },
-                                            ),
-                                            (
-                                                "<",
-                                                AnimatorCondition::IntLess {
-                                                    parameter: p,
-                                                    value: current,
-                                                },
-                                            ),
-                                        ] {
-                                            if ui
-                                                .selectable_label(cond == &candidate, label)
-                                                .clicked()
-                                            {
-                                                *cond = candidate;
-                                                ui.close();
-                                            }
-                                        }
-                                    }
-                                    Some(AnimatorParam::Trigger {}) | None => {}
-                                });
-                                match cond {
-                                    AnimatorCondition::FloatGreater { value, .. }
-                                    | AnimatorCondition::FloatLess { value, .. } => {
-                                        component_field::number(
-                                            ui,
-                                            value,
-                                            Text::AnimatorConditions,
-                                            0.05,
-                                            f32::MIN..=f32::MAX,
-                                        );
-                                    }
-                                    AnimatorCondition::IntEquals { value, .. }
-                                    | AnimatorCondition::IntNotEquals { value, .. }
-                                    | AnimatorCondition::IntGreater { value, .. }
-                                    | AnimatorCondition::IntLess { value, .. } => {
-                                        component_field::number(
-                                            ui,
-                                            value,
-                                            Text::AnimatorConditions,
-                                            0.2,
-                                            i32::MIN..=i32::MAX,
-                                        );
-                                    }
-                                    AnimatorCondition::IsTrue { .. }
-                                    | AnimatorCondition::IsFalse { .. }
-                                    | AnimatorCondition::Triggered { .. } => {}
-                                }
-                                if ui.small_button("×").clicked() {
-                                    remove_cond = Some(c_idx);
-                                }
-                            });
-                        }
-                        if let Some(c_idx) = remove_cond {
-                            transition.conditions.remove(c_idx);
-                            if transition.conditions.is_empty() && !transition.has_exit_time {
-                                transition.has_exit_time = true;
-                            }
-                        }
-                        if ui
-                            .add_enabled(
-                                !param_list.is_empty()
-                                    && transition.conditions.len() < MAX_TRANSITION_CONDITIONS,
-                                egui::Button::new(format!(
-                                    "+ {}",
-                                    Text::AnimatorAddCondition.plain()
-                                )),
-                            )
-                            .clicked()
-                        {
-                            if let Some((pname, pdef)) = param_list.first() {
-                                transition
-                                    .conditions
-                                    .push(default_condition_for(pname, pdef));
-                            }
-                        }
-                    });
+                    if super::component_animator_rows::transition_row(
+                        ui,
+                        component_id,
+                        t_idx,
+                        transition,
+                        &sm.states,
+                        &sm.parameters,
+                        &param_list,
+                    ) {
+                        remove_transition = Some(t_idx);
+                    }
                 }
                 if let Some(t_idx) = remove_transition {
                     sm.transitions.remove(t_idx);
@@ -2714,7 +2348,9 @@ fn animator_state_machine_fields(
                             duration: 0.2,
                             has_exit_time: false,
                             exit_time: 1.0,
-                            conditions: vec![default_condition_for(pname, pdef)],
+                            conditions: vec![
+                                super::component_animator_rows::default_condition_for(pname, pdef),
+                            ],
                         });
                     }
                 }

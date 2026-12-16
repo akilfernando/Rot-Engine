@@ -87,6 +87,8 @@ pub(super) mod component_collider;
 #[path = "component_collider_fit.rs"]
 mod component_collider_fit;
 
+#[path = "animator_graph.rs"]
+mod animator_graph;
 #[path = "audio_mixer_pane.rs"]
 mod audio_mixer_pane;
 #[path = "component_audio_settings.rs"]
@@ -711,6 +713,8 @@ pub(super) struct ComponentWorkspace {
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     /// Window → Audio Mixer.
     audio_mixer: audio_mixer_pane::MixerPane,
+    /// Window → Animator.
+    animator_graph: animator_graph::AnimatorGraph,
     /// Project Settings → Game Variables, and the Visual Script menus.
     game_variables: component_game_variables::GameVariablesPage,
     localization_settings: Option<component_localization::LocalizationSettings>,
@@ -1139,6 +1143,7 @@ impl ComponentWorkspace {
             palette: None,
             editor_scripts: Default::default(),
             audio_mixer: Default::default(),
+            animator_graph: Default::default(),
             project_settings: None,
             startup_settings: None,
             player_settings: None,
@@ -4250,6 +4255,10 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::AudioMixer);
                 return Handled::Done;
             }
+            Action::ToggleAnimator => {
+                self.toggle_pane(Pane::Animator);
+                return Handled::Done;
+            }
             Action::ToggleFrameDebugger => {
                 self.toggle_pane(Pane::FrameDebugger);
                 return Handled::Done;
@@ -6247,6 +6256,7 @@ impl ComponentWorkspace {
                             | Action::ToggleTimeline
                             | Action::ToggleScriptPanels
                             | Action::ToggleAudioMixer
+                            | Action::ToggleAnimator
                             | Action::ToggleFrameDebugger
                             | Action::ToggleUndoHistory
                             | Action::Preferences
