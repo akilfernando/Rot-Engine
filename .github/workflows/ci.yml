@@ -305,6 +305,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p rot-editor --locked play_players_preference
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p rot-editor --locked play_with_one_player_cooks_nothing
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p rot-player --locked --test player only_a_play_player_paces
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:ROT_PLAY_PLAYERS_PLAYER = $env:ROT_CANOPY_PLAYER
           cargo test -p rot-editor --locked play_with_two_players_hosts_in_the_editor -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

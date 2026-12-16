@@ -100,6 +100,10 @@ pub(super) fn start(
     assets: Option<&rot_assets::AssetStore>,
     ctx: &egui::Context,
 ) {
+    #[cfg(test)]
+    {
+        extra.start_attempts += 1;
+    }
     let Some(project) = project else {
         return;
     };

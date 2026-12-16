@@ -122,6 +122,12 @@ pub(super) struct ExtraPlayers {
     /// The last cook, for tests: whether it reused the folder.
     #[cfg(test)]
     pub(super) last_cook: Option<Cooked>,
+    /// For tests: how often Play asked for extra players, and how many
+    /// processes it tried to spawn, whether or not they started.
+    #[cfg(test)]
+    pub(super) start_attempts: usize,
+    #[cfg(test)]
+    pub(super) spawn_attempts: usize,
 }
 
 impl ExtraPlayers {
@@ -182,6 +188,10 @@ impl ExtraPlayers {
             }
         };
         for number in 2..=job.launch.players.min(MAX_PLAYERS) {
+            #[cfg(test)]
+            {
+                self.spawn_attempts += 1;
+            }
             match command(&job.launch, &cooked.descriptor, number).spawn() {
                 Ok(child) => self.children.push((number, child)),
                 Err(error) => {

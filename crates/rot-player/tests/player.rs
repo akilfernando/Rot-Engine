@@ -1318,3 +1318,36 @@ fn scene_switch_decodes_only_new_or_changed_clips_and_keeps_poses() {
     ));
     assert!(game.app().loaded_clips().get("wave").is_none());
 }
+
+// P5B-242: only --play-player/--play-players make a headless run network,
+// tick in real time and report net_owners. An ordinary --headless run stays
+// unpaced and its report has no net_owners; the play run is the control.
+#[test]
+fn only_a_play_player_paces_a_headless_run_and_reports_net_owners() {
+    let directory = tempfile::tempdir().unwrap();
+    write_empty_package(directory.path(), "pace-check");
+    let run = |extra: &[&str]| {
+        let started = std::time::Instant::now();
+        let output = Command::new(env!("CARGO_BIN_EXE_rot-player"))
+            .arg("--creation")
+            .arg(directory.path().join("app.json"))
+            .args(["--headless", "--ticks", "300"])
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        (started.elapsed(), report)
+    };
+    // 300 ticks of 1/60 s: five seconds when paced.
+    let (plain, report) = run(&[]);
+    assert!(plain < std::time::Duration::from_secs(4), "{plain:?}");
+    assert!(report.get("net_owners").is_none(), "{report}");
+    let (paced, report) = run(&["--play-player", "2", "--play-players", "2", "--mute"]);
+    assert!(paced >= std::time::Duration::from_millis(4900), "{paced:?}");
+    assert!(report.get("net_owners").is_some(), "{report}");
+}

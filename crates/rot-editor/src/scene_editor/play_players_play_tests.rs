@@ -48,6 +48,53 @@ fn canvas_text(editor: &ComponentWorkspace, component: &str) -> String {
         .unwrap_or_default()
 }
 
+// With Players at 1, Play is exactly as before: it runs, but nothing is
+// cooked and no extra player is asked for or spawned.
+#[test]
+fn play_with_one_player_cooks_nothing_and_starts_no_player() {
+    let project = crate::scene_editor::component_build::play_players_test::net_session_copy();
+    let root = project.path().canonicalize().unwrap();
+    let path = root.join("session.scene.json");
+    let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+    editor.adopt_workspace(crate::workspace::Workspace::at_for_test(
+        root.join("editor.json"),
+    ));
+    editor.workspace.set_play_players(&root, 1);
+    let mut rig = Rig {
+        ctx: egui::Context::default(),
+        time: 0.0,
+    };
+    crate::editor_theme::configure(&rig.ctx);
+    step_until(&mut rig, &mut editor, "assets", |editor| {
+        !editor.assets_loading()
+    });
+    assert_eq!(editor.play_players_choice(), 1);
+
+    // The Play button's own entry: the same queued Play the toolbar sends.
+    editor.runtime.queue_shortcut(PlayShortcut::Play);
+    step_until(&mut rig, &mut editor, "Play to run 30 ticks", |editor| {
+        editor.runtime.in_play_mode()
+            && editor
+                .runtime
+                .displayed_frame()
+                .is_some_and(|frame| frame.tick >= 30)
+    });
+    let cache = root.join(crate::scene_editor::component_build::play_players::FOLDER);
+    assert!(!cache.exists(), "{} was made", cache.display());
+    assert_eq!(editor.extra_players.start_attempts, 0);
+    assert_eq!(editor.extra_players.spawn_attempts, 0);
+    assert!(editor.extra_players.running().is_empty());
+    assert!(!editor.extra_players.cooking());
+
+    editor.runtime.queue_shortcut(PlayShortcut::Play);
+    step_until(&mut rig, &mut editor, "Stop", |editor| {
+        !editor.runtime.in_play_mode()
+    });
+    assert!(!cache.exists(), "{} was made", cache.display());
+    assert_eq!(editor.extra_players.start_attempts, 0);
+    assert_eq!(editor.extra_players.spawn_attempts, 0);
+}
+
 #[test]
 #[ignore = "set ROT_PLAY_PLAYERS_PLAYER to a rot-player built from this tree"]
 fn play_with_two_players_hosts_in_the_editor_and_the_extra_player_joins() {
