@@ -152,6 +152,9 @@ pub(super) struct AudioReport {
     /// The Mute and Solo applied to the output.
     #[cfg(test)]
     pub monitor: BusMonitor,
+    /// Each Audio Source voice: seconds into its clip, and paused.
+    #[cfg(test)]
+    pub sources: std::collections::BTreeMap<String, (f64, bool)>,
 }
 
 #[derive(Clone, Debug)]
@@ -609,6 +612,9 @@ struct Shared {
     /// Compressor reductions a headless test plays in place of a device.
     #[cfg(test)]
     test_reductions: Mutex<Option<std::collections::BTreeMap<String, f32>>>,
+    /// Play renders into memory, a tick per publish, in place of a device.
+    #[cfg(test)]
+    offline_audio: AtomicBool,
     /// The Game view's size in pixels, width high and height low; 0 for none.
     game_screen: AtomicU64,
     capture_active: AtomicBool,
@@ -769,6 +775,8 @@ impl Worker {
             test_peaks: Mutex::default(),
             #[cfg(test)]
             test_reductions: Mutex::default(),
+            #[cfg(test)]
+            offline_audio: AtomicBool::new(false),
             game_screen: AtomicU64::new(0),
             capture_active: AtomicBool::new(false),
             input_settings: Mutex::default(),
@@ -971,6 +979,13 @@ impl Worker {
             .test_reductions
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = Some(reductions);
+    }
+
+    /// Have Play render its sound into memory, one tick each time it
+    /// publishes, so a test hears nothing and can read each voice.
+    #[cfg(test)]
+    pub fn render_audio_offline(&self) {
+        self.shared.offline_audio.store(true, Ordering::Relaxed);
     }
 
     /// Record the Game view's pixel size for Lua's screen conversions.
@@ -1649,6 +1664,11 @@ impl Execution {
                 );
                 self.audio_last_batch = Some(Arc::new(batch.clone()));
             }
+            #[cfg(test)]
+            if shared.offline_audio.load(Ordering::Relaxed) {
+                let frames = f64::from(rot_app::audio::OFFLINE_SAMPLE_RATE) * self.limits.fixed_dt;
+                self.audio.render(frames as usize);
+            }
             Some(AudioCommit {
                 tick: runtime.tick(),
                 revision: runtime.commit_revision(),
@@ -1684,6 +1704,8 @@ impl Execution {
             muted: self.audio.muted(),
             #[cfg(test)]
             monitor: self.audio.monitor().clone(),
+            #[cfg(test)]
+            sources: self.audio.source_positions(),
         };
         *slot = Some((key, report));
     }
@@ -2248,6 +2270,10 @@ fn finish_reset(
                         active(&shared, key) && !shared.cancel.load(Ordering::SeqCst)
                     })
                 });
+                #[cfg(test)]
+                if shared.offline_audio.load(Ordering::Relaxed) {
+                    execution.audio = AudioOutput::offline(Sounds::new());
+                }
                 execution.audio.reset_scoped(sounds, Some(guard));
                 execution
                     .audio

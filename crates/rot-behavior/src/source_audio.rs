@@ -14,7 +14,7 @@ enum Transport {
     Playing,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct SourcePlayback {
     authored: Arc<AudioSource>,
     pub(super) volume: f32,
@@ -289,6 +289,29 @@ impl SourcePlayback {
         self.transport == Transport::Playing
     }
 
+    /// Seconds into the clip playing now.
+    #[cfg(test)]
+    pub(super) fn seconds(&self) -> f64 {
+        self.seconds
+    }
+
+    /// The variation playing now: its clip and pitch and volume factors.
+    #[cfg(test)]
+    pub(super) fn variation(&self) -> Variation {
+        self.playing
+    }
+
+    /// Seconds left of a fade in progress.
+    #[cfg(test)]
+    pub(super) fn fade_left(&self) -> Option<f64> {
+        self.fade.map(|fade| fade.seconds - fade.elapsed)
+    }
+
+    /// Playing or paused: the mixer holds a voice for it.
+    pub(super) fn is_started(&self) -> bool {
+        self.transport != Transport::Stopped
+    }
+
     fn apply(&mut self, action: SourceAction) {
         match action {
             SourceAction::Play | SourceAction::PlayVariation(_) => {
@@ -353,6 +376,45 @@ pub(super) struct SourceRuntime {
 }
 
 impl SourceRuntime {
+    /// A scene's sources as it starts: those that arrived on kept objects
+    /// keep the state they left with, so Play On Start does not pick again
+    /// and a fade in progress goes on.
+    pub(super) fn arriving(arrived: Option<&Arc<SourceStates>>) -> Self {
+        Self {
+            states: arrived.cloned().unwrap_or_default(),
+        }
+    }
+
+    /// Stop each playing or paused source whose clip this scene has no
+    /// sound for. Returns their component IDs.
+    pub(super) fn stop_missing(
+        &mut self,
+        durations: &SoundDurations,
+        commands: &mut Vec<AudioCommand>,
+    ) -> Vec<String> {
+        let missing: Vec<String> = self
+            .states
+            .iter()
+            .filter(|(_, state)| {
+                state.is_started()
+                    && state
+                        .playing_clip()
+                        .0
+                        .is_some_and(|clip| !durations.contains_key(clip))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        if !missing.is_empty() {
+            let states = Arc::make_mut(&mut self.states);
+            for id in &missing {
+                if let Some(state) = states.get_mut(id) {
+                    state.stage(id, SourceAction::Stop, commands);
+                }
+            }
+        }
+        missing
+    }
+
     pub(super) fn commit(
         &mut self,
         frame: Option<&AudioFrame>,

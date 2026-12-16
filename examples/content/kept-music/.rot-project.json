@@ -1,0 +1,35 @@
+{
+  "startup_scene": {
+    "file": "first.scene.json",
+    "scene_id": "kept-music"
+  },
+  "scenes_in_build": [
+    {
+      "file": "first.scene.json",
+      "scene_id": "kept-music"
+    },
+    {
+      "file": "second.scene.json",
+      "scene_id": "kept-music-second"
+    }
+  ],
+  "player": {
+    "title": "Kept Music",
+    "product_version": "1.0.0"
+  },
+  "actions": {
+    "next": {
+      "label": "Next",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "n"
+        ],
+        "mouse_buttons": [],
+        "gamepad_buttons": [
+          "south"
+        ]
+      }
+    }
+  }
+}

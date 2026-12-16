@@ -282,7 +282,7 @@ Animation,Add a clip on top of the pose as an additive layer,Additive layer,Appl
 Animation,Call script code at a point in a clip,Animation Events,Anim Notifies,common,done,on_animation_event
 Animation,Let the clip move the character,Apply Root Motion,Root Motion,common,done,Travel with optional height and from masked layers (P5B-216); no script callback or networked root motion
 Animation,Attach a prop to a bone,Child of bone Transform,Sockets,common,done,Bones are Hierarchy objects under the placed model
-Animation,Edit the state machine as a node graph,Animator window,Animation Blueprint graph,common,partial,States and transitions are Inspector lists; no graph view
+Animation,Edit the state machine as a node graph,Animator window,Animation Blueprint graph,common,done,Window > Animator graph of states and transitions lit in Play (P5B-234); layers have no states
 Animation,Reuse clips on characters with a different skeleton,Humanoid Avatar retargeting,IK Retargeter,common,done,Humanoid map with fingers; editable per model; copies baked at import; no IK fix-ups (P5B-198 and 216)
 Animation,Keyframe an object's properties into a reusable clip,Animation window,,common,done,"Animation Clip files and an Animation Player, relative to the saved pose (P5B-172); eases only, no curves"
 Animation,Bend an arm or leg to reach a target,Two Bone IK Constraint,Two Bone IK node,common,done,P5B-109
@@ -376,7 +376,7 @@ Scenes and game flow,Choose which scenes ship and which one opens first,Build Se
 Scenes and game flow,Load another scene from script,SceneManager.LoadScene,Open Level,common,done,host.load_scene
 Scenes and game flow,Restart the current scene,SceneManager.LoadScene,Open Level,common,done,host.reload_scene
 Scenes and game flow,Keep scores and other data across scene changes,Static fields or DontDestroyOnLoad,Game Instance,common,done,host.globals; plain data only
-Scenes and game flow,Keep chosen objects alive across a scene change,DontDestroyOnLoad,Seamless Travel actor list,common,partial,Objects carry over and on_carry hands their scripts' data on (P5B-176 and 217); their sound stops
+Scenes and game flow,Keep chosen objects alive across a scene change,DontDestroyOnLoad,Seamless Travel actor list,common,done,Objects carry over with their scripts' data and playing sound (P5B-176 217 and 236); not Timeline sound
 Scenes and game flow,Pause the game while menus keep working,Time.timeScale = 0,Set Game Paused,common,done,host.ui.pause and host.set_time_scale
 Scenes and game flow,Slow down or speed up game time,Time.timeScale,Set Global Time Dilation,common,done,host.set_time_scale
 Scenes and game flow,Wait in real time while the game is paused,WaitForSecondsRealtime,Tick Even When Paused,common,done,Unscaled waits; host.unscaled_dt

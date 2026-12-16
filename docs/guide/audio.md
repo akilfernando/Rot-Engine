@@ -35,6 +35,8 @@ Choose **Add Component → Audio Source** on the emitting object and select
 the imported sound in **Audio Clip**. Use **Preview**
 to hear the clip with its current volume and pitch. **Play On Start** starts
 the sound when the source becomes active. Enable **Loop** for ambience.
+For music that plays on from one scene into the next, add **Keep Across
+Scenes** to its object; see [Play and build](play-and-build.md).
 
 Set **Spatial Blend** to 1 for 3D sound. The **Min Distance** sphere marks
 where falloff begins and **Max Distance** marks where fully 3D sound becomes

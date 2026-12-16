@@ -382,7 +382,18 @@ fn install_scene(
     if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
         return None;
     }
-    execution.stop_audio(shared);
+    // Sources that arrived kept and still play keep their voices; with none
+    // the output closes and starts again as before.
+    let kept_sounds = if execution.audio_enabled && !sounds.is_empty() {
+        runtime.kept_sounds()
+    } else {
+        Default::default()
+    };
+    if kept_sounds.is_empty() {
+        execution.stop_audio(shared);
+    } else {
+        execution.audio_last_batch = None;
+    }
     execution.last_input = None;
     execution.published_queries = None;
     *shared.debugger.lock().unwrap_or_else(|p| p.into_inner()) = None;
@@ -428,7 +439,7 @@ fn install_scene(
     if !sounds.is_empty() {
         let weak = Arc::downgrade(shared);
         let guard = Arc::new(move || weak.upgrade().is_some_and(|state| active(&state, key)));
-        execution.audio.reset_scoped(sounds, Some(guard));
+        execution.audio.carry(sounds, Some(guard), &kept_sounds);
         execution.audio.pause(!execution.playing);
         execution.audio_enabled = true;
         execution.publish_audio(shared, key);

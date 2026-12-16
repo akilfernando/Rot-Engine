@@ -639,8 +639,19 @@ world. Their scripts start again, with `on_start`, and
 fresh rather than moving the running script into the new scene. A kept
 script returns the values it needs from `on_carry()` and reads them as
 `host.carried` in the next scene; values every script shares go in Game
-Variables or `host.globals`. A sound a kept Audio Source was playing stops
-at the change.
+Variables or `host.globals`.
+
+A kept Audio Source keeps playing through the change, as music on
+Unity's `DontDestroyOnLoad` object does. Its sound goes on from where it
+was, with its volume, pitch, chosen clip and any fade in progress, and
+**Play On Start** does not start it again in the next scene. It follows
+its object there: its position, its bus and the new scene's listener and
+Audio Reverb Zones. Every other sound stops at the change. A loading
+screen with `host.load_scene_async` keeps it playing while the next scene
+loads. If the next scene has no sound for its clip, it stops and the
+Console names the object. Stop, a failed load and a new Play silence
+everything. The **Kept Music** sample plays a kept tone through **Next
+Scene** and back.
 
 The next scene doesn't create its own object with the same ID as a kept
 object, so going back to the first scene leaves one copy. The load is

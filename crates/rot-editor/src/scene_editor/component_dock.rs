@@ -31,12 +31,13 @@ pub(super) enum Pane {
     Timeline,
     ScriptPanels,
     AudioMixer,
+    Animator,
     #[cfg(any(target_os = "linux", windows))]
     Agent,
 }
 
 impl Pane {
-    pub(super) const ALL: [Self; 13 + cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub(super) const ALL: [Self; 14 + cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
@@ -50,6 +51,7 @@ impl Pane {
         Self::Timeline,
         Self::ScriptPanels,
         Self::AudioMixer,
+        Self::Animator,
         #[cfg(any(target_os = "linux", windows))]
         Self::Agent,
     ];
@@ -68,6 +70,7 @@ impl Pane {
             Self::Timeline => Text::SequencerTitle.plain(),
             Self::ScriptPanels => Text::ScriptPanelsTitle.plain(),
             Self::AudioMixer => Text::AudioMixerTitle.plain(),
+            Self::Animator => Text::AnimatorPaneTitle.plain(),
             #[cfg(any(target_os = "linux", windows))]
             Self::Agent => Text::AgentPanelTitle.plain(),
             Self::UndoHistory => Action::ToggleUndoHistory.label(),
@@ -125,6 +128,7 @@ pub(super) fn default_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::Timeline);
     insert_hidden_pane(&mut tree, Pane::ScriptPanels);
     insert_hidden_pane(&mut tree, Pane::AudioMixer);
+    insert_hidden_pane(&mut tree, Pane::Animator);
     #[cfg(any(target_os = "linux", windows))]
     insert_hidden_pane(&mut tree, Pane::Agent);
     tree
@@ -206,6 +210,7 @@ pub(super) fn side_by_side_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::Timeline);
     insert_hidden_pane(&mut tree, Pane::ScriptPanels);
     insert_hidden_pane(&mut tree, Pane::AudioMixer);
+    insert_hidden_pane(&mut tree, Pane::Animator);
     #[cfg(any(target_os = "linux", windows))]
     insert_hidden_pane(&mut tree, Pane::Agent);
     tree
@@ -343,6 +348,7 @@ fn repair_tree(value: &serde_json::Value) -> Option<Tree<Pane>> {
                 Pane::Timeline,
                 Pane::ScriptPanels,
                 Pane::AudioMixer,
+                Pane::Animator,
                 #[cfg(any(target_os = "linux", windows))]
                 Pane::Agent,
             ] {
@@ -775,6 +781,11 @@ impl ComponentWorkspace {
             Pane::AudioMixer => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                     self.audio_mixer_pane(ui, env.blocked || env.transform_active);
+                });
+            }
+            Pane::Animator => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.animator_graph_pane(ui, env.blocked || env.transform_active);
                 });
             }
             #[cfg(any(target_os = "linux", windows))]
@@ -1452,6 +1463,7 @@ impl ComponentWorkspace {
             (Action::ToggleTimeline, Pane::Timeline),
             (Action::ToggleScriptPanels, Pane::ScriptPanels),
             (Action::ToggleAudioMixer, Pane::AudioMixer),
+            (Action::ToggleAnimator, Pane::Animator),
             #[cfg(any(target_os = "linux", windows))]
             (Action::ToggleAgent, Pane::Agent),
         ] {
@@ -2610,6 +2622,13 @@ impl ComponentWorkspace {
                                 },
                             );
                             self.restore_previewed_values(previewed);
+                            if let Some(id) =
+                                crate::scene_editor::component_animator_rows::take_graph_request(
+                                    ui.ctx(),
+                                )
+                            {
+                                self.open_animator_graph(id);
+                            }
                             submit |= edits.submit;
                             if let Some((index, component_menu::Action::OpenHelp)) = edits.menu {
                                 if let Some(anchor) = self

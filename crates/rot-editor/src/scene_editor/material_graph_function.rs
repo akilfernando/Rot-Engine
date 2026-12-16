@@ -372,9 +372,11 @@ impl Draft {
                 self.disconnect(id);
             }
             function = self.function.take().expect("put back above");
-            self.selected = self
+            let kept = self
+                .canvas
                 .selected
                 .filter(|&index| index < self.graph.nodes.len());
+            self.canvas.select_only(kept);
             changed = true;
         }
         if ui

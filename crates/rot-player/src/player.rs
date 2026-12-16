@@ -40,6 +40,8 @@ mod hud_controls;
 mod input_modes_sample_tests;
 mod kept;
 #[cfg(test)]
+mod kept_music_sample_tests;
+#[cfg(test)]
 mod lens_sample_tests;
 #[cfg(test)]
 mod loading_screen_sample_tests;
@@ -617,6 +619,7 @@ impl PlayerApp {
             net.scene_ready();
             candidate.net = Some(net);
         }
+        candidate.carry_audio(&mut self.audio);
         candidate.physical_input_owned = self.physical_input_owned;
         let next_keys = std::mem::replace(
             &mut candidate.action_keys,
@@ -4726,6 +4729,7 @@ return {
                                     events: Vec::new(),
                                     looping: true,
                                     speed: 1.0,
+                                    position: None,
                                 },
                                 rot_scene::AnimatorState {
                                     name: "Run".into(),
@@ -4734,6 +4738,7 @@ return {
                                     events: Vec::new(),
                                     looping: true,
                                     speed: 1.0,
+                                    position: None,
                                 },
                             ],
                             transitions: vec![rot_scene::AnimatorTransition {

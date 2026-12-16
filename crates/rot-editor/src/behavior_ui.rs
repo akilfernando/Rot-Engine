@@ -2219,6 +2219,9 @@ pub(super) struct RuntimeUi {
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     /// Mute Audio on the Game view, given to each new worker.
     audio_muted: bool,
+    /// A test's Play renders its sound into memory.
+    #[cfg(test)]
+    offline_audio: bool,
     /// The Game view's Language preview, given to each new Play.
     preview_language: Option<String>,
     /// The Audio Mixer pane's Mute and Solo, given to each new worker.
@@ -2881,6 +2884,26 @@ impl RuntimeUi {
         }
     }
 
+    /// Have Play render its sound into memory, a tick each time it
+    /// publishes, so the test hears nothing and can read each voice.
+    #[cfg(test)]
+    pub(super) fn render_audio_offline(&mut self) {
+        self.offline_audio = true;
+        if let Some(worker) = &self.worker {
+            worker.render_audio_offline();
+        }
+    }
+
+    /// Each Audio Source voice the running Play holds: seconds into its
+    /// clip, and paused.
+    #[cfg(test)]
+    pub(super) fn audio_sources_in_play(
+        &self,
+    ) -> Option<std::collections::BTreeMap<String, (f64, bool)>> {
+        let worker = self.worker.as_ref()?;
+        Some(worker.audio_report(worker.current_key())?.sources)
+    }
+
     #[cfg(test)]
     pub(super) fn inject_audio_peaks(&self, peaks: std::collections::BTreeMap<String, f32>) {
         if let Some(worker) = &self.worker {
@@ -2947,6 +2970,10 @@ impl RuntimeUi {
             worker.observe_pad_slots(self.input_control.pad_slots);
             worker.set_audio_muted(self.audio_muted);
             worker.set_audio_monitor(self.bus_monitor.clone());
+            #[cfg(test)]
+            if self.offline_audio {
+                worker.render_audio_offline();
+            }
             self.worker = Some(worker);
         }
         Ok(())
