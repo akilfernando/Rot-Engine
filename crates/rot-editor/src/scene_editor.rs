@@ -50,6 +50,7 @@ mod documentation;
 mod frame_debugger;
 #[cfg(test)]
 mod gpu_shutdown_tests;
+mod graph_canvas;
 mod hud_commands;
 mod hud_interaction;
 mod lighting_viewport;
