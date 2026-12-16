@@ -291,27 +291,22 @@ impl View {
         let kind_width = 110.0_f32.min(width * 0.25);
         let size_width = 120.0_f32.min(width * 0.25);
         let name_width = (width - kind_width - size_width - 16.0).max(40.0);
+        let row_height = ui.spacing().interact_size.y;
+        let heading = |text: Text| egui::Label::new(egui::RichText::new(text.plain()).strong());
         ui.horizontal(|ui| {
-            ui.add_sized(
-                [name_width, 0.0],
-                egui::Label::new(egui::RichText::new(Text::ProfileMemoryName.plain()).strong()),
-            );
-            ui.add_sized(
-                [kind_width, 0.0],
-                egui::Label::new(egui::RichText::new(Text::ProfileMemoryKind.plain()).strong()),
-            );
+            cell(ui, name_width, row_height, heading(Text::ProfileMemoryName));
+            cell(ui, kind_width, row_height, heading(Text::ProfileMemoryKind));
             let size = if self.comparing() {
                 Text::ProfileMemoryChange
             } else {
                 Text::ProfileMemorySize
             };
-            ui.label(egui::RichText::new(size.plain()).strong());
+            ui.add(heading(size));
         });
         if rows.is_empty() {
             ui.label(Text::ProfileMemoryNoRows.plain());
             return;
         }
-        let row_height = ui.spacing().interact_size.y;
         egui::ScrollArea::vertical()
             .id_salt("profiler-memory-rows")
             .auto_shrink([false, true])
@@ -320,10 +315,8 @@ impl View {
                     ui.horizontal(|ui| {
                         let key = row_key(*kind, name, asset.as_deref());
                         let selected = self.selected.as_deref() == Some(key.as_str());
-                        let label = egui::Button::selectable(selected, name.as_str())
-                            .truncate()
-                            .min_size(egui::vec2(name_width, 0.0));
-                        let response = ui.add_sized([name_width, row_height], label);
+                        let label = egui::Button::selectable(selected, name.as_str()).truncate();
+                        let response = cell(ui, name_width, row_height, label);
                         let response = match (asset, kind) {
                             (Some(id), _) => response.on_hover_text(format!(
                                 "{id}\n{}",
@@ -343,12 +336,22 @@ impl View {
                                 self.reveal = Some(id.clone());
                             }
                         }
-                        ui.add_sized([kind_width, row_height], egui::Label::new(kind.label()));
+                        cell(ui, kind_width, row_height, egui::Label::new(kind.label()));
                         ui.label(size.as_str());
                     });
                 }
             });
     }
+}
+
+/// One left-aligned table cell of a fixed width.
+fn cell(ui: &mut egui::Ui, width: f32, height: f32, widget: impl egui::Widget) -> egui::Response {
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(egui::vec2(width, height), layout, |ui| {
+        ui.set_width(width);
+        ui.add(widget)
+    })
+    .inner
 }
 
 fn snapshot_combo(
