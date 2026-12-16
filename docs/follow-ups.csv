@@ -538,7 +538,7 @@ Particles and effects,not verified,"Noise and Sub Emitters were not tried from a
 Particles and effects,flaw,"When Play destroys a sub emitter's target, the source system's settings change, which restarts its live trails once",P5B-177,small,open
 Audio,not verified,"Nobody has listened to the Audio Mixer's Mute and Solo or watched its meters move on a real device; tests render offline and inject peaks",P5B-179,user,open
 Audio,left out,"The Audio Mixer has no bus add, rename or remove (the Audio page has them), no decibel scale, no editing during Play and no peak readout through MCP",P5B-179,small,open
-Visual scripting,left out,"UI Text set through Set Component Property is not cut to 16 KiB; a longer value stops the script with set_text's error",P5B-180,small,open
+Visual scripting,left out,"Set Component Property does not cut Text past 16 KiB, Input Field text past its length or a Sprite frame past the last; the setter's error stops the script",P5B-180,small,open
 Visual scripting,left out,"The editor warns of a missing component only for the script's own object, not for Object variables, Other or Current Object",P5B-180,small,open
 Visual scripting,not verified,"Whether a Timeline or Animation Player track on the same field overrides a Set Component Property in the same tick",P5B-180,small,open
 Visual scripting,not verified,"A Component Property read of Audio Source volume while a fade runs (the Lua getter gives the fading level)",P5B-180,small,open
@@ -847,3 +847,9 @@ Game UI,left out,"Input Field selection tint and caret colour are fixed (Unity's
 Game UI,flaw,"Input Field caret blinks 30 ticks on, 30 off at any fixed tick length, and can stay dark while the editor's Pause stops ticks",P5B-222,small,open
 Game UI,left out,"Input Field has no triple click, no Ctrl+Z inside the field and no IME composition; word moves stop at word ends as in egui, not Windows-style word starts",P5B-222,package,open
 Game UI,not verified,"No screenshot of an Input Field selection with the caret mid-text: the Game view takes keys and pointer only in a focused window, and ui_drive ran hidden",P5B-222,small,done
+Visual scripting,left out,"A Collider has no Lua handle, so neither scripts nor Set Component Property can switch it on or off",P5B-232,package,open
+Visual scripting,left out,"Enabled has a Lua getter but no setter on Joint, Nav Agent, Timeline, Animation Player, Rigid Body and Character Controller, so it is not settable",P5B-232,package,open
+Visual scripting,left out,"Dropdown value has no runtime field: Lua counts options from 1 while the file counts from 0, and set_value raises past the last option",P5B-232,small,open
+Visual scripting,left out,"Animator speed has no runtime field: assigning 0 raises an error and the catalog's playback_speed gives no range to hold it to",P5B-232,small,open
+Visual scripting,flaw,"Runtime field kinds and ranges are written in rot-assets, which cannot read the catalog in rot-scene; a rot-scene test holds them equal",P5B-232,small,open
+Visual scripting,not verified,"Nobody has picked the new Set Component Property and Component Property fields by hand in the editor; only tests and injected input",P5B-232,user,open
