@@ -66,6 +66,7 @@ fn cube_group(instances: Vec<Instance>) -> DrawGroup {
         emissive: None,
         occlusion: None,
         layers: Default::default(),
+        layer_normals: Default::default(),
         lod_bounds: None,
         occluder_hint: Default::default(),
         mesh: None,

@@ -4,6 +4,12 @@
 //! A material without layers puts its `shader_textures` at 7 and 8, which
 //! its surface shader reads as `texture_a` and `texture_b`.
 use super::material_gpu::{BindingKey, LAYER_TILING_WORD, PARAMETER_WORDS};
+
+/// The word after layers 1 to 3's tiling: their normal strengths, coded as
+/// 1 + a + 201 b + 201² c for strengths a, b and c in hundredths (0 to 200),
+/// a strength of 0 for a layer without a normal map, and 0 for a material
+/// without any. The value is exact in an f32.
+pub(super) const LAYER_NORMAL_WORD: usize = LAYER_TILING_WORD + 3;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -27,8 +33,64 @@ pub(super) fn parameters(material: &rot_scene::OpaqueMaterial) -> [u32; PARAMETE
                 *word = scale.to_bits();
             }
         }
+        words[LAYER_NORMAL_WORD] = normal_strengths(material).to_bits();
     }
     words
+}
+
+/// The normal strength code of the material's layers that have normal maps.
+fn normal_strengths(material: &rot_scene::OpaqueMaterial) -> f32 {
+    if (1..=3).all(|layer| material.terrain_layer_normal(layer).is_none()) {
+        return 0.0;
+    }
+    let hundredths = |layer: usize| {
+        if material.terrain_layer_normal(layer).is_some() {
+            (material
+                .terrain_layer_normal_strength(layer)
+                .clamp(0.0, 2.0)
+                * 100.0)
+                .round()
+        } else {
+            0.0
+        }
+    };
+    1.0 + hundredths(1) + 201.0 * hundredths(2) + 201.0 * 201.0 * hundredths(3)
+}
+
+/// Binding 10's words for a draw that reads `normals`: without any layer
+/// normal map bound, no strengths, so the shader skips the layer normals.
+pub(super) fn binding_parameters(
+    material: &rot_scene::OpaqueMaterial,
+    normals: &[Option<&str>; 3],
+) -> [u32; PARAMETER_WORDS] {
+    let mut words = parameters(material);
+    if normals.iter().all(Option::is_none) {
+        words[LAYER_NORMAL_WORD] = 0;
+    }
+    words
+}
+
+/// The layer normal map IDs of a draw's binding; none without complete UVs
+/// and tangents, or for a material without terrain layers.
+pub(super) fn normal_ids(
+    material: &rot_scene::OpaqueMaterial,
+    has_uvs_and_tangents: bool,
+) -> [Option<&str>; 3] {
+    std::array::from_fn(|index| {
+        material
+            .terrain_layer_normal(index + 1)
+            .filter(|_| has_uvs_and_tangents && index < material.terrain_layers.len())
+    })
+}
+
+/// The accepted textures behind a binding's layer normal map IDs.
+pub(super) fn normal_sources(
+    binding: &BindingKey<&str>,
+    textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+) -> [Option<Arc<rot_assets::Texture>>; 3] {
+    binding
+        .layer_normals
+        .map(|id| id.and_then(|id| textures.get(id)).cloned())
 }
 
 /// The layer texture IDs of a draw's binding, or its shader textures';

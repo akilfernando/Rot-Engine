@@ -60,6 +60,7 @@ fn measure(
             emissive: None,
             occlusion: None,
             layers: Default::default(),
+            layer_normals: Default::default(),
             mesh: None,
             range: 0..2,
             visible_range: 0..2,

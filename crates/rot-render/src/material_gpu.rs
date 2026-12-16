@@ -18,6 +18,9 @@ pub(super) struct BindingKey<Id = String> {
     /// Terrain layers 1 to 3, Base Color textures blended by vertex colour,
     /// or the surface shader's own two textures.
     pub layers: [Option<Id>; 3],
+    /// Terrain layers 1 to 3's normal maps. Any one makes binding 4 the
+    /// material's normal stack.
+    pub layer_normals: [Option<Id>; 3],
     pub missing_roughness: bool,
     pub missing_metallic: bool,
     pub missing_normal: bool,
@@ -50,6 +53,7 @@ impl BindingKey<&str> {
             emissive: self.emissive.map(str::to_owned),
             occlusion: self.occlusion.map(str::to_owned),
             layers: self.layers.map(|id| id.map(str::to_owned)),
+            layer_normals: self.layer_normals.map(|id| id.map(str::to_owned)),
             missing_roughness: self.missing_roughness,
             missing_metallic: self.missing_metallic,
             missing_normal: self.missing_normal,
@@ -77,6 +81,7 @@ impl BindingKey {
             emissive: self.emissive.as_deref(),
             occlusion: self.occlusion.as_deref(),
             layers: self.layers.each_ref().map(Option::as_deref),
+            layer_normals: self.layer_normals.each_ref().map(Option::as_deref),
             missing_roughness: self.missing_roughness,
             missing_metallic: self.missing_metallic,
             missing_normal: self.missing_normal,
@@ -117,6 +122,7 @@ pub(super) struct MaterialTextureInputs<'a> {
     pub emissive: Option<&'a Arc<rot_assets::Texture>>,
     pub occlusion: Option<&'a Arc<rot_assets::Texture>>,
     pub layers: [Option<&'a Arc<rot_assets::Texture>>; 3],
+    pub layer_normals: [Option<&'a Arc<rot_assets::Texture>>; 3],
 }
 
 #[cfg(test)]
@@ -260,6 +266,67 @@ impl GpuTexture {
         }
     }
 
+    /// A terrain's normal stack: four array layers with their mips.
+    fn stack(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        stack: &super::terrain_normals::Stack,
+    ) -> Self {
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("terrain layer normal stack"),
+            size: wgpu::Extent3d {
+                width: stack.width,
+                height: stack.height,
+                depth_or_array_layers: 4,
+            },
+            mip_level_count: stack.layers[0].len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let mut bytes = 0;
+        for (layer, mips) in stack.layers.iter().enumerate() {
+            for (level, pixels) in mips.iter().enumerate() {
+                let width = (stack.width >> level).max(1);
+                let height = (stack.height >> level).max(1);
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &texture,
+                        mip_level: level as u32,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: layer as u32,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    pixels,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(width * 4),
+                        rows_per_image: None,
+                    },
+                    wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                bytes += pixels.len() as u64;
+            }
+        }
+        Self {
+            view: array_view(&texture),
+            array_view: array_view(&texture),
+            _texture: texture,
+            bytes,
+            source: None,
+        }
+    }
+
     fn solid(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -302,8 +369,9 @@ pub(super) const LAYER_TILING_WORD: usize = 16;
 fn parameter_buffer(device: &wgpu::Device, bits: &[u32; PARAMETER_WORDS]) -> wgpu::Buffer {
     use wgpu::util::DeviceExt;
     // A key stores zero for a multiplier of 1, so default keys stay zero.
+    // The last word holds the layers' normal strengths, where zero is none.
     let mut contents = *bits;
-    for word in &mut contents[LAYER_TILING_WORD..] {
+    for word in &mut contents[LAYER_TILING_WORD..LAYER_TILING_WORD + 3] {
         if *word == 0 {
             *word = 1.0_f32.to_bits();
         }
@@ -342,9 +410,44 @@ fn resolve_secondary<'a>(
     }
 }
 
+type StackKey = [Option<String>; 4];
+type StackSources = [Option<Weak<rot_assets::Texture>>; 4];
+
+/// The normal stack a binding reads at binding 4, if it has any layer
+/// normal map: its key and sources. Sources that are not usable normal
+/// maps are left out and read flat.
+fn stack_request<'a>(
+    key: &BindingKey,
+    inputs: &MaterialTextureInputs<'a>,
+) -> Option<(StackKey, [Option<&'a Arc<rot_assets::Texture>>; 4])> {
+    let layer = |index: usize| {
+        key.layer_normals[index]
+            .as_ref()
+            .zip(inputs.layer_normals[index])
+            .filter(|(_, source)| super::terrain_normals::usable(source))
+    };
+    if (0..3).all(|index| layer(index).is_none()) {
+        return None;
+    }
+    let base = key
+        .normal
+        .as_ref()
+        .filter(|_| !key.missing_normal)
+        .zip(inputs.normal)
+        .filter(|(_, source)| super::terrain_normals::usable(source));
+    let slots = [base, layer(0), layer(1), layer(2)];
+    Some((
+        slots.map(|slot| slot.map(|(id, _)| id.clone())),
+        slots.map(|slot| slot.map(|(_, source)| source)),
+    ))
+}
+
 pub(super) struct MaterialGpu {
     pub layout: wgpu::BindGroupLayout,
     textures: BTreeMap<String, GpuTexture>,
+    /// Terrain normal stacks by their four source IDs (the Normal map,
+    /// then layers 1 to 3), each with the sources it was built from.
+    stacks: BTreeMap<StackKey, (StackSources, GpuTexture)>,
     bindings: BTreeMap<BindingKey, wgpu::BindGroup>,
     samplers: Vec<wgpu::Sampler>,
     pub camera_bindings: BTreeMap<BindingKey, wgpu::BindGroup>,
@@ -366,21 +469,26 @@ pub(super) struct MaterialGpu {
 /// A retired generation holds only GPU handles and Weak identity stamps.
 pub(super) struct Generation {
     textures: BTreeMap<String, GpuTexture>,
+    stacks: Vec<GpuTexture>,
     _bindings: BTreeMap<BindingKey, wgpu::BindGroup>,
 }
 impl Generation {
     pub fn bytes(&self) -> u64 {
-        self.textures.values().map(|gpu| gpu.bytes).sum()
+        self.textures.values().map(|gpu| gpu.bytes).sum::<u64>()
+            + self.stacks.iter().map(|gpu| gpu.bytes).sum::<u64>()
     }
 }
 pub(super) struct Plan<'a> {
     requested: BTreeMap<&'a BindingKey, MaterialTextureInputs<'a>>,
     sources: BTreeMap<&'a str, &'a Arc<rot_assets::Texture>>,
     invalid: BTreeSet<&'a str>,
+    /// A terrain normal stack is to be built or dropped.
+    stacks_changed: bool,
 }
 impl Plan<'_> {
     pub fn changed(&self, gpu: &MaterialGpu) -> bool {
-        gpu.textures.len() != self.sources.len()
+        self.stacks_changed
+            || gpu.textures.len() != self.sources.len()
             || self
                 .sources
                 .iter()
@@ -522,6 +630,7 @@ impl MaterialGpu {
         Self {
             layout,
             textures: BTreeMap::new(),
+            stacks: BTreeMap::new(),
             bindings: BTreeMap::new(),
             samplers,
             camera_bindings: BTreeMap::new(),
@@ -575,6 +684,7 @@ impl MaterialGpu {
     pub fn generation(&self) -> Generation {
         Generation {
             textures: self.textures.clone(),
+            stacks: self.stacks.values().map(|(_, gpu)| gpu.clone()).collect(),
             _bindings: self.bindings.clone(),
         }
     }
@@ -680,10 +790,20 @@ impl MaterialGpu {
             invalid.extend(sources.keys().copied());
             sources.clear();
         }
+        let mut wanted = BTreeSet::new();
+        let mut stacks_changed = false;
+        for (key, inputs) in &requested {
+            if let Some((stack_key, stack_sources)) = stack_request(key, inputs) {
+                stacks_changed |= !self.stack_current(&stack_key, &stack_sources);
+                wanted.insert(stack_key);
+            }
+        }
+        stacks_changed |= self.stacks.len() != wanted.len();
         Plan {
             requested,
             sources,
             invalid,
+            stacks_changed,
         }
     }
     #[cfg(test)]
@@ -707,6 +827,7 @@ impl MaterialGpu {
             requested,
             sources,
             invalid,
+            ..
         } = plan;
         let old_count = self.textures.len();
         self.textures
@@ -724,6 +845,37 @@ impl MaterialGpu {
             }
         }
         let mut uploads = Uploads::default();
+        // Terrain normal stacks: kept while a requested binding reads one
+        // and its sources are unchanged, otherwise built again.
+        let mut wanted = BTreeSet::new();
+        let mut rebuilt = BTreeSet::new();
+        let mut stale = Vec::new();
+        for (key, inputs) in &requested {
+            let Some((stack_key, stack_sources)) = stack_request(key, inputs) else {
+                continue;
+            };
+            if !wanted.contains(&stack_key) {
+                let identity = stack_sources.map(|source| source.map(Arc::downgrade));
+                if !self.stack_current(&stack_key, &stack_sources) {
+                    let stack = super::terrain_normals::build(stack_sources);
+                    let gpu = GpuTexture::stack(device, queue, &stack);
+                    uploads.count += 1;
+                    uploads.bytes += gpu.bytes;
+                    self.source_generation += 1;
+                    self.stacks.insert(stack_key.clone(), (identity, gpu));
+                    rebuilt.insert(stack_key.clone());
+                }
+                wanted.insert(stack_key.clone());
+            }
+            // A binding made with an older stack is made again.
+            if rebuilt.contains(&stack_key) {
+                stale.push((*key).clone());
+            }
+        }
+        for key in stale {
+            self.bindings.remove(&key);
+        }
+        self.stacks.retain(|key, _| wanted.contains(key));
         for (id, source) in sources {
             if self.matches(id, source) {
                 continue;
@@ -798,15 +950,22 @@ impl MaterialGpu {
             &self.textures,
             &self.metallic_white,
         );
-        let normal = &resolve_secondary(
-            &key.normal,
-            inputs.normal,
-            key.missing_normal,
-            TextureRole::Normal,
-            &self.textures,
-            &self.normal_flat,
-        )
-        .array_view;
+        let normal = match stack_request(key, &inputs)
+            .and_then(|(stack_key, _)| self.stacks.get(&stack_key))
+        {
+            Some((_, stack)) => &stack.array_view,
+            None => {
+                &resolve_secondary(
+                    &key.normal,
+                    inputs.normal,
+                    key.missing_normal,
+                    TextureRole::Normal,
+                    &self.textures,
+                    &self.normal_flat,
+                )
+                .array_view
+            }
+        };
         let emissive = resolve_secondary_view(
             &key.emissive,
             inputs.emissive,
@@ -893,8 +1052,27 @@ impl MaterialGpu {
             + self.occlusion_white.bytes
     }
 
+    fn stack_current(
+        &self,
+        key: &StackKey,
+        sources: &[Option<&Arc<rot_assets::Texture>>; 4],
+    ) -> bool {
+        self.stacks.get(key).is_some_and(|(built, _)| {
+            built
+                .iter()
+                .zip(sources)
+                .all(|(old, new)| match (old, new) {
+                    (Some(old), Some(new)) => Weak::ptr_eq(old, &Arc::downgrade(new)),
+                    (None, None) => true,
+                    _ => false,
+                })
+        })
+    }
+
     pub fn bytes(&self) -> u64 {
-        self.fallback_bytes() + self.textures.values().map(|gpu| gpu.bytes).sum::<u64>()
+        self.fallback_bytes()
+            + self.textures.values().map(|gpu| gpu.bytes).sum::<u64>()
+            + self.stacks.values().map(|(_, gpu)| gpu.bytes).sum::<u64>()
     }
 }
 
