@@ -3,11 +3,12 @@
 use super::component_field;
 use super::component_game_ui::texture_field;
 use super::ComponentWorkspace;
+use crate::scene_editor::combo_focus::ComboFocus;
 use crate::scene_editor::component_workspace::component_inspector::AddComponent;
 use crate::workspace::Action;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
-use rot_assets::AssetStore;
+use rot_assets::{AssetKind, AssetStatus, AssetStore, TextureRole};
 use rot_scene::component_scene::{Component, ObjectNode};
 use rot_scene::decal::Decal;
 use rot_scene::{SceneError, Transform};
@@ -55,6 +56,33 @@ pub(in crate::scene_editor) fn fields(
         0.05,
         Decal::SORTING_ORDER,
     );
+    normal_map_field(ui, &mut value.normal_texture, assets);
+    if value.normal_texture.is_some() {
+        number_with_tip(
+            ui,
+            Text::DecalNormalStrength,
+            Text::DecalNormalStrengthTip,
+            &mut value.normal_strength,
+            0.01,
+            Decal::NORMAL_STRENGTH,
+        );
+    }
+    number_with_tip(
+        ui,
+        Text::Roughness,
+        Text::DecalRoughnessTip,
+        &mut value.roughness,
+        0.01,
+        Decal::ROUGHNESS,
+    );
+    number_with_tip(
+        ui,
+        Text::Metallic,
+        Text::DecalMetallicTip,
+        &mut value.metallic,
+        0.01,
+        0.0..=1.0,
+    );
     if legacy_display {
         ui.weak(Text::DecalSurfaceHdrOnly.plain());
     }
@@ -67,11 +95,112 @@ fn number<N: component_field::FieldNumber>(
     speed: f64,
     range: RangeInclusive<N>,
 ) {
+    number_with_tip(ui, label, label, value, speed, range);
+}
+
+fn number_with_tip<N: component_field::FieldNumber>(
+    ui: &mut egui::Ui,
+    label: Text,
+    tip: Text,
+    value: &mut N,
+    speed: f64,
+    range: RangeInclusive<N>,
+) {
     ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
         component_field::number(ui, value, label, speed, range)
             .labelled_by(id)
-            .on_hover_text(label.plain());
+            .on_hover_text(tip.plain());
     });
+}
+
+/// Whether `id` names a texture imported as Linear data, the kind a decal's
+/// Normal Map is read as. Without the project's assets nothing is known.
+fn is_data(assets: Option<&AssetStore>, id: &str) -> Option<bool> {
+    let store = assets?;
+    store.asset_info(id)?;
+    Some(
+        store
+            .texture(id)
+            .is_some_and(|texture| texture.role == TextureRole::Data),
+    )
+}
+
+/// The Normal Map picker: every ready texture, Linear data first, and a
+/// note under it while the chosen one is not Linear data.
+fn normal_map_field(ui: &mut egui::Ui, texture: &mut Option<String>, assets: Option<&AssetStore>) {
+    let mut chosen = false;
+    ui_kit::property_row_with_label(ui, Text::DecalNormalMap.plain(), |ui, label| {
+        use super::{asset_panel::AssetDrag, component_declared_properties::ReferenceKind};
+        let caption = texture
+            .as_deref()
+            .map(|id| {
+                assets
+                    .and_then(|store| store.asset_info(id))
+                    .map_or(id, |info| {
+                        info.source.rsplit('/').next().unwrap_or(&info.source)
+                    })
+            })
+            .unwrap_or(Text::ComponentNoTexture.plain());
+        let focus = ComboFocus::capture(ui, "decal-normal-map");
+        let response = egui::ComboBox::from_id_salt("decal-normal-map")
+            .width(ui.available_width())
+            .truncate()
+            .selected_text(caption)
+            .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(texture.is_none(), Text::ComponentNoTexture.plain())
+                    .clicked()
+                {
+                    *texture = None;
+                    chosen = true;
+                    ui.close();
+                }
+                let Some(store) = assets else {
+                    return;
+                };
+                let mut listed: Vec<_> = store
+                    .infos()
+                    .filter(|info| {
+                        info.kind == AssetKind::Texture && info.status == AssetStatus::Ready
+                    })
+                    .collect();
+                listed.sort_by_key(|info| is_data(assets, &info.id) != Some(true));
+                for info in listed {
+                    if ui
+                        .selectable_label(texture.as_ref() == Some(&info.id), &info.source)
+                        .clicked()
+                    {
+                        *texture = Some(info.id.clone());
+                        chosen = true;
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(label)
+            .on_hover_text(Text::DecalNormalMapTip.plain());
+        focus.restore(ui, &response, chosen);
+        if let Some(drag) = response.dnd_hover_payload::<AssetDrag>() {
+            if let Some(id) = drag
+                .reference_id(assets, ReferenceKind::Asset)
+                .filter(|id| assets.and_then(|store| store.texture(id)).is_some())
+            {
+                if AssetDrag::released(ui, &response).is_some() {
+                    *texture = Some(id.to_owned());
+                    chosen = true;
+                }
+            }
+        }
+    });
+    if let Some(id) = texture.as_deref() {
+        if is_data(assets, id) == Some(false) {
+            ui.weak(Text::DecalNormalMapNotData.plain())
+                .on_hover_text(Text::DecalNormalMapTip.plain());
+        }
+    }
+    if chosen {
+        component_field::note(ui, Text::DecalNormalMap);
+    }
 }
 
 /// Add Component offers Decal only to an object without a renderer, Water

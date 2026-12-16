@@ -149,7 +149,7 @@ Materials,Tint a surface with painted vertex colors,Vertex color in shader,Verte
 Materials,Preview a material on a sample shape while editing it,Material Inspector preview,Material Editor viewport,common,done,"Sphere, Cube or Plane preview in the material, instance and graph editors (P5B-156)"
 Materials,Change a material's color or values from script at runtime,Material.SetColor,Dynamic Material Instance,common,done,MeshRenderer:set_material_value per object; maps and shader not changeable (P5B-156)
 Materials,Swap an object's material from script,Renderer.material,Set Material,common,done,MeshRenderer:set_material with a material script property (P5B-156)
-Materials,Project a texture onto surfaces as a decal,Decal Projector,Decal Actor,common,partial,Base color only; no normal or roughness decals or decals on blended surfaces (P5B-105)
+Materials,Project a texture onto surfaces as a decal,Decal Projector,Decal Actor,common,done,Colour normal map roughness and metallic decals on opaque surfaces (P5B-105 and 227); not on blended ones
 Materials,"Use clear coat, sheen, transmission or subsurface",Lit shader features (HDRP),Shading Models,advanced,none,KHR_materials_clearcoat is refused on import
 Materials,Add height-map parallax to a surface,Height Map,Bump Offset,advanced,none,
 Shaders,Build a custom surface look by wiring nodes,Shader Graph,Material Editor,common,done,"26 node kinds with noise and a Normal output; Float and Color values only (P5B-204)"

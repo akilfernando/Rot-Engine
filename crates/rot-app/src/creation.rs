@@ -495,11 +495,26 @@ impl DrawDependencies {
                 ));
             }
         }
-        // A lookup table is read as stored, so it is packaged as Linear data.
-        if let Some(id) = scene
+        // A lookup table and a decal's Normal Map are read as stored, so
+        // they are packaged as Linear data.
+        for (id, use_name) in scene
             .post_process
             .as_ref()
             .and_then(|post| post.color_lookup.texture.as_ref())
+            .map(|id| (id, "Lookup table"))
+            .into_iter()
+            .chain(
+                documents()
+                    .flat_map(|scene| scene.objects.iter())
+                    .flat_map(|object| &object.components)
+                    .filter_map(|component| match &component.kind {
+                        Component::Decal(decal) => decal
+                            .normal_texture
+                            .as_ref()
+                            .map(|id| (id, "Decal Normal Map")),
+                        _ => None,
+                    }),
+            )
         {
             if dependencies.meshes.contains(id)
                 || dependencies.lod_meshes.contains(id)
@@ -509,7 +524,7 @@ impl DrawDependencies {
                     .is_some_and(|role| role != TextureRole::Data)
             {
                 return Err(format!(
-                    "Lookup table texture {id} requires the Linear data import role."
+                    "{use_name} texture {id} requires the Linear data import role."
                 ));
             }
         }
@@ -1761,6 +1776,52 @@ mod tests {
             .unwrap()
             .texture_roles
             .is_empty());
+    }
+
+    #[test]
+    fn a_decal_normal_map_is_a_linear_data_dependency() {
+        use rot_scene::component_scene::{Component, ComponentInstance};
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("dents")).unwrap()).unwrap();
+        let decal = |texture: &str| rot_scene::decal::Decal {
+            texture: Some(texture.into()),
+            normal_texture: Some("crack-normal".into()),
+            ..Default::default()
+        };
+        scene.objects = vec![rot_scene::component_scene::ObjectNode {
+            tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
+            id: "floor-crack".into(),
+            name: "Crack".into(),
+            enabled: true,
+            parent: None,
+            transform: Default::default(),
+            components: vec![ComponentInstance {
+                id: "crack".into(),
+                enabled: true,
+                kind: Component::Decal(decal("crack")),
+            }],
+        }];
+        assert_eq!(
+            DrawDependencies::from_components(&scene)
+                .unwrap()
+                .texture_roles,
+            [
+                ("crack".into(), TextureRole::BaseColor),
+                ("crack-normal".into(), TextureRole::Data)
+            ]
+            .into()
+        );
+        // The same texture as a decal's colour and its Normal Map is refused.
+        scene.objects[0].components[0].kind = Component::Decal(decal("crack-normal"));
+        let Err(error) = DrawDependencies::from_components(&scene) else {
+            panic!("one texture as colour and normal map was accepted");
+        };
+        assert_eq!(
+            error,
+            "Decal Normal Map texture crack-normal requires the Linear data import role."
+        );
     }
 
     #[test]

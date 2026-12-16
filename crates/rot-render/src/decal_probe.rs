@@ -335,3 +335,207 @@ fn decal_gpu_probe() {
         );
     }
 }
+
+/// A 16 by 16 Linear data normal map with one ridge down its middle: the
+/// left half leans toward −X, the right half toward +X, as the two sides of
+/// a ridge running along Z.
+pub(super) fn ridge() -> Arc<rot_assets::Texture> {
+    let mut mips = Vec::new();
+    let mut side = 16_u32;
+    while side > 0 {
+        let bytes = (0..side * side)
+            .flat_map(|index| {
+                // (±0.6, 0, 0.8) as stored: (n + 1) / 2; flat at 1 by 1.
+                if side == 1 {
+                    [128, 128, 255, 255]
+                } else if index % side < side / 2 {
+                    [51, 128, 230, 255]
+                } else {
+                    [204, 128, 230, 255]
+                }
+            })
+            .collect();
+        mips.push(rot_assets::TextureMip {
+            width: side,
+            height: side,
+            bytes,
+        });
+        side /= 2;
+    }
+    let role = rot_assets::TextureRole::Data;
+    let texture = rot_assets::Texture {
+        sampling: Default::default(),
+        role,
+        format: rot_assets::TextureFormat::for_role(role),
+        width: 16,
+        height: 16,
+        mips,
+    };
+    rot_assets::validate_texture(&texture).unwrap();
+    Arc::new(texture)
+}
+
+/// The probe's floor under a sun turned `sun` (Euler radians), with
+/// `decals` as in [`frame`].
+fn lit_frame(sun: [f32; 3], decals: &[(&str, [f32; 3], &str)]) -> SceneDrawFrame {
+    let mut objects = vec![
+        format!(
+            r#"{{"id":"sun","name":"sun","enabled":true,"parent":null,
+            "transform":{{"translation":[0,0,0],"rotation":{sun:?},"scale":[1,1,1]}},
+            "components":[{{"id":"sun-light","enabled":true,"type":"light","color":[1,1,1],
+            "intensity":1.0,"kind":{{"type":"directional"}}}}]}}"#
+        ),
+        grey_box("floor", [0.0, -0.05, 0.0], [10.0, 0.1, 10.0]),
+    ];
+    for (id, translation, fields) in decals {
+        objects.push(object(
+            id,
+            *translation,
+            [1.0; 3],
+            &format!(r#"{{"id":"{id}-decal","enabled":true,"type":"decal",{fields}}}"#),
+        ));
+    }
+    let file = format!(
+        r#"{{"format":"rot-scene","format_version":23,"scene":{{
+        "id":"decal-lit-probe","objects":[{}],"background":[0,0,0],
+        "display":{{"type":"surface_hdr","exposure_stops":0.0}},
+        "sky":{{"zenith":[0.1,0.28,0.72],"horizon":[0.58,0.74,0.9],
+        "ground":[0.2,0.18,0.15],"intensity":1.0}}}}}}"#,
+        objects.join(",")
+    );
+    let scene = ComponentScene::read_json(file.as_bytes()).unwrap();
+    ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap()
+}
+
+/// Draw `frame` once its textures and shaders are in, as
+/// [`decal_gpu_probe`] does, and return the image.
+fn settled(
+    harness: &Harness,
+    frame: &SceneDrawFrame,
+    textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+    pose: TransformCameraPose,
+) -> Vec<u8> {
+    for _ in 0..200 {
+        harness.draw_from(frame, textures, false, ShadingMode::Lit, pose);
+        if !maintain_assets(&harness.render, &harness.context).unwrap() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    harness
+        .render
+        .renderer
+        .write()
+        .callback_resources
+        .get_mut::<Resources>()
+        .unwrap()
+        .surface_banks
+        .finish_pending();
+    harness.draw_from(frame, textures, true, ShadingMode::Lit, pose)
+}
+
+fn brightness([r, g, b]: [i32; 3]) -> i32 {
+    r + g + b
+}
+
+/// Straight down at the floor: +X right, −Z up the image.
+fn above() -> TransformCameraPose {
+    camera([0.0, 5.0, 0.0], Vec3::NEG_Y, Vec3::NEG_Z)
+}
+
+#[test]
+#[ignore = "offscreen Vulkan decal normal map readback"]
+fn decal_normal_map_gpu_probe() {
+    let textures = BTreeMap::from([("ridge".to_owned(), ridge())]);
+    // A low sun from +X: the ridge's right side faces it, its left side
+    // faces away. No Base Color texture: the decal paints its Color.
+    let sun = [-0.5, std::f32::consts::FRAC_PI_2, 0.0];
+    let grey = r#""color":[0.6,0.6,0.6,1],"size":[2,1,2]"#;
+    let ridged = format!(r#"{grey},"normal_texture":"ridge""#);
+    let level = format!(r#"{grey},"normal_texture":"ridge","normal_strength":0"#);
+    let red = r#""color":[1,0,0,1],"size":[2,1,2],"normal_texture":"ridge""#;
+    let view = above();
+    for samples in [1, 4] {
+        let harness = Harness::new(SIZE, samples);
+        let image = |fields: &str| {
+            settled(
+                &harness,
+                &lit_frame(sun, &[("mark", [0.0; 3], fields)]),
+                &textures,
+                view,
+            )
+        };
+        let bare = settled(&harness, &lit_frame(sun, &[]), &textures, view);
+        let flat = image(grey);
+        let ridged = image(&ridged);
+        let level = image(&level);
+        let red = image(red);
+        for (name, image) in [("flat", &flat), ("ridged", &ridged), ("level", &level)] {
+            dump(&format!("normal-{name}-{samples}x"), image);
+        }
+        let at = |image: &[u8], x: f32| pixel(image, project(&view, Vec3::new(x, 0.0, 0.2)));
+        let (lit, away) = (0.5, -0.5);
+        // The flat decal shows: it paints its grey over the floor.
+        assert!(
+            distance(at(&bare, lit), at(&flat, lit)) > 20,
+            "{samples}x flat: {:?} -> {:?}",
+            at(&bare, lit),
+            at(&flat, lit)
+        );
+        // The side facing the sun is brighter than the flat decal, the
+        // side facing away darker.
+        let [flat_lit, flat_away] = [lit, away].map(|x| brightness(at(&flat, x)));
+        let [ridge_lit, ridge_away] = [lit, away].map(|x| brightness(at(&ridged, x)));
+        assert!(
+            ridge_lit > flat_lit + 30 && ridge_away + 30 < flat_away,
+            "{samples}x ridge: lit {flat_lit} -> {ridge_lit}, away {flat_away} -> {ridge_away}"
+        );
+        // Normal Strength 0 draws as the flat decal.
+        for x in [lit, away, 0.0, 0.9, -0.9] {
+            let (a, b) = (at(&flat, x), at(&level, x));
+            assert!(
+                distance(a, b) <= 3,
+                "{samples}x strength 0 at {x}: {a:?} vs {b:?}"
+            );
+        }
+        // Outside the box the frame is unchanged.
+        for x in [-1.5, 1.5] {
+            assert_eq!(at(&bare, x), at(&ridged, x), "{samples}x outside at {x}");
+        }
+        // A normal-only decal without a texture shows its Color.
+        let [r, g, b] = at(&red, lit);
+        assert!(r > g + 40 && r > b + 40, "{samples}x red: {:?}", [r, g, b]);
+    }
+}
+
+#[test]
+#[ignore = "offscreen Vulkan decal roughness readback"]
+fn decal_roughness_gpu_probe() {
+    let textures = BTreeMap::new();
+    // The sun straight down and the camera straight down: a glossy decal
+    // reflects it into the camera at its centre.
+    let sun = [-std::f32::consts::FRAC_PI_2, 0.0, 0.0];
+    let view = above();
+    for samples in [1, 4] {
+        let harness = Harness::new(SIZE, samples);
+        let image = |roughness: f32| {
+            let fields =
+                format!(r#""color":[0.2,0.2,0.2,1],"size":[2,1,2],"roughness":{roughness}"#);
+            settled(
+                &harness,
+                &lit_frame(sun, &[("mark", [0.0; 3], &fields)]),
+                &textures,
+                view,
+            )
+        };
+        let (wet, matte) = (image(0.1), image(0.9));
+        dump(&format!("shine-wet-{samples}x"), &wet);
+        dump(&format!("shine-matte-{samples}x"), &matte);
+        let centre = project(&view, Vec3::new(0.0, 0.0, 0.0));
+        let (wet, matte) = (pixel(&wet, centre), pixel(&matte, centre));
+        assert!(
+            brightness(wet) > brightness(matte) + 150,
+            "{samples}x highlight: wet {wet:?}, matte {matte:?}"
+        );
+    }
+}

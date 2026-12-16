@@ -222,6 +222,10 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("fade", &[T::DecalFade]),
             f("sorting_layer", &[T::SortingLayer]),
             f("sorting_order", &[T::SpriteSortingOrder]),
+            f("normal_texture", &[T::DecalNormalMap]),
+            w("normal_strength", &[T::DecalNormalStrength], "Normal Map is set"),
+            f("roughness", &[T::Roughness]),
+            f("metallic", &[T::Metallic]),
         ],
     },
     Entry {

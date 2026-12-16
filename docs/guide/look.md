@@ -795,7 +795,8 @@ stripes, checks, gradients or a grid in world space.
     returns the opaque surface seen through the pixel `offset` whole pixels
     from `world` (+x right, +y down), `object_position(world)` turns a
     world point into the mesh's own space, and `texture_a_grad(uv, dx, dy)`
-    reads `texture_a` with the UV's change per pixel given. Decals are
+    reads `texture_a` with the UV's change per pixel given;
+    `texture_b_grad(uv, dx, dy)` does the same for `texture_b`. Decals are
     built this way.
 14. To shade by the angle you see a surface from, call
     `view_direction(world)`. It returns the unit vector from that point
@@ -938,14 +939,27 @@ it. It needs no geometry of its own.
    far side, and how gently it fades on surfaces turned away from the
    projection; a wall parallel to it shows nothing.
 4. Where decals overlap, the higher **Sorting Order** draws on top.
+5. **Normal Map** makes the surface under the decal look dented, such as
+   a crack, a tyre track or a bullet hole. Pick a normal map imported as
+   **Linear data**; the Inspector says so when the picked texture is
+   another kind. It is projected as the Texture is, its top toward −Z.
+   **Normal Strength** sets how far it bends the surface; 0 is flat. The
+   bend fades with the decal's alpha.
+6. **Roughness** sets how glossy the decal is lit: low for a wet patch
+   that catches the light, high (0.9, the default) for matte paint or a
+   scorch mark. **Metallic** lights it as metal.
 
-A decal is lit and shadowed at the surface under it, as a rough matte
-layer facing the way that surface faces; it has no normal or roughness
-map of its own. It shows with the **Surface HDR** display; Legacy SDR
-draws no decals. It does not show on blended surfaces such as water.
-Open the
+A decal is lit and shadowed at the surface under it. A decal paints its
+own colour over the surface: it cannot read the surface's colour,
+roughness or normal map, so a puddle is a dark, glossy decal rather than
+the floor made wet. Without a Texture it paints its **Color** alone, so
+a normal-map-only dent shows in the Color you give it. It shows with the
+**Surface HDR** display; Legacy SDR draws no decals. It does not show on
+blended surfaces such as water. Open the
 [decals sample](../../examples/content/decals/decals.scene.json) for
-arrows up a ramp and a scorch mark across a crate.
+arrows up a ramp and a scorch mark across a crate, and its
+[crack and puddle](../../examples/content/decals/crack-and-puddle.scene.json)
+scene for a dented crack and a wet patch.
 
 ## Make variants of a material
 

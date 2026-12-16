@@ -145,9 +145,9 @@ Prefabs,flaw,A build with a missing inner prefab goes ahead with the saved objec
 Prefabs,flaw,The nested-prefabs sample is rough: the awning floats above the counter and the second lantern sits at the stall origin,P5B-104,small,done
 Prefabs,not verified,Nested prefabs with a real AI client (a built game was seen in P5B-121),P5B-104,small,open
 Prefabs,left out,A Hierarchy icon for prefab instances (P5B-145 marks them with italic names and a text tag),,small,open
-Materials,left out,"Decals: normal-map and roughness decals, decals on blended surfaces, receiving layers, Legacy SDR",P5B-105,package,open
+Materials,left out,"Decals: decals on blended surfaces, receiving layers, Legacy SDR",P5B-105,package,open
 Materials,flaw,"Clicking inside a decal's box in the Scene view selects the decal, not the surface under it",P5B-105,small,done
-Materials,not verified,Decal cost: every scene pipeline's fragment stage now reads the instance buffer and each decal pixel does 8 depth reads; the render benchmark was not run,P5B-105,small,open
+Materials,not verified,"Decal cost: each decal pixel calls scene_position 25 times in the source; measured under load only (see the P5B-227 row), never on a quiet machine",P5B-105,small,open
 Materials,not verified,The decal probe catches large wrong-mip jumps only; no real AI client was run,P5B-105,small,open
 Animation,left out,"Root motion: a script callback for the change, networked root motion",P5B-106,package,open
 Animation,not verified,"Root motion on a skinned mesh, in a blend-tree state in a sample, and onto a Kinematic body",P5B-106,small,done
@@ -882,3 +882,9 @@ Prefabs,flaw,A changed field the base no longer has is dropped with a Console wa
 Prefabs,left out,The Canvas view still refuses moving a rect transform on a prefab part,P5B-231,small,open
 Prefabs,not verified,"The Console warning for a changed field the base no longer has was not seen after a real Save Prefab or an editor refresh; rot-scene tests only",P5B-231,small,open
 Prefabs,not verified,"The built nested-prefabs sample was checked by its cooked scene, not by running the game and looking at the Fire Brazier",P5B-231,small,open
+Materials,not verified,Nobody has judged the dented crack and wet patch decals in the decals sample by eye; only probes and screenshots were read,P5B-227,user,open
+Materials,not verified,"Decal cost under load 14-18 (Intel Iris Xe, 1080p Scene pass): 10 plain 2.52 ms, 10 dented 2.60; 50 plain 2.81, 50 dented 2.91; none 1.10. Rerun decal_cost_timing quiet",P5B-227,small,open
+Materials,not verified,The decal normal-map shader and texture_b_grad were not compiled through naga's HLSL output for DX12; only Vulkan and Naga WGSL validation ran,P5B-227,small,open
+Materials,not verified,No real AI client set a decal's normal_texture or roughness; MCP was checked by an in-process round trip only,P5B-227,small,open
+Materials,flaw,"A decal lit as Dielectric picks up sky reflection the Legacy-lit floor lacks, so the sample's crack walls show a faint blue rim",P5B-227,small,open
+Materials,left out,Decal Metallic has no GPU probe; only its value reaching the material is tested,P5B-227,small,open

@@ -168,12 +168,16 @@ Projects a texture down onto the opaque surfaces inside a box. Inspector header:
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
-| Texture | `texture` | ID or null | Base Color texture asset ID projected onto the opaque surfaces inside the box; null shows nothing. The top of the texture faces the object's -Z. | None |
-| Color | `color` | RGBA | Multiplies the texture, alpha included. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| Texture | `texture` | ID or null | Base Color texture asset ID projected onto the opaque surfaces inside the box; null paints the color alone. The top of the texture faces the object's -Z. | None |
+| Color | `color` | RGBA | Multiplies the texture, alpha included. Channels 0..1. A decal paints its own color over the surface; it cannot read the surface's color. | `[1.0,1.0,1.0,1.0]` |
 | Size X, Size Y, Size Z | `size` | number[3] | The box [x, y, z] in scene units, each above 0 and at most 10000, before the object's scale, centred on the object. It projects along the object's local -Y onto its XZ plane, follows uneven ground and covers anything opaque inside it. One per object, not beside a mesh_renderer, sprite_renderer or water. Shows in the Surface HDR display only; not on blended surfaces. | `[1.0,1.0,1.0]` |
 | Fade | `fade` | number | 0..1, the share of the box depth over which it fades out at the far (-Y) side, and of the turn away over which it fades on surfaces not facing +Y; 0 is a hard edge. | `0.25` |
 | Sorting Layer | `sorting_layer` | integer | Sorting Layer ID, as sprite_renderer | `0` |
 | Sorting Order | `sorting_order` | integer | -32768..32767, as sprite_renderer: a higher order draws over a lower one where decals overlap | `0` |
+| Normal Map | `normal_texture` | ID or null | Normal map texture asset ID, imported as data_linear, projected as texture is: it bends the surface the decal lights, so a crack looks dented. null leaves the surface's own direction. | None |
+| Normal Strength (when Normal Map is set) | `normal_strength` | number | 0..2, how far normal_texture bends the surface; 0 is flat. Fades with the decal's alpha. | `1.0` |
+| Roughness | `roughness` | number | 0.08..1, how rough the decal is lit: low is glossy, such as a wet patch; high is matte. | `0.8999999761581421` |
+| Metallic | `metallic` | number | 0..1, how metallic the decal is lit. | `0.0` |
 
 ## Dropdown
 
