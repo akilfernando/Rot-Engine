@@ -223,8 +223,8 @@ Editor shell,left out,"Crash recovery offers Recover as New Scene but no Restore
 Lighting and shadows,flaw,"Quality levels have no editor preview: a creator sees Low, Medium or High only in Play or a build",dry run 2026-12-04,small,open
 Physics,not verified,"Vehicle wheels from the side (steer angle, spin, suspension travel) and the Wheels debug overlay were never seen on screen; tests only",P5B-115,small,done
 Physics,not verified,How the buggy sample feels with real keys or a gamepad; it was driven by a script and by tests,P5B-115,user,open
-Physics,left out,"Vehicle gears and an engine curve, anti-roll bars, handbrake and drift tuning, wheel particles and skid sounds, tracked or two-wheeled vehicles",P5B-115,package,open
-Physics,flaw,A Vehicle's top speed comes only from the Rigid Body's linear damping; there is no speed or power setting,P5B-115,small,open
+Physics,left out,"Vehicle anti-roll bars, drift tuning, wheel particles and skid sounds, tracked or two-wheeled vehicles",P5B-115,package,open
+Physics,flaw,A Vehicle's top speed comes only from the Rigid Body's linear damping; there is no speed or power setting,P5B-115,small,done
 Physics,not verified,"Three existing benches panicked under load in the vehicles helper's run (script updates, nav agents, triangle mesh); cause not examined",P5B-115,small,open
 Physics,not verified,Cost of 50 driving Vehicles against a like-for-like awake baseline on a quiet machine (0.22 to 0.27 ms a step measured under load),P5B-115,small,open
 AI workflow,not verified,"A graph made through MCP driven by a real held key in ordinary Play; the hidden test window never has focus, so only stepped input was checked",P5B-MCP-BEHAVIOR,user,open
@@ -847,3 +847,7 @@ Game UI,left out,"Input Field selection tint and caret colour are fixed (Unity's
 Game UI,flaw,"Input Field caret blinks 30 ticks on, 30 off at any fixed tick length, and can stay dark while the editor's Pause stops ticks",P5B-222,small,open
 Game UI,left out,"Input Field has no triple click, no Ctrl+Z inside the field and no IME composition; word moves stop at word ends as in egui, not Windows-style word starts",P5B-222,package,open
 Game UI,not verified,"No screenshot of an Input Field selection with the caret mid-text: the Game view takes keys and pointer only in a focused window, and ui_drive ran hidden",P5B-222,small,done
+Physics,not verified,Nobody has driven the buggy by hand with the new gearbox and handbrake or heard its engine sound; tests drove it with scripts,P5B-224,user,open
+Physics,left out,"Engine braking, a clutch and stalling, and free revving in neutral; revs sit at idle while the driving wheels are still",P5B-224,package,open
+Physics,not verified,The Vehicle Engine fields were not edited from a real AI client; MCP edit and inspect were checked in editor tests only,P5B-224,small,open
+Physics,not verified,"The buggy settles at 30.87 m/s on a long flat floor: 2.6% above the 30.08 m/s its top gear and maximum revs give; cause not examined",P5B-224,small,open

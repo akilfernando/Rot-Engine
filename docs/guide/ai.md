@@ -653,10 +653,13 @@ you do not need: each wheel takes `position` (the top of its spring in the
 object's space; the car faces `-Z`), and optionally `object` (a child
 object that shows the wheel), `radius`, `rest_length`, `stiffness` (N/m),
 `damping` (N·s/m), `grip`, `steers` and `drives`. The component takes
-`max_engine_force`, `max_brake_force` and `max_steer_degrees`. A wheel
-object cannot hold a `rigid_body` or a blocking `collider`.
-`scene_components_inspect` returns the fields. A script drives the car
-with `throttle`, `brake` and `steer` on `host.self:component("Vehicle")`;
+`max_engine_force`, `max_brake_force` and `max_steer_degrees`, and an
+optional `engine` (`{}` is the default engine and gearbox; the catalog
+lists its revs, `torque_curve`, `gears` and shift fields), which replaces
+`max_engine_force`. A wheel object cannot hold a `rigid_body` or a
+blocking `collider`. `scene_components_inspect` returns the fields. A
+script drives the car with `throttle`, `brake`, `steer` and `handbrake`
+on `host.self:component("Vehicle")` and reads `rpm` and `gear`;
 see [Drive a car with a Vehicle](physics.md#drive-a-car-with-a-vehicle).
 `behavior_runtime_step` and `behavior_runtime_inspect` show where it goes.
 

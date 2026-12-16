@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 96 open rows of size `user` in
+This covers all 97 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (81 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (82 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 248 minutes of checks plus
+  grouped so each project is opened once. About 250 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 96 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11 and S2 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, S2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -286,6 +286,7 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. **Play**, click **Game**, and drive with W/S, A/D and Space (or the triggers, left stick and South). 2. Cross the bumps and climb the ramp to the finish.
 - Works (feel): Steering and throttle respond at once and stop on release. The buggy takes the bumps without flipping, climbs the ramp, and the green banner rises at the finish.
 - Fault: Keys stick, the response is delayed, it flips on small bumps, it cannot climb, or it has no reverse.
+- Also covers (P5B-224): "Nobody has driven the buggy by hand with the new gearbox and handbrake or heard its engine sound; tests drove it with scripts". While here (2 min, needs an editor from main after P5B-224, and sound): hold W from rest on the flat and listen; then hold Left Shift at speed while steering. Works: the engine note rises, drops at each of three gear changes and rises again, and the buggy stops gaining speed in top gear; the handbrake locks the rear wheels and the buggy slows hard or slides while the front wheels still steer. Fault: no engine sound, a note that never drops, a stall between gears you can feel, or a handbrake that does nothing.
 
 ### G7. Networking — Editor Play with a live peer; Controlled By seen on screen (5 min)
 - Open: `~/rot-hands-on/net-session`, `session.scene.json`. **File → Build…** to `builds/net-session`.

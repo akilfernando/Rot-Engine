@@ -464,8 +464,8 @@ fn a_live_edit_keeps_inputs_and_wheel_spin() {
     assert_eq!(after.vehicle_wheel_spins("car-vehicle"), spins);
 }
 
-/// 50 cars driving in circles on open ground, against the same 50 bodies
-/// with no Vehicle. Run with
+/// 50 cars driving in circles on open ground, with and without Engines,
+/// against the same 50 bodies with no Vehicle. Run with
 /// `cargo test --release -p rot-behavior --lib bench_50_vehicles -- --ignored --nocapture`.
 #[test]
 #[ignore = "benchmark"]
@@ -473,7 +473,7 @@ fn bench_50_vehicles() {
     use std::time::Instant;
     let template = scene(None);
     let car = template.objects.iter().position(|o| o.id == "car").unwrap();
-    let fleet = |vehicles: bool| {
+    let fleet = |vehicles: bool, engines: bool| {
         let mut scene = template.clone();
         scene.objects.retain(|o| o.id == "floor");
         for i in 0..50 {
@@ -490,6 +490,9 @@ fn bench_50_vehicles() {
             for part in &mut body.components {
                 part.id = rename(&part.id);
                 if let Component::Vehicle(vehicle) = &mut part.kind {
+                    if engines {
+                        vehicle.engine = Some(Default::default());
+                    }
                     for id in rot_scene::vehicle::wheel_objects_mut(vehicle) {
                         *id = rename(id);
                     }
@@ -511,9 +514,11 @@ fn bench_50_vehicles() {
         scene.validate().unwrap();
         scene
     };
-    let measure = |vehicles: bool| {
+    let measure = |vehicles: bool, engines: bool| {
         let mut engine = engine();
-        let mut runtime = engine.reset_component(&fleet(vehicles), 0).unwrap();
+        let mut runtime = engine
+            .reset_component(&fleet(vehicles, engines), 0)
+            .unwrap();
         if vehicles {
             let writes = (0..50)
                 .map(|i| {
@@ -521,6 +526,7 @@ fn bench_50_vehicles() {
                         throttle: Some(1.0),
                         brake: None,
                         steer: Some(0.5),
+                        ..Default::default()
                     };
                     (format!("car-vehicle-{i:02}"), write)
                 })
@@ -550,10 +556,12 @@ fn bench_50_vehicles() {
             samples[samples.len() * 95 / 100],
         )
     };
-    let (bodies_p50, bodies_p95) = measure(false);
-    let (cars_p50, cars_p95) = measure(true);
+    let (bodies_p50, bodies_p95) = measure(false, false);
+    let (cars_p50, cars_p95) = measure(true, false);
+    let (geared_p50, geared_p95) = measure(true, true);
     eprintln!(
         "BENCH_50_VEHICLES engine_p50={cars_p50:.3}ms engine_p95={cars_p95:.3}ms \
+         engines_on_p50={geared_p50:.3}ms engines_on_p95={geared_p95:.3}ms \
          bodies_only_p50={bodies_p50:.3}ms bodies_only_p95={bodies_p95:.3}ms"
     );
 }
@@ -561,3 +569,6 @@ fn bench_50_vehicles() {
 fn speed_of(runtime: &Runtime, component: &str) -> f64 {
     physics(runtime).vehicle_speed(component).unwrap()
 }
+
+#[path = "vehicle_engine_tests.rs"]
+mod engine_tests;

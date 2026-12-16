@@ -5,7 +5,11 @@ use super::{combo_focus::ComboFocus, component_field};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::ObjectNode;
-use rot_scene::vehicle::{Vehicle, Wheel, MAX_STEER_DEGREES, MAX_WHEELS};
+use rot_scene::vehicle::{
+    Engine, Vehicle, Wheel, MAX_GEARS, MAX_RATIO, MAX_RPM, MAX_SHIFT_TIME, MAX_STEER_DEGREES,
+    MAX_WHEELS,
+};
+use std::ops::RangeInclusive;
 
 /// The id of a picker item in the last frame, for keyboard tests.
 #[cfg(test)]
@@ -94,14 +98,18 @@ pub(super) fn fields(
     component_id: &str,
     objects: &[ObjectNode],
 ) {
-    number(
-        ui,
-        Text::VehicleEngineForce,
-        Text::VehicleEngineForceTip,
-        &mut vehicle.max_engine_force,
-        50.0,
-        1.0e6,
-    );
+    ui.add_enabled_ui(vehicle.engine.is_none(), |ui| {
+        number(
+            ui,
+            Text::VehicleEngineForce,
+            Text::VehicleEngineForceTip,
+            &mut vehicle.max_engine_force,
+            50.0,
+            1.0e6,
+        );
+    })
+    .response
+    .on_disabled_hover_text(Text::VehicleEngineForceUnused.plain());
     number(
         ui,
         Text::VehicleBrakeForce,
@@ -118,6 +126,7 @@ pub(super) fn fields(
         0.5,
         MAX_STEER_DEGREES,
     );
+    engine_fields(ui, &mut vehicle.engine);
 
     let children: Vec<&ObjectNode> = objects
         .iter()
@@ -245,6 +254,186 @@ pub(super) fn fields(
         component_field::note(ui, Text::VehicleAddWheel);
     }
     ui.weak(Text::VehiclePlayOnly.plain());
+}
+
+/// A number row whose value stays in `range`.
+fn ranged(
+    ui: &mut egui::Ui,
+    label: Text,
+    tip: Text,
+    value: &mut f32,
+    speed: f64,
+    range: RangeInclusive<f32>,
+) {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, row| {
+        component_field::number(ui, value, label, speed, range)
+            .labelled_by(row)
+            .on_hover_text(tip.plain());
+    });
+}
+
+fn button(ui: &mut egui::Ui, label: Text, tip: Text, enabled: bool, refused: Text) -> bool {
+    let response = ui
+        .add_enabled(enabled, egui::Button::new(label.plain()))
+        .on_hover_text(tip.plain())
+        .on_disabled_hover_text(refused.plain());
+    crate::editor_theme::paint_focus_ring(ui, &response);
+    #[cfg(test)]
+    component_field::remember_test_field(ui, label, response.id);
+    response.clicked()
+}
+
+/// The Engine switch and, while it is on, its revs, torque curve, gears
+/// and shift points.
+fn engine_fields(ui: &mut egui::Ui, engine: &mut Option<Engine>) {
+    let mut on = engine.is_some();
+    checkbox(ui, Text::VehicleEngine, Text::VehicleEngineTip, &mut on);
+    if on != engine.is_some() {
+        *engine = on.then(Engine::default);
+    }
+    let Some(engine) = engine else {
+        return;
+    };
+    ui.indent("vehicle-engine", |ui| engine_rows(ui, engine));
+    fit(engine);
+}
+
+fn engine_rows(ui: &mut egui::Ui, engine: &mut Engine) {
+    use super::component_workspace::script_curve_field::{curve_field_within, CurveLimits};
+    let max = engine.max_rpm;
+    ranged(
+        ui,
+        Text::VehicleIdleRpm,
+        Text::VehicleIdleRpmTip,
+        &mut engine.idle_rpm,
+        10.0,
+        span(0.0, max - 1.0),
+    );
+    ranged(
+        ui,
+        Text::VehicleMaxRpm,
+        Text::VehicleMaxRpmTip,
+        &mut engine.max_rpm,
+        10.0,
+        span((engine.idle_rpm + 1.0).min(MAX_RPM), MAX_RPM),
+    );
+    let before = engine.torque_curve.clone();
+    curve_field_within(
+        ui,
+        Text::VehicleTorqueCurve.plain(),
+        &mut engine.torque_curve,
+        CurveLimits {
+            time: (0.0, f64::from(engine.max_rpm)),
+            value: (0.0, 1.0e9),
+        },
+        Text::VehicleTorqueCurveTip,
+    );
+    if engine.torque_curve != before {
+        component_field::note(ui, Text::VehicleTorqueCurve);
+    }
+    for (index, ratio) in engine.gears.iter_mut().enumerate() {
+        let title = Text::VehicleGearTitle
+            .plain()
+            .replace("{number}", &(index + 1).to_string());
+        ui.push_id(("vehicle-gear", index), |ui| {
+            ui_kit::property_row_with_label(ui, &title, |ui, row| {
+                component_field::number(ui, ratio, Text::VehicleGearRatio, 0.01, 0.01..=MAX_RATIO)
+                    .labelled_by(row)
+                    .on_hover_text(Text::VehicleGearRatioTip.plain());
+            });
+        });
+    }
+    let count = engine.gears.len();
+    ui.horizontal(|ui| {
+        if button(
+            ui,
+            Text::VehicleAddGear,
+            Text::VehicleAddGearTip,
+            count < MAX_GEARS,
+            Text::VehicleGearLimit,
+        ) {
+            // A higher gear: three quarters of the last one's ratio.
+            let last = engine.gears.last().copied().unwrap_or(1.0);
+            engine.gears.push((last * 0.75).max(0.01));
+            component_field::note(ui, Text::VehicleAddGear);
+        }
+        if button(
+            ui,
+            Text::VehicleRemoveGear,
+            Text::VehicleRemoveGearTip,
+            count > 1,
+            Text::VehicleLastGear,
+        ) {
+            engine.gears.pop();
+            component_field::note(ui, Text::VehicleRemoveGear);
+        }
+    });
+    ranged(
+        ui,
+        Text::VehicleReverseRatio,
+        Text::VehicleReverseRatioTip,
+        &mut engine.reverse_ratio,
+        0.01,
+        0.01..=MAX_RATIO,
+    );
+    ranged(
+        ui,
+        Text::VehicleFinalDrive,
+        Text::VehicleFinalDriveTip,
+        &mut engine.final_drive,
+        0.01,
+        0.01..=MAX_RATIO,
+    );
+    ranged(
+        ui,
+        Text::VehicleShiftUpRpm,
+        Text::VehicleShiftUpRpmTip,
+        &mut engine.shift_up_rpm,
+        10.0,
+        span(engine.idle_rpm + 1.0, engine.max_rpm),
+    );
+    ranged(
+        ui,
+        Text::VehicleShiftDownRpm,
+        Text::VehicleShiftDownRpmTip,
+        &mut engine.shift_down_rpm,
+        10.0,
+        span(engine.idle_rpm, engine.shift_up_rpm - 1.0),
+    );
+    ranged(
+        ui,
+        Text::VehicleShiftTime,
+        Text::VehicleShiftTimeTip,
+        &mut engine.shift_time,
+        0.01,
+        0.0..=MAX_SHIFT_TIME,
+    );
+}
+
+/// Keeps the revs in order after an edit, in the same Undo step: idle
+/// below the maximum, shift up from idle to the maximum, shift down from
+/// idle to below shift up. Values already in order are left alone.
+fn fit(engine: &mut Engine) {
+    if engine.idle_rpm > engine.max_rpm - 1.0 {
+        engine.idle_rpm = (engine.max_rpm - 1.0).max(0.0);
+    }
+    if engine.shift_up_rpm > engine.max_rpm {
+        engine.shift_up_rpm = engine.max_rpm;
+    }
+    if engine.shift_up_rpm < engine.idle_rpm + 1.0 {
+        engine.shift_up_rpm = (engine.idle_rpm + 1.0).min(engine.max_rpm);
+    }
+    if engine.shift_down_rpm > engine.shift_up_rpm - 1.0 {
+        engine.shift_down_rpm = engine.shift_up_rpm - 1.0;
+    }
+    if engine.shift_down_rpm < engine.idle_rpm {
+        engine.shift_down_rpm = engine.idle_rpm;
+    }
+}
+
+/// `low..=high`, or just `low` when `high` is below it.
+fn span(low: f32, high: f32) -> RangeInclusive<f32> {
+    low..=high.max(low)
 }
 
 /// A new wheel copies the last one's settings one wheelbase step behind it,

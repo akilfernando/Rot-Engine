@@ -2009,10 +2009,15 @@ that names the Vehicle.
 
 | Signature | Behavior and limits |
 | --- | --- |
-| `Vehicle.throttle` | Engine force as a share of Max Engine Force, in `[-1, 1]`; negative drives in reverse. Assign a finite number; it is clamped to the range. Reads include a value set earlier in the same tick. |
+| `Vehicle.throttle` | Engine force as a share of Max Engine Force, in `[-1, 1]`; negative drives in reverse. With an Engine it is a share of the torque curve at the current revs; throttle against the gear brakes, and with automatic shifting negative throttle near rest selects reverse and positive selects first. Assign a finite number; it is clamped to the range. Reads include a value set earlier in the same tick. |
 | `Vehicle.brake` | Brake force as a share of Max Brake Force, in `[0, 1]`. Assign a finite number; it is clamped. |
 | `Vehicle.steer` | Steering as a share of Max Steer, in `[-1, 1]`; positive turns right. Assign a finite number; it is clamped. |
 | `Vehicle.speed` | Signed speed along the car's forward in metres per second, as the last physics step left it; negative when reversing. Read only. |
+| `Vehicle.handbrake` | `true` locks the wheels that do not steer; they stop turning and take no engine force. Assign `true` or `false`; anything else raises an error. Starts `false`. |
+| `Vehicle.rpm` | Engine revs per minute, as the last physics step left them: the driving wheels' speed through the gear, held between Idle RPM and Max RPM. `0` without an Engine. Read only. |
+| `Vehicle.gear` | The current gear: `-1` reverse, `0` neutral, `1` first and up. Reads include a shift made earlier in the same tick. `0` without an Engine. Read only; use `Vehicle:shift`. |
+| `Vehicle.automatic` | `true` (the default) lets the Engine shift up at Shift Up RPM, down at Shift Down RPM and between reverse and first near rest. `false` holds the gear until `Vehicle:shift`. Assign `true` or `false`; anything else raises an error. |
+| `Vehicle:shift(gear)` | Changes to `gear`, a whole number from `-1` to the number of gears, at the tick's commit; the engine does not push for Shift Time. Raises an error for a gear that does not exist and for a Vehicle without an Engine. |
 | `Vehicle:wheel(index)` | Wheel `index`, from `1`, as the last physics step left it: a table with `grounded` (Boolean), `compression` (metres the spring is shorter than its rest length) and `ground` (the Object the wheel stands on, or `nil`). Returns `nil` for an index out of range. |
 
 ## Attach a file through MCP

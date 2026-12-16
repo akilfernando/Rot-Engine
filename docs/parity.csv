@@ -264,7 +264,7 @@ Physics,Continuous collision for fast objects,Collision Detection: Continuous,CC
 Physics,Shared friction and bounce assets with combine rules,Physic Material,Physical Material,common,done,Physics Material files hold friction bounce and combine rules; Colliders share them (P5B-212)
 Physics,See colliders and contacts while playing,Physics Debugger,Show Collision,common,done,
 Physics,A ragdoll from a rigged character,Ragdoll Wizard,Physics Asset,common,done,P5B-111
-Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,partial,P5B-115; no gears or engine curve
+Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,done,Ray-cast wheels with an engine torque curve and up to 8 gears and a handbrake (P5B-115 and 224)
 Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,none,
 Physics,Cloth,Cloth component,Chaos Cloth,advanced,none,
 Physics,Breakable objects,,Chaos Destruction,advanced,none,

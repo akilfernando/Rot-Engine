@@ -205,7 +205,7 @@
             "enabled": true,
             "type": "rigid_body",
             "mass": 900.0,
-            "linear_damping": 0.45
+            "linear_damping": 0.05
           },
           {
             "id": "buggy-box",
@@ -230,7 +230,6 @@
             "id": "buggy-vehicle",
             "enabled": true,
             "type": "vehicle",
-            "max_engine_force": 6500.0,
             "max_steer_degrees": 28.0,
             "wheels": [
               {
@@ -281,7 +280,34 @@
                 "damping": 4000.0,
                 "drives": true
               }
-            ]
+            ],
+            "engine": {
+              "max_rpm": 6500.0,
+              "torque_curve": {
+                "keys": [
+                  {
+                    "time": 1000.0,
+                    "value": 80.0
+                  },
+                  {
+                    "time": 4000.0,
+                    "value": 100.0
+                  },
+                  {
+                    "time": 6500.0,
+                    "value": 85.0
+                  }
+                ]
+              },
+              "gears": [
+                6.0,
+                3.8,
+                2.7,
+                2.0
+              ],
+              "final_drive": 4.3,
+              "shift_up_rpm": 5800.0
+            }
           },
           {
             "id": "buggy-driver",
@@ -294,6 +320,14 @@
               "enabled": true,
               "properties": {}
             }
+          },
+          {
+            "id": "buggy-engine-sound",
+            "enabled": true,
+            "type": "audio_source",
+            "clip": "vehicle-engine",
+            "volume": 0.4,
+            "looping": true
           }
         ]
       },

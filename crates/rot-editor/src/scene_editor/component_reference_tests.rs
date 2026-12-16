@@ -710,6 +710,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("max_brake_force", &[T::VehicleBrakeForce]),
             f("max_steer_degrees", &[T::VehicleSteer]),
             f("wheels", &[T::VehicleAddWheel, T::VehicleWheelObject, T::VehicleWheelPosition, T::VehicleWheelRadius, T::VehicleWheelRestLength, T::VehicleWheelStiffness, T::VehicleWheelDamping, T::VehicleWheelGrip, T::VehicleWheelSteers, T::VehicleWheelDrives]),
+            f("engine", &[T::VehicleEngine, T::VehicleIdleRpm, T::VehicleMaxRpm, T::VehicleTorqueCurve, T::VehicleAddGear, T::VehicleRemoveGear, T::VehicleReverseRatio, T::VehicleFinalDrive, T::VehicleShiftUpRpm, T::VehicleShiftDownRpm, T::VehicleShiftTime]),
         ],
     },
     Entry {
