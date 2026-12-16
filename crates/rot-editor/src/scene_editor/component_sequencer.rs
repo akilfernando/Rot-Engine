@@ -363,6 +363,7 @@ impl ComponentWorkspace {
         let mut seek = None;
         let mut toggle = false;
         let mut record = None;
+        let mut new_track = None;
         if !unlocked {
             self.sequencer.recording = false;
         }
@@ -417,7 +418,17 @@ impl ComponentWorkspace {
             {
                 self.sequencer.curves = !self.sequencer.curves;
             }
+            new_track = new_track_menu(
+                ui,
+                &prepared.timeline,
+                &scene.objects,
+                playhead as f32,
+                can_edit,
+            );
         });
+        if let Some(track) = new_track {
+            prepared.timeline.property_tracks.push(track);
+        }
         if prepared.file_backed {
             ui.weak(Text::SequencerFileKeys.plain());
         }
@@ -500,6 +511,113 @@ impl ComponentWorkspace {
     }
 }
 
+/// The New Track menu: each field a Timeline can key, under its object and
+/// component, with a search box. A field that has a track, that its
+/// component's current kind or view does not use, or that is not keyable
+/// is shown dimmed with the reason. Returns the track picked, holding one
+/// key of the field's present value at `playhead`.
+fn new_track_menu(
+    ui: &mut egui::Ui,
+    timeline: &rot_scene::timeline::Timeline,
+    objects: &[rot_scene::component_scene::ObjectNode],
+    playhead: f32,
+    enabled: bool,
+) -> Option<rot_scene::timeline_property::TimelinePropertyTrack> {
+    use rot_scene::timeline_property::{self as property, TimelinePropertyKey};
+    let full = timeline.property_tracks.len() >= rot_scene::timeline::MAX_TIMELINE_TRACKS;
+    let mut added = None;
+    let menu = ui
+        .add_enabled_ui(enabled && !full, |ui| {
+            ui.menu_button(Text::SequencerNewTrack.plain(), |ui| {
+                let id = egui::Id::unique("sequencer-field-search");
+                let mut search: String = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+                ui.add(
+                    egui::TextEdit::singleline(&mut search)
+                        .hint_text(Text::SequencerFieldSearch.plain())
+                        .desired_width(260.0),
+                )
+                .on_hover_text(Text::SequencerFieldSearchHelp.plain());
+                let needle = search.trim().to_lowercase();
+                egui::ScrollArea::vertical()
+                    .max_height(360.0)
+                    .show(ui, |ui| {
+                        let mut shown = false;
+                        for object in objects {
+                            for part in &object.components {
+                                let kind = property::component_type(&part.kind);
+                                let heading = format!(
+                                    "{} · {}",
+                                    object.name,
+                                    crate::scene_editor::component_help::heading(&part.kind).plain()
+                                );
+                                let rows: Vec<_> = property::fields(kind)
+                                    .into_iter()
+                                    .filter_map(|(field, keyable)| {
+                                        let entry = rot_assets::runtime_fields::runtime_field(
+                                            kind, &field,
+                                        )?;
+                                        let text = format!("{heading} {} {field}", entry.label);
+                                        (needle.is_empty() || text.to_lowercase().contains(&needle))
+                                            .then_some((field, entry.label, keyable))
+                                    })
+                                    .collect();
+                                if rows.is_empty() {
+                                    continue;
+                                }
+                                shown = true;
+                                ui.label(egui::RichText::new(&heading).strong());
+                                for (field, label, keyable) in rows {
+                                    let taken = timeline.property_tracks.iter().any(|track| {
+                                        track.component == part.id && track.field == field
+                                    });
+                                    let present = property::read_field(part, &field);
+                                    let reason = match &keyable {
+                                        Err(reason) => Some(reason.to_string()),
+                                        Ok(_) if taken => {
+                                            Some(Text::TimelinePropertyTaken.plain().to_owned())
+                                        }
+                                        Ok(_) if present.is_none() => {
+                                            Some(Text::SequencerFieldUnused.plain().to_owned())
+                                        }
+                                        Ok(_) => None,
+                                    };
+                                    let item = ui
+                                        .add_enabled(reason.is_none(), egui::Button::new(label))
+                                        .on_hover_text(&field)
+                                        .on_disabled_hover_text(reason.unwrap_or_default());
+                                    if item.clicked() {
+                                        if let Some(value) = present {
+                                            added = Some(property::TimelinePropertyTrack {
+                                                target: object.id.clone(),
+                                                component: part.id.clone(),
+                                                field: field.clone(),
+                                                keys: vec![TimelinePropertyKey {
+                                                    time: playhead,
+                                                    value,
+                                                    ease: Default::default(),
+                                                    curve: None,
+                                                }],
+                                            });
+                                        }
+                                        ui.close();
+                                    }
+                                }
+                            }
+                        }
+                        if !shown {
+                            ui.weak(Text::SequencerNoFields.plain());
+                        }
+                    });
+                ui.data_mut(|data| data.insert_temp(id, search));
+            })
+            .response
+        })
+        .inner;
+    menu.on_hover_text(Text::SequencerNewTrackHelp.plain())
+        .on_disabled_hover_text(Text::SequencerNewTrackHelp.plain());
+    added
+}
+
 /// The Record toggle: filled with the red accent while on.
 fn record_button(ui: &mut egui::Ui, on: bool, enabled: bool) -> egui::Response {
     let text = egui::RichText::new(Text::SequencerRecord.plain());
@@ -526,7 +644,9 @@ fn record_button(ui: &mut egui::Ui, on: bool, enabled: bool) -> egui::Response {
 impl ComponentWorkspace {
     /// While Record is on, add or update the key at the playhead for each
     /// object in `edits` whose transform changed and that has a track on the
-    /// pinned Timeline, so the keys commit with the move as one Undo step.
+    /// pinned Timeline, and for each keyable field that changed on an object
+    /// in it (adding the field's Property Track when it has none), so the
+    /// keys commit with the edit as one Undo step.
     /// The Timeline's own object is merged into its entry when it is in
     /// `edits`. Edits from AI apps never come through here.
     pub(super) fn record_keys(&mut self, edits: &mut Vec<rot_scene::component_scene::ObjectNode>) {
@@ -561,11 +681,12 @@ impl ComponentWorkspace {
         else {
             return;
         };
-        let before: std::collections::HashMap<&str, &rot_scene::Transform> = scene
-            .objects
-            .iter()
-            .map(|object| (object.id.as_str(), &object.transform))
-            .collect();
+        let before: std::collections::HashMap<&str, &rot_scene::component_scene::ObjectNode> =
+            scene
+                .objects
+                .iter()
+                .map(|object| (object.id.as_str(), object))
+                .collect();
         let time = self.sequencer.seconds as f32;
         let mut changed = false;
         let mut full = Vec::new();
@@ -573,12 +694,18 @@ impl ComponentWorkspace {
             let Some(before) = before.get(edit.id.as_str()) else {
                 continue;
             };
-            match timeline.record_pose(&edit.id, time, before, &edit.transform) {
-                RecordedKey::Added | RecordedKey::Updated => changed = true,
-                RecordedKey::Full => full.push(edit.name.clone()),
-                RecordedKey::NoTrack | RecordedKey::Unchanged => {}
+            // A changed keyable field takes a key on its Property Track too.
+            let fields = timeline.record_fields(time, before, edit);
+            let pose = timeline.record_pose(&edit.id, time, &before.transform, &edit.transform);
+            for recorded in fields.into_iter().chain([pose]) {
+                match recorded {
+                    RecordedKey::Added | RecordedKey::Updated => changed = true,
+                    RecordedKey::Full => full.push(edit.name.clone()),
+                    RecordedKey::NoTrack | RecordedKey::Unchanged => {}
+                }
             }
         }
+        full.dedup();
         if !full.is_empty() {
             self.console.push(
                 crate::console::Level::Warning,

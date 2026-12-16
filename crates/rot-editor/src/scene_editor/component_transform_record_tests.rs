@@ -290,3 +290,95 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
         }
     }
 }
+
+/// The lamp is in the Timeline through its Activation and has no Property
+/// Track: changing its light's Range in the Inspector with Record on adds
+/// the track with one key at the Playhead, and one Undo takes back both.
+#[test]
+fn a_light_range_change_while_recording_adds_its_track_and_key_in_one_undo_step() {
+    use rot_scene::timeline_property::TimelineValue;
+    let (_project, mut editor, _) = recording_editor(2.0);
+    editor.sequencer.recording = true;
+    let before_scene = editor.session.scene().clone();
+    let (_, before) = timeline_of(&before_scene);
+    let revision = editor.session.revision();
+    editor.select(Some("lamp".into()));
+    editor.rebuild_draft();
+    let light = editor
+        .draft
+        .as_mut()
+        .unwrap()
+        .components
+        .iter_mut()
+        .find(|part| part.id == "lamp-light")
+        .unwrap();
+    let Component::Light {
+        kind: rot_scene::LightKind::Point { range, .. },
+        ..
+    } = &mut light.kind
+    else {
+        panic!("the lamp is a point light");
+    };
+    *range = 3.0;
+    assert!(editor.apply());
+    assert_eq!(editor.session.revision(), revision + 1, "one revision");
+    let (_, after) = timeline_of(editor.session.scene());
+    assert_eq!(
+        after.property_tracks.len(),
+        before.property_tracks.len() + 1
+    );
+    let track = after.property_tracks.last().unwrap();
+    assert_eq!(
+        (
+            track.target.as_str(),
+            track.component.as_str(),
+            track.field.as_str()
+        ),
+        ("lamp", "lamp-light", "kind.range")
+    );
+    assert_eq!(track.keys.len(), 1);
+    assert_eq!(
+        (track.keys[0].time, &track.keys[0].value),
+        (2.0, &TimelineValue::Number(3.0))
+    );
+    assert_eq!(after.tracks, before.tracks, "no transform key");
+
+    // A second change at the same time updates that key.
+    editor.rebuild_draft();
+    if let Component::Light {
+        kind: rot_scene::LightKind::Point { range, .. },
+        ..
+    } = &mut editor
+        .draft
+        .as_mut()
+        .unwrap()
+        .components
+        .iter_mut()
+        .find(|part| part.id == "lamp-light")
+        .unwrap()
+        .kind
+    {
+        *range = 4.0;
+    }
+    assert!(editor.apply());
+    let (_, updated) = timeline_of(editor.session.scene());
+    let track = updated.property_tracks.last().unwrap();
+    assert_eq!(track.keys.len(), 1);
+    assert_eq!(track.keys[0].value, TimelineValue::Number(4.0));
+
+    editor.command(Action::Undo);
+    assert_eq!(timeline_of(editor.session.scene()).1, after);
+    editor.command(Action::Undo);
+    assert_eq!(editor.session.scene(), &before_scene, "one Undo per change");
+
+    // An object not in the Timeline is not keyed.
+    editor.select(Some("post-a".into()));
+    editor.rebuild_draft();
+    if let Component::MeshRenderer { tint, .. } =
+        &mut editor.draft.as_mut().unwrap().components[0].kind
+    {
+        *tint = [0.5, 0.5, 0.5, 1.0];
+    }
+    assert!(editor.apply());
+    assert_eq!(timeline_of(editor.session.scene()).1, before);
+}

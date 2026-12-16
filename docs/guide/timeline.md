@@ -186,19 +186,47 @@ are keyed at the Playhead. Only the numbers you change are keyed: the
 rest of the key comes from the track at that moment. So nudging a door
 up keys only its height, and its keyed rotation and scale stay.
 
+Changing a field the Timeline can key, such as a light's **Range**, on an
+object that is in the Timeline keys it too: the object has a track, a
+property track or an Activation, or one of its components has an Audio,
+Camera Cut or Animation entry. The field's property track gets a key at
+the Playhead, and is added at the end of the list when the field has none.
+The change and its key are one **Undo** step.
+
 Objects without a track move as usual and are not keyed; add a track
-first to key one. A track that already has 256 keys gets a warning in
-the Console and the move is kept. **Record** turns off when you press
+first to key one. A track that already has 256 keys, or a new field when
+the Timeline has 64 property tracks, gets a warning in the Console and the
+change is kept. **Record** turns off when you press
 **Play**, close the pane or pin another Timeline, and is unavailable
 while the Timeline's object is locked. Edits from an AI app never record.
 
 ## Dim a light or fade a title
 
-A property track keys one value of one component: a light's intensity or
-colour, a mesh's tint, a camera's field of view, a sound's volume, pitch
-or looping, a sprite's frame, or a Game UI text or image colour, which
-holds its opacity. The timeline sample dims the sun while the lift is up
-and fades its title in over the first second.
+A property track keys one value of one component. Every number, whole
+number, toggle and colour a script can set can be keyed, such as a
+light's intensity, colour, range or spot angle, a camera's field of view,
+clip planes or orthographic size, a sound's volume, a sprite's frame, or
+a Game UI element's colour, opacity, position or size, one number at a
+time. The [Visual Script guide](visual-scripts.md) lists them all; its
+text fields cannot be keyed. The timeline sample dims the sun while the
+lift is up, fades its title in over the first second and dims the title's
+panel from 2.5 s to 5 s with its Opacity.
+
+To add a track from the **Window → Timeline** pane, choose **New Track**.
+It lists each field under its object and component; type in its search
+box, such as `range`, to narrow it. A field that has a track, or that the
+component's kind or view does not use, such as a directional light's
+range, is greyed out; hover it to see why. The new track starts with one
+key at the Playhead holding the field's present value. The sheet shows
+each property track's value at the Playhead at the right of its name, so
+values the views do not draw, such as a sound's volume, can be read while
+scrubbing.
+
+To key a light's range by hand in the timeline sample: open the pane,
+choose **New Track → Lamp · Light → Range**, move the Playhead to 3 s,
+select the new key, and set its **Value** to 2 under the track in the
+Inspector. With **Record** instead: choose **Record**, move the Playhead
+to 3 s, select the lamp and change its light's **Range** in the Inspector.
 
 1. Select the object with the **Timeline**. Under **Property Tracks**,
    pick the **Component** to change, such as the sun's light, then its
@@ -219,8 +247,9 @@ and fades its title in over the first second.
    moment, and the **Window → Timeline** pane shows them in Game. The
    scene is not changed; **Exit Preview** shows the saved values again.
 5. Press **Play**. Each tick the timeline plays, it writes the value where
-   the matching script setter writes, such as `Light:set_intensity`. A
-   script that calls that setter in the same tick wins for that tick.
+   the matching script setter writes, such as `Light:set_intensity` or
+   `Light:set_range`. A script that calls that setter in the same tick
+   wins for that tick.
 
 If the object, the component or the field is removed, the track says
 that it does nothing and why, and is skipped in play. Deleting the object or
@@ -377,14 +406,18 @@ from before Timeline files: that editor refuses fields it does not know.
 
 ## Limits
 
-- Property tracks key numbers, whole numbers, toggles and colours of the
-  fields Play can change, listed above. Text, vectors, references to
-  assets and fields inside lists cannot be keyed.
+- Property tracks key the numbers, whole numbers, toggles and colours a
+  script can set. A field Play cannot change, such as a body's mass, is
+  refused: it cannot change during Play. Text, vectors, references to
+  assets and fields inside lists cannot be keyed. A light's shadow
+  strength has no field yet.
 - A curve shapes all of a key's channels together: there are no
   separate tangents per channel, and no weighted or broken tangents. The
   Curves view does not zoom or pan, and does not select several keys.
-- **Preview** shows a keyed sound's volume, pitch and looping nowhere,
-  and the Game view does not show a keyed sprite frame.
+- **Preview** plays no sound: a keyed sound's values show only beside its
+  track. Values that act on running systems, such as a navigation
+  agent's speed, show there too and are not simulated.
+- A keyed toggle does not switch the other toggles of its group off.
 - Keys are moved one at a time: there is no multi-select.
 - **Preview** does not run physics, scripts or sounds, and does not preview
   Animator states. It shows **Clips** poses; sounds are not heard while
@@ -399,5 +432,5 @@ from before Timeline files: that editor refuses fields it does not know.
   whole sequence.
 - The pane and **Record** do not edit a Timeline file's keys yet. A slot
   binds one object, and uses its first sound, camera or Animator.
-- **Record** keys object transforms only; it does not key property
-  tracks or make new tracks.
+- **Record** keys a field only on an object already in the Timeline, and
+  only in the scene's own Timeline, not a Timeline file.

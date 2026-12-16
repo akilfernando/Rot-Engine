@@ -321,8 +321,8 @@ Extensibility,not verified,"Editor-script file writes and the Editor/ watcher we
 Extensibility,flaw,"A crash during an editor-script run can leave hidden .rot-script-*.tmp files in Assets; nothing sweeps them. Containment uses canonical paths and a final check, not directory handles",P5B-136,small,open
 Extensibility,left out,"Editor scripts cannot create materials or binary assets, or delete or move files; the Console's wrote line lists text files, not prefabs",P5B-136,package,open
 Extensibility,flaw,Opening the Tools menu still rescans Editor/ during Play or an open dialog (it did before); only reload on save waits. The P5B-136 tests were not checked by breaking the code,P5B-136,small,open
-Timeline and cinematics,left out,"Property tracks play only eleven listed fields (PLAYED_FIELDS in timeline_property.rs): Play has no general write path, so each new keyable field needs its own route",P5B-137,package,open
-Timeline and cinematics,flaw,"An older editor refuses to open a scene that has property tracks (unknown field); Preview does not show sound values, and the Game view preview does not show a keyed sprite frame",P5B-137,small,open
+Timeline and cinematics,left out,"Property tracks played only eleven listed fields; P5B-233 keys every number, whole number, toggle and colour in the runtime field table",P5B-137,package,done
+Timeline and cinematics,flaw,"An older editor refuses to open a scene that has property tracks (unknown field). P5B-233 shows sound values beside the track and keyed sprite frames in the Game preview",P5B-137,small,open
 Timeline and cinematics,not verified,"A property key's Value was set by an injected set-value event, not typed; the built-game captures are not tied to a known timeline time (the player test proves the values)",P5B-137,user,open
 Timeline and cinematics,flaw,"Refusing to key a non-number field says it 'holds object', a technical word; Add Key always lands one second after the last key (the helper's choice)",P5B-137,small,open
 Particles and effects,flaw,"Two Particle Systems on one object raise egui widget ID warnings in the Inspector because sections are keyed by title (found by P5B-138, older than it)",P5B-138,small,open
@@ -853,3 +853,9 @@ Visual scripting,left out,"Dropdown value has no runtime field: Lua counts optio
 Visual scripting,left out,"Animator speed has no runtime field: assigning 0 raises an error and the catalog's playback_speed gives no range to hold it to",P5B-232,small,open
 Visual scripting,flaw,"Runtime field kinds and ranges are written in rot-assets, which cannot read the catalog in rot-scene; a rot-scene test holds them equal",P5B-232,small,open
 Visual scripting,not verified,"Nobody has picked the new Set Component Property and Component Property fields by hand in the editor; only tests and injected input",P5B-232,user,open
+Timeline and cinematics,left out,A light's shadow strength cannot be keyed: lights have no shadow strength setting to drive; the P5B-233 brief named it,P5B-233,small,open
+Timeline and cinematics,left out,"A keyed UI toggle's is_on does not switch the other toggles of its group off, unlike a click or Lua",P5B-233,small,open
+Timeline and cinematics,left out,"The stopped preview shows non-drawn values (sound, nav agent speed, area cost, animator, IK weight) beside the track only; nothing is simulated",P5B-233,small,open
+Timeline and cinematics,left out,"Record keys fields only on objects already in the Timeline, and not in a Timeline file; a Timeline file's tracks still change only through MCP or by hand",P5B-233,small,open
+Timeline and cinematics,flaw,"A perspective camera whose clip has no far plane reads far_clip as math.huge in Lua, but the Timeline's present value for a new key is 1000",P5B-233,small,open
+Timeline and cinematics,not verified,Nobody has keyed or recorded the new light and camera fields or a UI rect number by hand; the editor checks were tests and injected ui_drive events,P5B-233,user,open
