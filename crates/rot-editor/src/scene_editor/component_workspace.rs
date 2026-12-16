@@ -91,6 +91,8 @@ mod component_collider_fit;
 mod animator_graph;
 #[path = "audio_mixer_pane.rs"]
 mod audio_mixer_pane;
+#[path = "behavior_tree_graph.rs"]
+mod behavior_tree_graph;
 #[path = "component_audio_settings.rs"]
 mod component_audio_settings;
 #[path = "component_build_scenes.rs"]
@@ -733,6 +735,8 @@ pub(super) struct ComponentWorkspace {
     audio_mixer: audio_mixer_pane::MixerPane,
     /// Window → Animator.
     animator_graph: animator_graph::AnimatorGraph,
+    /// Window → Behavior Tree.
+    behavior_tree_graph: behavior_tree_graph::BehaviorTreeGraph,
     /// Project Settings → Game Variables, and the Visual Script menus.
     game_variables: component_game_variables::GameVariablesPage,
     localization_settings: Option<component_localization::LocalizationSettings>,
@@ -1175,6 +1179,7 @@ impl ComponentWorkspace {
             editor_scripts: Default::default(),
             audio_mixer: Default::default(),
             animator_graph: Default::default(),
+            behavior_tree_graph: Default::default(),
             project_settings: None,
             startup_settings: None,
             player_settings: None,
@@ -4299,6 +4304,10 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::Animator);
                 return Handled::Done;
             }
+            Action::ToggleBehaviorTree => {
+                self.toggle_pane(Pane::BehaviorTree);
+                return Handled::Done;
+            }
             Action::ToggleFrameDebugger => {
                 self.toggle_pane(Pane::FrameDebugger);
                 return Handled::Done;
@@ -6308,6 +6317,7 @@ impl ComponentWorkspace {
                             | Action::ToggleScriptPanels
                             | Action::ToggleAudioMixer
                             | Action::ToggleAnimator
+                            | Action::ToggleBehaviorTree
                             | Action::ToggleFrameDebugger
                             | Action::ToggleUndoHistory
                             | Action::Preferences

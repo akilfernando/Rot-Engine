@@ -27,6 +27,7 @@ pub(in crate::scene_editor) fn fields(
         .on_hover_text(Text::BtTreeHelp.plain());
     let mut count = 0;
     tree.root.walk("root", 1, &mut |_, _, _| count += 1);
+    edit_graph_button(ui);
     let context = Context {
         tags: &tags,
         keys: &tree.blackboard,
@@ -35,11 +36,33 @@ pub(in crate::scene_editor) fn fields(
     node(ui, &mut tree.root, "root", 1, &context);
 }
 
+/// Edit Graph… under Tree opens Window → Behavior Tree at the next frame.
+fn edit_graph_button(ui: &mut egui::Ui) {
+    let response = ui
+        .button(Text::BtEditGraph.plain())
+        .on_hover_text(Text::BtEditGraphTip.plain());
+    crate::editor_theme::paint_focus_ring(ui, &response);
+    if response.clicked() {
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(graph_request_id(), true));
+    }
+}
+
+/// Whether Edit Graph… was pressed, once.
+pub(in crate::scene_editor) fn take_graph_request(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|data| data.remove_temp::<bool>(graph_request_id()))
+        .unwrap_or(false)
+}
+
+fn graph_request_id() -> egui::Id {
+    egui::Id::unique("behavior-tree-edit-graph")
+}
+
 /// What every node row needs to know about the rest of the card.
-struct Context<'a> {
-    tags: &'a Tags<'a>,
-    keys: &'a [BlackboardEntry],
-    room: bool,
+pub(in crate::scene_editor) struct Context<'a> {
+    pub(in crate::scene_editor) tags: &'a Tags<'a>,
+    pub(in crate::scene_editor) keys: &'a [BlackboardEntry],
+    pub(in crate::scene_editor) room: bool,
 }
 
 impl Context<'_> {
@@ -178,7 +201,7 @@ fn blackboard(ui: &mut egui::Ui, tree: &mut BehaviorTree) {
     }
 }
 
-fn node_label(node: &BtNode) -> Text {
+pub(in crate::scene_editor) fn node_label(node: &BtNode) -> Text {
     match node {
         BtNode::Selector { .. } => Text::BtSelector,
         BtNode::Sequence { .. } => Text::BtSequence,
@@ -190,6 +213,37 @@ fn node_label(node: &BtNode) -> Text {
         BtNode::Wait { .. } => Text::AiWait,
         BtNode::SetBlackboard { .. } => Text::BtSetBlackboard,
     }
+}
+
+/// The kinds a node can be, as the Node picker offers them: those that need
+/// a key only when the blackboard has one that fits.
+pub(in crate::scene_editor) fn node_options(context: &Context<'_>) -> Vec<Text> {
+    let mut options = vec![
+        Text::BtSelector,
+        Text::BtSequence,
+        Text::AiTargetWithin,
+        Text::BtCanSee,
+    ];
+    if !context.keys.is_empty() {
+        options.push(Text::BtBlackboardIsSet);
+    }
+    options.push(Text::BtMoveToTag);
+    if !context
+        .keys_of(&[BlackboardType::Object, BlackboardType::Vector])
+        .is_empty()
+    {
+        options.push(Text::AiMoveTo);
+    }
+    options.push(Text::AiWait);
+    if !context.keys.is_empty() {
+        options.push(Text::BtSetBlackboard);
+    }
+    options
+}
+
+/// A new node of kind `choice`, as Add Node and the picker make it.
+pub(in crate::scene_editor) fn new_node(choice: Text, context: &Context<'_>) -> BtNode {
+    replacement(choice, &mut BtNode::Wait { seconds: 1.0 }, context)
 }
 
 /// A new node of the chosen kind. Composites start with one Wait so the
@@ -239,35 +293,7 @@ fn node(
 ) {
     ui.push_id(path, |ui| {
         let selected = node_label(node_value);
-        let mut options = vec![
-            Text::BtSelector,
-            Text::BtSequence,
-            Text::AiTargetWithin,
-            Text::BtCanSee,
-        ];
-        if !context.keys.is_empty() {
-            options.push(Text::BtBlackboardIsSet);
-        }
-        options.push(Text::BtMoveToTag);
-        if !context
-            .keys_of(&[BlackboardType::Object, BlackboardType::Vector])
-            .is_empty()
-        {
-            options.push(Text::AiMoveTo);
-        }
-        options.push(Text::AiWait);
-        if !context.keys.is_empty() {
-            options.push(Text::BtSetBlackboard);
-        }
-        if let Some(choice) = picker(
-            ui,
-            Text::BtNode,
-            selected.plain(),
-            options.into_iter().map(|label| (label, label.plain())),
-        ) {
-            *node_value = replacement(choice, node_value, context);
-        }
-        node_fields(ui, node_value, context);
+        node_editor(ui, node_value, context);
         let child_depth = depth + 1;
         let Some(children) = node_value.children_mut() else {
             return;
@@ -310,6 +336,27 @@ fn node(
             component_field::note(ui, Text::BtNode);
         }
     });
+}
+
+/// The Node picker and the fields of one node, without its children: the
+/// list draws them here and the graph beside the canvas.
+pub(in crate::scene_editor) fn node_editor(
+    ui: &mut egui::Ui,
+    node_value: &mut BtNode,
+    context: &Context<'_>,
+) {
+    let selected = node_label(node_value);
+    if let Some(choice) = picker(
+        ui,
+        Text::BtNode,
+        selected.plain(),
+        node_options(context)
+            .into_iter()
+            .map(|label| (label, label.plain())),
+    ) {
+        *node_value = replacement(choice, node_value, context);
+    }
+    node_fields(ui, node_value, context);
 }
 
 fn key_picker(ui: &mut egui::Ui, property: Text, key: &mut String, options: &[&str]) {
