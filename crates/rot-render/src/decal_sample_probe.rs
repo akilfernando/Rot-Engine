@@ -104,9 +104,9 @@ fn project(scene: &ComponentScene, world: Vec3) -> (f32, f32) {
         .iter()
         .find(|object| object.id == "camera")
         .unwrap();
-    let [rx, ry, rz] = camera.transform.rotation.map(|angle| angle as f32);
+    let [rx, ry, rz] = camera.transform.rotation;
     let rotation = Quat::from_euler(EulerRot::ZYX, rz, ry, rx);
-    let eye = Vec3::from(camera.transform.translation.map(|axis| axis as f32));
+    let eye = Vec3::from(camera.transform.translation);
     let view = Mat4::look_to_rh(eye, rotation * Vec3::NEG_Z, rotation * Vec3::Y);
     let aspect = SIZE[0] as f32 / SIZE[1] as f32;
     let projection = Mat4::perspective_rh(45_f32.to_radians(), aspect, 0.1, 100.0);
