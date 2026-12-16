@@ -1307,7 +1307,7 @@ editor_text! {
     VisualScriptFieldWhole => "A whole number; a fraction is rounded.",
     VisualScriptFieldToggle => "On or off.",
     VisualScriptFieldColor => "A colour as [r, g, b], each channel 0..1.",
-    VisualScriptFieldText => "Text; any value is written as text.",
+    VisualScriptFieldWords => "Text; any value is written as text.",
     VisualScriptReadFrom => "Object to read from",
     VisualScriptComponentMissing => "{object} has no {component} component.",
     VisualScriptFunctions => "Functions",

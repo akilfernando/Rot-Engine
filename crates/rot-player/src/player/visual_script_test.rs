@@ -51,7 +51,7 @@ fn visual_script_sample_opens_the_gate_turns_the_fan_and_switches_the_lantern() 
     let mut logs = Vec::new();
     // Just over the Gate's one-second delay.
     let ticks = (1.1 / dt.as_secs_f64()).ceil() as usize;
-    let mut step = |runtime: &mut rot_app::Runtime<PlayerApp>, logs: &mut Vec<String>| {
+    let step = |runtime: &mut rot_app::Runtime<PlayerApp>, logs: &mut Vec<String>| {
         runtime.step().unwrap();
         let game = runtime.app_mut().runtime.as_mut().unwrap();
         logs.extend(game.take_script_logs().into_iter().map(|log| log.message));

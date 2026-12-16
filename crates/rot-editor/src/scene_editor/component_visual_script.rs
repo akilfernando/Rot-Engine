@@ -2027,7 +2027,7 @@ fn field_tip(row: &RuntimeField) -> &'static str {
         ValueKind::Whole => Text::VisualScriptFieldWhole,
         ValueKind::Toggle => Text::VisualScriptFieldToggle,
         ValueKind::Color => Text::VisualScriptFieldColor,
-        ValueKind::Text => Text::VisualScriptFieldText,
+        ValueKind::Text => Text::VisualScriptFieldWords,
     }
     .plain()
 }
