@@ -601,7 +601,7 @@ Navigation and AI,left out,Floors inside one Mesh collider are one solid between
 Navigation and AI,left out,"Headroom is a fixed 2.0 and is checked at each cell's centre; agents have no Height field, so a short agent cannot use a lower gap",P5B-193,package,open
 Navigation and AI,not verified,scene_nav_path and host.nav with heights on stacked floors were not tried from a real AI client; only Lua and Rust tests ran,P5B-193,small,open
 Navigation and AI,not verified,"Moving-obstacle benchmark median was 4.1 ms in one busy-machine run after P5B-193 against about 3 ms recorded before; rerun on a quiet machine",P5B-193,small,open
-Timeline and cinematics,left out,The Timeline pane and Record do not edit a Timeline file's keys; the file is changed through MCP or by hand (P5B-192 Not now),P5B-192,package,open
+Timeline and cinematics,left out,The Timeline pane and Record do not edit a Timeline file's keys; P5B-230 edits them in the pane and Record keys them,P5B-192,package,done
 Timeline and cinematics,left out,"A slot uses the first Audio Source, Camera or Animator on its object; Save as Timeline File rebinds a second one to the first",P5B-192,small,open
 Timeline and cinematics,left out,Save as Timeline File has no MCP route of its own; an AI app creates the file and sets sequence and bindings in two Undo steps,P5B-192,small,open
 Timeline and cinematics,not verified,"A kept object (Keep Across Scenes) whose Timeline plays a file was not tried across a scene load; the next scene may lack the file",P5B-192,small,open
@@ -906,8 +906,14 @@ Animation,flaw,"P5B-234's screenshots of adding a state and of Run lit in Play p
 Timeline and cinematics,left out,A light's shadow strength cannot be keyed: lights have no shadow strength setting to drive; the P5B-233 brief named it,P5B-233,small,open
 Timeline and cinematics,left out,"A keyed UI toggle's is_on does not switch the other toggles of its group off, unlike a click or Lua",P5B-233,small,open
 Timeline and cinematics,left out,"The stopped preview shows non-drawn values (sound, nav agent speed, area cost, animator, IK weight) beside the track only; nothing is simulated",P5B-233,small,open
-Timeline and cinematics,left out,"Record keys fields only on objects already in the Timeline, and not in a Timeline file; a Timeline file's tracks still change only through MCP or by hand",P5B-233,small,open
+Timeline and cinematics,left out,"Record keys fields only on objects already in the Timeline; since P5B-230 it keys a Timeline file's tracks too",P5B-233,small,open
 Timeline and cinematics,flaw,"A perspective camera whose clip has no far plane reads far_clip as math.huge in Lua, but the Timeline's present value for a new key is 1000",P5B-233,small,open
 Timeline and cinematics,not verified,Nobody has keyed or recorded the new light and camera fields or a UI rect number by hand; the editor checks were tests and injected ui_drive events,P5B-233,user,open
 Timeline and cinematics,not verified,"The timeline sample's keyed title opacity was checked by a test in the player runtime, not in a packaged game as the P5B-233 brief asked",P5B-233,small,open
 Scenes and game flow,flaw,"Under load three editor tests each failed once and passed alone: music_mcp_pins_score, the_first_run_after_save_check_runs_the_saved_check, editor_play_carries_the_markers_count_into_tally",P5B-233,small,open
+Timeline and cinematics,not verified,Nobody has dragged a Timeline file's keys in the Timeline pane by hand or watched a second open scene pick up the change; checks were tests and injected ui_drive events,P5B-230,user,open
+Timeline and cinematics,left out,"The pane header counts saved scenes in the project that play the file, plus the open one; it does not count other open editors or prefabs (the brief said open scenes)",P5B-230,small,open
+Timeline and cinematics,left out,The Inspector's sheet of a Timeline file still only scrubs; its keys are edited in Window > Timeline,P5B-230,small,open
+Timeline and cinematics,not verified,"Deleting a file track whose object a second slot also moves lets the second slot's skipped track play; not tried in the pane",P5B-230,small,open
+Timeline and cinematics,left out,"Duration in the Timeline pane is shown only for a Timeline file; a scene's own Timeline keeps its Duration in the Inspector",P5B-230,small,open
+Timeline and cinematics,not verified,The Add Slot offer and refusal line in the pane were checked by calling the pane's write path in tests; the buttons were not clicked in a test,P5B-230,small,open

@@ -157,8 +157,8 @@ its line.
 - Click elsewhere in the plot to move the playhead.
 
 Each drag is one **Undo** step, and Escape during a drag cancels it. The
-plot fits the track's time and values. A Timeline file's keys are shown
-but not edited here.
+plot fits the track's time and values. A Timeline file's keys are edited
+here too, and each drag writes the file once.
 
 Each handle's time stays in 0 to 1 of the stretch and its value in -1
 to 2. Toggles and whole numbers still hold until the next key. Animation
@@ -191,7 +191,8 @@ object that is in the Timeline keys it too: the object has a track, a
 property track or an Activation, or one of its components has an Audio,
 Camera Cut or Animation entry. The field's property track gets a key at
 the Playhead, and is added at the end of the list when the field has none.
-The change and its key are one **Undo** step.
+The change and its key are one **Undo** step. On a Timeline that plays a
+Timeline file, the keys go into the file, in that same step.
 
 Objects without a track move as usual and are not keyed; add a track
 first to key one. A track that already has 256 keys, or a new field when
@@ -390,12 +391,28 @@ How a slot is played:
   or a parent of it; the Inspector leaves those out.
 - Deleting a bound object clears its slot; **Undo** binds it again.
 
-**Window → Timeline** and **Preview** show the file as this scene binds
-it and scrub it, but the pane does not yet edit a file's keys: the pane
-says so. To change them, edit the file through an AI app or in a text
-editor, or switch the Timeline back to its own lists. **Find Uses** on the
-file in **Assets** lists the scenes and prefabs that play it, and renaming
-or moving it keeps them.
+**Window → Timeline** edits the file from any scene that plays it, as a
+Timeline Asset is edited in Unity's Timeline window. The pane shows the
+file as this scene binds it; its header names the file, says how many
+saved scenes play it, and holds the file's **Duration**.
+
+- Drag keys and entries, use **Curves**, delete marks with Delete, add a
+  field with **New Track** and use **Record**, as on a scene's own
+  Timeline. Each finished edit writes the file once, as one **Undo** step;
+  a drag writes when it ends.
+- An edit changes the file for every scene that plays it. Another open
+  editor that plays the file shows the new keys without reopening.
+- Entries of a slot this scene leaves unbound are kept as they are.
+- A track for an object without a slot offers **Add Slot**: it binds a
+  new slot, named after the object, and makes the edit as one step. That
+  step changes the scene too. **Cancel** drops the edit.
+- An edit the file cannot hold is refused with the reason, for example a
+  second Camera or Light on one object: a slot uses only the first.
+- If another program changed the file since the editor read it, the edit
+  is refused; the editor reads it again on its next Assets scan.
+
+**Find Uses** on the file in **Assets** lists the scenes and prefabs that
+play it, and renaming or moving it keeps them.
 
 An AI app reaches files through `rot_tools`:
 `project_timeline_inspect` lists files with their slots or reads one,
@@ -434,7 +451,9 @@ from before Timeline files: that editor refuses fields it does not know.
 - An event carries a name and at most one number or text. An Animation
   Clip is the reusable form for one object's keys; a Timeline file for a
   whole sequence.
-- The pane and **Record** do not edit a Timeline file's keys yet. A slot
-  binds one object, and uses its first sound, camera or Animator.
-- **Record** keys a field only on an object already in the Timeline, and
-  only in the scene's own Timeline, not a Timeline file.
+- A slot binds one object, and uses its first sound, camera, Animator or
+  component of a kind. The Inspector's sheet of a Timeline file scrubs
+  only; edit it in **Window → Timeline**.
+- **Record** keys a field only on an object already in the Timeline.
+- The Timeline pane's scene count reads saved scenes; prefabs that play the
+  file are not counted.
