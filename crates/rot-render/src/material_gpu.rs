@@ -138,6 +138,8 @@ struct GpuTexture {
     source: Option<Weak<rot_assets::Texture>>,
     _texture: wgpu::Texture,
     view: wgpu::TextureView,
+    /// The same image as a one-layer array, for binding 4.
+    array_view: wgpu::TextureView,
     bytes: u64,
 }
 
@@ -251,6 +253,7 @@ impl GpuTexture {
         }
         Self {
             view: texture.create_view(&Default::default()),
+            array_view: array_view(&texture),
             _texture: texture,
             bytes: layout.bytes(source),
             source: Some(Arc::downgrade(source)),
@@ -279,6 +282,14 @@ impl GpuTexture {
         gpu.source = None;
         gpu
     }
+}
+
+/// A view of every layer of `texture` as a 2D array, as binding 4 reads it.
+fn array_view(texture: &wgpu::Texture) -> wgpu::TextureView {
+    texture.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    })
 }
 
 /// Binding 10: a surface function's four `vec4<f32>` parameters, then one
@@ -312,11 +323,22 @@ fn resolve_secondary_view<'a>(
     textures: &'a BTreeMap<String, GpuTexture>,
     fallback: &'a GpuTexture,
 ) -> &'a wgpu::TextureView {
+    &resolve_secondary(slot, src, missing, role, textures, fallback).view
+}
+
+fn resolve_secondary<'a>(
+    slot: &Option<String>,
+    src: Option<&Arc<rot_assets::Texture>>,
+    missing: bool,
+    role: rot_assets::TextureRole,
+    textures: &'a BTreeMap<String, GpuTexture>,
+    fallback: &'a GpuTexture,
+) -> &'a GpuTexture {
     match slot {
         Some(id) if !missing && src.is_some_and(|s| s.role == role) => {
-            textures.get(id).map_or(&fallback.view, |gpu| &gpu.view)
+            textures.get(id).unwrap_or(fallback)
         }
-        _ => &fallback.view,
+        _ => fallback,
     }
 }
 
@@ -374,12 +396,18 @@ pub(super) struct Uploads {
 
 impl MaterialGpu {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        // Binding 4, the Normal map, is a 2D array: one layer for every
+        // material, four for a terrain with layer normal maps.
         let tex_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                view_dimension: wgpu::TextureViewDimension::D2,
+                view_dimension: if binding == 4 {
+                    wgpu::TextureViewDimension::D2Array
+                } else {
+                    wgpu::TextureViewDimension::D2
+                },
                 multisampled: false,
             },
             count: None,
@@ -481,7 +509,7 @@ impl MaterialGpu {
                 &missing.view,
                 &roughness_white.view,
                 &metallic_white.view,
-                &normal_flat.view,
+                &normal_flat.array_view,
                 &emissive_white.view,
                 &occlusion_white.view,
                 &white.view,
@@ -770,14 +798,15 @@ impl MaterialGpu {
             &self.textures,
             &self.metallic_white,
         );
-        let normal = resolve_secondary_view(
+        let normal = &resolve_secondary(
             &key.normal,
             inputs.normal,
             key.missing_normal,
             TextureRole::Normal,
             &self.textures,
             &self.normal_flat,
-        );
+        )
+        .array_view;
         let emissive = resolve_secondary_view(
             &key.emissive,
             inputs.emissive,

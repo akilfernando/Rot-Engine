@@ -25,7 +25,9 @@ struct Instance {
 @group(1) @binding(1) var base_color_sampler: sampler;
 @group(1) @binding(2) var roughness_texture: texture_2d<f32>;
 @group(1) @binding(3) var metallic_texture: texture_2d<f32>;
-@group(1) @binding(4) var normal_texture: texture_2d<f32>;
+// Layer 0 is the Normal map; a terrain with layer normal maps adds them
+// as layers 1 to 3.
+@group(1) @binding(4) var normal_texture: texture_2d_array<f32>;
 @group(1) @binding(5) var emissive_texture: texture_2d<f32>;
 @group(1) @binding(6) var occlusion_texture: texture_2d<f32>;
 // Painted terrain layers 1 to 3; the Base Color texture is layer 0. Without
@@ -724,7 +726,7 @@ fn rot_normal_texture(uv: vec2<f32>) -> vec3<f32> {
         return vec3<f32>(0.0, 0.0, 1.0);
     }
     return tangent_normal(
-        textureSampleGrad(normal_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy).xyz,
+        textureSampleGrad(normal_texture, base_color_sampler, uv, 0, material_uv_dx, material_uv_dy).xyz,
         material_normal_map > 1.5,
     );
 }
@@ -841,7 +843,7 @@ fn shade(input: Output, normal: vec3<f32>) -> vec4<f32> {
             let t = safe_unit(ortho_t);
             let b = cross(n, t) * v.tangent.w;
             let raw_n = tangent_normal(
-                textureSampleGrad(normal_texture, base_color_sampler, v.uv, uv_dx, uv_dy).xyz,
+                textureSampleGrad(normal_texture, base_color_sampler, v.uv, 0, uv_dx, uv_dy).xyz,
                 v.pbr_maps.y > 1.5,
             );
             let scaled_n = safe_unit(vec3<f32>(raw_n.xy * v.pbr_params.y, raw_n.z));

@@ -71,6 +71,10 @@ pub(super) fn sources(
 mod probe;
 
 #[cfg(test)]
+#[path = "terrain_layers_bench.rs"]
+mod bench;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
