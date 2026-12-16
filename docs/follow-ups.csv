@@ -908,3 +908,4 @@ Extensibility,left out,"Drawings take no clicks or drags and show no images; a t
 Extensibility,left out,"Editor-script arguments have no layout: no notes, rows side by side or read-only fields in the Tools dialog or a panel",P5B-241,package,open
 Extensibility,flaw,"A read-only layout row stops only Inspector edits; MCP, Lua and the scene file still change it (the helper's choice)",P5B-241,small,open
 Extensibility,flaw,"An Inspector drawing does not run again when the scene changes elsewhere, only when its object, name or values change",P5B-241,small,open
+Extensibility,flaw,"Side-by-side number fields leave each slider about 30 points wide in a 400-point Inspector; the value is readable but dragging is fiddly",P5B-241,small,open
