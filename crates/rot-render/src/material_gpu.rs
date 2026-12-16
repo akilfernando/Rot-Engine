@@ -867,6 +867,13 @@ impl MaterialGpu {
     pub fn bytes(&self) -> u64 {
         self.fallback_bytes() + self.textures.values().map(|gpu| gpu.bytes).sum::<u64>()
     }
+
+    /// Each live texture's ID and GPU bytes, for a memory snapshot.
+    pub fn texture_bytes(&self) -> impl Iterator<Item = (&str, u64)> {
+        self.textures
+            .iter()
+            .map(|(id, gpu)| (id.as_str(), gpu.bytes))
+    }
 }
 
 #[cfg(test)]

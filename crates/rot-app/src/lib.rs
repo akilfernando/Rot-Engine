@@ -23,6 +23,7 @@ mod game_ui_sliced;
 pub use game_ui_navigation::{GameUiInput, GameUiNavigation};
 mod host;
 pub mod hud;
+pub mod memory_snapshot;
 mod net;
 pub mod profile_capture;
 pub use net::{

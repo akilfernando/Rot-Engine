@@ -1176,6 +1176,13 @@ impl Engine {
     pub fn vm_memory_bytes(&self) -> usize {
         self.lua.used_memory()
     }
+    /// Each decoded animation clip this engine holds, by resource ID, with
+    /// its heap bytes ([`Clip::heap_bytes`]).
+    pub fn clip_bytes(&self) -> impl Iterator<Item = (&str, usize)> {
+        self.clips
+            .iter()
+            .map(|(id, clip)| (id.as_str(), clip.heap_bytes()))
+    }
     fn begin(&self) -> Result<(), Diagnostic> {
         if !self.hook_ready.get() {
             return Err(Diagnostic::plain(
