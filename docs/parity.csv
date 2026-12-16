@@ -618,7 +618,7 @@ Visual scripting,Do arithmetic and vector maths,Math nodes,Math nodes,common,don
 Visual scripting,Spawn and destroy objects,Instantiate and Destroy,Spawn Actor and Destroy Actor,common,done,Spawn and Destroy actions
 Visual scripting,"Play a sound, log text or load a scene",Audio and Scene Manager nodes,Play Sound and Open Level,common,done,"play_sound, log and load_scene actions"
 Visual scripting,Send custom events between scripts,Custom Event and Trigger Custom Event,Event Dispatcher,common,done,Emit Event and On Event; Lua host.on hears them
-Visual scripting,Read and set other components' properties,Get and Set Member nodes,Get and Set component variables,common,partial,Eight fields on five components from a checked list (P5B-180); no general access
+Visual scripting,Read and set other components' properties,Get and Set Member nodes,Get and Set component variables,common,done,35 fields on 21 components from one table of what scripts can set (P5B-232); no Collider or vector fields
 Visual scripting,Edit logic as connected nodes on a canvas,Script Graph editor,Blueprint Editor graph,common,partial,Event and action lists; follow-ups: node canvas left out
 Visual scripting,Make reusable functions or subgraphs,Subgraph,Functions and Macros,common,done,"Functions with typed inputs in one file; no return values or sharing between files (P5B-189)"
 Visual scripting,Call code written in the scripting language,Invoke Member nodes,BlueprintCallable functions,advanced,none,

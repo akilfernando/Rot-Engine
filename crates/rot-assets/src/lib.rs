@@ -65,6 +65,7 @@ pub use probe_panorama::ProbePanoramaSource;
 pub mod fixtures;
 #[cfg(test)]
 mod import_scale_tests;
+pub mod runtime_fields;
 mod terrain;
 mod texture;
 #[cfg(test)]

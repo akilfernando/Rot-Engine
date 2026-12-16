@@ -89,6 +89,7 @@ TEST_INPUTS = (
     )),
     "crates/rot-render/fixtures/sdr/night-market.scene.json",
     "docs/VISUAL-SCRIPT.md",
+    "docs/guide/visual-scripts.md",
     "examples/content/button-counter/Assets/Counter.vscript",
     "examples/content/visual-script/Assets/Gate.vscript",
     "examples/content/visual-script/Assets/Spinner.vscript",

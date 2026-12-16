@@ -103,7 +103,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         }
     }
 
-    let check_userdata = |handle: AnyUserData, name| -> mlua::Result<()> {
+    let check_userdata = |handle: AnyUserData, name: &'static str| -> mlua::Result<()> {
         if let Value::Table(methods) = handle.metatable()?.get("__index")? {
             for entry in methods.pairs::<String, Value>() {
                 let (key, _) = entry?;
@@ -113,9 +113,29 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         check(name);
         Ok(())
     };
+    each_handle(&lua, check_userdata)?;
+    // An AnimationPlayer is a Timeline handle: each documented Timeline
+    // member has its AnimationPlayer row.
+    for line in REFERENCE.lines() {
+        if let Some(rest) = line.strip_prefix("| `Timeline") {
+            let member = rest.split('`').next().unwrap_or_default();
+            assert!(
+                REFERENCE.contains(&format!("| `AnimationPlayer{member}`")),
+                "docs/LUA-API.md needs a signature for AnimationPlayer{member}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Create one of every handle Lua scripts get, in turn, with its name.
+fn each_handle(
+    lua: &Lua,
+    mut each: impl FnMut(AnyUserData, &'static str) -> mlua::Result<()>,
+) -> mlua::Result<()> {
     macro_rules! check_handle {
         ($handle:ident, $name:literal) => {
-            check_userdata(
+            each(
                 lua.create_userdata($handle {
                     session: Weak::new(),
                     id: String::new(),
@@ -134,11 +154,11 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
     check_handle!(NavAgentHandle, "NavAgent");
     check_handle!(TimelineHandle, "Timeline");
     check_handle!(JointHandle, "Joint");
-    check_userdata(
+    each(
         lua.create_userdata(crate::lua_gamepad::GamepadHandle { slot: 0 })?,
         "Gamepad",
     )?;
-    check_userdata(
+    each(
         lua.create_userdata(super::source_audio::AudioSourceHandle {
             session: Weak::new(),
             id: String::new(),
@@ -146,7 +166,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "AudioSource",
     )?;
-    check_userdata(
+    each(
         lua.create_userdata(super::particles::ParticleHandle {
             session: Weak::new(),
             id: String::new(),
@@ -154,7 +174,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "ParticleSystem",
     )?;
-    check_userdata(
+    each(
         lua.create_userdata(super::ribbons::LineHandle {
             session: Weak::new(),
             id: String::new(),
@@ -162,7 +182,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "LineRenderer",
     )?;
-    check_userdata(
+    each(
         lua.create_userdata(super::ribbons::TrailHandle {
             session: Weak::new(),
             id: String::new(),
@@ -170,7 +190,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "TrailRenderer",
     )?;
-    check_userdata(
+    each(
         lua.create_userdata(super::sprites::SpriteHandle {
             session: Weak::new(),
             id: String::new(),
@@ -178,7 +198,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "SpriteRenderer",
     )?;
-    check_userdata(
+    each(
         lua.create_userdata(super::tilemap::TilemapHandle {
             session: Weak::new(),
             id: String::new(),
@@ -186,7 +206,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "Tilemap",
     )?;
-    check_userdata(
+    each(
         lua.create_userdata(super::water::WaterHandle {
             session: Weak::new(),
             id: String::new(),
@@ -194,7 +214,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "Water",
     )?;
-    check_userdata(
+    each(
         lua.create_userdata(super::two_bone_ik::TwoBoneIkHandle {
             session: Weak::new(),
             id: String::new(),
@@ -202,7 +222,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "TwoBoneIk",
     )?;
-    check_userdata(
+    each(
         lua.create_userdata(super::behavior_tree::BehaviorTreeHandle {
             session: Weak::new(),
             id: String::new(),
@@ -210,22 +230,22 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "BehaviorTree",
     )?;
-    check_userdata(
+    each(
         lua.create_userdata(super::nav_area::handle_for_docs())?,
         "NavArea",
     )?;
-    check_userdata(
+    each(
         lua.create_userdata(super::nav_area::obstacle_for_docs())?,
         "NavObstacle",
     )?;
-    check_userdata(
+    each(
         lua.create_userdata(super::vehicle::VehicleHandle {
             session: Weak::new(),
             id: String::new(),
         })?,
         "Vehicle",
     )?;
-    check_userdata(
+    each(
         lua.create_userdata(super::script_calls::ScriptHandle {
             session: Weak::new(),
             id: String::new(),
@@ -235,7 +255,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "Script",
     )?;
-    check_userdata(
+    each(
         lua.create_userdata(crate::lua_curve::CurveHandle(
             rot_scene::CurvePreset::Linear.curve(),
         ))?,
@@ -252,18 +272,114 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         "UiDropdown",
         "UiRect",
     ] {
-        check_userdata(super::game_ui::documentation_handle(&lua, kind)?, kind)?;
+        each(super::game_ui::documentation_handle(lua, kind)?, kind)?;
     }
-    // An AnimationPlayer is a Timeline handle: each documented Timeline
-    // member has its AnimationPlayer row.
-    for line in REFERENCE.lines() {
-        if let Some(rest) = line.strip_prefix("| `Timeline") {
-            let member = rest.split('`').next().unwrap_or_default();
+    Ok(())
+}
+
+/// The runtime field table against the Lua API: every entry's getter and
+/// setter is registered on its handle, and every setter a component handle
+/// registers either has an entry or is on the explained `NOT_FIELDS` list.
+#[test]
+fn every_lua_setter_has_a_runtime_field_or_a_reason() -> mlua::Result<()> {
+    use rot_assets::runtime_fields::{Setter, NOT_FIELDS, RUNTIME_FIELDS};
+    let lua = Lua::new();
+    // (getter '.', method ':', assigned '=') per member, as the docs test reads them.
+    let members = Rc::new(RefCell::new(BTreeSet::new()));
+    let captured = Rc::clone(&members);
+    lua.set_hook(HookTriggers::ON_RETURNS, move |_, frame| {
+        let keys: &[(&str, char)] = match frame.source().source.as_deref() {
+            Some("=__mlua_index") => &[("field_getters", '.'), ("__index", ':'), ("methods", ':')],
+            Some("=__mlua_newindex") => &[("field_setters", '=')],
+            _ => return Ok(VmState::Continue),
+        };
+        for index in 1.. {
+            let Some((name, value)) = frame.local(index)? else {
+                break;
+            };
+            let Value::Table(table) = value else {
+                continue;
+            };
+            let Some((_, mark)) = keys.iter().find(|(key, _)| *key == name.as_str()) else {
+                continue;
+            };
+            for entry in table.pairs::<String, Value>() {
+                let (key, _) = entry?;
+                captured.borrow_mut().insert((*mark, key));
+            }
+        }
+        Ok(VmState::Continue)
+    })?;
+    let mut handles: BTreeMap<&'static str, BTreeSet<(char, String)>> = BTreeMap::new();
+    each_handle(&lua, |handle, name| {
+        if let Value::Table(methods) = handle.metatable()?.get("__index")? {
+            for entry in methods.pairs::<String, Value>() {
+                let (key, _) = entry?;
+                members.borrow_mut().insert((':', key));
+            }
+        }
+        handles.insert(name, std::mem::take(&mut *members.borrow_mut()));
+        Ok(())
+    })?;
+    // An Animation Player is a Timeline handle.
+    let timeline = handles["Timeline"].clone();
+    handles.insert("AnimationPlayer", timeline);
+
+    for entry in RUNTIME_FIELDS {
+        let at = format!("{}.{}", entry.component, entry.field);
+        let members = handles
+            .get(entry.lua_kind)
+            .unwrap_or_else(|| panic!("{at}: no Lua handle {}", entry.lua_kind));
+        assert!(
+            members.contains(&('.', entry.read.to_owned())),
+            "{at}: {}.{} is not a getter",
+            entry.lua_kind,
+            entry.read
+        );
+        let setter = match entry.write {
+            Setter::Method(method) => (':', method.to_owned()),
+            Setter::Assign => ('=', entry.read.to_owned()),
+        };
+        assert!(
+            members.contains(&setter),
+            "{at}: {setter:?} is not a setter"
+        );
+    }
+    // Object, Script, Gamepad and Curve are not components.
+    for (kind, members) in &handles {
+        if matches!(*kind, "Object" | "Script" | "Gamepad" | "Curve") {
+            continue;
+        }
+        for (mark, name) in members {
+            let assigned = match mark {
+                ':' if name.starts_with("set") => false,
+                '=' => true,
+                _ => continue,
+            };
+            let covered = RUNTIME_FIELDS.iter().any(|entry| {
+                entry.lua_kind == *kind
+                    && match entry.write {
+                        Setter::Method(method) => !assigned && method == name,
+                        Setter::Assign => assigned && entry.read == name,
+                    }
+            });
+            let excused = NOT_FIELDS
+                .iter()
+                .any(|(known, setter, _)| known == kind && setter == name);
             assert!(
-                REFERENCE.contains(&format!("| `AnimationPlayer{member}`")),
-                "docs/LUA-API.md needs a signature for AnimationPlayer{member}"
+                covered != excused,
+                "{kind} {name}: needs a runtime field or a NOT_FIELDS reason, not both or neither"
             );
         }
+    }
+    // Every reason names a setter that exists.
+    for (kind, setter, _) in NOT_FIELDS {
+        let members = &handles[kind];
+        assert!(
+            members.contains(&(':', (*setter).to_owned()))
+                || members.contains(&('=', (*setter).to_owned())),
+            "NOT_FIELDS names {kind} {setter}, which Lua does not have"
+        );
     }
     Ok(())
 }

@@ -89,18 +89,45 @@ When a result is not a finite number (division or remainder by zero, an overflow
 
 ## Component properties
 
-A value can be `{ "component": type, "field": name, "target": ... }`: a property of a component on the target (`target` is optional; the script's own object by default, and the same choices as an action's `target`). `set_component_property` changes one. Only these are available; any other component or field is refused with the path to it. A read gives the value at the start of the tick, and a set shows on the next tick. A number is held to the range below, so a set never fails; Text takes any value as text, as `log` does. A colour is an `[r, g, b]` vector; setting a Mesh Renderer's tint keeps its alpha. When the target has no such component, a read gives 0, false, empty text or `[0, 0, 0]`, a set does nothing, and the Console shows one warning per script and component, such as `On Update › Set Component Property (events[0].actions[0]): Crate has no Light component`.
+A value can be `{ "component": type, "field": name, "target": ... }`: a property of a component on the target (`target` is optional; the script's own object by default, and the same choices as an action's `target`). `set_component_property` changes one. Only these are available; any other component or field is refused with the path to it. A read gives the value at the start of the tick, and a set shows on the next tick. A number is held to the range below, so a set never fails, and a whole number is rounded; saving a script refuses a number written in the file outside the range. Text takes any value as text, as `log` does. A colour is an `[r, g, b]` vector; setting a colour keeps its alpha. When the target has no such component, a read gives 0, false, empty text or `[0, 0, 0]`, a set does nothing, and the Console shows one warning per script and component, such as `On Update › Set Component Property (events[0].actions[0]): Crate has no Light component`. A Sprite Renderer's frame past its last, a Slider's value outside its own range and an Input Field's text past its length follow the Lua setter's rules.
 
 | `component` | `field` | Type | Range | Lua |
 | --- | --- | --- | --- | --- |
-| `light` (Light) | `intensity` (Intensity) | number | 0..16 | `Light.intensity`, `:set_intensity(value)` |
 | `light` (Light) | `color` (Color) | [r, g, b] vector | 0..1 | `Light.color`, `:set_color(value)` |
+| `light` (Light) | `enabled` (Enabled) | Boolean | — | `Light.enabled`, `:set_enabled(value)` |
+| `light` (Light) | `intensity` (Intensity) | number | 0..16 | `Light.intensity`, `:set_intensity(value)` |
+| `mesh_renderer` (Mesh Renderer) | `enabled` (Enabled) | Boolean | — | `MeshRenderer.enabled`, `:set_enabled(value)` |
 | `mesh_renderer` (Mesh Renderer) | `tint` (Tint) | [r, g, b] vector | 0..1 | `MeshRenderer.tint`, `:set_tint(value)` |
-| `audio_source` (Audio Source) | `volume` (Volume) | number | 0..1 | `AudioSource.volume`, `:set_volume(value)` |
-| `audio_source` (Audio Source) | `pitch` (Pitch) | number | 0.1..3 | `AudioSource.pitch`, `:set_pitch(value)` |
 | `audio_source` (Audio Source) | `looping` (Loop) | Boolean | — | `AudioSource.looping`, `:set_looping(value)` |
+| `audio_source` (Audio Source) | `pitch` (Pitch) | number | 0.1..3 | `AudioSource.pitch`, `:set_pitch(value)` |
+| `audio_source` (Audio Source) | `volume` (Volume) | number | 0..1 | `AudioSource.volume`, `:set_volume(value)` |
+| `ui_image` (Image) | `color` (Color) | [r, g, b] vector | 0..1 | `UiImage.color`, `:set_color(value)` |
 | `ui_image` (Image) | `fill` (Fill) | number | 0..1 | `UiImage.fill`, `:set_fill(value)` |
+| `ui_text` (Text) | `color` (Color) | [r, g, b] vector | 0..1 | `UiText.color`, `:set_color(value)` |
 | `ui_text` (Text) | `text` (Text) | text | — | `UiText.text`, `:set_text(value)` |
+| `camera` (Camera) | `enabled` (Enabled) | Boolean | — | `Camera.enabled`, `:set_enabled(value)` |
+| `camera` (Camera) | `priority` (Priority) | whole number | — | `Camera.priority`, `:set_priority(value)` |
+| `camera` (Camera) | `view.vertical_fov_degrees` (Field of View) | number | 10..120 | `Camera.fov`, `:set_fov(value)` |
+| `sprite_renderer` (Sprite Renderer) | `frame` (Frame) | whole number | — | `SpriteRenderer.frame`, `:set_frame(value)` |
+| `trail_renderer` (Trail Renderer) | `emitting` (Emitting) | Boolean | — | `TrailRenderer.emitting`, `:set_emitting(value)` |
+| `ui_button` (Button) | `interactable` (Interactable) | Boolean | — | `UiButton.interactable`, `:set_interactable(value)` |
+| `ui_slider` (Slider) | `interactable` (Interactable) | Boolean | — | `UiSlider.interactable`, `:set_interactable(value)` |
+| `ui_slider` (Slider) | `value` (Value) | number | — | `UiSlider.value`, `:set_value(value)` |
+| `ui_toggle` (Toggle) | `interactable` (Interactable) | Boolean | — | `UiToggle.interactable`, `:set_interactable(value)` |
+| `ui_toggle` (Toggle) | `is_on` (Is On) | Boolean | — | `UiToggle.is_on`, `:set_on(value)` |
+| `ui_input_field` (Input Field) | `interactable` (Interactable) | Boolean | — | `UiInputField.interactable`, `:set_interactable(value)` |
+| `ui_input_field` (Input Field) | `text` (Text) | text | — | `UiInputField.text`, `:set_text(value)` |
+| `ui_dropdown` (Dropdown) | `interactable` (Interactable) | Boolean | — | `UiDropdown.interactable`, `:set_interactable(value)` |
+| `ui_rect` (Rect Transform) | `opacity` (Opacity) | number | 0..1 | `UiRect.opacity`, `:set_opacity(value)` |
+| `nav_agent` (Nav Agent) | `speed` (Speed) | number | 0..1000 | `NavAgent.speed`, `:set_speed(value)` |
+| `nav_area` (Navigation Area) | `blocked` (Blocked) | Boolean | — | `NavArea.blocked`, `:set_blocked(value)` |
+| `nav_area` (Navigation Area) | `cost` (Cost) | number | 0.1..100 | `NavArea.cost`, `:set_cost(value)` |
+| `nav_area` (Navigation Area) | `enabled` (Enabled) | Boolean | — | `NavArea.enabled`, `:set_enabled(value)` |
+| `nav_obstacle` (Navigation Obstacle) | `enabled` (Enabled) | Boolean | — | `NavObstacle.enabled`, `:set_enabled(value)` |
+| `timeline` (Timeline) | `speed` (Speed) | number | 0..100 | `Timeline.speed`, `:set_speed(value)` |
+| `animation_player` (Animation Player) | `speed` (Speed) | number | 0..100 | `AnimationPlayer.speed`, `:set_speed(value)` |
+| `animator` (Animator) | `enabled` (Enabled) | Boolean | — | `Animator.enabled`, `.enabled = value` |
+| `two_bone_ik` (Two Bone IK) | `weight` (Weight) | number | 0..1 | `TwoBoneIk.weight`, `.weight = value` |
 
 ## Actions
 
