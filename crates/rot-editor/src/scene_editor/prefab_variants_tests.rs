@@ -221,24 +221,17 @@ fn prefab_mode_on_a_variant_edits_lists_and_reverts_a_value() {
     assert_eq!(tint(&object_at(&editor, flame_index)), LANTERN_FLAME);
     assert!(editor.override_rows(&root).is_empty());
 
-    // An added object or component is refused, naming the base.
+    // An added object is refused, naming the base; an added component is
+    // a change the variant keeps (prefab_changes_tests covers it).
     let before = editor.session.scene().clone();
     editor.create(Action::CreateCube, Some(root.clone()));
     let error = editor.error.clone().unwrap_or_default();
     assert!(
-        error.contains("A Prefab Variant can change values only. Open Lantern"),
+        error.ends_with(
+            ": A Prefab Variant cannot add or remove child objects. Open Lantern for that."
+        ),
         "{error}"
     );
-    let mut extra = object_at(&editor, flame_index);
-    let mut component = extra.components[0].clone();
-    component.id = "another-renderer".into();
-    extra.components.push(component);
-    let error = editor
-        .session
-        .put_object(editor.session.revision(), extra)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("Open Lantern"), "{error}");
     // The variant's root stays linked.
     let hash = editor.session.scene().prefabs[&root].source_hash.clone();
     let revision = editor.session.revision();

@@ -9,15 +9,16 @@
 //!
 //! The list shows exactly what the prefab link records: position,
 //! rotation and scale of a part, Mesh Renderer tint and material, tags,
-//! layer and Script property values. An instance refuses any other change
-//! (added or removed components or children, other fields) until it is
-//! unpacked, so nothing else can differ from the prefab in the editor.
+//! layer, Script property values, any other component field with the
+//! prefab's value and the instance's, and components added or removed. An
+//! instance refuses added or removed child objects until it is unpacked,
+//! so nothing else can differ from the prefab in the editor.
 use super::ComponentWorkspace;
 use crate::{editor_theme, strings::Text, ui_kit as kit};
 use eframe::egui;
 use rot_scene::component_scene::{
-    Component, ComponentScene, HistoryOrigin, PrefabFields, PrefabInstance, PrefabProperty,
-    PrefabSource,
+    component_field, names_scene_ids, Component, ComponentScene, HistoryOrigin, PrefabFields,
+    PrefabInstance, PrefabProperty, PrefabSource,
 };
 use rot_scene::SceneError;
 use std::collections::HashMap;
@@ -25,6 +26,10 @@ use std::collections::HashMap;
 #[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "prefab_overrides_tests.rs"]
 mod tests;
+
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "prefab_changes_tests.rs"]
+mod changes_tests;
 
 /// One changed value.
 #[derive(Clone, Debug, PartialEq)]
@@ -82,8 +87,59 @@ fn field(property: &PrefabProperty) -> String {
         PrefabProperty::Script(_, name) => {
             return Text::PrefabFieldScript.plain().replace("{name}", name)
         }
+        PrefabProperty::Field(_, path) => return field_name(path),
+        PrefabProperty::Added(_) | PrefabProperty::Removed(_) => Text::PrefabRowComponent.plain(),
     }
     .to_owned()
+}
+
+/// `kind.range` reads `Range`; `shape.half_extents` reads `Half Extents`.
+fn field_name(path: &str) -> String {
+    let last = path.rsplit('.').next().unwrap_or(path);
+    last.split('_')
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut letters = word.chars();
+            letters.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(letters).collect()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A field value as the list shows it, short: `9`, `[2, 1, 1]`, `point`.
+fn value_text(value: Option<&serde_json::Value>) -> String {
+    use serde_json::Value;
+    fn text(value: &Value) -> String {
+        match value {
+            Value::Number(number) => number.as_f64().map_or_else(
+                || number.to_string(),
+                |value| {
+                    let text = format!("{value:.3}");
+                    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+                },
+            ),
+            Value::String(text) => text.clone(),
+            Value::Bool(value) => value.to_string(),
+            Value::Null => Text::PrefabFieldDefault.plain().to_owned(),
+            Value::Array(items) => {
+                let items: Vec<_> = items.iter().map(text).collect();
+                format!("[{}]", items.join(", "))
+            }
+            Value::Object(fields) => fields
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("…")
+                .to_owned(),
+        }
+    }
+    let text = value.map_or_else(|| Text::PrefabFieldDefault.plain().to_owned(), text);
+    if text.chars().count() > 32 {
+        text.chars().take(31).chain(['…']).collect()
+    } else {
+        text
+    }
 }
 
 /// The objects of a prefab file that come from prefabs inside it, with the
@@ -106,10 +162,13 @@ pub(super) fn inner_objects(bytes: &[u8]) -> HashMap<String, String> {
 
 /// Every tracked override of `instance`, in scene order of its objects.
 /// `inner` maps prefab object IDs from inner prefabs to that prefab's name.
+/// `base` is the prefab as resolved now, for the values a changed field
+/// had there and the kind of a removed component.
 pub(super) fn rows(
     scene: &ComponentScene,
     instance: &PrefabInstance,
     inner: &HashMap<String, String>,
+    base: Option<&ComponentScene>,
 ) -> Vec<Row> {
     let parts: HashMap<&str, _> = instance
         .parts
@@ -128,15 +187,18 @@ pub(super) fn rows(
         let inner = inner
             .get(source)
             .map(|name| Text::PrefabOverrideInner.plain().replace("{name}", name));
-        let mut push = |property: PrefabProperty, blocked: Option<String>| {
-            let field = field(&property);
+        let mut push_row = |property: PrefabProperty, field: String, label: String, blocked| {
             rows.push(Row {
                 object: object.id.clone(),
-                label: format!("{} · {field}", object.name),
+                label: format!("{} · {label}", object.name),
                 field,
                 property,
                 apply_blocked: inner.clone().or(blocked),
             });
+        };
+        let mut push = |property: PrefabProperty, blocked: Option<String>| {
+            let field = field(&property);
+            push_row(property, field.clone(), field, blocked);
         };
         for &transform in &part.transform_overrides {
             push(PrefabProperty::Transform(transform), None);
@@ -184,6 +246,64 @@ pub(super) fn rows(
                     reference.then(|| Text::PrefabOverrideReference.plain().to_owned()),
                 );
             }
+        }
+        let base_object = base.and_then(|base| base.objects.iter().find(|item| &item.id == source));
+        let base_component = |source: &str| {
+            base_object.and_then(|object| object.components.iter().find(|c| c.id == source))
+        };
+        let reference = |property: &PrefabProperty| {
+            names_scene_ids(scene, object, property)
+                .then(|| Text::PrefabOverrideReference.plain().to_owned())
+        };
+        for (source, paths) in &part.field_overrides {
+            let Some(component) = part
+                .components
+                .get(source)
+                .and_then(|id| object.components.iter().find(|c| &c.id == id))
+            else {
+                continue;
+            };
+            let name = super::component_inspector::component_label(&component.kind).plain();
+            for path in paths {
+                let property = PrefabProperty::Field(component.id.clone(), path.clone());
+                let field = format!("{name} {}", field_name(path));
+                let was = base_component(source).and_then(|item| component_field(item, path));
+                let label = Text::PrefabFieldChange
+                    .plain()
+                    .replace("{field}", &field)
+                    .replace("{base}", &value_text(was.as_ref()))
+                    .replace(
+                        "{value}",
+                        &value_text(component_field(component, path).as_ref()),
+                    );
+                let blocked = reference(&property);
+                push_row(property, field, label, blocked);
+            }
+        }
+        for id in &part.added_components {
+            let Some(component) = object.components.iter().find(|c| &c.id == id) else {
+                continue;
+            };
+            let name = super::component_inspector::component_label(&component.kind).plain();
+            let property = PrefabProperty::Added(id.clone());
+            let label = Text::PrefabRowAdded.plain().replace("{component}", name);
+            let blocked = reference(&property);
+            push_row(property, label.clone(), label, blocked);
+        }
+        for source in &part.removed_components {
+            let Some(id) = part.components.get(source) else {
+                continue;
+            };
+            let name = base_component(source).map_or(Text::PrefabRowComponent.plain(), |item| {
+                super::component_inspector::component_label(&item.kind).plain()
+            });
+            let label = Text::PrefabRowRemoved.plain().replace("{component}", name);
+            push_row(
+                PrefabProperty::Removed(id.clone()),
+                label.clone(),
+                label,
+                None,
+            );
         }
     }
     rows
@@ -239,13 +359,18 @@ impl ComponentWorkspace {
                     PrefabProperty::Tags => ("tags", None, None),
                     PrefabProperty::Layer => ("layer", None, None),
                     PrefabProperty::Script(id, name) => ("script", Some(id), Some(name)),
+                    PrefabProperty::Field(id, path) => ("field", Some(id), Some(path)),
+                    PrefabProperty::Added(id) => ("added", Some(id), None),
+                    PrefabProperty::Removed(id) => ("removed", Some(id), None),
                 };
                 let mut item = json!({"object_id": row.object, "property": property});
                 if let Some(component) = component {
                     item["component_id"] = json!(component);
                 }
-                if let Some(name) = name {
-                    item["script_property"] = json!(name);
+                match (&row.property, name) {
+                    (PrefabProperty::Field(..), Some(path)) => item["field"] = json!(path),
+                    (_, Some(name)) => item["script_property"] = json!(name),
+                    _ => {}
                 }
                 if let Some(reason) = row.apply_blocked.as_ref().or(in_stage.as_ref()) {
                     item["apply_unavailable"] = json!(reason);
@@ -274,7 +399,9 @@ impl ComponentWorkspace {
                 *asset = super::prefab_marks::display_name(&file.source).to_owned();
             }
         }
-        let mut rows = rows(self.session.scene(), link, &inner);
+        let base = self.prefab_library().resolve(&link.asset).ok();
+        let base = base.as_ref().map(|base| base.source.scene());
+        let mut rows = rows(self.session.scene(), link, &inner, base);
         // Apply never reaches through a Prefab Variant to its base.
         if let Some(file) = file.filter(|file| {
             PrefabSource::read_json(&file.bytes).is_ok_and(|source| source.variant_base().is_some())

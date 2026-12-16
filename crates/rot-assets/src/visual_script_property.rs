@@ -1,151 +1,22 @@
 //! The component properties a Visual Script reads with a Component Property
-//! value and changes with Set Component Property. One row per field: the
-//! file names the component by its catalog `type` and the field by its
-//! catalog name, and the compiler writes Lua from the row. A test in
-//! `rot-scene` checks every row against the component catalog.
+//! value and changes with Set Component Property: the fields of
+//! [`crate::runtime_fields::RUNTIME_FIELDS`]. The file names the component by
+//! its catalog `type` and the field by its catalog name, and the compiler
+//! writes Lua from the entry.
 use super::VariableType;
+use crate::runtime_fields::{RuntimeField, Setter, ValueKind, RUNTIME_FIELDS};
 
-/// One property a Visual Script can read and set.
-#[derive(Debug, PartialEq)]
-pub struct ComponentProperty {
-    /// The component's `type` in scene files and the component catalog.
-    pub component: &'static str,
-    /// The component as the Inspector names it.
-    pub component_title: &'static str,
-    /// The kind Lua's `Object:component(kind)` takes.
-    pub lua_kind: &'static str,
-    /// The field's name in the component catalog.
-    pub field: &'static str,
-    /// The field in words, for the editor.
-    pub label: &'static str,
-    /// The Visual Script type of its value. A colour is an `[r, g, b]` vector.
-    pub ty: VariableType,
-    /// The Lua property that reads it.
-    pub read: &'static str,
-    /// The Lua method that sets it.
-    pub write: &'static str,
-    /// The inclusive range a number, or each channel of a colour, is held to.
-    pub range: Option<(f64, f64)>,
-}
-
-const fn row(
-    component: (&'static str, &'static str, &'static str),
-    field: &'static str,
-    label: &'static str,
-    ty: VariableType,
-    (read, write): (&'static str, &'static str),
-    range: Option<(f64, f64)>,
-) -> ComponentProperty {
-    ComponentProperty {
-        component: component.0,
-        component_title: component.1,
-        lua_kind: component.2,
-        field,
-        label,
-        ty,
-        read,
-        write,
-        range,
-    }
-}
-
-const LIGHT: (&str, &str, &str) = ("light", "Light", "Light");
-const MESH_RENDERER: (&str, &str, &str) = ("mesh_renderer", "Mesh Renderer", "MeshRenderer");
-const AUDIO_SOURCE: (&str, &str, &str) = ("audio_source", "Audio Source", "AudioSource");
-const UI_IMAGE: (&str, &str, &str) = ("ui_image", "Image", "UiImage");
-const UI_TEXT: (&str, &str, &str) = ("ui_text", "Text", "UiText");
-
-/// Every property, grouped by component in menu order.
-pub const COMPONENT_PROPERTIES: &[ComponentProperty] = &[
-    row(
-        LIGHT,
-        "intensity",
-        "Intensity",
-        VariableType::Number,
-        ("intensity", "set_intensity"),
-        Some((0.0, 16.0)),
-    ),
-    row(
-        LIGHT,
-        "color",
-        "Color",
-        VariableType::Vector,
-        ("color", "set_color"),
-        Some((0.0, 1.0)),
-    ),
-    row(
-        MESH_RENDERER,
-        "tint",
-        "Tint",
-        VariableType::Vector,
-        ("tint", "set_tint"),
-        Some((0.0, 1.0)),
-    ),
-    row(
-        AUDIO_SOURCE,
-        "volume",
-        "Volume",
-        VariableType::Number,
-        ("volume", "set_volume"),
-        Some((0.0, 1.0)),
-    ),
-    row(
-        AUDIO_SOURCE,
-        "pitch",
-        "Pitch",
-        VariableType::Number,
-        ("pitch", "set_pitch"),
-        Some((0.1, 3.0)),
-    ),
-    row(
-        AUDIO_SOURCE,
-        "looping",
-        "Loop",
-        VariableType::Boolean,
-        ("looping", "set_looping"),
-        None,
-    ),
-    row(
-        UI_IMAGE,
-        "fill",
-        "Fill",
-        VariableType::Number,
-        ("fill", "set_fill"),
-        Some((0.0, 1.0)),
-    ),
-    row(
-        UI_TEXT,
-        "text",
-        "Text",
-        VariableType::Text,
-        ("text", "set_text"),
-        None,
-    ),
-];
-
-/// The row for a component's field.
-pub fn component_property(component: &str, field: &str) -> Option<&'static ComponentProperty> {
-    COMPONENT_PROPERTIES
-        .iter()
-        .find(|row| row.component == component && row.field == field)
-}
-
-/// The components with properties, once each in table order: `type` and title.
-pub fn property_components() -> Vec<(&'static str, &'static str)> {
-    let mut components: Vec<(&'static str, &'static str)> = Vec::new();
-    for row in COMPONENT_PROPERTIES {
-        if !components.iter().any(|(known, _)| *known == row.component) {
-            components.push((row.component, row.component_title));
+impl RuntimeField {
+    /// The Visual Script type of the field's value. A colour is an
+    /// `[r, g, b]` vector and a whole number a number.
+    pub fn ty(&self) -> VariableType {
+        match self.kind {
+            ValueKind::Number | ValueKind::Whole => VariableType::Number,
+            ValueKind::Toggle => VariableType::Boolean,
+            ValueKind::Color => VariableType::Vector,
+            ValueKind::Text => VariableType::Text,
         }
     }
-    components
-}
-
-/// The properties of one component, in table order.
-pub fn properties_of(component: &str) -> impl Iterator<Item = &'static ComponentProperty> + '_ {
-    COMPONENT_PROPERTIES
-        .iter()
-        .filter(move |row| row.component == component)
 }
 
 /// Lua that finds a component on an object, warning once per script and
@@ -188,6 +59,28 @@ local function set_property(host, object, kind, method, value, place)
 end
 ";
 
+/// Lua that sets a component property Lua assigns, such as an Animator's
+/// `enabled`. Emitted after [`LUA_HELPERS`] only in scripts that use it.
+pub(super) const ASSIGN_HELPER: &str = "\
+local function set_field(host, object, kind, key, value, place)
+    local found = component_on(host, object, kind, place)
+    if found then
+        found[key] = value
+    end
+end
+";
+
+/// Lua that rounds a number to a whole one within 32 bits, 0 for NaN.
+/// Emitted only in scripts that set a whole-number property.
+pub(super) const WHOLE_HELPER: &str = "\
+local function whole(value)
+    if value ~= value then
+        return 0
+    end
+    return math.floor(math.min(math.max(value, -2147483648), 2147483647) + 0.5)
+end
+";
+
 /// The reference rows for the generated document.
 pub(super) fn reference(out: &mut String) {
     use std::fmt::Write as _;
@@ -198,34 +91,113 @@ pub(super) fn reference(out: &mut String) {
          and the same choices as an action's `target`). `set_component_property` changes one. \
          Only these are available; any other component or field is refused with the path to it. \
          A read gives the value at the start of the tick, and a set shows on the next tick. A \
-         number is held to the range below, so a set never fails; Text takes any value as text, \
-         as `log` does. A colour is an `[r, g, b]` vector; setting a Mesh Renderer's tint keeps \
+         number is held to the range below, so a set never fails, and a whole number is rounded; \
+         saving a script refuses a number written in the file outside the range. Text takes any \
+         value as text, as `log` does. A colour is an `[r, g, b]` vector; setting a colour keeps \
          its alpha. When the target has no such component, a read gives 0, false, empty text or \
          `[0, 0, 0]`, a set does nothing, and the Console shows one warning per script and \
          component, such as \
-         `On Update › Set Component Property (events[0].actions[0]): Crate has no Light component`.\n\n\
+         `On Update › Set Component Property (events[0].actions[0]): Crate has no Light component`. \
+         A Sprite Renderer's frame past its last, a Slider's value outside its own range and an \
+         Input Field's text past its length follow the Lua setter's rules.\n\n\
          | `component` | `field` | Type | Range | Lua |\n| --- | --- | --- | --- | --- |\n",
     );
-    for row in COMPONENT_PROPERTIES {
-        let ty = match row.ty {
-            VariableType::Number => "number",
-            VariableType::Boolean => "Boolean",
-            VariableType::Text => "text",
-            _ => "[r, g, b] vector",
+    for row in RUNTIME_FIELDS {
+        let ty = match row.kind {
+            ValueKind::Number => "number",
+            ValueKind::Whole => "whole number",
+            ValueKind::Toggle => "Boolean",
+            ValueKind::Text => "text",
+            ValueKind::Color => "[r, g, b] vector",
         };
         let range = row
             .range
             .map_or_else(|| "—".to_owned(), |(low, high)| format!("{low}..{high}"));
+        let set = match row.write {
+            Setter::Method(method) => format!(":{method}(value)"),
+            Setter::Assign => format!(".{} = value", row.read),
+        };
         let _ = writeln!(
             out,
-            "| `{}` ({}) | `{}` ({}) | {ty} | {range} | `{}.{}`, `:{}(value)` |",
-            row.component,
-            row.component_title,
-            row.field,
-            row.label,
-            row.lua_kind,
-            row.read,
-            row.write
+            "| `{}` ({}) | `{}` ({}) | {ty} | {range} | `{}.{}`, `{set}` |",
+            row.component, row.component_title, row.field, row.label, row.lua_kind, row.read,
         );
     }
+}
+
+/// Refuse a Set Component Property whose value, written in the file as a
+/// number or a vector of numbers, is outside its field's range. Run when a
+/// script is saved; a file that loads with one still compiles and holds the
+/// value to the range.
+pub(super) fn check_ranges(script: &super::VisualScript) -> super::Result<()> {
+    fn walk(nodes: &[super::Node], path: &str) -> super::Result<()> {
+        for (index, node) in nodes.iter().enumerate() {
+            let path = format!("{path}[{index}]");
+            if node.spec.name == "set_component_property" {
+                let row = node.name("component").zip(node.name("field")).and_then(
+                    |(component, field)| crate::runtime_fields::runtime_field(component, field),
+                );
+                if let (Some(row), Some(super::Arg::Value(value))) = (row, node.arg("value")) {
+                    check(row, value, &format!("{path}.value"))?;
+                }
+            }
+            for (field, arg) in node.spec.fields.iter().zip(&node.args) {
+                if let Some(super::Arg::Actions(actions)) = arg {
+                    walk(actions, &format!("{path}.{}", field.key))?;
+                }
+            }
+        }
+        Ok(())
+    }
+    fn check(row: &RuntimeField, value: &super::Expr, path: &str) -> super::Result<()> {
+        let Some((low, high)) = row.range else {
+            return Ok(());
+        };
+        let numbers: Vec<f64> = match value {
+            super::Expr::Number(number) => vec![*number],
+            super::Expr::Vector(channels) => channels
+                .iter()
+                .filter_map(|channel| match channel {
+                    super::Expr::Number(number) => Some(*number),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        match numbers
+            .iter()
+            .find(|number| !(low..=high).contains(*number))
+        {
+            Some(outside) => Err(super::at(
+                path,
+                format!(
+                    "{} {} takes {low}..{high}; {outside} is outside it",
+                    row.component_title, row.label
+                ),
+            )),
+            None => Ok(()),
+        }
+    }
+    walk(&script.events, "events")?;
+    for (index, function) in script.functions.iter().enumerate() {
+        walk(&function.actions, &format!("functions[{index}].actions"))?;
+    }
+    Ok(())
+}
+
+/// One row per component with its fields as the editor lists them.
+pub(super) fn guide_fields() -> String {
+    use std::fmt::Write as _;
+    let mut out = String::from("| Component | Properties |\n| --- | --- |\n");
+    for (component, title) in crate::runtime_fields::field_components() {
+        let fields: Vec<String> = crate::runtime_fields::fields_of(component)
+            .map(|row| match (row.kind, row.range) {
+                (_, Some((low, high))) => format!("{} ({low}..{high})", row.label),
+                (ValueKind::Whole, None) => format!("{} (whole number)", row.label),
+                _ => row.label.to_owned(),
+            })
+            .collect();
+        let _ = writeln!(out, "| {title} | {} |", fields.join(", "));
+    }
+    out
 }

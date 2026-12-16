@@ -31,6 +31,24 @@ impl UiHandle {
         snapshot.writes_dirty.set(true);
     }
 
+    /// `color` on a Text or Image: its RGBA after the last tick, `nil` when
+    /// the component is gone.
+    fn color(&self, lua: &Lua) -> mlua::Result<Option<Table>> {
+        let snapshot = current_callback(lua)?;
+        let authored = match self.kind(&snapshot) {
+            Some(Component::UiText(value)) => value.color,
+            Some(Component::UiImage(value)) => value.color,
+            _ => return Ok(None),
+        };
+        let rgba = snapshot
+            .visual_overrides
+            .ui
+            .get(&self.id)
+            .and_then(|entry| entry.color)
+            .unwrap_or(authored);
+        lua.create_sequence_from(rgba.map(f64::from)).map(Some)
+    }
+
     fn set_color(&self, lua: &Lua, color: Table) -> mlua::Result<()> {
         let snapshot = current_callback(lua)?;
         let alpha = match self.kind(&snapshot) {
@@ -483,6 +501,7 @@ impl UserData for UiTextHandle {
                 .unwrap_or(&value.text);
             lua.create_string(text).map(Some)
         });
+        fields.add_field_method_get("color", |lua, handle| handle.0.color(lua));
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -561,6 +580,7 @@ impl UserData for UiImageHandle {
                     .unwrap_or(value.fill),
             ))
         });
+        fields.add_field_method_get("color", |lua, handle| handle.0.color(lua));
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {

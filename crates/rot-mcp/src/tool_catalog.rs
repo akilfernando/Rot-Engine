@@ -148,6 +148,17 @@ pub(super) fn definition() -> Value {
     })
 }
 
+/// How component edits behave on an object of a placed prefab or of an
+/// open Prefab Variant.
+const PREFAB_PARTS: &str = concat!(
+    "On an object of a placed prefab, or in a Prefab Variant opened with scene_prefab open, ",
+    "scene_components_edit replace, add and remove work as on any object. The instance or variant ",
+    "records each changed field, added component and removed base component as an override; ",
+    "an unchanged field follows the prefab. Reordering base components is refused, as is adding or ",
+    "removing child objects. scene_components_inspect lists them with property field, added ",
+    "or removed. scene_prefab revert and apply take the earlier kinds only."
+);
+
 fn describe_authoring_guides(args: &Map<String, Value>) -> Option<Value> {
     if !exact_keys(args, &["action", "name"], &["arguments"]) || args["action"] != "describe" {
         return None;
@@ -232,6 +243,7 @@ fn describe_components(args: &Map<String, Value>) -> Option<Value> {
         let fields = catalog().as_object_mut()?.remove(kind)?;
         return Some(json!({"ok":true,"result":{
             "name":COMPONENT_TOPIC,"components":{(kind):fields},
+            "prefab_parts":PREFAB_PARTS,
             "add":{
                 "tool":"scene_components_edit",
                 "arguments_template":{
@@ -252,6 +264,7 @@ fn describe_components(args: &Map<String, Value>) -> Option<Value> {
     }
     Some(json!({"ok":true,"result":{
         "name":COMPONENT_TOPIC,"components":catalog(),
+        "prefab_parts":PREFAB_PARTS,
         "object_fields":{
             "tags":{"kind":"array of unique names","default":[],"edit":"scene_components_edit set_tags"},
             "layer":{"kind":"collision layer name","default":"Default","edit":"scene_components_edit set_layer",

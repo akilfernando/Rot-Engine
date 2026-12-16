@@ -74,7 +74,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Scene view | 2 | 17 of 17 done, 0 partial | Saved views and several viewports; edge and face snapping; a vertex drag by hand | 5A |
 | Game view and Play | 2 | 15 of 15 done, 0 partial | Tests written in Lua, more than one check per scene, expectations before the final tick, a Play From Scene View start checked against colliders | 5A |
 | Assets and import | 2 | 14 of 17 done, 2 partial | FBX blend shapes and text files, and FBX from Maya, 3ds Max or Mixamo (unverified); morph targets, a second UV set, named compression formats, rescaling placed models | 5A, 5B |
-| Prefabs | 2 | 9 of 10 done, 1 partial | Variants that add parts or change other fields, added or removed components as overrides, scene overrides on an inner prefab | 5B |
+| Prefabs | 2 | 10 of 10 done, 0 partial | Variants that add or remove child objects, Replace Prefab, scene overrides on an inner prefab | 5B |
 | Materials | 2 | 14 of 15 done, 1 partial | Decals beyond base colour, changing maps or the shader from a script, and the remaining glTF material extensions | 5B |
 | Shaders | 2 | 15 of 17 done, 2 partial | Branches and loops in code shaders, depth and passes in screen effects, per-camera shader settings, texture parameters | 5B |
 | Lighting and shadows | 2 | 13 of 15 done, 2 partial | Lightmap textures, probe grids and more than one bounce, area lights | 5B |
@@ -100,10 +100,10 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Extensibility | 2 | 9 of 13 done, 3 partial | Custom-drawn panels and inspectors, binary assets from scripts, Undo for script file changes, a package registry, MCP access to scripts | 5B |
 | Networking | 1 | 12 of 15 done, 1 partial | UDP gameplay traffic, encryption, prediction | 5B, 6 |
 | 2D | 2 | 16 of 16 done, 0 partial | Animated tiles, edge colliders, shared sprite sheets, sprite clips in Animators, 2D lights | 5B, 6 |
-| Visual scripting | 2 | 15 of 17 done, 2 partial | A node canvas, drag to reorder, breakpoints, more component properties; functions shared between files | 5B, 6 |
+| Visual scripting | 2 | 16 of 17 done, 1 partial | A node canvas, drag to reorder, breakpoints, vector and Collider properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 13 of 14 done, 1 partial | The system language on Windows, right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 481 done, 34 partial and 9 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 483 done, 32 partial and 9 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

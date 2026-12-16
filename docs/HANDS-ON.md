@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 99 open rows of size `user` in
+This covers all 101 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (84 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (86 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 256 minutes of checks plus
+  grouped so each project is opened once. About 263 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 99 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, S2, W1, X1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G10, G11, P3, S2, W1, X1, Y1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -526,6 +526,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/nested-prefabs ~/ro
 - Works: The handle follows the nearest vertex of the selection; on release the stall moves so the two corners meet exactly; one Undo puts it back; Escape leaves the mode. **V** alone still arms Snap Selection to Surface.
 - Fault: No handle shows, the drag moves the camera or selects something else, the corners end apart, Undo takes more than one step, or the mode stays armed after Escape.
 
+### P3. Prefabs — Nobody has changed a field or added or removed a component by hand in a variant or on a placed prefab, or used the new Overrides rows; checks were tests and injected events (4 min)
+- Open: the copy above. Needs an editor installed from main after P5B-231. In the Hierarchy, select **Fire Brazier** and choose **Open Prefab** in the Inspector, then select **Fire**.
+- Do: 1. Read **Overrides**. 2. Type `5` in the Point Light's **Range** and read the first row. 3. Click **Revert** on the *Particle System · Added* row, then press Ctrl+Z once. 4. Click **Revert** on the *Mesh Renderer · Removed* row, then Ctrl+Z once. 5. With **Fire** selected choose **Create** in the Hierarchy and try to add a child object. 6. Choose **Back to Scene** without saving. Select a **Market Stall**'s part in the scene, add any component from the **Component** menu and read **Overrides**.
+- Works: The list reads *Fire · Point Light Range 3 → 8*, *Fire · Particle System · Added* and *Fire · Mesh Renderer · Removed*. After step 2 the first row ends in *→ 5*. Each Revert removes its row and the component goes or returns; one Ctrl+Z undoes each. The child object is refused with a message saying a Prefab Variant cannot add or remove child objects. On the placed stall the new component shows as an *Added* row.
+- Fault: A row is missing or shows the wrong values, a Revert needs more than one Ctrl+Z, the child object is added, or the placed stall refuses the component.
+
 ## Q. Graphics Settings copy (`~/rot-hands-on/graphics-settings`, open `settings.scene.json`)
 
 Copy it first: `cp -r ~/Projects/rot_engine/examples/content/graphics-settings ~/rot-hands-on/`. Needs an editor installed from main after P5B-148.
@@ -620,6 +626,16 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/additive-scen
 - Do: 1. **Play** and watch the Hierarchy while the Courier reaches the green **Garden Door**. 2. Click **Garden Lawn** in the Hierarchy and read the Inspector; press F2, then Delete. 3. Type `Planter` in **Search Hierarchy**, then clear it. 4. Keep watching until the Courier reaches the **Workshop Door**, then **Stop**.
 - Works: At the Garden Door a **garden** row appears at the end of the list with its objects beneath it, in italics with **Runtime** beside each. The Inspector shows the lawn's components greyed out, with **Runtime** beside the name. F2 and Delete change nothing and the status bar says *The game created this object. Stop Play to change the scene.* Search finds **Planter**. At the Workshop Door the garden rows go, the selection clears and workshop rows appear. After Stop only the hub's own objects are listed, and Console lines name objects such as *[Planter]*.
 - Fault: No rows appear, a row stays after its object is gone, a runtime object can be renamed or deleted, the Inspector is empty or shows an error, or a Console line shows an id such as `prefab-…` where a name should be.
+
+## Y. Visual Script copy (`~/rot-hands-on/visual-script`, open `gate-and-fan.scene.json`)
+
+In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/visual-script ~/rot-hands-on/`.
+
+### Y1. Visual scripting — Nobody has picked the new Set Component Property and Component Property fields by hand in the editor; only tests and injected input (3 min)
+- Open: the copy. Needs an editor installed from main after P5B-232. In Assets, select **Lantern.vscript** and choose **Edit Visual Script…** in the Inspector.
+- Do: 1. Under **Events → On Start**, open **Component** on the second **Set Component Property** card, type `cam` in its search box and pick **Camera**. 2. Open **Property** and read the list; hover one entry. 3. Set **Component** back to **Light** and **Property** to **Intensity**, type `20` as the value and choose **Save**. 4. Change the value to `2`, **Save**, then **Play** for 3 s and **Stop**.
+- Works: The Component list narrows as you type and closes on a choice. The Property list shows each field with its range (for example *Intensity 0..16*) and a hover tip naming its value kind. Saving `20` is refused with a message that says *Light Intensity takes 0..16; 20 is outside it*. With `2` it saves, and in Play the Lantern's light changes after about 1.5 s while the Level slider fills.
+- Fault: A list stays open or shows fields of the wrong component, the range is missing, `20` saves, the refusal does not name the property, or nothing changes in Play.
 
 ## Decisions and things only you can supply
 

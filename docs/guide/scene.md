@@ -488,16 +488,21 @@ keeps only the values you change: a red lantern made from Lantern.
    beside the base. Creating it is not an Undo step.
 2. Open the variant. Its root's **Prefab** section reads **Variant of**
    and the base's name, and the root shows **Variant** in the Hierarchy.
-3. Change position, rotation, scale, tint, material, tags, layer or Script
-   values. Each shows in the **Overrides** list, where **Revert** sets it
-   back to the base's value. A variant can change these values only:
-   adding or removing objects or components is refused, naming the base.
-   Open the base for those.
+3. Change any value in the Inspector: a Light's range, a Collider's size,
+   a tint or a Script value. Add components with **Add Component** and
+   remove the base's own with the component's menu. Each change shows in
+   the **Overrides** list, where **Revert** sets it back to the base.
+   Adding or removing child objects is refused, naming the base: open the
+   base for those.
 4. Choose **Save Prefab**. Place the variant like any prefab.
 
 When you save the base, the variant and every placed copy of it take the
-change and keep their own values, in one Undo step. An object the base
-gains is added after the variant's other objects under its parent.
+change and keep their own values, in one Undo step. A field the variant
+did not change follows the base. An object the base gains is added after
+the variant's other objects under its parent, and a component it gains
+goes before the variant's added ones. If the base deletes a component the
+variant removed, the variant forgets it. If the base no longer has a field
+the variant changed, the change is dropped and the Console names it.
 Removing a base object whose values a variant changes is refused, naming
 the variant. If the base changes outside the editor so that the variant
 no longer fits it, the variant keeps its saved objects and the Console
@@ -531,10 +536,12 @@ many values differ. The marks also appear in Hierarchy search results.
 
 Select any object of an instance. Under its **Prefab** section, the
 **Overrides** list names every value the instance keeps apart from its
-prefab, by object and field, such as `Flame · Scale` or `Post · Tint`. It
-covers position, rotation, scale, tint, material, tags, layer and Script
-property values. An instance refuses other changes, such as added
-children or components, until you unpack it, so nothing else can differ.
+prefab, by object and field, such as `Flame · Scale` or `Post · Tint`. A
+changed component field shows the prefab's value and the instance's, as
+`Fire · Point Light Range 3 → 8`. A component you add reads
+`Fire · Particle System · Added`, one you take away
+`Fire · Mesh Renderer · Removed`. An instance refuses added or removed
+children until you unpack it, so nothing else can differ.
 
 - **Revert** sets one value back to the prefab's. **Apply** writes it to
   the prefab file, so every instance of the prefab, in every scene, takes
@@ -544,7 +551,7 @@ children or components, until you unpack it, so nothing else can differ.
   prefab and their instances, and asks before it writes the file.
 - Hover a disabled **Apply** for why. It is not available in Prefab Mode,
   for a value of an object that comes from an inner prefab (open that
-  prefab instead), or for a Script value that points at another object.
+  prefab instead), or for a value that points at another object.
 
 To find the instances of a prefab, select it in **Assets** and choose
 [**Find Uses**](assets.md#find-where-an-asset-is-used). Under each saved scene and prefab
@@ -559,7 +566,10 @@ the instances in the scene you have open. If the search is incomplete,
 In an approved AI connection, `scene_inspect` gives an instance object's
 `prefab_root_id` and, when its values differ, `prefab_overrides`.
 `scene_components_inspect` lists the instance's overrides, and
-`asset_find_uses` lists a prefab's instances in each file.
+`asset_find_uses` lists a prefab's instances in each file. On a placed
+prefab or in an open variant, `scene_components_edit` `replace`, `add` and
+`remove` record changed fields and added or removed components the same
+way; `scene_prefab` `revert` and `apply` take the other kinds only.
 
 ## Load another scene beside this one
 

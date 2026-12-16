@@ -157,6 +157,19 @@ impl ComponentWorkspace {
         }
     }
 
+    /// Say in the Console which changed fields of the scene's instances of
+    /// `source` the last refresh dropped because the prefab no longer has
+    /// them.
+    pub(super) fn warn_prefab_drops(&mut self, source: &str) {
+        let drops: Vec<String> = self
+            .session
+            .take_prefab_drops()
+            .into_iter()
+            .map(|message| format!("{source}: {message}"))
+            .collect();
+        self.warn_prefabs(&drops);
+    }
+
     pub(super) fn report_prefab_result<T>(
         &mut self,
         action: Text,
@@ -306,6 +319,7 @@ impl ComponentWorkspace {
                 self.report_prefab_result(Text::PrefabRefresh, Err::<(), _>(detail));
             } else {
                 self.warn_prefabs(&resolved.warnings);
+                self.warn_prefab_drops(&source);
             }
         }
         if revision != self.session.revision() {
