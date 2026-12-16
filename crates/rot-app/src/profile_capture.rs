@@ -156,7 +156,8 @@ fn read_gpu(value: &Value) -> Result<Gpu, String> {
     })
 }
 
-fn frame_value(frame: &Frame) -> Value {
+/// One frame in the capture's form. The live link sends frames this way.
+pub fn frame_value(frame: &Frame) -> Value {
     let render = &frame.render;
     let mut value = json!({
         "id": frame.id.to_string(),
@@ -256,7 +257,8 @@ fn array<'a>(value: &'a Value, name: &str) -> Result<&'a [Value], String> {
     }
 }
 
-fn read_frame(value: &Value) -> Result<Frame, String> {
+/// Read one frame written by [`frame_value`].
+pub fn read_frame(value: &Value) -> Result<Frame, String> {
     let id = field(value, "id")?
         .as_str()
         .and_then(|id| id.parse().ok())

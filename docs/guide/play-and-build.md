@@ -279,6 +279,36 @@ Click **Save Memory Snapshot** to list what the game is using memory for
 and write it beside the captures, as `memory-<time>.json`. Open it in the
 editor's **Memory** tab, described below.
 
+### Watch a running build from the editor
+
+While a Development Build's Profiler is on, the editor's Profiler can
+attach to it and show its frames as they arrive:
+
+1. Start the Development Build and click **Profiler** in its toolbar.
+2. In the editor's Profiler, click **Attach to Running Game**. The menu
+   lists each running Development Build with its Profiler on, newest
+   first, by game name and process. Click **Refresh** to list them again.
+3. Click the game. Its frames replace the editor's in the pane, read-only,
+   with the built game's tracks, **GPU Passes** and **Systems**, and its
+   name and graphics adapter above the chart.
+
+**Detach** stops receiving and keeps the frames received. When the game
+exits, or its Profiler is turned off, the pane keeps its frames and says
+**The game ended**. **Save Capture** writes the frames received to the
+game's logs folder as an ordinary capture, which **Open Capture…** reads.
+**Close Capture** returns to the editor's own frames.
+
+The game offers the link only while its Profiler is on, and only in a run
+with a logs folder; a normal build never offers one. It is local: a Unix
+socket on Linux and a named pipe on Windows, which only the same user can
+open, with a small file in `profiler/` in the game's logs folder that names
+the game, its process and the endpoint. The file is removed when the
+Profiler is turned off or the game exits, and the editor removes one left
+by a game that stopped without removing it. A frame is sent once its GPU
+time is read back. If the editor falls behind by more than 300 frames, the
+game drops the oldest rather than wait, and the pane shows how many were
+dropped. A game on another machine cannot be attached.
+
 ### See what is using memory
 
 Open the Profiler's **Memory** tab and click **Take Snapshot**. The table
@@ -316,8 +346,9 @@ Development Build saved. The capture replaces the editor's frames in the
 pane, read-only, with the built game's tracks, **GPU Passes** and
 **Systems**. Its file, game and graphics adapter are shown above the
 chart. Click **Close Capture** to return to the editor's own frames, which
-keep recording underneath. There is no live link from the editor to a
-running game, and the editor cannot compare two ranges of frames.
+keep recording underneath. To watch a running Development Build instead,
+see [Watch a running build from the editor](#watch-a-running-build-from-the-editor).
+The editor cannot compare two ranges of frames.
 
 ### Find a slow Lua callback
 

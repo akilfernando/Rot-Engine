@@ -515,7 +515,7 @@ Profiling and debugging,Find the slowest script function,Profiler Hierarchy,Blue
 Profiling and debugging,Measure GPU time,GPU Usage module,ProfileGPU,common,done,GPU Passes lists each render pass's time; composite and UI are not measured (P5B-207)
 Profiling and debugging,Check memory use,Memory Profiler,Memory Insights,common,done,Profiler Memory tab lists assets Lua heap and render targets with a comparison (P5B-239); not by object
 Profiling and debugging,Step through the draw calls of one frame,Frame Debugger,RenderDoc plugin,common,done,Frame Debugger; guide play-and-build.md
-Profiling and debugging,Profile a built game,Profiler attached to a player,Insights on a packaged build,common,partial,Development Build Profiler with passes and systems; Save Capture opens in the editor; no live link (P5B-207)
+Profiling and debugging,Profile a built game,Profiler attached to a player,Insights on a packaged build,common,done,Development Build Profiler; Save Capture; the editor attaches live to a running build (P5B-207 and 240)
 Profiling and debugging,Show performance stats in a built game,Development Build,stat fps,common,done,Stats toggle in development builds (rot-app host.rs)
 Profiling and debugging,Read a built game's log afterwards,Player.log,Saved/Logs,common,done,"logs/player.log in the game's data folder, 1 MiB, one older file kept (P5B-143)"
 Profiling and debugging,Save a capture and open it later,Save and Load profile data,Trace files (.utrace),advanced,none,

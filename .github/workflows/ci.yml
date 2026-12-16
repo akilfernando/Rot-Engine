@@ -326,6 +326,10 @@ jobs:
         shell: bash
         run: |
           cargo test -p rot-support --locked --features ipc windows_
+          # The Profiler's link to a running Development Build (P5B-240):
+          # the named pipe, its locator and the editor attaching.
+          cargo test -p rot-app --locked profile_link_
+          cargo test -p rot-editor --locked profiler_attach_
           cargo test -p rot-editor --locked local_source_review
           cargo test -p rot-editor --locked agent_script_review
           cargo test -p rot-editor --locked handoff::tests
