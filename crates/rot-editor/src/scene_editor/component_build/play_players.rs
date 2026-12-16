@@ -111,7 +111,7 @@ impl PlayCook {
         let published = files.publish(&parent.join(GAME));
         #[cfg(windows)]
         let published = files
-            .inventory(cancel)
+            .inventory_data(cancel)
             .and_then(|inventory| files.publish_ready(&parent.join(GAME), inventory, cancel));
         drop(published.map_err(io)?);
         std::fs::write(&stamp_path, self.stamp.as_bytes()).map_err(io)?;
