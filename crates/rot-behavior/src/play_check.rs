@@ -720,7 +720,13 @@ fn install_scene_load(
         .carry_kept_into(&mut scene)
         .map_err(SceneLoadFailure::Request)?;
     let mut meshes = target.resources.meshes;
+    let mut sound_durations = target.resources.sound_durations;
     if kept.is_some() {
+        // Kept sources' sounds come with them, as the player adopts the
+        // running scene's sounds the destination lacks.
+        for (id, seconds) in &source_engine.sound_durations {
+            sound_durations.entry(id.clone()).or_insert(*seconds);
+        }
         let missing: Vec<_> = source_engine
             .collision_meshes
             .iter()
@@ -741,7 +747,7 @@ fn install_scene_load(
     .map_err(SceneLoadFailure::Reset)?;
     engine.set_clips(target.clips.clone());
     engine.set_collision_meshes(meshes);
-    engine.set_sound_durations(target.resources.sound_durations);
+    engine.set_sound_durations(sound_durations);
     let next = engine
         .reset_component_with_session(&scene, 0, false, session)
         .map_err(SceneLoadFailure::Reset)?;

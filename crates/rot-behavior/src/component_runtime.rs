@@ -3674,7 +3674,11 @@ impl Engine {
                         queries: queries
                             .as_ref()
                             .expect("component callbacks can run queries"),
-                        audio_sources: Arc::default(),
+                        // Kept sources read as they left the last scene.
+                        audio_sources: scene_flow
+                            .arrival
+                            .as_ref()
+                            .map_or_else(Arc::default, |arrival| Arc::clone(&arrival.audio)),
                         playing_particles: particles.playing(),
                         ribbon_states: particles.ribbon_states(),
                         sprite_states: sprites.states(),
@@ -3928,6 +3932,9 @@ impl Engine {
             .as_ref()
             .and_then(|writes| writes.cameras.switch.as_ref());
         let camera_presentation = CameraPresentation::stage(&draw_frame, camera_switch, false);
+        let source_audio = super::source_audio::SourceRuntime::arriving(
+            scene_flow.arrival.as_ref().map(|arrival| &arrival.audio),
+        );
         let staged_globals = globals
             .stage()
             .map_err(|error| self.error(error, Phase::Commit, DiagnosticCode::InvalidOutput))?;
@@ -3948,7 +3955,7 @@ impl Engine {
             scene_flow,
             ui_session: Default::default(),
             ui_effect: Default::default(),
-            source_audio: Default::default(),
+            source_audio,
             has_sound_binding,
             positional_emitters: None,
             kinematic_owner,
@@ -4181,17 +4188,44 @@ impl Engine {
                 .set_ui_strings(runtime.scene_flow.ui_strings());
             runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         }
-        let commands = runtime.source_audio.commit(
-            runtime.draw_frame.audio().map(AsRef::as_ref),
-            &self.sound_durations,
-            0.0,
-            reset_writes
-                .as_ref()
-                .map_or(&[], |writes| writes.audio.as_slice()),
-            runtime.scene_flow.mixer(),
-            runtime.scene_flow.mixer().paused
-                || runtime.ui_session.paused
-                || runtime.scene_flow.scale() == 0.0,
+        // A kept source whose clip this scene lacks stops, with a warning.
+        let mut commands = Vec::new();
+        for id in runtime
+            .source_audio
+            .stop_missing(&self.sound_durations, &mut commands)
+        {
+            let name = runtime
+                .component_scene()
+                .and_then(|scene| {
+                    scene
+                        .objects
+                        .iter()
+                        .find(|object| object.components.iter().any(|c| c.id == id))
+                })
+                .map_or_else(|| id.clone(), |object| object.name.clone());
+            runtime.script_logs.push(crate::ScriptLog {
+                binding_id: String::new(),
+                object_id: String::new(),
+                level: crate::ScriptLogLevel::Warning,
+                message: format!(
+                    "Kept object \"{name}\" stopped its sound: the clip is missing here."
+                ),
+                location: None,
+            });
+        }
+        commands.extend(
+            runtime.source_audio.commit(
+                runtime.draw_frame.audio().map(AsRef::as_ref),
+                &self.sound_durations,
+                0.0,
+                reset_writes
+                    .as_ref()
+                    .map_or(&[], |writes| writes.audio.as_slice()),
+                runtime.scene_flow.mixer(),
+                runtime.scene_flow.mixer().paused
+                    || runtime.ui_session.paused
+                    || runtime.scene_flow.scale() == 0.0,
+            ),
         );
         if !(commands.is_empty() && reset_cues.is_empty()) {
             runtime.audio_batch = Some(super::AudioBatch {
