@@ -2926,6 +2926,18 @@ impl RuntimeUi {
         }
     }
 
+    /// Ask Play for its Lua heap and clips; None when Play has no worker.
+    pub(super) fn request_memory(&self) -> Option<u64> {
+        Some(self.worker.as_ref()?.request_memory())
+    }
+
+    pub(super) fn take_memory(
+        &self,
+        request: u64,
+    ) -> Option<Vec<rot_render::profiler::memory::MemoryRow>> {
+        self.worker.as_ref()?.take_memory(request)
+    }
+
     pub(super) fn take_script_profile_failure(
         &self,
         epoch: u64,
