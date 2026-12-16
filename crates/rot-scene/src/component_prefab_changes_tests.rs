@@ -263,8 +263,10 @@ fn sample_prefabs_and_scenes_save_the_same_bytes() {
             again.write_json(&mut twice).unwrap();
             assert!(written == twice, "{}", path.display());
             let written = String::from_utf8(written).unwrap();
+            // The sample's Fire Brazier is the one file made with the new kinds.
             for key in ["field_overrides", "added_components", "removed_components"] {
-                assert!(!written.contains(key), "{}", path.display());
+                let new = name == "Fire Brazier.prefab";
+                assert_eq!(written.contains(key), new, "{}", path.display());
             }
             if written == text {
                 same.push(name);
@@ -276,6 +278,7 @@ fn sample_prefabs_and_scenes_save_the_same_bytes() {
         same,
         [
             "Blue Stall.prefab",
+            "Fire Brazier.prefab",
             "Market Stall.prefab",
             "market.scene.json"
         ],
