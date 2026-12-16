@@ -70,6 +70,10 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-240](briefs/P5B-240.md) | Profiling: watch a running Development Build from the editor | Play | in progress — Opus helper, 2026-12-16 |
 | [P5B-243](briefs/P5B-243.md) | Rendering at scale: any simple opaque mesh hides what is behind it | Play | in progress — Opus helper, 2026-12-16 |
 | [P5B-244](briefs/P5B-244.md) | Windows system language; gamepad rumble in editor Play | Play | ready |
+| [P5B-245](briefs/P5B-245.md) | Visual scripting: edit a Visual Script as boxes and wires | Play | ready |
+| [P5B-246](briefs/P5B-246.md) | Navigation and AI: a behaviour tree graph, and tasks written in Lua | Play | ready |
+| [P5B-247](briefs/P5B-247.md) | Lighting: baked lighting for each texel of a surface | Play | ready |
+| [P5B-248](briefs/P5B-248.md) | Editor shell: pop the Scene and Game views out into their own windows | Play | ready |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 

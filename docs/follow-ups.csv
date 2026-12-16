@@ -96,7 +96,7 @@ Navigation and AI,left out,MCP path queries,,small,done
 Navigation and AI,left out,Behavior trees,,package,done
 Lighting and shadows,not verified,First-frame time of a new shadowed Basic 3D project in a focused window,P5B-11,user,open
 Scene view,not verified,Open time and idle frames of the new-scene look in a focused window,P5B-08,user,open
-Visual scripting,left out,"A node canvas, drag to reorder, breakpoints on actions",,package,open
+Visual scripting,left out,"A node canvas (planned as P5B-245), drag to reorder, breakpoints on actions",,package,open
 Visual scripting,not verified,Typing in the editor and the Create menu item were tested in-process only,,user,open
 Visual scripting,flaw,A combo opened by an injected click swallowed the first Escape,,small,open
 Networking,left out,"UDP gameplay traffic, encryption, client prediction",,package,open
@@ -953,3 +953,4 @@ Lighting and shadows,left out,"Light Probe Volume probes are not placed by the s
 Lighting and shadows,flaw,"In Beacon Workshop the Light Probe Volume changes the cart by only a few pixel levels because the sun lights it directly; the sample does not show the feature clearly",P5B-229,small,open
 Lighting and shadows,left out,"P5B-229 shrank the kiln single probe from radius 3.8 to 1.1 so the volume could show (a single probe wins inside its radius); the helper's choice",P5B-229,small,open
 Lighting and shadows,not verified,"The Light Probe Volume bake test uses a stand-in capture, not the GPU; a real bake ran only in the cost measurement and by hand through ui_drive",P5B-229,small,open
+Assets and import,not verified,"sound_undo_checks_which_settings_another_import_occupies failed in Windows CI with a file lock error (os error 33) on PR #271's first run; that change does not touch its path; cause not found",P5B-230,small,open
