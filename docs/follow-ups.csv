@@ -953,7 +953,7 @@ Lighting and shadows,left out,"Light Probe Volume probes are not placed by the s
 Lighting and shadows,flaw,"In Beacon Workshop the Light Probe Volume changes the cart by only a few pixel levels because the sun lights it directly; the sample does not show the feature clearly",P5B-229,small,open
 Lighting and shadows,left out,"P5B-229 shrank the kiln single probe from radius 3.8 to 1.1 so the volume could show (a single probe wins inside its radius); the helper's choice",P5B-229,small,open
 Lighting and shadows,not verified,"The Light Probe Volume bake test uses a stand-in capture, not the GPU; a real bake ran only in the cost measurement and by hand through ui_drive",P5B-229,small,open
-Assets and import,not verified,"sound_undo_checks_which_settings_another_import_occupies failed in Windows CI with a file lock error (os error 33) on PR #271's first run; that change does not touch its path; cause not found",P5B-230,small,open
+Assets and import,not verified,"sound_undo_checks_which_settings_another_import_occupies failed in Windows CI with a file lock error (os error 33) on PR #271's first run and passed on a rerun; cause not found",P5B-230,small,open
 Profiling and debugging,not verified,Nobody has attached the editor's Profiler to a visible running Development Build by hand; tests drive a headless runtime and the screenshot used injected input,P5B-240,user,open
 Profiling and debugging,not verified,"The Windows named-pipe link of Attach to Running Game was compiled and its tests run only by hosted CI, never on this machine",P5B-240,small,open
 Profiling and debugging,flaw,On Windows the editor does not check the locator file's permissions as Linux does; only the pipe's security and the peer check limit it to the same user,P5B-240,small,open
