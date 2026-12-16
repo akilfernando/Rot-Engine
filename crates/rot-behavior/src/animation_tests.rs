@@ -703,6 +703,7 @@ pub(crate) fn build_sm_scene(
                         events: Vec::new(),
                         looping: true,
                         speed: 1.0,
+                        position: None,
                     },
                     AnimatorState {
                         name: "Run".into(),
@@ -711,6 +712,7 @@ pub(crate) fn build_sm_scene(
                         events: Vec::new(),
                         looping: true,
                         speed: 1.0,
+                        position: None,
                     },
                     AnimatorState {
                         name: "Attack".into(),
@@ -719,6 +721,7 @@ pub(crate) fn build_sm_scene(
                         events: Vec::new(),
                         looping: false,
                         speed: 1.0,
+                        position: None,
                     },
                     AnimatorState {
                         name: "Dash".into(),
@@ -727,6 +730,7 @@ pub(crate) fn build_sm_scene(
                         events: Vec::new(),
                         looping: false,
                         speed: 1.0,
+                        position: None,
                     },
                 ],
                 transitions: vec![

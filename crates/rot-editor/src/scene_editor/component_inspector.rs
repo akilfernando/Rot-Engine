@@ -2033,6 +2033,7 @@ fn animator_state_machine_fields(
                     events: Vec::new(),
                     looping: binding.looping,
                     speed: 1.0,
+                    position: None,
                 });
             }
             if states.is_empty() {
@@ -2043,6 +2044,7 @@ fn animator_state_machine_fields(
                     events: Vec::new(),
                     looping: binding.looping,
                     speed: 1.0,
+                    position: None,
                 });
             }
             let entry_state = states[0].name.clone();
@@ -2374,6 +2376,7 @@ fn animator_state_machine_fields(
                         events: Vec::new(),
                         looping: true,
                         speed: 1.0,
+                        position: None,
                     });
                     draft_revision = assets.map(rot_assets::AssetStore::revision);
                 }

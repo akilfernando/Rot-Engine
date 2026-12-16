@@ -8016,6 +8016,7 @@ mod tests {
                         events: Vec::new(),
                         looping: true,
                         speed: 1.0,
+                        position: None,
                     },
                     rot_scene::AnimatorState {
                         name: "Run".into(),
@@ -8024,6 +8025,7 @@ mod tests {
                         events: Vec::new(),
                         looping: true,
                         speed: 1.5,
+                        position: None,
                     },
                 ],
                 transitions: vec![rot_scene::AnimatorTransition {
