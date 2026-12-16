@@ -526,7 +526,7 @@ Scenes and game flow,not verified,"ui_drive Play of the Button Counter: injected
 Prefabs,flaw,"An object a base gains goes after a variant's or instance's other objects under its parent, so sibling order can differ from the base",P5B-178,small,open
 Prefabs,left out,"Create Prefab Variant is in the Assets context menu on Linux only, like the other Assets file commands; MCP works everywhere",P5B-178,small,open
 Prefabs,not verified,Prefab Variants with a real AI client and by hand; checks were tests and injected events,P5B-178,small,open
-Prefabs,left out,"A variant cannot add or remove objects or components, or change lights, colliders or other fields",P5B-178,package,open
+Prefabs,left out,"A variant cannot add or remove objects or components, or change lights, colliders or other fields",P5B-178,package,done
 Prefabs,flaw,"Find Uses on a base lists a placed variant root as ""Blue Stall · Scene Root · inside Blue Stall"" rather than naming it a variant",P5B-178,small,open
 Prefabs,left out,"The nested-prefabs sample variant changes tints only; the sample has no scripts, so no Script value override is shown",P5B-178,small,open
 Particles and effects,left out,"Multi-object editing leaves out Noise and Sub Emitters; P5B-221 added Noise and each Sub Emitter's Trigger and Count",P5B-177,small,done
@@ -847,3 +847,9 @@ Game UI,left out,"Input Field selection tint and caret colour are fixed (Unity's
 Game UI,flaw,"Input Field caret blinks 30 ticks on, 30 off at any fixed tick length, and can stay dark while the editor's Pause stops ticks",P5B-222,small,open
 Game UI,left out,"Input Field has no triple click, no Ctrl+Z inside the field and no IME composition; word moves stop at word ends as in egui, not Windows-style word starts",P5B-222,package,open
 Game UI,not verified,"No screenshot of an Input Field selection with the caret mid-text: the Game view takes keys and pointer only in a focused window, and ui_drive ran hidden",P5B-222,small,done
+Prefabs,not verified,"Nobody has changed a field or added or removed a component by hand in a variant or on a placed prefab, or used the new Overrides rows; checks were tests and injected events",P5B-231,user,open
+Prefabs,left out,"A variant or instance cannot add or remove child objects, reorder base components, rename a part or change a child part's active state",P5B-231,package,open
+Prefabs,left out,scene_prefab revert and apply do not take changed fields or added or removed components; the Overrides list and the Inspector do,P5B-231,small,open
+Prefabs,flaw,"Apply refuses a changed field or added component whose value contains a scene object, component or material ID; a plain text equal to an ID is refused too",P5B-231,small,open
+Prefabs,flaw,A changed field the base no longer has is dropped with a Console warning only; the Overrides list shows nothing for it,P5B-231,small,open
+Prefabs,left out,The Canvas view still refuses moving a rect transform on a prefab part,P5B-231,small,open
