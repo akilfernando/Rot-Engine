@@ -1,0 +1,19 @@
+{
+  "variables": [
+    { "name": "delay", "value": 1.5 },
+    { "name": "lantern", "type": "object" }
+  ],
+  "events": [
+    {
+      "on": "start",
+      "actions": [
+        { "do": "wait", "seconds": { "var": "delay" } },
+        { "do": "set_component_property", "component": "ui_slider", "field": "value", "value": 1 },
+        { "do": "set_component_property", "component": "light", "field": "enabled", "value": false, "target": "lantern" },
+        { "do": "wait", "seconds": 0.1 },
+        { "do": "log", "message": { "component": "light", "field": "enabled", "target": "lantern" } },
+        { "do": "log", "message": { "component": "ui_slider", "field": "value" } }
+      ]
+    }
+  ]
+}
