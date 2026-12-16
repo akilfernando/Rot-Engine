@@ -728,7 +728,7 @@ Scripting,not verified,Script calls and on_late_update were checked headlessly a
 Scripting,not verified,"The on_late_update pose refresh was timed on a busy shared machine (about 0.1 ms a tick at 10,000 objects), not in a quiet interval",P5B-205,small,open
 Profiling and debugging,not verified,GPU pass times were probed on the Intel Iris Xe adapter only; the NVIDIA adapter was not run (driver mismatch on this machine),P5B-207,hardware,open
 Profiling and debugging,flaw,"The Frame Debugger lists a Temporal AA event on Reset and Hold frames, which run no TAA pass, so GPU Passes and the debugger differ on those frames",P5B-207,small,open
-Profiling and debugging,not verified,"Open Capture… goes through the native file dialog, which no test drives; tests open the saved file directly",P5B-207,small,open
+Profiling and debugging,not verified,"Open Capture… goes through the native file dialog, which no test drives; tests open the file directly. A running build's frames now arrive by Attach to Running Game (P5B-240)",P5B-207,small,open
 Profiling and debugging,not verified,"The GPU cost of the timestamp writes themselves was not measured; only the tick's CPU cost with system spans on and off was",P5B-207,small,open
 Profiling and debugging,left out,"The editor's Systems tab shows the Play tick drawn in the frame; ticks the worker ran between editor frames are not shown, as in Scripts",P5B-207,small,open
 Profiling and debugging,flaw,"While following the newest frame, GPU Passes shows Pending, and after Pause the newest frames show Unresolved at Pause; select an earlier frame to read passes",P5B-207,small,open
@@ -931,3 +931,9 @@ Profiling and debugging,not verified,"P5B-239 moved the Windows working-set read
 "Terrain, foliage, water",not verified,"Full-screen terrain pass at 1080p (Intel Iris Xe, under load): medians 1.62 to 1.63 ms before layer normals and 1.80 to 2.18 ms after; about +0.2 ms with a wide spread",P5B-228,small,open
 Materials,not verified,"P5B-228 made every material's Normal map binding a one-layer texture array; probes pass on Vulkan, and its cost for non-terrain materials was not measured",P5B-228,small,open
 "Terrain, foliage, water",not verified,"A layer's Normal Map and Normal Strength Undo test applies the draft directly; nobody typed or dragged the fields, and no built game was run",P5B-228,small,open
+Profiling and debugging,not verified,Nobody has attached the editor's Profiler to a visible running Development Build by hand; tests drive a headless runtime and the screenshot used injected input,P5B-240,user,open
+Profiling and debugging,not verified,"The Windows named-pipe link of Attach to Running Game was compiled and its tests run only by hosted CI, never on this machine",P5B-240,small,open
+Profiling and debugging,flaw,On Windows the editor does not check the locator file's permissions as Linux does; only the pipe's security and the peer check limit it to the same user,P5B-240,small,open
+Profiling and debugging,flaw,On Windows a locator whose process cannot be queried (another integrity level) is treated as stale and removed,P5B-240,small,open
+Profiling and debugging,left out,An agent cannot attach the Profiler to a running build over MCP; editor_profiler_inspect only reports whether the pane is attached,P5B-240,small,open
+Profiling and debugging,left out,"Only runs with a logs folder offer the link, so headless runs and extra Play players cannot be attached; builds are found under the user's data folder only",P5B-240,small,open
