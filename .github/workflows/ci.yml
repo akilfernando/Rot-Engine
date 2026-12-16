@@ -295,6 +295,25 @@ jobs:
           $env:ROT_SCRIPT_REPLAY_PLAYER = $env:ROT_CANOPY_PLAYER
           cargo test -p rot-editor --locked relocated_build_preserves_seeded_script_replay -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Play with several players (P5B-242): cook, child lifetimes, the
+          # worker's player number, then editor Play with a headless player 2.
+          cargo test -p rot-editor --locked extra_players::tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p rot-editor --locked play_players_cook_once_reuse_the_folder
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p rot-editor --locked editor_play_is_player_one_of_the_players_chosen
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p rot-editor --locked play_players_preference
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:ROT_PLAY_PLAYERS_PLAYER = $env:ROT_CANOPY_PLAYER
+          cargo test -p rot-editor --locked play_with_two_players_hosts_in_the_editor -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p rot-player --locked play_player_flags_come_together
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p rot-player --locked an_extra_player_reads_its_number
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p rot-player --locked start_auto_hosts_in_player_one
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p rot-player --locked --test packaged_play_check
           exit $LASTEXITCODE
 

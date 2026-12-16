@@ -888,3 +888,9 @@ Materials,not verified,The decal normal-map shader and texture_b_grad were not c
 Materials,not verified,No real AI client set a decal's normal_texture or roughness; MCP was checked by an in-process round trip only,P5B-227,small,open
 Materials,flaw,"A decal lit as Dielectric picks up sky reflection the Legacy-lit floor lacks, so the sample's crack walls show a faint blue rim",P5B-227,small,open
 Materials,left out,Decal Metallic has no GPU probe; only its value reaching the material is tested,P5B-227,small,open
+Networking,not verified,"Nobody has pressed Play with Players at 2 and seen the extra window open, join and close on Stop; tests ran the extra player headless",P5B-242,user,open
+Networking,left out,"Extra players run the saved scenes: unsaved edits in the open scene reach the editor game only, and the Console says so",P5B-242,small,open
+Networking,left out,"MCP Play does not start extra players; only the Play button, its shortcut and a Play restart do",P5B-242,small,open
+Networking,flaw,"Extra players share the built game save folder and write no log file; two players saving at once can overwrite each other",P5B-242,small,open
+Networking,flaw,"If the editor crashes, its extra players keep running; they are ended only by Stop, restart, a failed start or a normal close",P5B-242,small,open
+Networking,not verified,"Play with several players was not built or run on Windows here; its tests are listed in the Windows CI job",P5B-242,small,open
