@@ -222,11 +222,15 @@ each property track's value at the Playhead at the right of its name, so
 values the views do not draw, such as a sound's volume, can be read while
 scrubbing.
 
-To key a light's range by hand in the timeline sample: open the pane,
-choose **New Track → Lamp · Light → Range**, move the Playhead to 3 s,
-select the new key, and set its **Value** to 2 under the track in the
-Inspector. With **Record** instead: choose **Record**, move the Playhead
-to 3 s, select the lamp and change its light's **Range** in the Inspector.
+To key a light's range by hand in the timeline sample: select **Director**,
+open **Window → Timeline**, set the **Playhead** to 2.5 s (or choose
+**Next Key** twice), and choose **New Track**, type `range` and pick
+**Range** under **Lamp · Light**. The row **Lamp · kind.range** appears
+with a key at 2.5 s holding 8; open it under the track in the Inspector
+and set its **Value**. With **Record** instead: choose **Record**, select
+**Lamp**, set its light's **Range** to 12, choose **Next Key** twice and
+set **Range** to 2. The track gets a key of 12 at 0 s and 2 at 2.5 s,
+and each change is one **Undo** step.
 
 1. Select the object with the **Timeline**. Under **Property Tracks**,
    pick the **Component** to change, such as the sun's light, then its
