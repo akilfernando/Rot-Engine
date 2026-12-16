@@ -24,6 +24,139 @@ pub struct LightRuntimeOverride {
     pub intensity: Option<f32>,
     pub color: Option<[f32; 3]>,
     pub enabled: Option<bool>,
+    /// A Point or Spot light's range, 0.1..10000.
+    pub range: Option<f32>,
+    /// A Spot light's outer half-angle in degrees, 1..90. Its inner angle is
+    /// held below it.
+    pub spot_angle: Option<f32>,
+}
+
+impl LightRuntimeOverride {
+    /// Whether it changes how the light is drawn; `enabled` changes the
+    /// scene component instead.
+    pub fn draws(&self) -> bool {
+        self.intensity.is_some()
+            || self.color.is_some()
+            || self.range.is_some()
+            || self.spot_angle.is_some()
+    }
+
+    /// Check the values a script or a Timeline set.
+    pub fn validate(&self, id: &str) -> Result<(), SceneError> {
+        if let Some(intensity) = self.intensity {
+            Light::validate_intensity(f64::from(intensity))?;
+        }
+        if let Some(color) = self.color {
+            if !color
+                .iter()
+                .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+            {
+                return Err(SceneError::Invalid(format!(
+                    "invalid runtime color on light {id}"
+                )));
+            }
+        }
+        if self
+            .range
+            .is_some_and(|range| !(LIGHT_RANGE.0..=LIGHT_RANGE.1).contains(&range))
+        {
+            return Err(SceneError::Invalid(format!(
+                "light range on {id} must be finite in 0.1..=10000"
+            )));
+        }
+        if self
+            .spot_angle
+            .is_some_and(|angle| !(SPOT_ANGLE.0..=SPOT_ANGLE.1).contains(&angle))
+        {
+            return Err(SceneError::Invalid(format!(
+                "spot angle on {id} must be finite in 1..=90 degrees"
+            )));
+        }
+        Ok(())
+    }
+
+    /// The light's kind with this range and spot angle. A spot's inner
+    /// angle is held below its outer one; a directional light has neither.
+    pub fn shape(&self, kind: &LightKind) -> LightKind {
+        let mut kind = kind.clone();
+        match &mut kind {
+            LightKind::Directional { .. } => {}
+            LightKind::Point { range, .. } => {
+                *range = self.range.unwrap_or(*range);
+            }
+            LightKind::Spot {
+                range,
+                inner_degrees,
+                outer_degrees,
+                ..
+            } => {
+                *range = self.range.unwrap_or(*range);
+                if let Some(angle) = self.spot_angle {
+                    *outer_degrees = angle;
+                    *inner_degrees = inner_degrees.min(angle * 0.99);
+                }
+            }
+        }
+        kind
+    }
+}
+
+/// The range a light's range override is held to.
+pub const LIGHT_RANGE: (f32, f32) = (0.1, 10_000.0);
+/// The range a spot angle override is held to, in degrees.
+pub const SPOT_ANGLE: (f32, f32) = (1.0, 90.0);
+
+/// A Transform camera's clip planes and orthographic size, set during Play.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CameraLensOverride {
+    pub near: Option<f32>,
+    pub far: Option<f32>,
+    /// An orthographic camera's vertical size.
+    pub size: Option<f32>,
+}
+
+/// The ranges camera lens overrides are held to.
+pub const NEAR_CLIP: (f32, f32) = (0.01, 1000.0);
+pub const FAR_CLIP: (f32, f32) = (0.1, 1_000_000.0);
+pub const ORTHOGRAPHIC_SIZE: (f32, f32) = (0.01, 10_000.0);
+/// The clip planes a perspective camera without its own draws with.
+pub const DEFAULT_CLIP: (f32, f32) = (0.1, 1000.0);
+
+impl CameraLensOverride {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Put the overrides on a resolved pose. A far plane at or before the
+    /// near one is held just beyond it.
+    pub fn apply(&self, pose: &mut TransformCameraPose) -> Result<(), SceneError> {
+        let within = |value: Option<f32>, (low, high): (f32, f32)| {
+            value.is_none_or(|value| (low..=high).contains(&value))
+        };
+        if !within(self.near, NEAR_CLIP)
+            || !within(self.far, FAR_CLIP)
+            || !within(self.size, ORTHOGRAPHIC_SIZE)
+        {
+            return Err(SceneError::Invalid(
+                "Camera clip planes or orthographic size are out of range.".into(),
+            ));
+        }
+        if self.near.is_some() || self.far.is_some() {
+            let clip = pose.clip.unwrap_or(crate::component_scene::CameraClip {
+                near: DEFAULT_CLIP.0,
+                far: Some(DEFAULT_CLIP.1),
+            });
+            let near = self.near.unwrap_or(clip.near);
+            let far = self.far.or(clip.far).map(|far| far.max(near * 1.001));
+            pose.clip = Some(crate::component_scene::CameraClip { near, far });
+        }
+        if let (Some(size), TransformProjection::Orthographic { vertical_size }) =
+            (self.size, &mut pose.projection)
+        {
+            *vertical_size = size;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -58,6 +191,8 @@ pub struct RuntimeVisualOverrides {
     pub meshes: BTreeMap<String, MeshRuntimeOverride>,
     pub object_enabled: BTreeMap<usize, bool>,
     pub camera_fovs: BTreeMap<String, f32>,
+    /// Transform cameras' clip planes and orthographic sizes.
+    pub camera_lenses: BTreeMap<String, CameraLensOverride>,
     pub ui: Arc<BTreeMap<String, crate::game_ui::UiOverride>>,
 }
 
@@ -67,6 +202,7 @@ impl RuntimeVisualOverrides {
             && self.meshes.is_empty()
             && self.object_enabled.is_empty()
             && self.camera_fovs.is_empty()
+            && self.camera_lenses.is_empty()
             && self.ui.is_empty()
     }
 }
@@ -491,19 +627,7 @@ impl SceneDrawFrame {
             for (id, existing) in current_lights {
                 let ov = overrides.lights.get(id);
                 if let Some(ov) = ov {
-                    if let Some(intensity) = ov.intensity {
-                        Light::validate_intensity(f64::from(intensity))?;
-                    }
-                    if let Some(color) = ov.color {
-                        if !color
-                            .iter()
-                            .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
-                        {
-                            return Err(SceneError::Invalid(format!(
-                                "invalid runtime color on light {id}"
-                            )));
-                        }
-                    }
+                    ov.validate(id)?;
                 }
                 let base_light = base_lights.and_then(|m| m.get(id));
                 let target_intensity = ov
@@ -514,7 +638,15 @@ impl SceneDrawFrame {
                     .and_then(|o| o.color)
                     .or_else(|| base_light.map(|l| l.color))
                     .unwrap_or(existing.color);
-                if existing.intensity != target_intensity || existing.color != target_color {
+                let base_kind = base_light.map_or(&existing.kind, |l| &l.kind);
+                let target_kind = match ov {
+                    Some(ov) => ov.shape(base_kind),
+                    None => base_kind.clone(),
+                };
+                if existing.intensity != target_intensity
+                    || existing.color != target_color
+                    || existing.kind != target_kind
+                {
                     let Lighting::Authored { lights, .. } =
                         lighting.get_or_insert_with(|| (*hierarchy.lighting).clone())
                     else {
@@ -523,6 +655,7 @@ impl SceneDrawFrame {
                     let target = lights.get_mut(id).expect("resolved light");
                     target.intensity = target_intensity;
                     target.color = target_color;
+                    target.kind = target_kind;
                 }
             }
         }
@@ -532,6 +665,15 @@ impl SceneDrawFrame {
                 lighting: Arc::new(lighting),
                 ..(**hierarchy).clone()
             }));
+        }
+        if let Some(lens) = self
+            .active_camera()
+            .and_then(|camera| overrides.camera_lenses.get(&camera.component_id))
+        {
+            if let Some(mut cam) = next.transform_camera {
+                lens.apply(&mut cam)?;
+                next.transform_camera = Some(cam);
+            }
         }
         if let Some(&fov) = self
             .active_camera()
@@ -585,6 +727,23 @@ impl SceneDrawFrame {
                             TransformProjection::Perspective {
                                 vertical_fov_degrees: fov,
                             };
+                    }
+                }
+            }
+        }
+        if !overrides.camera_lenses.is_empty() {
+            if let Some(outputs) = &mut next.camera_outputs {
+                for index in 0..outputs.len() {
+                    let Some(lens) = overrides
+                        .camera_lenses
+                        .get(outputs[index].component_id.as_ref())
+                    else {
+                        continue;
+                    };
+                    let mut pose = outputs[index].pose;
+                    lens.apply(&mut pose)?;
+                    if pose != outputs[index].pose {
+                        Arc::make_mut(outputs)[index].pose = pose;
                     }
                 }
             }
@@ -1701,12 +1860,9 @@ impl ComponentDrawPlan {
         overrides: &RuntimeVisualOverrides,
     ) -> Result<(), SceneError> {
         let (player_view, transform_camera) = match &self.active_camera {
-            Some(camera) => self.resolve_camera(
-                &camera.component_id,
-                world,
-                rotations,
-                overrides.camera_fovs.get(&camera.component_id).copied(),
-            )?,
+            Some(camera) => {
+                self.resolve_camera(&camera.component_id, world, rotations, Some(overrides))?
+            }
             None => (None, None),
         };
         frame.active_camera = self.active_camera.clone();
@@ -1763,8 +1919,9 @@ impl ComponentDrawPlan {
         id: &str,
         world: &[DMat4],
         rotations: &[DQuat],
-        fov: Option<f32>,
+        overrides: Option<&RuntimeVisualOverrides>,
     ) -> Result<(Option<ResolvedPlayerView>, Option<TransformCameraPose>), SceneError> {
+        let fov = overrides.and_then(|overrides| overrides.camera_fovs.get(id).copied());
         match self.cameras.get(id) {
             None => Ok((None, None)),
             Some(RuntimeCamera::Transform {
@@ -1809,6 +1966,10 @@ impl ComponentDrawPlan {
                         vertical_fov_degrees: fov,
                     };
                 }
+                if let Some(lens) = overrides.and_then(|overrides| overrides.camera_lenses.get(id))
+                {
+                    lens.apply(&mut pose)?;
+                }
                 Ok((None, Some(pose)))
             }
             Some(RuntimeCamera::Orbit { view, follow_index }) => {
@@ -1831,8 +1992,7 @@ impl ComponentDrawPlan {
         rotations: &[DQuat],
         overrides: &RuntimeVisualOverrides,
     ) -> Result<Option<TransformCameraPose>, SceneError> {
-        let (orbit, pose) =
-            self.resolve_camera(id, world, rotations, overrides.camera_fovs.get(id).copied())?;
+        let (orbit, pose) = self.resolve_camera(id, world, rotations, Some(overrides))?;
         Ok(pose.or_else(|| orbit.map(orbit_pose)))
     }
 
@@ -1842,7 +2002,7 @@ impl ComponentDrawPlan {
         world: &[DMat4],
         rotations: &[DQuat],
         effective: Option<&[bool]>,
-        fov_for: impl Fn(&str) -> Option<f32>,
+        overrides: Option<&RuntimeVisualOverrides>,
     ) -> Result<SceneDrawFrame, SceneError> {
         frame.primary_viewport = self.primary_viewport;
         let mut outputs = Vec::new();
@@ -1850,12 +2010,8 @@ impl ComponentDrawPlan {
             if !effective.map_or(camera.authored_enabled, |effective| effective[camera.owner]) {
                 continue;
             }
-            let (orbit, pose) = self.resolve_camera(
-                &camera.component_id,
-                world,
-                rotations,
-                fov_for(&camera.component_id),
-            )?;
+            let (orbit, pose) =
+                self.resolve_camera(&camera.component_id, world, rotations, overrides)?;
             if let Some(pose) = pose.or_else(|| orbit.map(orbit_pose)) {
                 outputs.push(CameraOutputView {
                     pose,
@@ -2091,21 +2247,15 @@ impl ComponentDrawPlan {
                     light.enabled = false;
                 }
                 if let Some(ov) = overrides.lights.get(&entry.id) {
+                    ov.validate(&entry.id)?;
                     if let Some(intensity) = ov.intensity {
-                        Light::validate_intensity(f64::from(intensity))?;
                         light.intensity = intensity;
                     }
                     if let Some(color) = ov.color {
-                        if !color
-                            .iter()
-                            .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
-                        {
-                            return Err(SceneError::Invalid(format!(
-                                "invalid runtime color on light {}",
-                                entry.id
-                            )));
-                        }
                         light.color = color;
+                    }
+                    if ov.range.is_some() || ov.spot_angle.is_some() {
+                        light.kind = ov.shape(&light.kind);
                     }
                     if let Some(enabled) = ov.enabled {
                         light.enabled = enabled && effective[entry.owner_index];
@@ -2116,12 +2266,9 @@ impl ComponentDrawPlan {
         }
 
         let (player_view, transform_camera) = match &self.active_camera {
-            Some(camera) => self.resolve_camera(
-                &camera.component_id,
-                world,
-                rotations,
-                overrides.camera_fovs.get(&camera.component_id).copied(),
-            )?,
+            Some(camera) => {
+                self.resolve_camera(&camera.component_id, world, rotations, Some(overrides))?
+            }
             None => (None, None),
         };
 
@@ -2161,7 +2308,7 @@ impl ComponentDrawPlan {
             world,
             rotations,
             Some(effective),
-            |id| overrides.camera_fovs.get(id).copied(),
+            Some(overrides),
         )
     }
 
@@ -2256,7 +2403,7 @@ impl ComponentDrawPlan {
             world,
             rotations,
             None,
-            |_| None,
+            None,
         )
     }
 }

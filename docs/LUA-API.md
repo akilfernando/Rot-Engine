@@ -992,6 +992,10 @@ a call.
 | `Light:set_intensity(value)` | Stages intensity in `[0, 16]`. |
 | `Light:set_color({r, g, b})` | Stages three RGB channels in `[0, 1]`. |
 | `Light:set_enabled(enabled)` | Stages the Boolean enabled flag. |
+| `Light.range` | A point or spot light's range, or `nil` on a directional light. |
+| `Light.spot_angle` | A spot light's outer half-angle in degrees, or `nil` on other lights. |
+| `Light:set_range(range)` | Stages a range in `[0.1, 10000]` on a point or spot light. |
+| `Light:set_spot_angle(degrees)` | Stages a spot light's outer half-angle in `[1, 90]`; its inner angle is held below it. |
 
 A Foliage group's object controls all its placements. Use
 `Object:set_enabled(enabled)` to show or hide the group during Play. Paint
@@ -1678,6 +1682,14 @@ controls.
 | `UiRect:set_position(x, y)` | Stages the centre offset; each number is finite and within -1000000 to 1000000. |
 | `UiRect:set_size(width, height)` | Stages the size past the anchors, with the same range. |
 | `UiRect:set_opacity(opacity)` | Stages an opacity from 0 to 1. It stops a running fade. |
+| `UiRect.x` | The `x` of `position`. |
+| `UiRect.y` | The `y` of `position`. |
+| `UiRect.width` | The `x` of `size`. |
+| `UiRect.height` | The `y` of `size`. |
+| `UiRect:set_x(x)` | Stages the position's `x`, keeping its `y`; within -1000000 to 1000000. It stops a running move. |
+| `UiRect:set_y(y)` | Stages the position's `y` the same way. |
+| `UiRect:set_width(width)` | Stages the size's `x`, keeping its `y`, with the same range. It stops a running resize. |
+| `UiRect:set_height(height)` | Stages the size's `y` the same way. |
 | `UiRect.moving` | Whether a `move_to` is running. |
 | `UiRect.resizing` | Whether a `resize_to` is running. |
 | `UiRect.fading` | Whether a `fade_to` is running. |
@@ -1710,6 +1722,12 @@ opacity and stops its fade.
 | `Camera:set_fov(degrees)` | Stages a vertical FOV in `[10, 120]` on a Transform Perspective camera. |
 | `Camera:set_enabled(enabled)` | Stages the Boolean enabled flag. |
 | `Camera:set_priority(priority)` | Stages a signed 32-bit whole-number priority for this Play session. A change in the active camera cuts. |
+| `Camera.near_clip` | A Transform view's near clip plane, or `nil` for other views. A perspective view without its own clip reads 0.1. |
+| `Camera.far_clip` | A Transform view's far clip plane, or `nil` for other views. A perspective view without its own clip reads 1000; one with a clip but no far plane reads `math.huge`. |
+| `Camera.orthographic_size` | A Transform Orthographic view's vertical size, or `nil` for other views. |
+| `Camera:set_near_clip(distance)` | Stages a near clip plane in `[0.01, 1000]` on a Transform camera. A far plane at or before it is held just beyond it. |
+| `Camera:set_far_clip(distance)` | Stages a far clip plane in `[0.1, 1000000]` on a Transform camera. |
+| `Camera:set_orthographic_size(size)` | Stages a vertical size in `[0.01, 10000]` on a Transform Orthographic camera. |
 | `Camera.look_yaw` | Third Person Follow only, otherwise `nil`. The committed Player Look turn from behind the target in degrees, within `(-180, 180]`; positive turns the view right. Assigning a finite number stages a new yaw and restarts the Recenter Delay. |
 | `Camera.look_pitch` | Third Person Follow only, otherwise `nil`. The committed view angle above horizontal in degrees; it starts at Elevation. Assigning a finite number stages a pitch held within Pitch Min and Pitch Max and restarts the Recenter Delay. |
 | `Camera:screen_ray(x, y)` | Returns `origin, direction`, two `{x, y, z}` tables: the world-space ray through pixel `x, y`, starting on the near plane, with `direction` of length 1. Pass it to `host.raycast` to find what is under a pixel: `camera:screen_ray(host.mouse_position())`. Returns `nil` when `x` is `nil` (no pointer), when the pixel is outside the camera's rectangle, or when no window shows the Game view. Other values raise an error. |
@@ -1908,7 +1926,7 @@ A Timeline's Activation ranges switch objects in the same tick that shows the ti
 
 A Timeline's Animations entries start an Animator's state as `Animator:play(state, crossfade)` does, when playback passes their time, under the same rules as events. They are staged before scripts run, so in that tick a script reads the new `Animator.state`, and a script's own `Animator:play` is applied after and wins. Two entries for one Animator in one tick: the later wins. A disabled Animator, or a state name the Animator does not have, is skipped.
 
-A Timeline's Property Tracks write a keyed value each tick it plays, in the same tick that shows its time and before scripts run, where the matching setter writes: `Light:set_intensity` and `set_color`, `MeshRenderer:set_tint`, `Camera:set_fov`, `AudioSource:set_volume`, `set_pitch` and `set_looping`, `SpriteRenderer:set_frame`, and `UiText:set_color`, `UiImage:set_color` and `set_fill`. A script that calls the same setter in that tick wins for that tick; the track writes again on the next tick while it plays. A paused or finished timeline leaves the last value in place, `stop` shows the value at 0 s, and the end of Play returns the saved values.
+A Timeline's Property Tracks write a keyed value each tick it plays, in the same tick that shows its time and before scripts run, where the matching setter writes. Every number, whole number, toggle and colour a script can set is keyable: the list is the [Visual Script guide's field list](guide/visual-scripts.md), generated from the same table, with its text fields left out. A track writes only when its value differs from what the field shows. A script that calls the same setter in that tick wins for that tick; the track writes again on the next tick while it plays. A paused or finished timeline leaves the last value in place, `stop` shows the value at 0 s, and the end of Play returns the saved values.
 
 | Signature | Behavior and limits |
 | --- | --- |

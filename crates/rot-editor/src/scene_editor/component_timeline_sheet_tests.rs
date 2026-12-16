@@ -841,21 +841,21 @@ fn a_property_row_sits_below_the_tracks_and_its_key_drags_as_one_undo_step() {
             }
         }
     });
-    // The sample's two property tracks come first, then the lamp's.
+    // The sample's three property tracks come first, then the lamp's.
     let timeline = rig.timeline();
     assert_eq!(row(&timeline, 2), Row::Property(0));
-    assert_eq!(row(&timeline, 4), Row::Property(2));
-    assert_eq!(row(&timeline, 5), Row::List(List::Events));
+    assert_eq!(row(&timeline, 5), Row::Property(3));
+    assert_eq!(row(&timeline, 6), Row::List(List::Events));
     assert_eq!(
         row_name(
             &timeline,
-            Row::Property(2),
+            Row::Property(3),
             &rig.editor.session.scene().objects
         ),
         "Lamp · intensity"
     );
     let undo = rig.editor.session.history_position().0;
-    let start = rig.point(4, 2.0);
+    let start = rig.point(5, 2.0);
     rig.frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
     for step in 1..=3 {
         rig.frame(vec![egui::Event::PointerMoved(
@@ -870,7 +870,7 @@ fn a_property_row_sits_below_the_tracks_and_its_key_drags_as_one_undo_step() {
         rig.editor.session.history_label(true),
         Some(Text::TimelineMoveKey.plain())
     );
-    let keys = &rig.timeline().property_tracks[2].keys;
+    let keys = &rig.timeline().property_tracks[3].keys;
     assert!(keys[1].time > 2.0 && keys[1].time < 6.0, "{}", keys[1].time);
     assert_eq!(
         keys[1].value,

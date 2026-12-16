@@ -44,6 +44,9 @@ pub enum WriteLands {
     MeshOverride,
     /// `RuntimeVisualOverrides::camera_fovs`.
     CameraFov,
+    /// `RuntimeVisualOverrides::camera_lenses`: clip planes and
+    /// orthographic size.
+    CameraLens,
     /// The runtime cameras' priorities and enabled flags.
     CameraState,
     /// `RuntimeVisualOverrides::ui`, a `game_ui::UiOverride` per component.
@@ -153,6 +156,14 @@ const ANIMATOR: Component = ("animator", "Animator", "Animator");
 const TWO_BONE_IK: Component = ("two_bone_ik", "Two Bone IK", "TwoBoneIk");
 
 const UNIT: Option<(f64, f64)> = Some((0.0, 1.0));
+/// A Rect Transform's position or size in reference units, as
+/// `UiRect:set_position` and `set_size` take them.
+const PIXELS: Option<(f64, f64)> = Some((-1_000_000.0, 1_000_000.0));
+
+/// Fields a Rect Transform shows that its file stores as anchors and offsets:
+/// its centre and size beyond the anchors, one number each. They have no
+/// catalog entry of their own.
+pub const RECT_PLACEMENT: &[&str] = &["position.x", "position.y", "size.x", "size.y"];
 
 use ValueKind::{Color, Number, Text, Toggle, Whole};
 use WriteLands::*;
@@ -182,6 +193,22 @@ pub const RUNTIME_FIELDS: &[RuntimeField] = &[
         Number,
         ("intensity", method("set_intensity")),
         Some((0.0, 16.0)),
+        LightOverride,
+    ),
+    entry(
+        LIGHT,
+        ("kind.range", "Range"),
+        Number,
+        ("range", method("set_range")),
+        Some((0.1, 10000.0)),
+        LightOverride,
+    ),
+    entry(
+        LIGHT,
+        ("kind.outer_degrees", "Spot Angle"),
+        Number,
+        ("spot_angle", method("set_spot_angle")),
+        Some((1.0, 90.0)),
         LightOverride,
     ),
     entry(
@@ -281,6 +308,30 @@ pub const RUNTIME_FIELDS: &[RuntimeField] = &[
         CameraFov,
     ),
     entry(
+        CAMERA,
+        ("view.clip.near", "Near Clip"),
+        Number,
+        ("near_clip", method("set_near_clip")),
+        Some((0.01, 1000.0)),
+        CameraLens,
+    ),
+    entry(
+        CAMERA,
+        ("view.clip.far", "Far Clip"),
+        Number,
+        ("far_clip", method("set_far_clip")),
+        Some((0.1, 1000000.0)),
+        CameraLens,
+    ),
+    entry(
+        CAMERA,
+        ("view.vertical_size", "Orthographic Size"),
+        Number,
+        ("orthographic_size", method("set_orthographic_size")),
+        Some((0.01, 10000.0)),
+        CameraLens,
+    ),
+    entry(
         SPRITE,
         ("frame", "Frame"),
         Whole,
@@ -366,6 +417,38 @@ pub const RUNTIME_FIELDS: &[RuntimeField] = &[
         Number,
         ("opacity", method("set_opacity")),
         UNIT,
+        UiOverride,
+    ),
+    entry(
+        UI_RECT,
+        ("position.x", "Position X"),
+        Number,
+        ("x", method("set_x")),
+        PIXELS,
+        UiOverride,
+    ),
+    entry(
+        UI_RECT,
+        ("position.y", "Position Y"),
+        Number,
+        ("y", method("set_y")),
+        PIXELS,
+        UiOverride,
+    ),
+    entry(
+        UI_RECT,
+        ("size.x", "Width"),
+        Number,
+        ("width", method("set_width")),
+        PIXELS,
+        UiOverride,
+    ),
+    entry(
+        UI_RECT,
+        ("size.y", "Height"),
+        Number,
+        ("height", method("set_height")),
+        PIXELS,
         UiOverride,
     ),
     entry(

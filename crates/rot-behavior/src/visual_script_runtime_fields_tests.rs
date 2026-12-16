@@ -29,6 +29,7 @@ pub(crate) fn record(writes: &CallbackWrites) {
     note(!writes.lights.is_empty(), WriteLands::LightOverride);
     note(!writes.meshes.is_empty(), WriteLands::MeshOverride);
     note(!writes.cameras.fovs.is_empty(), WriteLands::CameraFov);
+    note(!writes.cameras.lenses.is_empty(), WriteLands::CameraLens);
     note(
         !writes.cameras.priorities.is_empty() || !writes.cameras.enabled.is_empty(),
         WriteLands::CameraState,
@@ -54,7 +55,7 @@ pub(crate) fn record(writes: &CallbackWrites) {
     LANDED.with(|landed| landed.borrow_mut().push(lands));
 }
 
-const CLIP: &str = "clip-wave";
+pub(crate) const CLIP: &str = "clip-wave";
 
 fn object(id: &str, parent: Option<&str>, components: Value) -> Value {
     json!({"id": id, "name": id, "enabled": true, "parent": parent,
@@ -63,20 +64,26 @@ fn object(id: &str, parent: Option<&str>, components: Value) -> Value {
 }
 
 /// A scene with the entry's component on `subject`, and what it needs.
-fn scene(entry: &RuntimeField) -> ComponentScene {
-    let mut component = match entry.component {
-        "light" => {
+pub(crate) fn scene(entry: &RuntimeField) -> ComponentScene {
+    let mut component = match (entry.component, entry.field) {
+        ("light", "kind.outer_degrees") => json!({"color": [1, 1, 1], "intensity": 1,
+            "kind": {"type": "spot", "range": 5, "inner_degrees": 10, "outer_degrees": 30}}),
+        ("light", _) => {
             json!({"color": [1, 1, 1], "intensity": 1, "kind": {"type": "point", "range": 5}})
         }
-        "mesh_renderer" => json!({"geometry": {"type": "cube"}, "tint": [1, 1, 1, 1]}),
-        "audio_source" => json!({"play_on_start": false}),
-        "camera" => json!({"view": {"type": "transform_perspective", "vertical_fov_degrees": 60}}),
-        "sprite_renderer" => json!({"columns": 2}),
-        "animator" => {
+        ("mesh_renderer", _) => json!({"geometry": {"type": "cube"}, "tint": [1, 1, 1, 1]}),
+        ("audio_source", _) => json!({"play_on_start": false}),
+        ("camera", "view.vertical_size") => json!({"view": {"type": "transform_orthographic",
+            "vertical_size": 5, "clip": {"near": 0.1, "far": 100}}}),
+        ("camera", _) => {
+            json!({"view": {"type": "transform_perspective", "vertical_fov_degrees": 60}})
+        }
+        ("sprite_renderer", _) => json!({"columns": 2}),
+        ("animator", _) => {
             json!({"binding": {"clip": CLIP, "looping": true, "targets": {"Rig": "rig"}}})
         }
-        "two_bone_ik" => json!({"target": "lever"}),
-        "animation_player" => json!({"clip": "clip-bob"}),
+        ("two_bone_ik", _) => json!({"target": "lever"}),
+        ("animation_player", _) => json!({"clip": "clip-bob"}),
         _ => json!({}),
     };
     component["id"] = json!(format!("{}-component", entry.component));
@@ -133,7 +140,7 @@ fn scene(entry: &RuntimeField) -> ComponentScene {
 }
 
 /// A one-second clip that moves the rig.
-fn clip() -> Arc<rot_scene::Clip> {
+pub(crate) fn clip() -> Arc<rot_scene::Clip> {
     let bytes = serde_json::to_vec(&json!({
         "format": "rot-clip", "version": 1, "duration": 1.0, "tracks": [
             {"node": "Rig", "property": "translation", "interpolation": "linear",
