@@ -548,7 +548,8 @@ fn new_track_menu(
                                 let heading = format!(
                                     "{} · {}",
                                     object.name,
-                                    crate::scene_editor::component_help::heading(&part.kind).plain()
+                                    crate::scene_editor::component_help::heading(&part.kind)
+                                        .plain()
                                 );
                                 let rows: Vec<_> = property::fields(kind)
                                     .into_iter()

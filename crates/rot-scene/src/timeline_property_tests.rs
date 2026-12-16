@@ -423,7 +423,10 @@ fn old_timeline_scenes_load_and_save_byte_for_byte() {
             removed += std::mem::take(&mut timeline.property_tracks).len();
         }
     }
-    assert_eq!(removed, 3, "the sun, the title text and (P5B-233) the title panel");
+    assert_eq!(
+        removed, 3,
+        "the sun, the title text and (P5B-233) the title panel"
+    );
     let mut old = Vec::new();
     old_scene.write_json(&mut old).unwrap();
     assert!(!String::from_utf8(old.clone())
@@ -686,7 +689,12 @@ fn sample_scenes_with_timelines_and_timeline_files_save_the_same_bytes() {
                 .unwrap()
                 .write_json(&mut again)
                 .unwrap();
-            assert_eq!(String::from_utf8(again).unwrap(), saved, "{}", path.display());
+            assert_eq!(
+                String::from_utf8(again).unwrap(),
+                saved,
+                "{}",
+                path.display()
+            );
             if saved.trim_end() == source.trim_end() {
                 checked.push(path);
             }
@@ -699,7 +707,10 @@ fn sample_scenes_with_timelines_and_timeline_files_save_the_same_bytes() {
             .any(|path| path.ends_with("timeline/lift-and-door.scene.json")),
         "{checked:?}"
     );
-    eprintln!("{} sample scenes with a Timeline save byte for byte", checked.len());
+    eprintln!(
+        "{} sample scenes with a Timeline save byte for byte",
+        checked.len()
+    );
     let file = root.join("timeline-files/Assets/Gate.timeline.json");
     let source = std::fs::read_to_string(file).unwrap();
     let saved = crate::timeline_sequence::TimelineSequence::read_json(source.as_bytes())
