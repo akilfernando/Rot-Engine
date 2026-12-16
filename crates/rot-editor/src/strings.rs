@@ -2532,7 +2532,7 @@ editor_text! {
     SequencerElapsed => "Playhead",
     SequencerRecord => "Record",
     SequencerRecordHelp => "Record: moving a tracked object or changing a field of one adds a key.",
-    SequencerRecordFull => "Couldn't key {name}: its track has 256 keys, or there are 64 tracks. Change kept.",
+    SequencerRecordFull => "Couldn't key {name}: 256 keys on its track or 64 tracks. The change was kept.",
     SequencerNewTrack => "New Track",
     SequencerNewTrackHelp => "Key one field of an object. The first key holds its value at the Playhead.",
     SequencerFieldSearch => "Search fields",
