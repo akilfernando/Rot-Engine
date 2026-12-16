@@ -186,7 +186,7 @@ Lighting and shadows,Use a procedural sky,Procedural Skybox,Sky Atmosphere,commo
 Lighting and shadows,Light the scene from an HDRI image,Panoramic Skybox,HDRI Backdrop,common,done,guide/look.md
 Lighting and shadows,Set ambient light from the sky,Environment Lighting,Sky Light,common,done,Sky & IBL in Scene Display
 Lighting and shadows,Bake local reflections for a room,Reflection Probe,Sphere Reflection Capture,common,done,guide/look.md; Beacon Workshop
-Lighting and shadows,Give moving objects the light of the room around them,Light Probe Group,Volumetric Lightmap,common,partial,Single baked probes; no grid or volume and one bounce (P5B-113)
+Lighting and shadows,Give moving objects the light of the room around them,Light Probe Group,Volumetric Lightmap,common,done,Single probes and a baked Light Probe Volume grid blending eight probes an object; one bounce (P5B-113 229)
 Lighting and shadows,Bake lighting into static scenery,Progressive Lightmapper,Lightmass,common,partial,"Per-vertex sky and one bounce on Static meshes; no lightmap textures or area lights (P5B-202)"
 Lighting and shadows,Get real-time bounced light,Realtime Global Illumination,Lumen,advanced,none,
 Lighting and shadows,Light from a rectangle or disc,Area Light,Rect Light,advanced,none,

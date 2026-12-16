@@ -314,6 +314,18 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "light_probe_volume",
+        headers: &[],
+        purpose: "Stores baked diffuse light at a grid of probes in a box and blends it across objects inside.",
+        fields: &[
+            f("size", &[T::ComponentSize]),
+            f("probes", &[T::LightProbeVolumeProbes]),
+            f("intensity", &[T::ReflectionProbeIntensity]),
+            f("blend_distance", &[T::ReflectionProbeBlend]),
+            f("baked", &[T::LightProbeState, T::ReflectionProbeBake, T::LightProbeVolumeInside, T::LightProbeVolumeMissing]),
+        ],
+    },
+    Entry {
         key: "mesh_renderer",
         headers: &[],
         purpose: "Draws a mesh with a material.",
@@ -788,6 +800,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::DirectionalLight,
         A::ReflectionProbe,
         A::LightProbe,
+        A::LightProbeVolume,
         A::AudioReverbZone,
         A::PostProcessVolume,
         A::CameraArea,

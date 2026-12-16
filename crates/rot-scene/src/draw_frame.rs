@@ -805,6 +805,7 @@ impl SceneDrawFrame {
 pub struct HierarchyDraw {
     reflection_probes: Vec<crate::ResolvedReflectionProbe>,
     light_probes: Vec<crate::ResolvedLightProbe>,
+    light_probe_volumes: Vec<crate::ResolvedLightProbeVolume>,
     /// Enabled Post Process Volumes where this frame places them; each view
     /// resolves them for its own camera.
     post_volumes: Vec<crate::post_volume::VolumeFrame>,
@@ -878,6 +879,7 @@ impl HierarchyDraw {
             camera_looks: None,
             camera_culling: None,
             light_probes: Vec::new(),
+            light_probe_volumes: Vec::new(),
             has_attached_lights: false,
             skin_matrices: Arc::new(Vec::new()),
             skin_ranges: Arc::new(Vec::new()),
@@ -894,6 +896,10 @@ impl HierarchyDraw {
 
     pub fn light_probes(&self) -> &[crate::ResolvedLightProbe] {
         &self.light_probes
+    }
+
+    pub fn light_probe_volumes(&self) -> &[crate::ResolvedLightProbeVolume] {
+        &self.light_probe_volumes
     }
 
     pub fn post_volumes(&self) -> &[crate::post_volume::VolumeFrame] {
@@ -971,6 +977,7 @@ impl HierarchyDraw {
             camera_looks: None,
             camera_culling: None,
             light_probes: Vec::new(),
+            light_probe_volumes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(Vec::new()),
             skin_ranges: Arc::new(Vec::new()),
@@ -1000,6 +1007,7 @@ impl HierarchyDraw {
             camera_looks: None,
             camera_culling: None,
             light_probes: Vec::new(),
+            light_probe_volumes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(skin_matrices),
             skin_ranges: Arc::new(skin_ranges),
@@ -1308,6 +1316,9 @@ impl ComponentDrawPlan {
                 Component::LightProbe(probe) => draw
                     .light_probes
                     .extend(probe.resolve(&part.id, world[owner])),
+                Component::LightProbeVolume(volume) => draw
+                    .light_probe_volumes
+                    .extend(volume.resolve(&part.id, world[owner])),
                 Component::PostProcessVolume(volume) => {
                     draw.post_volumes.push(crate::post_volume::VolumeFrame {
                         volume: volume.clone(),
@@ -1370,6 +1381,7 @@ impl ComponentDrawPlan {
                         component.kind,
                         Component::ReflectionProbe(_)
                             | Component::LightProbe(_)
+                            | Component::LightProbeVolume(_)
                             | Component::PostProcessVolume(_)
                     )
                 {
@@ -1567,7 +1579,9 @@ impl ComponentDrawPlan {
                     // Water is a grid over the built-in Plane's square at its
                     // size, whose vertices its material lifts with the waves,
                     // or the Plane itself at Wave Height 0.
-                    Component::ReflectionProbe(_) | Component::LightProbe(_) => {}
+                    Component::ReflectionProbe(_)
+                    | Component::LightProbe(_)
+                    | Component::LightProbeVolume(_) => {}
                     Component::Water(water) => {
                         let mut draw =
                             Object::procedural(object.id.clone(), Some(object.name.clone()), None);

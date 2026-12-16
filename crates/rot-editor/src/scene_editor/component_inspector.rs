@@ -64,6 +64,7 @@ pub(super) enum AddComponent {
     SpotLight,
     ReflectionProbe,
     LightProbe,
+    LightProbeVolume,
     Script { source: String, owner: String },
     AudioReverbZone,
     PostProcessVolume,
@@ -120,6 +121,7 @@ impl AddComponent {
             Self::SpotLight => Text::LabelCreateSpotLight,
             Self::ReflectionProbe => Text::ReflectionProbe,
             Self::LightProbe => Text::LightProbe,
+            Self::LightProbeVolume => Text::LightProbeVolume,
             Self::Script { .. } => Text::ComponentScript,
         }
     }
@@ -173,6 +175,7 @@ impl AddComponent {
                 Self::Timeline => Component::Timeline(Default::default()),
                 Self::ReflectionProbe => Component::ReflectionProbe(Default::default()),
                 Self::LightProbe => Component::LightProbe(Default::default()),
+                Self::LightProbeVolume => Component::LightProbeVolume(Default::default()),
                 Self::Foliage => Component::Foliage(Default::default()),
                 Self::MeshRenderer => Component::MeshRenderer {
                     geometry: Geometry::Cube,
@@ -484,6 +487,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::Animator { .. } => Text::ComponentAnimator,
         Component::ReflectionProbe(_) => Text::ReflectionProbe,
         Component::LightProbe(_) => Text::LightProbe,
+        Component::LightProbeVolume(_) => Text::LightProbeVolume,
         Component::Script { .. } => Text::ComponentScript,
         Component::MeshRenderer { .. } => Text::ComponentMeshRenderer,
         Component::Foliage(_) => Text::ComponentFoliage,
@@ -691,6 +695,7 @@ pub(super) fn components(
                 | Component::Light { .. }
                 | Component::ReflectionProbe(_)
                 | Component::LightProbe(_)
+                | Component::LightProbeVolume(_)
                 | Component::Animator { .. }
                 | Component::Skin { .. }
                 | Component::AudioSource(_)
@@ -1158,6 +1163,20 @@ pub(super) fn components(
                     &component.id,
                     value,
                     component.enabled,
+                    &probe,
+                );
+                submit |= changed;
+                if let Some(edit) = edit {
+                    light_probe = Some((component.id.clone(), edit));
+                }
+            }
+            Component::LightProbeVolume(value) => {
+                let (changed, edit) = super::component_light_probe_volume::fields(
+                    ui,
+                    &component.id,
+                    value,
+                    component.enabled,
+                    assets,
                     &probe,
                 );
                 submit |= changed;

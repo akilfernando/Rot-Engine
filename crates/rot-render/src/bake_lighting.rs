@@ -226,6 +226,33 @@ pub fn trace(
     })
 }
 
+/// Whether each point is inside solid scenery: more than a quarter of
+/// [`RAYS`] rays spread over the sphere meet the back of a one-sided
+/// surface. A Light Probe there would see only the inside of a wall.
+pub fn buried(input: &Input, points: &[Vec3]) -> Vec<bool> {
+    let bvh = Bvh::build(&input.surfaces);
+    points
+        .iter()
+        .map(|&point| {
+            point.is_finite()
+                && (0..RAYS)
+                    .filter(|&index| {
+                        let [u, v] = sample(index, [0.0; 2]);
+                        let z = 1.0 - 2.0 * u;
+                        let ring = (1.0 - z * z).max(0.0).sqrt();
+                        let (sin, cos) = (TAU * v).sin_cos();
+                        let direction = Vec3::new(ring * cos, ring * sin, z);
+                        bvh.closest(point, direction).is_some_and(|hit| {
+                            hit.back && !input.surfaces[hit.surface as usize].double_sided
+                        })
+                    })
+                    .count()
+                    * 4
+                    > RAYS
+        })
+        .collect()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum VertexState {
     Open,

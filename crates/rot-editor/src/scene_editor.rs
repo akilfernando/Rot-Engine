@@ -33,6 +33,7 @@ mod component_help;
 mod component_history_label;
 mod component_inspector;
 mod component_light_probe;
+mod component_light_probe_volume;
 mod component_live;
 mod component_lod;
 mod component_material_graph;

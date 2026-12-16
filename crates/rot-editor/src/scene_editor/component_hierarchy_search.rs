@@ -89,6 +89,7 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::SpotLight,
         A::ReflectionProbe,
         A::LightProbe,
+        A::LightProbeVolume,
         A::AudioReverbZone,
         A::PostProcessVolume,
         A::CameraArea,

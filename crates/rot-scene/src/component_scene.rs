@@ -872,6 +872,7 @@ impl ComponentScene {
                     | Component::UiImage(_) => {}
                     Component::ReflectionProbe(probe) => probe.validate()?,
                     Component::LightProbe(probe) => probe.validate()?,
+                    Component::LightProbeVolume(volume) => volume.validate()?,
                     Component::Timeline(timeline) => timeline.validate(
                         &component.id,
                         &crate::timeline::SceneLookup {
@@ -2593,6 +2594,7 @@ pub enum Component {
     TrailRenderer(crate::ribbon::TrailRenderer),
     ReflectionProbe(crate::ReflectionProbe),
     LightProbe(crate::LightProbe),
+    LightProbeVolume(crate::LightProbeVolume),
     UiCanvas(crate::game_ui::UiCanvas),
     UiRect(crate::game_ui::UiRect),
     UiText(crate::game_ui::UiText),

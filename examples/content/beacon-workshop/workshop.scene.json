@@ -715,6 +715,28 @@
         ]
       },
       {
+        "id": "kiln-volume",
+        "name": "Kiln Light Probe Volume",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3.05, 1.4, -0.7], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [
+          {
+            "type": "light_probe_volume",
+            "size": [5.5, 2.4, 2.6],
+            "probes": [6, 2, 3],
+            "intensity": 3,
+            "blend_distance": 1.2,
+            "baked": {
+              "texture": "asset-d93b51224ac11aa9db8174af",
+              "inputs": "e58ff799fd9c098cfd87b873f5f740c72e5d9a67289f39c54cb14d11c037cb3d"
+            },
+            "id": "kiln-light-probe-volume",
+            "enabled": true
+          }
+        ]
+      },
+      {
         "id": "kiln-light",
         "name": "Kiln Light Probe",
         "enabled": true,
@@ -723,8 +745,8 @@
         "components": [
           {
             "type": "light_probe",
-            "radius": 3.8,
-            "blend_distance": 1.2,
+            "radius": 1.1,
+            "blend_distance": 0.6,
             "intensity": 1,
             "sh": [
               [0.6706, 0.4099, 0.4434],
