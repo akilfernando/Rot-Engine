@@ -17,6 +17,10 @@ use crate::timeline::{
 use crate::timeline_property::TimelinePropertyTrack;
 use crate::SceneError;
 
+#[path = "timeline_sequence_edit.rs"]
+mod edit;
+pub use edit::FileEditError;
+
 /// The file name ending of a Timeline file in `Assets/`.
 pub const TIMELINE_FILE_EXTENSION: &str = rot_assets::TIMELINE_FILE_EXTENSION;
 /// The largest Timeline file read, in bytes.
@@ -90,6 +94,30 @@ pub fn validate_slot(slot: &str) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// A slot name for an object called `object_name`: the name without control
+/// characters, or "Object", numbered from 2 while `taken` holds it.
+pub fn new_slot_name(object_name: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut base: String = object_name
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .to_owned();
+    if base.is_empty() {
+        base = "Object".into();
+    }
+    while base.len() > MAX_SLOT_NAME - 4 {
+        base.pop();
+    }
+    let mut name = base.clone();
+    let mut number = 2;
+    while taken(&name) {
+        name = format!("{base} {number}");
+        number += 1;
+    }
+    name
 }
 
 /// Validation of a file's lists: every slot exists, holds every kind and
@@ -270,25 +298,7 @@ impl TimelineSequence {
             if let Some(slot) = slot_of.get(&object.id) {
                 return slot.clone();
             }
-            let mut base: String = object
-                .name
-                .chars()
-                .filter(|c| !c.is_control())
-                .collect::<String>()
-                .trim()
-                .to_owned();
-            if base.is_empty() {
-                base = "Object".into();
-            }
-            while base.len() > MAX_SLOT_NAME - 4 {
-                base.pop();
-            }
-            let mut name = base.clone();
-            let mut number = 2;
-            while bindings.contains_key(&name) {
-                name = format!("{base} {number}");
-                number += 1;
-            }
+            let name = new_slot_name(&object.name, |name| bindings.contains_key(name));
             bindings.insert(name.clone(), object.id.clone());
             slot_of.insert(object.id.clone(), name.clone());
             name
@@ -380,6 +390,19 @@ impl TimelineSequence {
         objects: &[ObjectNode],
         owner: &str,
     ) -> ResolvedTimeline {
+        self.resolve_traced(id, component, objects, owner).0
+    }
+
+    /// [`Self::resolve`], and for each entry it played, the index of the
+    /// file entry it came from.
+    fn resolve_traced(
+        &self,
+        id: &str,
+        component: &Timeline,
+        objects: &[ObjectNode],
+        owner: &str,
+    ) -> (ResolvedTimeline, edit::Trace) {
+        let mut trace = edit::Trace::default();
         let by_id: HashMap<&str, &ObjectNode> = objects
             .iter()
             .map(|object| (object.id.as_str(), object))
@@ -423,7 +446,7 @@ impl TimelineSequence {
             events: self.events.clone(),
             ..Timeline::default()
         };
-        for track in &self.tracks {
+        for (index, track) in self.tracks.iter().enumerate() {
             let Some(object) = bound(&track.target) else {
                 continue;
             };
@@ -438,9 +461,10 @@ impl TimelineSequence {
                 target: object.id.clone(),
                 keys: track.keys.clone(),
             });
+            trace.tracks.push(index);
         }
         let mut own_object: BTreeSet<&str> = BTreeSet::new();
-        for range in &self.activations {
+        for (index, range) in self.activations.iter().enumerate() {
             let Some(object) = bound(&range.target) else {
                 continue;
             };
@@ -452,6 +476,7 @@ impl TimelineSequence {
                 target: object.id.clone(),
                 ..range.clone()
             });
+            trace.activations.push(index);
         }
         for slot in own_object {
             warnings.push(format!(
@@ -468,39 +493,43 @@ impl TimelineSequence {
                 }
             }
         };
-        for cue in &self.audio {
+        for (index, cue) in self.audio.iter().enumerate() {
             if let Some((_, source)) = first(&cue.source, "audio_source") {
                 timeline.audio.push(TimelineAudio {
                     source,
                     ..cue.clone()
                 });
+                trace.audio.push(index);
             }
         }
-        for cut in &self.camera_cuts {
+        for (index, cut) in self.camera_cuts.iter().enumerate() {
             if let Some((_, camera)) = first(&cut.camera, "camera") {
                 timeline.camera_cuts.push(TimelineCameraCut {
                     camera,
                     ..cut.clone()
                 });
+                trace.camera_cuts.push(index);
             }
         }
-        for entry in &self.animations {
+        for (index, entry) in self.animations.iter().enumerate() {
             if let Some((_, animator)) = first(&entry.animator, "animator") {
                 timeline.animations.push(TimelineAnimation {
                     animator,
                     ..entry.clone()
                 });
+                trace.animations.push(index);
             }
         }
-        for clip in &self.clips {
+        for (index, clip) in self.clips.iter().enumerate() {
             if let Some((_, animator)) = first(&clip.animator, "animator") {
                 timeline.clips.push(TimelineClip {
                     animator,
                     ..clip.clone()
                 });
+                trace.clips.push(index);
             }
         }
-        for track in &self.property_tracks {
+        for (index, track) in self.property_tracks.iter().enumerate() {
             let Some(object) = bound(&track.target) else {
                 continue;
             };
@@ -521,6 +550,7 @@ impl TimelineSequence {
                 field: track.field.clone(),
                 keys: track.keys.clone(),
             });
+            trace.property_tracks.push(index);
         }
         for slot in &unbound {
             warnings.push(format!(
@@ -538,7 +568,7 @@ impl TimelineSequence {
                 kind_name(kind)
             ));
         }
-        ResolvedTimeline { timeline, warnings }
+        (ResolvedTimeline { timeline, warnings }, trace)
     }
 }
 
