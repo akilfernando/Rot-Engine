@@ -213,7 +213,7 @@ impl BuildRequest {
         result
     }
 
-    fn cook(
+    pub(super) fn cook(
         mut self,
         files: &mut host_build::Staging,
         cancel: &AtomicBool,

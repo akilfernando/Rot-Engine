@@ -540,6 +540,13 @@ impl ComponentWorkspace {
                         }
                     });
                 });
+                #[cfg(any(target_os = "linux", windows))]
+                let players = self.play_players_choice();
+                #[cfg(any(target_os = "linux", windows))]
+                self.runtime.set_play_players(players);
+                #[cfg(any(target_os = "linux", windows))]
+                let mute_extra = self.workspace.prefs.mute_extra_players;
+                let ctx = ui.ctx().clone();
                 ui.scope_builder(part(playback_left, playback_right, "playback"), |ui| {
                     self.runtime.controls_for_source(
                         ui,
@@ -564,10 +571,36 @@ impl ComponentWorkspace {
                             self.music_composer.stop();
                             if operation == Operation::Play && entering_play {
                                 self.console.begin_play();
+                                // With Players above 1, Play (or its
+                                // restart) starts the other players afresh.
+                                #[cfg(any(target_os = "linux", windows))]
+                                if players > 1 {
+                                    super::component_play_players::start(
+                                        &mut self.extra_players,
+                                        &mut self.console,
+                                        players,
+                                        mute_extra,
+                                        &self.session,
+                                        self.startup_project.as_ref().ok(),
+                                        &self.path,
+                                        self.assets.as_ref(),
+                                        &ctx,
+                                    );
+                                }
                             }
                         },
                     );
                 });
+                #[cfg(any(target_os = "linux", windows))]
+                {
+                    self.update_extra_players();
+                    let left = playback_right + SPACE_S;
+                    ui.scope_builder(part(left, left + 96.0, "players"), |ui| {
+                        self.play_players_control(ui);
+                    });
+                }
+                #[cfg(not(any(target_os = "linux", windows)))]
+                let _ = ctx;
                 let layout_width = 140.0;
                 let right = rect.right() - SPACE_S;
                 #[cfg(any(target_os = "linux", windows))]
