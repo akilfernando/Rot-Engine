@@ -903,3 +903,8 @@ Animation,not verified,"The Play test of the lit state and blend arrow injects a
 Animation,flaw,"Double-click on empty graph space did not add a state when sent by ui_drive (its clicks may be too far apart); Add State in the menu did",P5B-234,small,open
 Shaders,not verified,"The Material Graph gained box select, moving several nodes, Delete and F from the shared canvas (the helper's choice); tests cover them and nobody has tried them by hand",P5B-234,small,open
 Animation,flaw,"P5B-234's screenshots of adding a state and of Run lit in Play predate the edge-to-edge arrows; only the cross-fade pair shows the final drawing",P5B-234,small,open
+Extensibility,not verified,"Nobody has written a draw function by hand or judged whether lines, rectangles, circles and text are enough for a real tool",P5B-241,user,open
+Extensibility,left out,"Drawings take no clicks or drags and show no images; a tool that needs to pick a point in the box cannot yet",P5B-241,package,open
+Extensibility,left out,"Editor-script arguments have no layout: no notes, rows side by side or read-only fields in the Tools dialog or a panel",P5B-241,package,open
+Extensibility,flaw,"A read-only layout row stops only Inspector edits; MCP, Lua and the scene file still change it (the helper's choice)",P5B-241,small,open
+Extensibility,flaw,"An Inspector drawing does not run again when the scene changes elsewhere, only when its object, name or values change",P5B-241,small,open

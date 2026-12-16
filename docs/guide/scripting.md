@@ -202,8 +202,18 @@ Unity or categories and `EditCondition` in Unreal.
 3. `show_if = { mode = "fly" }` on **Flying** shows that group only while
    `mode` is `fly`. Choose **fly** and it appears at once; Undo hides it
    again. A hidden field keeps its value, and the script still reads it.
-4. Properties the list leaves out follow at the end, in the order
+4. `{ note = "..." }` adds a line of dimmed text under **mode**, and
+   `{ label = "..." }` a line of plain text. Either can take `show_if`.
+5. `{ row = { "speed", "distance" } }` puts two fields side by side. Each
+   is still its own edit: change both, and Undo takes back one at a time.
+6. `{ "label", read_only = true }` under **Debug** shows the field greyed
+   out. The Inspector does not change it; the scene file and MCP can.
+7. Properties the list leaves out follow at the end, in the order
    `properties` declares them.
+
+Under the fields, `Editor/drone_path.lua` draws the drone's path in a box.
+Change **distance** or choose **fly** and the drawing follows. See
+[Draw in a panel or the Inspector](editor-scripts.md#draw-in-a-panel-or-the-inspector).
 
 If the layout has a mistake, every property still shows, in declaration
 order, under one warning line that names the row. The rules are in

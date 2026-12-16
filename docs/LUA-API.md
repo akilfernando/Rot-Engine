@@ -284,14 +284,23 @@ layout = {
     { group = "Motion" },
     "speed",
     { "mode", tip = "How the walker travels." },
+    { note = "Speeds are in metres per second." },
     { group = "Flying", open = false, show_if = { mode = "fly" } },
-    "fly_height",
+    { row = { "fly_height", "bob_height" } },
+    { "label", read_only = true },
 },
 ```
 
 Rows are drawn in list order. A row is a property name, a table with the
 name first and a `tip`, or a group heading, which owns the rows after it up
-to the next heading. A heading folds; `open = false` starts it folded, and
+to the next heading. `read_only = true` beside the name shows the field
+greyed out: the Inspector does not change it, while Lua, MCP and the scene
+file still can. `{ label = "text" }` is a line of plain text and
+`{ note = "text" }` a wrapped line of dimmed text, each 1 to 256 bytes
+without control characters. `{ row = { "a", "b" } }` puts two or three
+properties side by side, each a name or a `{ "name", tip = ..., read_only
+= ... }` table; each field is still its own edit and **Undo** step. A
+label, a note or a `row` may carry `show_if`, as a property row can. A heading folds; `open = false` starts it folded, and
 folding it later is not saved. A tip is the property label's hover text.
 `show_if` holds one pair: a declared Boolean, text or number property and
 a value of the same kind. The row, or every row of the group, is drawn only
@@ -307,7 +316,7 @@ its own, and a group cannot hide the property its condition reads. A bad
 layout hides nothing: the Inspector shows every property in declaration
 order with one warning line naming the row, and MCP returns the same line
 as `script_layout_warning`. MCP property rows add `group`, `tooltip`,
-`show_if` and `shown` when the layout declares them.
+`show_if`, `shown` and `read_only` when the layout declares them.
 
 A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets, the [`vec3` and `euler`](#vector-and-rotation-maths) libraries and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert`, `error` and [`pcall`](#catching-an-error).
 
@@ -2109,7 +2118,7 @@ A file in the project's `Editor/` folder returns `{ name = "...", run = function
 | --- | --- |
 | `name` | The command's name in **Tools** and the palette. |
 | `arguments` | Optional. `{ count = 20, around = "object" }`: up to 16 fields, typed by their defaults as Script `properties` are. The command asks for them in a dialog and gets the entered values as `args`. A reference is an id, or `""` when empty. |
-| `inspector` | Optional. `{ script = "door.lua", buttons = { "Open", "Close" } }`: up to 8 buttons under the fields of every Script using that file. A click runs with the declared default `args`. |
+| `inspector` | Optional. `{ script = "door.lua", buttons = { "Open", "Close" } }`: up to 8 buttons under the fields of every Script using that file. A click runs with the declared default `args`. With `draw` it may have no buttons; see [Drawing in a panel or the Inspector](#drawing-in-a-panel-or-the-inspector). |
 | `panel` | Optional. `{ buttons = { "Refresh", "Select Them" } }`: 1 to 8 buttons in **Window → Script Panels**, under fields for `arguments`. A click runs with the values in those fields. See [Keep a tool open in a panel](guide/editor-scripts.md#keep-a-tool-open-in-a-panel). |
 | `menu` | Optional Boolean. A script with `panel` is listed in **Tools** only when `menu = true`. |
 | `shortcut` | Optional. `"Ctrl+Alt+G"`: keys that choose the command as **Tools** does, written as the Keyboard Shortcuts page writes them. Needs Ctrl or Alt, optionally Shift, and one key: a letter, digit, F1–F20, Space, Enter, Tab, Backspace, Delete, Insert, Home, End, PageUp, PageDown, `,` `.` `=` `;` `/` `\` `[` `]` or `` ` ``. A built-in shortcut on the same keys wins, then the first file by name. A bad value is ignored with a Console warning. See [Give a command a shortcut](guide/editor-scripts.md#give-a-command-a-shortcut). |
@@ -2135,6 +2144,21 @@ A file in the project's `Editor/` folder returns `{ name = "...", run = function
 | `editor.report_separator()` | As `editor.report`, drawn as a line across. |
 | `editor.report_progress(label, fraction)` | As `editor.report`, drawn as a bar filled to `fraction` (clamped to 0 to 1); prints `label: 50%` outside a panel. |
 | `print(...)` | Writes a line to the Console. |
+
+### Drawing in a panel or the Inspector
+
+`panel.draw = function(canvas, context) ... end` draws a box under a panel's buttons; `inspector.draw = function(canvas, object, properties) ... end` draws one at the end of each Script section using `inspector.script`. `height` beside `draw` sets the box's height, 16 to 240 points (120 by default); the width is the pane's. An `inspector` with `draw` needs no `buttons` and no `run`. A panel's `context` has `arguments`, `selection` (`{ id, name }` for each selected object, the active one first) and `report` (the last report's lines as `{ kind, text, value, object }`). An Inspector drawing's `object` has `id`, `name` and `component`, and `properties` holds the Script's values over its declared defaults, in Play as well. A drawing runs only while its box is shown, and again when what it reads changes. No `editor` table. Each pass: 1,000,000 instructions, 16 MiB, 16 printed lines and 1,024 shapes; an error or a stopped pass keeps the last drawing and shows why under it. See [Draw in a panel or the Inspector](guide/editor-scripts.md#draw-in-a-panel-or-the-inspector).
+
+x runs right and y down from the box's top left; a coordinate outside the box is moved to its edge. `options` is optional: `color` is `{ r, g, b [, a] }` from 0 to 1 or `"text"`, `"weak"`, `"accent"`, `"success"`, `"warning"` or `"error"`; `width` is a line or outline width, 0 to 8 (1 by default); `fill = true` fills a rectangle or circle. A bad value skips that shape, with one Console warning per pass.
+
+| Call | Behavior |
+| --- | --- |
+| `canvas.width` | The box's width in points. |
+| `canvas.height` | The box's height in points. |
+| `canvas.line(x1, y1, x2, y2, options)` | A line, in `"text"` colour by default. |
+| `canvas.rect(x, y, width, height, options)` | A rectangle outline, or a filled one in `"accent"` by default with `fill = true`. |
+| `canvas.circle(x, y, radius, options)` | A circle outline, or a filled one with `fill = true`. |
+| `canvas.text(x, y, text, options)` | One line of plain text, at most 256 bytes, centred vertically on `y`. `options.size` is 8 to 32 points (13 by default) and `options.align` is `"left"`, `"center"` or `"right"` of `x`. |
 
 ## Profiling callbacks
 
