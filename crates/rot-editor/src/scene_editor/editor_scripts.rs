@@ -25,6 +25,8 @@ use std::path::Path;
 
 #[path = "editor_script_buttons.rs"]
 pub(in crate::scene_editor) mod buttons;
+#[path = "editor_script_canvas.rs"]
+pub(in crate::scene_editor) mod canvas;
 #[path = "editor_script_dialog.rs"]
 mod dialog;
 #[path = "editor_script_files.rs"]
@@ -90,6 +92,8 @@ pub(in crate::scene_editor) struct EditorScripts {
     save_reload: reload::SaveReload,
     /// Scene view gizmos from scripts that declare them.
     gizmos: gizmos::Gizmos,
+    /// Panel and Inspector drawings, with what each was drawn from.
+    drawings: canvas::Drawings,
 }
 
 impl EditorScripts {
@@ -420,6 +424,7 @@ impl ComponentWorkspace {
     /// At the start of a frame, before anything is drawn, run the command
     /// the creator chose in the last one.
     pub(super) fn run_queued_editor_script(&mut self) {
+        self.flush_drawing_messages();
         if let Some(run) = self.editor_scripts.queued.take() {
             self.run_editor_script(run);
         }

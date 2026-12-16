@@ -20,6 +20,11 @@ impl<'a> Buttons<'a> {
     ) -> Self {
         Self { scripts, blocked }
     }
+
+    /// The scripts, for their Inspector drawings.
+    pub(in crate::scene_editor) fn scripts(&self) -> &'a EditorScripts {
+        self.scripts
+    }
 }
 
 /// A button the creator clicked.
@@ -47,10 +52,11 @@ pub(in crate::scene_editor) fn show(
 ) -> Option<Click> {
     let mut click = None;
     for (entry, declaration) in buttons.scripts.listed() {
+        // A script with only an Inspector drawing has no buttons.
         let Some(inspector) = declaration
             .inspector
             .as_ref()
-            .filter(|inspector| names(&inspector.script, source))
+            .filter(|inspector| !inspector.buttons.is_empty() && names(&inspector.script, source))
         else {
             continue;
         };

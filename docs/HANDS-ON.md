@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 109 open rows of size `user` in
+This covers all 110 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (94 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (95 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 292 minutes of checks plus
+  grouped so each project is opened once. About 297 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 109 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, D5, E5, F4, F5, G10, G11, G12, K5, P3, S2, W1, X1, Y1, Z1, AA1, AB1, AC1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, D5, E5, F4, F5, G10, G11, G12, K5, P3, S2, S3, W1, X1, Y1, Z1, AA1, AB1, AC1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -605,6 +605,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot
 - Do: 1. Click **Walker**, then Ctrl+click **Flyer**. Read the **Script** section. 2. Type 3 into `speed` and press Enter. 3. Click **Walker** alone, then **Flyer** alone, and read `speed` on each. 4. Press **Ctrl+Z** once and check both again. 5. Select both again, type 500 into `speed` and press Enter.
 - Works: With both selected the Script section lists the script's values once; `mode` and `label` read **Mixed** and `speed` shows the value both share. After step 2 each drone shows `speed` 3 and keeps its own `mode` and `label`. One Ctrl+Z puts both back. A number outside the field's range is refused with a note that names the range.
 - Fault: Only **Enable Script** shows, an edit changes one drone or changes `mode` or `label`, Undo takes two steps, or an out-of-range number is accepted or refused without saying why.
+
+### S3. Extensibility — Nobody has written a draw function by hand or judged whether lines, rectangles, circles and text are enough for a real tool (5 min)
+- Open: the same copy, copied again from main after P5B-241 (it gained `Editor/drone_path.lua`), with an editor installed from that main.
+- Do: 1. Select **Walker**. Under **Motion** read the note, find `speed` and `distance` on one line, and look at the **Drone Path** box under the fields. 2. Change `distance` and watch the box. 3. Select **Flyer**, open **Debug** and try to type in `label`. 4. Open `Editor/drone_path.lua` in a text editor and read its `draw` function. 5. In the Rot Yard copy (section C) choose **Window → Script Panels**, pick **Scene Report** and press **Refresh**.
+- Works: The note reads as plain text above the two fields. The path in the box grows and shrinks with `distance`, and Flyer's path is drawn raised. `label` is greyed and takes no typing. In Rot Yard two bars appear above the report after **Refresh**.
+- Fault: The box is empty or does not follow the value, `label` can be edited, the two fields on one line are too narrow to use, or the bars are missing. Say also whether lines, rectangles, circles and text would be enough for a tool you would want to write, and whether a drawing needs to take clicks.
 
 ## T. Pop Out (any copy, for example `~/rot-hands-on/belt-crossing`)
 

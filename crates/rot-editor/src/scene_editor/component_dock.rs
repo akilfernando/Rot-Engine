@@ -2288,6 +2288,9 @@ impl ComponentWorkspace {
                 let frame = self.live_inspector_frame().cloned();
                 let inspected_index = self.inspected_index;
                 let runtime_index = self.inspected_runtime_index();
+                let declared = self.script_metadata(
+                    inspected_index.and_then(|index| self.session.scene().objects.get(index)),
+                );
                 let outcome = egui::ScrollArea::both()
                     .id_salt("play_values")
                     .show(ui, |ui| {
@@ -2304,6 +2307,7 @@ impl ComponentWorkspace {
                             runtime_index,
                             self.assets.as_ref(),
                             self.physics_settings.sorting_layers(),
+                            (&self.editor_scripts, &declared),
                             &mut self.live_inspector,
                         )
                     })

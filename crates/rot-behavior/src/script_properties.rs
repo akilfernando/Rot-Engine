@@ -13,7 +13,8 @@ use crate::{Diagnostic, DiagnosticCode, Engine, Limits, Phase};
 #[path = "script_layout.rs"]
 mod script_layout;
 pub use script_layout::{
-    LayoutGroup, LayoutRow, PropertyLayout, ShowIf, MAX_LAYOUT_HEADING_CHARS, MAX_LAYOUT_ROWS,
+    LayoutGroup, LayoutItem, LayoutRow, LayoutText, PropertyLayout, ShowIf,
+    MAX_LAYOUT_HEADING_CHARS, MAX_LAYOUT_LINE, MAX_LAYOUT_ROWS, MAX_LAYOUT_TEXT_BYTES,
     MAX_LAYOUT_TIP_BYTES,
 };
 
@@ -171,6 +172,30 @@ impl ScriptProperties {
         self.layout
             .as_ref()
             .and_then(|layout| layout.condition(row))
+    }
+
+    /// Whether the layout shows this field without letting it be edited.
+    pub fn read_only(&self, field: usize) -> bool {
+        self.layout
+            .as_ref()
+            .is_some_and(|layout| layout.read_only(field))
+    }
+
+    /// Whether a note or label's condition, if any, holds for these values.
+    pub fn text_shown(&self, text: &LayoutText, saved: &BTreeMap<String, PropertyValue>) -> bool {
+        self.layout
+            .as_ref()
+            .and_then(|layout| layout.text_condition(text))
+            .is_none_or(|show_if| show_if.holds(&self.fields, &self.hints, saved))
+    }
+
+    /// Whether a group's own condition, if any, holds for these values.
+    pub fn group_shown(&self, group: usize, saved: &BTreeMap<String, PropertyValue>) -> bool {
+        self.layout
+            .as_ref()
+            .and_then(|layout| layout.groups.get(group))
+            .and_then(|group| group.show_if.as_ref())
+            .is_none_or(|show_if| show_if.holds(&self.fields, &self.hints, saved))
     }
 }
 
@@ -743,6 +768,9 @@ mod list_tests;
 #[path = "script_curve_tests.rs"]
 mod curve_tests;
 
+#[cfg(test)]
+#[path = "script_layout_rows_tests.rs"]
+mod layout_rows_tests;
 #[cfg(test)]
 #[path = "script_layout_tests.rs"]
 mod layout_tests;

@@ -13,6 +13,12 @@ use crate::{editor_theme, strings::Text, ui_kit};
 
 use rot_behavior::{fitted_property, PropertyHint, ScriptProperties};
 
+#[path = "script_layout_rows.rs"]
+mod script_layout_rows;
+#[cfg(test)]
+#[path = "script_layout_rows_tests.rs"]
+mod script_layout_rows_tests;
+
 pub(in crate::scene_editor) type Metadata =
     Arc<Result<Option<ScriptProperties>, rot_behavior::Diagnostic>>;
 
@@ -53,9 +59,17 @@ impl ComponentWorkspace {
     }
 
     pub(in crate::scene_editor) fn selected_script_metadata(&self) -> BTreeMap<String, Metadata> {
-        self.draft
+        self.script_metadata(self.draft.as_ref())
+    }
+
+    /// What each of `object`'s asset Scripts declares, by asset id.
+    pub(in crate::scene_editor) fn script_metadata(
+        &self,
+        object: Option<&rot_scene::component_scene::ObjectNode>,
+    ) -> BTreeMap<String, Metadata> {
+        object
             .iter()
-            .flat_map(|draft| &draft.components)
+            .flat_map(|object| &object.components)
             .filter_map(|component| {
                 let Component::Script {
                     binding,
@@ -399,41 +413,33 @@ pub(in crate::scene_editor) fn controls(
             if let Some(warning) = &declared.layout_warning {
                 ui_kit::status_warning(ui, warning).on_hover_text(warning);
             }
-            let rows = declared.rows();
-            let mut rows = rows.as_slice();
-            while let Some(&(field, row)) = rows.first() {
-                let group = row.and_then(|row| row.group);
-                let (Some(group), Some(layout)) = (group, declared.layout.as_ref()) else {
-                    rows = &rows[1..];
-                    if row.is_none_or(|row| declared.shown(row, properties)) {
-                        declared_row(ui, declared, field, row, properties, references, &mut edits);
+            match declared.layout.as_ref() {
+                Some(layout) => script_layout_rows::show(
+                    ui,
+                    component,
+                    declared,
+                    layout,
+                    properties,
+                    &mut |ui: &mut egui::Ui,
+                          field: usize,
+                          row: &rot_behavior::LayoutRow,
+                          properties: &mut BTreeMap<String, PropertyValue>| {
+                        declared_row(
+                            ui,
+                            declared,
+                            field,
+                            Some(row),
+                            properties,
+                            references,
+                            &mut edits,
+                        );
+                    },
+                ),
+                None => {
+                    for field in 0..fields.len() {
+                        declared_row(ui, declared, field, None, properties, references, &mut edits);
                     }
-                    continue;
-                };
-                // A heading owns the rows up to the next heading.
-                let owned = rows
-                    .iter()
-                    .take_while(|(_, row)| row.is_some_and(|row| row.group == Some(group)))
-                    .count();
-                let (members, rest) = rows.split_at(owned);
-                rows = rest;
-                // The group's condition is each member's condition.
-                if row.is_some_and(|row| !declared.shown(row, properties)) {
-                    continue;
                 }
-                let heading = &layout.groups[group];
-                egui::CollapsingHeader::new(egui::RichText::new(&heading.heading).strong())
-                    .id_salt(("script-layout-group", component, &heading.heading))
-                    .default_open(heading.open)
-                    .show(ui, |ui| {
-                        for &(field, row) in members {
-                            if row.is_none_or(|row| declared.shown(row, properties)) {
-                                declared_row(
-                                    ui, declared, field, row, properties, references, &mut edits,
-                                );
-                            }
-                        }
-                    });
             }
             let unused: Vec<_> = properties
                 .iter()
@@ -507,12 +513,16 @@ fn declared_row(
         .map_or_else(|| default.clone(), std::borrow::Cow::into_owned);
     let mut edited = value.clone();
     let tip = row.and_then(|row| row.tip.as_deref());
+    // `read_only = true` in the layout: shown, never edited here.
+    let editable = !declared.read_only(field_index);
     ui.push_id(("declared-property", name), |ui| {
-        ui_kit::with_row_tip(ui, tip, |ui| {
-            field(ui, name, &mut edited, hint, references, edits);
+        ui.add_enabled_ui(editable, |ui| {
+            ui_kit::with_row_tip(ui, tip, |ui| {
+                field(ui, name, &mut edited, hint, references, edits);
+            });
         });
     });
-    if edited != value {
+    if edited != value && editable {
         edits
             .dropped
             .extend(dropped_fields(name, properties.get(name), default));

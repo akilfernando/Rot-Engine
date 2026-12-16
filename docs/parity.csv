@@ -550,9 +550,9 @@ Extensibility,Make one run of an editor script a single Undo step,Undo.RecordObj
 Extensibility,Ask for values in a dialog before a command runs,ScriptableWizard,Editor Utility Widget,common,done,editor-scripts.md: Ask for values
 Extensibility,Give a custom command a keyboard shortcut,Shortcut attribute,,common,done,P5B-86; shown in Preferences and Help → Keyboard Shortcuts
 Extensibility,Add buttons to an object's Inspector that run editor code,ContextMenu attribute,CallInEditor,common,done,Only on objects carrying a named Script; editor-scripts.md
-Extensibility,Open a dockable custom tool window,EditorWindow,Editor Utility Widget,common,partial,Fields buttons headings rows and progress bars; no free layout or custom drawing (P5B-213)
+Extensibility,Open a dockable custom tool window,EditorWindow,Editor Utility Widget,common,done,Fields buttons headings rows progress bars and a script drawing (P5B-213 and 241); drawings take no clicks
 Extensibility,Reload editor scripts after editing them,Domain reload,,common,done,Reloads about a second after a save; a broken save keeps the last version (P5B-136)
-Extensibility,Draw a custom Inspector layout for a component,Custom Editor,Details Customization,common,partial,"A script lists groups, tooltips and show-if rows; no custom drawing, labels or notes (P5B-190)"
+Extensibility,Draw a custom Inspector layout for a component,Custom Editor,Details Customization,common,done,Groups tips show-if notes labels read-only and side-by-side rows and a drawing (P5B-190 and 241); no clicks
 Extensibility,Draw handles and gizmos in the Scene view from editor code,Handles and OnDrawGizmos,Component Visualizer,common,done,Scripts draw position slider and radius handles; a drag is one Undo step through on_handle (P5B-213)
 Extensibility,Create or change asset files from an editor script,AssetDatabase,Editor Asset Library,common,done,Text prefabs and materials; copy move and delete; no binary writes and Undo leaves files (P5B-213)
 Extensibility,Export a folder of assets as one package file,Export Package,Migrate,common,partial,Assets used from outside the folder are left out; Linux only (P5B-54)

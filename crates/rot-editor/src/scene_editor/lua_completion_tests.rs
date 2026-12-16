@@ -4,7 +4,7 @@ use super::*;
 /// an editor-script function or a handle method or field.
 fn names_api(signature: &str) -> bool {
     let head = signature.split(['(', ' ']).next().unwrap_or_default();
-    ["host.", "vec3.", "euler.", "editor.", "on_"]
+    ["host.", "vec3.", "euler.", "editor.", "canvas.", "on_"]
         .iter()
         .any(|prefix| head.starts_with(prefix))
         || head.split_once([':', '.']).is_some_and(|(class, member)| {

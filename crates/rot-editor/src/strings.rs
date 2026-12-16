@@ -225,6 +225,8 @@ editor_text! {
     ScriptPanelsRunTip => "Run {name}",
     ScriptPanelsSelect => "Select {id}",
     ScriptPanelsGone => "{id} is no longer in the scene.",
+    ScriptDrawingName => "{name} drawing",
+    ScriptDrawingProblem => "{file}: {problem}",
     ComponentHelpMenu => "Help",
     LabelShading => "Shading",
     ObjectsStopPlay => "Stop Play before changing objects.",

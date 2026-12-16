@@ -938,3 +938,11 @@ Timeline and cinematics,not verified,"Deleting a file track whose object a secon
 Timeline and cinematics,left out,"Duration in the Timeline pane is shown only for a Timeline file; a scene's own Timeline keeps its Duration in the Inspector",P5B-230,small,open
 Timeline and cinematics,not verified,The Add Slot offer and refusal line in the pane were checked by calling the pane's write path in tests; the buttons were not clicked in a test,P5B-230,small,open
 Timeline and cinematics,left out,"Record writes a Timeline file after the scene step commits; if the file changed on disk the move is kept and the Console warns (the helper's choice, not reviewed by a person)",P5B-230,small,open
+Extensibility,not verified,"Nobody has written a draw function by hand or judged whether lines, rectangles, circles and text are enough for a real tool",P5B-241,user,open
+Extensibility,left out,"Drawings take no clicks or drags and show no images; a tool that needs to pick a point in the box cannot yet",P5B-241,package,open
+Extensibility,left out,"Editor-script arguments have no layout: no notes, rows side by side or read-only fields in the Tools dialog or a panel",P5B-241,package,open
+Extensibility,flaw,"A read-only layout row stops only Inspector edits; MCP, Lua and the scene file still change it (the helper's choice)",P5B-241,small,open
+Extensibility,flaw,"An Inspector drawing does not run again when the scene changes elsewhere, only when its object, name or values change",P5B-241,small,open
+Extensibility,flaw,"Side-by-side number fields leave each slider about 30 points wide in a 400-point Inspector; the value is readable but dragging is fiddly",P5B-241,small,open
+Extensibility,not verified,"P5B-241: only its first commit was built and tested alone; a draw function that runs out of memory was reasoned about and not run",P5B-241,small,open
+Extensibility,left out,"A row's show_if now hides only that row and a group's own show_if hides the group (the helper's choice; old layouts are pinned by the existing tests)",P5B-241,small,open
