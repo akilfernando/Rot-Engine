@@ -25,11 +25,38 @@ fn read_system_languages() -> Vec<String> {
     })
 }
 
-/// Windows is not read yet: a game there starts in the project's default
-/// language until a script or the player chooses another.
 #[cfg(windows)]
-fn read_system_languages() -> Vec<String> {
-    Vec::new()
+#[allow(unsafe_code)]
+mod windows;
+#[cfg(windows)]
+use windows::read_system_languages;
+
+/// Decode Windows' ordered, double-NUL-terminated list of display languages.
+/// Require both terminators, skip oversized names and stop after 16 distinct
+/// choices. The game's string table handles language and region matching.
+pub fn languages_from_windows(buffer: &[u16]) -> Vec<String> {
+    let Some(list) = buffer.strip_suffix(&[0, 0]) else {
+        return Vec::new();
+    };
+    let mut languages = Vec::new();
+    for units in list.split(|&unit| unit == 0) {
+        if units.is_empty() {
+            return Vec::new();
+        }
+        if units.len() > MAX_LANGUAGE_BYTES {
+            continue;
+        }
+        let Ok(tag) = String::from_utf16(units) else {
+            return Vec::new();
+        };
+        if tag.len() <= MAX_LANGUAGE_BYTES && !languages.contains(&tag) {
+            languages.push(tag);
+            if languages.len() == MAX_SYSTEM_LANGUAGES {
+                break;
+            }
+        }
+    }
+    languages
 }
 
 /// The POSIX and GNU rule for message languages. The locale is the first
@@ -83,6 +110,61 @@ mod tests {
             .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
             .collect();
         languages_from_environment(|name| map.get(name).cloned())
+    }
+
+    fn windows_list(text: &str) -> Vec<String> {
+        languages_from_windows(&text.encode_utf16().collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn windows_language_names_keep_preference_order_and_scripts() {
+        assert_eq!(windows_list("fr-CA\0\0"), ["fr-CA"]);
+        assert_eq!(
+            windows_list("zh-Hant-TW\0fr-CA\0fr-CA\0en-US\0\0"),
+            ["zh-Hant-TW", "fr-CA", "en-US"]
+        );
+    }
+
+    #[test]
+    fn windows_empty_or_incomplete_lists_give_no_preference() {
+        for list in ["", "\0\0", "fr", "fr\0", "fr\0en\0", "fr\0\0en\0\0"] {
+            assert!(windows_list(list).is_empty(), "{list:?}");
+        }
+        assert!(languages_from_windows(&[0xd800, 0, 0]).is_empty());
+    }
+
+    #[test]
+    fn windows_languages_limit_tag_bytes_and_number_of_choices() {
+        let long = "x".repeat(MAX_LANGUAGE_BYTES + 1);
+        let wide = "é".repeat(MAX_LANGUAGE_BYTES / 2 + 1);
+        assert_eq!(
+            windows_list(&format!("{long}\0{wide}\0de-DE\0\0")),
+            ["de-DE"]
+        );
+        let tags: Vec<_> = (0..20).map(|i| format!("es-{i:03}")).collect();
+        assert_eq!(
+            windows_list(&format!("{}\0\0", tags.join("\0"))),
+            tags[..MAX_SYSTEM_LANGUAGES]
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_user_preferred_ui_languages_returns_a_display_tag() {
+        let languages = system_languages();
+        assert!((1..=MAX_SYSTEM_LANGUAGES).contains(&languages.len()));
+        let first = &languages[0];
+        let mut parts = first.split('-');
+        let language = parts.next().unwrap();
+        assert!(
+            (2..=3).contains(&language.len()) && language.bytes().all(|b| b.is_ascii_alphabetic()),
+            "{first}"
+        );
+        assert!(
+            parts.all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric())),
+            "{first}"
+        );
+        assert!(Arc::ptr_eq(&languages, &system_languages()));
     }
 
     #[test]

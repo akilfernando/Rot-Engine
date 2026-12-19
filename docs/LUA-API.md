@@ -1181,7 +1181,8 @@ never picked from the system, though it can be the default. Each system
 language is tried in the player's order before the next. On Linux the
 system languages are `LANGUAGE`, then the first set of `LC_ALL`,
 `LC_MESSAGES` and `LANG`, with `.UTF-8` dropped, and none when that is
-`C` or `POSIX`; macOS reads the same variables. Windows reports none yet.
+`C` or `POSIX`. macOS reads the same variables. Windows supplies the
+player's preferred display languages in order.
 The list is read once when the game starts. A headless player run,
 a Play Check and the Build's check run use no system languages, so their
 results never depend on the machine. A key the shown language has no

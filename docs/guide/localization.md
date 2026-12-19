@@ -73,10 +73,11 @@ can be the default.
 Set a **Fallback Language** to show its string for a key the shown language
 has none for. With **None**, the Text's authored text shows instead.
 
-The system languages are read once, when the game starts. On Linux they come
-from `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG`. A headless run, a Play
-Check and the Build's check run use no system languages, so their results
-never depend on the machine.
+The game reads system languages once at startup. On Windows it uses the
+player's preferred display languages in order. On Linux it reads
+`LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG`. A headless run, a Play Check
+and the Build's check run use no system languages, so their results never
+depend on the machine.
 
 ## Preview a language in the Game view
 
@@ -176,8 +177,7 @@ The default language, fallback language and font list are set through
 - The Scene view always shows a Text's authored text; only the Game view
   previews a language. The preview cannot be changed during Play or set
   through MCP, and it shows no values for places or plural forms.
-- Windows reports no system languages, so a Windows game starts in the
-  default language. macOS reads the same variables as Linux and was not run.
+- macOS reads the same variables as Linux and remains untested.
 - Right-to-left text and shaping, and number and date formats, are not
   supported.
 - Fonts are one list for the whole game, not one per language. With Game
