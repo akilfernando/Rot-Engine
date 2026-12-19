@@ -26,14 +26,32 @@ fn failed(what: &str, error: impl std::fmt::Display) -> String {
     format!("{what}: {error}")
 }
 
-/// A name that may be a folder or file in a package: nothing hidden, no
-/// separators, no control characters.
+/// Packages travel between projects on different operating systems.
 fn plain_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with('.')
-        && !name
-            .chars()
-            .any(|ch| ch.is_control() || matches!(ch, '/' | '\\'))
+    !name.starts_with('.') && rot_support::platform::valid_windows_leaf(name)
+}
+
+fn name_taken(assets: &Path, name: &str) -> io::Result<bool> {
+    // Also let the filesystem catch aliases such as Windows short names.
+    if assets.join(name).try_exists()? {
+        return Ok(true);
+    }
+    #[cfg(not(windows))]
+    let folded = name.to_uppercase();
+    for entry in fs::read_dir(assets)? {
+        let existing = entry?.file_name();
+        let Some(existing) = existing.to_str() else {
+            continue;
+        };
+        #[cfg(windows)]
+        let same = rot_support::platform::windows_names_equal(existing, name);
+        #[cfg(not(windows))]
+        let same = existing.to_uppercase() == folded;
+        if same {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Write `folder` (relative to the project, inside `Assets`) to `destination`.
@@ -129,6 +147,11 @@ fn append_folder(
         if text.starts_with('.') {
             continue;
         }
+        if !plain_name(text) {
+            return Err(format!(
+                "Rename {text} before exporting. Use a name valid on Windows."
+            ));
+        }
         *entries += 1;
         if *entries > MAX_ENTRIES {
             return Err("The folder has too many files for one package.".into());
@@ -189,37 +212,40 @@ fn unpack(assets: &Path, archive: &Path, staging: &Path) -> Result<Summary, Stri
         if !matches!(kind, tar::EntryType::Regular | tar::EntryType::Directory) {
             return Err("The package holds something other than files and folders.".into());
         }
-        let path = entry.path().map_err(unreadable)?.into_owned();
-        // Every part is an ordinary visible name: nothing absolute, nothing
-        // that climbs out of the folder.
-        let names: Vec<&str> = path
-            .components()
-            .map(|part| match part {
-                Component::Normal(name) => name.to_str().filter(|name| plain_name(name)),
-                _ => None,
-            })
-            .collect::<Option<_>>()
-            .filter(|names: &Vec<&str>| !names.is_empty())
-            .ok_or_else(|| format!("The package has an unsafe path: {}", path.display()))?;
+        // Check the archive spelling before the host can interpret backslashes,
+        // drive prefixes or dot components. Tar uses / on every platform.
+        let raw = entry.path_bytes();
+        let path =
+            std::str::from_utf8(&raw).map_err(|error| failed("Cannot read the package", error))?;
+        let path = if kind == tar::EntryType::Directory {
+            path.strip_suffix('/').unwrap_or(path)
+        } else {
+            path
+        };
+        if !path.split('/').all(plain_name) {
+            return Err(format!("The package has an unsafe path: {path}"));
+        }
+        let (folder, child) = path.split_once('/').unwrap_or((path, ""));
         match &top {
             None => {
-                if assets.join(names[0]).exists() {
+                if name_taken(assets, folder)
+                    .map_err(|error| failed("Cannot read Assets", error))?
+                {
                     return Err(format!(
-                        "Assets already has a folder or file named {}. Rename it or the package's folder first.",
-                        names[0]
+                        "Assets already has a folder or file named {folder}. Rename it or the package's folder first."
                     ));
                 }
-                top = Some(names[0].to_owned());
+                top = Some(folder.to_owned());
             }
-            Some(top) if top == names[0] => {}
+            Some(top) if top == folder => {}
             Some(_) => return Err("The package has more than one top-level folder.".into()),
         }
-        let target = staging.join(&path);
+        let target = staging.join(path);
         if kind == tar::EntryType::Directory {
             fs::create_dir_all(&target).map_err(|error| failed("Cannot unpack", error))?;
             continue;
         }
-        if names.len() < 2 {
+        if child.is_empty() {
             return Err("The package has a file outside its folder.".into());
         }
         bytes = bytes.saturating_add(entry.size());
@@ -256,7 +282,8 @@ fn unpack(assets: &Path, archive: &Path, staging: &Path) -> Result<Summary, Stri
                 .strip_prefix(staging)
                 .unwrap_or(sidecar)
                 .with_extension("")
-                .display()
+                .to_string_lossy()
+                .replace('\\', "/")
         ));
     }
     fs::rename(staging.join(&top), assets.join(&top))
@@ -332,7 +359,12 @@ mod tests {
                 if path.is_dir() {
                     walk(root, &path, found);
                 } else {
-                    found.push(path.strip_prefix(root).unwrap().display().to_string());
+                    found.push(
+                        path.strip_prefix(root)
+                            .unwrap()
+                            .to_string_lossy()
+                            .replace('\\', "/"),
+                    );
                 }
             }
         }
@@ -455,6 +487,97 @@ mod tests {
         }
         builder.into_inner().unwrap().finish().unwrap();
         (folder, file)
+    }
+
+    #[test]
+    fn nonportable_member_names_are_refused_before_publication() {
+        use tar::EntryType::Regular;
+        for path in [
+            "Nul/crate.lua",
+            "Props/aux.txt",
+            "Props/cOm1.lua",
+            "Props/LPT²/thud.wav",
+            "Props/con .lua",
+            "Props/bad./a.lua",
+            "Props/bad ",
+            "Props/a:b",
+            "Props/a?b",
+            "Props/back\\slash",
+            "Props/a|b",
+            "Props/a*b",
+            "Props/a<b",
+            "Props/a>b",
+            "Props/a\"b",
+            "Props/a\nb",
+        ] {
+            let (_keep, file) = archive(&[(path, Regular, b"x")]);
+            let target = empty_project();
+            let error = import(target.path(), &file).unwrap_err();
+            assert!(error.contains("unsafe path"), "{path}: {error}");
+            assert_eq!(fs::read_dir(target.path()).unwrap().count(), 1);
+            assert_eq!(
+                fs::read_dir(target.path().join("Assets")).unwrap().count(),
+                0
+            );
+        }
+    }
+
+    #[test]
+    fn case_only_folder_clashes_preserve_existing_content() {
+        for (incoming, existing) in [("Props", "pROPS"), ("Été", "été")] {
+            let (_keep, file) = archive(&[(
+                &format!("{incoming}/new.lua"),
+                tar::EntryType::Regular,
+                b"x",
+            )]);
+            let target = empty_project();
+            let assets = target.path().join("Assets");
+            let folder = assets.join(existing);
+            fs::create_dir(&folder).unwrap();
+            fs::write(folder.join("keep.lua"), b"kept").unwrap();
+            let error = import(target.path(), &file).unwrap_err();
+            assert!(error.contains("already has a folder or file"), "{error}");
+            assert_eq!(fs::read_dir(&assets).unwrap().count(), 1);
+            assert_eq!(listing(&folder), ["keep.lua"]);
+            assert_eq!(fs::read(folder.join("keep.lua")).unwrap(), b"kept");
+        }
+    }
+
+    #[test]
+    fn plain_single_folder_archive_needs_no_manifest() {
+        use tar::EntryType::{Directory, Regular};
+        let (_keep, file) = archive(&[
+            ("Étude/", Directory, b""),
+            ("Étude/COM10.lua", Regular, b"return {}"),
+            ("Étude/COM10.lua.rotmeta", Regular, br#"{"id":"old"}"#),
+        ]);
+        let target = empty_project();
+        let imported = import(target.path(), &file).unwrap();
+        assert_eq!(imported.files, 2);
+        assert_eq!(imported.folder, Path::new("Assets/Étude"));
+        assert_eq!(
+            fs::read(
+                target
+                    .path()
+                    .join(imported.folder)
+                    .join("COM10.lua.rotmeta")
+            )
+            .unwrap(),
+            br#"{"id":"old"}"#
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn export_refuses_nonportable_children_and_keeps_previous_package() {
+        let source = source_project();
+        let file = package(source.path());
+        let before = fs::read(&file).unwrap();
+        fs::write(source.path().join("Assets/Props/Sounds/aux.wav"), b"x").unwrap();
+        let error = export(source.path(), Path::new("Assets/Props"), &file).unwrap_err();
+        assert!(error.contains("aux.wav"), "{error}");
+        assert_eq!(fs::read(&file).unwrap(), before);
+        assert!(!file.with_extension("rotpackage.part").exists());
     }
 
     #[test]

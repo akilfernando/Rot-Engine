@@ -663,7 +663,7 @@ pub(super) struct ComponentWorkspace {
     asset_picker: Option<(PathBuf, std::sync::mpsc::Receiver<Vec<PathBuf>>)>,
     /// A package being written or unpacked off the UI thread: what to tell
     /// the creator when it has finished. A cancelled dialog sends nothing.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     package_job: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
     #[cfg(any(target_os = "linux", windows))]
     asset_import: Option<std::sync::mpsc::Receiver<super::project_assets::ImportResult>>,
@@ -1240,7 +1240,7 @@ impl ComponentWorkspace {
             asset_watcher: prior.and_then(|prior| prior.asset_watcher.take()),
             #[cfg(any(target_os = "linux", windows))]
             asset_picker: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             package_job: None,
             #[cfg(any(target_os = "linux", windows))]
             asset_import: None,
@@ -2098,7 +2098,7 @@ impl ComponentWorkspace {
         if blocked {
             return;
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(job) = &self.package_job {
             match job.try_recv() {
                 Ok(result) => {
@@ -2149,7 +2149,7 @@ impl ComponentWorkspace {
     }
 
     /// Ask where, then write or unpack a package off the UI thread.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn start_package(&mut self, ctx: &egui::Context, export: bool) {
         use super::asset_packages;
         if self.asset_picker.is_some() || self.asset_import_busy() {
@@ -2200,7 +2200,7 @@ impl ComponentWorkspace {
     }
 
     /// Report a finished package and show what it brought into Assets.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn finish_package(&mut self, result: Result<String, String>) {
         match result {
             Ok(message) => {
@@ -2238,11 +2238,10 @@ impl ComponentWorkspace {
 
     #[cfg(any(target_os = "linux", windows))]
     fn asset_import_busy(&self) -> bool {
-        #[cfg(target_os = "linux")]
-        if self.package_job.is_some() {
-            return true;
-        }
-        self.asset_import.is_some() || self.ai_asset_write.is_some() || self.asset_publish_pending()
+        self.package_job.is_some()
+            || self.asset_import.is_some()
+            || self.ai_asset_write.is_some()
+            || self.asset_publish_pending()
     }
 
     #[cfg(any(target_os = "linux", windows))]
@@ -4018,7 +4017,7 @@ impl ComponentWorkspace {
             }
             return;
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if matches!(action, Action::ExportPackage | Action::ImportPackage) {
             self.start_package(ctx, action == Action::ExportPackage);
             return;
@@ -4599,9 +4598,9 @@ impl ComponentWorkspace {
             Action::FindUses | Action::ImportAsset => return Handled::NeedsContext,
             #[cfg(not(any(target_os = "linux", windows)))]
             Action::ImportAsset => return Handled::Package("not available on this platform"),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Action::ExportPackage | Action::ImportPackage => return Handled::NeedsContext,
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", windows)))]
             Action::ExportPackage | Action::ImportPackage => {
                 return Handled::Package("not available on this platform")
             }
@@ -6343,22 +6342,18 @@ impl ComponentWorkspace {
                             | Action::ShadingCascades
                             | Action::ShadingCycle
                     ) || cfg!(any(target_os = "linux", windows))
-                        && matches!(action, Action::RefreshAssets | Action::ImportAsset)
-                        || cfg!(target_os = "linux")
-                            && matches!(
-                                action,
-                                Action::ExportPackage
-                                    | Action::ImportPackage
-                                    | Action::CreateTerrain
-                            )
-                        || cfg!(any(target_os = "linux", windows))
-                            && matches!(
-                                action,
-                                Action::Export
-                                    | Action::BuildAndRun
-                                    | Action::BakeLightProbes
-                                    | Action::BakeLighting
-                            )
+                        && matches!(
+                            action,
+                            Action::RefreshAssets
+                                | Action::ImportAsset
+                                | Action::ExportPackage
+                                | Action::ImportPackage
+                                | Action::Export
+                                | Action::BuildAndRun
+                                | Action::BakeLightProbes
+                                | Action::BakeLighting
+                        )
+                        || cfg!(target_os = "linux") && action == Action::CreateTerrain
                 },
                 |action| {
                     #[cfg(any(target_os = "linux", windows))]

@@ -28,7 +28,7 @@ pub fn pick_folder(title: &str, directory: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// Choose a destination save path starting in `directory` with `filename`.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub fn save_file(title: &str, directory: &Path, filename: &str) -> Option<PathBuf> {
     rfd::FileDialog::new()
         .set_title(title)

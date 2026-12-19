@@ -1,5 +1,6 @@
 //! Windows file operations that need creation-time ACLs or a held handle.
 
+use super::{valid_windows_leaf, LEAF_UNITS};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
@@ -34,7 +35,6 @@ use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 mod read_directory;
 
 const PATH_UNITS: usize = 32_768;
-const LEAF_UNITS: usize = 255;
 const DIRECTORY_ACCESS: u32 = FILE_TRAVERSE | FILE_READ_ATTRIBUTES;
 const DIRECTORY_SHARE: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE;
 
@@ -78,35 +78,6 @@ pub fn windows_names_equal(left: &str, right: &str) -> bool {
     // units, and the last argument requests an ordinal case-insensitive test.
     let result = unsafe { CompareStringOrdinal(left.as_ptr(), a, right.as_ptr(), b, 1) };
     result == CSTR_EQUAL || result == 0
-}
-
-/// Windows names accepted as one ordinary directory entry. Internal staging
-/// names may start with a dot.
-pub fn valid_windows_leaf(name: &str) -> bool {
-    if name.is_empty()
-        || name.encode_utf16().count() > LEAF_UNITS
-        || name.ends_with(['.', ' '])
-        || name.contains(['<', '>', ':', '"', '/', '\\', '|', '?', '*'])
-        || name.chars().any(char::is_control)
-    {
-        return false;
-    }
-    let stem = name
-        .split('.')
-        .next()
-        .unwrap_or(name)
-        .trim_end_matches(' ')
-        .to_ascii_uppercase();
-    !matches!(
-        stem.as_str(),
-        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-    ) && !matches!(
-        (stem.get(..3), stem.get(3..)),
-        (
-            Some("COM" | "LPT"),
-            Some("0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")
-        )
-    )
 }
 
 fn leaf_units(name: &str) -> io::Result<Vec<u16>> {
