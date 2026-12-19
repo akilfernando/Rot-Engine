@@ -45,7 +45,7 @@ Game UI,flaw,"Under 6 units of trailing padding the scroll bar still overlays th
 Game UI,not verified,The scroll wheel was tested with injected events only,,user,open
 Game UI,left out,"Layout: fixed row count and fill direction for grids, wrapping, flexible sizes, fit to content, per-child alignment",,package,open
 Game UI,not verified,"Slider drag and keys, Input Field typing and Toggle clicks in the Game view and a built game (focused window)","P5B-13, 36, 46",user,open
-Extensibility,left out,"Packages: an MCP tool, picking single assets, dependencies outside the folder, Windows",,package,open
+Extensibility,left out,"Packages: an MCP tool, picking single assets, dependencies outside the folder",,package,open
 Extensibility,not verified,Package dialogs were not driven natively,,user,open
 Extensibility,left out,"Editor scripts: rebinding shortcuts, one pane per script, MCP access",,package,open
 Extensibility,not verified,No native key press was sent to an editor-script shortcut,P5B-86,user,open

@@ -29,6 +29,8 @@ sha2 = "0.10.9"
 base64 = "0.22.1"
 png = "0.18.1"
 tempfile = "3"
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
 egui_tiles = { path = "../../third_party/egui_tiles" }
 # `rot-editor --build` cancels cleanly on Ctrl+C.
 ctrlc = "3.5"
@@ -40,8 +42,6 @@ pulldown-cmark = { version = "0.13", default-features = false }
 rustix = { version = "0.38.44", features = ["event", "fs", "net", "process"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-flate2 = "1"
-tar = { version = "0.4", default-features = false }
 # Native file dialogs through the desktop portal on Linux.
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
