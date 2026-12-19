@@ -47,5 +47,5 @@ winsafe = { version = "=0.0.29", features = ["kernel", "raw-dylib"], optional = 
 tempfile = "3"
 
 [lints.rust]
-# Only the Windows file operations module permits direct Win32 calls.
+# Only the Windows file and display language modules permit direct Win32 calls.
 unsafe_code = "deny"
