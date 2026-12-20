@@ -17,6 +17,7 @@ pub(super) struct Graph {
     focused: Option<egui::Id>,
     clip_size: Vec2,
     add: Option<AddAction>,
+    refusal: Option<Text>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -59,32 +60,49 @@ impl Address {
         target
     }
 
-    fn insert(&self, draft: &mut VisualScript, action: Node) {
+    // An action takes its following siblings and all of their branches
+    // with it. None of those boxes can own the destination output.
+    fn chain_contains(&self, owner: &Self) -> bool {
+        let Some((&(field, start), parents)) = self.steps.split_last() else {
+            // Top-level function actions use the root index, not a field.
+            return matches!((self.root, owner.root),
+                (Root::FunctionAction(f, start), Root::FunctionAction(g, i))
+                if f == g && i >= start);
+        };
+        self.root == owner.root
+            && owner
+                .steps
+                .strip_prefix(parents)
+                .and_then(|rest| rest.first())
+                .is_some_and(|&(key, i)| key == field && i >= start)
+    }
+
+    // Resolve an action or an insertion point only when committing the
+    // gesture. In particular, hovering over an absent Else never creates it.
+    fn slot<'a>(&self, draft: &'a mut VisualScript) -> (&'a mut Vec<Node>, usize) {
         let mut node = match self.root {
             Root::Event(index) => &mut draft.events[index],
             Root::FunctionAction(index, i) => {
                 let actions = &mut draft.functions[index].actions;
                 if self.steps.is_empty() {
-                    actions.insert(i, action);
-                    return;
+                    return (actions, i);
                 }
                 &mut actions[i]
             }
-            Root::Function(_) => unreachable!("only actions can be inserted"),
+            Root::Function(_) => unreachable!("only actions have list slots"),
         };
-        for (depth, &(field, i)) in self.steps.iter().enumerate() {
-            // In particular, an absent Else stays absent until a choice is made.
-            let Arg::Actions(actions) =
-                node.args[field].get_or_insert_with(|| Arg::Actions(vec![]))
-            else {
-                unreachable!("output targets an action list");
+        let (&(field, i), parents) = self.steps.split_last().expect("action address");
+        for &(field, index) in parents {
+            let Some(Arg::Actions(actions)) = &mut node.args[field] else {
+                unreachable!("branch ancestors exist");
             };
-            if depth + 1 == self.steps.len() {
-                actions.insert(i, action);
-                return;
-            }
-            node = &mut actions[i];
+            node = &mut actions[index];
         }
+        let Arg::Actions(actions) = node.args[field].get_or_insert_with(|| Arg::Actions(vec![]))
+        else {
+            unreachable!("output targets an action list");
+        };
+        (actions, i)
     }
 
     fn entry(&self) -> bool {
@@ -107,6 +125,35 @@ struct AddAction {
     target: Address,
     at: Pos2,
     position: [f32; 2],
+}
+
+enum WireEdit {
+    Add(AddAction, &'static Spec),
+    Move { first: Address, target: Address },
+}
+
+impl WireEdit {
+    fn apply(self, draft: &mut VisualScript, games: &[GameVariable]) -> Address {
+        match self {
+            Self::Add(add, spec) => {
+                let mut action =
+                    new_action(spec, &draft.variables, games, &signatures(&draft.functions));
+                action.position = Some(add.position);
+                let (list, i) = add.target.slot(draft);
+                list.insert(i, action);
+                add.target
+            }
+            Self::Move { first, target } => {
+                // The output owner is outside the suffix, so cutting it
+                // never shifts the target, even within the same list.
+                let (list, i) = first.slot(draft);
+                let chain = list.split_off(i);
+                let (list, i) = target.slot(draft);
+                list.splice(i..i, chain);
+                target
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -386,6 +433,7 @@ fn summary(node: &Node) -> String {
 impl Graph {
     pub(super) fn clear_selection(&mut self) {
         self.add = None;
+        self.refusal = None;
         self.canvas.cancel();
         self.canvas.select_only(None);
     }
@@ -444,7 +492,7 @@ impl Graph {
             // A text edit commits on blur. Draw its old inspector for the
             // press that moves focus, then show the newly selected node.
             let previous = self.canvas.selected;
-            let addition = self.draw(ui, vec2(width, height), &diagram);
+            let edit = self.draw(ui, vec2(width, height), &diagram);
             let selection =
                 if previous != self.canvas.selected && component_field::owns_input(ui.ctx()) {
                     ui.ctx().request_repaint();
@@ -458,9 +506,16 @@ impl Graph {
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     ui.set_width(side);
+                    if let Some(reason) = self.refusal {
+                        let warning = ui_kit::status_warning(ui, reason.plain())
+                            .on_hover_text(reason.plain());
+                        #[cfg(test)]
+                        remember(ui, reason.plain(), warning.id);
+                        let _ = warning;
+                    }
                     let scroll = egui::ScrollArea::both()
                         .id_salt(("graph_fields", selection))
-                        .max_height(height)
+                        .max_height(ui.available_height().min(height))
                         .max_width(side)
                         .auto_shrink([false, false])
                         .animated(false);
@@ -478,30 +533,24 @@ impl Graph {
                     });
                 },
             );
-            // Structural edits come last: the inspector above still uses
-            // addresses from the pre-insertion diagram.
-            if let Some((add, spec)) = addition {
-                let mut action =
-                    new_action(spec, &draft.variables, games, &signatures(&draft.functions));
-                action.position = Some(add.position);
-                add.target.insert(draft, action);
+            // The inspector above still uses addresses from before the edit.
+            if let Some(edit) = edit {
+                let target = edit.apply(draft, games);
                 let inserted = Diagram::build(draft)
                     .cards
                     .iter()
-                    .position(|card| card.address == add.target);
+                    .position(|card| card.address == target);
                 self.canvas.select_only(inserted);
                 ui.ctx().request_repaint();
             }
         });
     }
 
-    fn draw(
-        &mut self,
-        ui: &mut egui::Ui,
-        size: Vec2,
-        diagram: &Diagram,
-    ) -> Option<(AddAction, &'static Spec)> {
+    fn draw(&mut self, ui: &mut egui::Ui, size: Vec2, diagram: &Diagram) -> Option<WireEdit> {
         let scene = &diagram.scene;
+        if ui.input(|i| i.pointer.any_pressed()) {
+            self.refusal = None;
+        }
         if self.canvas.fit && self.canvas.selected.is_none() && !scene.nodes.is_empty() {
             self.canvas.select_only(Some(0));
         }
@@ -537,6 +586,7 @@ impl Graph {
                 }
             });
             if direction != 0 {
+                self.refusal = None;
                 let index = self.canvas.selected.map_or(0, |i| {
                     i.saturating_add_signed(direction)
                         .min(scene.nodes.len() - 1)
@@ -608,15 +658,15 @@ impl Graph {
                 response.id.with(("pin", index)),
             );
         }
-        self.add_menu(&response, diagram, events)
+        self.wire_edit(&response, diagram, events)
     }
 
-    fn add_menu(
+    fn wire_edit(
         &mut self,
         response: &egui::Response,
         diagram: &Diagram,
         events: Vec<canvas::Event>,
-    ) -> Option<(AddAction, &'static Spec)> {
+    ) -> Option<WireEdit> {
         let popup = response.id.with("add_action");
         let rect = response.rect;
         let view = self.canvas.view(rect);
@@ -625,7 +675,7 @@ impl Graph {
             let canvas::Event::Connect {
                 from: canvas::Source::Pin(pin),
                 at,
-                over: None,
+                over,
             } = event
             else {
                 continue;
@@ -633,15 +683,33 @@ impl Graph {
             let source = &scene.pins[pin];
             if !self.active
                 || !response.ctx.input(|i| i.focused)
-                || scene.pins.iter().any(|p| view.near(at, view.point(p.at)))
+                || view.near(at, view.point(source.at))
+            {
+                continue;
+            }
+            let owner = &diagram.cards[source.node].address;
+            let target = owner.destination(diagram.outputs[pin].field);
+            if let Some(index) = over {
+                let first = &diagram.cards[index].address;
+                if first.entry() {
+                    self.refusal = Some(Text::VisualScriptMoveActionOnly);
+                } else if first.chain_contains(owner) {
+                    self.refusal = Some(Text::VisualScriptMoveIntoSelf);
+                } else if *first != target {
+                    return Some(WireEdit::Move {
+                        first: first.clone(),
+                        target,
+                    });
+                }
+                return None;
+            }
+            if scene.pins.iter().any(|p| view.near(at, view.point(p.at)))
                 || self.canvas.hit(rect, scene, at).is_some()
             {
                 continue;
             }
             self.add = Some(AddAction {
-                target: diagram.cards[source.node]
-                    .address
-                    .destination(diagram.outputs[pin].field),
+                target,
                 at,
                 position: (view.graph(at) - BOX * 0.5).into(),
             });
@@ -662,7 +730,7 @@ impl Graph {
             })?;
         if let Some(spec) = menu.inner {
             response.request_focus();
-            return Some((add, spec));
+            return Some(WireEdit::Add(add, spec));
         }
         if !menu.response.should_close() {
             self.add = Some(add);

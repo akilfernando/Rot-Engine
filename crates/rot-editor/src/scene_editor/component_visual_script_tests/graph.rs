@@ -214,7 +214,7 @@ fn dropped_outputs_insert_at_the_nested_slot_and_undo_as_one_edit() {
 }
 
 #[test]
-fn cancelling_a_wire_or_dropping_on_a_box_does_not_create_an_else() {
+fn cancelling_a_wire_or_dropping_outside_does_not_create_an_else() {
     let ctx = egui::Context::default();
     let mut editor = open_graph(&ctx, BRANCHES);
     let pin = "pin-1-Else";
@@ -232,7 +232,7 @@ fn cancelling_a_wire_or_dropping_on_a_box_does_not_create_an_else() {
     );
     frame(&ctx, &mut editor, vec![button_at(end, false)]);
     assert!(!egui::Popup::is_any_open(&ctx));
-    for pos in [start, point(&ctx, "graph-2"), egui::pos2(3.0, 3.0)] {
+    for pos in [start, egui::pos2(3.0, 3.0)] {
         drag_wire(&ctx, &mut editor, pin, pos);
         assert!(!egui::Popup::is_any_open(&ctx));
     }
@@ -272,4 +272,130 @@ fn empty_loop_bodies_take_the_new_action_without_changing_the_outer_chain() {
         assert_eq!(actions[0]["actions"][0]["do"], "move");
         assert_eq!(editor.history.undo.len(), 1);
     }
+}
+
+fn rewire_once(source: &str, pin: &str, first: &str, expected: &str) {
+    let ctx = egui::Context::default();
+    let mut editor = open_graph(&ctx, source);
+    let before = draft(&editor).to_json();
+    frame(&ctx, &mut editor, vec![]);
+    frame(&ctx, &mut editor, vec![]);
+    let start = point(&ctx, pin);
+    let end = point(&ctx, first);
+    frame(&ctx, &mut editor, vec![egui::Event::PointerMoved(start)]);
+    frame(&ctx, &mut editor, vec![button_at(start, true)]);
+    frame(&ctx, &mut editor, vec![egui::Event::PointerMoved(end)]);
+    assert_eq!(draft(&editor).to_json(), before);
+    assert!(editor.history.undo.is_empty());
+    frame(&ctx, &mut editor, vec![button_at(end, false)]);
+    frame(&ctx, &mut editor, vec![]);
+    let after = VisualScript::parse(expected).unwrap().to_json();
+    assert_eq!(draft(&editor).to_json(), after, "{pin} to {first}");
+    assert_eq!(
+        draft(&editor).compile().unwrap(),
+        compile(expected).unwrap()
+    );
+    assert_eq!(editor.history.undo.len(), 1);
+    assert!(!egui::Popup::is_any_open(&ctx));
+
+    click(&ctx, &mut editor, "List");
+    frame(
+        &ctx,
+        &mut editor,
+        vec![key(egui::Key::Z, egui::Modifiers::CTRL)],
+    );
+    assert_eq!(draft(&editor).to_json(), before);
+    assert!(editor.history.undo.is_empty());
+    assert_eq!(draft(&editor).compile().unwrap(), compile(source).unwrap());
+    frame(
+        &ctx,
+        &mut editor,
+        vec![key(
+            egui::Key::Z,
+            egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+        )],
+    );
+    assert_eq!(draft(&editor).to_json(), after);
+    click(&ctx, &mut editor, "Graph");
+    assert_eq!(click(&ctx, &mut editor, "save"), Some(Outcome::Save(after)));
+}
+
+#[test]
+fn rewiring_a_later_suffix_before_the_old_successor_keeps_positions_and_order() {
+    let source = r#"{"events":[{"on":"start","actions":[
+        {"do":"log","message":"a"},
+        {"do":"log","message":"b"},
+        {"do":"log","message":"c","canvas_position":[268.5,240]},
+        {"do":"log","message":"d"}
+    ]}]}"#;
+    let expected = r#"{"events":[{"on":"start","actions":[
+        {"do":"log","message":"a"},
+        {"do":"log","message":"c","canvas_position":[268.5,240]},
+        {"do":"log","message":"d"},
+        {"do":"log","message":"b"}
+    ]}]}"#;
+    rewire_once(source, "pin-1-Next", "graph-3", expected);
+}
+
+#[test]
+fn rewiring_a_branch_moves_the_loop_with_its_body_and_the_following_wait() {
+    let mut expected: serde_json::Value = serde_json::from_str(BRANCHES).unwrap();
+    let branch = &mut expected["events"][0]["actions"][0];
+    branch["else"] = branch["then"].take();
+    branch["then"] = serde_json::json!([]);
+    rewire_once(BRANCHES, "pin-1-Else", "graph-2", &expected.to_string());
+}
+
+#[test]
+fn rewiring_between_function_and_event_preserves_the_previous_body() {
+    let mut expected: serde_json::Value = serde_json::from_str(BRANCHES).unwrap();
+    let first = expected["functions"][0]["actions"]
+        .as_array_mut()
+        .unwrap()
+        .remove(0);
+    expected["events"][0]["actions"][0]["then"][0]["actions"]
+        .as_array_mut()
+        .unwrap()
+        .insert(0, first);
+    rewire_once(BRANCHES, "pin-2-Body", "graph-7", &expected.to_string());
+}
+
+#[test]
+fn rewiring_refuses_cycles_and_headers_without_mutating_the_draft_or_history() {
+    for (pin, first, reason) in [
+        ("pin-1-Else", "graph-1", Text::VisualScriptMoveIntoSelf),
+        ("pin-3-Next", "graph-1", Text::VisualScriptMoveIntoSelf),
+        // Wait is also part of the suffix starting at Repeat.
+        ("pin-4-Next", "graph-2", Text::VisualScriptMoveIntoSelf),
+        ("pin-7-Next", "graph-7", Text::VisualScriptMoveIntoSelf),
+        ("pin-1-Then", "graph-0", Text::VisualScriptMoveActionOnly),
+        ("pin-1-Then", "graph-6", Text::VisualScriptMoveActionOnly),
+    ] {
+        let ctx = egui::Context::default();
+        let mut editor = open_graph(&ctx, BRANCHES);
+        frame(&ctx, &mut editor, vec![]);
+        frame(&ctx, &mut editor, vec![]);
+        let before = draft(&editor).to_json();
+        drag_wire(&ctx, &mut editor, pin, point(&ctx, first));
+        assert!(drawn(&ctx, reason.plain()), "{pin} to {first}");
+        assert!(!egui::Popup::is_any_open(&ctx));
+        assert_eq!(draft(&editor).to_json(), before);
+        assert_eq!(
+            draft(&editor).compile().unwrap(),
+            compile(BRANCHES).unwrap()
+        );
+        assert!(editor.history.undo.is_empty());
+    }
+}
+
+#[test]
+fn reconnecting_the_existing_successor_is_a_no_op() {
+    let ctx = egui::Context::default();
+    let mut editor = open_graph(&ctx, BRANCHES);
+    frame(&ctx, &mut editor, vec![]);
+    frame(&ctx, &mut editor, vec![]);
+    drag_wire(&ctx, &mut editor, "pin-1-Then", point(&ctx, "graph-2"));
+    assert!(!drawn(&ctx, Text::VisualScriptMoveIntoSelf.plain()));
+    assert!(!editor.dirty());
+    assert!(editor.history.undo.is_empty());
 }
