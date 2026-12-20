@@ -880,9 +880,10 @@ fn canvas_positions_round_trip_without_changing_spawn_or_compiled_lua() {
     assert_eq!(Node::new(action_spec("spawn").unwrap()).position, None);
 
     script.events[0].position = Some([-12.5, 0.0]);
+    script.functions[0].position = Some([44.25, -8.5]);
     script.functions[0].actions[0].position = Some([0.0, 0.0]);
     let saved = script.to_json();
-    assert_eq!(saved.matches("\"canvas_position\"").count(), 2);
+    assert_eq!(saved.matches("\"canvas_position\"").count(), 3);
     assert!(saved.contains(r#""position": [1, 2, 3]"#));
     let round_trip = VisualScript::parse(&saved).unwrap();
     assert_eq!(round_trip, script);
@@ -893,6 +894,7 @@ fn canvas_positions_round_trip_without_changing_spawn_or_compiled_lua() {
     );
 
     script.events[0].position = None;
+    script.functions[0].position = None;
     script.functions[0].actions[0].position = None;
     assert_eq!(script.to_json(), original);
 }

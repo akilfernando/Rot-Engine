@@ -128,11 +128,11 @@ fn button_at(pos: egui::Pos2, pressed: bool) -> egui::Event {
     }
 }
 
-fn drag_wire(ctx: &egui::Context, editor: &mut Editor, pin: &str, to: egui::Pos2) {
+fn drag_from(ctx: &egui::Context, editor: &mut Editor, control_name: &str, to: egui::Pos2) {
     // A short List opens a smaller dialog. Let Graph settle at its full height.
     frame(ctx, editor, vec![]);
     frame(ctx, editor, vec![]);
-    let start = point(ctx, pin);
+    let start = point(ctx, control_name);
     frame(ctx, editor, vec![egui::Event::PointerMoved(start)]);
     frame(ctx, editor, vec![button_at(start, true)]);
     frame(ctx, editor, vec![egui::Event::PointerMoved(to)]);
@@ -157,7 +157,7 @@ fn dropped_outputs_insert_at_the_nested_slot_and_undo_as_one_edit() {
         let mut editor = open_graph(&ctx, BRANCHES);
         let before = draft(&editor).to_json();
         let drop_at = egui::pos2(220.0, 140.0);
-        drag_wire(&ctx, &mut editor, pin, drop_at);
+        drag_from(&ctx, &mut editor, pin, drop_at);
         assert!(egui::Popup::is_any_open(&ctx), "{pin}");
         assert!(!editor.dirty());
         click(&ctx, &mut editor, "graph+move");
@@ -233,10 +233,10 @@ fn cancelling_a_wire_or_dropping_outside_does_not_create_an_else() {
     frame(&ctx, &mut editor, vec![button_at(end, false)]);
     assert!(!egui::Popup::is_any_open(&ctx));
     for pos in [start, egui::pos2(3.0, 3.0)] {
-        drag_wire(&ctx, &mut editor, pin, pos);
+        drag_from(&ctx, &mut editor, pin, pos);
         assert!(!egui::Popup::is_any_open(&ctx));
     }
-    drag_wire(&ctx, &mut editor, pin, end);
+    drag_from(&ctx, &mut editor, pin, end);
     assert!(egui::Popup::is_any_open(&ctx));
     assert_eq!(
         frame(&ctx, &mut editor, vec![press(egui::Key::Escape)]),
@@ -259,7 +259,7 @@ fn empty_loop_bodies_take_the_new_action_without_changing_the_outer_chain() {
             format!(r#"{{"events":[{{"on":"start","actions":[{{{fields},"actions":[]}}]}}]}}"#);
         let ctx = egui::Context::default();
         let mut editor = open_graph(&ctx, &source);
-        drag_wire(&ctx, &mut editor, "pin-1-Body", egui::pos2(680.0, 430.0));
+        drag_from(&ctx, &mut editor, "pin-1-Body", egui::pos2(680.0, 430.0));
         assert!(
             egui::Popup::is_any_open(&ctx),
             "{fields} at {:?}",
@@ -376,7 +376,7 @@ fn rewiring_refuses_cycles_and_headers_without_mutating_the_draft_or_history() {
         frame(&ctx, &mut editor, vec![]);
         frame(&ctx, &mut editor, vec![]);
         let before = draft(&editor).to_json();
-        drag_wire(&ctx, &mut editor, pin, point(&ctx, first));
+        drag_from(&ctx, &mut editor, pin, point(&ctx, first));
         assert!(drawn(&ctx, reason.plain()), "{pin} to {first}");
         assert!(!egui::Popup::is_any_open(&ctx));
         assert_eq!(draft(&editor).to_json(), before);
@@ -394,7 +394,7 @@ fn reconnecting_the_existing_successor_is_a_no_op() {
     let mut editor = open_graph(&ctx, BRANCHES);
     frame(&ctx, &mut editor, vec![]);
     frame(&ctx, &mut editor, vec![]);
-    drag_wire(&ctx, &mut editor, "pin-1-Then", point(&ctx, "graph-2"));
+    drag_from(&ctx, &mut editor, "pin-1-Then", point(&ctx, "graph-2"));
     assert!(!drawn(&ctx, Text::VisualScriptMoveIntoSelf.plain()));
     assert!(!editor.dirty());
     assert!(editor.history.undo.is_empty());
@@ -502,7 +502,7 @@ fn delete_ignores_headers_and_the_add_action_menu() {
     frame(&ctx, &mut editor, vec![press(egui::Key::Delete)]);
     assert!(!editor.dirty());
     click(&ctx, &mut editor, "graph-3");
-    drag_wire(&ctx, &mut editor, "pin-1-Else", egui::pos2(220.0, 140.0));
+    drag_from(&ctx, &mut editor, "pin-1-Else", egui::pos2(220.0, 140.0));
     assert!(egui::Popup::is_any_open(&ctx));
     frame(&ctx, &mut editor, vec![press(egui::Key::Delete)]);
     assert!(egui::Popup::is_any_open(&ctx));
@@ -529,4 +529,134 @@ fn delete_in_the_inspector_edits_text_instead_of_removing_the_box() {
             .to_json()
     );
     assert_eq!(editor.history.undo.len(), 1);
+}
+
+#[test]
+fn dragging_selected_boxes_previews_before_one_undoable_layout_edit() {
+    let ctx = egui::Context::default();
+    let mut editor = open_graph(&ctx, BRANCHES);
+    select_boxes(&ctx, &mut editor, &[0, 3, 6, 7]);
+    let before = draft(&editor).to_json();
+    let start = point(&ctx, "graph-3");
+    let event = point(&ctx, "graph-0");
+    let pin = point(&ctx, "pin-0-Next");
+    let stationary = point(&ctx, "graph-1");
+    let by = egui::vec2(24.0, 12.0);
+    frame(&ctx, &mut editor, vec![egui::Event::PointerMoved(start)]);
+    frame(&ctx, &mut editor, vec![button_at(start, true)]);
+    for offset in [by * 0.5, by] {
+        frame(
+            &ctx,
+            &mut editor,
+            vec![egui::Event::PointerMoved(start + offset)],
+        );
+        // After a pass, read_response sees the preceding widget bounds.
+        // Hold the pointer down for another frame before sampling them.
+        frame(&ctx, &mut editor, vec![]);
+        assert!(point(&ctx, "graph-3").distance(start + offset) < 0.5);
+        assert!(point(&ctx, "graph-0").distance(event + offset) < 0.5);
+        assert!(point(&ctx, "pin-0-Next").distance(pin + offset) < 0.5);
+        assert_eq!(point(&ctx, "graph-1"), stationary);
+        assert!(!editor.dirty());
+        assert!(editor.history.undo.is_empty());
+    }
+    frame(&ctx, &mut editor, vec![button_at(start + by, false)]);
+    frame(&ctx, &mut editor, vec![]);
+    assert_eq!(editor.history.undo.len(), 1);
+    assert!(point(&ctx, "graph-3").distance(start + by) < 0.5);
+    let after = draft(&editor).to_json();
+    assert_eq!(VisualScript::parse(&after).unwrap(), *draft(&editor));
+    assert_eq!(compile(&after).unwrap(), compile(BRANCHES).unwrap());
+
+    // Stripping exactly the selected positions recovers every original list.
+    let mut json: serde_json::Value = serde_json::from_str(&after).unwrap();
+    for path in [
+        "/events/0",
+        "/events/0/actions/0/then/0/actions/0",
+        "/functions/0",
+        "/functions/0/actions/0",
+    ] {
+        assert!(json
+            .pointer_mut(path)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .remove("canvas_position")
+            .is_some());
+    }
+    assert_eq!(
+        json,
+        serde_json::from_str::<serde_json::Value>(&before).unwrap()
+    );
+    click(&ctx, &mut editor, "List");
+    frame(
+        &ctx,
+        &mut editor,
+        vec![key(egui::Key::Z, egui::Modifiers::CTRL)],
+    );
+    assert_eq!(draft(&editor).to_json(), before);
+    assert!(editor.history.undo.is_empty());
+    frame(
+        &ctx,
+        &mut editor,
+        vec![key(
+            egui::Key::Z,
+            egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+        )],
+    );
+    click(&ctx, &mut editor, "Graph");
+    assert_eq!(click(&ctx, &mut editor, "save"), Some(Outcome::Save(after)));
+}
+
+#[test]
+fn a_single_box_moves_from_its_saved_position_at_the_current_zoom() {
+    let ctx = egui::Context::default();
+    let source = r#"{"events":[{"on":"start","actions":[
+        {"do":"log","message":"far","canvas_position":[960,80]}
+    ]}]}"#;
+    let mut editor = open_graph(&ctx, source);
+    click(&ctx, &mut editor, "graph-1");
+    let start = point(&ctx, "graph-1");
+    let zoom = (start.x - point(&ctx, "graph-0").x) / 960.0;
+    assert!(zoom < 1.0);
+    let by = egui::vec2(-60.0, 15.0);
+    drag_from(&ctx, &mut editor, "graph-1", start + by);
+    let position = event_actions(&editor, 0)[0].position.unwrap();
+    assert!(egui::Pos2::from(position).distance(egui::pos2(960.0, 80.0) + by / zoom) < 0.5);
+    assert_eq!(draft(&editor).events[0].position, None);
+    assert_eq!(editor.history.undo.len(), 1);
+    assert_eq!(draft(&editor).compile().unwrap(), compile(source).unwrap());
+}
+
+#[test]
+fn escape_and_returning_to_the_press_leave_automatic_layout_untouched() {
+    let ctx = egui::Context::default();
+    let mut editor = open_graph(&ctx, BRANCHES);
+    select_boxes(&ctx, &mut editor, &[1, 2]);
+    let start = point(&ctx, "graph-1");
+    let end = start + egui::vec2(47.0, 25.0);
+    for cancel in [true, false] {
+        frame(&ctx, &mut editor, vec![egui::Event::PointerMoved(start)]);
+        frame(&ctx, &mut editor, vec![button_at(start, true)]);
+        frame(&ctx, &mut editor, vec![egui::Event::PointerMoved(end)]);
+        frame(&ctx, &mut editor, vec![]);
+        assert!(point(&ctx, "graph-1").distance(end) < 0.5);
+        let event = if cancel {
+            press(egui::Key::Escape)
+        } else {
+            egui::Event::PointerMoved(start)
+        };
+        assert_eq!(frame(&ctx, &mut editor, vec![event]), None);
+        frame(&ctx, &mut editor, vec![]);
+        assert_eq!(point(&ctx, "graph-1"), start);
+        frame(
+            &ctx,
+            &mut editor,
+            vec![button_at(if cancel { end } else { start }, false)],
+        );
+        frame(&ctx, &mut editor, vec![]);
+        assert!(!editor.dirty());
+        assert!(editor.history.undo.is_empty());
+        assert!(!editor.confirm);
+    }
 }

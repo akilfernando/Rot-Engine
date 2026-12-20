@@ -847,6 +847,7 @@ fn functions_ui(
                     name,
                     inputs,
                     actions,
+                    ..
                 } = function;
                 ui_kit::property_row_with_label(ui, Text::VisualScriptName.plain(), |ui, label| {
                     let before = name.clone();
@@ -904,6 +905,7 @@ fn functions_ui(
             .unwrap_or_default();
         functions.push(Function {
             name,
+            position: None,
             inputs: Vec::new(),
             actions: Vec::new(),
         });

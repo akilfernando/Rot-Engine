@@ -1317,7 +1317,7 @@ editor_text! {
     VisualScriptGraphCanvas => "Visual Script Graph",
     VisualScriptGraphEmpty => "No events or functions",
     VisualScriptGraphSelection => "Select a box to see its fields.",
-    VisualScriptGraphNavigation => "Scroll to zoom, middle-drag to pan or use the arrow keys to select.",
+    VisualScriptGraphNavigation => "Drag boxes to move. Scroll to zoom, middle-drag to pan. Arrow keys select.",
     VisualScriptGraphFit => "Frame All",
     VisualScriptGraphFitTip => "Show the entire graph (F).",
     VisualScriptNext => "Next",

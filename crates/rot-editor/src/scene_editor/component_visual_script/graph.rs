@@ -1,5 +1,5 @@
 //! A view of the draft's ordered lists. A box's address only lasts until
-//! the next structural change. Layout and selection never enter Undo.
+//! the next structural change. Only a released drag enters Undo.
 use super::*;
 use crate::scene_editor::graph_canvas::{self as canvas, Canvas, Hit, Path, Scene};
 use crate::ui_kit::tokens::*;
@@ -172,6 +172,8 @@ struct Diagram {
     cards: Vec<Card>,
     // One per canvas pin, including outputs that have no wire yet.
     outputs: Vec<Output>,
+    // Output pin and destination box for each wire, to redraw during a drag.
+    connections: Vec<(usize, usize)>,
     // First free row in each column of the automatic layout.
     rows: Vec<usize>,
 }
@@ -213,7 +215,7 @@ impl Diagram {
             let col = diagram.start_column(columns, &function.actions);
             let header = diagram.card(
                 col,
-                None,
+                function.position,
                 Card {
                     address: Address::new(Root::Function(index)),
                     title: Text::VisualScriptFunctionNamed
@@ -272,8 +274,6 @@ impl Diagram {
             } else {
                 format!("{} · {}", card.title, card.detail)
             },
-            // The shared canvas selects movable boxes. Only selection is
-            // consumed here, never a Move or MoveEnd.
             movable: true,
             edge_wires: false,
         });
@@ -378,9 +378,19 @@ impl Diagram {
     fn connect(&mut self, pin: usize, to: usize) {
         let label = self.outputs[pin].label;
         let from = self.scene.pins[pin].node;
+        self.connections.push((pin, to));
+        let path = self.wire_path(pin, to);
+        let via = label.map(|label| format!("{label} → ")).unwrap_or_default();
+        self.scene.links.push(canvas::Link {
+            path,
+            name: format!("{} → {via}{}", self.cards[from].title, self.cards[to].title),
+        });
+    }
+
+    fn wire_path(&self, pin: usize, to: usize) -> Path {
         let start = self.scene.pins[pin].at;
         let b = self.scene.nodes[to].rect;
-        let path = if label.is_some() {
+        if self.outputs[pin].label.is_some() {
             let end = if b.center().x >= start.x {
                 b.left_center()
             } else {
@@ -390,12 +400,39 @@ impl Diagram {
             Path::Curve([start, pos2(mid, start.y), pos2(mid, end.y), end])
         } else {
             Path::Line(start, b.center_top())
-        };
-        let via = label.map(|label| format!("{label} → ")).unwrap_or_default();
-        self.scene.links.push(canvas::Link {
-            path,
-            name: format!("{} → {via}{}", self.cards[from].title, self.cards[to].title),
-        });
+        }
+    }
+
+    // Move only this frame's diagram. The canvas reports the full offset
+    // from the press, in graph units, even for a zoomed-out selection.
+    fn translate(&mut self, canvas: &Canvas, by: Vec2) {
+        for &i in &canvas.nodes {
+            let rect = &mut self.scene.nodes[i].rect;
+            *rect = rect.translate(by);
+        }
+        for pin in &mut self.scene.pins {
+            if canvas.is_selected(pin.node) {
+                pin.at += by;
+            }
+        }
+        for (i, &(pin, to)) in self.connections.iter().enumerate() {
+            self.scene.links[i].path = self.wire_path(pin, to);
+        }
+    }
+
+    fn store_positions(&self, canvas: &Canvas, draft: &mut VisualScript) {
+        for &i in &canvas.nodes {
+            let address = &self.cards[i].address;
+            let position = Some(self.scene.nodes[i].rect.min.into());
+            match address.root {
+                Root::Event(index) if address.entry() => draft.events[index].position = position,
+                Root::Function(index) => draft.functions[index].position = position,
+                _ => {
+                    let (list, index) = address.slot(draft);
+                    list[index].position = position;
+                }
+            }
+        }
     }
 }
 
@@ -512,7 +549,7 @@ impl Graph {
         games: &[GameVariable],
         owners: &[Owner],
     ) {
-        let diagram = Diagram::build(draft);
+        let mut diagram = Diagram::build(draft);
         let size = vec2(ui.available_width(), height);
         let side = SIDE_WIDTH.min(size.x * 0.33);
         ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Min), |ui| {
@@ -520,7 +557,7 @@ impl Graph {
             // A text edit commits on blur. Draw its old inspector for the
             // press that moves focus, then show the newly selected node.
             let previous = self.canvas.selected;
-            let edit = self.draw(ui, vec2(width, height), &diagram);
+            let edit = self.draw(ui, vec2(width, height), &mut diagram, draft);
             let selection =
                 if previous != self.canvas.selected && component_field::owns_input(ui.ctx()) {
                     ui.ctx().request_repaint();
@@ -577,7 +614,13 @@ impl Graph {
         });
     }
 
-    fn draw(&mut self, ui: &mut egui::Ui, size: Vec2, diagram: &Diagram) -> Option<GraphEdit> {
+    fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        size: Vec2,
+        diagram: &mut Diagram,
+        draft: &mut VisualScript,
+    ) -> Option<GraphEdit> {
         let scene = &diagram.scene;
         if ui.input(|i| i.pointer.any_pressed()) {
             self.refusal = None;
@@ -585,7 +628,7 @@ impl Graph {
         if self.canvas.fit && self.canvas.selected.is_none() && !scene.nodes.is_empty() {
             self.canvas.select_only(Some(0));
         }
-        if self.canvas.pending_wire().is_some()
+        if (self.canvas.pending_wire().is_some() || self.canvas.moving().is_some())
             && ui.input_mut(|i| {
                 !i.focused || i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
             })
@@ -595,8 +638,28 @@ impl Graph {
         let (rect, response, events) =
             self.canvas
                 .begin(ui, size, scene, Text::VisualScriptGraphCanvas.plain());
+        let released = events.iter().find_map(|event| match event {
+            canvas::Event::MoveEnd(by) => Some(*by),
+            _ => None,
+        });
+        let movement = self.canvas.moving().or(released);
+        if let Some(by) = movement {
+            // Returning to the press can leave fractional rounding noise
+            // after adding up zoomed deltas. Keep automatic positions unset.
+            if by.is_finite() && by.length() * self.canvas.zoom > 0.01 {
+                diagram.translate(&self.canvas, by);
+                if released.is_some()
+                    && response.enabled()
+                    && ui.input(|i| i.pointer.primary_released())
+                {
+                    diagram.store_positions(&self.canvas, draft);
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
+        let scene = &diagram.scene;
         let delete = events.contains(&canvas::Event::Delete);
-        if !delete && response.has_focus() && !scene.nodes.is_empty() {
+        if movement.is_none() && !delete && response.has_focus() && !scene.nodes.is_empty() {
             ui.memory_mut(|memory| {
                 memory.set_focus_lock_filter(
                     response.id,
@@ -658,8 +721,12 @@ impl Graph {
             Some(Hit::Link(i)) => scene.links[i].name.as_str(),
             None => Text::VisualScriptGraphNavigation.plain(),
         };
-        if hovered_pin.is_some() {
+        if self.canvas.moving().is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if hovered_pin.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        } else if matches!(hover, Some(Hit::Node(_))) {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }
         let response = response.on_hover_text(if hovered_pin.is_some() {
             Text::VisualScriptDragAction.plain()
@@ -691,6 +758,7 @@ impl Graph {
             );
         }
         if delete
+            && movement.is_none()
             && self.active
             && response.enabled()
             && self.add.is_none()
