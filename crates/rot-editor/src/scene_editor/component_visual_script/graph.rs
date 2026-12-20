@@ -176,6 +176,8 @@ struct Diagram {
     connections: Vec<(usize, usize)>,
     // First free row in each column of the automatic layout.
     rows: Vec<usize>,
+    // Grid slots covered by saved boxes, including ones in later chains.
+    reserved: std::collections::HashSet<(usize, usize)>,
 }
 
 impl Diagram {
@@ -203,6 +205,11 @@ impl Diagram {
             .sqrt()
             .ceil() as usize;
         diagram.rows.resize(columns, 0);
+        diagram.reserve_nodes(&draft.events);
+        for function in &draft.functions {
+            diagram.reserve_box(function.position);
+            diagram.reserve_nodes(&function.actions);
+        }
         for (index, event) in draft.events.iter().enumerate() {
             let actions = match event.arg("actions") {
                 Some(Arg::Actions(actions)) => actions.as_slice(),
@@ -243,6 +250,34 @@ impl Diagram {
         diagram
     }
 
+    fn reserve_nodes(&mut self, nodes: &[Node]) {
+        for node in nodes {
+            self.reserve_box(node.position);
+            for arg in &node.args {
+                if let Some(Arg::Actions(children)) = arg {
+                    self.reserve_nodes(children);
+                }
+            }
+        }
+    }
+
+    fn reserve_box(&mut self, position: Option<[f32; 2]>) {
+        let Some([x, y]) = position else { return };
+        // A saved box can straddle two rows and two columns. Only block
+        // nearby slots where the boxes would touch or crowd the wire pins.
+        let saved = Rect::from_min_size(pos2(x, y), BOX).expand(SPACE_S);
+        let col = x / STEP.x;
+        let row = y / STEP.y;
+        for c in col.floor() as usize..=col.ceil() as usize {
+            for r in row.floor() as usize..=row.ceil() as usize {
+                let at = pos2(c as f32 * STEP.x, r as f32 * STEP.y);
+                if saved.intersects(Rect::from_min_size(at, BOX)) {
+                    self.reserved.insert((c, r));
+                }
+            }
+        }
+    }
+
     fn start_column(&mut self, columns: usize, actions: &[Node]) -> usize {
         // Branches extend to the right. Break ties toward the left for
         // branching chains, leaving those lanes free when placing short ones.
@@ -261,8 +296,13 @@ impl Diagram {
     }
 
     fn card(&mut self, col: usize, position: Option<[f32; 2]>, card: Card) -> usize {
-        let row = self.rows[col];
-        self.rows[col] += 1;
+        let mut row = self.rows[col];
+        if position.is_none() {
+            while self.reserved.contains(&(col, row)) {
+                row += 1;
+            }
+        }
+        self.rows[col] = row + 1;
         let at = position.map_or_else(
             || pos2(col as f32 * STEP.x, row as f32 * STEP.y),
             Pos2::from,
@@ -279,7 +319,6 @@ impl Diagram {
     }
 
     fn node(&mut self, node: &Node, address: Address, col: usize, from: Option<usize>) -> usize {
-        let row = self.rows[col];
         let title = if address.entry() {
             Text::VisualScriptOnEvent
                 .plain()
@@ -296,6 +335,7 @@ impl Diagram {
                 detail: summary(node),
             },
         );
+        let row = self.rows[col] - 1;
         if let Some(pin) = from {
             self.connections.push((pin, index));
         }
@@ -1146,6 +1186,33 @@ mod tests {
                 "Log 2 → Next → Wait 2",
             ]
         );
+    }
+
+    #[test]
+    fn automatic_boxes_avoid_later_chains_even_between_grid_lines() {
+        let script = VisualScript::parse(
+            r#"{
+              "events":[{"on":"start","actions":[{"do":"log","message":"First"}]}],
+              "functions":[{"name":"later","canvas_position":[254.5,-10],"actions":[
+                {"do":"if","condition":true,"then":[
+                  {"do":"wait","seconds":1,"canvas_position":[385,120]}
+                ]}
+              ]}]
+            }"#,
+        )
+        .unwrap();
+        let scene = Diagram::build(&script).scene;
+        assert_eq!(scene.nodes[2].rect.min, pos2(254.5, -10.0));
+        assert_eq!(scene.nodes[4].rect.min, pos2(385.0, 120.0));
+        for (i, node) in scene.nodes.iter().enumerate() {
+            assert!(
+                scene.nodes[..i]
+                    .iter()
+                    .all(|other| !node.rect.intersects(other.rect)),
+                "overlap at {}",
+                node.name
+            );
+        }
     }
 
     #[test]

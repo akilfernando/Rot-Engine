@@ -15,6 +15,42 @@ fn open_graph(ctx: &egui::Context, source: &str) -> Editor {
 }
 
 #[test]
+fn automatic_log_before_positioned_run_function_is_clickable_after_save_and_reopen() {
+    // Button Counter after adding Log in List and moving it above Run Function.
+    let sample =
+        include_str!("../../../../../examples/content/button-counter/Assets/Counter.vscript");
+    let mut source: serde_json::Value = serde_json::from_str(sample).unwrap();
+    source["events"][0]["actions"]
+        .as_array_mut()
+        .unwrap()
+        .insert(
+            0,
+            serde_json::json!({"do":"log","message":"Before the call"}),
+        );
+    let mut text = source.to_string();
+    let lua = compile(&text).unwrap();
+    for _ in 0..2 {
+        let ctx = egui::Context::default();
+        let mut editor = open_graph(&ctx, &text);
+        click(&ctx, &mut editor, "graph-1");
+        assert!(drawn(&ctx, "events[0].actions[0].message"));
+        click(&ctx, &mut editor, "graph-2");
+        assert!(drawn(&ctx, "events[0].actions[1].function"));
+        assert!(!editor.dirty());
+        assert!(editor.history.undo.is_empty());
+        let Some(Outcome::Save(saved)) = click(&ctx, &mut editor, "save") else {
+            panic!("Counter should save");
+        };
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+            source
+        );
+        assert_eq!(compile(&saved).unwrap(), lua);
+        text = saved;
+    }
+}
+
+#[test]
 fn inspecting_a_nested_action_and_returning_to_list_does_not_edit_the_script() {
     let ctx = egui::Context::default();
     let sample =
