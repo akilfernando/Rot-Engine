@@ -3,6 +3,8 @@
 mod input_recording;
 use input_recording::InputRecording;
 pub(crate) use input_recording::{RecordedPlay, RecordingOutcome, RecordingProgress};
+mod rumble;
+pub(crate) use rumble::PlayRumble;
 mod scene_flow;
 use scene_flow::{handle_scene_request, transition_on_press};
 pub(super) use scene_flow::{PlayScenes, SceneVisit};
@@ -264,6 +266,8 @@ impl InputSlot {
     }
 }
 struct AdmittedInput {
+    // Only live ticks can present motor effects, and only to the same device.
+    rumble_epoch: Option<u64>,
     frame: ActionFrame,
     position: Option<MousePosition>,
     devices: InputDevices,
@@ -600,6 +604,7 @@ struct Shared {
     input_epoch: AtomicU64,
     hud_epoch: AtomicU64,
     input_enabled: AtomicBool,
+    rumble: rumble::Pending,
     gamepad_connected: AtomicBool,
     /// Which gamepad slots hold a pad, one bit each.
     pad_slots: std::sync::atomic::AtomicU8,
@@ -692,6 +697,8 @@ impl Shared {
         if disable {
             self.input_enabled.store(false, Ordering::SeqCst);
         }
+        // Also revoke when a dropped native frame releases the input lease.
+        self.rumble.invalidate();
         match result {
             Ok(old) if old + 1 != u64::MAX => Ok(old + 1),
             _ => {
@@ -799,6 +806,7 @@ impl Worker {
             input_epoch: AtomicU64::new(0),
             hud_epoch: AtomicU64::new(0),
             input_enabled: AtomicBool::new(false),
+            rumble: Default::default(),
             gamepad_connected: AtomicBool::new(false),
             pad_slots: std::sync::atomic::AtomicU8::new(0),
             audio_muted: AtomicBool::new(false),
@@ -1165,6 +1173,11 @@ impl Worker {
         }
         let capturing = slot.keys.capture_active();
         slot.keys.native_frame(frame);
+        if frame.gamepad.as_ref().is_some_and(|pad| pad.device_changed) {
+            // A tick between polling the replacement and updating this
+            // input slot could still have consumed the old pad's buttons.
+            self.shared.rumble.invalidate();
+        }
         self.shared
             .capture_active
             .store(slot.keys.capture_active(), Ordering::Relaxed);
@@ -2889,6 +2902,7 @@ fn process(
                     ));
                 }
                 AdmittedInput {
+                    rumble_epoch: None,
                     frame: normalized.into_frame(),
                     position: None,
                     devices: InputDevices::default(),
@@ -3006,6 +3020,8 @@ fn step(
     repaint: &Option<Repaint>,
 ) -> Option<Event> {
     let key = execution.key?;
+    let rumble_epoch =
+        (execution.playing && execution.recording.is_none()).then(|| shared.rumble.epoch());
     #[cfg(test)]
     test_gate(&shared.input_gate);
     let admitted = {
@@ -3050,6 +3066,7 @@ fn step(
             native = false;
         }
         AdmittedInput {
+            rumble_epoch,
             position: slot.keys.mouse_position(),
             devices: InputDevices {
                 gamepad_connected: shared.gamepad_connected.load(Ordering::Relaxed),
@@ -3151,6 +3168,9 @@ fn dispatch_game_ui(
             last_good: None,
             stop_output,
         });
+    }
+    if paused || runtime.time_scale() == 0.0 {
+        shared.rumble.invalidate();
     }
     if paused != was_paused || was_frozen != (runtime.time_scale() == 0.0) {
         if let Ok(mut input) = shared.input.lock() {
@@ -3264,6 +3284,7 @@ fn step_with_admitted(
         Ok(()) => {
             #[cfg(test)]
             test_gate(&shared.tick_commit_gate);
+            let rumble = execution.runtime.as_mut()?.take_rumble_command();
             let binding_command = execution.runtime.as_mut()?.take_binding_command();
             let binding_changed = execution.recording.is_some()
                 && (admitted.devices.binding_change.is_some()
@@ -3321,6 +3342,11 @@ fn step_with_admitted(
             }
             if execution.game_paused() {
                 execution.due = None;
+            }
+            if execution.game_paused() || execution.runtime.as_ref()?.time_scale() == 0.0 {
+                shared.rumble.invalidate();
+            } else if let (Some(epoch), Some(command)) = (admitted.rumble_epoch, rumble) {
+                shared.rumble.publish(epoch, command);
             }
             execution.publish_audio(shared, key);
             frame(shared, execution, repaint, false);
@@ -3681,6 +3707,7 @@ fn play_net(game: &str) -> rot_app::NetDriver {
 
 #[cfg(test)]
 mod tests {
+    mod play_rumble;
     use super::*;
     use rot_behavior::{DiagnosticCode, LANGUAGE_ID};
     use rot_scene::{BehaviorBinding, BehaviorSource, Object, PropertyValue};

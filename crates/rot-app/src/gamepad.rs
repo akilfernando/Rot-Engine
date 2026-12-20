@@ -20,7 +20,7 @@ pub struct Gamepads {
 }
 
 /// Set `ROT_GAMEPAD_RUMBLE=off` to keep rumble away from every controller.
-fn rumble_allowed() -> bool {
+pub fn rumble_allowed() -> bool {
     std::env::var_os("ROT_GAMEPAD_RUMBLE").is_none_or(|value| value != "off")
 }
 
