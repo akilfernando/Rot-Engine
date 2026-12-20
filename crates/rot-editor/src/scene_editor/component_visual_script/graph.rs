@@ -239,6 +239,7 @@ impl Diagram {
                 );
             }
         }
+        diagram.finish_scene();
         diagram
     }
 
@@ -269,11 +270,7 @@ impl Diagram {
         let index = self.cards.len();
         self.scene.nodes.push(canvas::Node {
             rect: Rect::from_min_size(at, BOX),
-            name: if card.detail.is_empty() {
-                card.title.clone()
-            } else {
-                format!("{} · {}", card.title, card.detail)
-            },
+            name: String::new(),
             movable: true,
             edge_wires: false,
         });
@@ -300,7 +297,7 @@ impl Diagram {
             },
         );
         if let Some(pin) = from {
-            self.connect(pin, index);
+            self.connections.push((pin, index));
         }
         let event = self.cards[index].address.entry();
         let entry = if event {
@@ -359,32 +356,52 @@ impl Diagram {
             Some((label, y)) => (rect.lerp_inside(vec2(1.0, y)), Some(label)),
             None => (rect.center_bottom(), None),
         };
-        let name = format!(
-            "{} → {}",
-            self.cards[node].title,
-            label.unwrap_or(Text::VisualScriptNext.plain())
-        );
         let pin = self.outputs.len();
         self.outputs.push(Output { field, label });
         self.scene.pins.push(canvas::Pin {
             node,
             at,
-            name,
+            name: String::new(),
             starts_wire: true,
         });
         pin
     }
 
-    fn connect(&mut self, pin: usize, to: usize) {
-        let label = self.outputs[pin].label;
-        let from = self.scene.pins[pin].node;
-        self.connections.push((pin, to));
-        let path = self.wire_path(pin, to);
-        let via = label.map(|label| format!("{label} → ")).unwrap_or_default();
-        self.scene.links.push(canvas::Link {
-            path,
-            name: format!("{} → {via}{}", self.cards[from].title, self.cards[to].title),
-        });
+    // Number repeated titles in keyboard order. Use the same short names at
+    // both ends of each wire, even when two boxes have identical values.
+    fn finish_scene(&mut self) {
+        let mut titles = std::collections::HashMap::new();
+        for card in &self.cards {
+            titles.entry(&card.title).or_insert((0, 0)).0 += 1;
+        }
+        for (node, card) in self.scene.nodes.iter_mut().zip(&self.cards) {
+            let (total, ordinal) = titles.get_mut(&card.title).unwrap();
+            *ordinal += 1;
+            node.name = if *total > 1 {
+                format!("{} {ordinal}", card.title)
+            } else {
+                card.title.clone()
+            };
+        }
+        for (pin, output) in self.scene.pins.iter_mut().zip(&self.outputs) {
+            let label = output.label.unwrap_or(Text::VisualScriptNext.plain());
+            pin.name = format!("{} → {label}", self.scene.nodes[pin.node].name);
+        }
+        for &(pin, to) in &self.connections {
+            self.scene.links.push(canvas::Link {
+                path: self.wire_path(pin, to),
+                name: format!(
+                    "{} → {}",
+                    self.scene.pins[pin].name, self.scene.nodes[to].name
+                ),
+            });
+        }
+        for (node, card) in self.scene.nodes.iter_mut().zip(&self.cards) {
+            if !card.detail.is_empty() {
+                node.name.push_str(" · ");
+                node.name.push_str(&card.detail);
+            }
+        }
     }
 
     fn wire_path(&self, pin: usize, to: usize) -> Path {
@@ -733,6 +750,12 @@ impl Graph {
         } else {
             tip
         });
+        // Arrow keys change the inspected box while focus stays on the pane.
+        if let Some(index) = self.canvas.selected {
+            ui.ctx().accesskit_node_builder(response.id, |pane| {
+                pane.set_description(scene.nodes[index].name.as_str());
+            });
+        }
         #[cfg(test)]
         if let Some(selected) = self.canvas.selected {
             remember(ui, "graph-selected", response.id.with(("node", selected)));
@@ -1086,6 +1109,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn repeated_actions_have_distinct_names_on_boxes_outputs_and_wires() {
+        let script = VisualScript::parse(
+            r#"{"events":[{"on":"start","actions":[
+            {"do":"if","condition":true,"then":[
+                {"do":"repeat","times":2,"actions":[
+                    {"do":"log","message":"Again"},{"do":"wait","seconds":1}
+                ]}
+            ],"else":[{"do":"log","message":"Again"},{"do":"wait","seconds":1}]}
+        ]}]}"#,
+        )
+        .unwrap();
+        let scene = Diagram::build(&script).scene;
+        assert_eq!(scene.nodes[0].name, "On Start · Actions · 1");
+        assert_eq!(scene.nodes[3].name, "Log 1 · “Again”");
+        assert_eq!(scene.nodes[5].name, "Log 2 · “Again”");
+        let pins = scene
+            .pins
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>();
+        assert!(pins.contains(&"Log 1 → Next"));
+        assert!(pins.contains(&"Log 2 → Next"));
+        assert_eq!(
+            scene
+                .links
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "On Start → Next → If",
+                "If → Then → Repeat",
+                "Repeat → Body → Log 1",
+                "Log 1 → Next → Wait 1",
+                "If → Else → Log 2",
+                "Log 2 → Next → Wait 2",
+            ]
+        );
+    }
+
+    #[test]
     fn counter_has_one_box_per_node_and_separate_function_and_branch_chains() {
         let sample =
             include_str!("../../../../../examples/content/button-counter/Assets/Counter.vscript");
@@ -1115,14 +1178,14 @@ mod tests {
             .scene
             .links
             .iter()
-            .any(|link| link.name == "If → Then → Log"));
+            .any(|link| link.name == "If → Then → Log 2"));
         assert_eq!(graph.cards[6].detail, "presses = 3");
         assert!(graph.scene.nodes[13].name.contains("show_presses"));
         assert!(graph
             .scene
             .links
             .iter()
-            .any(|link| link.name.contains("show_presses → Set Scale")));
+            .any(|link| link.name.contains("show_presses → Next → Set Scale")));
         assert!(graph
             .scene
             .links
@@ -1146,6 +1209,6 @@ mod tests {
             .scene
             .links
             .iter()
-            .any(|link| link.name == "If → Else → Log"));
+            .any(|link| link.name == "If → Else → Log 3"));
     }
 }
