@@ -3,9 +3,9 @@
 A Visual Script gives an object behavior without writing Lua. It is a list
 of events, such as **On Start** or **On Trigger Enter**, and the actions each
 one runs, such as **Move**, **Wait** or **Set Enabled**. Unity's Visual
-Scripting and Unreal's Blueprints serve the same purpose. You build it from
-lists in the editor; underneath it is a `.vscript` text file, so an AI app
-can write it too, and the editor reloads it when it changes.
+Scripting and Unreal's Blueprints serve the same purpose. Edit the same script in
+**List** or **Graph**. An AI app can also edit the underlying `.vscript`
+text file. The editor reloads it when it changes.
 
 The sample in
 [`examples/content/visual-script`](../../examples/content/visual-script)
@@ -26,11 +26,12 @@ walks through it.
 
 Double-click the file in **Assets**, or select it and click **Edit Visual
 Script…** in the **Inspector** (it is also on the file's right-click menu).
-The editor opens with two lists:
+The editor opens in **List**. Expand a section to edit it.
 
 - **Variables**: one row each with a **Name**, a **Type** (Number, Boolean,
   Text, Vector, Object, Sound or Prefab) and a **Default**. **Add Variable**
   adds a row; **×** removes it.
+- **Functions** lets you group actions you can [run from several events](#run-the-same-actions-from-several-events).
 - **Events**: each event, such as **On Start**, is a section you can fold.
   Its **⋮** menu moves it up or down or removes it. Below it are its
   actions, each a box with its fields and its own **⋮** menu. **Add Event**
@@ -61,6 +62,31 @@ script, choose **Save** to keep the changes, **Discard** to drop them or
 If **Save** is greyed out, look below the file name for the reason, such as
 `On Start › Wait › Seconds: expected a number, found text`. The editor
 reimports the file as soon as you save.
+
+## Follow the wires in Graph
+
+1. Open [Button Counter](../../examples/content/button-counter/counter.scene.json).
+   In **Assets**, right-click **Counter.vscript**, choose **Edit Visual
+   Script…**, then switch to **Graph**.
+2. Follow **On Button Pressed** down to **If**. Select **If** and change
+   the condition from `presses = 3` to `presses = 2`. Press **Enter**.
+   Follow **Then** to **Log** and **Repeat**. The **Body** wire leads to
+   the actions that lift the door.
+3. Switch to **List** and find **If** under **On Button Pressed**. The
+   same draft now shows `2`. Try **Undo** and **Redo**, then **Save**.
+   Press **Play** and tap **Space** twice to open the door. To restore
+   the sample, stop Play, set the condition back to `3` and save.
+
+With the mouse, drag an output circle to empty space to add an action.
+Drop it on an action to move that action and the rest of its chain to the
+output. Drag boxes to change only the layout. One completed drag is one
+draft Undo step. **Escape** cancels a drag. **Save** writes the draft,
+including box positions. Wires show execution order.
+
+With the keyboard, **Tab** to the graph and use the arrow keys to select
+a box. **Tab** moves into its fields when available. To change the logic
+without dragging, use **Add Action** and the **⋮** menu in **List** to
+move actions up or down or remove them.
 
 ## Variables on each object
 
@@ -291,8 +317,11 @@ Functions belong to one script; another script cannot run them.
 
 ## The file underneath
 
-You never need to open the file, but an AI app or a code editor can. The
-fan above is saved as:
+The optional `canvas_position` pair on an event, action or function stores
+its box location in Graph. The editor places boxes without coordinates
+automatically. Positions have no effect on the compiled Lua.
+
+The fan above is saved as:
 
 ```json
 {
