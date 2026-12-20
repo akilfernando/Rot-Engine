@@ -1197,3 +1197,6 @@ fn set_component_property_reaches_a_light_enabled_and_a_slider_value_one_undo_st
         .unwrap()
         .contains("\"UiSlider\", \"set_value\", 0.5, "));
 }
+
+#[path = "component_visual_script_tests/graph.rs"]
+mod graph_view;
