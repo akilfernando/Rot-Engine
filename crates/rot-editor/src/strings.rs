@@ -1313,7 +1313,7 @@ editor_text! {
     VisualScriptEdit => "Edit Visual Script…",
     VisualScriptGraph => "Graph",
     VisualScriptListTip => "Edit variables, functions, events and actions in order.",
-    VisualScriptGraphTip => "Drag an output to empty space to add an action.",
+    VisualScriptGraphTip => "Drag an output to add or move actions. Delete removes selected actions.",
     VisualScriptGraphCanvas => "Visual Script Graph",
     VisualScriptGraphEmpty => "No events or functions",
     VisualScriptGraphSelection => "Select a box to see its fields.",

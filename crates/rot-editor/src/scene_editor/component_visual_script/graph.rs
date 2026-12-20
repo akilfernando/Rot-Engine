@@ -127,13 +127,15 @@ struct AddAction {
     position: [f32; 2],
 }
 
-enum WireEdit {
+enum GraphEdit {
     Add(AddAction, &'static Spec),
     Move { first: Address, target: Address },
+    Delete(Vec<Address>),
 }
 
-impl WireEdit {
-    fn apply(self, draft: &mut VisualScript, games: &[GameVariable]) -> Address {
+impl GraphEdit {
+    /// Return the new selection, if any, after a single draft edit.
+    fn apply(self, draft: &mut VisualScript, games: &[GameVariable]) -> Option<Address> {
         match self {
             Self::Add(add, spec) => {
                 let mut action =
@@ -141,7 +143,7 @@ impl WireEdit {
                 action.position = Some(add.position);
                 let (list, i) = add.target.slot(draft);
                 list.insert(i, action);
-                add.target
+                Some(add.target)
             }
             Self::Move { first, target } => {
                 // The output owner is outside the suffix, so cutting it
@@ -150,7 +152,15 @@ impl WireEdit {
                 let chain = list.split_off(i);
                 let (list, i) = target.slot(draft);
                 list.splice(i..i, chain);
-                target
+                Some(target)
+            }
+            Self::Delete(actions) => {
+                // Later siblings come first so earlier addresses stay valid.
+                for address in actions.into_iter().rev() {
+                    let (list, i) = address.slot(draft);
+                    list.remove(i);
+                }
+                None
             }
         }
     }
@@ -167,6 +177,24 @@ struct Diagram {
 }
 
 impl Diagram {
+    fn delete_selection(&self, canvas: &Canvas) -> Option<GraphEdit> {
+        // Cards are in depth-first order and selection indices are sorted.
+        // A selected branch takes its whole subtree, just as it does in List.
+        let mut actions: Vec<Address> = Vec::new();
+        for &index in &canvas.nodes {
+            let address = &self.cards[index].address;
+            if address.entry()
+                || actions.last().is_some_and(|parent| {
+                    address.root == parent.root && address.steps.starts_with(&parent.steps)
+                })
+            {
+                continue;
+            }
+            actions.push(address.clone());
+        }
+        (!actions.is_empty()).then_some(GraphEdit::Delete(actions))
+    }
+
     fn build(draft: &VisualScript) -> Self {
         let mut diagram = Self::default();
         let columns = ((draft.events.len() + draft.functions.len()) as f32)
@@ -535,18 +563,21 @@ impl Graph {
             );
             // The inspector above still uses addresses from before the edit.
             if let Some(edit) = edit {
-                let target = edit.apply(draft, games);
-                let inserted = Diagram::build(draft)
-                    .cards
-                    .iter()
-                    .position(|card| card.address == target);
-                self.canvas.select_only(inserted);
+                if let Some(target) = edit.apply(draft, games) {
+                    let inserted = Diagram::build(draft)
+                        .cards
+                        .iter()
+                        .position(|card| card.address == target);
+                    self.canvas.select_only(inserted);
+                } else {
+                    self.clear_selection();
+                }
                 ui.ctx().request_repaint();
             }
         });
     }
 
-    fn draw(&mut self, ui: &mut egui::Ui, size: Vec2, diagram: &Diagram) -> Option<WireEdit> {
+    fn draw(&mut self, ui: &mut egui::Ui, size: Vec2, diagram: &Diagram) -> Option<GraphEdit> {
         let scene = &diagram.scene;
         if ui.input(|i| i.pointer.any_pressed()) {
             self.refusal = None;
@@ -564,7 +595,8 @@ impl Graph {
         let (rect, response, events) =
             self.canvas
                 .begin(ui, size, scene, Text::VisualScriptGraphCanvas.plain());
-        if response.has_focus() && !scene.nodes.is_empty() {
+        let delete = events.contains(&canvas::Event::Delete);
+        if !delete && response.has_focus() && !scene.nodes.is_empty() {
             ui.memory_mut(|memory| {
                 memory.set_focus_lock_filter(
                     response.id,
@@ -658,6 +690,15 @@ impl Graph {
                 response.id.with(("pin", index)),
             );
         }
+        if delete
+            && self.active
+            && response.enabled()
+            && self.add.is_none()
+            && !egui::Popup::is_any_open(ui.ctx())
+            && !ui.input(|i| i.pointer.any_down())
+        {
+            return diagram.delete_selection(&self.canvas);
+        }
         self.wire_edit(&response, diagram, events)
     }
 
@@ -666,7 +707,7 @@ impl Graph {
         response: &egui::Response,
         diagram: &Diagram,
         events: Vec<canvas::Event>,
-    ) -> Option<WireEdit> {
+    ) -> Option<GraphEdit> {
         let popup = response.id.with("add_action");
         let rect = response.rect;
         let view = self.canvas.view(rect);
@@ -696,7 +737,7 @@ impl Graph {
                 } else if first.chain_contains(owner) {
                     self.refusal = Some(Text::VisualScriptMoveIntoSelf);
                 } else if *first != target {
-                    return Some(WireEdit::Move {
+                    return Some(GraphEdit::Move {
                         first: first.clone(),
                         target,
                     });
@@ -730,7 +771,7 @@ impl Graph {
             })?;
         if let Some(spec) = menu.inner {
             response.request_focus();
-            return Some(WireEdit::Add(add, spec));
+            return Some(GraphEdit::Add(add, spec));
         }
         if !menu.response.should_close() {
             self.add = Some(add);

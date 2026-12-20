@@ -399,3 +399,134 @@ fn reconnecting_the_existing_successor_is_a_no_op() {
     assert!(!editor.dirty());
     assert!(editor.history.undo.is_empty());
 }
+
+fn select_boxes(ctx: &egui::Context, editor: &mut Editor, boxes: &[usize]) {
+    click(ctx, editor, &format!("graph-{}", boxes[0]));
+    for index in &boxes[1..] {
+        let pos = point(ctx, &format!("graph-{index}"));
+        frame(ctx, editor, vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame(
+                ctx,
+                editor,
+                vec![
+                    egui::Event::ModifiersChanged(egui::Modifiers::SHIFT),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::SHIFT,
+                    },
+                ],
+            );
+        }
+    }
+    frame(
+        ctx,
+        editor,
+        vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)],
+    );
+}
+
+fn check_deletion(source: &str, boxes: &[usize], expected: &str) {
+    let ctx = egui::Context::default();
+    let mut editor = open_graph(&ctx, source);
+    let before = draft(&editor).to_json();
+    let after = VisualScript::parse(expected).unwrap().to_json();
+    select_boxes(&ctx, &mut editor, boxes);
+    frame(&ctx, &mut editor, vec![press(egui::Key::Delete)]);
+    frame(&ctx, &mut editor, vec![]);
+    assert_eq!(draft(&editor).to_json(), after);
+    assert_eq!(editor.history.undo.len(), 1);
+
+    // A repeat must not delete the action now occupying the same index.
+    frame(&ctx, &mut editor, vec![press(egui::Key::Delete)]);
+    assert_eq!(draft(&editor).to_json(), after);
+    click(&ctx, &mut editor, "List");
+    frame(
+        &ctx,
+        &mut editor,
+        vec![key(egui::Key::Z, egui::Modifiers::CTRL)],
+    );
+    assert_eq!(draft(&editor).to_json(), before);
+    assert!(!editor.dirty());
+    assert!(editor.history.undo.is_empty());
+    frame(
+        &ctx,
+        &mut editor,
+        vec![key(
+            egui::Key::Z,
+            egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+        )],
+    );
+    assert_eq!(
+        draft(&editor).compile().unwrap(),
+        compile(expected).unwrap()
+    );
+    assert_eq!(click(&ctx, &mut editor, "save"), Some(Outcome::Save(after)));
+}
+
+#[test]
+fn delete_skips_headers_and_removes_a_selected_subtree_only_once() {
+    // Select the child before its Repeat, a later outer sibling, the
+    // function action, and both headers. Wait stays inside Then.
+    let expected = r#"{
+      "functions":[{"name":"flash","inputs":[],"actions":[]}],
+      "events":[{"on":"button_pressed","action":"press","actions":[
+        {"do":"if","condition":true,"then":[{"do":"wait","seconds":1}]}
+      ]}]
+    }"#;
+    check_deletion(BRANCHES, &[3, 5, 2, 0, 7, 6], expected);
+}
+
+#[test]
+fn delete_keeps_unselected_siblings_and_their_positions() {
+    let source = r#"{"events":[{"on":"start","actions":[
+        {"do":"log","message":"first"},
+        {"do":"log","message":"keep","canvas_position":[256,160]},
+        {"do":"log","message":"third"},
+        {"do":"log","message":"last"}
+    ]}]}"#;
+    let expected = r#"{"events":[{"on":"start","actions":[
+        {"do":"log","message":"keep","canvas_position":[256,160]},
+        {"do":"log","message":"last"}
+    ]}]}"#;
+    check_deletion(source, &[3, 1], expected);
+}
+
+#[test]
+fn delete_ignores_headers_and_the_add_action_menu() {
+    let ctx = egui::Context::default();
+    let mut editor = open_graph(&ctx, BRANCHES);
+    select_boxes(&ctx, &mut editor, &[0, 6]);
+    frame(&ctx, &mut editor, vec![press(egui::Key::Delete)]);
+    assert!(!editor.dirty());
+    click(&ctx, &mut editor, "graph-3");
+    drag_wire(&ctx, &mut editor, "pin-1-Else", egui::pos2(220.0, 140.0));
+    assert!(egui::Popup::is_any_open(&ctx));
+    frame(&ctx, &mut editor, vec![press(egui::Key::Delete)]);
+    assert!(egui::Popup::is_any_open(&ctx));
+    assert!(!editor.dirty());
+    assert!(editor.history.undo.is_empty());
+}
+
+#[test]
+fn delete_in_the_inspector_edits_text_instead_of_removing_the_box() {
+    let ctx = egui::Context::default();
+    let mut editor = open_graph(&ctx, BRANCHES);
+    click(&ctx, &mut editor, "graph-3");
+    let field = control(&ctx, "events[0].actions[0].then[0].actions[0].message");
+    ctx.memory_mut(|m| m.request_focus(field));
+    frame(&ctx, &mut editor, vec![]);
+    for key in [egui::Key::Home, egui::Key::Delete, egui::Key::Enter] {
+        frame(&ctx, &mut editor, vec![press(key)]);
+    }
+    frame(&ctx, &mut editor, vec![]);
+    assert_eq!(
+        draft(&editor).to_json(),
+        VisualScript::parse(&BRANCHES.replace("body", "ody"))
+            .unwrap()
+            .to_json()
+    );
+    assert_eq!(editor.history.undo.len(), 1);
+}
