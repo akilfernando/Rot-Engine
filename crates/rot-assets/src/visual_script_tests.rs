@@ -860,3 +860,109 @@ fn game_variables_read_set_add_and_poll_by_name_without_the_project() {
         assert!(message.starts_with(expected), "{json}\n{message}");
     }
 }
+
+#[test]
+fn canvas_positions_round_trip_without_changing_spawn_or_compiled_lua() {
+    let source = r#"{
+        "variables": [{"name": "coin", "type": "prefab"}],
+        "functions": [{"name": "drop_coin", "actions": [
+            {"do": "spawn", "prefab": "coin", "position": [1, 2, 3]}
+        ]}],
+        "events": [{"on": "start", "actions": [
+            {"do": "if", "condition": true, "then": [{"do": "run_function", "function": "drop_coin"}]}
+        ]}]
+    }"#;
+    let mut script = VisualScript::parse(source).unwrap();
+    let original = script.to_json();
+    let lua = compile(source).unwrap();
+    assert!(!original.contains("canvas_position"));
+    assert_eq!(Node::new(event_spec("start").unwrap()).position, None);
+    assert_eq!(Node::new(action_spec("spawn").unwrap()).position, None);
+
+    script.events[0].position = Some([-12.5, 0.0]);
+    script.functions[0].actions[0].position = Some([0.0, 0.0]);
+    let saved = script.to_json();
+    assert_eq!(saved.matches("\"canvas_position\"").count(), 2);
+    assert!(saved.contains(r#""position": [1, 2, 3]"#));
+    let round_trip = VisualScript::parse(&saved).unwrap();
+    assert_eq!(round_trip, script);
+    assert_eq!(round_trip.to_json(), saved);
+    assert_eq!(
+        script_text("Assets/Coin.vscript", saved.as_bytes()).unwrap(),
+        lua
+    );
+
+    script.events[0].position = None;
+    script.functions[0].actions[0].position = None;
+    assert_eq!(script.to_json(), original);
+}
+
+#[test]
+fn nested_actions_accept_only_a_finite_canvas_pair() {
+    let source = |position: &str| {
+        r#"{"events":[{"on":"start","actions":[
+        {"do":"repeat","times":2,"actions":[{"do":"log","message":"ok","canvas_position":PAIR}]}
+    ]}]}"#
+            .replace("PAIR", position)
+    };
+    let script = VisualScript::parse(&source("[42.25, -8]")).unwrap();
+    let body = script.events[0].actions("actions").unwrap()[0]
+        .actions("actions")
+        .unwrap();
+    assert_eq!(body[0].position, Some([42.25, -8.0]));
+    assert_eq!(VisualScript::parse(&script.to_json()).unwrap(), script);
+    for bad in [
+        "null",
+        "{}",
+        "[1]",
+        "[1,2,3]",
+        "[1,true]",
+        r#"["1",2]"#,
+        "[1,1e100]",
+    ] {
+        let error = failure(&source(bad));
+        assert!(
+            error.contains("events[0].actions[0].actions[0].canvas_position"),
+            "{bad}: {error}"
+        );
+    }
+}
+
+#[test]
+fn moving_a_node_survives_catalog_replacement_and_stales_the_old_source_digest() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let path = "Assets/Turn.vscript";
+    let original = r#"{"events":[{"on":"update","actions":[{"do":"rotate","by":[0,90,0]}]}]}"#;
+    let mut script = VisualScript::parse(original).unwrap();
+    let before = script.to_json();
+    std::fs::create_dir(root.join("Assets")).unwrap();
+    std::fs::write(root.join(path), &before).unwrap();
+    let (mut store, issues) = crate::AssetStore::open_project(root).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let id = store
+        .infos()
+        .find(|info| info.source == path)
+        .unwrap()
+        .id
+        .clone();
+
+    script.events[0].position = Some([8.0, -32.0]);
+    let moved = script.to_json();
+    let digest = source_digest(&before);
+    replace_catalog_visual_script(&store, path, &digest, &moved, || true).unwrap();
+    assert!(store
+        .update_project_files(&[path.into()].into(), || true)
+        .is_empty());
+    drop(store);
+
+    let reopened = crate::AssetStore::open(root).unwrap();
+    assert_eq!(
+        reopened.verify_script(&id).unwrap().1.as_ref(),
+        compile(&before).unwrap()
+    );
+    let stale =
+        replace_catalog_visual_script(&reopened, path, &digest, &before, || true).unwrap_err();
+    assert!(stale.to_string().contains(SOURCE_CHANGED), "{stale}");
+    assert_eq!(read_project_visual_script(root, path).unwrap(), moved);
+}

@@ -7,6 +7,7 @@
 //! names and types and writes the Lua; [`VisualScript::to_json`] writes the
 //! file back. The editor edits the model.
 use crate::{error, AssetError, MAX_LUA_SOURCE_BYTES};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::fmt::Write as _;
 
@@ -937,6 +938,9 @@ impl VariableValue {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     pub spec: &'static Spec,
+    /// Optional editor coordinates. The file uses `canvas_position` because
+    /// `spawn` already takes a world-space `position` argument.
+    pub position: Option<[f32; 2]>,
     /// One entry per `spec.fields`; `None` when the key is absent.
     pub args: Vec<Option<Arg>>,
 }
@@ -1073,6 +1077,7 @@ impl Node {
     pub fn new(spec: &'static Spec) -> Self {
         Self {
             spec,
+            position: None,
             args: spec
                 .fields
                 .iter()
@@ -1324,9 +1329,23 @@ fn parse_node(path: &str, value: &Value, head: &str, depth: usize) -> Result<Nod
             ),
         )
     })?;
-    let mut allowed = vec![head];
+    let mut allowed = vec![head, "canvas_position"];
     allowed.extend(spec.fields.iter().map(|field| field.key));
     known_keys(path, map, &allowed)?;
+    let position = map
+        .get("canvas_position")
+        .map(|value| {
+            <[f32; 2]>::deserialize(value)
+                .ok()
+                .filter(|pair| pair.iter().all(|v| v.is_finite()))
+                .ok_or_else(|| {
+                    at(
+                        &format!("{path}.canvas_position"),
+                        "expected two finite numbers [x, y]",
+                    )
+                })
+        })
+        .transpose()?;
     for field in spec.fields.iter().filter(|field| field.required) {
         if !map.contains_key(field.key) {
             return Err(at(
@@ -1346,7 +1365,11 @@ fn parse_node(path: &str, value: &Value, head: &str, depth: usize) -> Result<Nod
                 .transpose()?,
         );
     }
-    Ok(Node { spec, args })
+    Ok(Node {
+        spec,
+        position,
+        args,
+    })
 }
 
 fn parse_arg(
@@ -1726,6 +1749,14 @@ fn write_node(out: &mut String, node: &Node, level: usize, head: &str) {
         ("{ ".to_owned(), ", ".to_owned(), " }".to_owned())
     };
     let _ = write!(out, "{open}\"{head}\": {}", json_string(node.spec.name));
+    if let Some([x, y]) = node.position {
+        let _ = write!(
+            out,
+            "{gap}\"canvas_position\": [{}, {}]",
+            json_number(x.into()),
+            json_number(y.into())
+        );
+    }
     for (field, arg) in node.spec.fields.iter().zip(&node.args) {
         let Some(arg) = arg else { continue };
         let _ = write!(out, "{gap}\"{}\": ", field.key);
