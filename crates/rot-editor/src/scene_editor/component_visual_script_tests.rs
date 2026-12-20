@@ -1200,3 +1200,73 @@ fn set_component_property_reaches_a_light_enabled_and_a_slider_value_one_undo_st
 
 #[path = "component_visual_script_tests/graph.rs"]
 mod graph_view;
+
+#[test]
+fn visual_script_owns_escape_before_the_scene_inspector() {
+    use rot_scene::component_scene::{ComponentScene, ComponentSession};
+    use rot_scene::{Scene, Session};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("level.scene.json");
+    ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap())
+        .unwrap()
+        .save_new(&path)
+        .unwrap();
+    let mut workspace =
+        ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+    workspace.workspace = Workspace::detached();
+    let ctx = egui::Context::default();
+    crate::editor_theme::configure(&ctx);
+    let draw = |workspace: &mut ComponentWorkspace, events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                workspace.show_workspace(ui, false);
+            },
+        );
+        output.textures_delta.clear();
+    };
+    for graph in [false, true] {
+        for dirty in [false, true] {
+            let mut editor = Editor::open(
+                "door".into(),
+                "Assets/Door.vscript".into(),
+                Ok(r#"{"events":[{"on":"start","actions":[]}]}"#.into()),
+            );
+            editor.graph.active = graph;
+            workspace.visual_script = Some(editor);
+            draw(&mut workspace, vec![]);
+            // Add a variable after opening, as the List button does. An
+            // existing variable would focus its name on the first frame.
+            let editor = workspace.visual_script.as_mut().unwrap();
+            if dirty {
+                editor.draft.as_mut().unwrap().variables.push(Variable {
+                    name: "speed".into(),
+                    value: VariableValue::Number(90.0),
+                });
+            }
+            let before = draft(editor).to_json();
+            draw(&mut workspace, vec![]);
+            draw(&mut workspace, vec![press(egui::Key::Escape)]);
+            if dirty {
+                assert!(workspace.visual_script.as_ref().unwrap().confirm);
+                draw(&mut workspace, vec![]);
+                draw(&mut workspace, vec![press(egui::Key::Escape)]);
+                let editor = workspace.visual_script.take().unwrap();
+                assert!(!editor.confirm);
+                assert_eq!(draft(&editor).to_json(), before);
+            } else {
+                assert!(workspace.visual_script.is_none(), "graph={graph}");
+            }
+            draw(&mut workspace, vec![]);
+        }
+    }
+}
