@@ -1661,19 +1661,26 @@ fn actions_ui(ui: &mut egui::Ui, path: &str, list: &mut Vec<Node>, cx: &Cx, scop
     }
     apply(list, change);
     let add = ui.menu_button(Text::VisualScriptAddAction.plain(), |ui| {
-        for spec in ACTIONS {
-            let item = ui.button(spec.title).on_hover_text(about(spec.about));
-            #[cfg(test)]
-            remember(ui, &format!("{path}+{}", spec.name), item.id);
-            if item.clicked() {
-                list.push(new_action(spec, cx.variables, cx.games, cx.functions));
-                ui.close();
-            }
+        if let Some(spec) = action_menu(ui, path) {
+            list.push(new_action(spec, cx.variables, cx.games, cx.functions));
         }
     });
     #[cfg(test)]
     remember(ui, &format!("{path}+"), add.response.id);
     let _ = add;
+}
+
+fn action_menu(ui: &mut egui::Ui, _path: &str) -> Option<&'static Spec> {
+    for spec in ACTIONS {
+        let item = ui.button(spec.title).on_hover_text(about(spec.about));
+        #[cfg(test)]
+        remember(ui, &format!("{_path}+{}", spec.name), item.id);
+        if item.clicked() {
+            ui.close();
+            return Some(spec);
+        }
+    }
+    None
 }
 
 /// A new action naming the first variable, Game Variable or function it

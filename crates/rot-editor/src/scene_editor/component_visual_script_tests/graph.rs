@@ -103,3 +103,173 @@ fn clicking_another_box_commits_the_old_inspector_and_arrow_keys_follow_the_chai
     assert!(drawn(&ctx, "events[0].actions[0].message"));
     assert_eq!(editor.history.undo.len(), 1);
 }
+
+const BRANCHES: &str = r#"{
+  "functions": [{"name":"flash","inputs":[],"actions":[{"do":"log","message":"inside"}]}],
+  "events": [{"on":"button_pressed","action":"press","actions":[
+    {"do":"if","condition":true,"then":[
+      {"do":"repeat","times":2,"actions":[{"do":"log","message":"body"}]},
+      {"do":"wait","seconds":1}
+    ]},
+    {"do":"log","message":"after"}
+  ]}]
+}"#;
+
+fn point(ctx: &egui::Context, key: &str) -> egui::Pos2 {
+    ctx.read_response(control(ctx, key)).unwrap().rect.center()
+}
+
+fn button_at(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+fn drag_wire(ctx: &egui::Context, editor: &mut Editor, pin: &str, to: egui::Pos2) {
+    // A short List opens a smaller dialog. Let Graph settle at its full height.
+    frame(ctx, editor, vec![]);
+    frame(ctx, editor, vec![]);
+    let start = point(ctx, pin);
+    frame(ctx, editor, vec![egui::Event::PointerMoved(start)]);
+    frame(ctx, editor, vec![button_at(start, true)]);
+    frame(ctx, editor, vec![egui::Event::PointerMoved(to)]);
+    frame(ctx, editor, vec![button_at(to, false)]);
+    frame(ctx, editor, vec![]);
+}
+
+#[test]
+fn dropped_outputs_insert_at_the_nested_slot_and_undo_as_one_edit() {
+    for (pin, list, index) in [
+        ("pin-0-Next", "/events/0/actions", 0),
+        ("pin-1-Next", "/events/0/actions", 1),
+        ("pin-1-Then", "/events/0/actions/0/then", 0),
+        ("pin-1-Else", "/events/0/actions/0/else", 0),
+        ("pin-2-Body", "/events/0/actions/0/then/0/actions", 0),
+        ("pin-2-Next", "/events/0/actions/0/then", 1),
+        ("pin-3-Next", "/events/0/actions/0/then/0/actions", 1),
+        ("pin-6-Next", "/functions/0/actions", 0),
+        ("pin-7-Next", "/functions/0/actions", 1),
+    ] {
+        let ctx = egui::Context::default();
+        let mut editor = open_graph(&ctx, BRANCHES);
+        let before = draft(&editor).to_json();
+        let drop_at = egui::pos2(220.0, 140.0);
+        drag_wire(&ctx, &mut editor, pin, drop_at);
+        assert!(egui::Popup::is_any_open(&ctx), "{pin}");
+        assert!(!editor.dirty());
+        click(&ctx, &mut editor, "graph+move");
+        assert_eq!(editor.history.undo.len(), 1, "{pin}");
+        frame(&ctx, &mut editor, vec![]);
+        let center = point(&ctx, "graph-selected");
+        assert!(
+            center.distance(drop_at) < 1.0,
+            "{pin}: {center:?} vs {drop_at:?}"
+        );
+        let edited = draft(&editor).to_json();
+        let mut actual: serde_json::Value = serde_json::from_str(&edited).unwrap();
+        let mut expected: serde_json::Value = serde_json::from_str(&before).unwrap();
+        if expected.pointer(list).is_none() {
+            assert_eq!(pin, "pin-1-Else");
+            expected["events"][0]["actions"][0]["else"] = serde_json::json!([]);
+        }
+        let added = &mut actual.pointer_mut(list).unwrap()[index];
+        assert!(added
+            .as_object_mut()
+            .unwrap()
+            .remove("canvas_position")
+            .is_some());
+        expected
+            .pointer_mut(list)
+            .unwrap()
+            .as_array_mut()
+            .unwrap()
+            .insert(index, serde_json::json!({"do":"move","by":[0,0,0]}));
+        assert_eq!(actual, expected, "{pin}");
+        assert_eq!(
+            compile(&edited).unwrap(),
+            compile(&expected.to_string()).unwrap()
+        );
+        let saved = VisualScript::parse(&edited).unwrap();
+        assert_eq!(saved.to_json(), edited);
+        frame(
+            &ctx,
+            &mut editor,
+            vec![key(egui::Key::Z, egui::Modifiers::CTRL)],
+        );
+        assert_eq!(draft(&editor).to_json(), before, "{pin}");
+        assert!(editor.history.undo.is_empty());
+        frame(
+            &ctx,
+            &mut editor,
+            vec![key(
+                egui::Key::Z,
+                egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+            )],
+        );
+        assert_eq!(draft(&editor).to_json(), edited, "{pin}");
+    }
+}
+
+#[test]
+fn cancelling_a_wire_or_dropping_on_a_box_does_not_create_an_else() {
+    let ctx = egui::Context::default();
+    let mut editor = open_graph(&ctx, BRANCHES);
+    let pin = "pin-1-Else";
+    let start = point(&ctx, pin);
+    let end = egui::pos2(220.0, 140.0);
+    frame(
+        &ctx,
+        &mut editor,
+        vec![egui::Event::PointerMoved(start), button_at(start, true)],
+    );
+    frame(&ctx, &mut editor, vec![egui::Event::PointerMoved(end)]);
+    assert_eq!(
+        frame(&ctx, &mut editor, vec![press(egui::Key::Escape)]),
+        None
+    );
+    frame(&ctx, &mut editor, vec![button_at(end, false)]);
+    assert!(!egui::Popup::is_any_open(&ctx));
+    for pos in [start, point(&ctx, "graph-2"), egui::pos2(3.0, 3.0)] {
+        drag_wire(&ctx, &mut editor, pin, pos);
+        assert!(!egui::Popup::is_any_open(&ctx));
+    }
+    drag_wire(&ctx, &mut editor, pin, end);
+    assert!(egui::Popup::is_any_open(&ctx));
+    assert_eq!(
+        frame(&ctx, &mut editor, vec![press(egui::Key::Escape)]),
+        None
+    );
+    frame(&ctx, &mut editor, vec![]);
+    assert!(!egui::Popup::is_any_open(&ctx));
+    assert!(!editor.dirty());
+    assert!(editor.history.undo.is_empty());
+}
+
+#[test]
+fn empty_loop_bodies_take_the_new_action_without_changing_the_outer_chain() {
+    for fields in [
+        r#""do":"repeat","times":2"#,
+        r#""do":"while","condition":false"#,
+        r#""do":"for_each_tagged","tag":"door""#,
+    ] {
+        let source =
+            format!(r#"{{"events":[{{"on":"start","actions":[{{{fields},"actions":[]}}]}}]}}"#);
+        let ctx = egui::Context::default();
+        let mut editor = open_graph(&ctx, &source);
+        drag_wire(&ctx, &mut editor, "pin-1-Body", egui::pos2(680.0, 430.0));
+        assert!(
+            egui::Popup::is_any_open(&ctx),
+            "{fields} at {:?}",
+            point(&ctx, "pin-1-Body")
+        );
+        click(&ctx, &mut editor, "graph+move");
+        let json: serde_json::Value = serde_json::from_str(&draft(&editor).to_json()).unwrap();
+        let actions = json["events"][0]["actions"].as_array().unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0]["actions"][0]["do"], "move");
+        assert_eq!(editor.history.undo.len(), 1);
+    }
+}

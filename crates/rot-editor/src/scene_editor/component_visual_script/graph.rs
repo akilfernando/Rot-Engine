@@ -16,16 +16,17 @@ pub(super) struct Graph {
     canvas: Canvas,
     focused: Option<egui::Id>,
     clip_size: Vec2,
+    add: Option<AddAction>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Root {
     Event(usize),
     Function(usize),
     FunctionAction(usize, usize),
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Address {
     root: Root,
     // Index of an action-list field, then the action within it.
@@ -40,6 +41,52 @@ impl Address {
         }
     }
 
+    // Branch and entry outputs prepend to their own list. A normal
+    // action output inserts before the old successor in the same list.
+    fn destination(&self, field: Option<usize>) -> Self {
+        let mut target = self.clone();
+        if let Some(field) = field {
+            target.steps.push((field, 0));
+        } else if let Some((_, i)) = target.steps.last_mut() {
+            *i += 1;
+        } else {
+            target.root = match self.root {
+                Root::Function(index) => Root::FunctionAction(index, 0),
+                Root::FunctionAction(index, i) => Root::FunctionAction(index, i + 1),
+                Root::Event(_) => unreachable!("events have an actions field"),
+            };
+        }
+        target
+    }
+
+    fn insert(&self, draft: &mut VisualScript, action: Node) {
+        let mut node = match self.root {
+            Root::Event(index) => &mut draft.events[index],
+            Root::FunctionAction(index, i) => {
+                let actions = &mut draft.functions[index].actions;
+                if self.steps.is_empty() {
+                    actions.insert(i, action);
+                    return;
+                }
+                &mut actions[i]
+            }
+            Root::Function(_) => unreachable!("only actions can be inserted"),
+        };
+        for (depth, &(field, i)) in self.steps.iter().enumerate() {
+            // In particular, an absent Else stays absent until a choice is made.
+            let Arg::Actions(actions) =
+                node.args[field].get_or_insert_with(|| Arg::Actions(vec![]))
+            else {
+                unreachable!("output targets an action list");
+            };
+            if depth + 1 == self.steps.len() {
+                actions.insert(i, action);
+                return;
+            }
+            node = &mut actions[i];
+        }
+    }
+
     fn entry(&self) -> bool {
         self.steps.is_empty() && !matches!(self.root, Root::FunctionAction(..))
     }
@@ -51,12 +98,23 @@ struct Card {
     detail: String,
 }
 
+struct Output {
+    field: Option<usize>,
+    label: Option<&'static str>,
+}
+
+struct AddAction {
+    target: Address,
+    at: Pos2,
+    position: [f32; 2],
+}
+
 #[derive(Default)]
 struct Diagram {
     scene: Scene,
     cards: Vec<Card>,
-    // One label per wire. Sequential wires just have an arrow.
-    labels: Vec<Option<&'static str>>,
+    // One per canvas pin, including outputs that have no wire yet.
+    outputs: Vec<Output>,
     // First free row in each column of the automatic layout.
     rows: Vec<usize>,
 }
@@ -78,7 +136,7 @@ impl Diagram {
         }
         for (index, function) in draft.functions.iter().enumerate() {
             let col = diagram.start_column(columns, &function.actions);
-            let mut previous = diagram.card(
+            let header = diagram.card(
                 col,
                 None,
                 Card {
@@ -94,12 +152,13 @@ impl Diagram {
                         .join(", "),
                 },
             );
+            let mut previous = diagram.output(header, None, None);
             for (i, action) in function.actions.iter().enumerate() {
                 previous = diagram.node(
                     action,
                     Address::new(Root::FunctionAction(index, i)),
                     col,
-                    Some((previous, None)),
+                    Some(previous),
                 );
             }
         }
@@ -147,13 +206,7 @@ impl Diagram {
         index
     }
 
-    fn node(
-        &mut self,
-        node: &Node,
-        address: Address,
-        col: usize,
-        from: Option<(usize, Option<&'static str>)>,
-    ) -> usize {
+    fn node(&mut self, node: &Node, address: Address, col: usize, from: Option<usize>) -> usize {
         let row = self.rows[col];
         let title = if address.entry() {
             Text::VisualScriptOnEvent
@@ -171,63 +224,103 @@ impl Diagram {
                 detail: summary(node),
             },
         );
-        if let Some((source, label)) = from {
-            self.connect(source, index, label);
+        if let Some(pin) = from {
+            self.connect(pin, index);
         }
-        for (field, arg) in node.args.iter().enumerate() {
-            let Some(Arg::Actions(actions)) = arg else {
+        let event = self.cards[index].address.entry();
+        let entry = if event {
+            node.spec
+                .fields
+                .iter()
+                .position(|f| f.kind == FieldKind::Actions)
+        } else {
+            None
+        };
+        let next = self.output(index, entry, None);
+        for (field, spec) in node.spec.fields.iter().enumerate() {
+            if spec.kind != FieldKind::Actions {
+                continue;
+            }
+            let mut previous = if event {
+                next
+            } else {
+                let (label, y) = match spec.key {
+                    "then" => (spec.label, 0.25),
+                    "else" => (spec.label, 0.75),
+                    _ => (Text::VisualScriptBody.plain(), 0.5),
+                };
+                self.output(index, Some(field), Some((label, y)))
+            };
+            let Some(Arg::Actions(actions)) = &node.args[field] else {
                 continue;
             };
             if actions.is_empty() {
                 continue;
             }
-            let branch = !self.cards[index].address.entry();
-            let lane = if branch { col + 1 } else { col };
-            let mut label = None;
-            if branch {
+            let lane = if event { col } else { col + 1 };
+            if !event {
                 if self.rows.len() <= lane {
                     self.rows.push(0);
                 }
                 self.rows[lane] = self.rows[lane].max(row);
-                let spec = &node.spec.fields[field];
-                label = Some(if spec.key == "actions" {
-                    Text::VisualScriptBody.plain()
-                } else {
-                    spec.label
-                });
             }
-            let mut previous = index;
             for (i, action) in actions.iter().enumerate() {
                 let mut path = self.cards[index].address.clone();
                 path.steps.push((field, i));
-                previous = self.node(action, path, lane, Some((previous, label.take())));
+                previous = self.node(action, path, lane, Some(previous));
             }
         }
-        index
+        next
     }
 
-    fn connect(&mut self, from: usize, to: usize, label: Option<&'static str>) {
-        let a = self.scene.nodes[from].rect;
+    fn output(
+        &mut self,
+        node: usize,
+        field: Option<usize>,
+        branch: Option<(&'static str, f32)>,
+    ) -> usize {
+        let rect = self.scene.nodes[node].rect;
+        let (at, label) = match branch {
+            Some((label, y)) => (rect.lerp_inside(vec2(1.0, y)), Some(label)),
+            None => (rect.center_bottom(), None),
+        };
+        let name = format!(
+            "{} → {}",
+            self.cards[node].title,
+            label.unwrap_or(Text::VisualScriptNext.plain())
+        );
+        let pin = self.outputs.len();
+        self.outputs.push(Output { field, label });
+        self.scene.pins.push(canvas::Pin {
+            node,
+            at,
+            name,
+            starts_wire: true,
+        });
+        pin
+    }
+
+    fn connect(&mut self, pin: usize, to: usize) {
+        let label = self.outputs[pin].label;
+        let from = self.scene.pins[pin].node;
+        let start = self.scene.pins[pin].at;
         let b = self.scene.nodes[to].rect;
         let path = if label.is_some() {
-            let (left, right) = if b.center().x >= a.center().x {
-                (a.right_center(), b.left_center())
+            let end = if b.center().x >= start.x {
+                b.left_center()
             } else {
-                (a.left_center(), b.right_center())
+                b.right_center()
             };
-            let mid = (left.x + right.x) * 0.5;
-            Path::Curve([left, pos2(mid, left.y), pos2(mid, right.y), right])
-        } else if b.center().y >= a.center().y {
-            Path::Line(a.center_bottom(), b.center_top())
+            let mid = (start.x + end.x) * 0.5;
+            Path::Curve([start, pos2(mid, start.y), pos2(mid, end.y), end])
         } else {
-            Path::Line(a.center_top(), b.center_bottom())
+            Path::Line(start, b.center_top())
         };
         let via = label.map(|label| format!("{label} → ")).unwrap_or_default();
         self.scene.links.push(canvas::Link {
             path,
             name: format!("{} → {via}{}", self.cards[from].title, self.cards[to].title),
         });
-        self.labels.push(label);
     }
 }
 
@@ -292,6 +385,7 @@ fn summary(node: &Node) -> String {
 
 impl Graph {
     pub(super) fn clear_selection(&mut self) {
+        self.add = None;
         self.canvas.cancel();
         self.canvas.select_only(None);
     }
@@ -350,7 +444,7 @@ impl Graph {
             // A text edit commits on blur. Draw its old inspector for the
             // press that moves focus, then show the newly selected node.
             let previous = self.canvas.selected;
-            self.draw(ui, vec2(width, height), &diagram);
+            let addition = self.draw(ui, vec2(width, height), &diagram);
             let selection =
                 if previous != self.canvas.selected && component_field::owns_input(ui.ctx()) {
                     ui.ctx().request_repaint();
@@ -384,15 +478,41 @@ impl Graph {
                     });
                 },
             );
+            // Structural edits come last: the inspector above still uses
+            // addresses from the pre-insertion diagram.
+            if let Some((add, spec)) = addition {
+                let mut action =
+                    new_action(spec, &draft.variables, games, &signatures(&draft.functions));
+                action.position = Some(add.position);
+                add.target.insert(draft, action);
+                let inserted = Diagram::build(draft)
+                    .cards
+                    .iter()
+                    .position(|card| card.address == add.target);
+                self.canvas.select_only(inserted);
+                ui.ctx().request_repaint();
+            }
         });
     }
 
-    fn draw(&mut self, ui: &mut egui::Ui, size: Vec2, diagram: &Diagram) {
+    fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        size: Vec2,
+        diagram: &Diagram,
+    ) -> Option<(AddAction, &'static Spec)> {
         let scene = &diagram.scene;
         if self.canvas.fit && self.canvas.selected.is_none() && !scene.nodes.is_empty() {
             self.canvas.select_only(Some(0));
         }
-        let (rect, response, _) =
+        if self.canvas.pending_wire().is_some()
+            && ui.input_mut(|i| {
+                !i.focused || i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+            })
+        {
+            self.canvas.cancel();
+        }
+        let (rect, response, events) =
             self.canvas
                 .begin(ui, size, scene, Text::VisualScriptGraphCanvas.plain());
         if response.has_focus() && !scene.nodes.is_empty() {
@@ -431,7 +551,24 @@ impl Graph {
         let hover = response
             .hover_pos()
             .and_then(|point| self.canvas.hit(rect, scene, point));
-        diagram.paint(ui, &self.canvas, rect, hover);
+        let view = self.canvas.view(rect);
+        let hovered_pin = response.hover_pos().and_then(|p| {
+            scene
+                .pins
+                .iter()
+                .position(|pin| view.near(p, view.point(pin.at)))
+        });
+        diagram.paint(ui, &self.canvas, rect, hover, hovered_pin);
+        if let Some(canvas::Source::Pin(pin)) = self.canvas.pending_wire() {
+            if let Some(to) = ui.input(|input| input.pointer.interact_pos()) {
+                canvas::arrow(
+                    &ui.painter_at(rect),
+                    view.point(scene.pins[pin].at),
+                    to,
+                    egui::Stroke::new(2.0, ui_kit::colors(ui).accent),
+                );
+            }
+        }
         self.canvas.finish(ui, rect, scene);
         crate::editor_theme::paint_focus_ring(ui, &response);
         let tip = match hover {
@@ -439,7 +576,18 @@ impl Graph {
             Some(Hit::Link(i)) => scene.links[i].name.as_str(),
             None => Text::VisualScriptGraphNavigation.plain(),
         };
-        response.on_hover_text(tip);
+        if hovered_pin.is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        }
+        let response = response.on_hover_text(if hovered_pin.is_some() {
+            Text::VisualScriptDragAction.plain()
+        } else {
+            tip
+        });
+        #[cfg(test)]
+        if let Some(selected) = self.canvas.selected {
+            remember(ui, "graph-selected", response.id.with(("node", selected)));
+        }
         #[cfg(test)]
         for (index, _) in scene.nodes.iter().enumerate() {
             remember(
@@ -448,6 +596,78 @@ impl Graph {
                 ui.make_persistent_id("graph_canvas").with(("node", index)),
             );
         }
+        #[cfg(test)]
+        for (index, pin) in scene.pins.iter().enumerate() {
+            remember(
+                ui,
+                &format!(
+                    "pin-{}-{}",
+                    pin.node,
+                    diagram.outputs[index].label.unwrap_or("Next")
+                ),
+                response.id.with(("pin", index)),
+            );
+        }
+        self.add_menu(&response, diagram, events)
+    }
+
+    fn add_menu(
+        &mut self,
+        response: &egui::Response,
+        diagram: &Diagram,
+        events: Vec<canvas::Event>,
+    ) -> Option<(AddAction, &'static Spec)> {
+        let popup = response.id.with("add_action");
+        let rect = response.rect;
+        let view = self.canvas.view(rect);
+        let scene = &diagram.scene;
+        for event in events {
+            let canvas::Event::Connect {
+                from: canvas::Source::Pin(pin),
+                at,
+                over: None,
+            } = event
+            else {
+                continue;
+            };
+            let source = &scene.pins[pin];
+            if !self.active
+                || !response.ctx.input(|i| i.focused)
+                || scene.pins.iter().any(|p| view.near(at, view.point(p.at)))
+                || self.canvas.hit(rect, scene, at).is_some()
+            {
+                continue;
+            }
+            self.add = Some(AddAction {
+                target: diagram.cards[source.node]
+                    .address
+                    .destination(diagram.outputs[pin].field),
+                at,
+                position: (view.graph(at) - BOX * 0.5).into(),
+            });
+            egui::Popup::open_id(&response.ctx, popup);
+        }
+        let add = self.add.take()?;
+        let menu = egui::Popup::menu(response)
+            .id(popup)
+            .anchor(add.at)
+            .open_memory(None)
+            .width(BOX.x + SPACE_XL)
+            .show(|ui| {
+                ui_kit::section_title(ui, Text::VisualScriptAddAction.plain());
+                ui.separator();
+                let scroll = egui::ScrollArea::vertical()
+                    .max_height((ui.ctx().content_rect().height() * 0.4).min(14.0 * MENU_ROW));
+                ui_kit::visible_scrollbar(ui, scroll, |ui| action_menu(ui, "graph")).inner
+            })?;
+        if let Some(spec) = menu.inner {
+            response.request_focus();
+            return Some((add, spec));
+        }
+        if !menu.response.should_close() {
+            self.add = Some(add);
+        }
+        None
     }
 }
 
@@ -529,7 +749,14 @@ impl Card {
 }
 
 impl Diagram {
-    fn paint(&self, ui: &egui::Ui, canvas: &Canvas, rect: Rect, hover: Option<Hit>) {
+    fn paint(
+        &self,
+        ui: &egui::Ui,
+        canvas: &Canvas,
+        rect: Rect,
+        hover: Option<Hit>,
+        hovered_pin: Option<usize>,
+    ) {
         let painter = ui.painter_at(rect);
         let colors = ui_kit::colors(ui);
         let view = canvas.view(rect);
@@ -569,14 +796,6 @@ impl Diagram {
                         egui::Stroke::NONE,
                     ));
                 }
-            }
-            if let Some(label) = self.labels[i] {
-                let center = view.point(link.path.middle());
-                let font = ui_kit::semibold((TEXT_BODY * z).max(9.0));
-                let text = painter.layout_no_wrap(label.into(), font, color);
-                let bounds = Rect::from_center_size(center, text.size());
-                painter.rect_filled(bounds.expand(SPACE_XXS), RADIUS_CONTROL, colors.field);
-                painter.galley(bounds.min, text, color);
             }
         }
         for (i, (node, card)) in self.scene.nodes.iter().zip(&self.cards).enumerate() {
@@ -656,6 +875,32 @@ impl Diagram {
                 );
             }
         }
+        for (i, pin) in self.scene.pins.iter().enumerate() {
+            let at = view.point(pin.at);
+            let active =
+                hovered_pin == Some(i) || canvas.pending_wire() == Some(canvas::Source::Pin(i));
+            let color = if active {
+                colors.accent
+            } else {
+                colors.secondary
+            };
+            let radius = (SPACE_M * 0.5 * z).clamp(SPACE_XS, SPACE_S);
+            painter.circle(at, radius, colors.field, egui::Stroke::new(1.5, color));
+            painter.circle_filled(at, radius * 0.45, color);
+            if let Some(label) = self.outputs[i].label {
+                let font = ui_kit::semibold((TEXT_BODY * z).max(9.0));
+                let text = painter.layout_no_wrap(label.into(), font, color);
+                let bounds = Rect::from_center_size(
+                    at + vec2(
+                        ((STEP.x - BOX.x) * z * 0.5).max(radius + SPACE_XS + text.size().x * 0.5),
+                        0.0,
+                    ),
+                    text.size(),
+                );
+                painter.rect_filled(bounds.expand(SPACE_XXS), RADIUS_CONTROL, colors.field);
+                painter.galley(bounds.min, text, color);
+            }
+        }
     }
 }
 
@@ -673,10 +918,13 @@ mod tests {
         // crosses from one event to another or from a call to the function.
         assert_eq!(graph.scene.nodes.len(), 17);
         assert_eq!(graph.scene.links.len(), 14);
-        assert_eq!(
-            graph.labels.iter().flatten().copied().collect::<Vec<_>>(),
-            ["Then", "Body"]
-        );
+        for name in ["If → Then", "If → Else", "Repeat → Body"] {
+            assert!(graph
+                .scene
+                .pins
+                .iter()
+                .any(|pin| pin.name == name && pin.starts_wire));
+        }
         for (i, node) in graph.scene.nodes.iter().enumerate() {
             assert!(
                 graph.scene.nodes[..i]
@@ -686,6 +934,11 @@ mod tests {
                 node.name
             );
         }
+        assert!(graph
+            .scene
+            .links
+            .iter()
+            .any(|link| link.name == "If → Then → Log"));
         assert_eq!(graph.cards[6].detail, "presses = 3");
         assert!(graph.scene.nodes[13].name.contains("show_presses"));
         assert!(graph
