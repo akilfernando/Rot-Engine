@@ -2216,6 +2216,8 @@ pub(super) struct RuntimeUi {
     control_focus: Option<ControlFocus>,
     debug: runtime_debug::DebugUi,
     input_control: runtime_input::InputControl,
+    gamepads: rot_app::Gamepads,
+    rumble: crate::behavior_worker::PlayRumble,
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     /// Mute Audio on the Game view, given to each new worker.
     audio_muted: bool,
@@ -2276,6 +2278,8 @@ pub(super) struct RuntimeUi {
     /// The scene changed during Play: Play restarts from the new scene.
     restart_play: bool,
     play_view_from_editor: bool,
+    // Native Play can also resume a run opened by an app without changing its layout.
+    rumble_from_editor: bool,
     // A Stop or a fresh entry can happen between two dock frames.
     play_view_boundary: bool,
     /// Last component scene snapshot synced to the active Play session for live edits.
@@ -2692,6 +2696,7 @@ impl RuntimeUi {
         if self.identity == Some(next) {
             return;
         }
+        self.stop_rumble(rot_app::RumbleStop::SceneChanged);
         let previous = self.identity.replace(next);
         self.synced_scene = None;
         self.synced_revision = None;
@@ -3181,6 +3186,7 @@ impl RuntimeUi {
         self.after_reset = None;
     }
     fn begin_reset(&mut self, key: RunKey) {
+        self.stop_rumble(rot_app::RumbleStop::Stopped);
         #[cfg(any(target_os = "linux", windows))]
         {
             self.authored_fault_run = Some(key);
@@ -3258,6 +3264,9 @@ impl RuntimeUi {
         }
     }
     fn flush(&mut self) {
+        if matches!(self.pending, Some(Request::Pause(_) | Request::Step(_))) {
+            self.stop_rumble(rot_app::RumbleStop::Paused);
+        }
         let (Some(worker), Some(request)) = (&self.worker, &self.pending) else {
             return;
         };
@@ -3585,6 +3594,7 @@ impl RuntimeUi {
         revision: u64,
         recorded_run: Option<RunKey>,
     ) {
+        self.stop_rumble(rot_app::RumbleStop::Stopped);
         if recorded_run.is_none() {
             self.interrupt_input_recording(Text::PlayCheckRecordingInterrupted.plain());
         }
@@ -3597,6 +3607,7 @@ impl RuntimeUi {
         }
         self.restart_play = false;
         self.play_view_from_editor = false;
+        self.rumble_from_editor = false;
         self.play_view_boundary = true;
         self.clear_play_start();
         if let Some(worker) = &mut self.worker {
@@ -3640,6 +3651,7 @@ impl RuntimeUi {
     }
     #[cfg(test)]
     pub fn shutdown(&mut self) {
+        self.stop_rumble(rot_app::RumbleStop::Stopped);
         self.supersede_hud_activation("Runtime shutdown superseded HUD activation");
         self.invocation = InvocationDraft::default();
         if self.shutdown {
@@ -3771,6 +3783,9 @@ impl RuntimeUi {
                     }
                 };
                 runtime.visible = true;
+                if from_editor && operation == Operation::Play {
+                    runtime.rumble_from_editor = runtime.input_recording.is_none();
+                }
                 if from_editor && enters_play {
                     runtime.play_view_from_editor = true;
                     runtime.play_view_boundary = true;
@@ -4055,6 +4070,7 @@ mod tests {
         until(&mut runtime, &session, &|r| r.playing);
         assert!(runtime.in_play_mode() && runtime.visible);
         assert!(runtime.native_play_view());
+        assert!(runtime.live_rumble());
         assert!(runtime.take_play_view_boundary());
         let first = runtime.worker.as_ref().unwrap().current_key();
         session
@@ -4071,6 +4087,7 @@ mod tests {
             r.playing && r.worker.as_ref().unwrap().current_key() != first
         });
         assert!(!runtime.stale, "the restarted run uses the edited scene");
+        assert!(runtime.live_rumble());
         assert!(runtime.native_play_view());
         assert!(!runtime.take_play_view_boundary());
 
@@ -4096,6 +4113,7 @@ mod tests {
         runtime.queue_shortcut(PlayShortcut::Play);
         until(&mut runtime, &session, &|r| !r.in_play_mode());
         assert!(!runtime.visible, "Stop returns to the edit view");
+        assert!(!runtime.live_rumble());
         runtime.shutdown();
     }
     fn key(key: egui::Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {

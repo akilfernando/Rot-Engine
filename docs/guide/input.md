@@ -253,9 +253,12 @@ connecting an app.
   menu has focus. There is no join screen, no keyboard player slot and no
   binding for one pad only. Several pads have been tested with recorded
   input only, not with real controllers.
-- Rumble: `host.gamepad_rumble(low, high, seconds)` runs in built games and
-  `rot-player` windows, not in the editor's Play view. It has not been tried
-  on a real controller.
+- In live editor Play and built games, `host.gamepad_rumble(low, high, seconds)`
+  runs the first controller's motors for up to five seconds. Pause, Stop,
+  restarting Play, a scene change, losing window focus or changing controllers
+  ends the effect. Input recording, replay and Play Checks stay silent. Set
+  `ROT_GAMEPAD_RUMBLE=off` before launch to disable rumble. Testing with a
+  physical controller is still pending.
 - Response curves are not available; Invert, Scale and Dead Zone are the
   only shaping.
 - `host.binding_names` gives text only: there are no icons, and no prompts

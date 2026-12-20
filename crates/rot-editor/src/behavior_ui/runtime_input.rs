@@ -119,6 +119,7 @@ impl RuntimeUi {
             self.release_input(ctx);
         }
         if focus_lost(raw.focused, &raw.events) {
+            self.stop_rumble(rot_app::RumbleStop::FocusLost);
             self.cancel_native_hud_activation();
             self.release_input(ctx);
             self.cancel_control_focus();
@@ -127,6 +128,35 @@ impl RuntimeUi {
 
     pub(crate) fn attach_input_window(&mut self, frame: &eframe::Frame, ctx: &egui::Context) {
         self.input_control.native.attach_window(frame, ctx);
+    }
+
+    pub(super) fn stop_rumble(&mut self, reason: rot_app::RumbleStop) {
+        self.rumble
+            .stop(self.worker.as_ref(), reason, &mut self.gamepads);
+    }
+
+    pub(super) fn live_rumble(&self) -> bool {
+        self.rumble_from_editor
+            && self.input_recording.is_none()
+            && self.is_playing()
+            && !self.stale
+            && !matches!(self.pending, Some(Request::Pause(_) | Request::Step(_)))
+    }
+
+    pub(crate) fn poll_gamepad(&mut self, ctx: &egui::Context) -> GamepadFrame {
+        let pad = self.gamepads.poll();
+        let live = self.live_rumble();
+        if self.rumble.update(
+            self.worker.as_ref(),
+            live,
+            &pad,
+            ctx.input(|i| i.focused),
+            std::time::Instant::now(),
+            &mut self.gamepads,
+        ) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        }
+        pad
     }
 
     pub(crate) fn observe_gamepad(&mut self, frame: GamepadFrame) {
