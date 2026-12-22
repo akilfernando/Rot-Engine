@@ -20,6 +20,8 @@ use std::collections::VecDeque;
 
 #[path = "component_visual_script/dialog.rs"]
 mod dialog;
+#[path = "component_visual_script/graph.rs"]
+mod graph;
 
 const MAX_DRAFT_UNDO: usize = 128;
 // Use the canonical JSON sizes already available when a draft changes.
@@ -105,6 +107,7 @@ pub(super) struct Editor {
     /// The last checked text and the compiler's message for it.
     checked: Option<(String, Option<String>)>,
     history: DraftHistory,
+    graph: graph::Graph,
     /// Asking whether to save changes before closing.
     confirm: bool,
     opened: bool,
@@ -193,6 +196,7 @@ impl Editor {
             saving: false,
             checked: None,
             history: Default::default(),
+            graph: Default::default(),
             confirm: false,
             opened: false,
             body_focus: None,
@@ -253,6 +257,7 @@ impl Editor {
         // The previous frame may have made an edit immediately before the shortcut.
         self.check();
         if let Some(draft) = self.history.step(action == Action::Redo) {
+            self.graph.clear_selection();
             self.draft = Ok(draft);
             ctx.request_repaint();
         }
@@ -602,6 +607,7 @@ struct Cx<'a> {
     /// The inputs of the function being drawn; `None` in an event.
     function_inputs: Option<&'a [FunctionInput]>,
     form_right: f32,
+    inspector: bool,
 }
 
 /// A function's name and inputs, as Run Function sees them this frame.
@@ -737,6 +743,16 @@ fn form_column<R>(ui: &mut egui::Ui, right: f32, contents: impl FnOnce(&mut egui
         .inner
 }
 
+fn signatures(functions: &[Function]) -> Vec<Signature> {
+    functions
+        .iter()
+        .map(|function| Signature {
+            name: function.name.clone(),
+            inputs: function.inputs.clone(),
+        })
+        .collect()
+}
+
 fn script_ui(
     ui: &mut egui::Ui,
     draft: &mut VisualScript,
@@ -754,13 +770,7 @@ fn script_ui(
     ui_kit::section(ui, Text::VisualScriptVariables.plain(), true, |ui| {
         variables_ui(ui, variables, first_frame)
     });
-    let signatures: Vec<Signature> = functions
-        .iter()
-        .map(|function| Signature {
-            name: function.name.clone(),
-            inputs: function.inputs.clone(),
-        })
-        .collect();
+    let signatures = signatures(functions);
     let cx = Cx {
         variables,
         inputs,
@@ -772,6 +782,7 @@ fn script_ui(
         functions: &signatures,
         function_inputs: None,
         form_right,
+        inspector: false,
     };
     let mut edits = Vec::new();
     form_column(ui, form_right, |ui| {
@@ -836,6 +847,7 @@ fn functions_ui(
                     name,
                     inputs,
                     actions,
+                    ..
                 } = function;
                 ui_kit::property_row_with_label(ui, Text::VisualScriptName.plain(), |ui, label| {
                     let before = name.clone();
@@ -893,6 +905,7 @@ fn functions_ui(
             .unwrap_or_default();
         functions.push(Function {
             name,
+            position: None,
             inputs: Vec::new(),
             actions: Vec::new(),
         });
@@ -1319,6 +1332,16 @@ struct ActionScope {
     current: bool,
 }
 
+fn event_scope(event: &Node) -> ActionScope {
+    ActionScope {
+        other: matches!(
+            event.spec.name,
+            "trigger_enter" | "trigger_exit" | "collision_enter"
+        ),
+        current: false,
+    }
+}
+
 fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, cx: &Cx) {
     let count = events.len();
     let mut change = None;
@@ -1347,20 +1370,8 @@ fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, cx: &Cx) {
                 });
             });
             let (toggle, _, _) = header.body(|ui| {
-                let other = matches!(
-                    event.spec.name,
-                    "trigger_enter" | "trigger_exit" | "collision_enter"
-                );
-                fields_ui(
-                    ui,
-                    &path,
-                    event,
-                    cx,
-                    ActionScope {
-                        other,
-                        ..Default::default()
-                    },
-                );
+                let scope = event_scope(event);
+                fields_ui(ui, &path, event, cx, scope);
             });
             // The open/close arrow is named by its event.
             toggle.widget_info(|| {
@@ -1389,8 +1400,8 @@ fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, cx: &Cx) {
     let _ = add;
 }
 
-/// One control per key, then the key's action lists.
-fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: ActionScope) {
+/// The list and the graph inspector share all non-structural controls.
+fn values_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: ActionScope) {
     let spec = node.spec;
     let before = variable_type(node, cx.variables, cx.games);
     let component = node_name(node, "component");
@@ -1445,7 +1456,12 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: Act
             _ => None,
         };
         form_column(ui, cx.form_right, |ui| {
-            ui_kit::property_row_with_label(ui, field.label, |ui, label| {
+            let stacked = cx.inspector
+                && matches!(
+                    arg,
+                    Some(Arg::Condition(_) | Arg::Value(Expr::Vector(_) | Expr::Calc(_)))
+                );
+            let mut draw = |ui: &mut egui::Ui, label| {
                 ui.push_id(&path, |ui| {
                     if field.kind == FieldKind::Component && own_object {
                         ui.vertical(|ui| {
@@ -1483,7 +1499,13 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: Act
                         );
                     }
                 });
-            });
+            };
+            if stacked {
+                let label = ui.label(field.label);
+                ui.horizontal(|ui| draw(ui, label.id));
+            } else {
+                ui_kit::property_row_with_label(ui, field.label, draw);
+            }
         });
     }
     // Choosing another component chooses its first property of the type
@@ -1514,6 +1536,12 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: Act
             }
         }
     }
+}
+
+/// One control per key, then the key's action lists.
+fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: ActionScope) {
+    values_ui(ui, path, node, cx, scope);
+    let spec = node.spec;
     let cx = &Cx {
         component: None,
         ..*cx
@@ -1635,19 +1663,26 @@ fn actions_ui(ui: &mut egui::Ui, path: &str, list: &mut Vec<Node>, cx: &Cx, scop
     }
     apply(list, change);
     let add = ui.menu_button(Text::VisualScriptAddAction.plain(), |ui| {
-        for spec in ACTIONS {
-            let item = ui.button(spec.title).on_hover_text(about(spec.about));
-            #[cfg(test)]
-            remember(ui, &format!("{path}+{}", spec.name), item.id);
-            if item.clicked() {
-                list.push(new_action(spec, cx.variables, cx.games, cx.functions));
-                ui.close();
-            }
+        if let Some(spec) = action_menu(ui, path) {
+            list.push(new_action(spec, cx.variables, cx.games, cx.functions));
         }
     });
     #[cfg(test)]
     remember(ui, &format!("{path}+"), add.response.id);
     let _ = add;
+}
+
+fn action_menu(ui: &mut egui::Ui, _path: &str) -> Option<&'static Spec> {
+    for spec in ACTIONS {
+        let item = ui.button(spec.title).on_hover_text(about(spec.about));
+        #[cfg(test)]
+        remember(ui, &format!("{_path}+{}", spec.name), item.id);
+        if item.clicked() {
+            ui.close();
+            return Some(spec);
+        }
+    }
+    None
 }
 
 /// A new action naming the first variable, Game Variable or function it
@@ -2320,7 +2355,7 @@ fn value_row(
                     let _ = field;
                 }
                 Expr::Vector(items) => {
-                    for (axis, item) in items.iter_mut().enumerate() {
+                    let draw = |ui: &mut egui::Ui, axis, item: &mut Expr| {
                         let letter = axis_letter(ui, axis);
                         value_ui(
                             ui,
@@ -2330,6 +2365,19 @@ fn value_row(
                             cx,
                             letter,
                         );
+                    };
+                    if cx.inspector {
+                        let width = (ui.available_width() - menu_width).max(menu_width);
+                        ui.vertical(|ui| {
+                            ui.set_width(width);
+                            for (axis, item) in items.iter_mut().enumerate() {
+                                ui.horizontal(|ui| draw(ui, axis, item));
+                            }
+                        });
+                    } else {
+                        for (axis, item) in items.iter_mut().enumerate() {
+                            draw(ui, axis, item);
+                        }
                     }
                 }
                 Expr::Var(name) => {

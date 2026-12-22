@@ -7,6 +7,7 @@
 //! names and types and writes the Lua; [`VisualScript::to_json`] writes the
 //! file back. The editor edits the model.
 use crate::{error, AssetError, MAX_LUA_SOURCE_BYTES};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::fmt::Write as _;
 
@@ -882,6 +883,8 @@ pub struct VisualScript {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Function {
     pub name: String,
+    /// Optional editor coordinates for the function header.
+    pub position: Option<[f32; 2]>,
     pub inputs: Vec<FunctionInput>,
     pub actions: Vec<Node>,
 }
@@ -937,6 +940,9 @@ impl VariableValue {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     pub spec: &'static Spec,
+    /// Optional editor coordinates. The file uses `canvas_position` because
+    /// `spawn` already takes a world-space `position` argument.
+    pub position: Option<[f32; 2]>,
     /// One entry per `spec.fields`; `None` when the key is absent.
     pub args: Vec<Option<Arg>>,
 }
@@ -1073,6 +1079,7 @@ impl Node {
     pub fn new(spec: &'static Spec) -> Self {
         Self {
             spec,
+            position: None,
             args: spec
                 .fields
                 .iter()
@@ -1237,9 +1244,25 @@ fn parse_variable(path: &str, value: &Value) -> Result<Variable> {
     Ok(Variable { name, value })
 }
 
+fn parse_position(path: &str, map: &Map<String, Value>) -> Result<Option<[f32; 2]>> {
+    map.get("canvas_position")
+        .map(|value| {
+            <[f32; 2]>::deserialize(value)
+                .ok()
+                .filter(|pair| pair.iter().all(|v| v.is_finite()))
+                .ok_or_else(|| {
+                    at(
+                        &format!("{path}.canvas_position"),
+                        "expected two finite numbers [x, y]",
+                    )
+                })
+        })
+        .transpose()
+}
+
 fn parse_function(path: &str, value: &Value) -> Result<Function> {
     let map = object(path, value)?;
-    known_keys(path, map, &["name", "inputs", "actions"])?;
+    known_keys(path, map, &["name", "inputs", "actions", "canvas_position"])?;
     let name = map
         .get("name")
         .and_then(Value::as_str)
@@ -1289,6 +1312,7 @@ fn parse_function(path: &str, value: &Value) -> Result<Function> {
         .collect::<Result<_>>()?;
     Ok(Function {
         name,
+        position: parse_position(path, map)?,
         inputs,
         actions,
     })
@@ -1324,9 +1348,10 @@ fn parse_node(path: &str, value: &Value, head: &str, depth: usize) -> Result<Nod
             ),
         )
     })?;
-    let mut allowed = vec![head];
+    let mut allowed = vec![head, "canvas_position"];
     allowed.extend(spec.fields.iter().map(|field| field.key));
     known_keys(path, map, &allowed)?;
+    let position = parse_position(path, map)?;
     for field in spec.fields.iter().filter(|field| field.required) {
         if !map.contains_key(field.key) {
             return Err(at(
@@ -1346,7 +1371,11 @@ fn parse_node(path: &str, value: &Value, head: &str, depth: usize) -> Result<Nod
                 .transpose()?,
         );
     }
-    Ok(Node { spec, args })
+    Ok(Node {
+        spec,
+        position,
+        args,
+    })
 }
 
 fn parse_arg(
@@ -1648,9 +1677,11 @@ impl VisualScript {
             for (index, function) in self.functions.iter().enumerate() {
                 let _ = write!(
                     out,
-                    "    {{\n      \"name\": {},\n",
+                    "    {{\n      \"name\": {}",
                     json_string(&function.name)
                 );
+                write_position(&mut out, ",\n      ", function.position);
+                out.push_str(",\n");
                 if !function.inputs.is_empty() {
                     out.push_str("      \"inputs\": [");
                     for (number, input) in function.inputs.iter().enumerate() {
@@ -1695,6 +1726,17 @@ fn json_number(value: f64) -> String {
     }
 }
 
+fn write_position(out: &mut String, gap: &str, position: Option<[f32; 2]>) {
+    if let Some([x, y]) = position {
+        let _ = write!(
+            out,
+            "{gap}\"canvas_position\": [{}, {}]",
+            json_number(x.into()),
+            json_number(y.into())
+        );
+    }
+}
+
 fn write_nodes(out: &mut String, nodes: &[Node], level: usize, head: &str) {
     if nodes.is_empty() {
         out.push_str("[]");
@@ -1726,6 +1768,7 @@ fn write_node(out: &mut String, node: &Node, level: usize, head: &str) {
         ("{ ".to_owned(), ", ".to_owned(), " }".to_owned())
     };
     let _ = write!(out, "{open}\"{head}\": {}", json_string(node.spec.name));
+    write_position(out, &gap, node.position);
     for (field, arg) in node.spec.fields.iter().zip(&node.args) {
         let Some(arg) = arg else { continue };
         let _ = write!(out, "{gap}\"{}\": ", field.key);
