@@ -87,8 +87,15 @@ before switching.
   applying a saved layout or maximizing another panel leaves popped-out
   windows open; **Save Layout As…** saves a popped-out panel where it
   docks.
-- **Scene**, **Game** and **Agent** cannot pop out yet; they stay in the
-  main window.
+- **Scene** and **Game** pop out too. In the Scene window you orbit,
+  select, drag gizmos and drop assets from **Assets** as in the dock. Play
+  and Stop work from either window. The game's keys, mouse and pointer
+  lock follow the Game window, and **Maximize on Play** leaves the main
+  window's dock alone while Game is out. Agents can read a popped-out
+  view, but the editor cannot screenshot that window. A Scene screenshot
+  is refused until Scene is docked. A Game screenshot is drawn off screen,
+  as it is when the Game view is hidden.
+- **Agent** cannot pop out yet; it stays in the main window.
 - The layout remembers which panels are popped out and their window
   sizes, and opens them again next time. Where the system reports a
   window's position it is kept too. On Wayland the editor cannot place

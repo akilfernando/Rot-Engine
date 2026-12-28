@@ -963,3 +963,11 @@ Profiling and debugging,left out,"Only runs with a logs folder offer the link, s
 Profiling and debugging,not verified,"Attach to Running Game cost: 2.386 ms a frame alone and 2.398 ms with a reader (debug build, headless test app, 600 frames, load 6); not a release build or a real sample",P5B-240,small,open
 Profiling and debugging,left out,"The attached Profiler's Save Capture writes into the game's logs folder with no save dialog (the helper's choice)",P5B-240,small,open
 Build and platforms,not verified,"rot-app now enables rot-support's ipc feature, so rot-player links the Windows ipc dependencies; the Windows build was checked only by hosted CI",P5B-240,small,open
+Editor shell,not verified,"Nobody has worked in a popped-out Scene or Game view in a real window or on a second monitor: orbit, gizmos, drops, Play, pointer lock; tests and one injected ui_drive run only",P5B-248,user,open
+Editor shell,left out,"MCP cannot screenshot a popped-out Scene view: eframe takes no screenshot of a second window, so the capture is refused as viewport_in_own_window until Scene docks",P5B-248,package,open
+Editor shell,flaw,"A popped-out Game view's MCP screenshot is drawn off screen, as for a hidden Game view, not read from its window; it can differ from what the window shows",P5B-248,small,open
+Editor shell,not verified,"Popped-out Scene and Game views on Windows and X11, including the pointer lock sent as a window command; only Wayland and a test renderer ran",P5B-248,user,open
+Editor shell,flaw,"Popping out the Scene view drops one frame with a MultipleViewports notice: the renderer's per-frame claims key on the main window's frame number",P5B-248,small,open
+Editor shell,flaw,"An Assets drag released over a popped-out Scene window is held for one second and placed when the pointer next enters the view; the drop is not at the release point",P5B-248,small,open
+Editor shell,left out,"ui_drive.py cannot click, type in or screenshot a popped-out window: inspection input and screenshots go to the main window; it reads the popped window's labels only",P5B-248,small,open
+Editor shell,not verified,"The Stats overlay, box select, fly mode and sound with a popped-out view were not driven in a test; they share the docked view's code",P5B-248,small,open
