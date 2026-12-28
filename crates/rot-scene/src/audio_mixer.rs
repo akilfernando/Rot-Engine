@@ -373,10 +373,37 @@ impl BusDuck {
     }
 }
 
+/// A named mix: a volume for each bus, by bus ID. A bus added after the
+/// snapshot was made is not in it and keeps its volume when the snapshot is
+/// applied; a bus it names that has since been removed is passed over.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioSnapshot {
+    pub name: String,
+    pub volumes: BTreeMap<String, f32>,
+}
+
+impl AudioSnapshot {
+    /// The volumes of the buses `settings` has, by bus ID.
+    pub fn volumes_in<'a>(
+        &'a self,
+        settings: &'a AudioMixerSettings,
+    ) -> impl Iterator<Item = (&'a str, f32)> + 'a {
+        settings.buses.iter().filter_map(|bus| {
+            self.volumes
+                .get(&bus.id)
+                .map(|volume| (bus.id.as_str(), *volume))
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AudioMixerSettings {
     pub buses: Vec<AudioBus>,
+    /// Named mixes, in the order they were made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub snapshots: Vec<AudioSnapshot>,
 }
 
 /// Committed mixer state for one running game session.
@@ -438,7 +465,10 @@ impl Default for AudioMixerSettings {
         .into_iter()
         .map(|(id, name)| AudioBus::new(id, name))
         .collect();
-        Self { buses }
+        Self {
+            buses,
+            snapshots: Vec::new(),
+        }
     }
 }
 
@@ -545,7 +575,37 @@ impl AudioMixerSettings {
                 "The audio mixer requires Master.".into(),
             ));
         }
-        self.validate_ducks()
+        self.validate_ducks()?;
+        self.validate_snapshots()
+    }
+
+    /// The snapshot called `name`.
+    pub fn snapshot(&self, name: &str) -> Option<&AudioSnapshot> {
+        self.snapshots.iter().find(|snapshot| snapshot.name == name)
+    }
+
+    /// Snapshot names are trimmed, nonempty and unique, and each volume is
+    /// from 0 to 1. A volume for a bus that no longer exists is allowed.
+    fn validate_snapshots(&self) -> Result<(), SceneError> {
+        let mut names = BTreeSet::new();
+        for snapshot in &self.snapshots {
+            let name = snapshot.name.trim();
+            if name.is_empty() || name != snapshot.name || !names.insert(name.to_lowercase()) {
+                return Err(SceneError::Invalid(
+                    "Audio snapshot names must be trimmed, nonempty and unique.".into(),
+                ));
+            }
+            if snapshot
+                .volumes
+                .values()
+                .any(|volume| !(0.0..=1.0).contains(volume))
+            {
+                return Err(SceneError::Invalid(format!(
+                    "Audio snapshot {name:?} volumes must be between 0 and 1."
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// The bus a bus ducks under, by ID.
@@ -750,6 +810,49 @@ mod tests {
             settings.buses[4].name = "Dialogue".into();
         })
         .unwrap();
+    }
+
+    #[test]
+    fn snapshots_are_left_out_when_none_and_named_uniquely_with_volumes_in_range() {
+        let defaults = AudioMixerSettings::default();
+        assert!(!serde_json::to_string(&defaults)
+            .unwrap()
+            .contains("snapshots"));
+        let mut settings = defaults.clone();
+        settings.snapshots.push(AudioSnapshot {
+            name: "Calm".into(),
+            volumes: [("music".into(), 0.4), ("gone".into(), 1.0)].into(),
+        });
+        settings.validate().unwrap();
+        let text = serde_json::to_string(&settings).unwrap();
+        assert!(
+            text.ends_with(r#""snapshots":[{"name":"Calm","volumes":{"gone":1.0,"music":0.4}}]}"#),
+            "{text}"
+        );
+        assert_eq!(
+            serde_json::from_str::<AudioMixerSettings>(&text).unwrap(),
+            settings
+        );
+        // A removed bus is passed over; a bus added since is not named.
+        let calm = settings.snapshot("Calm").unwrap();
+        assert_eq!(
+            calm.volumes_in(&settings).collect::<Vec<_>>(),
+            [("music", 0.4)]
+        );
+        for (name, volume) in [(" Calm", 0.5), ("", 0.5), ("Busy", 1.5), ("Busy", f32::NAN)] {
+            let mut bad = settings.clone();
+            bad.snapshots.push(AudioSnapshot {
+                name: name.into(),
+                volumes: [("music".into(), volume)].into(),
+            });
+            assert!(bad.validate().is_err(), "{name:?} {volume}");
+        }
+        let mut twice = settings.clone();
+        twice.snapshots.push(AudioSnapshot {
+            name: "calm".into(),
+            volumes: BTreeMap::new(),
+        });
+        assert!(twice.validate().is_err());
     }
 
     #[test]
