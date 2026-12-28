@@ -24,6 +24,8 @@ Steps (run in order):
     shot:NAME          save NAME.png
     labels:NAME        save NAME-labels.json (every visible label, role and bounds)
     tabwalk:40         press Tab N times and save the focus order to tabwalk.json
+    windows:NAME       save NAME-windows.json (each of the editor's windows) and stop
+                       unless every one is on workspace 2
     resize:1600x1000   resize the test window
     down:X,Y           move the pointer to X,Y (points) and press the primary button
     move:X,Y           move the pointer to X,Y, holding any pressed button
@@ -34,6 +36,10 @@ shortcuts ignore input without it. Pass --env ROT_EDITOR_DRIVEN_FOCUS=1 when
 a step must type or click in the Game view during Play or press a shortcut:
 an inspection build then counts its window as focused.
 
+Pass --isolate-windows when a step opens a second native window (Pop Out):
+the editor gets a class of its own for the run and a window rule sends every
+window of that class to workspace 2, silently and without focus.
+
 Output goes to --out (default target/ui/<timestamp>). View the PNGs before
 calling a UI change done. Only standard-library Python is needed.
 """
@@ -42,6 +48,7 @@ import json
 import os
 import shlex
 import shutil
+import secrets
 import socket
 import struct
 import subprocess
@@ -50,6 +57,7 @@ import time
 from pathlib import Path
 
 APP_CLASS = "org.rot.editor"
+RULE_TAG = "rot-ui-drive"
 MODS = dict(alt=False, ctrl=False, shift=False, mac_cmd=False, command=False)
 NVIDIA_ICD = "/usr/share/vulkan/icd.d/nvidia_icd.json"
 
@@ -194,7 +202,7 @@ class Editor:
     """One owned editor process. Use as a context manager; it always cleans up."""
 
     def __init__(self, binary, out, scene=None, lease=120, env=None, foreground=False, prefs=None,
-                 in_place=False):
+                 in_place=False, isolate=False):
         self.binary = Path(binary).resolve(strict=True)
         self.binary_stat = self.binary.stat()
         self.out = Path(out).absolute()  # the compositor starts the editor from its own cwd
@@ -206,6 +214,10 @@ class Editor:
         self.lease, self.extra_env, self.foreground, self.prefs = lease, env or {}, foreground, prefs
         self.pid = self.sock = self.before = None
         self.actions = []
+        # A class of the run's own, so a rule can place every window it opens.
+        self.token = secrets.token_hex(4) if isolate else None
+        self.app_class = f"{APP_CLASS}.test-{self.token}" if isolate else APP_CLASS
+        self.rule = None
 
     def launch_env(self):
         """The editor's private environment. Mute Audio is always on: a driven
@@ -218,6 +230,8 @@ class Editor:
         if os.path.exists(NVIDIA_ICD):
             env["VK_DRIVER_FILES"] = NVIDIA_ICD
         env.update(self.extra_env)
+        if self.token:
+            env["EGUI_INSPECTION_APP_ID"] = self.app_class
         env["ROT_EDITOR_MUTE_AUDIO"] = "1"
         # Players beside Play: a driven editor starts every extra player
         # headless, so no game window ever opens on the desktop.
@@ -248,6 +262,8 @@ class Editor:
                 raise SystemExit("Hidden-workspace launch needs Hyprland. Use --foreground when the user is away.")
             if self.before["workspace"] == 2:
                 raise SystemExit("Workspace 2 is in use as the hidden test workspace; switch away first.")
+            if self.token:
+                self.add_window_rule()
             hypr_eval("hl.exec_cmd(" + json.dumps(shlex.join(argv)) +
                       ',{workspace="2 silent",no_initial_focus=true,float=true,render_unfocused=true})')
         deadline = time.monotonic() + 30
@@ -272,18 +288,51 @@ class Editor:
             while not window and time.monotonic() < deadline:
                 window = self._window()
                 time.sleep(0.15)
-            if not window or window["workspace"]["id"] != 2 or window["class"] != APP_CLASS:
+            if not window or window["workspace"]["id"] != 2 or window["class"] != self.app_class or (
+                    self.token and not any(tag.startswith(RULE_TAG) for tag in window.get("tags", []))):
                 self.cleanup()
                 raise SystemExit(f"Test window is not isolated on workspace 2: {window}")
         return self
 
     def __exit__(self, *_):
         (self.out / "actions.json").write_text(json.dumps(self.actions, indent=1))
+        stray = []
+        if self.pid and not self.foreground and shutil.which("hyprctl"):
+            stray = [w for w in self.windows() if w["workspace"]["id"] != 2]
         self.cleanup()
+        if stray:
+            print(f"error: a test window left workspace 2: {stray}", file=sys.stderr)
         if self.before and desktop() != self.before:
             print("warning: the active workspace or window changed during the run", file=sys.stderr)
 
+    def add_window_rule(self):
+        """Send every window of this run's class to workspace 2, silently."""
+        pattern = "^" + self.app_class.replace(".", "\\\\.") + "$"
+        hypr_eval(f'rot_ui_drive_rules = rot_ui_drive_rules or {{}}; rot_ui_drive_rules["{self.token}"] = '
+                  f'hl.window_rule({{name = "rot-ui-drive-{self.token}", match = {{class = "{pattern}"}}, '
+                  f'workspace = "2 silent", no_initial_focus = true, float = true, '
+                  f'render_unfocused = true, tag = "+{RULE_TAG}"}})')
+        self.rule = self.token
+
+    def remove_window_rule(self):
+        if self.rule:
+            hypr_eval(f'local r = rot_ui_drive_rules["{self.rule}"]; if r then r:set_enabled(false) end; '
+                      f'rot_ui_drive_rules["{self.rule}"] = nil')
+            self.rule = None
+
+    def windows(self):
+        return [w for w in hypr("clients") if w["pid"] == self.pid]
+
+    def dump_windows(self, name):
+        rows = [dict(cls=w["class"], title=w["title"], workspace=w["workspace"]["id"], at=w["at"],
+                     size=w["size"], tags=w.get("tags", [])) for w in self.windows()]
+        (self.out / f"{name}-windows.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False))
+        print(json.dumps(rows))
+        if not self.foreground and any(row["workspace"] != 2 for row in rows):
+            raise SystemExit(f"A test window is not on workspace 2: {rows}")
+
     def cleanup(self):
+        self.remove_window_rule()
         if self.sock:
             self.sock.close()
             self.sock = None
@@ -302,7 +351,8 @@ class Editor:
         self.pid = None
 
     def _window(self):
-        return next((w for w in hypr("clients") if w["pid"] == self.pid), None)
+        return next((w for w in hypr("clients") if w["pid"] == self.pid and w["class"] == self.app_class),
+                    next((w for w in hypr("clients") if w["pid"] == self.pid), None))
 
     def _exact(self, count):
         data = b""
@@ -426,7 +476,7 @@ class Editor:
         return order
 
     def resize(self, width, height):
-        hypr_eval(f'for _,w in ipairs(hl.get_windows({{class="{APP_CLASS}"}})) do if w.pid=={self.pid} then '
+        hypr_eval(f'for _,w in ipairs(hl.get_windows({{class="{self.app_class}"}})) do if w.pid=={self.pid} then '
                   f'hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height},relative=false}})) end end')
         time.sleep(0.5)
 
@@ -452,6 +502,8 @@ class Editor:
             print(self.shot(value))
         elif kind == "labels":
             self.dump_labels(value)
+        elif kind == "windows":
+            self.dump_windows(value)
         elif kind == "tabwalk":
             for entry in self.tab_walk(int(value)):
                 print(entry)
@@ -493,11 +545,13 @@ def main():
                         help="open a normal, focused window instead of hidden workspace 2 (only when the user is away)")
     parser.add_argument("--in-place", action="store_true",
                         help="open the scene file itself instead of a disposable copy")
+    parser.add_argument("--isolate-windows", action="store_true",
+                        help="give the run its own window class and send all its windows to workspace 2")
     args = parser.parse_args()
     out = Path(args.out or f"target/ui/{time.strftime('%Y%m%d-%H%M%S')}")
     env = dict(item.split("=", 1) for item in args.env)
     with Editor(args.binary, out, args.scene, args.lease, env, args.foreground, args.prefs,
-                args.in_place) as editor:
+                args.in_place, args.isolate_windows and not args.foreground) as editor:
         if editor.before is not None:
             width, height = args.size.lower().split("x")
             editor.resize(int(width), int(height))
