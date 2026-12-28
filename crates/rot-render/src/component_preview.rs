@@ -438,6 +438,12 @@ impl ComponentPreview {
         self
     }
 
+    /// The objects' layers this view draws with; none in a scene whose
+    /// cameras and lights leave no layer out.
+    pub fn object_layers(&self) -> Option<&rot_scene::camera_culling::ObjectLayers> {
+        self.object_layers.as_deref()
+    }
+
     pub(crate) fn draw_scene(&self) -> DrawScene<'_> {
         DrawScene {
             scene: &self.scene,

@@ -233,6 +233,8 @@ impl CaptureGpu {
                 exposure_stops: 0.0,
             };
             packet.fog = None;
+            // A bake lights every layer, as Baked Lighting does.
+            packet.lighting.light_every_layer();
             packet.post_process = None;
             packet.screen_color = None;
             while self.shared.prepare_assets(device, queue, [&packet]) {

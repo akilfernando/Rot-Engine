@@ -98,6 +98,7 @@ fn softness_reaches_the_shader_inputs_and_zero_keeps_them_off() {
         depth_bias_texels: 1.0,
         normal_bias_texels: 0.0,
         softness,
+        excluded_layers: 0,
     };
     // Zero is today's 3x3 filter: the shader's branch reads a zero radius.
     assert_eq!(

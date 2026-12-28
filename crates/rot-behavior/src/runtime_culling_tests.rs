@@ -232,3 +232,29 @@ fn a_script_sets_affects_layers_by_name_or_mask_and_reads_them_back() {
             }
         )));
 }
+
+#[test]
+fn an_object_a_script_moves_to_another_layer_is_lit_by_its_new_layer() {
+    // No camera hides a layer; only the lamp leaves Weapon out.
+    let scene = with_script(
+        lit_scene(!(1 << WEAPON)),
+        r#"return {
+    on_update = function(o, props, dt, host)
+        if host.frame() == 2 then
+            host.find("shield"):set_layer("Weapon")
+            host.self:set_layer("Default")
+        end
+    end,
+}"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = play(&mut engine, &scene);
+    let layers = |runtime: &Runtime| {
+        let layers = runtime.draw_frame().object_layers().unwrap();
+        ["sword", "shield"].map(|object| layers.layer_of(object))
+    };
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(layers(&runtime), [WEAPON, 0]);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(layers(&runtime), [0, WEAPON]);
+}
