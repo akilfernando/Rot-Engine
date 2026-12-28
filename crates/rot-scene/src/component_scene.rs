@@ -245,6 +245,11 @@ pub struct TransformOrthographic {
     /// Slide across and up to keep an object in view, for 2D games.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow: Option<crate::camera_follow_2d::CameraFollow2d>,
+    /// Draw from a position rounded to whole drawn pixels, so sprites and
+    /// tiles do not shimmer as the view scrolls. Drawing only: the camera's
+    /// position, what scripts read and what is saved are unchanged.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub snap_to_pixels: bool,
 }
 
 impl TransformOrthographic {
@@ -256,6 +261,7 @@ impl TransformOrthographic {
             clip,
             look_at: None,
             follow: None,
+            snap_to_pixels: false,
         }
     }
 }

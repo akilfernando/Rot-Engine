@@ -828,6 +828,8 @@ pub struct HierarchyDraw {
     camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
     /// Cameras that hide a layer, sorted by ID.
     camera_culling: Option<Arc<[crate::camera_culling::CameraCulling]>>,
+    /// Orthographic cameras with Snap to Pixels, sorted by ID.
+    pixel_snap: Option<Arc<[Arc<str>]>>,
     matrices: Arc<Vec<Mat4>>,
     lighting: Arc<Lighting>,
     player_view: Option<ResolvedPlayerView>,
@@ -893,6 +895,7 @@ impl HierarchyDraw {
             post_volumes: Vec::new(),
             camera_looks: None,
             camera_culling: None,
+            pixel_snap: None,
             light_probes: Vec::new(),
             light_probe_volumes: Vec::new(),
             has_attached_lights: false,
@@ -931,6 +934,12 @@ impl HierarchyDraw {
     /// [`crate::camera_culling::hidden_of`].
     pub fn camera_culling(&self) -> &[crate::camera_culling::CameraCulling] {
         self.camera_culling.as_deref().unwrap_or_default()
+    }
+
+    /// Orthographic cameras with Snap to Pixels, sorted by ID for
+    /// [`crate::camera_screen::snaps_to_pixels`].
+    pub fn pixel_snap(&self) -> &[Arc<str>] {
+        self.pixel_snap.as_deref().unwrap_or_default()
     }
 
     pub fn attached_lighting(&self) -> Option<&Lighting> {
@@ -991,6 +1000,7 @@ impl HierarchyDraw {
             post_volumes: Vec::new(),
             camera_looks: None,
             camera_culling: None,
+            pixel_snap: None,
             light_probes: Vec::new(),
             light_probe_volumes: Vec::new(),
             has_attached_lights: true,
@@ -1021,6 +1031,7 @@ impl HierarchyDraw {
             post_volumes: Vec::new(),
             camera_looks: None,
             camera_culling: None,
+            pixel_snap: None,
             light_probes: Vec::new(),
             light_probe_volumes: Vec::new(),
             has_attached_lights: true,
@@ -1213,6 +1224,7 @@ pub struct ComponentDrawPlan {
     probe_owners: Vec<(usize, usize, bool)>,
     camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
     camera_culling: Option<Arc<[crate::camera_culling::CameraCulling]>>,
+    pixel_snap: Option<Arc<[Arc<str>]>>,
     cameras: BTreeMap<String, RuntimeCamera>,
     chase_cameras: Vec<PlannedChaseCamera>,
     look_at_cameras: Vec<PlannedLookAt>,
@@ -1320,6 +1332,7 @@ impl ComponentDrawPlan {
     ) -> HierarchyDraw {
         draw.camera_looks.clone_from(&self.camera_looks);
         draw.camera_culling.clone_from(&self.camera_culling);
+        draw.pixel_snap.clone_from(&self.pixel_snap);
         for &(owner, slot, initially_enabled) in &self.probe_owners {
             let part = &scene.objects[owner].components[slot];
             if !enabled.map_or(initially_enabled, |flags| flags[owner]) {
@@ -1793,6 +1806,7 @@ impl ComponentDrawPlan {
             probe_owners,
             camera_looks: crate::camera_post::camera_looks(scene),
             camera_culling: crate::camera_culling::camera_culling(scene),
+            pixel_snap: crate::camera_screen::pixel_snap_cameras(scene),
             cameras,
             chase_cameras,
             look_at_cameras,

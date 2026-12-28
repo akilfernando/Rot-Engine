@@ -1976,6 +1976,8 @@ struct DrawScene<'a> {
     object_layers: Option<&'a rot_scene::camera_culling::ObjectLayers>,
     /// The layers the camera this view draws hides; 0 for the Scene view.
     hidden_layers: u32,
+    /// The camera this view draws has Snap to Pixels.
+    snaps_to_pixels: bool,
 }
 
 impl<'a> From<&'a Scene> for DrawScene<'a> {
@@ -2013,6 +2015,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             camera_culling: &[],
             object_layers: None,
             hidden_layers: 0,
+            snaps_to_pixels: false,
         }
     }
 }
@@ -2092,6 +2095,11 @@ impl<'a> DrawScene<'a> {
                 .and_then(|id| rot_scene::camera_post::look_of(self.camera_looks, id)),
             camera_key: hasher.finish(),
             hidden_layers: rot_scene::camera_culling::hidden_of(self.camera_culling, camera),
+            snaps_to_pixels: rot_scene::camera_screen::snaps_to_pixels(
+                self.prepared
+                    .map_or(&[], rot_scene::HierarchyDraw::pixel_snap),
+                camera,
+            ),
             ..self
         }
     }
@@ -3468,7 +3476,13 @@ fn render_draw_scene_to(
                 .and_then(|(content, has_bars)| {
                     player_content = Some(content);
                     paint_bars = has_bars;
-                    transform_camera_matrices(camera, aspect)
+                    // Snap to Pixels: the grid of the pixels this content is
+                    // drawn at, a fixed resolution's or the screen's.
+                    let drawn = match navigation.fixed_resolution {
+                        Some(size) => Some(fixed_draw_size(size, surface.rect, content)),
+                        None => game_screen_pixels(content, ui.ctx().pixels_per_point()),
+                    };
+                    transform_camera_matrices(snapped_pose(&draw, camera, drawn), aspect)
                 })
                 .map(|matrices| (matrices, transform_camera_eye_mode(camera)))
         } else {
@@ -5264,6 +5278,19 @@ fn fixed_draw_size(size: [u32; 2], rect: egui::Rect, draw: egui::Rect) -> [u32; 
         (draw.width() * scale[0]).round().max(1.) as u32,
         (draw.height() * scale[1]).round().max(1.) as u32,
     ]
+}
+
+/// The pose a view draws from: rounded to the grid of its `drawn` pixels
+/// when its camera has Snap to Pixels, otherwise `camera` as it is.
+fn snapped_pose(
+    draw: &DrawScene<'_>,
+    camera: rot_scene::component_scene::TransformCameraPose,
+    drawn: Option<[u32; 2]>,
+) -> rot_scene::component_scene::TransformCameraPose {
+    match drawn.filter(|_| draw.snaps_to_pixels) {
+        Some(drawn) => rot_scene::camera_screen::snap_to_pixels(camera, drawn),
+        None => camera,
+    }
 }
 
 /// A fixed Game resolution for one scene image.

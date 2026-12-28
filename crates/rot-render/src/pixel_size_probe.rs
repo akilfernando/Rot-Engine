@@ -256,3 +256,195 @@ fn pixel_size_gpu_probe() {
         report.join(", ")
     );
 }
+
+/// A component scene: an orthographic camera at `x`, 18 units high (0.1 a
+/// pixel at 320 × 180), with Snap to Pixels when `snap`, over a red square
+/// whose left edge is 0.6 of a pixel right of a pixel edge.
+fn snapping_frame(x: f32, snap: bool) -> SceneDrawFrame {
+    use rot_scene::component_scene::{
+        CameraView, Component, ComponentInstance, ComponentScene, Geometry, ObjectNode,
+        OrthographicClip, TransformLens, TransformOrthographic,
+    };
+    let object = |id: &str, translation: [f32; 3], scale: [f32; 3], kind| ObjectNode {
+        id: id.into(),
+        name: id.into(),
+        enabled: true,
+        parent: None,
+        transform: rot_scene::Transform {
+            translation,
+            scale,
+            ..Default::default()
+        },
+        tags: Vec::new(),
+        layer: 0,
+        layer_generation: 0,
+        components: vec![ComponentInstance {
+            id: format!("{id}-part"),
+            enabled: true,
+            kind,
+        }],
+    };
+    let mut lens = TransformOrthographic::new(
+        SIZE[1] as f32 * 0.1,
+        None,
+        OrthographicClip {
+            near: 0.1,
+            far: 100.,
+        },
+    );
+    lens.snap_to_pixels = snap;
+    let mut scene =
+        ComponentScene::from_legacy(&rot_scene::Session::new(Scene::empty("pixel-snap")).unwrap())
+            .unwrap();
+    scene.materials.insert(
+        "red".into(),
+        OpaqueMaterial {
+            response: MaterialResponse::Unlit,
+            tint: [0.9, 0.1, 0.05],
+            ..Default::default()
+        },
+    );
+    scene.objects.push(object(
+        "camera",
+        [x, 0.0, 5.0],
+        [1.0; 3],
+        Component::Camera {
+            view: CameraView::Transform(TransformLens::Orthographic(lens)),
+            priority: 0,
+            output: None,
+            post_processing: Default::default(),
+            hidden_layers: 0,
+        },
+    ));
+    scene.objects.push(object(
+        "square",
+        [0.26, 0.2, 0.0],
+        [0.4, 0.4, 0.2],
+        Component::MeshRenderer {
+            geometry: Geometry::Cube,
+            material: Some("red".into()),
+            lod_levels: Vec::new(),
+            tint: [1.; 4],
+            cast_shadows: Default::default(),
+            is_static: false,
+        },
+    ));
+    scene.gameplay_camera = Some("camera-part".into());
+    let frame =
+        rot_scene::ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
+    assert!(
+        frame.transform_camera().is_some(),
+        "the camera is the game's"
+    );
+    frame
+}
+
+/// Draw `frame` through the Pixel Size path from its own camera.
+fn draw_frame(harness: &Harness, frame: &SceneDrawFrame) -> Vec<u8> {
+    for _ in 0..8 {
+        let mut receipt = FrameReceipt::default();
+        let pixels = harness.composite(true, |ui| {
+            egui::CentralPanel::no_frame().show(ui, |ui| {
+                let window = ui.max_rect();
+                let fitted = pixel_size_layout(window, ui.ctx().pixels_per_point(), SIZE).unwrap();
+                let mut child =
+                    ui.new_child(egui::UiBuilder::new().id_salt("game").max_rect(fitted.rect));
+                let mut navigation = NavigationOptions {
+                    view_key: ViewKey::Game,
+                    show_controls: false,
+                    player_view: true,
+                    fixed_resolution: Some(SIZE),
+                    pixel_perfect: true,
+                    ..Default::default()
+                };
+                let mut surface =
+                    allocate_viewport(&mut child, frame.scene(), &[], &mut navigation);
+                surface.set_transform_camera(frame.transform_camera());
+                receipt = render_game_draw_frame(
+                    &mut child,
+                    frame,
+                    &[],
+                    &BTreeMap::new(),
+                    &BTreeMap::new(),
+                    &mut navigation,
+                    surface,
+                )
+                .receipt;
+            });
+        });
+        if receipt.is_fresh_painted() {
+            return pixels;
+        }
+    }
+    panic!("the snapped view never painted");
+}
+
+/// The left edge of the red square, in window pixels, on its middle row.
+fn square_left(pixels: &[u8], window: [u32; 2]) -> u32 {
+    let y = window[1] / 2 - 4;
+    (0..window[0])
+        .find(|&x| {
+            let [r, g, _] = at(pixels, window[0], x, y);
+            r > 200 && g < 150
+        })
+        .unwrap_or_else(|| panic!("no red on row {y}"))
+}
+
+#[test]
+#[ignore = "offscreen Vulkan: Snap to Pixels moves the drawn view in whole pixels"]
+fn pixel_snap_gpu_probe() {
+    // Two times: one drawn pixel is two window pixels.
+    let window = [640, 360];
+    let harness = Harness::new(window, 1);
+    let still = draw_frame(&harness, &snapping_frame(0.0, true));
+    let left = square_left(&still, window);
+    let mut steps = Vec::new();
+    // A camera moved by a fifth of a pixel at a time.
+    for step in 1..=10 {
+        let x = step as f32 * 0.02;
+        let frame = snapping_frame(x, true);
+        let image = draw_frame(&harness, &frame);
+        // What scripts read is where the camera is, not where it is drawn.
+        assert_eq!(frame.transform_camera().unwrap().eye[0], x);
+        // The view moves a whole drawn pixel at the half-pixel mark and
+        // otherwise not at all: the image is the still one, or shifted by
+        // exactly one drawn pixel.
+        let pixels = (x / 0.1).round() as u32;
+        assert_eq!(
+            square_left(&image, window),
+            left - 2 * pixels,
+            "camera at {x}"
+        );
+        if pixels == 0 {
+            assert!(
+                image == still,
+                "a fraction of a pixel changed the image at {x}"
+            );
+        } else {
+            let row = (window[0] * 4) as usize;
+            let shift = (2 * pixels * 4) as usize;
+            for (shown, before) in image.chunks(row).zip(still.chunks(row)) {
+                assert!(
+                    shown[..row - shift] == before[shift..],
+                    "camera at {x}: not the still image moved {pixels} pixels"
+                );
+            }
+        }
+        steps.push(pixels);
+    }
+    // Without Snap to Pixels a fifth of a pixel already moves the square's
+    // edge across a pixel centre: the image changes where the snapped one
+    // did not.
+    assert!(
+        draw_frame(&harness, &snapping_frame(0.0, false)) == still,
+        "at a whole pixel both draw the same"
+    );
+    assert!(
+        draw_frame(&harness, &snapping_frame(0.02, false)) != still,
+        "the probe would pass without Snap to Pixels"
+    );
+    eprintln!(
+        "GPU probe: pixel_snap_gpu_probe passed (square left edge {left} at x 0; \
+         snapped pixel steps {steps:?}; unsnapped sub-pixel moves change the image)"
+    );
+}
