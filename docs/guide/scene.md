@@ -572,13 +572,15 @@ untick the layer under **Culling Layers**. The camera, its **Viewport**
 region, its **Render Texture** and **Camera Preview** stop drawing those
 objects, their shadows and their particles.
 Other cameras and the **Scene** view still draw them. Lights, the Canvas
-and debug shapes are never hidden.
+and debug shapes are never hidden; a hidden object's own light still
+shines. To keep a light off some objects, see
+[Light only some objects](look.md#light-only-some-objects).
 
 Each Culling Layers change is one Undo step. The camera stores the layers
 it hides, so a layer you add later is drawn until you untick it. Deleting
 a layer shows its objects again everywhere and clears it from cameras in
-the open scene. In **Play**, `object:set_layer` moves an object between
-layers from the next frame. A render texture's cycle check still reads
+the open scene, and its lights reach that slot again. In **Play**,
+`object:set_layer` moves an object between layers from the next frame. A render texture's cycle check still reads
 only **Exclude Object**: hiding a monitor's layer does not stop a cycle
 report, so exclude the monitor itself.
 

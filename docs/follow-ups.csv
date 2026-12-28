@@ -1150,3 +1150,10 @@ Input,left out,"Play Checks run with Neutral labels and no string table, so a sc
 Input,left out,Prompts in a Text follow the main player; a Text cannot show gamepad slot 2's prompt without a script,P5B-265,small,open
 Game view and Play,flaw,"A key pressed while the game worker holds the input lock is refused as Busy and the Game view loses control until clicked; seen once in a loaded gate; a test pins no retry (P4-08b)",P5B-265,small,open
 Editor shell,flaw,Flaky under load: manual_script_starter_cancels_native_close_until_both_worker_and_recovery_finish failed once; its held recovery step gives up after 10 s,P5B-265,small,open
+Lighting and shadows,left out,"Baked Lighting, Light Probes, Light Probe Volumes and Reflection Probes ignore a light's Affects Layers, so a bake can add its bounce to an object the light leaves out",P5B-269,package,open
+Lighting and shadows,left out,"Fog, the sky's sun disc and the Cascades debug view do not read a sun's Affects Layers",P5B-269,small,open
+Lighting and shadows,left out,Affects Layers is not in multi-select editing and Play Values does not show it; Apply to Scene does save a value a script set,P5B-269,small,open
+Lighting and shadows,left out,"A light still takes a place in the clusters (64 lights each) near objects it leaves out, and a Sun or shadow map is still fitted to casters it leaves out",P5B-269,small,open
+Lighting and shadows,flaw,"A change to only the fifth or later local light (colour, range, layers) does not tell TAA's still test or auto exposure that the picture changed; older than P5B-269",P5B-269,small,open
+Lighting and shadows,not verified,The many-lights scene cost of Affects Layers was timed only on Intel in a debug build under load 4-7 (median 4.52 ms before and after); not on NVIDIA or AMD,P5B-269,small,open
+Lighting and shadows,not verified,Nobody has limited a light to a layer and looked at the result by hand,P5B-269,user,open
