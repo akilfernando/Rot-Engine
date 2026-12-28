@@ -36,11 +36,20 @@ fn faded(edit: impl FnOnce(&mut Timeline)) -> ComponentScene {
         ..Timeline::default()
     };
     edit(&mut timeline);
+    directed(timeline, Vec::new())
+}
+
+/// A scene with `timeline` on "director" and `others` after it.
+fn directed(
+    timeline: Timeline,
+    others: Vec<rot_scene::component_scene::ObjectNode>,
+) -> ComponentScene {
     let mut scene = base_scene();
     scene.objects.push(holder(
         "director",
         vec![timeline_part("director-timeline", timeline)],
     ));
+    scene.objects.extend(others);
     scene.validate().unwrap();
     scene
 }
@@ -209,4 +218,134 @@ fn a_fade_is_picture_only_and_continues_the_same_after_a_load() {
             unbroken[90 + offset]
         );
     }
+}
+
+/// A Timeline on "director" with an effect over 1..2 s on the "sparks"
+/// Particle System, which emits one particle a tick that lives 5 s and
+/// does not play by itself.
+fn sparking(edit: impl FnOnce(&mut Timeline)) -> ComponentScene {
+    use rot_scene::timeline_cues::TimelineEffect;
+    let mut timeline = Timeline {
+        duration: 4.0,
+        effects: vec![TimelineEffect {
+            system: "sparks".into(),
+            start: 1.0,
+            end: Some(2.0),
+        }],
+        ..Timeline::default()
+    };
+    edit(&mut timeline);
+    let emitter = holder(
+        "emitter",
+        vec![ComponentInstance {
+            id: "sparks".into(),
+            enabled: true,
+            kind: Component::ParticleSystem(rot_scene::particles::ParticleSystem {
+                play_on_start: false,
+                emission_rate: 60.0,
+                start_lifetime: [5.0; 2],
+                ..Default::default()
+            }),
+        }],
+    );
+    directed(timeline, vec![emitter])
+}
+
+fn live(runtime: &Runtime) -> usize {
+    runtime
+        .draw_frame()
+        .particles()
+        .map_or(0, |frame| frame.particles.len())
+}
+
+/// Live particles after each tick of `scene`.
+fn counts(scene: &ComponentScene, ticks: usize) -> Vec<usize> {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(scene, 0).unwrap();
+    (0..ticks)
+        .map(|_| {
+            engine.step(&mut runtime).unwrap();
+            live(&runtime)
+        })
+        .collect()
+}
+
+fn rising(counts: &[usize]) -> bool {
+    counts.windows(2).all(|pair| pair[1] > pair[0])
+}
+
+#[test]
+fn an_effect_starts_its_system_from_empty_and_its_end_lets_particles_live_out() {
+    let seen = counts(&sparking(|_| {}), 200);
+    assert!(seen[..60].iter().all(|&n| n == 0), "nothing before 1 s");
+    assert!(
+        seen[61] > 0 && rising(&seen[61..119]),
+        "{:?}",
+        &seen[58..70]
+    );
+    let at_end = seen[121];
+    assert!(at_end > 40, "about a second of particles: {at_end}");
+    // Emission stopped at 2 s; the particles live out their 5 s.
+    assert!(
+        seen[121..200].iter().all(|&n| n == at_end),
+        "{:?}",
+        &seen[115..130]
+    );
+    // Without an end the effect runs to the Timeline's end, then stops.
+    let seen = counts(&sparking(|t| t.effects[0].end = None), 300);
+    assert!(rising(&seen[61..239]), "{:?}", &seen[230..245]);
+    assert!(seen[241..300].iter().all(|&n| n == seen[241]));
+}
+
+#[test]
+fn a_loop_and_a_scrub_before_the_start_clear_the_effect() {
+    // Looping every 3 s: the wrap clears the system and 1 s on it starts
+    // again from empty.
+    let seen = counts(
+        &sparking(|t| {
+            t.duration = 3.0;
+            t.looping = true;
+        }),
+        330,
+    );
+    assert!(seen[179] > 40, "{:?}", &seen[175..185]);
+    // The 3 s loop wraps on the tick after 180 sixtieths add up to 3 s.
+    assert!(
+        seen[182..240].iter().all(|&n| n == 0),
+        "the wrap clears it: {:?}",
+        &seen[178..185]
+    );
+    assert!(
+        seen[243] > 0 && rising(&seen[243..299]),
+        "{:?}",
+        &seen[238..250]
+    );
+
+    // At 1.5 s a script moves the playhead to 0.5 s: emptied at once, and
+    // it starts again when playback reaches 1 s.
+    let mut scene = sparking(|_| {});
+    script(
+        &mut scene,
+        "director",
+        r#"local ticks = 0
+return {
+    on_update = function(o, props, dt, host)
+        ticks = ticks + 1
+        local timeline = host.self:component("Timeline")
+        if ticks == 90 then timeline:set_time(0.5) end
+        if ticks == 150 then timeline:set_time(1.5) end
+    end,
+}"#,
+    );
+    let seen = counts(&scene, 200);
+    assert!(seen[89] > 20);
+    assert!(seen[90..120].iter().all(|&n| n == 0), "{:?}", &seen[88..95]);
+    assert!(seen[121] > 0);
+    // A jump into the effect plays it from empty at the jump.
+    assert!(seen[149] > seen[151], "{:?}", &seen[147..155]);
+    assert!(
+        seen[150] <= 2 && rising(&seen[150..170]),
+        "{:?}",
+        &seen[147..155]
+    );
 }

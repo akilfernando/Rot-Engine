@@ -24,6 +24,7 @@ pub(super) struct Trace {
     pub animations: Vec<usize>,
     pub clips: Vec<usize>,
     pub property_tracks: Vec<usize>,
+    pub effects: Vec<usize>,
 }
 
 /// Why an edit cannot be written to a Timeline file.
@@ -280,6 +281,22 @@ impl TimelineSequence {
                 })
             },
         )?;
+        let effects = merge(
+            &self.effects,
+            &trace.effects,
+            &before.effects,
+            &edited.effects,
+            |effect, was| {
+                Ok(crate::timeline_cues::TimelineEffect {
+                    system: component_slot(
+                        &effect.system,
+                        "particle_system",
+                        was.map(|was| was.system.as_str()),
+                    )?,
+                    ..effect.clone()
+                })
+            },
+        )?;
         let sequence = Self {
             duration: edited.duration,
             tracks,
@@ -291,6 +308,7 @@ impl TimelineSequence {
             clips,
             property_tracks,
             fades: edited.fades.clone(),
+            effects,
         };
         sequence.validate().map_err(|error| {
             FileEditError::Refused(match error {

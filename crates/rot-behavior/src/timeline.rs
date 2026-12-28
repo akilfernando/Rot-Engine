@@ -15,6 +15,7 @@ use rot_scene::Transform;
 
 use super::animator::{AnimatorWrite, ResolvedAnimatorMode, ResolvedComponentAnimation};
 use super::lua_component::CallbackWrites;
+use super::particles::{Action as ParticleAction, Command as ParticleCommand};
 use super::runtime_camera::{raise_camera, CameraSwitch};
 use super::same_transform;
 use super::timeline_property::{self, Present, PropertySlot, PropertyWrites};
@@ -323,6 +324,62 @@ fn sound_clip(
     }
 }
 
+/// What a Timeline's effects ask of their Particle Systems as playback
+/// moves from `before`, the time they were last placed at (`None` at the
+/// start and after a jump or a stop), to `now`. Playing on into an effect
+/// starts its system from empty; playing on past its end stops emitting
+/// and lets the particles live out. After a loop's wrap or a jump, a
+/// system inside its effect plays from empty at the new time and one
+/// outside is emptied.
+fn effect_commands(
+    timeline: &Timeline,
+    (before, continuous, wrapped, now): (Option<f64>, bool, bool, f64),
+    out: &mut Vec<ParticleCommand>,
+) {
+    use rot_scene::timeline_cues::Stretch::{After, Before, During};
+    for effect in &timeline.effects {
+        let mut push = |action| {
+            out.push(ParticleCommand {
+                id: effect.system.clone(),
+                action,
+            })
+        };
+        let is = effect.stretch(now, timeline.duration);
+        match before.map(|before| effect.stretch(before, timeline.duration)) {
+            Some(was) if continuous && !wrapped => match (was, is) {
+                (Before, During) => push(ParticleAction::Restart),
+                (Before, After) => {
+                    push(ParticleAction::Restart);
+                    push(ParticleAction::Stop);
+                }
+                (During, After) => push(ParticleAction::Stop),
+                _ => {}
+            },
+            Some(_) if continuous => match is {
+                Before => push(ParticleAction::Clear),
+                During => push(ParticleAction::Restart),
+                After => {
+                    push(ParticleAction::Restart);
+                    push(ParticleAction::Stop);
+                }
+            },
+            was => match is {
+                During => push(ParticleAction::Restart),
+                Before | After if was.is_some() => push(ParticleAction::Clear),
+                Before | After => {}
+            },
+        }
+    }
+}
+
+/// Empty every system a Timeline's effects play.
+fn clear_effects(timeline: &Timeline, out: &mut Vec<ParticleCommand>) {
+    out.extend(timeline.effects.iter().map(|effect| ParticleCommand {
+        id: effect.system.clone(),
+        action: ParticleAction::Clear,
+    }));
+}
+
 /// What a script asked of a timeline during a tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum TimelineCommand {
@@ -353,6 +410,9 @@ pub(crate) struct TimelineState {
     posed: Option<f64>,
     /// `stop` was the last request: the Timeline's fades are cleared.
     stopped: bool,
+    /// The time the effects were last placed at while playing; `None` at
+    /// the start and after a jump or a stop.
+    effects_at: Option<f64>,
 }
 
 /// An event reached this tick: the object's index, the event's name and
@@ -505,6 +565,7 @@ impl TimelineRuntime {
                         wrapped: false,
                         posed: None,
                         stopped: false,
+                        effects_at: None,
                     });
                 states.insert(instance.id.clone(), state);
                 let properties = if timeline.property_tracks.is_empty() {
@@ -676,6 +737,15 @@ impl TimelineRuntime {
                         action,
                     }));
             }
+            // A stop or a jump clears the effects; playing on from the new
+            // time starts those it is inside.
+            if let (TimelineCommand::Stop | TimelineCommand::Time(_), Some(timeline)) =
+                (command, timeline)
+            {
+                if state.effects_at.take().is_some() {
+                    clear_effects(timeline, &mut writes.properties.particles);
+                }
+            }
             match *command {
                 TimelineCommand::Play => (state.playing, state.stopped) = (true, false),
                 TimelineCommand::Pause => state.playing = false,
@@ -809,6 +879,11 @@ impl TimelineRuntime {
                 }
                 for cue in &timeline.audio {
                     sound_clip(cue, pass, speed, &mut writes.audio);
+                }
+                if !timeline.effects.is_empty() {
+                    let moved = (state.effects_at, state.shown.is_some(), state.wrapped, now);
+                    effect_commands(timeline, moved, &mut writes.properties.particles);
+                    state.effects_at = Some(now);
                 }
                 if let Some(&index) = reached(&timeline.camera_cuts, |cut| cut.time, pass).last() {
                     let cut = &timeline.camera_cuts[index];

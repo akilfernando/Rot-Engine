@@ -10,8 +10,9 @@ pub const MAX_TIMELINE_KEYS: usize = 256;
 pub const MAX_TIMELINE_EVENTS: usize = 64;
 pub const MAX_TIMELINE_EVENT_NAME: usize = 128;
 pub const MAX_TIMELINE_EVENT_TEXT: usize = 128;
-/// Most activations, audio entries, camera cuts, animations or clips in each
-/// list.
+/// Most entries in each list other than tracks and events: activations,
+/// audio entries, camera cuts, animations, clips, fades, effects and
+/// Timelines.
 pub const MAX_TIMELINE_ENTRIES: usize = 64;
 
 /// How a key's value turns into the next key's.
@@ -467,6 +468,10 @@ pub trait TimelineScene {
     /// For an Animator, whether it has a state machine; `None` when the
     /// component is missing or not an Animator.
     fn animator_has_states(&self, id: &str) -> Option<bool>;
+    /// The component exists and is a Particle System.
+    fn is_particle_system(&self, _id: &str) -> bool {
+        false
+    }
 }
 
 /// A closure answers only for objects: no object holds the Timeline and no
@@ -538,6 +543,12 @@ impl TimelineScene for SceneLookup<'_> {
             Some(crate::component_scene::Component::Camera { .. })
         )
     }
+    fn is_particle_system(&self, id: &str) -> bool {
+        matches!(
+            self.component(id),
+            Some(crate::component_scene::Component::ParticleSystem(_))
+        )
+    }
     fn animator_has_states(&self, id: &str) -> Option<bool> {
         match self.component(id) {
             Some(crate::component_scene::Component::Animator { state_machine, .. }) => {
@@ -580,6 +591,10 @@ pub struct Timeline {
     /// Fades of the game picture, in any order. Not written when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fades: Vec<crate::timeline_cues::TimelineFade>,
+    /// Particle Systems started and stopped, in any order. Not written
+    /// when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<crate::timeline_cues::TimelineEffect>,
     /// The asset ID of a Timeline file this plays in place of its own
     /// lists; empty for none. Not written when empty.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -606,6 +621,7 @@ impl Default for Timeline {
             clips: Vec::new(),
             property_tracks: Vec::new(),
             fades: Vec::new(),
+            effects: Vec::new(),
             sequence: String::new(),
             bindings: std::collections::BTreeMap::new(),
         }
@@ -651,6 +667,7 @@ impl Timeline {
             .chain(self.animations.iter().map(|entry| &entry.animator))
             .chain(self.clips.iter().map(|clip| &clip.animator))
             .chain(self.property_tracks.iter().map(|track| &track.component))
+            .chain(self.effects.iter().map(|effect| &effect.system))
     }
 
     /// The object IDs of [`Self::object_ids`], to rewrite.
@@ -680,6 +697,7 @@ impl Timeline {
                     .iter_mut()
                     .map(|track| &mut track.component),
             )
+            .chain(self.effects.iter_mut().map(|effect| &mut effect.system))
     }
 
     /// Drop the tracks and entries that name a removed object or component.
@@ -698,6 +716,7 @@ impl Timeline {
             self.clips.len(),
             self.property_tracks.len(),
             self.bindings.len(),
+            self.effects.len(),
         );
         self.tracks.retain(|track| !object_gone(&track.target));
         self.bindings.retain(|_, object| !object_gone(object));
@@ -709,6 +728,8 @@ impl Timeline {
         self.animations
             .retain(|entry| !component_gone(&entry.animator));
         self.clips.retain(|clip| !component_gone(&clip.animator));
+        self.effects
+            .retain(|effect| !component_gone(&effect.system));
         before
             != (
                 self.tracks.len(),
@@ -719,6 +740,7 @@ impl Timeline {
                 self.clips.len(),
                 self.property_tracks.len(),
                 self.bindings.len(),
+                self.effects.len(),
             )
     }
 
@@ -748,6 +770,10 @@ impl Timeline {
                 .iter()
                 .any(|track| object_gone(&track.target) || component_gone(&track.component))
             || self.bindings.values().any(|object| object_gone(object))
+            || self
+                .effects
+                .iter()
+                .any(|effect| component_gone(&effect.system))
     }
 
     /// Check every field against the scene around the Timeline.
@@ -860,6 +886,7 @@ impl Timeline {
             ("animations", self.animations.len()),
             ("clips", self.clips.len()),
             ("fades", self.fades.len()),
+            ("effects", self.effects.len()),
         ] {
             if length > MAX_TIMELINE_ENTRIES {
                 return Err(invalid(format!(
@@ -1028,6 +1055,20 @@ impl Timeline {
                 return Err(invalid(format!("fade {} {problem}", number + 1)));
             }
         }
+        for (number, effect) in self.effects.iter().enumerate() {
+            let number = number + 1;
+            if !scene.is_particle_system(&effect.system) {
+                return Err(invalid(format!(
+                    "effect {number} names missing Particle System {:?}",
+                    effect.system
+                )));
+            }
+            if let Some(problem) =
+                crate::timeline_cues::span_problem(effect.start, effect.end, self.duration)
+            {
+                return Err(invalid(format!("effect {number} {problem}")));
+            }
+        }
         crate::timeline_property::validate_tracks(&self.property_tracks, self.duration)
             .map_err(invalid)?;
         self.validate_file_fields(scene).map_err(invalid)
@@ -1043,7 +1084,8 @@ impl Timeline {
             && self.animations.is_empty()
             && self.clips.is_empty()
             && self.property_tracks.is_empty()
-            && self.fades.is_empty())
+            && self.fades.is_empty()
+            && self.effects.is_empty())
     }
 
     fn validate_file_fields(&self, scene: &impl TimelineScene) -> Result<(), String> {

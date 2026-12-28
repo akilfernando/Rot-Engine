@@ -14,6 +14,7 @@ use crate::timeline::{
     TimelineClip, TimelineEvent, TimelineScene, TimelineTrack, MAX_TIMELINE_DURATION,
     MAX_TIMELINE_TRACKS,
 };
+use crate::timeline_cues::TimelineEffect;
 use crate::timeline_property::TimelinePropertyTrack;
 use crate::SceneError;
 
@@ -64,6 +65,9 @@ pub struct TimelineSequence {
     /// Fades of the game picture; they name no slot.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fades: Vec<crate::timeline_cues::TimelineFade>,
+    /// `system` is a slot; its object's first Particle System plays.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<crate::timeline_cues::TimelineEffect>,
 }
 
 impl Default for TimelineSequence {
@@ -79,6 +83,7 @@ impl Default for TimelineSequence {
             clips: Vec::new(),
             property_tracks: Vec::new(),
             fades: Vec::new(),
+            effects: Vec::new(),
         }
     }
 }
@@ -144,6 +149,9 @@ impl TimelineScene for AnySlot {
     fn animator_has_states(&self, _: &str) -> Option<bool> {
         Some(true)
     }
+    fn is_particle_system(&self, _: &str) -> bool {
+        true
+    }
 }
 
 fn kind_name(kind: &str) -> &str {
@@ -153,6 +161,7 @@ fn kind_name(kind: &str) -> &str {
         "animator" => "Animator",
         "light" => "Light",
         "mesh_renderer" => "Mesh Renderer",
+        "particle_system" => "Particle System",
         other => other,
     }
 }
@@ -190,6 +199,7 @@ impl TimelineSequence {
             clips: self.clips.clone(),
             property_tracks: self.property_tracks.clone(),
             fades: self.fades.clone(),
+            effects: self.effects.clone(),
             ..Timeline::default()
         }
     }
@@ -260,6 +270,7 @@ impl TimelineSequence {
             .chain(self.camera_cuts.iter().map(|cut| cut.camera.as_str()))
             .chain(self.animations.iter().map(|entry| entry.animator.as_str()))
             .chain(self.clips.iter().map(|clip| clip.animator.as_str()))
+            .chain(self.effects.iter().map(|effect| effect.system.as_str()))
             .chain(
                 self.property_tracks
                     .iter()
@@ -378,6 +389,14 @@ impl TimelineSequence {
                 sequence.clips.push(TimelineClip {
                     animator: slot(object),
                     ..clip.clone()
+                });
+            }
+        }
+        for effect in &timeline.effects {
+            if let Some(object) = carrier.get(effect.system.as_str()) {
+                sequence.effects.push(TimelineEffect {
+                    system: slot(object),
+                    ..effect.clone()
                 });
             }
         }
@@ -534,6 +553,15 @@ impl TimelineSequence {
                     ..clip.clone()
                 });
                 trace.clips.push(index);
+            }
+        }
+        for (index, effect) in self.effects.iter().enumerate() {
+            if let Some((_, system)) = first(&effect.system, "particle_system") {
+                timeline.effects.push(TimelineEffect {
+                    system,
+                    ..effect.clone()
+                });
+                trace.effects.push(index);
             }
         }
         for (index, track) in self.property_tracks.iter().enumerate() {

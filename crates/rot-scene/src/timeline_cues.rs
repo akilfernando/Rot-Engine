@@ -1,5 +1,6 @@
-//! A Timeline's screen fades: stretches of time the game picture fades to
-//! a colour or back. They are picture only: nothing a script reads changes.
+//! A Timeline's screen fades, stretches of time the game picture fades to a
+//! colour or back, which are picture only, and its effects, Particle
+//! Systems it starts and stops.
 use serde::{Deserialize, Serialize};
 
 use crate::timeline::TimelineEase;
@@ -121,6 +122,54 @@ pub(crate) fn fade_problem(fade: &TimelineFade, duration: f32) -> Option<&'stati
         return Some("ease cannot be curve");
     }
     None
+}
+
+/// Where a Timeline time falls against an entry's stretch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stretch {
+    Before,
+    During,
+    After,
+}
+
+/// Where `time` falls against `start..end`; without an end the stretch
+/// runs to `duration`, the Timeline's end, which is after it.
+fn stretch(start: f32, end: Option<f32>, duration: f32, time: f64) -> Stretch {
+    if time < f64::from(start) {
+        Stretch::Before
+    } else if time >= f64::from(end.unwrap_or(duration)) {
+        Stretch::After
+    } else {
+        Stretch::During
+    }
+}
+
+/// A Particle System started at `start`: it plays from empty, and at `end`
+/// stops emitting while its particles live out.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimelineEffect {
+    /// ID of a Particle System component.
+    pub system: String,
+    pub start: f32,
+    /// When it stops emitting; none runs it to the Timeline's end. Not
+    /// written when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<f32>,
+}
+
+impl TimelineEffect {
+    /// Where a time falls against the effect, on a Timeline `duration` long.
+    pub fn stretch(&self, time: f64, duration: f32) -> Stretch {
+        stretch(self.start, self.end, duration, time)
+    }
+}
+
+/// Why an entry with a start and an optional end is refused, or `None`.
+pub(crate) fn span_problem(start: f32, end: Option<f32>, duration: f32) -> Option<&'static str> {
+    let end = end.unwrap_or(duration);
+    let within = |time: f32| (0.0..=duration).contains(&time);
+    (!(within(start) && within(end) && start < end)).then_some("needs 0 <= start < end <= duration")
 }
 
 #[cfg(test)]
