@@ -1053,3 +1053,9 @@ Animation,flaw,"Stick to Ground skips only colliders under the character's top o
 Animation,flaw,A save keeps Look At weight but still not Two Bone IK weight,P5B-252,small,open
 Animation,flaw,"The look-and-stand sample has no clip: the runner model has only Run and Wave and Wave lifts a leg, so nobody has seen Stick to Ground under a playing walk",P5B-252,small,open
 Animation,not verified,"P5B-252 defaults (Look At 70 and 40 degree limits at 240 degrees a second; Stick to Ground reach 0.5 m) are a helper's choice, not tuned by eye",P5B-252,small,open
+2D,not verified,"Nobody has set up an animated tile by hand or watched one play; the Inspector path was driven by in-process clicks and ui_drive injected input only",P5B-256,user,open
+2D,left out,"Animated tiles: no per-cell speed or start offset, no random start, no ping-pong or one-shot; every cell of a tile plays from game time 0",P5B-256,package,open
+2D,left out,"Animated Tiles in the Inspector add or remove only the last frame; frames cannot be reordered or replaced in place, and are picked through the Tile Palette",P5B-256,small,open
+2D,flaw,"Picking a frame in the Tile Palette also arms Paint Tiles, as any palette click does",P5B-256,small,open
+2D,not verified,"Animated tile cost figures are debug builds under load 16 to 30 on the Intel GPU; no release or quiet figure",P5B-256,small,open
+2D,not verified,"Two networked games show the same tile frame only as far as their game times agree; frame selection adds nothing to the net session and was not run over a network",P5B-256,small,open
