@@ -991,3 +991,10 @@ Navigation and AI,flaw,"Object toggles a Script Task makes during the tree pass 
 Navigation and AI,not verified,"The guard-patrol-tree sample test now bakes the sample script before its Play Check and its scene and resources hashes changed; the guard position did not",P5B-246,small,open
 Navigation and AI,left out,"The behaviour tree graph is its own pane with one selected node and no selectable links; it is read-only in Play (helper choices in P5B-246)",P5B-246,small,open
 Navigation and AI,not verified,"Script Task and Script Check nodes ran in tests and headless through the player Runtime; not in a packaged build and not on Windows beyond CI",P5B-246,small,open
+Networking,not verified,"Nobody has played a session under the Connection presets to judge how they feel, and the server was never run on a second machine",P5B-251,user,open
+Networking,flaw,"Extra players of editor Play accept the test conditions without being Development Builds, so any build started with --play-player does too",P5B-251,user,open
+Networking,left out,"Ctrl+C ends a --server at once with no handler (no new dependency); only stop or the end of its input stops it in order",P5B-251,small,open
+Networking,flaw,"Under test conditions a client that fails to load the host's scene leaves before its held reason is sent; the host only sees it leave",P5B-251,small,open
+Networking,left out,"A --server whose session ends (host.load_scene, host.net.leave) stops with the reason rather than hosting again",P5B-251,small,open
+Networking,not verified,"The server's no-sound-device check only shows no sound library was loaded in a scene with no sounds; a playing sound on a server was not run",P5B-251,small,open
+Networking,not verified,"The --server stdin stop and the conditions were not run on Windows here; their tests are listed in the Windows CI job",P5B-251,small,open
