@@ -64,6 +64,7 @@ mod ribbon_sample_tests;
 #[cfg(test)]
 mod save_objects_sample_tests;
 mod scene_load;
+mod server_log;
 #[cfg(test)]
 mod sprite_sample_tests;
 #[cfg(test)]
@@ -207,6 +208,9 @@ pub struct PlayerApp {
     /// `host.net.play_player` and `host.net.play_players`: (1, 1) unless
     /// the editor started this game as an extra player.
     play_players: (u8, u8),
+    /// A server with no window (`--server`): what its session does is
+    /// written to standard output, and why it ended is kept here.
+    server: Option<server_log::ServerLog>,
     pending_input: Option<ActionFrame>,
     last_input: Option<(u64, ActionFrame, &'static str)>,
     run_epoch: u64,
@@ -306,6 +310,7 @@ impl PlayerApp {
             script_reports: Vec::new(),
             log_path: None,
             play_players: (1, 1),
+            server: None,
             pending_input: None,
             last_input: None,
             run_epoch: 0,
@@ -621,6 +626,10 @@ impl PlayerApp {
         candidate.debug_draw = self.debug_draw;
         candidate.log_path = self.log_path.clone();
         candidate.play_players = self.play_players;
+        if self.server.is_some() {
+            candidate.server = self.server.clone();
+            candidate.audio = AudioOutput::offline(Default::default());
+        }
         candidate.audio.set_muted(self.audio.muted());
         candidate.set_sounds(target.sounds);
         candidate.set_clips(target.clips);
@@ -1345,6 +1354,7 @@ impl Application for PlayerApp {
             engine.set_debug_draw(self.debug_draw);
             engine.set_log_path(self.log_path.clone());
             engine.set_play_players(self.play_players.0, self.play_players.1);
+            engine.set_net_server(self.server.is_some());
             self.engine = Some(engine);
         }
         // Without a save store nothing remembers the player's language, so
@@ -1820,7 +1830,11 @@ impl Application for PlayerApp {
         self.report_scene_load();
         let runtime = self.runtime.as_mut().ok_or("Reset before running")?;
         if let Some(net) = &mut self.net {
-            runtime.set_net_inbox(net.poll());
+            let events = net.poll();
+            if let Some(server) = &mut self.server {
+                server.events(&events);
+            }
+            runtime.set_net_inbox(events);
             self.net_polled = true;
         }
         let engine = self.engine.as_mut().expect("Reset initialized engine");
