@@ -910,6 +910,13 @@ impl Engine {
         let _ = lua_net::set_play_players(&self.lua, play);
     }
 
+    /// Whether this game is a server with no window, `rot-player
+    /// --server`: `host.net.server`. False unless set.
+    pub fn set_net_server(&mut self, server: bool) {
+        // As for `set_play_players`: only an out-of-memory Lua fails here.
+        let _ = lua_net::set_server(&self.lua, server);
+    }
+
     pub fn debug_draw(&self) -> bool {
         self.debug_draw
     }

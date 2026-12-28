@@ -919,6 +919,9 @@ pub(super) struct Preferences {
     pub play_players: Vec<(PathBuf, u8)>,
     /// Play's extra game windows make no sound.
     pub mute_extra_players: bool,
+    /// The Connection beside Players, for each project folder that is not
+    /// Good, newest first.
+    pub play_connections: Vec<(PathBuf, crate::play_connection::Connection)>,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -997,6 +1000,7 @@ impl Default for Preferences {
             script_gizmos: true,
             play_players: Vec::new(),
             mute_extra_players: true,
+            play_connections: Vec::new(),
             scale: 1.0,
             movement_speed: 4.0,
             recent: Vec::new(),
@@ -1179,6 +1183,9 @@ impl Preferences {
         if !self.mute_extra_players {
             value["mute_extra_players"] = json!(false);
         }
+        if let Some(connections) = crate::play_connection::json(&self.play_connections) {
+            value["play_connections"] = connections;
+        }
         value
     }
     fn json_without_icon_kinds(&self) -> Value {
@@ -1240,17 +1247,18 @@ impl Preferences {
             "script_gizmos",
             "play_players",
             "mute_extra_players",
+            "play_connections",
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
         // style, animate_rot_logo, Scene and Game view preferences and
         // show_version_control, reload_editor_scripts_on_save,
         // hidden_scene_icons, game_resolution, mute_game_audio, script_gizmos,
-        // play_players and mute_extra_players are
+        // play_players, mute_extra_players and play_connections are
         // optional later fields. themed_wording
         // is accepted and ignored: files saved before wording became the
         // same in every style still carry it.
-        if !(keys.len() - 20..=keys.len()).contains(&map.len())
+        if !(keys.len() - 21..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -1535,6 +1543,9 @@ impl Preferences {
                     .as_bool()
                     .ok_or("Invalid Mute Extra Players preference.")
             })?,
+            play_connections: v
+                .get("play_connections")
+                .map_or(Ok(Vec::new()), crate::play_connection::parse)?,
             scale: number("ui_scale", 0.75, 2.0)?,
             movement_speed: number("movement_speed", 0.05, 1000.0)?,
             recent,

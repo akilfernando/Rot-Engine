@@ -93,6 +93,9 @@ const PAUSED_OVERFLOW: &str = "more arrived than this game can hold while it is 
 #[path = "net_discovery.rs"]
 mod discovery;
 pub use discovery::{game_key, Discovery, DISCOVERY_PORT};
+#[path = "net_conditions.rs"]
+mod conditions;
+pub use conditions::{NetConditions, MAX_DELAY_MS, MAX_JITTER_MS, MAX_STALL_PERCENT, STALL_TIME};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -400,6 +403,8 @@ struct Conn {
     /// Bytes sent and received since the driver last took them.
     sent: u64,
     received: u64,
+    /// With test conditions on, what is sent waits here until it is due.
+    hold: Option<conditions::Hold>,
 }
 
 /// Why a connection ended.
@@ -428,6 +433,7 @@ impl Conn {
             round_trips: VecDeque::new(),
             sent: 0,
             received: 0,
+            hold: None,
         })
     }
 
@@ -481,6 +487,13 @@ impl Conn {
     }
 
     fn queue(&mut self, bytes: &[u8]) -> Result<(), Closed> {
+        if let Some(hold) = &mut self.hold {
+            return if hold.push(bytes) {
+                Ok(())
+            } else {
+                Err(Closed::Bad)
+            };
+        }
         if self.write.len() + bytes.len() > MAX_QUEUED_BYTES {
             return Err(Closed::Bad);
         }
@@ -489,6 +502,9 @@ impl Conn {
     }
 
     fn flush(&mut self) -> Result<(), Closed> {
+        if let Some(hold) = &mut self.hold {
+            hold.release(&mut self.write);
+        }
         while !self.write.is_empty() {
             let (front, _) = self.write.as_slices();
             match self.stream.write(front) {
@@ -924,6 +940,8 @@ pub struct NetDriver {
     load: SceneLoad,
     /// Gameplay messages dropped as sent for another scene, not yet reported.
     dropped: u32,
+    /// Test conditions on every connection this driver makes, if any.
+    conditions: Option<NetConditions>,
 }
 
 /// Scene loads the session's host chose (`host.net.load_scene`).
@@ -995,14 +1013,33 @@ impl NetDriver {
         self
     }
 
+    /// Makes every connection this driver opens from now on slow and
+    /// uneven, for testing; conditions that are all zero change nothing.
+    pub fn with_conditions(mut self, conditions: NetConditions) -> Self {
+        self.conditions = (!conditions.is_off()).then_some(conditions);
+        self
+    }
+
+    /// The test conditions on this driver's connections, if any.
+    pub fn conditions(&self) -> Option<NetConditions> {
+        self.conditions
+    }
+
     /// A fresh driver for the same game, as a new scene or run gets. A join
     /// still in flight is abandoned with the old driver.
     pub fn restarted(&self) -> Self {
         Self {
             dialing: self.dialing.clone(),
             clock: self.clock.clone(),
+            conditions: self.conditions,
             ..Self::new(self.discovery.clone())
         }
+    }
+
+    /// The hold for a new connection numbered `stream`, with conditions on.
+    fn hold(&self, stream: u32) -> Option<conditions::Hold> {
+        self.conditions
+            .map(|conditions| conditions::Hold::new(conditions, self.clock.clone(), stream.into()))
     }
 
     /// The port a hosting driver listens on, useful after hosting on port 0.
@@ -1438,7 +1475,10 @@ impl NetDriver {
     fn joined(&mut self, pending: Pending, now: Instant) -> Role {
         let error = match pending.result.try_recv() {
             Ok(Ok(stream)) => match Conn::new(stream, now) {
-                Ok(conn) => return Role::Client(Joined { conn, id: None }),
+                Ok(mut conn) => {
+                    conn.hold = self.hold(0);
+                    return Role::Client(Joined { conn, id: None });
+                }
                 Err(error) => error,
             },
             Ok(Err(error)) => error,
@@ -1686,6 +1726,7 @@ impl NetDriver {
             };
             let id = host.next_id;
             host.next_id += 1;
+            conn.hold = self.hold(id);
             // After a load, a newcomer first loads the session's scene; the
             // others hear of it, and it hears of the scene's objects, once
             // it has.
@@ -2347,3 +2388,7 @@ mod scene_tests;
 #[cfg(test)]
 #[path = "net_anim_tests.rs"]
 mod anim_tests;
+
+#[cfg(test)]
+#[path = "net_conditions_tests.rs"]
+mod conditions_tests;

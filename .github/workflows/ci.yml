@@ -318,6 +318,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p rot-player --locked start_auto_hosts_in_player_one
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Network test conditions and the server with no window (P5B-251).
+          cargo test -p rot-player --locked --test server
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p rot-player --locked server_and_network_condition_flags
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p rot-editor --locked play_connection::tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p rot-editor --locked the_connection_reaches_the_editors_game
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p rot-player --locked --test packaged_play_check
           exit $LASTEXITCODE
 

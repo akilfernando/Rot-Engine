@@ -1037,3 +1037,12 @@ Audio,left out,How far a Duck holds its bus down is shown only in the Audio Mixe
 Audio,flaw,"host.audio.set_snapshot writes its targets to the player's saved bus volumes, as fade_bus does, so the next session starts in the last snapshot",P5B-249,user,open
 Audio,not verified,"P5B-249: old projects saving the same bytes rests on the new fields being left out when unset; no old project file was written and compared",P5B-249,small,open
 Audio,not verified,"The P5B-249 helper gate failed three times on a behaviour tree graph test that was order-dependent; fixed in the coordinator and gated there",P5B-249,small,open
+Networking,not verified,"Nobody has played a session under the Connection presets to judge how they feel, and the server was never run on a second machine",P5B-251,user,open
+Networking,flaw,"Extra players of editor Play accept the test conditions without being Development Builds, so any build started with --play-player does too",P5B-251,user,open
+Networking,left out,"Ctrl+C ends a --server at once with no handler (no new dependency); only stop or the end of its input stops it in order",P5B-251,small,open
+Networking,flaw,"Under test conditions a client that fails to load the host's scene leaves before its held reason is sent; the host only sees it leave",P5B-251,small,open
+Networking,left out,"A --server whose session ends (host.load_scene, host.net.leave) stops with the reason rather than hosting again",P5B-251,small,open
+Networking,not verified,"The server's no-sound-device check only shows no sound library was loaded in a scene with no sounds; a playing sound on a server was not run",P5B-251,small,open
+Networking,not verified,"The --server stdin stop and the conditions were not run on Windows here; their tests are listed in the Windows CI job",P5B-251,small,open
+Networking,not verified,"The P5B-251 preset numbers (Fair 40 ms, Slow 120 ms with stalls, Poor 250 ms) and the fixed 300 ms stall are a helper's choice, not measured from real connections",P5B-251,small,open
+Networking,not verified,"rot-player --server takes --address, so a creator can host on another interface; only 127.0.0.1 was run, and nothing here checks what is exposed",P5B-251,small,open
