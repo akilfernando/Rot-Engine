@@ -177,3 +177,49 @@ fn the_frame_table_names_each_top_level_follower_and_its_point_now() {
     overrides.remove("plain-0");
     assert!(follow.frame(&world, None, &overrides).is_none());
 }
+
+#[test]
+fn a_followed_object_is_remapped_with_its_prefab_and_its_copy() {
+    use crate::component_scene::{ComponentSession, PrefabSource};
+    let session = crate::Session::new(crate::Scene::empty("follow")).unwrap();
+    let mut scene = crate::component_scene::ComponentScene::from_legacy(&session).unwrap();
+    let canvas = Component::UiCanvas(UiCanvas::default());
+    let on = |object: &str| vec![rect(Some(UiFollow::new(object)))];
+    scene.objects = vec![
+        node("unit", None, [0.0; 3], Vec::new()),
+        node("body", Some("unit"), [0.0; 3], Vec::new()),
+        node("hud", Some("unit"), [0.0; 3], vec![canvas]),
+        node("bar", Some("hud"), [0.0; 3], on("body")),
+        node("far", Some("hud"), [0.0; 3], on("elsewhere")),
+        node("elsewhere", None, [0.0; 3], Vec::new()),
+    ];
+    let prefab = PrefabSource::from_selection(&scene, "unit").unwrap();
+    let mut session = ComponentSession::new(scene).unwrap();
+    let hash = "ab".repeat(32);
+    let at = crate::Transform::default();
+    session
+        .place_prefab(0, "unit-prefab".into(), hash, &prefab, "placed", at, None)
+        .unwrap();
+    let followed = |session: &ComponentSession, id: &str| {
+        let objects = &session.scene().objects;
+        let object = objects.iter().find(|object| object.id == id).unwrap();
+        match &object.components[0].kind {
+            Component::UiRect(rect) => rect.follow.clone().unwrap().object,
+            other => panic!("{other:?}"),
+        }
+    };
+    let parts = session.scene().prefabs["placed"].parts.clone();
+    assert_eq!(
+        followed(&session, &parts["bar"].object),
+        parts["body"].object
+    );
+    assert_eq!(followed(&session, &parts["far"].object), "elsewhere");
+    let copy = session
+        .duplicate_selection(session.revision(), &["unit"])
+        .unwrap();
+    assert_eq!(
+        followed(&session, &copy.object_ids["bar"]),
+        copy.object_ids["body"]
+    );
+    assert_eq!(followed(&session, &copy.object_ids["far"]), "elsewhere");
+}

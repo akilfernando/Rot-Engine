@@ -1,11 +1,13 @@
 //! `object:component("UiRect")`: a Rect Transform's position, size and
-//! opacity during Play, set at once or over time.
+//! opacity during Play, set at once or over time, and what it follows and
+//! whether it clips its children.
 //!
 //! `position` is the centre's offset from the anchors and `size` the width
 //! and height beyond the anchors, in Canvas reference units: on an axis
 //! whose anchors meet these are the Inspector's Pos and Width or Height.
 //! Timed changes advance with the fixed tick (see `ui_tween.rs`).
 use super::*;
+use rot_scene::game_ui::follow::{UiFollow, MAX_FOLLOW_OFFSET};
 use rot_scene::game_ui::{UiRect, UiTween, UiTweens, MAX_UI_TWEENS, MAX_UI_TWEEN_SECONDS};
 use rot_scene::timeline::TimelineEase;
 
@@ -130,6 +132,38 @@ impl UiRectHandle {
     }
 }
 
+/// The object a script asks to follow: live, or staged by this callback.
+fn followed(lua: &Lua, object: &Value) -> mlua::Result<String> {
+    let snapshot = current_callback(lua)?;
+    let handle = match object {
+        Value::UserData(object) => object.borrow::<ObjectHandle>().ok(),
+        _ => None,
+    };
+    handle
+        .filter(|handle| {
+            handle.index_in(&snapshot).is_some()
+                || snapshot.owns(&handle.session)
+                    && snapshot.topology.borrow().is_pending(&handle.id)
+        })
+        .map(|handle| handle.id.clone())
+        .ok_or_else(|| mlua::Error::runtime("set_follow requires an Object from this Play session"))
+}
+
+/// A followed point's offset: three finite numbers, or none for zero.
+fn follow_offset(offset: Option<Table>) -> mlua::Result<[f32; 3]> {
+    let Some(offset) = offset else {
+        return Ok([0.0; 3]);
+    };
+    read_vec3_fast(&offset)
+        .ok()
+        .filter(|offset| offset.iter().all(|value| value.abs() <= MAX_FOLLOW_OFFSET))
+        .ok_or_else(|| {
+            mlua::Error::runtime(
+                "set_follow takes an offset of three numbers from -1000000 to 1000000",
+            )
+        })
+}
+
 fn slot(tweens: &mut UiTweens, what: Animated) -> &mut Option<UiTween> {
     match what {
         Animated::Position => &mut tweens.position,
@@ -218,6 +252,13 @@ impl UserData for UiRectHandle {
             let snapshot = current_callback(lua)?;
             Ok(f64::from(handle.shown(&snapshot, Animated::Opacity)?[0]))
         });
+        fields.add_field_method_get("clip_children", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let authored = handle.rect(&snapshot)?.clip_children;
+            Ok(handle
+                .current(&snapshot, |entry| entry.clip_children)
+                .unwrap_or(authored))
+        });
         // One number at a time, as a Timeline keys them.
         for (name, what, axis) in [
             ("x", Animated::Position, 0),
@@ -257,6 +298,45 @@ impl UserData for UiRectHandle {
         });
         methods.add_method("set_opacity", |lua, handle, value: f64| {
             handle.set(lua, Animated::Opacity, opacity(value)?)
+        });
+        methods.add_method("set_clip_children", |lua, handle, clip: bool| {
+            let snapshot = current_callback(lua)?;
+            handle.rect(&snapshot)?;
+            handle
+                .0
+                .change(&snapshot, |entry| entry.clip_children = Some(clip));
+            Ok(())
+        });
+        methods.add_method(
+            "set_follow",
+            |lua, handle, (object, offset): (Value, Option<Table>)| {
+                let object = followed(lua, &object)?;
+                let offset = follow_offset(offset)?;
+                let snapshot = current_callback(lua)?;
+                // Hide Behind Camera stays as the Inspector has it.
+                let hide = handle
+                    .rect(&snapshot)?
+                    .follow
+                    .as_ref()
+                    .is_none_or(|follow| follow.hide_behind_camera);
+                let follow = UiFollow {
+                    object,
+                    offset,
+                    hide_behind_camera: hide,
+                };
+                handle
+                    .0
+                    .change(&snapshot, |entry| entry.follow = Some(Some(follow)));
+                Ok(())
+            },
+        );
+        methods.add_method("clear_follow", |lua, handle, ()| {
+            let snapshot = current_callback(lua)?;
+            handle.rect(&snapshot)?;
+            handle
+                .0
+                .change(&snapshot, |entry| entry.follow = Some(None));
+            Ok(())
         });
         for (name, what, axis) in [
             ("set_x", Animated::Position, 0),

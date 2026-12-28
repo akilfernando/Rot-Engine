@@ -1884,6 +1884,10 @@ controls.
 | `UiRect:set_position(x, y)` | Stages the centre offset; each number is finite and within -1000000 to 1000000. |
 | `UiRect:set_size(width, height)` | Stages the size past the anchors, with the same range. |
 | `UiRect:set_opacity(opacity)` | Stages an opacity from 0 to 1. It stops a running fade. |
+| `UiRect.clip_children` | Whether it cuts its children to its rectangle. |
+| `UiRect:set_clip_children(clip)` | Stages Clip Children. A scrolling Layout Group clips its children either way. |
+| `UiRect:set_follow(object [, offset])` | Stages Follow: the element's anchor point sits where `object`, plus `offset` `{x, y, z}` in world units, appears on screen. |
+| `UiRect:clear_follow()` | Stops following, including the object chosen in the Inspector. |
 | `UiRect.x` | The `x` of `position`. |
 | `UiRect.y` | The `y` of `position`. |
 | `UiRect.width` | The `x` of `size`. |
@@ -1898,6 +1902,14 @@ controls.
 | `UiRect:move_to(x, y, seconds [, ease])` | Moves the position from where it is now to `x, y` over `seconds` of game time. |
 | `UiRect:resize_to(width, height, seconds [, ease])` | Changes the size the same way. |
 | `UiRect:fade_to(opacity, seconds [, ease])` | Changes the opacity the same way. |
+
+`set_follow` takes effect on an element directly under a Canvas, and may
+name an object spawned in the same callback. It keeps the **Hide Behind
+Camera** choice made in the Inspector, which is on when Follow was not
+set. The element hides while its object is disabled and once it is
+destroyed. Following moves only what is drawn: `position` still reads and
+sets the offset from the followed point. To place an element with your
+own rules, use `Camera:world_to_screen`.
 
 `set_position` and `set_size` also stop a running change of that value.
 A timed change takes 0 to 3600 seconds; 0 sets the value at once. The
