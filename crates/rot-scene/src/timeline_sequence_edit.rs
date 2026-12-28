@@ -290,6 +290,7 @@ impl TimelineSequence {
             animations,
             clips,
             property_tracks,
+            fades: edited.fades.clone(),
         };
         sequence.validate().map_err(|error| {
             FileEditError::Refused(match error {

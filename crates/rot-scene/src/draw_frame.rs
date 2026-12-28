@@ -246,6 +246,9 @@ pub struct SceneDrawFrame {
     /// Objects' layers, resolved with project settings and run-time
     /// `set_layer`, while a camera hides a layer.
     object_layers: Option<Arc<crate::camera_culling::ObjectLayers>>,
+    /// A Timeline's fade over the game picture: colour and alpha. Picture
+    /// only; never saved and never read by scripts.
+    screen_fade: Option<[f32; 4]>,
 }
 
 impl SceneDrawFrame {
@@ -277,6 +280,7 @@ impl SceneDrawFrame {
             camera_shakes: None,
             debug_shapes: None,
             object_layers: None,
+            screen_fade: None,
         }
     }
 
@@ -309,7 +313,18 @@ impl SceneDrawFrame {
             camera_shakes: None,
             debug_shapes: None,
             object_layers: None,
+            screen_fade: None,
         }
+    }
+
+    /// The colour and alpha a Timeline fade lays over the whole game
+    /// picture, Game UI included; `None` when the picture is clear.
+    pub fn screen_fade(&self) -> Option<[f32; 4]> {
+        self.screen_fade
+    }
+
+    pub fn set_screen_fade(&mut self, fade: Option<[f32; 4]>) {
+        self.screen_fade = fade;
     }
 
     /// Every object's layer for cameras' Culling Layers; none while no

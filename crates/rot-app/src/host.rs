@@ -1122,6 +1122,13 @@ impl<A: Application> Host<A> {
                 let painter = ui.painter().with_clip_rect(overlay_rect);
                 let overlay = self.runtime.app_mut().viewport_overlay(&painter, overlay_rect);
                 self.report(overlay);
+                // A Timeline fade covers the whole picture, every split
+                // screen view and the Game UI; the Pixel Size bars stay black.
+                crate::hud::paint_screen_fade(
+                    &ui.painter().with_clip_rect(viewport.rect),
+                    viewport.rect,
+                    self.runtime.app().content().draw_frame().screen_fade(),
+                );
                 if let Some(id) = viewport.picked {
                     self.runtime.app_mut().select(&id);
                 }

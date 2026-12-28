@@ -577,6 +577,9 @@ pub struct Timeline {
     /// without them saves as it did before they existed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub property_tracks: Vec<crate::timeline_property::TimelinePropertyTrack>,
+    /// Fades of the game picture, in any order. Not written when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fades: Vec<crate::timeline_cues::TimelineFade>,
     /// The asset ID of a Timeline file this plays in place of its own
     /// lists; empty for none. Not written when empty.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -602,6 +605,7 @@ impl Default for Timeline {
             animations: Vec::new(),
             clips: Vec::new(),
             property_tracks: Vec::new(),
+            fades: Vec::new(),
             sequence: String::new(),
             bindings: std::collections::BTreeMap::new(),
         }
@@ -855,6 +859,7 @@ impl Timeline {
             ("camera cuts", self.camera_cuts.len()),
             ("animations", self.animations.len()),
             ("clips", self.clips.len()),
+            ("fades", self.fades.len()),
         ] {
             if length > MAX_TIMELINE_ENTRIES {
                 return Err(invalid(format!(
@@ -1018,6 +1023,11 @@ impl Timeline {
                 )));
             }
         }
+        for (number, fade) in self.fades.iter().enumerate() {
+            if let Some(problem) = crate::timeline_cues::fade_problem(fade, self.duration) {
+                return Err(invalid(format!("fade {} {problem}", number + 1)));
+            }
+        }
         crate::timeline_property::validate_tracks(&self.property_tracks, self.duration)
             .map_err(invalid)?;
         self.validate_file_fields(scene).map_err(invalid)
@@ -1032,7 +1042,8 @@ impl Timeline {
             && self.camera_cuts.is_empty()
             && self.animations.is_empty()
             && self.clips.is_empty()
-            && self.property_tracks.is_empty())
+            && self.property_tracks.is_empty()
+            && self.fades.is_empty())
     }
 
     fn validate_file_fields(&self, scene: &impl TimelineScene) -> Result<(), String> {

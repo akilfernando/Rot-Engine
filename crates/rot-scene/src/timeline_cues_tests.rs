@@ -1,0 +1,168 @@
+use super::*;
+use crate::timeline::{Timeline, MAX_TIMELINE_ENTRIES};
+
+fn alpha(fades: &[TimelineFade], time: f64) -> f32 {
+    fade_at(fades, time).map_or(0.0, |fade| fade[3])
+}
+
+/// An Out over 1..2 s, a hold, an In over 3..4 s.
+fn out_hold_in() -> Vec<TimelineFade> {
+    vec![
+        TimelineFade::black(3.0, 4.0, FadeDirection::In),
+        TimelineFade::black(1.0, 2.0, FadeDirection::Out),
+    ]
+}
+
+#[test]
+fn alpha_rises_through_an_out_holds_and_falls_through_an_in() {
+    let fades = out_hold_in();
+    assert_eq!(fade_at(&fades, 0.0), None, "clear before the first fade");
+    assert_eq!(fade_at(&fades, 0.99), None);
+    assert_eq!(alpha(&fades, 1.0), 0.0, "an Out starts clear");
+    assert_eq!(fade_at(&fades, 1.0), None, "nothing is drawn at alpha 0");
+    assert_eq!(alpha(&fades, 1.5), 0.5);
+    assert_eq!(alpha(&fades, 1.75), 0.75);
+    assert_eq!(alpha(&fades, 2.0), 1.0);
+    assert_eq!(
+        alpha(&fades, 2.5),
+        1.0,
+        "the colour holds between Out and In"
+    );
+    assert_eq!(alpha(&fades, 3.0), 1.0, "an In starts at full colour");
+    assert_eq!(alpha(&fades, 3.25), 0.75);
+    assert_eq!(alpha(&fades, 3.5), 0.5);
+    assert_eq!(fade_at(&fades, 4.0), None, "gone after the In");
+    assert_eq!(fade_at(&fades, 9.0), None);
+    // Scrubbing back is a pure function of the time.
+    assert_eq!(alpha(&fades, 1.5), 0.5);
+    assert_eq!(fade_at(&fades, 0.5), None);
+
+    // The colour and the ease are the entry's.
+    let white = [TimelineFade {
+        color: [1.0, 0.5, 0.25],
+        ease: crate::timeline::TimelineEase::EaseIn,
+        ..TimelineFade::black(0.0, 2.0, FadeDirection::Out)
+    }];
+    assert_eq!(fade_at(&white, 1.0), Some([1.0, 0.5, 0.25, 0.25]));
+    // The fade that started last decides, even inside an earlier one.
+    let late = [
+        TimelineFade::black(0.0, 4.0, FadeDirection::Out),
+        TimelineFade::black(2.0, 3.0, FadeDirection::In),
+    ];
+    assert_eq!(alpha(&late, 1.0), 0.25);
+    assert_eq!(alpha(&late, 2.5), 0.5);
+    assert_eq!(fade_at(&late, 3.5), None);
+}
+
+#[test]
+fn of_two_fades_the_strongest_shows() {
+    assert_eq!(strongest([None, None]), None);
+    assert_eq!(
+        strongest([
+            Some([1.0, 1.0, 1.0, 0.25]),
+            None,
+            Some([0.0, 0.0, 0.0, 0.75])
+        ]),
+        Some([0.0, 0.0, 0.0, 0.75])
+    );
+}
+
+#[test]
+fn fades_round_trip_write_only_what_they_set_and_are_validated() {
+    let fade = TimelineFade::black(1.0, 2.0, FadeDirection::Out);
+    assert_eq!(
+        serde_json::to_string(&fade).unwrap(),
+        r#"{"start":1.0,"end":2.0,"direction":"out"}"#
+    );
+    let tinted = TimelineFade {
+        color: [1.0, 1.0, 1.0],
+        ease: crate::timeline::TimelineEase::Smooth,
+        direction: FadeDirection::In,
+        ..fade.clone()
+    };
+    let text = serde_json::to_string(&tinted).unwrap();
+    assert_eq!(
+        text,
+        r#"{"start":1.0,"end":2.0,"direction":"in","color":[1.0,1.0,1.0],"ease":"smooth"}"#
+    );
+    assert_eq!(serde_json::from_str::<TimelineFade>(&text).unwrap(), tinted);
+    assert!(serde_json::from_str::<TimelineFade>(
+        r#"{"start":1,"end":2,"direction":"out","alpha":1}"#
+    )
+    .is_err());
+    // A Timeline without fades writes no fades field.
+    assert!(!serde_json::to_string(&Timeline::default())
+        .unwrap()
+        .contains("fades"));
+
+    let with = |fades: Vec<TimelineFade>| {
+        Timeline {
+            duration: 4.0,
+            fades,
+            ..Timeline::default()
+        }
+        .validate("t", &|_: &str| true)
+        .map_err(|error| error.to_string())
+    };
+    with(out_hold_in()).unwrap();
+    let error = |edit: &dyn Fn(&mut TimelineFade)| {
+        let mut fade = fade.clone();
+        edit(&mut fade);
+        with(vec![fade]).unwrap_err()
+    };
+    assert!(error(&|fade| fade.end = 1.0).contains("fade 1 needs 0 <= start < end"));
+    assert!(error(&|fade| fade.end = 4.5).contains("start < end"));
+    assert!(error(&|fade| fade.start = f32::NAN).contains("start < end"));
+    assert!(error(&|fade| fade.color = [1.5, 0.0, 0.0]).contains("colour"));
+    assert!(error(&|fade| fade.color = [f32::NAN, 0.0, 0.0]).contains("colour"));
+    assert!(error(&|fade| fade.ease = crate::timeline::TimelineEase::Curve).contains("curve"));
+    assert!(with(vec![fade.clone(); MAX_TIMELINE_ENTRIES + 1])
+        .unwrap_err()
+        .contains("fades"));
+}
+
+#[test]
+fn a_timeline_file_carries_fades_and_plays_them_without_slots() {
+    use crate::timeline_sequence::TimelineSequence;
+    let file = TimelineSequence {
+        duration: 4.0,
+        fades: out_hold_in(),
+        ..TimelineSequence::default()
+    };
+    let text = file.to_json();
+    assert_eq!(TimelineSequence::read_json(text.as_bytes()).unwrap(), file);
+    assert!(file.slots().is_empty());
+    let component = Timeline {
+        sequence: "cutscene".into(),
+        ..Timeline::default()
+    };
+    let played = file.resolve("cutscene", &component, &[], "director");
+    assert_eq!(played.timeline.fades, out_hold_in());
+    assert!(played.warnings.is_empty());
+    // A scene Timeline saved as a file keeps its fades.
+    let scene = Timeline {
+        duration: 4.0,
+        fades: out_hold_in(),
+        ..Timeline::default()
+    };
+    let (saved, bindings) = TimelineSequence::from_timeline(&scene, &[]);
+    assert_eq!((saved.fades, bindings.len()), (out_hold_in(), 0));
+}
+
+#[test]
+fn the_stopped_preview_draws_the_fade_at_the_playhead() {
+    let timeline = Timeline {
+        duration: 4.0,
+        fades: out_hold_in(),
+        ..Timeline::default()
+    };
+    let scene = crate::timeline::tests::stage(timeline.clone());
+    let mut preview =
+        crate::timeline_preview::TimelinePreview::new(&scene, &timeline, 1.0 / 60.0).unwrap();
+    let mut at = |seconds: f64| preview.sample(seconds).unwrap().frame.screen_fade();
+    assert_eq!(at(0.5), None);
+    assert_eq!(at(1.5), Some([0.0, 0.0, 0.0, 0.5]));
+    assert_eq!(at(2.5), Some([0.0, 0.0, 0.0, 1.0]));
+    assert_eq!(at(1.25), Some([0.0, 0.0, 0.0, 0.25]), "scrubbed back");
+    assert_eq!(at(4.0), None);
+}

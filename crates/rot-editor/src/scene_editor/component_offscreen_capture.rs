@@ -300,6 +300,7 @@ impl ComponentWorkspace {
         let metadata = game.stamp.describe(game.view_revision);
         let camera = frame.camera;
         let canvas = frame.draw.ui();
+        let screen_fade = frame.draw.screen_fade();
         let hud_mode = if game.stamp.runtime.is_some() && game.stamp.runtime_stale {
             rot_app::hud::HudPresentationMode::StaleCapture
         } else {
@@ -322,18 +323,20 @@ impl ComponentWorkspace {
             if let Some((hud, rows)) = &frame.hud {
                 rot_app::hud::paint_hud(painter, content, hud, rows, hud_mode);
             }
+            rot_app::hud::paint_screen_fade(painter, content, screen_fade);
         };
-        let overlay = (canvas.is_some() || frame.hud.is_some()).then(|| {
-            let mut fonts = ui.ctx().fonts(|fonts| fonts.definitions().clone());
-            if let Some(game_fonts) = &frame.fonts {
-                game_fonts.apply(&mut fonts);
-            }
-            rot_render::GameCaptureOverlay {
-                fonts,
-                paint: &mut paint,
-                layout: (!frame.draws_world).then_some(frame.source_layout),
-            }
-        });
+        let overlay =
+            (canvas.is_some() || frame.hud.is_some() || screen_fade.is_some()).then(|| {
+                let mut fonts = ui.ctx().fonts(|fonts| fonts.definitions().clone());
+                if let Some(game_fonts) = &frame.fonts {
+                    game_fonts.apply(&mut fonts);
+                }
+                rot_render::GameCaptureOverlay {
+                    fonts,
+                    paint: &mut paint,
+                    layout: (!frame.draws_world).then_some(frame.source_layout),
+                }
+            });
         let cancelled_work = cancelled.clone();
         let queued = rot_render::queue_game_capture(
             ui,

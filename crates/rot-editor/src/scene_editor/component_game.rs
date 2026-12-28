@@ -740,6 +740,7 @@ impl ComponentWorkspace {
             },
         );
         let draw = drawn.as_deref();
+        let screen_fade = draw.and_then(SceneDrawFrame::screen_fade);
         let camera = draw.and_then(|draw| game_camera(draw, &ctx));
         let split = draw.is_some_and(SceneDrawFrame::has_screen_camera_outputs);
         let draws_world = draw.is_some_and(|frame| split || has_game_camera(frame));
@@ -1025,6 +1026,9 @@ impl ComponentWorkspace {
         } else {
             self.game_empty_state(ui, rect, blocked);
         }
+        // A Timeline fade covers the whole picture, Game UI and HUD
+        // included, in Play and in the stopped Timeline preview.
+        rot_app::hud::paint_screen_fade(viewport_ui.painter(), output, screen_fade);
         self.runtime.paint_play_border(ui, rect);
 
         #[cfg(any(unix, windows))]

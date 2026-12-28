@@ -61,6 +61,9 @@ pub struct TimelineSequence {
     /// `target` is a slot and `component` a component kind.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub property_tracks: Vec<TimelinePropertyTrack>,
+    /// Fades of the game picture; they name no slot.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fades: Vec<crate::timeline_cues::TimelineFade>,
 }
 
 impl Default for TimelineSequence {
@@ -75,6 +78,7 @@ impl Default for TimelineSequence {
             animations: Vec::new(),
             clips: Vec::new(),
             property_tracks: Vec::new(),
+            fades: Vec::new(),
         }
     }
 }
@@ -185,6 +189,7 @@ impl TimelineSequence {
             animations: self.animations.clone(),
             clips: self.clips.clone(),
             property_tracks: self.property_tracks.clone(),
+            fades: self.fades.clone(),
             ..Timeline::default()
         }
     }
@@ -306,6 +311,7 @@ impl TimelineSequence {
         let mut sequence = Self {
             duration: timeline.duration,
             events: timeline.events.clone(),
+            fades: timeline.fades.clone(),
             ..Self::default()
         };
         for track in &timeline.tracks {
@@ -444,6 +450,7 @@ impl TimelineSequence {
             looping: component.looping,
             speed: component.speed,
             events: self.events.clone(),
+            fades: self.fades.clone(),
             ..Timeline::default()
         };
         for (index, track) in self.tracks.iter().enumerate() {

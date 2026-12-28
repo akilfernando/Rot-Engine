@@ -351,6 +351,8 @@ pub(crate) struct TimelineState {
     /// The time of the pose last shown, playing or not; its clips hold
     /// their Animators while the Timeline is paused or stopped there.
     posed: Option<f64>,
+    /// `stop` was the last request: the Timeline's fades are cleared.
+    stopped: bool,
 }
 
 /// An event reached this tick: the object's index, the event's name and
@@ -380,6 +382,8 @@ struct Slot {
     clip: Option<Arc<PlayerClip>>,
     /// The Timeline plays model clips on Animators.
     has_clips: bool,
+    /// The Timeline fades the screen.
+    has_fades: bool,
 }
 
 pub(crate) type TimelineStates = HashMap<String, TimelineState>;
@@ -500,6 +504,7 @@ impl TimelineRuntime {
                         shown: None,
                         wrapped: false,
                         posed: None,
+                        stopped: false,
                     });
                 states.insert(instance.id.clone(), state);
                 let properties = if timeline.property_tracks.is_empty() {
@@ -516,6 +521,7 @@ impl TimelineRuntime {
                     timeline_property::resolve(scene, timeline, indices)
                 };
                 let has_clips = !timeline.clips.is_empty();
+                let has_fades = !timeline.fades.is_empty();
                 slots.push(Slot {
                     id: instance.id.clone(),
                     owner,
@@ -523,6 +529,7 @@ impl TimelineRuntime {
                     properties,
                     clip,
                     has_clips,
+                    has_fades,
                 });
             }
         }
@@ -530,6 +537,34 @@ impl TimelineRuntime {
         self.states = Arc::new(states);
         self.count_active();
         true
+    }
+
+    /// The fade over the game picture: of the Timelines that have shown a
+    /// time and were not stopped, the strongest fade at that time. Read
+    /// after a tick commits; it changes nothing scripts see.
+    pub(crate) fn screen_fade(
+        &self,
+        scene: &ComponentScene,
+        enabled: impl Fn(usize) -> bool,
+    ) -> Option<[f32; 4]> {
+        if !self.slots.iter().any(|slot| slot.has_fades) {
+            return None;
+        }
+        rot_scene::timeline_cues::strongest(self.slots.iter().filter(|slot| slot.has_fades).map(
+            |slot| {
+                let timeline = timeline_of(scene, slot)?;
+                let state = self.states.get(&slot.id)?;
+                let instance = &scene
+                    .objects
+                    .get(slot.owner)?
+                    .components
+                    .get(slot.component)?;
+                if state.stopped || !instance.enabled || !enabled(slot.owner) {
+                    return None;
+                }
+                rot_scene::timeline_cues::fade_at(&timeline.fades, state.posed?)
+            },
+        ))
     }
 
     fn count_active(&mut self) {
@@ -642,18 +677,20 @@ impl TimelineRuntime {
                     }));
             }
             match *command {
-                TimelineCommand::Play => state.playing = true,
+                TimelineCommand::Play => (state.playing, state.stopped) = (true, false),
                 TimelineCommand::Pause => state.playing = false,
                 TimelineCommand::Stop => {
                     state.playing = false;
                     state.time = 0.0;
                     state.dirty = true;
                     (state.shown, state.wrapped) = (None, false);
+                    state.stopped = true;
                 }
                 TimelineCommand::Time(time) => {
                     state.time = f64::from(time);
                     state.dirty = true;
                     (state.shown, state.wrapped) = (None, false);
+                    state.stopped = false;
                 }
                 TimelineCommand::Speed(speed) => state.speed = Some(speed),
             }
