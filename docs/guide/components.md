@@ -209,6 +209,18 @@ Draws many copies of one mesh painted onto a terrain. Inspector header: **Foliag
 | Draw Distance | `draw_distance` | number or null | Metres from the camera, 1..100000. Plants beyond it are not drawn and cast no shadow; over its last quarter they thin out and shrink. Omit to draw every plant. | None |
 | Wind Response | `wind_response` | number | 0..1. How far the plants sway in the scene's wind, by height above each plant's base. 0 does not move. | `0` |
 
+## Force Volume
+
+Pushes every Dynamic Rigid Body whose centre is inside its box: wind, a fan, an updraft or thick air. Inspector header: **Force Volume**. Catalog type: `force_volume`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Size | `size` | number[3] | Box width, height and depth, each above 0 and at most 10000, centred on the object and turning and scaling with it. No collider or rigid_body is needed. Before each fixed step it pushes every Dynamic rigid_body whose centre of mass is inside; Kinematic and Static bodies and bodies another networked game controls are left alone. | `[2.0,2.0,2.0]` |
+| Force | `force` | number[3] | Each axis -1000000..1000000, in the volume's own axes (its rotation; scale does not change it). Units per second squared with force_is_acceleration, else newtons. Overlapping volumes add. Lua ForceVolume:set_force(x, y, z) changes it in Play. | `[0.0,10.0,0.0]` |
+| Force Is Acceleration | `force_is_acceleration` | boolean | true: the same push for every mass, as wind or lift. false: force over mass, so heavy bodies move less. | `true` |
+| Falloff | `falloff` | number | 0..1. The push and drag fade from full at the middle of the box to 1 - falloff at its faces; 0 is even throughout. | `0.0` |
+| Drag | `drag` | number | 0..1000 per second. Slows a body in proportion to its speed, as Rigid Body linear damping does; it never reverses a body in a step. Lua ForceVolume:set_drag(d). | `0.0` |
+
 ## Image
 
 Draws a texture or a solid rectangle in a Game UI, optionally partly filled like a bar. Inspector header: **Image**. Catalog type: `ui_image`.

@@ -1537,7 +1537,9 @@ pub(super) fn components(
             Component::PostProcessVolume(volume) => {
                 super::component_workspace::component_post_volume::fields(ui, volume);
             }
-            Component::ForceVolume(_) => {}
+            Component::ForceVolume(volume) => {
+                super::component_force_volume::fields(ui, volume);
+            }
             Component::CameraArea(area) => super::component_camera_area::fields(
                 ui,
                 area,

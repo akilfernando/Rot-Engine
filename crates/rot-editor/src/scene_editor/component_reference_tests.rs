@@ -269,6 +269,18 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "force_volume",
+        headers: &[],
+        purpose: "Pushes every Dynamic Rigid Body whose centre is inside its box: wind, a fan, an updraft or thick air.",
+        fields: &[
+            f("size", &[T::ComponentSize]),
+            f("force", &[T::ForceVolumeForce]),
+            f("force_is_acceleration", &[T::ForceVolumeAcceleration]),
+            f("falloff", &[T::ForceVolumeFalloff]),
+            f("drag", &[T::ForceVolumeDrag]),
+        ],
+    },
+    Entry {
         key: "joint",
         headers: &[],
         purpose: "Connects a Rigid Body to another body or to a point in the world.",
@@ -765,6 +777,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::SpriteRenderer,
         A::Tilemap,
         A::Water,
+        A::ForceVolume,
         A::Decal,
         A::LineRenderer,
         A::TrailRenderer,
