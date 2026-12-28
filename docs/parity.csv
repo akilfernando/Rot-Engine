@@ -348,8 +348,8 @@ Game UI,"Stack elements in a row, column or grid",Layout Groups,"Vertical Box, H
 Game UI,Scroll a list that is longer than its box,Scroll Rect,Scroll Box,common,done,P5B-101; no inertia or overscroll
 Game UI,Move between controls with keys or a gamepad,Event System navigation,Widget focus navigation,common,done,"Tab, arrows, D-pad and stick; scripting.md"
 Game UI,"Animate UI elements, such as a fade or slide in",Animator on UI,Widget Animations,common,done,"UiRect move_to, resize_to, fade_to with three eases, and Opacity; no keyed UI animation (P5B-152)"
-Game UI,Style a single text with mixed colors or bold words,Rich Text tags,Rich Text Block,advanced,none,
-Game UI,Size an element to fit its content,Content Size Fitter,Size To Content,advanced,none,Fit to content is an open Layout follow-up
+Game UI,Style a single text with mixed colors or bold words,Rich Text tags,Rich Text Block,advanced,done,Rich Text tags for bold italic colour and size in one Text (P5B-253); bold needs a Bold Font
+Game UI,Size an element to fit its content,Content Size Fitter,Size To Content,advanced,done,Fit Width and Fit Height size a Text and with Size Parent its button (P5B-253); Texts only
 Game UI,Clip children to any panel's bounds,RectMask2D,Clip to Bounds,advanced,partial,Only a scrolling Layout Group clips
 Game UI,Show UI in the 3D world such as a bar over a character,World Space Canvas,Widget Component,advanced,partial,A script pins a Text or Image to an object with Camera:world_to_screen; no world-space canvas
 Cameras,Place a perspective camera and set field of view and clip planes,Camera,Camera Component,common,done,

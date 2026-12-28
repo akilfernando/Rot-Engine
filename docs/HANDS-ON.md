@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 124 open rows of size `user` in
+This covers all 125 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (106 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (107 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 352 minutes of checks plus
+  grouped so each project is opened once. About 357 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 124 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, D6, G13, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, D6, G13, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -794,6 +794,16 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/two-bone-ik ~
 - Do: 1. Select **Head** in the Hierarchy and look at the limit lines round it in the Scene view. 2. Press **Play** and watch the head as the ball moves from side to side. 3. Look at the feet: the left one is over **Step** and the right one over **Ramp**. 4. Press **Stop**. Select **LeftFoot**, untick **Stick to Ground** in its **Two Bone IK** card and play again. 5. Stop, and in the **Look At** card lower **Turn Speed** to 60 and play once more.
 - Works: The head turns smoothly toward the ball and stops at the ends of its limits without snapping or flipping; the neck turns a little with it. The left foot rests on the step and the right foot tilts to the slope, with the hips lowered so both reach. With **Stick to Ground** off that foot hangs where it was posed. At the lower speed the head lags behind the ball.
 - Fault: A head that snaps, shakes or turns the wrong way; a foot that sinks into the ground, floats or twists; knees that bend backwards; or labels and tips that do not tell you what a field does. The character stands with its arms out because the sample has no clip; that is expected.
+
+## AJ. UI Layout copy (`~/rot-hands-on/ui-layout`, open `prompt.scene.json`)
+
+In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/ui-layout ~/rot-hands-on/`. There is no section AI, so the name is not mixed up with the AI workflow rows.
+
+### AJ1. Game UI — Nobody has typed Rich Text tags by hand or judged a fitted button and a styled line by eye; checks so far are tests and injected events (5 min)
+- Open: the copy. Needs an editor installed from main after P5B-253.
+- Do: 1. Open the **Game** tab and read the prompt line and the **Start** button. 2. In the Game view's language menu (it reads **Project Start**) choose `de`. 3. Select **Prompt** in the Hierarchy and, in its **Text** card, change the text to `Press <b>E</b> or <color=red>Q</color>`. Then type a mistake, such as leaving out `</b>`, and look at the Console. 4. Select **Start Button** and look at its width field. 5. Select **Label**, untick **Fit Width** and switch the language again.
+- Works: The E in the prompt is yellow in the middle of a white line. In `de` the button widens to hold its longer label, with the same space round the words. Your own tags style only the words inside them. With the mistake the line shows exactly as typed and the Console says where the mistake is, once. The button's width is greyed out with a note that a Text sizes it. With **Fit Width** off the long label no longer fits its button.
+- Fault: Tags that are hard to guess or type; a styled word that sits higher or lower than its line; a button that jumps or flickers when the language changes; text cut off inside a fitted box; a warning that repeats or does not help you find the mistake. Bold draws in the regular face unless a **Bold Font** is chosen; that is expected.
 
 ## Decisions and things only you can supply
 

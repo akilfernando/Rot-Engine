@@ -278,6 +278,14 @@ pub const RUNTIME_FIELDS: &[RuntimeField] = &[
     ),
     entry(
         UI_TEXT,
+        ("rich_text", "Rich Text"),
+        Toggle,
+        ("rich_text", method("set_rich_text")),
+        None,
+        UiOverride,
+    ),
+    entry(
+        UI_TEXT,
         ("text", "Text"),
         Text,
         ("text", method("set_text")),

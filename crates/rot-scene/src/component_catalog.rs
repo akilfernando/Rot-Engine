@@ -435,7 +435,14 @@ pub fn catalog() -> Value {
             "align_x": optional("enum", "center", "left, center, right"),
             "align_y": optional("enum", "center", "top, center, bottom"),
             "wrap": optional("boolean", true, "Wrap to the Rect Transform's width"),
-            "font": optional("string", "", "Project path of one of the Game Fonts in Project Settings > Localization to draw with first, such as Assets/Fonts/Title.ttf. Empty uses the list in order. A character it lacks comes from the rest of the list, then the built-in font. A path not in the list draws with the default and warns once.")
+            "font": optional("string", "", "Project path of one of the Game Fonts in Project Settings > Localization to draw with first, such as Assets/Fonts/Title.ttf. Empty uses the list in order. A character it lacks comes from the rest of the list, then the built-in font. A path not in the list draws with the default and warns once."),
+            "rich_text": optional("boolean", false, "Read tags in the text: `<b>`, `<i>`, `<color=red>` or `<color=#rrggbb>`, `<size=150%>`, each closed as `</b>`. `&lt;` `&gt;` `&amp;` write `<` `>` `&`. A mistake shows the text as typed and warns once."),
+            "bold_font": optional("string", "", "Game Font for `<b>` runs, as font. Empty draws them in the Text's own font: no bolder weight."),
+            "italic_font": optional("string", "", "Game Font for `<i>` runs, as font. Empty slants the Text's own font."),
+            "fit_width": optional("boolean", false, "The Rect Transform's width follows the measured text on one line plus fit_padding. In a Layout Group that stretches its children, the group's width wins."),
+            "fit_height": optional("boolean", false, "The Rect Transform's height follows the measured text plus fit_padding; with wrap on and fit_width off, the text wraps to the rectangle's width."),
+            "fit_padding": optional("vec2", [0; 2], "Reference units added on each side of a fitted axis: [left and right, top and bottom], 0..1000."),
+            "fit_parent": optional("boolean", false, "The parent's Rect Transform takes the fitted size too, so a button fits its label. Ignored under a Layout Group, and for any but the parent's first such child.")
         },
         "ui_image": {
             "texture": optional("ID or null", Value::Null, "Base Color texture asset ID, or omit for a solid rectangle."),
@@ -1193,6 +1200,13 @@ mod tests {
             }),
             Component::UiText(crate::game_ui::UiText {
                 font: "Assets/Fonts/Title.ttf".into(),
+                rich_text: true,
+                bold_font: "Assets/Fonts/Bold.ttf".into(),
+                italic_font: "Assets/Fonts/Italic.ttf".into(),
+                fit_width: true,
+                fit_height: true,
+                fit_padding: [8.0, 4.0],
+                fit_parent: true,
                 ..Default::default()
             }),
             Component::UiImage(crate::game_ui::UiImage {

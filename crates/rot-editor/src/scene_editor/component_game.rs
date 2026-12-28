@@ -648,6 +648,9 @@ impl ComponentWorkspace {
         } else {
             None
         };
+        // Fitting below measures with the game's fonts, loaded once here
+        // while the view is not yet borrowed.
+        self.game_project_fonts();
         let timeline = if directing {
             self.sequencer.frame()
         } else {
@@ -753,6 +756,20 @@ impl ComponentWorkspace {
         if self.game_view.ui_source != ui_source {
             self.game_view.ui_source = ui_source;
             self.game_view.ui_navigation = Default::default();
+            self.game_view.ui_painter.start_session();
+        }
+        // Fitted Texts size their rectangles, measured with the game's
+        // fonts, for input, the Edit Canvas and painting alike.
+        let mut fitted_canvas = false;
+        if let Some(fit) = draw.and_then(SceneDrawFrame::ui_fit) {
+            if let Some(fitted) = canvas.as_ref().and_then(|canvas| {
+                self.game_view
+                    .ui_painter
+                    .fit(&ctx, canvas, Some(fit), content)
+            }) {
+                canvas = Some(fitted);
+                fitted_canvas = true;
+            }
         }
         let mut hud_owns = false;
         let mut keep_game_keyboard = false;
@@ -803,6 +820,7 @@ impl ComponentWorkspace {
                     || self.focus_game_requested && self.runtime.input_owned());
             game_input = self.runtime.game_ui_input(
                 frame,
+                canvas.as_ref().filter(|_| fitted_canvas),
                 &mut self.game_view.ui_navigation,
                 &mut viewport_ui,
                 content,

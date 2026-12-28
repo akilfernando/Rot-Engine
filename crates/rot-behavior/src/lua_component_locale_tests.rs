@@ -576,3 +576,46 @@ fn plural_forms_follow_the_shown_language_in_scripts_and_on_the_canvas() {
     }
     assert_eq!(seen, ["0 coins", "0 pièce", "0 монет", "22 монеты"]);
 }
+
+/// A Rich Text's string with a value: the script reads and sets Rich Text,
+/// and a player's name in a value is drawn as typed, never as tags.
+#[test]
+fn set_rich_text_switches_tags_and_a_value_is_never_read_as_a_tag() {
+    let mut scene = menu(Some(
+        r#"local ticks = 0
+        return { on_update = function(_, _, _, host)
+            ticks = ticks + 1
+            local text = host.self:component("UiText")
+            if ticks == 1 then
+                assert(text.rich_text == false)
+                text:set_rich_text(true)
+                assert(text.rich_text == false, "staged until the tick ends")
+                text:set_values({ name = "<b>Ada</b>" })
+            elseif ticks == 2 then
+                assert(text.rich_text == true)
+                text:set_rich_text(false)
+            end
+        end }"#,
+    ));
+    let table = Arc::new(
+        StringTable::parse("key,English\nmenu.play,<color=red>Hi</color> {name}\n").unwrap(),
+    );
+    let session = SceneSession::new(Vec::new(), "locale-table".into()).with_string_table(table);
+    if let Component::UiText(text) = &mut scene.objects[1].components[1].kind {
+        text.text = "Authored".into();
+    }
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component_with_session(&scene, 0, false, session)
+        .unwrap();
+    engine.step(&mut runtime).unwrap();
+    // On: the string's tags style it, the value's brackets are escaped.
+    let drawn = shown(&runtime);
+    assert_eq!(drawn, "<color=red>Hi</color> &lt;b>Ada&lt;/b>");
+    let runs = rot_scene::game_ui::rich::parse(&drawn).unwrap();
+    assert_eq!(runs[1].text, " <b>Ada</b>");
+    assert!(!runs[1].bold);
+    engine.step(&mut runtime).unwrap();
+    // Off again: every bracket is a character, nothing escaped.
+    assert_eq!(shown(&runtime), "<color=red>Hi</color> <b>Ada</b>");
+}

@@ -43,7 +43,7 @@ Game UI,left out,"Drag to scroll, a draggable bar and scroll position from Lua",
 Game UI,left out,Scroll inertia and overscroll,,small,open
 Game UI,flaw,"Under 6 units of trailing padding the scroll bar still overlays the children; the Inspector now warns (P5B-126), MCP does not, and no width is reserved",,small,open
 Game UI,not verified,The scroll wheel was tested with injected events only,,user,open
-Game UI,left out,"Layout: fixed row count and fill direction for grids, wrapping, flexible sizes, fit to content, per-child alignment",,package,open
+Game UI,left out,"Layout: fixed row count and fill direction for grids, wrapping, flexible sizes, per-child alignment",,package,open
 Game UI,not verified,"Slider drag and keys, Input Field typing and Toggle clicks in the Game view and a built game (focused window)","P5B-13, 36, 46",user,open
 Extensibility,left out,"Packages: an MCP tool, picking single assets, dependencies outside the folder, Windows",,package,open
 Extensibility,not verified,Package dialogs were not driven natively,,user,open
@@ -1053,3 +1053,10 @@ Animation,flaw,"Stick to Ground skips only colliders under the character's top o
 Animation,flaw,A save keeps Look At weight but still not Two Bone IK weight,P5B-252,small,open
 Animation,flaw,"The look-and-stand sample has no clip: the runner model has only Run and Wave and Wave lifts a leg, so nobody has seen Stick to Ground under a playing walk",P5B-252,small,open
 Animation,not verified,"P5B-252 defaults (Look At 70 and 40 degree limits at 240 degrees a second; Stick to Ground reach 0.5 m) are a helper's choice, not tuned by eye",P5B-252,small,open
+Game UI,not verified,"Nobody has typed Rich Text tags by hand or judged a fitted button and a styled line by eye; checks so far are tests and injected events",P5B-253,user,open
+Game UI,left out,"host.locale.format does not escape its values; set_text with its result on a Rich Text reads tags a value carries. set_values escapes them",P5B-253,small,open
+Game UI,left out,"Bold without a Bold Font draws in the regular font: egui cannot thicken a face. Italic without a face is the regular font slanted",P5B-253,small,open
+Game UI,flaw,The Rich Text warning names the Text's component ID rather than its object's name; the painter has no object names,P5B-253,small,open
+Game UI,left out,"Edit Canvas still offers resize handles on a fitted axis; the drag saves a size the fit then overrides",P5B-253,small,open
+Game UI,left out,UiRect.size and get_size read the authored or script size; a script cannot read a Text's fitted size,P5B-253,small,open
+Game UI,not verified,"P5B-253 Rich Text tag names and the Unity colour names are a helper's choice; no creator was asked which syntax they expect",P5B-253,small,open
