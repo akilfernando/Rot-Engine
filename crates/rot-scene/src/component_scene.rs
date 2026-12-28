@@ -245,6 +245,9 @@ pub struct TransformOrthographic {
     /// Slide across and up to keep an object in view, for 2D games.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow: Option<crate::camera_follow_2d::CameraFollow2d>,
+    /// Ride a Path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<crate::camera_path::CameraPath>,
 }
 
 impl TransformOrthographic {
@@ -256,6 +259,7 @@ impl TransformOrthographic {
             clip,
             look_at: None,
             follow: None,
+            path: None,
         }
     }
 }
@@ -310,6 +314,9 @@ pub struct TransformPerspective {
     /// Turn toward an object every tick.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look_at: Option<CameraLookAt>,
+    /// Ride a Path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<crate::camera_path::CameraPath>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -362,6 +369,21 @@ impl TransformLens {
         match self {
             Self::Perspective(lens) => &mut lens.look_at,
             Self::Orthographic(lens) => &mut lens.look_at,
+        }
+    }
+
+    /// The Path the camera rides, for either projection.
+    pub fn path(&self) -> Option<&crate::camera_path::CameraPath> {
+        match self {
+            Self::Perspective(lens) => lens.path.as_ref(),
+            Self::Orthographic(lens) => lens.path.as_ref(),
+        }
+    }
+
+    pub fn path_mut(&mut self) -> &mut Option<crate::camera_path::CameraPath> {
+        match self {
+            Self::Perspective(lens) => &mut lens.path,
+            Self::Orthographic(lens) => &mut lens.path,
         }
     }
 
@@ -439,6 +461,7 @@ impl CameraView {
             aspect_ratio,
             clip,
             look_at: None,
+            path: None,
         }))
     }
 
@@ -495,6 +518,26 @@ impl CameraView {
             }
             _ => None,
         }
+    }
+
+    /// The objects a Transform camera's Path part names: the path, then
+    /// its target.
+    pub fn path_objects(&self) -> impl Iterator<Item = &str> {
+        let path = match self {
+            Self::Transform(lens) => lens.path(),
+            Self::Orbit(_) | Self::ThirdPersonFollow(_) => None,
+        };
+        path.into_iter()
+            .flat_map(|path| std::iter::once(path.object.as_str()).chain(path.target.as_deref()))
+    }
+
+    pub fn path_objects_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        let path = match self {
+            Self::Transform(lens) => lens.path_mut().as_mut(),
+            Self::Orbit(_) | Self::ThirdPersonFollow(_) => None,
+        };
+        path.into_iter()
+            .flat_map(|path| std::iter::once(&mut path.object).chain(path.target.as_mut()))
     }
 
     /// Clears a 2D follow; the camera stays where it was authored.
@@ -862,6 +905,9 @@ impl ComponentScene {
                     Component::CameraArea(area) => area.validate(&component.id)?,
                     Component::ForceVolume(volume) => volume.validate(&component.id)?,
                     Component::AnimationPlayer(player) => player.validate(&component.id)?,
+                    Component::Path(_) => {
+                        crate::path::validate_owner(owner, &object.components, &hierarchy.parents)?
+                    }
                     Component::ParticleSystem(system) => system.validate(&component.id)?,
                     Component::SpriteRenderer(sprite) => sprite.validate(&component.id)?,
                     Component::NavLink(link) => link.validate(&component.id)?,
@@ -1025,6 +1071,17 @@ impl ComponentScene {
                                     return Err(SceneError::Invalid(format!(
                                         "Camera {} Look At target {} is missing.",
                                         component.id, look.target
+                                    )));
+                                }
+                            }
+                            if let Some(path) = lens.path() {
+                                // A missing path or target is not refused:
+                                // the camera holds still with one warning.
+                                path.validate(&component.id)?;
+                                if lens.follow().is_some() {
+                                    return Err(SceneError::Invalid(format!(
+                                        "Camera {} has a Path and Follow; choose one.",
+                                        component.id
                                     )));
                                 }
                             }
@@ -2039,7 +2096,63 @@ impl ComponentScene {
                 .unwrap_or(world[index]),
             TransformLens::Perspective(_) => world[index],
         };
+        if let Some((eye, along)) = self.stopped_path_pose(lens, hierarchy, world, rotation) {
+            let mut placed = placed;
+            placed.w_axis = eye.extend(1.0);
+            let aimed = lens.look_at().and_then(|look| {
+                let target = self
+                    .objects
+                    .iter()
+                    .position(|object| object.id == look.target)?;
+                let point = look.aim_point(
+                    world[target].w_axis.truncate(),
+                    self.world_rotation(target, &hierarchy.parents),
+                );
+                crate::camera_look_at::aim(eye, point, along)
+            });
+            return lens.resolve_pose(placed, aimed.unwrap_or(along));
+        }
         lens.resolve_pose(placed, aimed.unwrap_or(rotation))
+    }
+
+    /// Where a camera on a Path is outside Play, and its rotation facing
+    /// along the path: at the place nearest its target, or at Position.
+    /// `None` without a Path part or with a path too short to ride.
+    fn stopped_path_pose(
+        &self,
+        lens: &TransformLens,
+        hierarchy: &ObjectHierarchy,
+        world: &[DMat4],
+        rotation: glam::DQuat,
+    ) -> Option<(glam::DVec3, glam::DQuat)> {
+        let settings = lens.path()?;
+        let index_of = |id: &str| self.objects.iter().position(|object| object.id == id);
+        let owner = index_of(&settings.object)?;
+        let path =
+            self.objects[owner]
+                .components
+                .iter()
+                .find_map(|component| match &component.kind {
+                    Component::Path(path) if component.enabled => Some(*path),
+                    _ => None,
+                })?;
+        let points: Vec<_> =
+            crate::path::point_indices(owner, &hierarchy.parents, &hierarchy.effectively_enabled)
+                .into_iter()
+                .map(|index| world[index].w_axis.truncate())
+                .collect();
+        let table = crate::path::PathTable::build(&points, path)?;
+        let target = settings
+            .target
+            .as_deref()
+            .and_then(index_of)
+            .map(|index| world[index].w_axis.truncate());
+        let track = settings.stopped(&table, target, settings.position);
+        Some(crate::camera_path::pose_at(
+            &table,
+            track.distance,
+            rotation,
+        ))
     }
 
     /// Resolve a camera without a running physics world, including stopped Game
@@ -2642,6 +2755,7 @@ pub enum Component {
     CameraArea(crate::camera_area::CameraArea),
     ForceVolume(crate::force_volume::ForceVolume),
     AnimationPlayer(crate::animation_clip::AnimationPlayer),
+    Path(crate::path::Path),
 
     Camera {
         view: CameraView,

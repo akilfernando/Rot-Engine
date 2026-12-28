@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 126 open rows of size `user` in
+This covers all 127 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (108 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (109 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 362 minutes of checks plus
+  grouped so each project is opened once. About 367 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 126 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, D6, G13, G14, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, D6, G13, G14, O2, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -564,6 +564,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/camera-tools ~/rot-
 - Do: **The picture shakes.** Left-click the ground, watch the "Cart" label, press Space several times, then press C and press Space again.
 - Works: The marker lands under the pointer; the label stays over the cart; Space shakes the main picture briefly and it settles; after C, Space moves nothing.
 - Fault: The marker lands elsewhere, the label drifts off the cart, the shake is too strong or too weak to be useful, it does not settle, or C does not turn it off.
+
+### O2. Cameras — Nobody has laid out a Path by hand in the editor or watched a camera ride one in a running game; tests checked poses tick by tick and the sample's dolly camera (5 min)
+- Open: the copy. Needs an editor installed from main after P5B-255.
+- Do: 1. Select **Camera Rail** in the Hierarchy and find its red line through five points in the Scene view. 2. Select **Rail Point 3** and move it with the Move tool. 3. Duplicate **Rail Point 5** and move the copy further along; then drag it above **Rail Point 1** in the Hierarchy. Undo both. 4. On **Camera Rail**, untick **Smooth**, then tick **Closed**; set them back. 5. Press **Play** and watch the small view at the top left of the Game view as the cart moves. Press **Stop**.
+- Works: The line follows a moved point at once and passes through every point. A new point lengthens the line; reordering a point reroutes it. Without **Smooth** the line is straight between points; **Closed** joins the ends. In Play the small view slides along the rail beside the cart, eases to a stop when the cart stops, and keeps looking at the cart.
+- Fault: A line that lags behind its points or is hard to see against the ground, a camera that jumps along the rail, overshoots, jitters or leaves the line, or rows on the **Dolly** camera's card that do not make clear which is the path and which the target.
 
 ## P. Nested Prefabs copy (`~/rot-hands-on/nested-prefabs`, open `market.scene.json`)
 

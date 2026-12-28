@@ -114,6 +114,7 @@ A value can be `{ "component": type, "field": name, "target": ... }`: a property
 | `camera` (Camera) | `view.clip.near` (Near Clip) | number | 0.01..1000 | `Camera.near_clip`, `:set_near_clip(value)` |
 | `camera` (Camera) | `view.clip.far` (Far Clip) | number | 0.1..1000000 | `Camera.far_clip`, `:set_far_clip(value)` |
 | `camera` (Camera) | `view.vertical_size` (Orthographic Size) | number | 0.01..10000 | `Camera.orthographic_size`, `:set_orthographic_size(value)` |
+| `camera` (Camera) | `view.path.position` (Path Position) | number | -1000000..1000000 | `Camera.path_position`, `:set_path_position(value)` |
 | `sprite_renderer` (Sprite Renderer) | `frame` (Frame) | whole number | — | `SpriteRenderer.frame`, `:set_frame(value)` |
 | `trail_renderer` (Trail Renderer) | `emitting` (Emitting) | Boolean | — | `TrailRenderer.emitting`, `:set_emitting(value)` |
 | `ui_button` (Button) | `interactable` (Interactable) | Boolean | — | `UiButton.interactable`, `:set_interactable(value)` |

@@ -32,6 +32,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "nav_obstacle",
     "net_sync",
     "particle_system",
+    "path",
     "post_process_volume",
     "reflection_probe",
     "rigid_body",
@@ -206,6 +207,15 @@ fn force_volume_entry() -> Value {
         "force_is_acceleration": optional("boolean", volume.force_is_acceleration, "true: the same push for every mass, as wind or lift. false: force over mass, so heavy bodies move less."),
         "falloff": optional("number", volume.falloff, "0..1. The push and drag fade from full at the middle of the box to 1 - falloff at its faces; 0 is even throughout."),
         "drag": optional("number", volume.drag, "0..1000 per second. Slows a body in proportion to its speed, as Rigid Body linear damping does; it never reverses a body in a step. Lua ForceVolume:set_drag(d).")
+    })
+}
+
+/// The Path. Kept apart so the catalog's other entries stay as they were.
+fn path_entry() -> Value {
+    let path = crate::path::Path::default();
+    json!({
+        "smooth": optional("boolean", path.smooth, "true: a curve through every point. false: straight lines between them. The points are not a field: they are the object's enabled direct children in Hierarchy order, at their world positions, at most 1000; move, add, duplicate, delete or reorder them as objects. Fewer than two points draws nothing and a camera on it holds still."),
+        "closed": optional("boolean", path.closed, "true: the last point joins the first.")
     })
 }
 
@@ -732,6 +742,13 @@ pub fn catalog() -> Value {
         Value::Null,
         "transform_orthographic only; not with look_at. 2D follow: {target: object ID, offset?: [right, up] within ±10000, dead_zone?: [width, height] 0..10000, damping?: [right, up] 0..10 seconds, look_ahead?: 0..10 seconds, bounds?: {min:[x,y], max:[x,y]} within ±10000, min below max}, all defaulting to 0 or none. Each fixed tick in Play the camera slides along its own right and up axes, keeping its depth and turn, so that target + offset + look_ahead times the target's velocity stays inside the dead zone around the view's centre; damping covers 95% of the remaining move in that many seconds. bounds keep the whole view inside using vertical_size and aspect_ratio; without aspect_ratio (Viewport Adaptive) they keep only the centre inside. Stopped, the view is centred on the target at once. A destroyed target leaves the view where it was. Omit or null for none.",
     );
+    catalog["camera"]["view"]["path"] = json!({
+        "object": required("ID", "Transform views only; not with follow. The object holding the path component. Omit path, or set it null, for none."),
+        "position": optional("number", 0, "-1000000..1000000 world units along the path from its first point, where the camera sits without a target; a closed path wraps it, an open one holds it to its ends. Lua Camera:set_path_position(d) and Timeline property tracks (view.path.position) set it in Play."),
+        "target": optional("ID or null", Value::Null, "An object to keep level with: each fixed tick the camera moves along the path to the place nearest the target, searching within a quarter of the path's length of where it last was so a path that passes near itself does not jump. It never leaves the path."),
+        "offset": optional("number", 0, "-10000..10000 world units along the path ahead of the nearest place, with a target."),
+        "damping": optional("number", 0, "0..10 seconds to cover 95% of the way to a moving target's place, the short way round a closed path; 0 keeps up at once.")
+    });
     catalog["camera"]["post_processing"] = optional(
         "string or object",
         "scene",
@@ -759,6 +776,7 @@ pub fn catalog() -> Value {
     catalog["post_process_volume"] = post_process_volume_entry();
     catalog["camera_area"] = camera_area_entry();
     catalog["force_volume"] = force_volume_entry();
+    catalog["path"] = path_entry();
     catalog["nav_obstacle"] = nav_obstacle_entry();
     catalog["animation_player"] = animation_player_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
@@ -872,6 +890,7 @@ mod tests {
             Component::CameraArea(_) => "camera_area",
             Component::ForceVolume(_) => "force_volume",
             Component::AnimationPlayer(_) => "animation_player",
+            Component::Path(_) => "path",
         };
         ComponentInstance {
             id: id.into(),
@@ -1178,6 +1197,10 @@ mod tests {
                 force_is_acceleration: false,
                 falloff: 0.5,
                 drag: 2.0,
+            }),
+            Component::Path(crate::path::Path {
+                smooth: false,
+                closed: true,
             }),
             Component::PostProcessVolume(crate::post_volume::PostProcessVolume {
                 global: true,

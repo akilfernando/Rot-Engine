@@ -100,6 +100,7 @@ impl ComponentWorld {
             pose,
             look: Default::default(),
             follow: Some(track),
+            path: None,
         });
     }
 }

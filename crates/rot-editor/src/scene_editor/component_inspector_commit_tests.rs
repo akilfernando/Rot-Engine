@@ -3369,6 +3369,9 @@ mod camera_culling;
 #[path = "camera_follow_2d_tests.rs"]
 mod camera_follow_2d;
 
+#[path = "path_card_tests.rs"]
+mod path_card;
+
 #[path = "component_sprite_tests.rs"]
 mod component_sprite;
 

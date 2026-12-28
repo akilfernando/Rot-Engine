@@ -315,6 +315,54 @@ An orthographic camera can instead slide across and up to keep an object
 in view, with a dead zone and level bounds: see
 [Follow the player with the camera](2d.md#follow-the-player-with-the-camera).
 
+## Move a camera along a path
+
+A **Path** is a line through points you place in the scene, like a Unity
+spline or a dolly track. Add a **Path** component to an empty object, then
+add child objects under it: each enabled child is a point, in Hierarchy
+order. Move the points with the Move tool and reorder them in the
+Hierarchy to change the line. Every enabled Path is drawn in the Scene
+view, brighter while its object or one of its points is selected; the
+Game view never shows it. **Smooth** curves through every point; untick it
+for straight lines between them. **Closed** joins the last point back to
+the first; an open path ends at its first and last points. A disabled
+child is skipped. A child that has its own components, a camera or
+another Path, is still only a point. A Path takes up to 1000 points and
+needs two to have a line; the card says how many it has.
+
+To put a Transform camera on it, open the camera's **Path** and pick the
+Path's object. With no **Path Target**, the camera sits **Path Position**
+world units along the line from its first point, facing along it. Pick a
+**Path Target** and the camera moves along the line to the place nearest
+that object every tick, so it keeps level with it; it never leaves the
+line, and stops at an end when the object goes past it. **Path Offset**
+places it that far ahead along the line, or behind with a negative
+number. **Path Damping** is how many seconds it takes to cover most of
+the way when the target moves; 0 keeps up at once. A camera that keeps
+level with a target follows its own stretch of the line and does not jump
+to another stretch that passes close by. Add **Look At** as well to turn
+the camera toward the target while it rides; without it, the camera faces
+along the line. A Path and an orthographic **Follow Target** do not go
+together: picking one clears the other.
+
+Only the drawn view moves along the line: the camera object's Transform
+stays where it was authored, as with **Look At**. If the Path's object is
+missing or has fewer than two points, the camera stays where its object
+is and the Console shows one warning.
+
+Scripts read and set the position: `camera.path_position` and
+`camera:set_path_position(distance)`. A Timeline property track on the
+camera's **Path Position** moves it along the line over time, like a
+dolly shot. `host.find("rail"):component("Path")` measures the line:
+`length`, `position_at(distance)`, `direction_at(distance)` and
+`nearest_distance(point)`; see the [Lua reference](../LUA-API.md#path).
+
+A connected AI app adds a Path with `scene_components_edit`, `type:
+"path"` with `smooth` and `closed`, and creates the points as child
+objects. It puts a camera on it by replacing the Camera with its
+complete `view`, adding `path: {object, position, target, offset,
+damping}`.
+
 ## Click the world and pin labels to objects
 
 Scripts convert between pixels of **Game** and the world through a
@@ -341,7 +389,9 @@ choice is saved with the other player settings.
 
 The `examples/content/camera-tools` sample clicks the ground to move a
 marker, pins a label over a moving cart, aims a second camera at the cart
-with **Look At**, and shakes on Space; C turns shake off or on.
+with **Look At**, rides a third along the curved **Camera Rail** beside the
+cart (see [Move a camera along a path](#move-a-camera-along-a-path)), and
+shakes on Space; C turns shake off or on.
 
 ## Split Game or show a camera on a monitor
 

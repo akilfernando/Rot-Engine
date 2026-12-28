@@ -75,6 +75,8 @@ pub(crate) fn scene(entry: &RuntimeField) -> ComponentScene {
         ("audio_source", _) => json!({"play_on_start": false}),
         ("camera", "view.vertical_size") => json!({"view": {"type": "transform_orthographic",
             "vertical_size": 5, "clip": {"near": 0.1, "far": 100}}}),
+        ("camera", "view.path.position") => json!({"view": {"type": "transform_perspective",
+            "vertical_fov_degrees": 60, "path": {"object": "rail"}}}),
         ("camera", _) => {
             json!({"view": {"type": "transform_perspective", "vertical_fov_degrees": 60}})
         }
@@ -104,6 +106,20 @@ pub(crate) fn scene(entry: &RuntimeField) -> ComponentScene {
         "animator" => vec![
             object("subject", None, json!(subject)),
             object("rig", Some("subject"), json!([])),
+        ],
+        // A camera on a path needs the path: a rail through two points.
+        "camera" if entry.field == "view.path.position" => vec![
+            object("subject", None, json!(subject)),
+            object(
+                "rail",
+                None,
+                json!([{"id": "rail-path", "enabled": true, "type": "path"}]),
+            ),
+            object("rail-a", Some("rail"), json!([])),
+            json!({"id": "rail-b", "name": "rail-b", "enabled": true, "parent": "rail",
+                "transform": {"translation": [10.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0],
+                    "scale": [1.0, 1.0, 1.0]},
+                "components": []}),
         ],
         _ if ui => vec![
             object(

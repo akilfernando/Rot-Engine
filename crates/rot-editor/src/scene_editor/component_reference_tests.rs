@@ -164,7 +164,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
         fields: &[
             f("priority", &[T::CameraPriority]),
             f("output", &[T::CameraOutput, T::CameraOutputPrimary, T::CameraOutputOrder, T::CameraOutputExcludeObject]),
-            f("view", &[T::CameraMode, T::CameraProjection, T::CameraVerticalFov, T::CameraNearClip, T::CameraFarClip, T::CameraVerticalSize, T::CameraTarget, T::CameraPivotHeight, T::CameraArmDistance, T::CameraElevation, T::CameraProbeRadius, T::CameraRecoverySpeed, T::CameraPlayerLook, T::CameraLookAt, T::CameraLookAtOffset, T::CameraLookAtDamping, T::CameraFollowTarget, T::CameraFollowOffset, T::CameraDeadZone, T::CameraFollowDamping, T::CameraLookAhead, T::CameraFollowBounds, T::CameraBoundsMin, T::CameraBoundsMax]),
+            f("view", &[T::CameraMode, T::CameraProjection, T::CameraVerticalFov, T::CameraNearClip, T::CameraFarClip, T::CameraVerticalSize, T::CameraTarget, T::CameraPivotHeight, T::CameraArmDistance, T::CameraElevation, T::CameraProbeRadius, T::CameraRecoverySpeed, T::CameraPlayerLook, T::CameraLookAt, T::CameraLookAtOffset, T::CameraLookAtDamping, T::CameraFollowTarget, T::CameraFollowOffset, T::CameraDeadZone, T::CameraFollowDamping, T::CameraLookAhead, T::CameraFollowBounds, T::CameraBoundsMin, T::CameraBoundsMax, T::CameraPath, T::CameraPathPosition, T::CameraPathTarget, T::CameraPathOffset, T::CameraPathDamping]),
             f("post_processing", &[T::ScenePost, T::CameraPostScene, T::CameraPostOff, T::CameraPostOwn, T::PostVolumeOverride]),
             f("hidden_layers", &[T::CameraCullingLayers]),
         ],
@@ -457,6 +457,15 @@ pub(crate) const ENTRIES: &[Entry] = &[
             w("trail", &[T::ParticleTrails, T::ParticleTrailTime, T::ParticleTrailWidth, T::ParticleTrailFade], RENDERER),
             w("noise", &[T::ParticleNoiseEnabled, T::ParticleNoiseStrength, T::ParticleNoiseFrequency, T::ParticleNoiseScroll], "the Noise section is open"),
             w("sub_emitters", &[T::ParticleAddSubEmitter, T::ParticleSubTrigger, T::ParticleSubDeath, T::ParticleCollision, T::ParticleSubTarget, T::ParticleCount], "the Sub Emitters section is open"),
+        ],
+    },
+    Entry {
+        key: "path",
+        headers: &[],
+        purpose: "A line through its enabled child objects, in Hierarchy order, that a camera can ride.",
+        fields: &[
+            f("smooth", &[T::PathSmooth]),
+            f("closed", &[T::PathClosed]),
         ],
     },
     Entry {
@@ -841,6 +850,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::PostProcessVolume,
         A::CameraArea,
         A::AnimationPlayer,
+        A::Path,
     ]
     .into_iter()
     .map(|add| add.instance("sample".into()).kind)

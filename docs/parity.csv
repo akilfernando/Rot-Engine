@@ -369,7 +369,7 @@ Cameras,Turn a mouse position into a world ray,Camera.ScreenPointToRay,Deproject
 Cameras,Find where a world point appears on screen,Camera.WorldToScreenPoint,Project World to Screen,common,done,Camera:world_to_screen; UiText and UiImage set_screen_position (P5B-141)
 Cameras,Switch cameras when the player enters an area,Cinemachine Trigger Action,,common,done,A Camera Area box shows its camera with a blend while a target is inside (P5B-206)
 Cameras,Keep the camera aimed at a target,Cinemachine Rotation Composer,Lookat Tracking,common,done,Look At with Look At Offset and Look At Damping on Transform cameras (P5B-141)
-Cameras,Move the camera along a rail or path,Cinemachine Spline Dolly,Camera Rig Rail,advanced,none,P5B-255 planned
+Cameras,Move the camera along a rail or path,Cinemachine Spline Dolly,Camera Rig Rail,advanced,done,A Path of child points and a camera that rides it by target or keyed Position (P5B-255); cameras only
 Cameras,Frame a group of targets together,Cinemachine Target Group,,advanced,none,
 Cameras,Keep the camera inside level bounds,Cinemachine Confiner,,advanced,partial,Rectangular bounds for an orthographic follow; no 3D confiner or shaped bounds (P5B-206)
 Scenes and game flow,Choose which scenes ship and which one opens first,Build Settings scene list,Game Default Map,common,done,Scenes in Build in Project Settings; play-and-build.md

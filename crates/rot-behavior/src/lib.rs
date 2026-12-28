@@ -77,6 +77,7 @@ mod runtime_chase_camera;
 mod runtime_culling;
 mod runtime_follow_2d;
 mod runtime_look_at;
+mod runtime_path_camera;
 mod runtime_shake;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
 mod component_topology;

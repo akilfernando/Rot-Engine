@@ -4755,6 +4755,26 @@ editor_text! {
     FoliageDrawDistanceHint => "Plants farther than this from the camera are not drawn and cast no shadow.",
     FoliageWindResponse => "Wind Response",
     FoliageWindResponseHint => "How far plants sway in the Wind, from 0 (still) to 1. Wind is in Scene Display.",
+    // Path and a camera on it (P5B-255)
+    PathComponent => "Path",
+    PathSmooth => "Smooth",
+    PathSmoothHint => "Curve through every point. Off: straight lines between them.",
+    PathClosed => "Closed",
+    PathClosedHint => "Join the last point back to the first.",
+    PathPoints => "Points",
+    PathPointsHint => "The enabled child objects, in Hierarchy order. Move or reorder them.",
+    PathTooShort => "Add two or more child objects as points.",
+    PathPointCount => "{count} points",
+    CameraPath => "Path",
+    CameraPathHint => "Ride this object's Path. The camera never leaves the line.",
+    CameraPathPosition => "Path Position",
+    CameraPathPositionHint => "Distance along the path to sit at without a target. Scripts can set it.",
+    CameraPathTarget => "Path Target",
+    CameraPathTargetHint => "Keep level with this object: move to the place on the path nearest it.",
+    CameraPathOffset => "Path Offset",
+    CameraPathOffsetHint => "Distance along the path ahead of the place nearest the target.",
+    CameraPathDamping => "Path Damping",
+    CameraPathDampingHint => "Seconds to cover most of the way when the target moves. 0 keeps up.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

@@ -146,6 +146,8 @@ pub(crate) struct ComponentWorld {
     pub(super) culling: super::runtime_culling::CullingCache,
     /// The Camera Area holding its target, shown over every priority.
     pub(super) camera_area: super::runtime_camera_area::AreaState,
+    /// Cameras whose Path is missing or too short, warned about once.
+    pub(super) path_warnings: super::runtime_path_camera::PathWarnings,
 }
 
 impl Runtime {
@@ -2136,6 +2138,7 @@ impl Engine {
                     | Component::LightProbeVolume(_)
                     | Component::Water(_)
                     | Component::ForceVolume(_)
+                    | Component::Path(_)
                     | Component::Decal(_) => {}
                 }
                 *existing = updated.clone();
@@ -4079,6 +4082,7 @@ impl Engine {
                 shakes: Default::default(),
                 culling: Default::default(),
                 camera_area: Default::default(),
+                path_warnings: Default::default(),
             }),
         };
         {
@@ -4430,6 +4434,7 @@ impl Engine {
             // the Console.
             runtime.script_logs.clear();
             runtime.script_logs = component_commands::unheard(&validated, self.commands_enabled);
+            runtime.script_logs.extend(world_mut.path_warnings.take());
             world_mut.publish_object_layers(
                 &mut runtime.draw_frame,
                 runtime.scene_flow.physics_settings(),
@@ -6390,6 +6395,7 @@ impl Engine {
         );
         let span = self.system_span(System::Particles);
         // Kept apart, as this tick's script logs replace the runtime's below.
+        let mut path_logs = world_mut.path_warnings.take();
         let mut particle_logs = Vec::new();
         let hit_listeners = component_particle_hits::listeners(world_mut, modules.as_deref());
         world_mut.publish_particles(
@@ -6551,6 +6557,7 @@ impl Engine {
         runtime.script_logs = script_logs;
         runtime.script_logs.append(&mut tree_logs);
         runtime.script_logs.append(&mut particle_logs);
+        runtime.script_logs.append(&mut path_logs);
         if !net_warnings.is_empty() {
             let warnings = runtime.scene_flow.net.new_warnings(&net_warnings);
             crate::net_spawn::log_warnings(&mut runtime.script_logs, warnings);

@@ -230,6 +230,7 @@ fn each_handle(
         lua.create_userdata(super::force_volume::handle_for_docs())?,
         "ForceVolume",
     )?;
+    each(lua.create_userdata(super::path::handle_for_docs())?, "Path")?;
     each(
         lua.create_userdata(super::two_bone_ik::TwoBoneIkHandle {
             session: Weak::new(),

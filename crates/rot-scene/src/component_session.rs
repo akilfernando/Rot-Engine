@@ -1600,6 +1600,9 @@ impl ComponentSession {
                             if let Some(target) = view.follow_2d_target_mut() {
                                 remap(target);
                             }
+                            for target in view.path_objects_mut() {
+                                remap(target);
+                            }
                         }
                         Component::Script { binding, .. } => {
                             if let BindingTarget::Object(id) | BindingTarget::Group(id) =

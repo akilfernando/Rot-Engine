@@ -117,6 +117,10 @@ fn unsupported(
                     view.follow_2d_target()
                         .and_then(|id| outside(id, Text::CameraFollowTarget))
                 })
+                .or_else(|| {
+                    view.path_objects()
+                        .find_map(|id| outside(id, Text::CameraPath))
+                })
         }
         Component::Animator { .. } => Some(remove(Text::ComponentAnimator)),
         Component::Script { .. } => Some(remove(Text::ComponentScript)),
@@ -177,6 +181,7 @@ fn unsupported(
         | Component::PostProcessVolume(_)
         | Component::ForceVolume(_)
         | Component::AnimationPlayer(_)
+        | Component::Path(_)
         | Component::UiCanvas(_)
         | Component::UiRect(_)
         | Component::UiText(_)

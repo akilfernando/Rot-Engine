@@ -2563,6 +2563,8 @@ pub(super) struct ObjectLookup {
     tags: HashMap<String, Vec<usize>>,
     parents: Vec<Option<usize>>,
     children: Vec<Vec<usize>>,
+    /// Measured Paths for `Path` handles, by component ID.
+    path_caches: RefCell<HashMap<String, Arc<rot_scene::path::PathCache>>>,
     raw_protections: Protections,
     protected: HashMap<usize, String>,
     lights: Vec<LightSlot>,
@@ -3018,6 +3020,7 @@ impl ObjectLookup {
             tags,
             parents: hierarchy.parents.clone(),
             children,
+            path_caches: RefCell::default(),
             raw_protections: protections,
             protected,
             lights,
@@ -4387,6 +4390,7 @@ impl UserData for ObjectHandle {
                     b"NavObstacle" => nav_area::obstacle(lua, &snapshot, owner, id),
                     b"Water" => water::component(lua, &snapshot, owner, id),
                     b"ForceVolume" => force_volume::component(lua, &snapshot, owner, id),
+                    b"Path" => path::component(lua, &snapshot, owner, id),
                     b"TwoBoneIk" => two_bone_ik::component(lua, &snapshot, owner, id),
                     b"LookAt" => look_at::component(lua, &snapshot, owner, id),
                     b"BehaviorTree" => behavior_tree::component(lua, &snapshot, owner, id),
@@ -4430,6 +4434,9 @@ mod water;
 
 #[path = "lua_force_volume.rs"]
 pub(super) mod force_volume;
+
+#[path = "lua_path.rs"]
+pub(super) mod path;
 
 #[path = "lua_overlap.rs"]
 mod overlap;
@@ -4880,6 +4887,7 @@ impl UserData for CameraHandle {
         fields.add_field_method_set("look_pitch", |lua, handle, degrees: f64| {
             handle.stage_look(lua, "look_pitch", degrees, |write| &mut write.pitch)
         });
+        path::add_camera_fields(fields);
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -4995,6 +5003,7 @@ impl UserData for CameraHandle {
             Ok(())
         });
         camera_view::add_methods(methods);
+        path::add_camera_methods(methods);
     }
 }
 

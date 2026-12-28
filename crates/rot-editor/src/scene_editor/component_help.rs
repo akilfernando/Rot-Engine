@@ -22,6 +22,7 @@ pub(super) const fn type_key(component: &Component) -> &'static str {
         Component::CameraArea(_) => "camera_area",
         Component::ForceVolume(_) => "force_volume",
         Component::AnimationPlayer(_) => "animation_player",
+        Component::Path(_) => "path",
         Component::AudioSource(_) => "audio_source",
         Component::Camera { .. } => "camera",
         Component::CharacterController { .. } => "character_controller",

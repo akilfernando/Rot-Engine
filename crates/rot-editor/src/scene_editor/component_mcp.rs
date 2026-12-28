@@ -3163,6 +3163,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::CameraArea(_) => "camera_area",
         Component::ForceVolume(_) => "force_volume",
         Component::AnimationPlayer(_) => "animation_player",
+        Component::Path(_) => "path",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",
         Component::Tilemap(_) => "tilemap",
