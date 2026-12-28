@@ -25,7 +25,7 @@ pub(super) struct Rig {
 }
 
 impl Rig {
-    fn frame(&mut self, editor: &mut ComponentWorkspace) {
+    pub(super) fn frame(&mut self, editor: &mut ComponentWorkspace) {
         self.time += 1.0 / 60.0;
         let mut output = self.ctx.run_ui(
             egui::RawInput {

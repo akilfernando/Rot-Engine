@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 138 open rows of size `user` in
+This covers all 139 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (120 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (121 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 414 minutes of checks plus
+  grouped so each project is opened once. About 420 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 138 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, I5, K6, O2, O3, O4, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, I5, K6, O2, O3, O4, T2, W2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -762,6 +762,14 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/save-objects 
 - Do: 1. **Play**, click **Game**, and choose **Load**. 2. Choose **Throw**, wait for the crates to settle, then choose **Save**. 3. Choose **Throw** again, wait, then choose **Load**. 4. **Stop**, **Play** again and choose **Load**.
 - Works: The first Load reads *Nothing saved yet*. Save reads *Saved 8 objects*. After the second Throw, Load puts every crate back where it lay at the save, and the ball returns to where it lay. One yellow Marker stays at the bottom left (partly behind **Throw**). After the restart the stack stands, and Load knocks it over as it was saved, with the ball among the crates.
 - Fault: A crate comes back somewhere else or jumps after the Load, a Marker is left over or missing, the first Load changes something, or nothing is restored after the restart. If the first Load reads *Loaded the save*, an earlier run's save is still there: choose **Edit → Clear Play Save Data** and start again.
+
+### W2. Save data — Nobody has upgraded an old save, edited one, or played with a large save by hand (6 min)
+- Open: Save Objects copy, after W1. Needs an editor installed from main after P5B-266.
+- Do: 1. In the **Assets** pane create a Lua script, put this in it and attach it to **Ground**:
+  `return { on_start = function(t, p, host) host.save.on_upgrade(function(slot, from) host.log("upgrade " .. slot .. " from " .. from) end) host.log("runs " .. host.save.get("runs", 0)) host.save.set("runs", host.save.get("runs", 0) + 1) end, on_save_edited = function(slot, host) host.log("edited " .. slot) end }`
+  2. **Play**, then **Stop**, twice. 3. In **Edit → Project Settings… → Player** set **Save Version** to 2 and tick **Notice Edited Saves**. Play and stop twice more. 4. In a text editor open `.rot-cache/play-saves/default.json` in the copy, change the number after `runs` and save. Play and stop twice.
+- Works: The Console counts runs up from 0. After step 3 the first Play logs *upgrade default from 1* once and keeps counting; the second does not. After step 4 the first Play logs *edited default* once and counts from your number; the second does not.
+- Fault: The count starts again at 0, the upgrade runs twice or never, an edit goes unnoticed or is reported without one, or Stop hangs.
 
 ## X. Additive Scenes copy (`~/rot-hands-on/additive-scenes`, open `hub.scene.json`)
 

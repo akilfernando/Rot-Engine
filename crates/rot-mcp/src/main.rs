@@ -658,8 +658,13 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     "quality_levels",
                     "localization",
                     "pixel_size",
+                    "saves",
                 ],
             )
+            && profile.get("saves").is_none_or(|value| {
+                serde_json::from_value::<rot_support::save_data::SaveSettings>(value.clone())
+                    .is_ok_and(|saves| saves.validate().is_ok())
+            })
             && profile.get("localization").is_none_or(|value| {
                 serde_json::from_value::<rot_scene::localization::LocalizationSettings>(
                     value.clone(),
@@ -1545,6 +1550,12 @@ fn tools() -> Value {
             );
             pixel_size["description"] =
                 json!("Draw the game at exactly this size, shown in whole-number steps.");
+            let saves = object_schema(json!({
+                "version":{"type":"integer","minimum":1,"maximum":rot_support::save_data::MAX_SAVE_VERSION,
+                    "description":"The Save Version each save records. Raise it when saves change shape; a host.save.on_upgrade function updates older ones."},
+                "notice_edits":{"type":"boolean","description":"Write a check value with each save, so host.save.edited and on_save_edited tell scripts of a save changed by hand. It notices casual edits and is not security."},
+                "key":{"type":"string","maxLength":rot_support::save_data::MAX_SAVE_KEY_BYTES,"description":"Text mixed into the check value. It ships in the game; changing it makes older saves count as edited."}
+            }), vec![]);
             properties.insert("profile".into(), object_schema(json!({
                 "title":{"type":"string","minLength":1,"maxLength":128},
                 "product_version":{"type":"string","minLength":1,"maxLength":64},
@@ -1558,7 +1569,8 @@ fn tools() -> Value {
                     "width":{"type":"integer","minimum":800,"maximum":3840},
                     "height":{"type":"integer","minimum":540,"maximum":2160}
                 }), vec!["width","height"]),
-                "pixel_size":pixel_size
+                "pixel_size":pixel_size,
+                "saves":saves
             }), vec![]));
             required.extend(["expected_player_fingerprint", "profile"]);
         }

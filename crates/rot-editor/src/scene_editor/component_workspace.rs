@@ -406,6 +406,9 @@ mod play_players_play_tests;
 #[path = "post_volume_mcp_tests.rs"]
 mod post_volume_mcp_tests;
 #[cfg(test)]
+#[path = "save_data_play_tests.rs"]
+mod save_data_play_tests;
+#[cfg(test)]
 #[path = "save_objects_play_tests.rs"]
 mod save_objects_play_tests;
 #[cfg(test)]

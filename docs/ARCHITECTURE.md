@@ -16,7 +16,7 @@ code wins: correct this file in the same commit.
 | `rot-player` | The shipped game binary | `player.rs` |
 | `rot-editor` | The editor | `scene_editor/component_chrome.rs` (menus, toolbar, status bar), `scene_editor/component_workspace.rs` (`command()`), `scene_editor/component_dock.rs` (the docked panels, layouts, `layout.json`, and the Hierarchy and Inspector bodies), `scene_editor/dock_layouts.rs` (Maximize Panel and saved named layouts), `scene_editor/profiler.rs` (the Profiler pane and script attribution), `scene_editor/frame_debugger.rs` (render event inspection), `workspace.rs` (`Action` registry, shortcuts, Preferences), `strings.rs`, `ui_kit/` |
 | `rot-mcp` | The STDIO adapter that AI apps launch | `main.rs`, `tool_catalog.rs`, `component_tools.rs` |
-| `rot-support` | Shared platform code: OS directories, local IPC, trust tokens, discovery, game and editor Play saves | `platform/`, `trust.rs`, `discovery.rs`, `save_data.rs` |
+| `rot-support` | Shared platform code: OS directories, local IPC, trust tokens, discovery, game and editor Play saves and the thread that writes them | `platform/`, `trust.rs`, `discovery.rs`, `save_data.rs`, `save_format.rs`, `save_writer.rs` |
 
 `third_party/` holds patched copies of `mlua`, `wgpu-hal`, `egui-winit`, `egui_tiles` and
 `transform-gizmo`. Read the crate's `ROT-PATCH.md` before touching one.

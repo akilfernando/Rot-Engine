@@ -180,7 +180,7 @@ impl SceneSession {
     /// Attach persistent storage to an accepted host Play session. The default
     /// stays in memory for tools that validate or prepare speculative scenes.
     pub fn with_save_store(mut self, store: SaveStore) -> Self {
-        Arc::make_mut(&mut self.saves).store = Some(store);
+        Arc::make_mut(&mut self.saves).open(store);
         self
     }
 
@@ -659,8 +659,16 @@ impl SceneFlow {
         }
     }
 
-    pub(super) fn flush_saves(&self) -> Vec<String> {
-        Arc::make_mut(&mut self.saves.borrow_mut()).flush()
+    pub(super) fn queue_saves(&self) -> Vec<String> {
+        Arc::make_mut(&mut self.saves.borrow_mut()).queue()
+    }
+
+    pub(super) fn finish_saves(&self, say: &mut dyn FnMut(String)) {
+        Arc::make_mut(&mut self.saves.borrow_mut()).finish(say);
+    }
+
+    pub(super) fn settle_saves(&self, say: &mut dyn FnMut(String)) {
+        Arc::make_mut(&mut self.saves.borrow_mut()).settle(say);
     }
 
     pub(super) fn commit_saves(&self, writes: SceneWrites) {
@@ -696,6 +704,10 @@ impl SceneFlow {
 
     pub(super) fn commit(&mut self, mut writes: SceneWrites) {
         self.commit_preferences(std::mem::take(&mut writes.saves), &writes.bus_volume);
+        if !writes.edits_told.is_empty() {
+            Arc::make_mut(&mut self.saves.borrow_mut())
+                .edits_told(std::mem::take(&mut writes.edits_told));
+        }
         self.net.commit(std::mem::take(&mut writes.net));
         if !writes.game_vars.is_empty() {
             Arc::make_mut(&mut self.session.game_vars)
@@ -871,6 +883,10 @@ pub(super) struct SceneWrites {
     loads: Vec<lua_save::ObjectLoad>,
     /// This pass handed out the loads staged before it.
     loads_taken: bool,
+    /// Slots whose upgrade function is running, outermost first.
+    upgrading: Vec<String>,
+    /// Edited slots this pass told the scripts about.
+    edits_told: Vec<String>,
 }
 
 pub(super) struct SceneCallback {
@@ -902,6 +918,35 @@ pub(super) struct SceneCallback {
     /// What `host.save.restore` staged in an earlier tick.
     loads: Arc<Vec<lua_save::ObjectLoad>>,
     writes: RefCell<SceneWrites>,
+}
+
+/// A running `host.save.on_upgrade` function. Dropping it unfinished takes
+/// back every save staged since it began.
+pub(super) struct SaveUpgrade<'a> {
+    scene: &'a SceneCallback,
+    id: &'a str,
+    before: Option<SaveUpdates>,
+}
+
+impl SaveUpgrade<'_> {
+    /// Put the slot at the project's version, to be written with this tick.
+    pub(super) fn finish(mut self) -> mlua::Result<()> {
+        let data = self.scene.with_save_data(self.id, SaveMap::clone)?;
+        let project = self.scene.saves.borrow().version();
+        self.scene.stage_save(self.id, data, project)?;
+        self.before = None;
+        Ok(())
+    }
+}
+
+impl Drop for SaveUpgrade<'_> {
+    fn drop(&mut self) {
+        let mut writes = self.scene.writes.borrow_mut();
+        writes.upgrading.pop();
+        if let Some(before) = self.before.take() {
+            writes.saves = before;
+        }
+    }
 }
 
 impl SceneCallback {
@@ -993,8 +1038,8 @@ impl SceneCallback {
         id: &str,
         read: impl FnOnce(&SaveMap) -> T,
     ) -> mlua::Result<T> {
-        if let Some(data) = self.writes.borrow().saves.get(id) {
-            return Ok(read(data));
+        if let Some(staged) = self.writes.borrow().saves.get(id) {
+            return Ok(read(&staged.data));
         }
         let mut saves = self.saves.borrow_mut();
         let data = Arc::make_mut(&mut saves)
@@ -1011,17 +1056,101 @@ impl SceneCallback {
         let mut data = self.with_save_data(id, SaveMap::clone)?;
         update(&mut data);
         lua_save::validate(&data)?;
+        let version = self.save_version(id)?;
+        self.stage_save(id, data, version)
+    }
+
+    /// Empty a slot. What an older or newer version saved is gone, so the
+    /// slot is at the project's version from here.
+    pub(super) fn clear_save(
+        &self,
+        id: &str,
+        update: impl FnOnce(&mut SaveMap),
+    ) -> mlua::Result<()> {
+        let mut data = self.with_save_data(id, SaveMap::clone)?;
+        update(&mut data);
+        let project = self.saves.borrow().version();
+        self.stage_save(id, data, project)
+    }
+
+    fn stage_save(&self, id: &str, data: SaveMap, version: u32) -> mlua::Result<()> {
         let mut saves = self.saves.borrow_mut();
-        let committed = Arc::make_mut(&mut saves)
-            .data(id)
-            .map_err(mlua::Error::external)?;
+        let saves = Arc::make_mut(&mut saves);
+        let unchanged = saves.slot_version(id).map_err(mlua::Error::external)? == version
+            && saves.data(id).map_err(mlua::Error::external)?.as_ref() == &data;
         let mut writes = self.writes.borrow_mut();
-        if committed.as_ref() == &data {
+        if unchanged {
             writes.saves.remove(id);
         } else {
-            writes.saves.insert(id.to_owned(), data);
+            let data = Arc::new(data);
+            writes
+                .saves
+                .insert(id.to_owned(), lua_save::StagedSlot { data, version });
         }
         Ok(())
+    }
+
+    /// The Save Version `id` is at, counting this pass's changes.
+    pub(super) fn save_version(&self, id: &str) -> mlua::Result<u32> {
+        if let Some(staged) = self.writes.borrow().saves.get(id) {
+            return Ok(staged.version);
+        }
+        let mut saves = self.saves.borrow_mut();
+        Arc::make_mut(&mut saves)
+            .slot_version(id)
+            .map_err(mlua::Error::external)
+    }
+
+    pub(super) fn wait_for_saves(&self) -> bool {
+        Arc::make_mut(&mut self.saves.borrow_mut()).wait_for_script()
+    }
+
+    pub(super) fn save_edited(&self, id: &str) -> mlua::Result<bool> {
+        let mut saves = self.saves.borrow_mut();
+        Arc::make_mut(&mut saves)
+            .slot_edited(id)
+            .map_err(mlua::Error::external)
+    }
+
+    pub(super) fn untold_save_edits(&self) -> Vec<String> {
+        self.saves.borrow().untold_edits()
+    }
+
+    /// The scripts heard of these edited slots; it goes with the commit.
+    pub(super) fn save_edits_told(&self, ids: Vec<String>) {
+        self.writes.borrow_mut().edits_told = ids;
+    }
+
+    /// The version `id` is to be upgraded from, unless it is up to date or
+    /// its upgrade is running.
+    pub(super) fn upgrade_due(&self, id: &str) -> mlua::Result<Option<u32>> {
+        let project = self.saves.borrow().version();
+        if project == rot_support::save_data::FIRST_SAVE_VERSION
+            || self.writes.borrow().upgrading.iter().any(|slot| slot == id)
+        {
+            return Ok(None);
+        }
+        Ok(Some(self.save_version(id)?).filter(|version| *version < project))
+    }
+
+    pub(super) fn upgrades_running(&self) -> usize {
+        self.writes.borrow().upgrading.len()
+    }
+
+    /// Mark `id` as upgrading and remember what is staged, to return to if
+    /// the upgrade does not finish.
+    pub(super) fn begin_upgrade<'a>(&'a self, id: &'a str) -> SaveUpgrade<'a> {
+        let mut writes = self.writes.borrow_mut();
+        writes.upgrading.push(id.to_owned());
+        SaveUpgrade {
+            scene: self,
+            id,
+            before: Some(writes.saves.clone()),
+        }
+    }
+
+    pub(super) fn upgrade_problem(&self, id: &str, problem: String) {
+        Arc::make_mut(&mut self.saves.borrow_mut()).upgrade_problem(id, problem);
     }
 
     pub(super) fn save_names(&self) -> mlua::Result<std::collections::BTreeSet<String>> {

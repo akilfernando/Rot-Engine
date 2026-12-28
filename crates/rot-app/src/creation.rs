@@ -783,6 +783,12 @@ pub struct PlayerWindow {
         deserialize_with = "present_player_value"
     )]
     pub pixel_size: Option<PlayerWindowSize>,
+    /// The project's Save Version and edited save check.
+    #[serde(
+        default,
+        skip_serializing_if = "rot_support::save_data::SaveSettings::is_default"
+    )]
+    pub saves: rot_support::save_data::SaveSettings,
 }
 
 /// The smallest and largest Pixel Size edges, in pixels.
@@ -833,6 +839,7 @@ impl PlayerWindow {
             validate_icon_path(path)?;
         }
         self.localization.validate()?;
+        self.saves.validate()?;
         if let Some(size) = self.initial_size {
             if !(MIN_WINDOW_SIZE.width..=MAX_WINDOW_SIZE.width).contains(&size.width)
                 || !(MIN_WINDOW_SIZE.height..=MAX_WINDOW_SIZE.height).contains(&size.height)
@@ -2832,6 +2839,20 @@ mod tests {
             default.resolved_quality(),
             rot_scene::quality::ResolvedQuality::default()
         );
+        let saves =
+            |value| serde_json::from_value::<PlayerWindow>(serde_json::json!({ "saves": value }));
+        let versioned = saves(serde_json::json!({"version":3})).unwrap();
+        assert_eq!(versioned.saves.version, 3);
+        assert!(versioned.validate().is_ok());
+        assert_eq!(
+            serde_json::to_value(&versioned).unwrap(),
+            serde_json::json!({"saves":{"version":3}})
+        );
+        assert!(saves(serde_json::json!({"version":0}))
+            .unwrap()
+            .validate()
+            .is_err());
+        assert!(saves(serde_json::json!({"unknown":1})).is_err());
         let scaled: PlayerWindow =
             serde_json::from_value(serde_json::json!({"render_scale":0.5})).unwrap();
         assert_eq!(scaled.effective_render_scale().get(), 0.5);

@@ -396,9 +396,9 @@ Save data,Keep saves in the user's data folder so the game can move,Application.
 Save data,Clear test saves while working in the editor,Clear All PlayerPrefs,,common,done,Edit > Clear Play Save Data; separate .rot-cache/play-saves
 Save data,Survive a crash or power loss during a save,,,common,done,lua_save.rs and save_data.rs open the last valid backup
 Save data,Save the state of objects in a level,,SaveGame property flag,common,done,host.save.objects and restore: poses switches velocities spawns and each script's on_save table (P5B-225)
-Save data,Save without stalling the frame,,Async Save Game to Slot,advanced,none,Writes at the end of the tick; P5B-266 planned
-Save data,Upgrade old save files when the format changes,,Custom Version,advanced,none,By hand in Lua only; P5B-266 planned
-Save data,Protect saves from editing,,,advanced,none,P5B-266 planned
+Save data,Save without stalling the frame,,Async Save Game to Slot,advanced,partial,Files are written on a thread of their own (P5B-266); each set still copies the whole slot in the tick
+Save data,Upgrade old save files when the format changes,,Custom Version,advanced,done,Save Version and host.save.on_upgrade run once for each old slot (P5B-266)
+Save data,Protect saves from editing,,,advanced,done,Notice Edited Saves tells scripts about a changed file (P5B-266); it notices casual edits and is not security
 Save data,Sync saves to the cloud,Cloud Save,Online Subsystem User Cloud,advanced,none,
 Particles and effects,"Add an emitter with lifetime, speed, size and color",Particle System,Niagara System,common,done,guide/scene.md Add a particle effect
 Particles and effects,Set an emission rate and timed bursts,Emission module,Spawn Rate and Spawn Burst,common,done,

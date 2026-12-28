@@ -99,7 +99,8 @@ pub(super) fn handle_scene_request(
         return None;
     }
     execution.publish_script_logs(shared, key);
-    execution.flush_saves();
+    // The old scene's saves are on disk before the new one starts.
+    execution.finish_saves();
     match request {
         SceneRequest::Quit => {
             let stop_output = execution.finish_accepted_play(shared, key, None);

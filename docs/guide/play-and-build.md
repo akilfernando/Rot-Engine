@@ -506,6 +506,41 @@ game keeps its saves in the current user's application data directory
 under the game's save directory name, so the game can be moved without
 losing progress. See the [Lua save API](../LUA-API.md#save-data).
 
+Saves are written on a thread of their own, so a large save does not hold
+up the game. Quitting, stopping Play and loading another scene wait until
+everything is written. If the disk does not answer, the Console says so
+after 5 seconds and the game or editor stops waiting after 30.
+
+### Update saves from an older release
+
+When an update to your game stores progress differently, raise **Save
+Version** in **Edit → Project Settings → Player** and register a function
+with `host.save.on_upgrade`. The game calls it with a slot's name and the
+version that wrote it, once, the first time an older slot is read, and
+writes the slot again at the new version. Saves made before you set a
+Save Version count as version 1. If the function fails, the player's file
+stays as it was and the Console says so. See
+[Upgrading old saves](../LUA-API.md#upgrading-old-saves) for an example.
+
+To try it, play and save at version 1, press **Stop**, raise **Save
+Version**, add the function and press **Play**.
+
+### Notice a save changed by hand
+
+**Notice Edited Saves** in **Edit → Project Settings → Player** adds a
+check value to each save. A save whose data no longer matches still loads,
+`host.save.edited(slot)` returns true and scripts that define
+`on_save_edited(slot, host)` are called, so the game can, for example, keep
+that profile off its high score table. **Save Key** is optional text mixed
+into the check.
+
+This notices casual edits, such as a number changed in a text editor. It
+is not security: the key ships inside the game, and a player who wants to
+can make a file that passes. Do not rely on it for anything that matters
+to other players. Turning it on, or raising Save Version above 1, writes
+saves in a newer file format that builds made before these settings do not
+read. See [Noticing edited saves](../LUA-API.md#noticing-edited-saves).
+
 ### Save the objects in a level
 
 `host.save.objects("level", "crate")` saves every object with the

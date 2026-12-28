@@ -3815,3 +3815,6 @@ mod vehicle_engine;
 
 #[path = "pixel_size_editor_tests.rs"]
 mod pixel_size_editor;
+
+#[path = "save_settings_editor_tests.rs"]
+mod save_settings_editor;
