@@ -322,6 +322,7 @@ pub(super) fn scene_packet(
     let camera = projection * view;
     let view_post = crate::post_volumes::for_view(&draw, view);
     let post = view_post.as_ref().or(draw.post_process);
+    let screen_color = crate::post_volumes::screen_color(&draw, navigation, view);
     let draw = DrawScene {
         motion_vectors: crate::post_velocity::wanted(post, navigation),
         ..draw
@@ -385,7 +386,7 @@ pub(super) fn scene_packet(
             material_shader::view_time(navigation.shader_time, draw.shader_time),
         ),
         shading_mode: navigation.shading_mode,
-        screen_color: navigation.screen_color.clone(),
+        screen_color,
         lighting,
         size,
         cpu_us: start.elapsed().as_secs_f64() * 1.0e6,

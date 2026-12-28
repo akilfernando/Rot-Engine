@@ -43,6 +43,49 @@ pub(crate) fn for_single_view(
     )
 }
 
+/// The Screen Color Shader a view with this view matrix draws: none for a
+/// camera whose Post-processing is Off, the camera's own, the
+/// highest-Priority volume's around its camera, or else the scene's
+/// (`rot_scene::camera_post::view_screen_color`). A camera's or volume's
+/// shader that is not ready yet draws none.
+pub(crate) fn screen_color(
+    draw: &DrawScene<'_>,
+    navigation: &crate::NavigationOptions,
+    view: Mat4,
+) -> Option<crate::PreparedScreenColor> {
+    use rot_scene::camera_post::ViewScreenColor;
+    if draw.post_volumes.is_empty() && draw.camera_post.is_none() {
+        return navigation.screen_color.clone();
+    }
+    let eye = view.inverse().w_axis.truncate().as_dvec3();
+    match rot_scene::camera_post::view_screen_color(
+        draw.post_volumes,
+        eye.is_finite().then_some(eye),
+        draw.camera_post,
+    ) {
+        ViewScreenColor::Scene => navigation.screen_color.clone(),
+        ViewScreenColor::Off => None,
+        ViewScreenColor::Source(source) => navigation.screen_colors.get(source).cloned(),
+    }
+}
+
+/// [`screen_color`] for a single viewport, which takes a camera's own
+/// choice only where it draws the game, as [`for_single_view`] does.
+pub(crate) fn single_view_screen_color(
+    draw: DrawScene<'_>,
+    navigation: &crate::NavigationOptions,
+    view: Mat4,
+) -> Option<crate::PreparedScreenColor> {
+    screen_color(
+        &DrawScene {
+            camera_post: draw.camera_post.filter(|_| navigation.player_view),
+            ..draw
+        },
+        navigation,
+        view,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use crate::*;

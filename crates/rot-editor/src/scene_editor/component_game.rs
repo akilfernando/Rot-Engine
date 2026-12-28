@@ -831,6 +831,18 @@ impl ComponentWorkspace {
                     )
                 },
             );
+            self.game_view.navigation.screen_colors = self.screen_color.for_sources(
+                self.screen_color_renderer.as_ref(),
+                &ctx,
+                rot_render::frame_screen_colors(draw),
+                |error| {
+                    self.console.push(
+                        crate::console::Level::Warning,
+                        Text::ScreenColorShader.plain(),
+                        error,
+                    )
+                },
+            );
             rot_render::render_game_draw_frame(
                 &mut viewport_ui,
                 draw,

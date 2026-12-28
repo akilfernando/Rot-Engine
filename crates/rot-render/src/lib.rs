@@ -1500,6 +1500,10 @@ pub struct NavigationOptions {
     pub shading_mode: ShadingMode,
     /// Optional display effect for this caller’s lit view.
     pub screen_color: Option<PreparedScreenColor>,
+    /// The Screen Color Shaders of the frame's cameras and Post Process
+    /// Volumes that are ready, by source. A view whose camera or volume
+    /// names a source not here draws no effect until it is.
+    pub screen_colors: ScreenColorSet,
     /// Depth of Field and Auto Exposure. An editor's Scene view turns them
     /// off, as Unity's does, so the creator edits a sharp, steady image.
     pub lens_effects: bool,
@@ -1563,6 +1567,7 @@ impl Default for NavigationOptions {
             overlay_origin: None,
             shading_mode: ShadingMode::Lit,
             screen_color: None,
+            screen_colors: Default::default(),
             lens_effects: true,
             motion_blur: false,
             temporal_aa: false,
@@ -3702,6 +3707,7 @@ fn render_draw_scene_to(
     // settings so camera feeds resolve for their own cameras.
     let view_post = post_volumes::for_single_view(draw, navigation, view);
     let post = view_post.as_ref().or(draw.post_process);
+    let view_screen_color = post_volumes::single_view_screen_color(draw, navigation, view);
     let draw = DrawScene {
         motion_vectors: post_velocity::wanted(post, navigation),
         ..draw
@@ -3755,6 +3761,7 @@ fn render_draw_scene_to(
         && navigation.shading_mode == ShadingMode::Lit
         && navigation.frame_debugger.is_none()
         && navigation.screen_color.is_none()
+        && navigation.screen_colors.is_empty()
     {
         paint_solid_sdr(ui, draw_rect, scene.background);
         FrameReceipt(Arc::new(FrameEvidence {
@@ -3844,7 +3851,7 @@ fn render_draw_scene_to(
                 material_shader::view_time(navigation.shader_time, draw.shader_time),
             ),
             shading_mode: navigation.shading_mode,
-            screen_color: navigation.screen_color.clone(),
+            screen_color: view_screen_color,
             lighting,
             size: draw_rect.size(),
             cpu_us: start.elapsed().as_secs_f64() * 1.0e6,
@@ -5337,7 +5344,8 @@ pub use post_extras::{lookup_table, LookupProblem};
 use render_views::{Resources, ViewResources};
 pub use rot_scene::MAX_SCREEN_COLOR_BYTES;
 pub use screen_color::{
-    prepare_screen_color, validate_screen_color, PreparedScreenColor, ScreenColorCache,
+    frame_screen_colors, prepare_screen_color, validate_screen_color, PreparedScreenColor,
+    ScreenColorCache, ScreenColorSet,
 };
 
 struct SharedResources {

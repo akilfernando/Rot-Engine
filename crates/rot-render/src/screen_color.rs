@@ -1332,6 +1332,60 @@ pub(super) fn allowed_expression(expression: &Expression) -> bool {
     )
 }
 
+/// The prepared Screen Color Shaders of a frame's cameras and Post Process
+/// Volumes, by source. Cheap to clone: one per frame is shared by its views.
+#[derive(Clone, Debug, Default)]
+pub struct ScreenColorSet(Option<Arc<[NamedScreenColor]>>);
+
+/// A source and the shader prepared from it.
+type NamedScreenColor = (Arc<str>, PreparedScreenColor);
+
+impl ScreenColorSet {
+    pub(crate) fn new(ready: Vec<(Arc<str>, PreparedScreenColor)>) -> Self {
+        Self((!ready.is_empty()).then(|| ready.into()))
+    }
+
+    /// The effect prepared from `source`, if it is ready.
+    pub fn get(&self, source: &Arc<str>) -> Option<&PreparedScreenColor> {
+        self.0.as_deref()?.iter().find_map(|(known, effect)| {
+            (Arc::ptr_eq(known, source) || known == source).then_some(effect)
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+}
+
+/// Every Screen Color Shader a frame's cameras and Post Process Volumes
+/// name, each once.
+pub fn frame_screen_colors(frame: &rot_scene::SceneDrawFrame) -> Vec<Arc<str>> {
+    frame.hierarchy().map_or_else(Vec::new, |hierarchy| {
+        named_screen_colors(hierarchy.camera_looks(), hierarchy.post_volumes())
+    })
+}
+
+/// The shaders these cameras and volumes name, each once.
+pub(crate) fn named_screen_colors(
+    cameras: &[rot_scene::camera_post::CameraLook],
+    volumes: &[rot_scene::post_volume::VolumeFrame],
+) -> Vec<Arc<str>> {
+    let cameras = cameras.iter().filter_map(|look| match &look.post {
+        rot_scene::camera_post::CameraPostProcessing::Own(own) => own.screen_color(),
+        _ => None,
+    });
+    let volumes = volumes
+        .iter()
+        .filter_map(|frame| frame.volume.overrides.screen_color());
+    let mut sources: Vec<Arc<str>> = Vec::new();
+    for source in cameras.chain(volumes) {
+        if !sources.iter().any(|known| known == source) {
+            sources.push(source.clone());
+        }
+    }
+    sources
+}
+
 /// Small per-host cache. A request selects a handle for the exact source and
 /// installed renderer, and starts at most one compiler job at a time.
 #[derive(Default)]
@@ -1384,6 +1438,29 @@ impl ScreenColorCache {
         }
     }
 
+    /// The ready effects of these sources, the shaders of a frame's cameras
+    /// and volumes ([`frame_screen_colors`]), starting the compile of one
+    /// that is not; each error is reported once.
+    pub fn for_sources(
+        &mut self,
+        render: Option<&eframe::egui_wgpu::RenderState>,
+        ctx: &egui::Context,
+        sources: Vec<Arc<str>>,
+        mut report: impl FnMut(String),
+    ) -> ScreenColorSet {
+        let Some(render) = render.filter(|_| !sources.is_empty()) else {
+            return ScreenColorSet::default();
+        };
+        let ready: Vec<_> = sources
+            .into_iter()
+            .filter_map(|source| {
+                let effect = self.for_view(Some(render), ctx, Some(&source), &mut report)?;
+                Some((source, effect))
+            })
+            .collect();
+        ScreenColorSet::new(ready)
+    }
+
     /// None means the requested source is still being prepared.
     pub fn request(
         &mut self,
@@ -1401,7 +1478,8 @@ impl ScreenColorCache {
             result,
             reported: false,
         });
-        self.ready.truncate(8);
+        // The scene's shader and those of its cameras and volumes.
+        self.ready.truncate(16);
     }
 
     fn prepare(
