@@ -1124,3 +1124,10 @@ Cameras,left out,"Confine To has no Scene view handles for the box, and cannot u
 Cameras,left out,"Fit Group does not change the Third Person Follow arm length or an orbit's distance; only a 2D follow's size and a Look At's field of view",P5B-262,small,open
 Cameras,flaw,"After host.save.restore a damped camera view eases from where it was, over about 2 seconds, instead of showing the saved view at once",P5B-262,small,open
 Cameras,left out,"There are no Scene view handles for a 2D follow's bounds or the Camera Area box; the bounds are drawn since P5B-262",P5B-206,small,open
+Navigation and AI,not verified,"Nobody has watched a guard see by its cone, go to a noise or pick a spot by hand; tests, headless runs and injected-event captures only",P5B-267,user,open
+Navigation and AI,left out,"Find Spot has no eye height, target height or blocking layers: its rays run between the two positions and every layer blocks",P5B-267,small,open
+Navigation and AI,left out,Behavior Tree noises are not sent to other players: each game hears only the noises its own scripts make,P5B-267,small,open
+Navigation and AI,flaw,Agents whose Find Spot first runs together search on the same tick again each Interval: 32 took about 12 ms in a debug build; no spreading,P5B-267,small,open
+Navigation and AI,flaw,"A sight ray that first hits the watching agent's own child collider counts as a clear view, in Can See and Find Spot",P5B-267,small,open
+Navigation and AI,left out,"AI Controller states have no cone, hearing or spot scoring; walls do not muffle noises and agents do not share what they know",P5B-267,package,open
+Navigation and AI,not verified,Find Spot timing was taken only in debug builds on a busy machine; no release figure,P5B-267,small,open

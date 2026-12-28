@@ -94,7 +94,7 @@ fn sight_shapes(palette: &Palette, tree: &BehaviorTree, world: DMat4, out: &mut 
     }
 }
 
-/// A ring at each place with its score over it; the stored one is larger,
+/// A sphere at each place with its score over it; the stored one is larger,
 /// and places that failed a rule are faint and have no score.
 fn spot_shapes(palette: &Palette, report: &SpotReport, out: &mut Vec<DebugShape>) {
     for (index, candidate) in report.candidates.iter().enumerate() {

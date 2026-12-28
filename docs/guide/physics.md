@@ -513,7 +513,8 @@ and the highest total wins; the place nearer the agent wins a tie.
 | **Visible To** | 1 when nothing is between them. |
 
 With **Required** ticked, Hidden From and Visible To leave out the places
-that fail them. Untick it to have them only add to the score. The line runs
+that fail them, so no **Weight** is needed. Untick it to have them only
+add to the score. The line runs
 from the object's position to where the agent's position would be at the
 place, so a wall lower than both hides nothing.
 
@@ -525,8 +526,8 @@ the node runs until the next tick with room for the whole search.
 places to score its own way.
 
 In Play, select the agent to see its Can See cones and the places Find Spot
-last looked at, each with its score: the larger ring is the one it stored,
-and a faint ring without a score failed a rule. The Scene view always draws
+last looked at, each with its score: the larger green mark is the one it
+stored, and a faint dot without a score failed a rule. The Scene view always draws
 them, and the Game view while its **Debug Draw** is on.
 
 A Move To that loses to a higher branch stops the agent on that tick,
@@ -573,6 +574,9 @@ Open [Guard Patrol Tree](../../examples/content/guard-patrol/guard-patrol-tree.s
 to watch a guard patrol two posts, chase a visitor it can see and go back
 to its posts when the wall hides it. Its last patrol node is a Script
 Task that counts the rounds in the **rounds** key.
+[Guard Senses](../../examples/content/guard-senses/guard-senses.scene.json)
+gives the guard a cone and a noise to investigate, and the visitor a Find
+Spot that hides it behind the wall.
 
 ## Control which layers collide
 
