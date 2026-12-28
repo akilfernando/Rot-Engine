@@ -261,8 +261,19 @@ def interrupted_input(editor_path, out, env, driver):
         editor.wait_for("Value before typing: 1.25", 30)
         editor.shot("checkpoint")
         editor.click("Recover as New Scene")
-        saved = wait_until(lambda: next(project.glob("*Recovered*.json"), None), seconds=30)
-        restored = json.loads(saved.read_bytes())["scene"]
+
+        def recovered():
+            # The file shows up before the editor has finished writing it, and
+            # Windows refuses a read while the editor still holds it open.
+            saved = next(project.glob("*Recovered*.json"), None)
+            if saved is None:
+                return None
+            try:
+                return json.loads(saved.read_bytes())["scene"]
+            except (PermissionError, ValueError):
+                return None
+
+        restored = wait_until(recovered, seconds=30)
         marker, = [obj for obj in restored["objects"] if obj["id"] == "marker"]
         assert marker["transform"]["translation"][1] == 1.25
     assert scene.read_bytes() == original
