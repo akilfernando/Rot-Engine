@@ -1024,7 +1024,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Path`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Path`, `TargetGroup`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 | `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
 
 ### Script
@@ -1962,6 +1962,12 @@ project **Pixel Size** the pixels are the game's own, not the screen's, and
 runs, Play Checks and supplied input have no Game view; the answers are
 `nil` there, except for render texture cameras.
 
+On a camera with **Fit Group**, a size from `set_orthographic_size` or a
+field of view from `set_fov`, or a Timeline track on either, replaces
+the fitted one for the Play session. A camera with **Confine To** is
+held inside its box after it is placed, so `screen_ray`,
+`world_to_screen` and the poses scripts read use the held position.
+
 Shake moves only the picture. The camera's object, its Transform, physics,
 the audio listener, `screen_ray`, `world_to_screen` and the poses scripts
 read keep the steady view, so clicks and labels land where the camera
@@ -2039,6 +2045,25 @@ point to the object, for a root object with
 `local pose = mover.transform; pose.translation = rail:position_at(host.time() * speed); mover:set_transform(pose)`.
 A camera rides a path without a script: see the Camera's Path part in the
 [scene guide](guide/scene.md#move-a-camera-along-a-path).
+
+### TargetGroup
+
+Use `host.find("pair"):component("TargetGroup")` to change which objects a
+Target Group stands for during Play, like Unity's Cinemachine Target Group.
+Each fixed tick, after scripts and physics, the group's object moves to the
+weighted centre of its members that are in the scene, enabled and weigh
+more than 0; with none it stays where it was. A change counts from the next
+tick and lasts for the Play session; Reset and Stop go back to the authored
+list, and `host.save.objects` does not keep it.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `TargetGroup:add(object [, weight [, radius]])` | Adds an Object, or an object ID in this scene, with a weight from 0 to 100 (1 when omitted) and a radius from 0 to 10000 world units (1 when omitted). Adding a member again changes its weight and radius. The group's own object, a 17th member or another value raises an error. |
+| `TargetGroup:remove(object)` | Takes an Object, or an object ID, out of the group. Returns `true` when it was a member. |
+| `TargetGroup:members()` | A list of `{ id, weight, radius }`, in order, with this tick's changes. |
+
+The group's object is moved like any object, so scripts read its position
+with `Object.transform`. Do not move it yourself: the group places it again.
 
 ### Joint
 

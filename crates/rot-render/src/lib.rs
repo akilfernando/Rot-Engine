@@ -8802,6 +8802,7 @@ mod tests {
             pitch: 0.,
             distance: 8.,
             vertical_fov_degrees: 60.,
+            confine: None,
         });
         let meshes = BTreeMap::new();
         let front = CameraState {

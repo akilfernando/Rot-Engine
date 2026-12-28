@@ -215,6 +215,7 @@ impl ComponentPicker {
                     AddComponent::LightProbeVolume,
                     AddComponent::KeepAcrossScenes,
                     AddComponent::Path,
+                    AddComponent::TargetGroup,
                 ] {
                     // A Button, a Slider, a Toggle or an Input Field needs a Rect
                     // Transform and excludes the others.
@@ -255,6 +256,22 @@ impl ComponentPicker {
                             .components
                             .iter()
                             .any(|part| matches!(part.kind, Component::Path(_)))
+                    {
+                        continue;
+                    }
+                    // A group moves its object, so it takes a root object
+                    // without physics, and one group on it.
+                    if matches!(kind, AddComponent::TargetGroup)
+                        && (owner.parent.is_some()
+                            || owner.components.iter().any(|part| {
+                                matches!(
+                                    part.kind,
+                                    Component::TargetGroup(_)
+                                        | Component::RigidBody { .. }
+                                        | Component::Collider { .. }
+                                        | Component::CharacterController { .. }
+                                )
+                            }))
                     {
                         continue;
                     }

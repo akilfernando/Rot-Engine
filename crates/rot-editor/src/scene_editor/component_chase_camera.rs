@@ -98,13 +98,22 @@ pub(super) fn view_fields(
             let look = look_at_fields(ui, view, references);
             let follow = super::component_follow_2d::fields(ui, view, references);
             let path = super::component_path::camera_fields(ui, view, references);
-            look || follow || lens || path
+            let confine = super::component_confine::fields(ui, view, references);
+            look || follow || lens || path || confine
         }
-        CameraView::ThirdPersonFollow(view) => {
+        CameraView::ThirdPersonFollow(_) => {
+            let confine = super::component_confine::fields(ui, view, references);
+            let CameraView::ThirdPersonFollow(view) = view else {
+                unreachable!()
+            };
             let follow = follow_fields(ui, view);
-            look_fields(ui, view, actions) || follow
+            look_fields(ui, view, actions) || follow || confine
         }
-        CameraView::Orbit(view) => {
+        CameraView::Orbit(_) => {
+            let confine = super::component_confine::fields(ui, view, references);
+            let CameraView::Orbit(view) = view else {
+                unreachable!()
+            };
             if let rot_scene::PlayerAnchor::Fixed {
                 position: [x, y, z],
             } = view.anchor
@@ -129,7 +138,7 @@ pub(super) fn view_fields(
                     ui.label(value);
                 });
             }
-            false
+            confine
         }
     };
     changed || fields_changed
@@ -359,6 +368,13 @@ fn look_at_fields(ui: &mut egui::Ui, view: &mut CameraView, references: &Referen
     let CameraView::Transform(lens) = view else {
         return false;
     };
+    // Fit Group on Look At changes a perspective view's field of view.
+    let fov = match lens {
+        rot_scene::component_scene::TransformLens::Perspective(lens) => {
+            Some(lens.vertical_fov_degrees)
+        }
+        rot_scene::component_scene::TransformLens::Orthographic(_) => None,
+    };
     let current = lens.look_at().map(|look| look.target.clone());
     let picked = target_field(
         ui,
@@ -424,7 +440,17 @@ fn look_at_fields(ui: &mut egui::Ui, view: &mut CameraView, references: &Referen
         .labelled_by(label)
         .on_hover_text(Text::CameraLookAtDampingHint.plain());
     });
-    changed || offset.submit || before != look.damping
+    let fitted = fov.is_some_and(|fov| {
+        let group = super::component_group_fit::is_group(references, &look.target);
+        super::component_group_fit::fields(
+            ui,
+            &mut look.fit,
+            super::component_group_fit::Fitted::FieldOfView,
+            fov,
+            group,
+        )
+    });
+    changed || offset.submit || before != look.damping || fitted
 }
 
 fn follow_fields(ui: &mut egui::Ui, view: &mut ThirdPersonFollowView) -> bool {

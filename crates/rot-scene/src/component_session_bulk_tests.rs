@@ -194,6 +194,7 @@ fn camera(id: &str, follow: Option<&str>) -> crate::component_scene::ComponentIn
                 pitch: 0.,
                 distance: 5.,
                 vertical_fov_degrees: 45.,
+                confine: None,
             }),
             post_processing: Default::default(),
             hidden_layers: 0,

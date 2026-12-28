@@ -3375,6 +3375,9 @@ mod camera_follow_2d;
 #[path = "path_card_tests.rs"]
 mod path_card;
 
+#[path = "target_group_card_tests.rs"]
+mod target_group_card;
+
 #[path = "component_sprite_tests.rs"]
 mod component_sprite;
 

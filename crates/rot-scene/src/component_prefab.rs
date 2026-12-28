@@ -1019,6 +1019,9 @@ impl PrefabSource {
                         for target in view.path_objects_mut() {
                             *target = scene_id(target)?;
                         }
+                        if let Some(target) = view.confine_object_mut() {
+                            *target = scene_id(target)?;
+                        }
                         if let Some(CameraOutput::Texture {
                             name,
                             excluded_objects,
@@ -1087,6 +1090,11 @@ impl PrefabSource {
                     Component::Vehicle(vehicle) => {
                         for id in crate::vehicle::wheel_objects_mut(vehicle) {
                             *id = scene_id(id)?;
+                        }
+                    }
+                    Component::TargetGroup(group) => {
+                        for member in &mut group.members {
+                            member.object = scene_id(&member.object)?;
                         }
                     }
                     Component::ParticleSystem(system) => {
@@ -1572,6 +1580,27 @@ impl PrefabSource {
                 {
                     return Err(SceneError::Invalid(format!(
                         "Camera {} rides a Path or tracks an object outside the prefab.",
+                        component.id
+                    )));
+                }
+                Component::Camera { view, .. }
+                    if view
+                        .confine_object()
+                        .is_some_and(|target| !ids.contains(target)) =>
+                {
+                    return Err(SceneError::Invalid(format!(
+                        "Camera {} is confined to an object outside the prefab.",
+                        component.id
+                    )));
+                }
+                Component::TargetGroup(group)
+                    if group
+                        .members
+                        .iter()
+                        .any(|member| !ids.contains(member.object.as_str())) =>
+                {
+                    return Err(SceneError::Invalid(format!(
+                        "Target Group {} lists an object outside the prefab.",
                         component.id
                     )));
                 }

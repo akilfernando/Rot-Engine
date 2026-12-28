@@ -238,6 +238,7 @@ fn moved_follow_anchor_overflow_rolls_back_runtime_commit() {
         pitch: 0.,
         distance: 6.,
         vertical_fov_degrees: 60.,
+        confine: None,
     });
     let mut session = Session::new(scene).unwrap();
     session.create_behavior(0, "move", BehaviorSource {

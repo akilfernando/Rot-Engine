@@ -121,6 +121,10 @@ fn unsupported(
                     view.path_objects()
                         .find_map(|id| outside(id, Text::CameraPath))
                 })
+                .or_else(|| {
+                    view.confine_object()
+                        .and_then(|id| outside(id, Text::CameraConfineTo))
+                })
         }
         Component::Animator { .. } => Some(remove(Text::ComponentAnimator)),
         Component::Script { .. } => Some(remove(Text::ComponentScript)),
@@ -182,6 +186,7 @@ fn unsupported(
         | Component::ForceVolume(_)
         | Component::AnimationPlayer(_)
         | Component::Path(_)
+        | Component::TargetGroup(_)
         | Component::UiCanvas(_)
         | Component::UiRect(_)
         | Component::UiText(_)

@@ -1237,6 +1237,7 @@ pub fn project_editor_keeping_lights(
                 | Component::CameraArea(_)
                 | Component::ForceVolume(_)
                 | Component::Path(_)
+                | Component::TargetGroup(_)
                 | Component::ParticleSystem(_)
                 | Component::LineRenderer(_)
                 | Component::TrailRenderer(_)

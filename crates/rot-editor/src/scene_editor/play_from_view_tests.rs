@@ -114,6 +114,7 @@ fn orbit(anchor: PlayerAnchor) -> CameraView {
         pitch: 0.3,
         distance: 6.0,
         vertical_fov_degrees: 50.0,
+        confine: None,
     })
 }
 

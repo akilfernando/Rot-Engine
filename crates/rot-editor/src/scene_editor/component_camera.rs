@@ -288,7 +288,8 @@ enum CameraShot {
     Perspective(PlayerView),
     Orthographic {
         transform: Transform,
-        lens: TransformOrthographic,
+        /// Boxed: a lens with its follow, look and path is large.
+        lens: Box<TransformOrthographic>,
     },
 }
 
@@ -346,6 +347,7 @@ fn fixed_shot(
         pitch: state.pitch,
         distance: state.distance,
         vertical_fov_degrees: 45.,
+        confine: None,
     };
     let refused = Text::CameraCaptureBounds.plain();
     view.validate_settings().map_err(|_| refused)?;
@@ -492,8 +494,12 @@ impl Authoring {
             }) {
                 return Err(Text::CameraCaptureUnavailable.plain());
             }
-            orthographic_shot(shot.matrices, aspect)
-                .map(|(transform, lens)| CameraShot::Orthographic { transform, lens })
+            orthographic_shot(shot.matrices, aspect).map(|(transform, lens)| {
+                CameraShot::Orthographic {
+                    transform,
+                    lens: Box::new(lens),
+                }
+            })
         } else {
             fixed_shot(shot.state, shot.matrices, aspect).map(CameraShot::Perspective)
         }
@@ -784,7 +790,7 @@ impl ComponentWorkspace {
                 ),
                 CameraShot::Orthographic { transform, lens } => self.create_game_camera(
                     draft.revision,
-                    CameraView::Transform(TransformLens::Orthographic(lens.clone())),
+                    CameraView::Transform(TransformLens::Orthographic((**lens).clone())),
                     transform.clone(),
                 ),
             };
@@ -1258,6 +1264,7 @@ mod tests {
                     pitch: 0.4,
                     distance: 6.0,
                     vertical_fov_degrees: 45.0,
+                    confine: None,
                 }
                 .into(),
                 post_processing: Default::default(),
