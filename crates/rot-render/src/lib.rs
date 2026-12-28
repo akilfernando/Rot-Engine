@@ -45,6 +45,7 @@ mod ibl_gpu;
 mod instancing;
 #[cfg(test)]
 mod khronos_probe;
+mod light_layers;
 pub mod light_probe_volume;
 mod light_probes;
 mod lighting_gpu;
@@ -1971,8 +1972,8 @@ struct DrawScene<'a> {
     motion_vectors: bool,
     /// Cameras that hide a layer, sorted by ID.
     camera_culling: &'a [rot_scene::camera_culling::CameraCulling],
-    /// Objects' layers while a camera hides one; without them every object
-    /// counts as Default.
+    /// Objects' layers while a camera hides one or a light leaves one out;
+    /// without them every object counts as Default.
     object_layers: Option<&'a rot_scene::camera_culling::ObjectLayers>,
     /// The layers the camera this view draws hides; 0 for the Scene view.
     hidden_layers: u32,
@@ -4612,6 +4613,10 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         );
         if let (Some(response), Some((center, extents))) = (sway, local_bounds) {
             instance.color = foliage_wind::tag(response, center.y - extents.y);
+        }
+        if let Some(layers) = draw.object_layers {
+            let flag = &mut instance.normal[2][3];
+            *flag = light_layers::tag(*flag, layers.layer_of(&object.id));
         }
         let sprite = draw
             .sprites
@@ -7259,6 +7264,7 @@ impl SceneCallback {
                 local_casters: &self.lighting.local_shadow_casters,
                 context: &self.context,
                 shader_time: self.lighting.uniform.ambient[3],
+                sun_excluded: self.lighting.uniform.sun_excluded_layers[0],
                 wind: self.wind,
                 max_sun_size: self.quality.shadow_resolution,
                 reach: self.shadow_distance,
@@ -8308,8 +8314,11 @@ mod tests {
             offset_of!(LightingPacket, directional_color_intensity),
             offset_of!(LightingPacket, points),
             offset_of!(LightingPacket, spot_cones),
+            offset_of!(LightingPacket, point_excluded_layers),
+            offset_of!(LightingPacket, sun_excluded_layers),
         ];
-        assert_eq!(offsets, [0, 16, 32, 48, 64, 192]);
+        assert_eq!(offsets, [0, 16, 32, 48, 64, 192, 256, 272]);
+        assert_eq!(size_of::<LightingPacket>(), 288);
         let module = wgpu::naga::front::wgsl::parse_str(default_shader())
             .expect("built-in lighting WGSL parses");
         wgpu::naga::valid::Validator::new(

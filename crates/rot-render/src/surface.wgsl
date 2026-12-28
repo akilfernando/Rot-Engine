@@ -51,6 +51,9 @@ struct Lighting {
     directional_color_intensity: vec4<f32>,
     points: array<PointLight, 4>,
     spot_cones: array<vec4<f32>, 4>,
+    // The layers each of points leaves out, then in x the Sun's.
+    point_excluded_layers: vec4<u32>,
+    sun_excluded_layers: vec4<u32>,
 };
 struct IblUniform {
     // x: enabled (>0.5), y: show_backdrop (>0.5), z: intensity, w: sun_enabled (>0.5)
@@ -76,7 +79,9 @@ struct LocalLight {
     position_range: vec4<f32>,
     color_inv_range_sq: vec4<f32>,
     spot_axis_outer: vec4<f32>,
-    params: vec4<f32>,
+    params: vec3<f32>,
+    // Bit n: objects on layer n get no light from it.
+    excluded_layers: u32,
 };
 @group(2) @binding(0) var<uniform> lighting: Lighting;
 @group(2) @binding(1) var ibl_specular: texture_cube<f32>;
@@ -441,6 +446,7 @@ struct Output {
     @location(5) @interpolate(flat) response: vec4<f32>,
     @location(6) @interpolate(flat) emission_color: vec4<f32>,
     @location(7) tangent: vec4<f32>,
+    // Metallic, normal scale, occlusion strength and the object's layer.
     @location(8) @interpolate(flat) pbr_params: vec4<f32>,
     @location(9) @interpolate(flat) pbr_maps: vec4<f32>,
     // The instance drawn: its reflection rows, and its model matrix for
@@ -476,6 +482,12 @@ fn foliage_sway(tag: vec4<f32>, model: mat4x4<f32>, local: vec3<f32>, wind: vec4
     let phase = f32(hash >> 8u) / 16777216.0 * 6.28318530718;
     let sway = (1.0 + sin(6.28318530718 * wind.z + phase)) * 0.5;
     return vec3<f32>(wind.x, 0.0, wind.y) * (tag.x * sway * height);
+}
+// The layer of the object an instance draws, 0 to 31. normal2.w holds it
+// beside the terrain layer flag: -layer, or 1 + layer for a draw with
+// terrain layers (light_layers.rs).
+fn object_layer(inst: Instance) -> u32 {
+    return u32(select(-inst.normal2.w, inst.normal2.w - 1.0, inst.normal2.w > 0.5));
 }
 fn emit_vertex(v: Vertex, instance_index: u32, painted: bool) -> Output {
     var o: Output;
@@ -522,7 +534,8 @@ fn emit_vertex(v: Vertex, instance_index: u32, painted: bool) -> Output {
     o.emission_color = inst.emission_color;
     o.world_position = world_pos;
     o.tangent = vec4<f32>(safe_unit(world_tangent), v.tangent.w);
-    o.pbr_params = inst.pbr_params;
+    // The fragment stage has the opacity in base_color.a already.
+    o.pbr_params = vec4<f32>(inst.pbr_params.xyz, f32(object_layer(inst)));
     o.pbr_maps = inst.pbr_maps;
     o.instance = instance_index;
     return o;
@@ -1052,7 +1065,9 @@ fn shade(input: Output, normal: vec3<f32>) -> vec4<f32> {
         return vec4<f32>(stored.rgb, out_alpha);
     }
     var result = ambient_albedo * lighting.ambient.rgb * ao + ibl_total;
-    if lighting.mode_counts.z != 0u {
+    // A light that leaves the object's layer out adds nothing to it.
+    let layer_bit = 1u << u32(v.pbr_params.w);
+    if lighting.mode_counts.z != 0u && (lighting.sun_excluded_layers.x & layer_bit) == 0u {
         var direct = lighting.directional_color_intensity.rgb * direct_response(highlighted, n, view, lighting.direction_to_light.xyz, response, metallic);
         // Shadow attenuates the entire Sun contribution, including specular.
         if csm_shadow.csm_flags.x > 0.5 {
@@ -1073,6 +1088,9 @@ fn shade(input: Output, normal: vec3<f32>) -> vec4<f32> {
         let base_offset = cluster_idx * 64u;
         for (var ci = 0u; ci < cluster_light_count; ci++) {
             let light = local_lights[cluster_indices[base_offset + ci]];
+            if (light.excluded_layers & layer_bit) != 0u {
+                continue;
+            }
             let delta = light.position_range.xyz - v.world_position;
             let d2 = dot(delta, delta);
             let direction = delta / sqrt(max(d2, 1e-8));

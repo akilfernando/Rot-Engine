@@ -1,10 +1,11 @@
 //! Culling Layers in Play: every published frame carries each object's
 //! layer, from its authored assignment or a committed `object:set_layer`,
-//! so a camera that hides a layer leaves the object out on the next frame.
+//! so a camera that hides a layer leaves the object out on the next frame,
+//! and a light that does not affect it stops lighting it.
 use super::component_runtime::ComponentWorld;
-use rot_scene::camera_culling::{object_layers, ObjectLayers};
+use rot_scene::camera_culling::ObjectLayers;
 use rot_scene::physics_settings::PhysicsSettings;
-use rot_scene::SceneDrawFrame;
+use rot_scene::{SceneDrawFrame, AFFECTS_ALL_LAYERS};
 use std::sync::Arc;
 
 /// Layers resolved for one scene, plan, set of run-time assignments and
@@ -16,13 +17,19 @@ pub(crate) struct CullingCache {
 }
 
 impl ComponentWorld {
-    /// Give `frame` the objects' layers when a camera hides a layer.
+    /// Give `frame` the objects' layers when a camera hides a layer or a
+    /// light, by itself or by a script, leaves one out.
     pub(super) fn publish_object_layers(
         &mut self,
         frame: &mut SceneDrawFrame,
         settings: &PhysicsSettings,
     ) {
-        if !self.draw_plan.hides_layers() {
+        let scripted = self.visual_overrides.lights.values().any(|light| {
+            light
+                .affects_layers
+                .is_some_and(|layers| layers != AFFECTS_ALL_LAYERS)
+        });
+        if !scripted && !self.draw_plan.needs_layers() {
             self.culling = CullingCache::default();
             frame.set_object_layers(None);
             return;
@@ -39,7 +46,11 @@ impl ComponentWorld {
         if self.culling.key != Some(key) {
             self.culling = CullingCache {
                 key: Some(key),
-                layers: object_layers(&self.scene, settings, self.layer_overrides.as_deref()),
+                layers: Some(Arc::new(ObjectLayers::resolve(
+                    &self.scene,
+                    settings,
+                    self.layer_overrides.as_deref(),
+                ))),
             };
         }
         frame.set_object_layers(self.culling.layers.clone());

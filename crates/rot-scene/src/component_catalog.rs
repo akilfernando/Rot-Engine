@@ -750,6 +750,11 @@ pub fn catalog() -> Value {
         45,
         "1..90 degrees when set in Play. A spot light's outer half-angle; inner_degrees stays below it.",
     );
+    catalog["light"]["affects_layers"] = optional(
+        "integer",
+        crate::AFFECTS_ALL_LAYERS,
+        "Affects Layers: bit n (0..31) lights objects on collision layer n; an object on a layer left out gets no light and casts no shadow from this light. 4294967295 lights every layer and 0 none. Layers come from project_physics. Ambient light, sky, fog and other lights are unchanged; baked lighting, Light Probes and Reflection Probes ignore it. Omit when replacing to keep it.",
+    );
     catalog["camera"]["view"]["look_at"] = optional(
         "object or null",
         Value::Null,
@@ -1414,6 +1419,7 @@ mod tests {
                     range: 8.,
                     shadow: LocalShadow::default(),
                 },
+                affects_layers: 1 << 2,
             },
             Component::MeshRenderer {
                 geometry: Geometry::Imported {

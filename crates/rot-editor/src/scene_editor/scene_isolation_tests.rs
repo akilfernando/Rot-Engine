@@ -60,6 +60,7 @@ fn fixture() -> Fixture {
                     range: 8.0,
                     shadow: Default::default(),
                 },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         ),
         object("floor", None, 10.0, cube()),

@@ -610,6 +610,7 @@ fn button_animators_wait_restart_per_placement_and_keep_the_clock_on_rejection()
                         color: [1.; 3],
                         intensity: 1.,
                         kind: rot_scene::Light::point(None).kind,
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 });
         }

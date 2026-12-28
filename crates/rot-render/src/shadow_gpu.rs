@@ -345,6 +345,8 @@ pub(super) struct Request<'a> {
     pub shader_time: f32,
     /// The wind Foliage sways in now (`foliage_wind::uniform`).
     pub wind: [f32; 4],
+    /// Objects on these layers cast no shadow from the Sun.
+    pub sun_excluded: u32,
     /// The largest Sun shadow map the player's quality level allows.
     pub max_sun_size: Option<u32>,
     /// The scene's Shadow Distance in metres; None keeps the automatic reach.
@@ -379,6 +381,15 @@ pub(super) fn local_soft(caster: &LocalShadowCaster, fov: f32) -> [f32; 4] {
 /// A Sun map size no larger than the quality level's cap.
 pub(super) fn capped_size(desired: u32, cap: Option<u32>) -> u32 {
     cap.map_or(desired, |cap| desired.min(cap.max(1)))
+}
+
+/// One depth pass: a cascade, a tile of the local atlas or the whole map.
+struct DepthView<'a> {
+    slot: usize,
+    /// Casters outside are not drawn; None draws every one.
+    frustum: Option<&'a Frustum>,
+    /// Objects on the layers its light leaves out are not drawn either.
+    excluded: u32,
 }
 
 pub(super) struct ShadowGpuShared {
@@ -1009,11 +1020,15 @@ impl ShadowGpu {
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         geometry: &Geometry<'_>,
-        slot: usize,
-        frustum: Option<&Frustum>,
+        view: DepthView<'_>,
         mut trace: Option<&mut frame_debugger::Trace<capture::Draw>>,
         tile: Option<[u32; 4]>,
     ) -> usize {
+        let DepthView {
+            slot,
+            frustum,
+            excluded,
+        } = view;
         self.bind_shadow_slot(pass, geometry, slot);
         let mut draw_calls = 0;
         for (index, group) in geometry
@@ -1039,13 +1054,16 @@ impl ShadowGpu {
                     });
                 }
             };
-            if let Some(frustum) = frustum {
+            if frustum.is_some() || excluded != 0 {
                 let mut cursor = 0_usize;
                 let visible = &group.instances;
                 let pad = Vec3::splat(vertex_pad(group));
                 let mut hits = |inst: &Instance| {
-                    let (c, e) = geometry.instance_world_bounds(group, mesh, inst);
-                    frustum.intersects_aabb(c, e + pad)
+                    light_layers::reaches(excluded, inst)
+                        && frustum.is_none_or(|frustum| {
+                            let (c, e) = geometry.instance_world_bounds(group, mesh, inst);
+                            frustum.intersects_aabb(c, e + pad)
+                        })
                 };
                 while cursor < visible.len() {
                     let Some(rel_start) = visible[cursor..].iter().position(&mut hits) else {
@@ -1308,7 +1326,7 @@ impl ShadowGpu {
                                 bias_params: [depth_bias, normal_bias, inv_atlas, 1.0],
                                 soft: local_soft(caster, (2.0 * caster.outer_degrees).to_radians()),
                             });
-                            tile_vps.push((base_tile, vp));
+                            tile_vps.push((base_tile, vp, caster.excluded_layers));
                             self.write_slot(queue, MAX_CSM_CASCADES + base_tile, vp);
                             next_tile += 1;
                         } else {
@@ -1329,7 +1347,7 @@ impl ShadowGpu {
                                     bias_params: [depth_bias, normal_bias, inv_atlas, 0.0],
                                     soft: local_soft(caster, std::f32::consts::FRAC_PI_2),
                                 });
-                                tile_vps.push((tile_idx, vp));
+                                tile_vps.push((tile_idx, vp, caster.excluded_layers));
                                 self.write_slot(queue, MAX_CSM_CASCADES + tile_idx, vp);
                             }
                             next_tile += 6;
@@ -1385,8 +1403,11 @@ impl ShadowGpu {
                     frame.draw_calls += self.draw_shadow_groups(
                         &mut pass,
                         &geometry,
-                        c,
-                        frustum.as_ref(),
+                        DepthView {
+                            slot: c,
+                            frustum: frustum.as_ref(),
+                            excluded: request.sun_excluded,
+                        },
                         trace.as_mut(),
                         None,
                     );
@@ -1423,7 +1444,7 @@ impl ShadowGpu {
                     ..Default::default()
                 });
                 let mut trace = debugger.as_ref().map(|_| frame_debugger::Trace::default());
-                for (tile_idx, vp) in tile_vps {
+                for (tile_idx, vp, excluded) in tile_vps {
                     let tx = (tile_idx as u32 % ATLAS_GRID) * ATLAS_TILE_SIZE;
                     let ty = (tile_idx as u32 / ATLAS_GRID) * ATLAS_TILE_SIZE;
                     pass.set_viewport(
@@ -1439,8 +1460,11 @@ impl ShadowGpu {
                     frame.draw_calls += self.draw_shadow_groups(
                         &mut pass,
                         &geometry,
-                        MAX_CSM_CASCADES + tile_idx,
-                        frustum.as_ref(),
+                        DepthView {
+                            slot: MAX_CSM_CASCADES + tile_idx,
+                            frustum: frustum.as_ref(),
+                            excluded,
+                        },
                         trace.as_mut(),
                         Some([tx, ty, ATLAS_TILE_SIZE, ATLAS_TILE_SIZE]),
                     );
@@ -1562,8 +1586,11 @@ impl ShadowGpu {
                             frame.draw_calls += self.draw_shadow_groups(
                                 &mut pass,
                                 &geometry,
-                                0,
-                                None,
+                                DepthView {
+                                    slot: 0,
+                                    frustum: None,
+                                    excluded: request.sun_excluded,
+                                },
                                 trace.as_mut(),
                                 None,
                             );

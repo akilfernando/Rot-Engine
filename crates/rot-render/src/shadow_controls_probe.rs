@@ -89,6 +89,7 @@ pub(super) fn sun(shadow: SunShadow) -> ObjectNode {
                 color: [1.0; 3],
                 intensity: 1.5,
                 kind: LightKind::Directional { shadow },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         }],
     )
@@ -197,9 +198,18 @@ pub(super) fn harness() -> Harness {
 pub(super) fn shoot(harness: &Harness, scene: &ComponentScene, view: View) -> Shot {
     let frame =
         rot_scene::ComponentDrawPlan::build_initial_frame(scene, 1, &Default::default()).unwrap();
+    shoot_frame(harness, &frame, view)
+}
+
+/// [`shoot`] for a frame made by the caller.
+pub(super) fn shoot_frame(
+    harness: &Harness,
+    frame: &rot_scene::SceneDrawFrame,
+    view: View,
+) -> Shot {
     let textures = BTreeMap::new();
     // The first frames build the shaders and shadow maps; read a later one.
-    harness.draw_from(&frame, &textures, false, ShadingMode::Lit, view.pose());
+    harness.draw_from(frame, &textures, false, ShadingMode::Lit, view.pose());
     while harness
         .render
         .renderer
@@ -210,8 +220,8 @@ pub(super) fn shoot(harness: &Harness, scene: &ComponentScene, view: View) -> Sh
         .surface_banks
         .finish_pending()
     {}
-    harness.draw_from(&frame, &textures, false, ShadingMode::Lit, view.pose());
-    let image = harness.draw_from(&frame, &textures, true, ShadingMode::Lit, view.pose());
+    harness.draw_from(frame, &textures, false, ShadingMode::Lit, view.pose());
+    let image = harness.draw_from(frame, &textures, true, ShadingMode::Lit, view.pose());
     let shadow_draw_calls = view_metrics(&harness.render, ViewKey::Scene)
         .unwrap()
         .lock()

@@ -579,6 +579,7 @@ pub const RUNTIME_FIELDS: &[RuntimeField] = &[
 /// or, for an assigned property, the property's name. A test in
 /// `rot-behavior` walks the Lua API and fails on a setter that is in neither.
 pub const NOT_FIELDS: &[(&str, &str, &str)] = &[
+    ("Light", "set_affects_layers", "a layer mask"),
     (
         "MeshRenderer",
         "set_cast_shadows",

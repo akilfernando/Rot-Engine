@@ -191,7 +191,7 @@ Lighting and shadows,Bake lighting into static scenery,Progressive Lightmapper,L
 Lighting and shadows,Get real-time bounced light,Realtime Global Illumination,Lumen,advanced,none,
 Lighting and shadows,Light from a rectangle or disc,Area Light,Rect Light,advanced,none,
 Lighting and shadows,Project a pattern through a light,Light Cookie,Light Function,advanced,none,
-Lighting and shadows,Limit which objects a light affects,Rendering Layers,Lighting Channels,advanced,none,P5B-269 planned
+Lighting and shadows,Limit which objects a light affects,Rendering Layers,Lighting Channels,advanced,done,Affects Layers on a Light; its shadows follow and Lua can set it; bakes and fog ignore it (P5B-269)
 Lighting and shadows,Show light shafts in fog,Volumetric Fog (HDRP),Volumetric Fog,advanced,none,
 Post-processing,Add bloom around bright areas,Bloom,Bloom,common,done,guide/look.md
 Post-processing,Choose a tonemapper,Tonemapping,Tone Mapper,common,done,Four tonemappers

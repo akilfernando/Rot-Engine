@@ -1,9 +1,11 @@
 //! Culling Layers: a Camera can leave out objects on chosen Layers, such as
 //! a minimap camera that skips the player's weapon. The camera stores the
 //! layers it hides, so a layer made later shows in every view by default.
-//! Lights, UI, debug shapes and the Scene view are never culled.
+//! Lights, UI, debug shapes and the Scene view are never culled. A Light's
+//! Affects Layers reads the same object layers.
 use crate::component_scene::{Component, ComponentScene};
 use crate::physics_settings::{LayerAssignment, PhysicsSettings, DEFAULT_LAYER, LAYER_COUNT};
+use crate::AFFECTS_ALL_LAYERS;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -105,21 +107,29 @@ fn named_layers(settings: &PhysicsSettings) -> u32 {
         .fold(0, |mask, layer| mask | 1 << layer)
 }
 
+/// Whether a camera hides a layer or a light leaves one out, so frames of
+/// `scene` need objects' layers.
+pub fn needs_layers(scene: &ComponentScene) -> bool {
+    scene
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .any(|component| match component.kind {
+            Component::Camera { hidden_layers, .. } => hidden_layers != 0,
+            Component::Light { affects_layers, .. } => affects_layers != AFFECTS_ALL_LAYERS,
+            _ => false,
+        })
+}
+
 /// Object layers for a frame of `scene`, when one of its cameras hides a
-/// layer; none otherwise, so a scene without Culling Layers pays nothing.
+/// layer or one of its lights leaves one out; none otherwise, so a scene
+/// without either pays nothing.
 pub fn object_layers(
     scene: &ComponentScene,
     settings: &PhysicsSettings,
     overrides: Option<&BTreeMap<String, LayerAssignment>>,
 ) -> Option<Arc<ObjectLayers>> {
-    scene
-        .objects
-        .iter()
-        .flat_map(|object| &object.components)
-        .any(|component| {
-            matches!(component.kind, Component::Camera { hidden_layers, .. } if hidden_layers != 0)
-        })
-        .then(|| Arc::new(ObjectLayers::resolve(scene, settings, overrides)))
+    needs_layers(scene).then(|| Arc::new(ObjectLayers::resolve(scene, settings, overrides)))
 }
 
 /// A camera's hidden layers with `layer` cleared, for when the layer is
@@ -127,6 +137,13 @@ pub fn object_layers(
 pub fn without_layer(hidden: u32, layer: u8) -> Option<u32> {
     let bit = 1u32.checked_shl(u32::from(layer))?;
     (hidden & bit != 0).then_some(hidden & !bit)
+}
+
+/// A light's Affects Layers with `layer` lit again, for when the layer is
+/// deleted; None when the light did not leave it out.
+pub fn with_layer(affects: u32, layer: u8) -> Option<u32> {
+    let bit = 1u32.checked_shl(u32::from(layer))?;
+    (affects & bit == 0).then_some(affects | bit)
 }
 
 #[cfg(test)]
@@ -259,5 +276,57 @@ mod tests {
         assert!(layers.hides(1, "sword"));
         assert!(hides_without_layers(1));
         assert!(!hides_without_layers(1 << 3));
+    }
+
+    fn light(id: &str, affects_layers: u32) -> ComponentInstance {
+        let light = crate::Light::point(None);
+        ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind: Component::Light {
+                color: light.color,
+                intensity: light.intensity,
+                kind: light.kind,
+                affects_layers,
+            },
+        }
+    }
+
+    #[test]
+    fn a_light_that_leaves_a_layer_out_asks_for_object_layers() {
+        let lit = |affects| {
+            scene(vec![
+                object("lamp", 0, vec![light("bulb", affects)]),
+                object("sword", 3, Vec::new()),
+            ])
+        };
+        assert!(object_layers(&lit(AFFECTS_ALL_LAYERS), &settings(), None).is_none());
+        let layers = object_layers(&lit(!(1 << 3)), &settings(), None).unwrap();
+        assert_eq!((layers.layer_of("sword"), layers.layer_of("lamp")), (3, 0));
+        assert_eq!(with_layer(!(1 << 3), 3), Some(AFFECTS_ALL_LAYERS));
+        assert_eq!(with_layer(!(1 << 3), 4), None);
+    }
+
+    #[test]
+    fn affects_layers_is_saved_only_when_a_layer_is_left_out() {
+        let text = |affects| serde_json::to_string(&light("bulb", affects)).unwrap();
+        let every = text(AFFECTS_ALL_LAYERS);
+        assert!(!every.contains("affects_layers"), "{every}");
+        let some = text(!(1 << 3));
+        assert!(some.contains("\"affects_layers\":4294967287"), "{some}");
+        for text in [&every, &some] {
+            let read: ComponentInstance = serde_json::from_str(text).unwrap();
+            assert_eq!(&serde_json::to_string(&read).unwrap(), text);
+        }
+        for bad in ["-1", "4294967296", "1.5", "[0]", "null"] {
+            let text = some.replace("4294967287", bad);
+            assert!(
+                serde_json::from_str::<ComponentInstance>(&text).is_err(),
+                "{bad}"
+            );
+        }
+        // The classic scene's lights save the same way.
+        let plain = serde_json::to_string(&crate::Light::point(None)).unwrap();
+        assert!(!plain.contains("affects_layers"), "{plain}");
     }
 }

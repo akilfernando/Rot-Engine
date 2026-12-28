@@ -7841,6 +7841,7 @@ mod tests {
                     range,
                     shadow: Default::default(),
                 },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         };
         scene.objects = vec![
@@ -8384,6 +8385,7 @@ mod tests {
                 color: sun.color,
                 intensity: sun.intensity,
                 kind: sun.kind,
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         });
         let world = authored.world_matrices().unwrap()[0];
@@ -8751,6 +8753,7 @@ mod tests {
                 range: 7.0,
                 shadow: Default::default(),
             },
+            affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
         };
         let result = editor.ai_command("scene", "scene_components_edit", &json!({
             "expected_session_token":"scene", "expected_revision":editor.session.revision().to_string(),
@@ -8867,6 +8870,7 @@ mod tests {
             color: [0.98, 0.96, 0.75],
             intensity: 1.5,
             kind: LightKind::Directional { shadow },
+            affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
         };
         let result = editor.ai_command("scene", "scene_components_edit", &json!({
             "expected_session_token":"scene", "expected_revision":editor.session.revision().to_string(),
@@ -8895,6 +8899,7 @@ mod tests {
                 color: [0.98, 0.96, 0.75],
                 intensity: 2.0,
                 kind: LightKind::Directional { shadow },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             }
         );
         editor.command(Action::Undo);
@@ -9032,6 +9037,7 @@ mod tests {
                         color: spot.color,
                         intensity: spot.intensity,
                         kind: spot.kind,
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 }
             }],
@@ -10027,6 +10033,7 @@ mod tests {
                         color: [1.0, 1.0, 1.0],
                         intensity: 2.0,
                         kind: rot_scene::Light::point(None).kind,
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 },
             ],
@@ -10161,6 +10168,7 @@ mod tests {
                 color: [1.0, 0.5, 0.25],
                 intensity: 8.0,
                 kind: rot_scene::Light::point(None).kind,
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         };
         let res = editor.ai_command(
@@ -10239,6 +10247,7 @@ mod tests {
                 color: [1.0, 1.0, 1.0],
                 intensity: 1.5,
                 kind: rot_scene::Light::point(None).kind,
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         });
         scene.save_new(&path).unwrap();

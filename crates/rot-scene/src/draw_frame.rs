@@ -29,6 +29,8 @@ pub struct LightRuntimeOverride {
     /// A Spot light's outer half-angle in degrees, 1..90. Its inner angle is
     /// held below it.
     pub spot_angle: Option<f32>,
+    /// Bit `n` lights objects on collision layer `n`.
+    pub affects_layers: Option<u32>,
 }
 
 impl LightRuntimeOverride {
@@ -39,6 +41,7 @@ impl LightRuntimeOverride {
             || self.color.is_some()
             || self.range.is_some()
             || self.spot_angle.is_some()
+            || self.affects_layers.is_some()
     }
 
     /// Check the values a script or a Timeline set.
@@ -744,9 +747,14 @@ impl SceneDrawFrame {
                     Some(ov) => ov.shape(base_kind),
                     None => base_kind.clone(),
                 };
+                let target_layers = ov
+                    .and_then(|o| o.affects_layers)
+                    .or_else(|| base_light.map(|l| l.affects_layers))
+                    .unwrap_or(existing.affects_layers);
                 if existing.intensity != target_intensity
                     || existing.color != target_color
                     || existing.kind != target_kind
+                    || existing.affects_layers != target_layers
                 {
                     let Lighting::Authored { lights, .. } =
                         lighting.get_or_insert_with(|| (*hierarchy.lighting).clone())
@@ -757,6 +765,7 @@ impl SceneDrawFrame {
                     target.intensity = target_intensity;
                     target.color = target_color;
                     target.kind = target_kind;
+                    target.affects_layers = target_layers;
                 }
             }
         }
@@ -1339,6 +1348,8 @@ pub struct ComponentDrawPlan {
     probe_owners: Vec<(usize, usize, bool)>,
     camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
     camera_culling: Option<Arc<[crate::camera_culling::CameraCulling]>>,
+    /// Whether a camera or a light leaves a layer out.
+    needs_layers: bool,
     pixel_snap: Option<Arc<[Arc<str>]>>,
     cameras: BTreeMap<String, RuntimeCamera>,
     chase_cameras: Vec<PlannedChaseCamera>,
@@ -1805,6 +1816,7 @@ impl ComponentDrawPlan {
                         color,
                         intensity,
                         kind,
+                        affects_layers,
                     } => {
                         let (count, limit) = match kind {
                             LightKind::Point { .. } | LightKind::Spot { .. } => {
@@ -1834,6 +1846,7 @@ impl ComponentDrawPlan {
                                 color: *color,
                                 intensity: *intensity,
                                 kind: kind.clone(),
+                                affects_layers: *affects_layers,
                             },
                         );
                     }
@@ -1957,6 +1970,7 @@ impl ComponentDrawPlan {
             probe_owners,
             camera_looks: crate::camera_post::camera_looks(scene),
             camera_culling: crate::camera_culling::camera_culling(scene),
+            needs_layers: crate::camera_culling::needs_layers(scene),
             pixel_snap: crate::camera_screen::pixel_snap_cameras(scene),
             cameras,
             chase_cameras,
@@ -2002,9 +2016,10 @@ impl ComponentDrawPlan {
         self.sprites.as_ref()
     }
 
-    /// Whether a camera hides a layer, so frames need objects' layers.
-    pub fn hides_layers(&self) -> bool {
-        self.camera_culling.is_some()
+    /// Whether a camera hides a layer or a light leaves one out, so frames
+    /// need objects' layers.
+    pub fn needs_layers(&self) -> bool {
+        self.needs_layers
     }
 
     /// Whether the scene has a Camera Area, enabled or not.
@@ -2514,6 +2529,9 @@ impl ComponentDrawPlan {
                     }
                     if ov.range.is_some() || ov.spot_angle.is_some() {
                         light.kind = ov.shape(&light.kind);
+                    }
+                    if let Some(layers) = ov.affects_layers {
+                        light.affects_layers = layers;
                     }
                     if let Some(enabled) = ov.enabled {
                         light.enabled = enabled && effective[entry.owner_index];
