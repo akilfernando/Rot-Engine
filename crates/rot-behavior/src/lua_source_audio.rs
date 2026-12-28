@@ -1,5 +1,7 @@
 use super::*;
-use rot_scene::component_audio::{AudioCommand, AudioSource, SourceAction, MAX_FADE_SECONDS};
+use rot_scene::component_audio::{
+    AudioCommand, AudioSource, SourceAction, MAX_DOPPLER, MAX_FADE_SECONDS,
+};
 
 pub(super) struct AudioSourceHandle {
     pub(super) session: Weak<ObjectSession>,
@@ -69,6 +71,14 @@ impl UserData for AudioSourceHandle {
                 .get(&handle.id)
                 .map_or(source.pitch, |state| state.pitch))
         });
+        fields.add_field_method_get("doppler", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let source = handle.source(&snapshot)?;
+            Ok(snapshot
+                .audio_sources
+                .get(&handle.id)
+                .map_or(source.doppler, |state| state.doppler))
+        });
         fields.add_field_method_get("looping", |lua, handle| {
             let snapshot = current_callback(lua)?;
             let source = handle.source(&snapshot)?;
@@ -99,6 +109,12 @@ impl UserData for AudioSourceHandle {
             handle.change(
                 lua,
                 SourceAction::SetPitch(value_in(value, 0.1, 3.0, "pitch")?),
+            )
+        });
+        methods.add_method("set_doppler", |lua, handle, value: f32| {
+            handle.change(
+                lua,
+                SourceAction::SetDoppler(value_in(value, 0.0, MAX_DOPPLER, "doppler")?),
             )
         });
         methods.add_method("set_looping", |lua, handle, value: bool| {

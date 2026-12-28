@@ -110,6 +110,13 @@ impl Sink {
         each!(self, device => device.frame(frame, listener))
     }
 
+    pub(super) fn set_motion(
+        &mut self,
+        motion: Option<&Arc<rot_scene::component_audio::AudioMotion>>,
+    ) {
+        each!(self, device => device.set_motion(motion))
+    }
+
     pub(super) fn stop_source(&mut self, id: &str) {
         each!(self, device => device.stop_source(id))
     }

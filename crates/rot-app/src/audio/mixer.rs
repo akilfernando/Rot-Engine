@@ -34,7 +34,7 @@ use rot_scene::audio_mixer::{
 };
 use rot_scene::{
     audio_mixer::{AudioMixerState, BusFade, MASTER_BUS, UI_BUS},
-    component_audio::{AudioFrame, AudioPose, AudioSource, Variation},
+    component_audio::{AudioFrame, AudioMotion, AudioPose, AudioSource, SourceMotion, Variation},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -86,9 +86,11 @@ impl VoiceRequest {
         self.values.volume * self.variation.volume
     }
 
-    fn rate(&self) -> PlaybackRate {
+    /// The playback rate: the pitch with its pick and a Doppler shift,
+    /// held to 0.1..3.
+    fn rate(&self, doppler: f32) -> PlaybackRate {
         PlaybackRate(f64::from(
-            (self.values.pitch * self.variation.pitch).clamp(0.1, 3.0),
+            (self.values.pitch * self.variation.pitch * doppler).clamp(0.1, 3.0),
         ))
     }
 }
@@ -228,10 +230,10 @@ impl VoiceData {
         request: &VoiceRequest,
         gains: &VoiceGains,
         factor: &Arc<LevelControl>,
-        start: f64,
+        (start, doppler): (f64, f32),
         pan: Option<f32>,
     ) -> Result<GainedSound, AssetError> {
-        let rate = request.rate();
+        let rate = request.rate(doppler);
         let region = request.values.looping.then_some(Region::from(..));
         let sound = match self {
             Self::Static(data) => VoiceSound::Static(
@@ -295,6 +297,8 @@ struct Voice {
     gains: VoiceGains,
     gain: f32,
     paused: bool,
+    /// The Doppler shift last sent to both paths.
+    doppler: f32,
 }
 
 impl Voice {
@@ -341,6 +345,12 @@ const VOLUME_TWEEN: Tween = Tween {
 };
 const IMMEDIATE: Tween = Tween {
     duration: Duration::ZERO,
+    ..VOLUME_TWEEN
+};
+/// How long a voice takes to reach a new Doppler shift. Ticks send one
+/// about every 17 ms, so the rate glides instead of stepping.
+const DOPPLER_TWEEN: Tween = Tween {
+    duration: Duration::from_millis(100),
     ..VOLUME_TWEEN
 };
 
@@ -840,6 +850,8 @@ pub(super) struct Device<B: Backend = OutputStream> {
     listener: ListenerHandle,
     pose: Option<AudioPose>,
     frame: Option<Arc<AudioFrame>>,
+    /// The shifts the game worked out from motion, for sources that use them.
+    motion: Option<Arc<AudioMotion>>,
     clips: BTreeMap<String, Arc<StaticSoundData>>,
     voices: Vec<Voice>,
     buses: BTreeMap<String, BusTrack>,
@@ -930,6 +942,7 @@ impl<B: Backend> Device<B> {
             listener,
             pose: None,
             frame: None,
+            motion: None,
             clips: BTreeMap::new(),
             voices: Vec::with_capacity(MAX_ACTIVE_VOICES),
             buses: BTreeMap::new(),
@@ -1202,7 +1215,7 @@ impl<B: Backend> Device<B> {
                     &voice.request,
                     &voice.gains,
                     &voice.gains.wet,
-                    voice.dry.position(),
+                    (voice.dry.position(), voice.doppler),
                     None,
                 ) {
                     if let Some(bus) = self.buses.get_mut(&voice.request.bus) {
@@ -1218,6 +1231,29 @@ impl<B: Backend> Device<B> {
             voice.refresh(frame, listener);
             true
         });
+    }
+
+    /// The shifts the game worked out from motion this tick. Each source
+    /// voice glides to its new playback rate; a voice of a source the table
+    /// leaves out plays at its own rate.
+    pub(super) fn set_motion(&mut self, motion: Option<&Arc<AudioMotion>>) {
+        let unchanged = match (self.motion.as_ref(), motion) {
+            (None, None) => true,
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+            _ => false,
+        };
+        if unchanged {
+            return;
+        }
+        self.motion = motion.cloned();
+        for voice in &mut self.voices {
+            let shift = source_motion(&voice.request.route, motion.map(AsRef::as_ref));
+            if shift.doppler != voice.doppler {
+                voice.doppler = shift.doppler;
+                let rate = voice.request.rate(shift.doppler);
+                voice.apply(|sound| sound.set_playback_rate(rate, DOPPLER_TWEEN));
+            }
+        }
     }
 
     /// Stop every voice except those of the sources in `kept`, which go on
@@ -1291,7 +1327,7 @@ impl<B: Backend> Device<B> {
                 voice.refresh(frame.as_deref(), listener);
             }
             if old.pitch != values.pitch {
-                let rate = voice.request.rate();
+                let rate = voice.request.rate(voice.doppler);
                 voice.apply(|sound| sound.set_playback_rate(rate, Tween::default()));
             }
             if old.looping != values.looping {
@@ -1366,7 +1402,8 @@ impl<B: Backend> Device<B> {
         };
         let level = if request.silent { 0.0 } else { request.level() };
         let gains = VoiceGains::new(level, dry, wet);
-        let start = request.start_position;
+        let motion = source_motion(&request.route, self.motion.as_deref());
+        let start = (request.start_position, motion.doppler);
         let Ok(dry_sound) = data.sound(&request, &gains, &gains.dry, start, pan) else {
             return OutputStatus::Unavailable;
         };
@@ -1404,9 +1441,19 @@ impl<B: Backend> Device<B> {
             gain: request.level() * (wet + dry),
             gains,
             paused: false,
+            doppler: motion.doppler,
             request,
         });
         OutputStatus::Ready
+    }
+}
+
+/// What the game worked out from motion for a source's voice; none for a
+/// one-shot cue or a source the table leaves out.
+fn source_motion(route: &Route, motion: Option<&AudioMotion>) -> SourceMotion {
+    match (route, motion) {
+        (Route::Source(id), Some(motion)) => motion.sources.get(id).copied().unwrap_or_default(),
+        _ => SourceMotion::default(),
     }
 }
 
@@ -2233,4 +2280,6 @@ mod tests {
     mod duck;
 
     mod carry;
+
+    mod motion;
 }

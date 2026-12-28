@@ -230,6 +230,14 @@ pub const RUNTIME_FIELDS: &[RuntimeField] = &[
     ),
     entry(
         AUDIO_SOURCE,
+        ("doppler", "Doppler"),
+        Number,
+        ("doppler", method("set_doppler")),
+        Some((0.0, 5.0)),
+        SoundCommand,
+    ),
+    entry(
+        AUDIO_SOURCE,
         ("looping", "Loop"),
         Toggle,
         ("looping", method("set_looping")),

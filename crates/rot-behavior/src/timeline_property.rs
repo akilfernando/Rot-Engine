@@ -276,6 +276,9 @@ impl PropertyWrites {
             (WriteLands::SoundCommand, "pitch", TimelineValue::Number(pitch)) => {
                 self.audio.push(audio(SourceAction::SetPitch(pitch)));
             }
+            (WriteLands::SoundCommand, "doppler", TimelineValue::Number(doppler)) => {
+                self.audio.push(audio(SourceAction::SetDoppler(doppler)));
+            }
             (WriteLands::SoundCommand, "looping", TimelineValue::Toggle(looping)) => {
                 self.audio.push(audio(SourceAction::SetLooping(looping)));
             }

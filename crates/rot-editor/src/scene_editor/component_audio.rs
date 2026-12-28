@@ -12,7 +12,7 @@ use rot_scene::{
     audio_mixer::AudioMixerSettings,
     audio_mixer::MASTER_BUS,
     audio_zone::{AudioReverbZone, ZoneShape},
-    component_audio::{AudioSource, Rolloff, MAX_AUDIO_CLIPS},
+    component_audio::{AudioSource, Rolloff, MAX_AUDIO_CLIPS, MAX_DOPPLER},
 };
 
 pub(in crate::scene_editor) fn source_fields(
@@ -41,6 +41,7 @@ pub(in crate::scene_editor) fn source_fields(
     let reveal = clips_field(ui, source, references).or(reveal);
     bus_field(ui, "source-bus", &mut source.bus, references.audio, true);
     values(ui, source);
+    motion_fields(ui, source);
     audition.controls(
         ui,
         Preview::Source {
@@ -266,6 +267,17 @@ pub(in crate::scene_editor) fn values(ui: &mut egui::Ui, source: &mut AudioSourc
         if chosen {
             component_field::note(ui, Text::AudioRolloff);
         }
+    });
+}
+
+/// Doppler: how far motion shifts the pitch. On the edit card only; Play
+/// Values keep to the values a script reads back as it plays.
+fn motion_fields(ui: &mut egui::Ui, source: &mut AudioSource) {
+    let label = Text::AudioDoppler;
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+        component_field::number(ui, &mut source.doppler, label, 0.05, 0.0..=MAX_DOPPLER)
+            .labelled_by(id)
+            .on_hover_text(Text::AudioDopplerHint.plain());
     });
 }
 

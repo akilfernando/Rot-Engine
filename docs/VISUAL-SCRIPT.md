@@ -100,6 +100,7 @@ A value can be `{ "component": type, "field": name, "target": ... }`: a property
 | `light` (Light) | `kind.outer_degrees` (Spot Angle) | number | 1..90 | `Light.spot_angle`, `:set_spot_angle(value)` |
 | `mesh_renderer` (Mesh Renderer) | `enabled` (Enabled) | Boolean | — | `MeshRenderer.enabled`, `:set_enabled(value)` |
 | `mesh_renderer` (Mesh Renderer) | `tint` (Tint) | [r, g, b] vector | 0..1 | `MeshRenderer.tint`, `:set_tint(value)` |
+| `audio_source` (Audio Source) | `doppler` (Doppler) | number | 0..5 | `AudioSource.doppler`, `:set_doppler(value)` |
 | `audio_source` (Audio Source) | `looping` (Loop) | Boolean | — | `AudioSource.looping`, `:set_looping(value)` |
 | `audio_source` (Audio Source) | `pitch` (Pitch) | number | 0.1..3 | `AudioSource.pitch`, `:set_pitch(value)` |
 | `audio_source` (Audio Source) | `volume` (Volume) | number | 0..1 | `AudioSource.volume`, `:set_volume(value)` |

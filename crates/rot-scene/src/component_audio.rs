@@ -82,6 +82,10 @@ pub struct AudioSource {
     /// Each play lowers the volume by up to this share: 0 to 1.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub volume_variation: f32,
+    /// How much moving toward or away from the listener raises or lowers
+    /// the pitch: 0 is off, 1 is true to life, up to [`MAX_DOPPLER`].
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub doppler: f32,
 }
 
 impl Default for AudioSource {
@@ -100,6 +104,7 @@ impl Default for AudioSource {
             clips: Vec::new(),
             pitch_variation: 0.0,
             volume_variation: 0.0,
+            doppler: 0.0,
         }
     }
 }
@@ -116,6 +121,7 @@ impl AudioSource {
             ("Spatial Blend", self.spatial_blend, 0.0, 1.0),
             ("Min Distance", self.min_distance, 0.001, 1e6),
             ("Max Distance", self.max_distance, 0.001, 1e6),
+            ("Doppler", self.doppler, 0.0, MAX_DOPPLER),
         ] {
             if !(min..=max).contains(&value) {
                 return Err(SceneError::Invalid(format!(
@@ -317,6 +323,69 @@ pub struct AudioFrame {
     pub zones: Vec<crate::audio_zone::ZoneFrame>,
 }
 
+/// The largest Doppler a source can have.
+pub const MAX_DOPPLER: f32 = 5.0;
+
+/// The speed of sound in metres a second, which Doppler 1 uses.
+pub const SPEED_OF_SOUND: f32 = 343.0;
+
+/// The most and least a Doppler shift can scale a source's rate.
+pub const DOPPLER_SHIFT_RANGE: std::ops::RangeInclusive<f32> = 0.5..=2.0;
+
+/// What a tick worked out for one Audio Source from how it and the listener
+/// moved, as plain numbers the output plays by. Nothing in the game reads
+/// them back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SourceMotion {
+    /// The factor on the playback rate from Doppler, already weighted by
+    /// Spatial Blend: 1 when the two are not closing or parting.
+    pub doppler: f32,
+}
+
+impl Default for SourceMotion {
+    fn default() -> Self {
+        Self { doppler: 1.0 }
+    }
+}
+
+/// Each sounding Audio Source with a Doppler, by component ID. A draw frame
+/// carries it beside its [`AudioFrame`] only while some source has one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AudioMotion {
+    pub sources: BTreeMap<String, SourceMotion>,
+}
+
+/// The factor on a source's playback rate for how fast it and the listener
+/// close (raise) or part (lower) along the line between them, in metres a
+/// second. `amount` scales both speeds, so 1 is true to life and 2 doubles
+/// the shift. Held to [`DOPPLER_SHIFT_RANGE`]; 1 when the two are in the
+/// same place or a value is not finite.
+pub fn doppler_shift(
+    source: [f32; 3],
+    source_velocity: [f32; 3],
+    listener: [f32; 3],
+    listener_velocity: [f32; 3],
+    amount: f32,
+) -> f32 {
+    let toward = Vec3::from_array(listener) - Vec3::from_array(source);
+    let distance = toward.length();
+    if amount <= 0.0 || !distance.is_finite() || distance < 1e-4 {
+        return 1.0;
+    }
+    let toward = toward / distance;
+    let half = SPEED_OF_SOUND * 0.5;
+    // Each speed along the line, held under half the speed of sound so the
+    // ratio stays positive; the range below clamps the rest.
+    let source_closing = (Vec3::from_array(source_velocity).dot(toward) * amount).min(half);
+    let listener_closing = (-Vec3::from_array(listener_velocity).dot(toward) * amount).max(-half);
+    let shift = (SPEED_OF_SOUND + listener_closing) / (SPEED_OF_SOUND - source_closing);
+    if shift.is_finite() {
+        shift.clamp(*DOPPLER_SHIFT_RANGE.start(), *DOPPLER_SHIFT_RANGE.end())
+    } else {
+        1.0
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct AudioPlan {
     listeners: Vec<usize>,
@@ -353,6 +422,16 @@ impl AudioPlan {
             emitters,
             zones,
         })
+    }
+
+    /// The object index of an Audio Source by its component ID.
+    pub(crate) fn source_owner(&self, id: &str) -> Option<usize> {
+        self.emitters.get(id).map(|(index, _)| *index)
+    }
+
+    /// The object index of each Audio Listener, in Hierarchy order.
+    pub(crate) fn listener_owners(&self) -> &[usize] {
+        &self.listeners
     }
 
     pub(crate) fn frame(
@@ -424,6 +503,9 @@ pub enum SourceAction {
     SetVolume(f32),
     SetPitch(f32),
     SetLooping(bool),
+    /// A script's Doppler for the source, 0 to [`MAX_DOPPLER`]. The runtime
+    /// keeps it and carries the shift it makes in [`AudioMotion`].
+    SetDoppler(f32),
     OneShot(f32),
     /// Play a clip and offsets picked from the source's variations.
     PlayVariation(Variation),

@@ -4611,6 +4611,8 @@ editor_text! {
     AudioPitchVariationHint => "Each play changes the pitch by up to this share, up or down.",
     AudioVolumeVariation => "Volume Variation",
     AudioVolumeVariationHint => "Each play lowers the volume by up to this share.",
+    AudioDoppler => "Doppler",
+    AudioDopplerHint => "Pitch rises as it nears the listener, falls as it leaves. 1 is true to life.",
     AudioReverbZone => "Audio Reverb Zone",
     AudioZoneReverbHint => "The bus's reverb while the listener is inside.",
     AudioZoneBlendHint => "Distance outside over which the reverb returns to the bus's own.",

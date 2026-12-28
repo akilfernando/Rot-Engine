@@ -2680,6 +2680,9 @@ impl Engine {
                 || runtime.ui_session.paused
                 || runtime.scene_flow.scale() == 0.0,
         );
+        runtime
+            .source_audio
+            .publish_motion(&mut runtime.draw_frame, 0.0);
         runtime.audio_batch = (!commands.is_empty()).then_some(super::AudioBatch {
             tick: runtime.tick,
             commit_revision: next_commit,
@@ -3232,6 +3235,9 @@ impl Engine {
                     || runtime.scene_flow.scale() == 0.0,
             );
             runtime.commit_revision = commit_revision;
+            runtime
+                .source_audio
+                .publish_motion(&mut runtime.draw_frame, 0.0);
             runtime.audio_batch =
                 (!(positioned.is_empty() && commands.is_empty())).then_some(super::AudioBatch {
                     commit_revision,
@@ -4290,6 +4296,9 @@ impl Engine {
                     || runtime.scene_flow.scale() == 0.0,
             ),
         );
+        runtime
+            .source_audio
+            .publish_motion(&mut runtime.draw_frame, 0.0);
         if !(commands.is_empty() && reset_cues.is_empty()) {
             runtime.audio_batch = Some(super::AudioBatch {
                 tick: 0,
@@ -4458,6 +4467,9 @@ impl Engine {
                 .draw_frame
                 .set_ui_strings(runtime.scene_flow.ui_strings());
             runtime.scene_flow.publish_post(&mut runtime.draw_frame);
+            runtime
+                .source_audio
+                .publish_motion(&mut runtime.draw_frame, if simulate { dt } else { 0.0 });
             runtime.audio_batch = None;
             runtime.query_observations.clear();
             runtime.tick = next;
@@ -6442,6 +6454,10 @@ impl Engine {
                 || runtime.ui_session.paused
                 || runtime.scene_flow.scale() == 0.0,
         );
+        // After the commit, so a source started this tick has its shift.
+        runtime
+            .source_audio
+            .publish_motion(&mut runtime.draw_frame, if simulate { dt } else { 0.0 });
         runtime.audio_batch =
             (!(cues.is_empty() && commands.is_empty())).then_some(super::AudioBatch {
                 tick: if advance { next } else { runtime.tick },
