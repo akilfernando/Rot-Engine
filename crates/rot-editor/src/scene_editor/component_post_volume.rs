@@ -13,6 +13,7 @@ use rot_scene::component_scene::{Component, ObjectNode};
 use rot_scene::post_effects::{PostKind, PostValue, POST_FIELDS};
 use rot_scene::post_volume::{overridable, PostOverrides, PostProcessVolume};
 use rot_scene::PostProcess;
+use std::sync::Arc;
 
 #[cfg(test)]
 fn test_tick_id(path: &str) -> egui::Id {
@@ -132,6 +133,120 @@ pub(in crate::scene_editor) fn fields(ui: &mut egui::Ui, volume: &mut PostProces
         "post-volume",
         Text::PostVolumeOverrideHint,
     );
+    shader_field(
+        ui,
+        volume.overrides.screen_color_mut(),
+        "post-volume",
+        Text::PostVolumeScreenColorHint,
+    );
+}
+
+/// The shader a draft was started from, its text and the last refusal.
+#[derive(Clone)]
+struct ShaderDraft {
+    base: Option<Arc<str>>,
+    text: String,
+    error: Option<String>,
+}
+
+/// A camera's or a volume's own Screen Color Shader: WGSL checked as Scene
+/// Display checks it, set with Compile and Apply or Ctrl+Enter and removed
+/// with Clear, each one Undo step. Escape discards the draft.
+fn shader_field(ui: &mut egui::Ui, source: &mut Option<Arc<str>>, salt: &'static str, hint: Text) {
+    use super::component_display::{shader_diagnostic_location, IDENTITY};
+    let id = ui.make_persistent_id((salt, "screen-color-draft"));
+    let fresh = |source: &Option<Arc<str>>| ShaderDraft {
+        base: source.clone(),
+        text: source.as_deref().unwrap_or(IDENTITY).to_owned(),
+        error: None,
+    };
+    // An Undo or an AI edit replaces a draft started from another shader.
+    let mut draft = ui
+        .data(|data| data.get_temp::<ShaderDraft>(id))
+        .filter(|draft| draft.base == *source)
+        .unwrap_or_else(|| fresh(source));
+    ui.separator();
+    let header = egui::CollapsingHeader::new(Text::ScreenColorShader.plain())
+        .id_salt((salt, "screen-color"))
+        .default_open(source.is_some())
+        .show(ui, |ui| {
+            let field_id = ui.make_persistent_id((salt, "screen-color-source"));
+            let apply_key = ui.memory(|memory| memory.has_focus(field_id))
+                && ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Enter));
+            let label = ui.label(Text::ScreenColorSource.plain()).id;
+            let field = ui
+                .add(
+                    egui::TextEdit::multiline(&mut draft.text)
+                        .id(field_id)
+                        .font(egui::TextStyle::Monospace)
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(6),
+                )
+                .labelled_by(label)
+                .on_hover_text(hint.plain());
+            #[cfg(test)]
+            component_field::remember_test_field(ui, Text::ScreenColorSource, field.id);
+            if field.changed() {
+                draft.error = None;
+            }
+            if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                draft = fresh(source);
+            }
+            let mut apply = apply_key;
+            let mut clear = false;
+            ui.horizontal(|ui| {
+                let button = ui_kit::button(ui, Text::ScreenColorApply.plain())
+                    .on_hover_text(Text::ScreenColorApplyShortcut.plain());
+                #[cfg(test)]
+                component_field::remember_test_field(ui, Text::ScreenColorApply, button.id);
+                apply |= button.clicked();
+                let button = ui
+                    .add_enabled_ui(source.is_some(), |ui| {
+                        ui_kit::button(ui, Text::ScreenColorClear.plain())
+                            .on_hover_text(Text::ScreenColorClearHint.plain())
+                    })
+                    .inner;
+                #[cfg(test)]
+                component_field::remember_test_field(ui, Text::ScreenColorClear, button.id);
+                clear = button.clicked();
+            });
+            if apply {
+                match rot_render::validate_screen_color(&draft.text) {
+                    Ok(()) => {
+                        *source = Some(Arc::from(draft.text.as_str()));
+                        component_field::note(ui, Text::ScreenColorShader);
+                        draft.base = source.clone();
+                        draft.error = None;
+                    }
+                    Err(error) => draft.error = Some(error),
+                }
+            } else if clear {
+                *source = None;
+                component_field::note(ui, Text::ScreenColorShader);
+                draft = fresh(source);
+            }
+            if let Some(error) = &draft.error {
+                let first_line = error.lines().next().unwrap_or(error);
+                let summary = shader_diagnostic_location(error).map(|(line, column)| {
+                    let detail = first_line
+                        .split_once(": ")
+                        .map_or(first_line, |(_, detail)| detail);
+                    Text::ScreenColorDiagnostic
+                        .plain()
+                        .replace("{line}", &line.to_string())
+                        .replace("{column}", &column.to_string())
+                        .replace("{detail}", detail)
+                });
+                ui_kit::status_warning(ui, summary.as_deref().unwrap_or(first_line))
+                    .on_hover_text(error);
+            }
+        });
+    let header = header.header_response.on_hover_text(hint.plain());
+    #[cfg(test)]
+    component_field::remember_test_field(ui, Text::ScreenColorShader, header.id);
+    #[cfg(not(test))]
+    let _ = header;
+    ui.data_mut(|data| data.insert_temp(id, draft));
 }
 
 /// One row per value a volume or a camera may set, each with an Override
@@ -236,6 +351,10 @@ pub(in crate::scene_editor) fn camera_fields(
             })
             .map(|(field, _)| label(&field.path()).plain())
             .collect();
+        let mut skipped = skipped;
+        if overrides.screen_color().is_some() {
+            skipped.push(Text::ScreenColorShader.plain());
+        }
         if !skipped.is_empty() {
             ui.label(
                 egui::RichText::new(format!(
@@ -248,6 +367,37 @@ pub(in crate::scene_editor) fn camera_fields(
         }
     }
     override_rows(ui, overrides, "camera-post", Text::CameraPostOverrideHint);
+    shader_field(
+        ui,
+        overrides.screen_color_mut(),
+        "camera-post",
+        Text::CameraScreenColorHint,
+    );
+}
+
+/// The component ID and source of each camera's or volume's own Screen
+/// Color Shader in `after` that `before` does not have.
+pub(in crate::scene_editor) fn changed_shaders<'a>(
+    before: &'a ObjectNode,
+    after: &'a ObjectNode,
+) -> impl Iterator<Item = (&'a str, &'a str)> {
+    let shader =
+        |component: &'a rot_scene::component_scene::ComponentInstance| match &component.kind {
+            Component::Camera {
+                post_processing: CameraPostProcessing::Own(own),
+                ..
+            } => own.screen_color(),
+            Component::PostProcessVolume(volume) => volume.overrides.screen_color(),
+            _ => None,
+        };
+    after.components.iter().filter_map(move |component| {
+        let source = shader(component)?;
+        let unchanged = before
+            .components
+            .iter()
+            .any(|old| old.id == component.id && shader(old) == Some(source));
+        (!unchanged).then_some((component.id.as_str(), source.as_ref()))
+    })
 }
 
 /// A Camera's Post-processing, when an AI app replaces the camera without

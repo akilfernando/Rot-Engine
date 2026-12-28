@@ -322,6 +322,7 @@ pub(super) fn scene_packet(
     let camera = projection * view;
     let view_post = crate::post_volumes::for_view(&draw, view);
     let post = view_post.as_ref().or(draw.post_process);
+    let screen_color = crate::post_volumes::screen_color(&draw, navigation, view);
     let draw = DrawScene {
         motion_vectors: crate::post_velocity::wanted(post, navigation),
         ..draw
@@ -385,7 +386,7 @@ pub(super) fn scene_packet(
             material_shader::view_time(navigation.shader_time, draw.shader_time),
         ),
         shading_mode: navigation.shading_mode,
-        screen_color: navigation.screen_color.clone(),
+        screen_color,
         lighting,
         size,
         cpu_us: start.elapsed().as_secs_f64() * 1.0e6,
@@ -746,26 +747,16 @@ impl Presentation {
                 }
                 if let Some(camera) = camera {
                     content.set_viewport(&mut pass);
-                    let effect = region.scene.screen_color();
-                    let extras = gpu
-                        .views
-                        .get(&region.id)
-                        .and_then(|view| view.post_extras.as_ref())
-                        .zip(shared.post_extras.as_ref());
-                    match (extras, effect) {
-                        (Some((extras, _)), Some(effect)) if effect.extras().is_some() => {
-                            pass.set_pipeline(&effect.extras().expect("checked").1);
-                            pass.set_bind_group(1, &extras.bind, &[]);
-                        }
-                        (Some((extras, shared)), None) => {
-                            pass.set_pipeline(&shared.region);
-                            pass.set_bind_group(1, &extras.bind, &[]);
-                        }
-                        _ => pass.set_pipeline(
-                            effect.map_or(&gpu.pipelines.region, PreparedScreenColor::region),
-                        ),
-                    }
+                    let view = gpu.views.get(&region.id).expect("the region's view");
+                    let (pipeline, groups) = crate::composite_draw(
+                        shared,
+                        region.scene.screen_color(),
+                        view,
+                        Some(&gpu.pipelines.region),
+                    );
+                    pass.set_pipeline(pipeline);
                     pass.set_bind_group(0, &camera.bind, &[]);
+                    crate::set_composite_groups(&mut pass, groups);
                     pass.draw(0..3, 0..1);
                 }
             }

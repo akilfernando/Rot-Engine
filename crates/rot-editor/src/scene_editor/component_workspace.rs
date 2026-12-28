@@ -5166,6 +5166,27 @@ impl ComponentWorkspace {
                 )
             },
         );
+        // Post Process Volumes' shaders reach the Scene view; cameras' do not.
+        let sources = match preview {
+            Some(preview) => preview.screen_colors(),
+            None => frame
+                .as_ref()
+                .and_then(|frame| frame.draw_frame.as_ref())
+                .map(rot_render::frame_screen_colors)
+                .unwrap_or_default(),
+        };
+        self.navigation.screen_colors = self.screen_color.for_sources(
+            self.screen_color_renderer.as_ref(),
+            ui.ctx(),
+            sources,
+            |error| {
+                self.console.push(
+                    crate::console::Level::Warning,
+                    Text::ScreenColorShader.plain(),
+                    error,
+                )
+            },
+        );
         let interaction = if let Some(preview) = preview {
             preview.render(
                 ui,

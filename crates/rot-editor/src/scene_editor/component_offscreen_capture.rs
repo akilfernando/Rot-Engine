@@ -260,6 +260,18 @@ impl ComponentWorkspace {
                     );
                 },
             );
+            let screen_colors = self.screen_color.for_sources(
+                self.screen_color_renderer.as_ref(),
+                ui.ctx(),
+                rot_render::frame_screen_colors(&frame.draw),
+                |error| {
+                    self.console.push(
+                        crate::console::Level::Warning,
+                        Text::ScreenColorShader.plain(),
+                        error,
+                    );
+                },
+            );
             rot_render::GameCaptureWorld {
                 frame: &frame.draw,
                 meshes: &self.meshes,
@@ -270,6 +282,7 @@ impl ComponentWorkspace {
                     player_view: true,
                     show_controls: false,
                     screen_color,
+                    screen_colors,
                     quality: self.game_view.navigation.quality,
                     ..Default::default()
                 },

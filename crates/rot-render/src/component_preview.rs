@@ -484,6 +484,17 @@ impl ComponentPreview {
         }
     }
 
+    /// The Screen Color Shaders this preview's cameras and Post Process
+    /// Volumes name, each once.
+    pub fn screen_colors(&self) -> Vec<std::sync::Arc<str>> {
+        crate::screen_color::named_screen_colors(
+            self.camera_looks.as_deref().unwrap_or_default(),
+            self.post_volumes
+                .as_deref()
+                .map_or(&[], |volumes| volumes.frames.as_slice()),
+        )
+    }
+
     /// Fit only the requested visible objects, including each mesh component's
     /// world matrix. The caller supplies the current viewport aspect and view.
     pub fn framed_camera(

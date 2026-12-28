@@ -20,7 +20,7 @@ use rot_scene::{
 
 use std::sync::Arc;
 
-const IDENTITY: &str = "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+pub(super) const IDENTITY: &str = "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
     return rgb;
 }
 ";
