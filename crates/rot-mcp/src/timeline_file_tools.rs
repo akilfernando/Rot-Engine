@@ -9,7 +9,7 @@ pub(super) const INSPECT: &str = "project_timeline_inspect";
 pub(super) const CREATE: &str = "project_timeline_create";
 pub(super) const EDIT: &str = "project_timeline_edit";
 
-const LISTS: [&str; 8] = [
+const LISTS: [&str; 11] = [
     "tracks",
     "events",
     "activations",
@@ -18,6 +18,9 @@ const LISTS: [&str; 8] = [
     "animations",
     "clips",
     "property_tracks",
+    "fades",
+    "effects",
+    "timelines",
 ];
 
 pub(super) fn supported(name: &str) -> bool {
@@ -39,6 +42,9 @@ fn timeline_schema() -> Value {
             "animations":list("{time, animator: slot name, state, crossfade}; the slot's object's first Animator."),
             "clips":list("{time, length, animator: slot name, clip: model clip asset ID, offset, speed}; the slot's object's first Animator."),
             "property_tracks":list("{target: slot name, component: a catalog type such as light, field, keys}; the slot's object's first component of that type."),
+            "fades":list("Fades as on a Timeline component; no slot."),
+            "effects":list("{system: slot name, start, end?}; the slot's object's first Particle System."),
+            "timelines":list("{timeline: slot name, start, end?}; the slot's object's first Timeline."),
         }),
         vec![],
     );

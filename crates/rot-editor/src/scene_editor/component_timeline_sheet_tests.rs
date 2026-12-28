@@ -1318,8 +1318,19 @@ fn click(rig: &mut Editor, label: Text) {
 #[test]
 fn fades_effects_and_timelines_add_move_resize_and_remove_as_one_undo_step_each() {
     use rot_scene::component_scene::{Component, ComponentInstance, ObjectNode};
-    // The sample with a Particle System and a second Timeline to name.
+    // The sample, its own fades and effects cleared, with a Particle
+    // System and a second Timeline to name.
     let mut rig = Editor::with(|scene| {
+        for part in scene
+            .objects
+            .iter_mut()
+            .flat_map(|object| &mut object.components)
+        {
+            if let Component::Timeline(timeline) = &mut part.kind {
+                timeline.fades.clear();
+                timeline.effects.clear();
+            }
+        }
         let mut extra: ObjectNode = serde_json::from_value(serde_json::json!({
             "id": "extras", "name": "Extras", "enabled": true, "parent": null,
             "transform": {"translation":[0,0,0], "rotation":[0,0,0], "scale":[1,1,1]},

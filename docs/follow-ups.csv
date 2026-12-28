@@ -1100,3 +1100,11 @@ Scene view,flaw,"An older editor that rewrites scene-views/<hash>.json keeps hid
 Scene view,left out,"Measure offers no vertex snap during Play; points sit on the running game's surfaces only",P5B-259,small,open
 Scene view,left out,"The camera is written on scene switch, close and quit, and on the first frame after the view has been still a second; an idle editor that then crashes keeps the older camera",P5B-259,small,open
 Scene view,flaw,"Measure places no point on the back of a one-sided surface, so the outside of a room's walls cannot be measured; found on rot-yard",P5B-259,small,open
+Timeline and cinematics,not verified,"Nobody has watched or scrubbed a fade, an effect start or a nested Timeline by hand; tests and injected editor events only",P5B-263,user,open
+Timeline and cinematics,left out,host.screen.fade was left out: a fade comes only from a Timeline's Fades list,P5B-263,small,open
+Timeline and cinematics,left out,The stopped Timeline preview draws fades but not Effects or Timelines played inside; those show in Play only,P5B-263,small,open
+Timeline and cinematics,left out,"A Timeline can be played inside only one other; a second driver, and a chain over 8 deep, is refused only at Play with a warning",P5B-263,small,open
+Timeline and cinematics,left out,"The Timelines picker lists every other Timeline, including ones that would play this one back; such a pick is refused when checked",P5B-263,small,open
+Timeline and cinematics,not verified,"Save and load mid-fade and mid-child were tested as a script seeking the Timeline on load; Rot saves no Timeline state of its own",P5B-263,small,open
+Timeline and cinematics,not verified,"The Fades, Effects and Timelines sheet rows were not seen in a screenshot: injected wheel events did not scroll the pane's sheet",P5B-263,small,open
+Timeline and cinematics,left out,"A seek while a Timeline is paused starts no effect; it starts when playback goes on",P5B-263,small,open

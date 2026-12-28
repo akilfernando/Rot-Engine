@@ -1081,4 +1081,158 @@ mod tests {
             editor.session.scene()
         );
     }
+
+    #[test]
+    fn mcp_edits_fades_effects_and_timelines_and_refuses_a_loop() {
+        use crate::scene_editor::component_workspace::ComponentWorkspace;
+        use crate::workspace::Action;
+        use rot_scene::component_scene::{ComponentScene, ComponentSession};
+        use rot_scene::{Scene, Session};
+        use serde_json::json;
+
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("cues")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let call = |editor: &mut ComponentWorkspace, op: &str, mut args: serde_json::Value| {
+            args["expected_session_token"] = json!("session");
+            args["expected_revision"] = json!(editor.session.revision().to_string());
+            let reply = editor.ai_command("session", op, &args);
+            if reply["ok"] != true {
+                eprintln!("{op}: {reply}");
+            }
+            reply["ok"] == true
+        };
+        let timeline = |id: &str, lists: serde_json::Value| {
+            let mut component = json!({"id":id, "enabled":true, "type":"timeline", "duration":4});
+            component
+                .as_object_mut()
+                .unwrap()
+                .extend(lists.as_object().unwrap().clone());
+            component
+        };
+        for id in ["director", "sparks", "inner"] {
+            assert!(call(
+                &mut editor,
+                "scene_create",
+                json!({"object_id":id, "name":id})
+            ));
+        }
+        for (object, component) in [
+            (
+                "sparks",
+                json!({"id":"sparks-system", "enabled":true, "type":"particle_system"}),
+            ),
+            ("inner", timeline("inner-timeline", json!({}))),
+            ("director", timeline("director-timeline", json!({}))),
+        ] {
+            assert!(call(
+                &mut editor,
+                "scene_components_edit",
+                json!({"edits":[{"operation":"add", "object_id":object, "component":component}]}),
+            ));
+        }
+        let replace = |object: &str, id: &str, lists: serde_json::Value| {
+            json!({"edits":[{"operation":"replace", "object_id":object,
+                "component":timeline(id, lists)}]})
+        };
+        let stored = |editor: &ComponentWorkspace, id: &str| {
+            editor
+                .session
+                .scene()
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .find_map(|component| match &component.kind {
+                    Component::Timeline(timeline) if component.id == id => Some(timeline.clone()),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let mut lists = json!({});
+        for (list, entry) in [
+            (
+                "fades",
+                json!({"start":1, "end":2, "direction":"out", "color":[1, 1, 1]}),
+            ),
+            ("effects", json!({"system":"sparks-system", "start":0.5})),
+            (
+                "timelines",
+                json!({"timeline":"inner-timeline", "start":1, "end":3}),
+            ),
+        ] {
+            let before = editor.session.scene().clone();
+            lists[list] = json!([entry]);
+            assert!(
+                call(
+                    &mut editor,
+                    "scene_components_edit",
+                    replace("director", "director-timeline", lists.clone())
+                ),
+                "{list}"
+            );
+            assert_ne!(editor.session.scene(), &before);
+            editor.command(Action::Undo);
+            assert_eq!(editor.session.scene(), &before, "{list}: one Undo step");
+            editor.command(Action::Redo);
+        }
+        let made = stored(&editor, "director-timeline");
+        assert_eq!(made.fades[0].color, [1.0; 3]);
+        assert_eq!(made.effects[0].end, None, "an effect runs to the end");
+        assert_eq!(made.timelines[0].end, Some(3.0));
+
+        // The inner Timeline cannot play the director back, nor a Timeline
+        // itself; a fade with a Curve and a missing system are refused.
+        let revision = editor.session.revision();
+        let back = json!({"timelines":[{"timeline":"director-timeline", "start":0}]});
+        assert!(!call(
+            &mut editor,
+            "scene_components_edit",
+            replace("inner", "inner-timeline", back)
+        ));
+        let itself = json!({"timelines":[{"timeline":"inner-timeline", "start":0}]});
+        assert!(!call(
+            &mut editor,
+            "scene_components_edit",
+            replace("inner", "inner-timeline", itself)
+        ));
+        for invalid in [
+            json!({"fades":[{"start":1, "end":2, "ease":"curve"}]}),
+            json!({"fades":[{"start":2, "end":2}]}),
+            json!({"effects":[{"system":"inner-timeline", "start":0}]}),
+            json!({"effects":[{"system":"sparks-system", "start":4}]}),
+        ] {
+            assert!(
+                !call(
+                    &mut editor,
+                    "scene_components_edit",
+                    replace("director", "director-timeline", invalid.clone())
+                ),
+                "{invalid}"
+            );
+        }
+        assert_eq!(editor.session.revision(), revision);
+
+        // Deleting the sparks takes the effect, as one Undo step.
+        let whole = editor.session.scene().clone();
+        assert!(call(
+            &mut editor,
+            "scene_delete",
+            json!({"object_id":"sparks"})
+        ));
+        let left = stored(&editor, "director-timeline");
+        assert!(left.effects.is_empty());
+        assert_eq!((left.fades.len(), left.timelines.len()), (1, 1));
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &whole, "one Undo step");
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+    }
 }
