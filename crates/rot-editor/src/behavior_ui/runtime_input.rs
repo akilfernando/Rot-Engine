@@ -500,6 +500,7 @@ impl RuntimeUi {
                                     ActionValue::Keys(keys) => format!("{id} · {}", keys.describe()),
                                     ActionValue::Pads(pads) => format!("{id} · {}", pads.describe()),
                                     ActionValue::Commands { lines } => format!("{id} · {}", lines.join(" · ")),
+                                    ActionValue::Device { device } => format!("{id} · {}", device.id()),
                                 });
                             }
                         } else {
@@ -691,11 +692,13 @@ impl RuntimeUi {
             || !events.transitions.is_empty()
             || events.motion != [0.0; 2]
             || events.scroll != 0.0
+            || !events.menu.is_empty()
             || events.gamepad.is_some();
         if let Some(pending) = pending_motion {
             events.motion[0] += pending.motion[0];
             events.motion[1] += pending.motion[1];
             events.scroll += pending.scroll;
+            events.menu.absorb(pending.menu);
             if let Some(old) = pending.gamepad {
                 if let Some(new) = events.gamepad.as_mut() {
                     new.absorb_older(old);

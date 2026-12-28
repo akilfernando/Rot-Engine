@@ -675,6 +675,7 @@ fn build_host_table(
         lua.create_function(|lua, ()| Ok(current_callback(lua)?.input.gamepad_connected()))?,
     )?;
     crate::lua_gamepad::install(lua, &host)?;
+    input_device::install(lua, &host)?;
     host.raw_set(
         "bindings",
         lua.create_function(|lua, action: LuaString| {
@@ -1434,6 +1435,7 @@ pub(super) struct Module {
     on_trigger_exit: Option<Function>,
     on_animation_event: Option<Function>,
     on_net_message: Option<Function>,
+    on_input_device_changed: Option<Function>,
     on_particle_hit: Option<Function>,
     on_late_update: Option<Function>,
     /// `on_carry()`: this script's data for the next scene when it is kept.
@@ -1452,6 +1454,8 @@ pub(super) struct Module {
 
 #[path = "lua_bus_tuning.rs"]
 mod bus_tuning;
+#[path = "lua_input_device.rs"]
+pub(crate) mod input_device;
 #[path = "lua_save_objects.rs"]
 pub(crate) mod save_objects;
 #[path = "lua_script_calls.rs"]
@@ -6858,6 +6862,8 @@ impl Engine {
             let on_trigger_exit: Option<Function> = module.raw_get("on_trigger_exit")?;
             let on_animation_event: Option<Function> = module.raw_get("on_animation_event")?;
             let on_net_message: Option<Function> = module.raw_get("on_net_message")?;
+            let on_input_device_changed: Option<Function> =
+                module.raw_get("on_input_device_changed")?;
             let on_particle_hit: Option<Function> = module.raw_get("on_particle_hit")?;
             let on_late_update: Option<Function> = module.raw_get("on_late_update")?;
             let on_carry: Option<Function> = module.raw_get("on_carry")?;
@@ -6878,6 +6884,7 @@ impl Engine {
                 && on_trigger_exit.is_none()
                 && on_animation_event.is_none()
                 && on_net_message.is_none()
+                && on_input_device_changed.is_none()
                 && on_particle_hit.is_none()
                 && on_late_update.is_none()
                 && on_carry.is_none()
@@ -6918,6 +6925,7 @@ impl Engine {
                 on_trigger_exit,
                 on_animation_event,
                 on_net_message,
+                on_input_device_changed,
                 on_particle_hit,
                 on_late_update,
                 on_carry,

@@ -107,6 +107,10 @@ pub struct SceneSession {
     quality: Quality,
     /// The player's camera shake setting, 0 to 1.
     shake_scale: f64,
+    /// The device the player last used; a scene change keeps it.
+    input_device: rot_scene::input::InputDevice,
+    /// The project's names for gamepad buttons in prompts.
+    gamepad_labels: rot_scene::input::GamepadLabels,
     /// The game window as the host last reported it (`host.window`).
     window: window::WindowSession,
     /// The network session a scene the host chose continues.
@@ -157,6 +161,8 @@ impl SceneSession {
             locale: Arc::default(),
             quality: Quality::default(),
             shake_scale: 1.0,
+            input_device: Default::default(),
+            gamepad_labels: Default::default(),
             window: Default::default(),
             net: None,
             kept: None,
@@ -278,6 +284,12 @@ impl SceneSession {
         self
     }
 
+    /// Name gamepad buttons in prompts as the project chose.
+    pub fn with_gamepad_labels(mut self, labels: rot_scene::input::GamepadLabels) -> Self {
+        self.gamepad_labels = labels;
+        self
+    }
+
     /// Seed a fresh Play session with the project's Game Variables, each at
     /// its default.
     pub fn with_game_variables(
@@ -327,6 +339,7 @@ pub(super) struct SceneFlow {
     load: load::LoadState,
     /// What `host.save.restore` hands objects at the next tick's start.
     loads: Arc<Vec<lua_save::ObjectLoad>>,
+    prompts: crate::component_runtime::component_input_device::Prompts,
 }
 
 impl Default for SceneFlow {
@@ -358,6 +371,7 @@ impl SceneFlow {
             carry: Default::default(),
             load: Default::default(),
             loads: Arc::default(),
+            prompts: Default::default(),
         }
     }
 
@@ -423,6 +437,8 @@ impl SceneFlow {
             locale: self.session.locale.clone(),
             quality: self.session.quality,
             shake_scale: self.session.shake_scale,
+            input_device: self.session.input_device,
+            gamepad_labels: self.session.gamepad_labels,
             window: self.session.window,
             net: None,
             kept: None,
@@ -465,6 +481,19 @@ impl SceneFlow {
         (&self.session.locale.current, &self.session.locale.shown)
     }
 
+    /// What a Text's `{action:jump}` places show now.
+    pub(super) fn ui_prompts(
+        &mut self,
+        bindings: &Arc<SessionBindings>,
+    ) -> &Arc<rot_scene::input::ActionPrompts> {
+        self.prompts.update(
+            bindings,
+            self.session.input_device,
+            self.session.gamepad_labels,
+            &self.session.locale.current,
+        )
+    }
+
     /// The language shown now.
     pub(super) fn language(&self) -> &str {
         &self.session.locale.language
@@ -477,6 +506,14 @@ impl SceneFlow {
 
     pub(super) fn scale(&self) -> f64 {
         self.session.time_scale
+    }
+
+    pub(super) fn input_device(&self) -> rot_scene::input::InputDevice {
+        self.session.input_device
+    }
+
+    pub(super) fn set_input_device(&mut self, device: rot_scene::input::InputDevice) {
+        self.session.input_device = device;
     }
 
     /// The player's camera shake setting, 0 to 1.
@@ -508,6 +545,7 @@ impl SceneFlow {
             locale: self.session.locale.clone(),
             quality: self.session.quality,
             shake_scale: self.session.shake_scale,
+            gamepad_labels: self.session.gamepad_labels,
             window: self.session.window,
             net: self.net.view(),
             post: Rc::clone(&self.post),
@@ -849,6 +887,7 @@ pub(super) struct SceneCallback {
     locale: Arc<Locale>,
     quality: Quality,
     shake_scale: f64,
+    pub(super) gamepad_labels: rot_scene::input::GamepadLabels,
     window: window::WindowSession,
     net: crate::net::NetView,
     post: Rc<crate::lua_post::PostState>,

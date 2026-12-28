@@ -328,7 +328,7 @@ Input,Switch control sets between gameplay and menus,Action Maps,Input Mapping C
 Input,Support several gamepads for local multiplayer,PlayerInputManager,Create Local Player,common,partial,Four slots with host.gamepad(n); supplied frames only: two real pads never connected (P5B-182)
 Input,Rumble the gamepad,Gamepad.SetMotorSpeeds,Force Feedback Effect,common,partial,host.gamepad_rumble in built games; not in the editor's Play view; untried on a real controller (P5B-134)
 Input,Record input and replay it for tests,Input test fixture,,advanced,done,Play Checks replay input frames
-Input,Switch on-screen prompts when the player changes device,PlayerInput controls changed,Common Input,advanced,none,P5B-265 planned
+Input,Switch on-screen prompts when the player changes device,PlayerInput controls changed,Common Input,advanced,done,A Text place {action:id} names the control for the device in use (P5B-265); names only and no pictures
 Input,Read touch input,Touch,Touch events,advanced,none,
 Game UI,Put a screen overlay for a HUD and menus over the game,Canvas (Screen Space),Widget Blueprint added to viewport,common,done,UiCanvas in game_ui.rs; guide scripting.md Build a game HUD
 Game UI,Anchor elements to screen edges or stretch them with the screen,Rect Transform anchors,Anchors,common,done,UiRect anchor presets

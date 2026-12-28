@@ -89,6 +89,9 @@ fn write_parts(out: &mut String, parts: &[Part<'_>], in_form: bool) {
             Part::Value(name) => {
                 let _ = write!(out, "{{{name}}}");
             }
+            Part::Action(action) => {
+                let _ = write!(out, "{{action:{action}}}");
+            }
             Part::Styled { name, style } => {
                 let _ = write!(out, "{{{name}, {}}}", style.name());
             }

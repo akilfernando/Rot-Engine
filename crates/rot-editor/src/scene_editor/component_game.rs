@@ -754,6 +754,9 @@ impl ComponentWorkspace {
             canvas.strings = strings;
             canvas.language = language;
         }
+        if let Some(canvas) = canvas.as_mut().filter(|_| frame.is_none()) {
+            canvas.prompts = self.preview_prompts(canvas);
+        }
         #[cfg(any(unix, windows))]
         if !draws_world && canvas.is_some() && ui.clip_rect().intersect(output).is_positive() {
             self.game_view.canvas_capture_layout =

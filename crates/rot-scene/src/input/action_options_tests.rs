@@ -112,6 +112,7 @@ fn invert_scale_and_a_dead_zone_reshape_one_action_and_not_its_neighbour() {
     let mut input = KeyEventAccumulator::new(actions.clone()).unwrap();
     input.set_settings(InputSettings {
         gamepad_dead_zone: 0.1,
+        ..Default::default()
     });
     input.gamepad_frame(&GamepadFrame {
         connected: true,

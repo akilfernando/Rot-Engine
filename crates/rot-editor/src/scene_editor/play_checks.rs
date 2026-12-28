@@ -2002,6 +2002,9 @@ fn edit_frame_action(
                 ActionValue::Commands { lines } => {
                     ui.label(lines.join(" · "));
                 }
+                ActionValue::Device { device } => {
+                    ui.label(device.id());
+                }
             }
             !Icon::Remove
                 .button(ui, true, None, Text::RemoveAction.plain(), "")

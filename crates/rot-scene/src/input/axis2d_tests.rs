@@ -46,6 +46,7 @@ fn a_stick_uses_a_circular_dead_zone_and_never_exceeds_one_with_keys() {
     let mut input = KeyEventAccumulator::new(move_map(true, false)).unwrap();
     input.set_settings(InputSettings {
         gamepad_dead_zone: 0.2,
+        ..Default::default()
     });
     let stick = |input: &mut KeyEventAccumulator, x: f32, y: f32| {
         input.gamepad_frame(&GamepadFrame {

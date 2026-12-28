@@ -180,6 +180,21 @@ fn the_bar_sits_where_world_to_screen_puts_its_object_as_object_and_camera_move(
     );
 }
 
+#[test]
+fn a_followed_screen_keeps_the_frames_language_strings_and_prompts() {
+    let mut frame = draw(&scene([0.0, 2.0, 10.0], [0.0; 3], Some(above_cart())));
+    let strings = Arc::new([("hud.cart".to_owned(), "Wagen".to_owned())].into());
+    let language: Arc<str> = "de".into();
+    let prompts = Arc::new(rot_scene::input::ActionPrompts::default());
+    frame.set_ui_strings((&strings, &language));
+    frame.set_ui_prompts(&prompts);
+    let (shown, _, _) = placed(&frame, SCREEN);
+    assert!(!shown.overrides.is_empty(), "the bar was placed");
+    assert!(Arc::ptr_eq(&shown.strings, &strings));
+    assert!(Arc::ptr_eq(&shown.language, &language));
+    assert!(Arc::ptr_eq(&shown.prompts, &prompts));
+}
+
 /// A Game UI pass over `frame` on the whole screen, clicking at `at`.
 fn click(nav: &mut GameUiNavigation, frame: &UiFrame, at: Pos2) -> Vec<UiInput> {
     let ctx = egui::Context::default();
