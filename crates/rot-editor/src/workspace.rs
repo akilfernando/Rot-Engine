@@ -332,6 +332,11 @@ pub(super) enum Action {
     CollapseAll,
     MoveToView,
     AlignWithView,
+    SaveView,
+    GoToView1,
+    GoToView2,
+    GoToView3,
+    GoToView4,
 }
 /// Stored names of commands that no longer exist. A saved preferences file
 /// that still lists one loads, and the entry is dropped (U-02).
@@ -347,7 +352,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 147 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 152 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -501,6 +506,11 @@ impl Action {
         Self::CollapseAll,
         Self::MoveToView,
         Self::AlignWithView,
+        Self::SaveView,
+        Self::GoToView1,
+        Self::GoToView2,
+        Self::GoToView3,
+        Self::GoToView4,
     ];
     /// Title Case menu label (UX-STANDARDS §8). `name` stays the stored id.
     pub fn label(self) -> &'static str {
@@ -658,6 +668,11 @@ impl Action {
             Self::CollapseAll => Text::HierarchyCollapseAll.plain(),
             Self::MoveToView => Text::MoveToView.plain(),
             Self::AlignWithView => Text::AlignWithView.plain(),
+            Self::SaveView => Text::SaveView.plain(),
+            Self::GoToView1 => Text::GoToView1.plain(),
+            Self::GoToView2 => Text::GoToView2.plain(),
+            Self::GoToView3 => Text::GoToView3.plain(),
+            Self::GoToView4 => Text::GoToView4.plain(),
         }
     }
     pub fn name(self) -> &'static str {
@@ -815,6 +830,11 @@ impl Action {
             Self::CollapseAll => "Collapse all",
             Self::MoveToView => "Move to view",
             Self::AlignWithView => "Align with view",
+            Self::SaveView => "Save view",
+            Self::GoToView1 => "Go to view 1",
+            Self::GoToView2 => "Go to view 2",
+            Self::GoToView3 => "Go to view 3",
+            Self::GoToView4 => "Go to view 4",
         }
     }
 }
@@ -1114,6 +1134,12 @@ impl Default for Preferences {
             (Action::PreviousPanel, Key::F6, false, true),
             (Action::IsolateSelection, Key::H, false, true),
             (Action::MaximizePanel, Key::Space, false, true),
+            // Saved views: digits 1, 3, 5, 7 and 0 are the view presets
+            // and Shift with a digit types a symbol, so Shift+F1 to F4.
+            (Action::GoToView1, Key::F1, false, true),
+            (Action::GoToView2, Key::F2, false, true),
+            (Action::GoToView3, Key::F3, false, true),
+            (Action::GoToView4, Key::F4, false, true),
         ];
         Self {
             hierarchy_width: 180.0,
@@ -1275,6 +1301,7 @@ impl Default for Preferences {
                         Action::AlignWithView,
                         Action::ExpandAll,
                         Action::CollapseAll,
+                        Action::SaveView,
                     ]
                     .into_iter()
                     .map(|action| Binding {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::workspace::Workspace;
+use crate::workspace::{Action, Workspace};
 use rot_scene::component_scene::{ComponentScene, ComponentSession};
 use rot_scene::{Scene, Session};
 use std::path::{Path, PathBuf};
@@ -200,5 +200,229 @@ fn the_camera_is_written_once_the_view_stays_still() {
         time += 0.5;
     }
     assert!(!folder.path().join("scene-views").exists());
+    assert!(!editor.session.is_dirty());
+}
+
+fn view(n: f32) -> CameraState {
+    CameraState {
+        target: [n, 0.5, -n],
+        yaw: 0.1 * n,
+        pitch: -0.2,
+        distance: 4.0 + n,
+        orthographic: n as u32 % 2 == 1,
+    }
+}
+
+fn names(editor: &ComponentWorkspace) -> Vec<&str> {
+    editor
+        .scene_view
+        .views
+        .iter()
+        .map(|view| view.name.as_str())
+        .collect()
+}
+
+fn full_frame(ctx: &egui::Context, editor: &mut ComponentWorkspace, events: Vec<egui::Event>) {
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            focused: true,
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            editor.show_workspace(ui, false);
+        },
+    );
+    output.textures_delta.clear();
+}
+
+fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+#[test]
+fn saved_views_save_go_to_rename_and_remove_without_touching_the_scene() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = scene_file(folder.path());
+    let bytes = std::fs::read(&path).unwrap();
+    let mut editor = open(folder.path(), &path);
+    editor.navigation.camera = Some(view(1.0));
+    // Save View… offers the next free name and saves the camera it had.
+    editor.command(Action::SaveView);
+    assert_eq!(editor.saved_views.dialog.as_ref().unwrap().name, "View 1");
+    editor.navigation.camera = Some(view(9.0));
+    let dialog = editor.saved_views.dialog.take().unwrap();
+    editor.save_view(&dialog.name, dialog.camera).unwrap();
+    editor.save_view("  Tower top ", view(2.0)).unwrap();
+    assert_eq!(names(&editor), ["View 1", "Tower top"]);
+    assert_eq!(
+        editor.save_view("tower TOP", view(3.0)),
+        Err(Text::ViewNameTaken.plain().into())
+    );
+    assert_eq!(
+        editor.save_view("   ", view(3.0)),
+        Err(Text::ViewNameEmpty.plain().into())
+    );
+    assert_eq!(
+        editor.save_view(&"x".repeat(41), view(3.0)),
+        Err(Text::ViewNameTooLong.plain().into())
+    );
+
+    // Going to a view moves the camera at once.
+    assert_eq!(editor.go_to_view(0), Ok(view(1.0)));
+    assert_eq!(editor.navigation.camera, Some(view(1.0)));
+    editor.command(Action::GoToView2);
+    assert_eq!(editor.navigation.camera, Some(view(2.0)));
+    editor.command(Action::GoToView3);
+    assert_eq!(editor.error.as_deref(), Some("There is no saved view 3."));
+    assert_eq!(editor.navigation.camera, Some(view(2.0)));
+
+    editor.rename_view(1, "Gate").unwrap();
+    assert_eq!(
+        editor.rename_view(0, "gate"),
+        Err(Text::ViewNameTaken.plain().into())
+    );
+    editor.rename_view(1, "GATE").unwrap();
+    assert_eq!(names(&editor), ["View 1", "GATE"]);
+    editor.remove_view(0).unwrap();
+    assert_eq!(names(&editor), ["GATE"]);
+    assert_eq!(editor.go_to_view(0), Ok(view(2.0)));
+
+    // None of it is a scene edit.
+    assert!(!editor.session.is_dirty());
+    assert_eq!(editor.session.revision(), 0);
+    assert_eq!(editor.session.history_position(), (0, 0));
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    // The views are in the scene's editor file and come back with it.
+    let reopened = open(folder.path(), &path);
+    assert_eq!(names(&reopened), ["GATE"]);
+    assert_eq!(reopened.scene_view.views[0].camera, view(2.0));
+}
+
+#[test]
+fn a_scene_keeps_ten_saved_views() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = scene_file(folder.path());
+    let mut editor = open(folder.path(), &path);
+    editor.navigation.camera = Some(view(0.0));
+    for n in 0..10 {
+        assert_eq!(editor.save_view_refusal(), None);
+        editor.save_view(&format!("V{n}"), view(n as f32)).unwrap();
+    }
+    assert_eq!(editor.save_view_refusal(), Some(Text::ViewLimit));
+    assert_eq!(
+        editor.save_view("V10", view(10.0)),
+        Err(Text::ViewLimit.plain().into())
+    );
+    editor.command(Action::SaveView);
+    assert!(editor.saved_views.dialog.is_none());
+    assert_eq!(editor.error.as_deref(), Some(Text::ViewLimit.plain()));
+    assert_eq!(open(folder.path(), &path).scene_view.views.len(), 10);
+    // A file with more than ten, or broken entries, keeps the first ten good ones.
+    let file = scene_view_file(folder.path());
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let views = json["views"].as_array_mut().unwrap();
+    let camera = views[0]["camera"].clone();
+    views.insert(
+        0,
+        serde_json::json!({"name":"broken","camera":{"distance":0}}),
+    );
+    views.insert(2, serde_json::json!({"name":"v0","camera":camera}));
+    views.push(serde_json::json!({"name":"Extra","camera":camera}));
+    std::fs::write(&file, serde_json::to_vec(&json).unwrap()).unwrap();
+    let loaded = open(folder.path(), &path);
+    let expected: Vec<String> = (0..10).map(|n| format!("V{n}")).collect();
+    assert_eq!(names(&loaded), expected);
+    editor.remove_view(3).unwrap();
+    assert_eq!(editor.save_view_refusal(), None);
+}
+
+#[test]
+fn go_to_view_shortcuts_move_the_scene_view_and_are_listed() {
+    let defaults = Workspace::detached();
+    for (action, text) in [
+        (Action::GoToView1, "Shift+F1"),
+        (Action::GoToView2, "Shift+F2"),
+        (Action::GoToView3, "Shift+F3"),
+        (Action::GoToView4, "Shift+F4"),
+    ] {
+        assert_eq!(defaults.shortcut_hint(action), text);
+    }
+    assert_eq!(defaults.shortcut_hint(Action::SaveView), "");
+
+    let folder = tempfile::tempdir().unwrap();
+    let path = scene_file(folder.path());
+    let mut editor = open(folder.path(), &path);
+    let ctx = egui::Context::default();
+    full_frame(&ctx, &mut editor, Vec::new());
+    for n in 1..=4 {
+        editor
+            .save_view(&format!("Spot {n}"), view(n as f32))
+            .unwrap();
+    }
+    let shift = egui::Modifiers::SHIFT;
+    for (n, key_name) in [(3, egui::Key::F3), (1, egui::Key::F1), (4, egui::Key::F4)] {
+        full_frame(&ctx, &mut editor, vec![key(key_name, shift)]);
+        // The next frame draws from it and keeps it.
+        full_frame(&ctx, &mut editor, Vec::new());
+        assert_eq!(editor.navigation.camera, Some(view(n as f32)), "Shift+F{n}");
+    }
+    assert!(!editor.session.is_dirty());
+    assert_eq!(editor.session.history_position(), (0, 0));
+}
+
+#[test]
+fn save_view_dialog_saves_on_enter_and_cancels_on_escape() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = scene_file(folder.path());
+    let mut editor = open(folder.path(), &path);
+    let ctx = egui::Context::default();
+    full_frame(&ctx, &mut editor, Vec::new());
+    editor.navigation.camera = Some(view(5.0));
+    editor.command(Action::SaveView);
+    // Escape closes it and saves nothing.
+    full_frame(&ctx, &mut editor, Vec::new());
+    assert!(editor.view_dialog_open());
+    full_frame(
+        &ctx,
+        &mut editor,
+        vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
+    );
+    assert!(!editor.view_dialog_open());
+    assert!(editor.scene_view.views.is_empty());
+    // Enter in the name field saves the view it was opened on.
+    editor.command(Action::SaveView);
+    full_frame(&ctx, &mut editor, Vec::new());
+    full_frame(&ctx, &mut editor, vec![egui::Event::Text(" A".into())]);
+    full_frame(
+        &ctx,
+        &mut editor,
+        vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+    );
+    assert!(!editor.view_dialog_open(), "{:?}", editor.error);
+    assert_eq!(names(&editor), ["View 1 A"]);
+    assert_eq!(editor.scene_view.views[0].camera, view(5.0));
+    // Rename View opens on the name and keeps the camera.
+    editor.begin_rename_view(0);
+    full_frame(&ctx, &mut editor, Vec::new());
+    full_frame(&ctx, &mut editor, vec![egui::Event::Text("!".into())]);
+    full_frame(
+        &ctx,
+        &mut editor,
+        vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+    );
+    assert_eq!(names(&editor), ["View 1 A!"]);
+    assert_eq!(editor.scene_view.views[0].camera, view(5.0));
     assert!(!editor.session.is_dirty());
 }

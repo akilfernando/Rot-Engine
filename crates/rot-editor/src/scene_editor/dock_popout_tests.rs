@@ -1544,3 +1544,31 @@ fn without_native_windows_the_scene_and_game_views_pop_out_into_egui_windows() {
     // The game's input stays with the main window.
     assert!(!editor.game_in_own_window(&rig.ctx));
 }
+
+/// P5B-259: there is one Scene view; popped out it keeps the one camera,
+/// so Save View saves what its window shows and Go to View moves it.
+#[test]
+fn saved_views_save_and_move_the_popped_out_scene_view() {
+    let mut rig = Rig::new();
+    let (mut editor, windows) = popped_scene(&mut rig, cube_and_floor());
+    assert_eq!(editor.save_view_refusal(), None, "Save View is offered");
+    let side = rot_render::CameraState {
+        yaw: 1.2,
+        pitch: 0.2,
+        ..OVERHEAD
+    };
+    editor.save_view("Side", side).unwrap();
+    assert_eq!(editor.scene_view.views.len(), 1);
+    let kept = editor.saved_view_names();
+    assert_eq!(kept, ["Side"]);
+    // The window keeps drawing OVERHEAD until Shift+F1 in that window.
+    send(
+        &mut rig,
+        &mut editor,
+        &windows,
+        key(egui::Key::F1, egui::Modifiers::SHIFT),
+    );
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert_eq!(editor.navigation.camera, Some(side));
+    assert!(!editor.session.is_dirty());
+}

@@ -1078,6 +1078,95 @@ pub(super) fn viewport_tool_menu(
     menu.response.on_hover_text(Text::ViewportToolsTip.plain());
 }
 
+/// View Presets → Saved Views: Save View…, the scene's saved views to go
+/// to (the first four show Go to View 1–4), Rename View and Remove View.
+pub(super) struct SavedViewsMenu {
+    pub names: Vec<String>,
+    /// Why no saved view can be used now.
+    pub refusal: Option<Text>,
+    pub save_refusal: Option<Text>,
+}
+
+impl SavedViewsMenu {
+    const GO_TO: [Action; 4] = [
+        Action::GoToView1,
+        Action::GoToView2,
+        Action::GoToView3,
+        Action::GoToView4,
+    ];
+
+    pub(super) fn show(
+        &self,
+        ui: &mut egui::Ui,
+        workspace: &Workspace,
+        request: &mut Option<scene_saved_views::ViewRequest>,
+    ) {
+        use scene_saved_views::ViewRequest;
+        ui.separator();
+        let menu = ui.menu_button(Text::SavedViews.plain(), |ui| {
+            let save = ui
+                .add_enabled(
+                    self.save_refusal.is_none(),
+                    egui::Button::new(Action::SaveView.label())
+                        .shortcut_text(workspace.shortcut_hint(Action::SaveView)),
+                )
+                .on_hover_text(Text::SaveViewHint.plain());
+            if let Some(reason) = self.save_refusal {
+                save.clone().on_disabled_hover_text(reason.plain());
+            }
+            if save.clicked() {
+                *request = Some(ViewRequest::Save);
+                ui.close();
+            }
+            ui.separator();
+            if self.names.is_empty() {
+                ui.add_enabled(false, egui::Button::new(Text::SavedViewsNone.plain()));
+                return;
+            }
+            let enabled = self.refusal.is_none();
+            for (index, name) in self.names.iter().enumerate() {
+                let keys = Self::GO_TO
+                    .get(index)
+                    .map(|&go_to| workspace.shortcut_hint(go_to))
+                    .unwrap_or_default();
+                let item = ui
+                    .add_enabled(enabled, egui::Button::new(name).shortcut_text(keys))
+                    .on_hover_text(Text::GoToSavedViewHint.plain());
+                if let Some(reason) = self.refusal {
+                    item.clone().on_disabled_hover_text(reason.plain());
+                }
+                if item.clicked() {
+                    *request = Some(ViewRequest::GoTo(index));
+                    ui.close();
+                }
+            }
+            ui.separator();
+            for (label, hint, rename) in [
+                (Text::RenameView, Text::RenameViewHint, true),
+                (Text::RemoveView, Text::RemoveViewHint, false),
+            ] {
+                ui.add_enabled_ui(enabled, |ui| {
+                    ui.menu_button(label.plain(), |ui| {
+                        for (index, name) in self.names.iter().enumerate() {
+                            if ui.button(name).clicked() {
+                                *request = Some(if rename {
+                                    ViewRequest::Rename(index)
+                                } else {
+                                    ViewRequest::Remove(index)
+                                });
+                                ui.close();
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text(hint.plain());
+                });
+            }
+        });
+        menu.response.on_hover_text(Text::SavedViewsHint.plain());
+    }
+}
+
 pub(super) fn viewport_shortcut(
     workspace: &Workspace,
     command: rot_render::ViewportShortcut,

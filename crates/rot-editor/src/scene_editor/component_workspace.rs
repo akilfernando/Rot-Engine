@@ -4442,6 +4442,16 @@ impl ComponentWorkspace {
                 self.move_selection_to_view(action);
                 return Handled::Done;
             }
+            Action::SaveView => {
+                self.begin_save_view();
+                return Handled::Done;
+            }
+            Action::GoToView1 | Action::GoToView2 | Action::GoToView3 | Action::GoToView4 => {
+                if let Err(error) = self.go_to_view(go_to_view_index(action)) {
+                    self.error = Some(error);
+                }
+                return Handled::Done;
+            }
             Action::ShadingLit => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Lit;
                 return Handled::Done;
@@ -4677,6 +4687,16 @@ impl ComponentWorkspace {
         if clicked {
             self.command_from_ui(ui.ctx(), action);
         }
+    }
+}
+
+/// The saved view Go to View 1–4 opens.
+fn go_to_view_index(action: Action) -> usize {
+    match action {
+        Action::GoToView1 => 0,
+        Action::GoToView2 => 1,
+        Action::GoToView3 => 2,
+        _ => 3,
     }
 }
 
@@ -5018,6 +5038,12 @@ impl ComponentWorkspace {
         let mut view_items = self.view_move_commands();
         view_items.extend(self.view_preset_commands());
         let mut view_action = None;
+        let saved_views = component_chrome::SavedViewsMenu {
+            names: self.saved_view_names(),
+            refusal: self.views_refusal(),
+            save_refusal: self.save_view_refusal(),
+        };
+        let mut view_request = None;
         let mut surface = rot_render::allocate_viewport_with_menus(
             ui,
             scene,
@@ -5049,6 +5075,7 @@ impl ComponentWorkspace {
                 },
                 view_commands: &mut |ui| {
                     view_command_items(ui, &self.workspace, &view_items, &mut view_action);
+                    saved_views.show(ui, &self.workspace, &mut view_request);
                 },
                 projection_label: Action::Projection.label(),
                 cycle_shading_label: Action::ShadingCycle.label(),
@@ -5415,6 +5442,9 @@ impl ComponentWorkspace {
         self.draw_isolation_notice(ui, rect);
         if let Some(action) = tool {
             self.command_from_ui(&ctx, action);
+        }
+        if let Some(request) = view_request {
+            self.apply_view_request(request);
         }
         painted
     }
@@ -6178,6 +6208,7 @@ impl ComponentWorkspace {
             || self.scene_picker.is_some()
             || self.new_scene.is_some()
             || self.save_layout_open()
+            || self.view_dialog_open()
             || build_open
             || publishing
             || self.surface_edit_pending()
@@ -6356,6 +6387,11 @@ impl ComponentWorkspace {
                             | Action::CollapseAll
                             | Action::MoveToView
                             | Action::AlignWithView
+                            | Action::SaveView
+                            | Action::GoToView1
+                            | Action::GoToView2
+                            | Action::GoToView3
+                            | Action::GoToView4
                             | Action::FindObjects
                             | Action::FindContent
                             | Action::ToggleScene
@@ -6461,6 +6497,15 @@ impl ComponentWorkspace {
                         && (action != Action::ExitIsolation || self.isolating())
                         && (!matches!(action, Action::MoveToView | Action::AlignWithView)
                             || self.view_move_refusal(action).is_none())
+                        && (action != Action::SaveView || self.save_view_refusal().is_none())
+                        && (!matches!(
+                            action,
+                            Action::GoToView1
+                                | Action::GoToView2
+                                | Action::GoToView3
+                                | Action::GoToView4
+                        ) || self.views_refusal().is_none()
+                            && self.scene_view.views.len() > go_to_view_index(action))
                         && (action != Action::PlayFromSceneView
                             || self.play_from_view_refusal().is_none())
                         && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())
@@ -6587,6 +6632,7 @@ impl ComponentWorkspace {
             return Some(document);
         }
         self.show_save_layout(&ctx, escape_pressed);
+        self.show_view_dialog(&ctx, escape_pressed);
         #[cfg(any(target_os = "linux", windows))]
         if self
             .scene_picker
@@ -6781,6 +6827,7 @@ impl ComponentWorkspace {
                         || self.scene_picker.is_some()
                         || self.new_scene.is_some()
                         || self.save_layout_open()
+                        || self.view_dialog_open()
                         || self.project_settings.is_some()
                         || self.palette.is_some()
                         || self.runtime.input_owned(),
