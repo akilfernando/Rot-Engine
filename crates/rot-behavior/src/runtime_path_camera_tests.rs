@@ -426,7 +426,7 @@ fn a_script_measures_a_path_and_places_a_point_along_it() {
 
 /// Tick cost of one camera on a 64-point smooth closed path with a target
 /// moving every tick. Run with
-/// `cargo test --release -p rot-behavior --lib bench_path_camera -- --ignored --nocapture`.
+/// `cargo test -p rot-behavior --lib bench_path_camera -- --ignored --nocapture`.
 #[test]
 #[ignore = "benchmark"]
 fn bench_path_camera_64_point_smooth_path_moving_target() {
