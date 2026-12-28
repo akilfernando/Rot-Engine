@@ -512,6 +512,8 @@ pub struct Metrics {
     pub occlusion_candidates: usize,
     /// Frustum-visible instances omitted from the color pass by occlusion.
     pub occlusion_culled: usize,
+    /// CPU time of the occlusion stage in each frame it ran, after warmup.
+    pub occlusion_us: Vec<f64>,
     /// Mesh instances submitted to the color pass after visibility culling.
     pub color_submitted_instances: usize,
     /// Mesh indices submitted to the color pass, including instancing.
@@ -4451,11 +4453,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             };
             let visible = frustum.intersects_aabb(world_center, world_extents);
             if let Some(depth) = occluder_view.filter(|_| {
-                visible
-                    && !imported
-                    && primitive.is_none()
-                    && alpha_mode == rot_scene::AlphaMode::Opaque
-                    && vertex_pad == 0.0
+                visible && alpha_mode == rot_scene::AlphaMode::Opaque && vertex_pad == 0.0
             }) {
                 let clip_w = depth.dot(world_center.extend(1.));
                 if clip_w > 0. {
@@ -6024,6 +6022,8 @@ struct GpuMesh {
     source_bytes: u64,
     bounds: [Vec3; 2],
     joint_bounds: Vec<Option<(Vec3, Vec3)>>,
+    /// The triangles occlusion stamps, for a small unskinned mesh.
+    occluder: Option<Arc<occlusion::Occluder>>,
 }
 impl GpuMesh {
     /// Expected GPU bytes for a mesh: its source payload plus eight bytes of
@@ -6139,6 +6139,7 @@ impl GpuMesh {
             source,
             bounds: [low, high],
             joint_bounds,
+            occluder: occlusion::Occluder::new(mesh),
             vertices,
             uvs,
             tangents,
@@ -7470,6 +7471,11 @@ impl SceneCallback {
             metrics
                 .cpu_prepare_us
                 .push(self.cpu_us + start.elapsed().as_secs_f64() * 1.0e6);
+        }
+        if let Some(us) = color_ranges.cpu_us {
+            if metrics.frames > 10 && metrics.occlusion_us.len() < MAX_SAMPLES {
+                metrics.occlusion_us.push(us);
+            }
         }
         if lighting_uploaded {
             metrics.lighting_uploads += 1;
