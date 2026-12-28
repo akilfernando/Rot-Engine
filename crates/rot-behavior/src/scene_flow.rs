@@ -1271,6 +1271,45 @@ impl SceneCallback {
         Ok(())
     }
 
+    /// `host.audio.set_snapshot`: fade every bus the snapshot names to its
+    /// volume there over `seconds`, as one `fade_bus` a bus. A bus added
+    /// since the snapshot was made keeps its volume; a bus it names that
+    /// was removed is passed over.
+    pub(super) fn set_snapshot(&self, name: &str, seconds: f64) -> mlua::Result<()> {
+        let max = f64::from(rot_scene::component_audio::MAX_FADE_SECONDS);
+        if !(0.0..=max).contains(&seconds) {
+            return Err(mlua::Error::runtime(format!(
+                "fade seconds must be between 0 and {max}"
+            )));
+        }
+        let settings = &self.mixer.settings;
+        let Some(snapshot) = settings.snapshot(name) else {
+            let names = settings
+                .snapshots
+                .iter()
+                .map(|snapshot| format!("{:?}", snapshot.name))
+                .collect::<Vec<_>>();
+            return Err(mlua::Error::runtime(if names.is_empty() {
+                format!("Unknown audio snapshot {name:?}; the project has none")
+            } else {
+                format!(
+                    "Unknown audio snapshot {name:?}; the snapshots are {}",
+                    names.join(", ")
+                )
+            }));
+        };
+        let mut writes = self.writes.borrow_mut();
+        for (id, volume) in snapshot.volumes_in(settings) {
+            writes.bus_volume.insert(id.to_owned(), volume);
+            if seconds > 0.0 {
+                writes.bus_fade.insert(id.to_owned(), seconds as f32);
+            } else {
+                writes.bus_fade.remove(id);
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn set_mixer_paused(&self, paused: bool) {
         self.writes.borrow_mut().mixer_paused = Some(paused);
     }

@@ -81,6 +81,7 @@ pub mod debug_draw;
 pub mod decal;
 pub mod foliage;
 pub mod foliage_cells;
+pub mod force_volume;
 pub mod game_variables;
 pub mod physics_material;
 pub mod physics_settings;

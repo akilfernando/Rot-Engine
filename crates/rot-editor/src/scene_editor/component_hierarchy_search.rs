@@ -93,6 +93,7 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::AudioReverbZone,
         A::PostProcessVolume,
         A::CameraArea,
+        A::ForceVolume,
     ]
     .into_iter()
     .map(|kind| kind.instance(String::new()).kind)

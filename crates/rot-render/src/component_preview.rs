@@ -1214,6 +1214,7 @@ pub fn project_editor_keeping_lights(
                 | Component::KeepAcrossScenes
                 | Component::AudioReverbZone(_)
                 | Component::CameraArea(_)
+                | Component::ForceVolume(_)
                 | Component::ParticleSystem(_)
                 | Component::LineRenderer(_)
                 | Component::TrailRenderer(_)

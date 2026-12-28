@@ -85,6 +85,41 @@ direction now runs the other way and needs its sign flipped. A
 [joint motor sample](../../examples/content/joint-motor/wheel-and-piston.scene.json)
 for a spinning wheel and a piston that reverses at each end.
 
+## Push bodies with a Force Volume
+
+A **Force Volume** pushes every Dynamic Rigid Body whose centre is inside
+its box: wind, a fan, an updraft or thick air that slows things down, like
+Unity's area effectors or Unreal's physics volumes. Select an object,
+choose **Add Component → Force Volume** in the Inspector and set:
+
+- **Size**: the box, centred on the object. The object's scale stretches
+  it and its rotation turns it.
+- **Force**: the push along the volume's own axes, so turning the object
+  turns the push. Its scale does not change the push.
+- **Force Is Acceleration**: on, every body speeds up at the same rate
+  whatever its mass; off, Force is in newtons and heavy bodies move less.
+- **Falloff**: from `0` to `1`. At `0` the push is the same everywhere in
+  the box; at `1` it fades from full in the middle to nothing at the faces.
+- **Drag**: slows bodies inside in proportion to their speed, per second.
+  With no Force, a falling body settles at a steady speed of about
+  `9.81 / Drag` m/s. Drag never makes a body turn back.
+
+The volume needs no Collider or Rigid Body. Overlapping volumes add their
+pushes. A sleeping body wakes when a volume starts pushing it. Kinematic
+and Static bodies, and a body another game controls through Net Sync, are
+not pushed; a body a script or a joint motor drives is pushed like any
+other. Particles, foliage, cloth and Character Controllers are not pushed
+yet, and the box is the only shape.
+
+Select the object to see the box in the **Scene** view, with an arrow along
+the push. In Play, turn on **View Presets → Physics Diagnostics → Force
+Volumes** to see every enabled volume. A [script](scripting.md) switches a
+volume or changes its push with the
+[ForceVolume API](../LUA-API.md#forcevolume), and `host.save.objects`
+keeps those changes. Open the
+[force volumes sample](../../examples/content/force-volumes/README.md) for
+a fan that F switches on, an updraft that holds a ball up and a slow patch.
+
 ## Make a ragdoll
 
 A ragdoll lets an animated character go limp and fall under physics.

@@ -23,6 +23,8 @@ pub(in crate::scene_editor::component_workspace) struct Overlay {
     walkable: bool,
     /// Nav Agent paths in Play, and Navigation Areas.
     pub(in crate::scene_editor::component_workspace) nav_paths: bool,
+    /// Each enabled Force Volume's box and push in Play.
+    force_volumes: bool,
     selected_only: bool,
     layer: Option<LayerAssignment>,
     generation: u64,
@@ -59,6 +61,7 @@ impl Overlay {
             || self.wheels
             || self.walkable
             || self.nav_paths
+            || self.force_volumes
     }
 
     pub(in crate::scene_editor::component_workspace) fn menu(
@@ -84,6 +87,8 @@ impl Overlay {
                 .on_hover_text(Text::PhysicsDebugWalkableHint.plain());
             ui.checkbox(&mut self.nav_paths, Text::PhysicsDebugNavPaths.plain())
                 .on_hover_text(Text::PhysicsDebugNavPathsHint.plain());
+            ui.checkbox(&mut self.force_volumes, Text::PhysicsDebugForceVolumes.plain())
+                .on_hover_text(Text::PhysicsDebugForceVolumesHint.plain());
             if was_off && self.any() {
                 self.generation = self.generation.wrapping_add(1).max(1);
             }
@@ -125,7 +130,13 @@ impl Overlay {
                     {
                         ui.label(Text::PhysicsDebugTruncated.plain());
                     }
-                    if self.contacts || self.normals || self.sensors || self.joints || self.wheels {
+                    if self.contacts
+                        || self.normals
+                        || self.sensors
+                        || self.joints
+                        || self.wheels
+                        || self.force_volumes
+                    {
                         ui.label(Text::PhysicsDebugPlay.plain());
                     }
                 }
@@ -371,6 +382,31 @@ impl Overlay {
                     painter.circle_filled(pixel, 4.5, egui::Color32::BLACK);
                     painter.circle_filled(pixel, 3.0, color);
                 }
+            }
+        }
+        if self.force_volumes {
+            for volume in &sample.force_volumes {
+                // A volume has no collision layer; Selection Only applies.
+                if self.selected_only && !selection.contains(&volume.object) {
+                    continue;
+                }
+                let corners = volume.corners.map(DVec3::from_array);
+                for (a, b) in nav_draw::EDGES {
+                    line(corners[a], corners[b], palette.accent);
+                }
+                let push = DVec3::from_array(volume.push);
+                if push == DVec3::ZERO {
+                    continue;
+                }
+                // Out to a quarter of the box's diagonal along the push.
+                let centre = DVec3::from_array(volume.centre);
+                let reach = corners[0].distance(corners[7]) * 0.25;
+                let tip = centre + push.normalize() * reach;
+                line(centre, tip, palette.accent);
+                let back = push.normalize() * (reach * 0.25);
+                let side = push.normalize().any_orthonormal_vector() * (reach * 0.12);
+                line(tip, tip - back + side, palette.accent);
+                line(tip, tip - back - side, palette.accent);
             }
         }
     }

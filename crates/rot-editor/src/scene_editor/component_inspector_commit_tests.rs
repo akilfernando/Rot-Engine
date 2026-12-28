@@ -3104,6 +3104,9 @@ mod camera_post;
 #[path = "camera_area_tests.rs"]
 mod camera_area;
 
+#[path = "force_volume_tests.rs"]
+mod force_volume;
+
 #[path = "camera_culling_tests.rs"]
 mod camera_culling;
 

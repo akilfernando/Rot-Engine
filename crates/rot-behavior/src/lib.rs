@@ -2681,11 +2681,15 @@ mod animation_player_tests;
 #[cfg(test)]
 mod audio_filter_tests;
 #[cfg(test)]
+mod audio_snapshot_tests;
+#[cfg(test)]
 mod audio_tuning_tests;
 #[cfg(test)]
 mod carried_tests;
 #[cfg(test)]
 mod debug_step_tests;
+#[cfg(test)]
+mod force_volume_script_tests;
 #[cfg(test)]
 mod group_rotation_tests;
 #[cfg(test)]

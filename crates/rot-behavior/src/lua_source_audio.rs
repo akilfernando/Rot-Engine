@@ -213,6 +213,14 @@ pub(super) fn add_audio_fades(lua: &Lua, audio: &mlua::Table) -> mlua::Result<()
         })?,
     )?;
     audio.raw_set(
+        "set_snapshot",
+        lua.create_function(|lua, (name, seconds): (LuaString, f64)| {
+            current_callback(lua)?
+                .scene
+                .set_snapshot(name.to_str()?.as_ref(), seconds)
+        })?,
+    )?;
+    audio.raw_set(
         "crossfade",
         lua.create_function(
             |lua, (from, to, seconds): (mlua::AnyUserData, mlua::AnyUserData, f32)| {

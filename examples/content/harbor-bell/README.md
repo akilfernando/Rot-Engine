@@ -24,6 +24,13 @@ keeps the bell, the music and the footsteps together from jumping in
 loudness. **Window → Audio Mixer** shows the compressor's reduction under
 Master's fader during Play.
 
+The bell plays on the **Voice** bus, and **Music** ducks under Voice by
+9 dB, so the pier music dips while the bell rings and comes back over 0.8
+seconds. Press **B** to ring the bell again. [Mix.lua](Assets/Mix.lua)
+switches the mixer between the **Calm** and **Lively** snapshots over a
+second and a half when you press **M**; the Audio Mixer lists both under
+**Snapshots**.
+
 Open **Window → Music Composer**, choose **Harbor**, and play the arrangement
 to hear A4, then C5 and E5, then A4 again. The [editable score](Music/Harbor.rotsong)
 uses two one-bar patterns at 120 BPM. Editing the A pattern changes both

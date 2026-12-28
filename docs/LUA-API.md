@@ -711,8 +711,8 @@ one. The save is one value under `key`, staged and committed like
 | `on_load(transform, properties, data, host)` | Runs at the start of the tick after a restore, after spawned scripts' `on_start` and before `on_update`, with a fresh copy of the table this script's `on_save` returned. |
 
 For each object a save holds its local position, rotation and scale, its
-enabled switch, a Dynamic Rigid Body's velocity and spin, and each script's
-`on_save` table, keyed by the script's file name (`Crate`, then `Crate#2`
+enabled switch, a Dynamic Rigid Body's velocity and spin, each Force
+Volume's switch, Force and Drag, and each script's `on_save` table, keyed by the script's file name (`Crate`, then `Crate#2`
 for a second one on the object). It reads the state at the start of the
 tick, as `Object.transform` does. An authored object is named by its ID. An
 authored object that is gone (or a destroyed handle in the list) is saved
@@ -724,7 +724,8 @@ child, a spawn under another spawned object, and an object from
 
 A restore checks the whole save first, then:
 
-- listed authored objects get their pose, switch and velocity;
+- listed authored objects get their pose, switch, velocity and Force
+  Volume values;
 - a saved spawn that has gone is spawned again, with its switch and, on
   the next tick, its velocity;
 - an object saved as destroyed is destroyed;
@@ -970,7 +971,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `TwoBoneIk`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 | `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
 
 ### Script
@@ -1147,6 +1148,7 @@ survive scene loads and restarts. A new Play session clears the script pause.
 | `host.audio.bus_compressor(name)` | Read the committed compressor as a table of those five fields, or `nil` without one. |
 | `host.audio.set_paused(paused)` | Stage a Boolean game-audio pause. The UI bus stays active during game pause. |
 | `host.audio.fade_bus(name, volume, seconds)` | Move a bus to a gain from 0 to 1 over 0 to 600 seconds, from the level it has reached. The target is saved, not a level on the way. A later `set_bus_volume` or `fade_bus` takes over from where the fade got to. The fade counts real time and waits while game audio is paused, except on Master and UI. |
+| `host.audio.set_snapshot(name, seconds)` | Fade every bus to its volume in the project's mixer snapshot `name` over 0 to 600 seconds, as one `fade_bus` a bus: the targets are saved, and a later `set_bus_volume` or `fade_bus` on one bus takes over that bus. A bus added after the snapshot was made keeps its volume; a bus it names that was removed is passed over. An unknown name is an error that lists the snapshot names. A bus's Duck is not part of a snapshot and scripts cannot read how far it holds a bus down. |
 | `host.audio.crossfade(from, to, seconds)` | Fade the Audio Source `from` out and stop it, and fade `to` in, over 0 to 600 seconds. `to` starts from silence if it is stopped, or from its level if it is playing. Both follow equal-power curves, so the total loudness stays level while they cross. `from` and `to` must be different sources. |
 
 Unknown bus names and invalid values raise a Lua error. Mixer changes commit
@@ -1854,6 +1856,30 @@ viewport cameras shake; Orbit cameras and render texture cameras do not.
 | `RigidBody:drop_through([seconds])` | Lets the body fall through every one-way platform (a Collider with **One Way**, or a Tilemap's **One Way Tiles**) for `seconds`, above 0 and at most 5, 0.25 when omitted, from the next physics step. A later call replaces the time. |
 
 A frozen axis (Freeze Position or Freeze Rotation on the Rigid Body) ignores the matching part of a velocity set by `set_velocity` or `set_angular_velocity`, and of a force or impulse.
+
+### ForceVolume
+
+Use `host.find("fan"):component("ForceVolume")` to switch a Force Volume
+on and off or change its push during Play, like enabling a Unity area
+effector or changing its force. A change applies from this tick's physics
+step and lasts for the Play session. `host.save.objects` saves each volume's
+switch, Force and Drag with its object, and `host.save.restore` puts them
+back.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `ForceVolume.enabled` | Whether the volume pushes, including a change made earlier in this tick. Read only; use `set_enabled`. |
+| `ForceVolume.force` | `{x, y, z}` in the volume's own axes, including a change made earlier in this tick. Read only; use `set_force`. |
+| `ForceVolume.drag` | Per second, including a change made earlier in this tick. Read only; use `set_drag`. |
+| `ForceVolume.size` | Authored box `{x, y, z}` before the object's scale. |
+| `ForceVolume.force_is_acceleration` | Authored: `true` pushes every mass the same; `false` treats Force as newtons. |
+| `ForceVolume.falloff` | Authored `[0, 1]`. |
+| `ForceVolume:set_enabled(enabled)` | Turns the volume on or off. A sleeping body inside wakes when the volume starts pushing it. |
+| `ForceVolume:set_force(x, y, z)` | Sets Force. Each number from -1000000 to 1000000; raises an error naming the range otherwise. |
+| `ForceVolume:set_drag(drag)` | Sets Drag, a number from 0 to 1000; raises an error naming the range otherwise. |
+
+An Inspector edit to Force, Drag or the component's Enabled made in Play
+does not replace a value a script has already set in that session.
 
 ### Joint
 

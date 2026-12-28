@@ -69,6 +69,7 @@ pub(super) enum AddComponent {
     AudioReverbZone,
     PostProcessVolume,
     CameraArea,
+    ForceVolume,
     AnimationPlayer,
 }
 
@@ -81,6 +82,7 @@ impl AddComponent {
             Self::AudioReverbZone => Text::AudioReverbZone,
             Self::PostProcessVolume => Text::PostVolume,
             Self::CameraArea => Text::CameraArea,
+            Self::ForceVolume => Text::ForceVolume,
             Self::AnimationPlayer => Text::AnimationPlayer,
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
@@ -137,6 +139,7 @@ impl AddComponent {
                 Self::AudioReverbZone => Component::AudioReverbZone(Default::default()),
                 Self::PostProcessVolume => Component::PostProcessVolume(Default::default()),
                 Self::CameraArea => Component::CameraArea(Default::default()),
+                Self::ForceVolume => Component::ForceVolume(Default::default()),
                 Self::AnimationPlayer => Component::AnimationPlayer(Default::default()),
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
@@ -455,6 +458,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::AudioReverbZone(_) => Text::AudioReverbZone,
         Component::PostProcessVolume(_) => Text::PostVolume,
         Component::CameraArea(_) => Text::CameraArea,
+        Component::ForceVolume(_) => Text::ForceVolume,
         Component::AnimationPlayer(_) => Text::AnimationPlayer,
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
@@ -704,6 +708,7 @@ pub(super) fn components(
                 | Component::AudioReverbZone(_)
                 | Component::PostProcessVolume(_)
                 | Component::CameraArea(_)
+                | Component::ForceVolume(_)
                 | Component::AnimationPlayer(_)
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
@@ -1531,6 +1536,9 @@ pub(super) fn components(
             }
             Component::PostProcessVolume(volume) => {
                 super::component_workspace::component_post_volume::fields(ui, volume);
+            }
+            Component::ForceVolume(volume) => {
+                super::component_force_volume::fields(ui, volume);
             }
             Component::CameraArea(area) => super::component_camera_area::fields(
                 ui,

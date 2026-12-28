@@ -3161,6 +3161,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::AudioReverbZone(_) => "audio_reverb_zone",
         Component::PostProcessVolume(_) => "post_process_volume",
         Component::CameraArea(_) => "camera_area",
+        Component::ForceVolume(_) => "force_volume",
         Component::AnimationPlayer(_) => "animation_player",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",
@@ -4605,6 +4606,107 @@ mod tests {
         }
         assert_eq!(bus(&editor, "master").eq, Some(BusEq::default()));
         assert_eq!(bus(&editor, "music").eq, None);
+    }
+
+    #[test]
+    fn project_audio_edit_round_trips_a_duck_and_a_snapshot() {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::empty("audio-duck")).unwrap())
+            .unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let inspect = |editor: &mut ComponentWorkspace| {
+            editor.ai_command("session", "scene_inspect", &json!({}))["result"].clone()
+        };
+        let edit = |editor: &mut ComponentWorkspace, edit: Value| {
+            let observed = inspect(editor);
+            editor.ai_command(
+                "session",
+                "project_audio_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":observed["revision"],
+                    "expected_audio_fingerprint":observed["project_audio"]["fingerprint"],
+                    "edit":edit,
+                }),
+            )
+        };
+        for step in [
+            json!({"action":"add", "bus_id":"voice", "name":"Voice"}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"listen_to":"voice"}}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"amount_db":14}}),
+            json!({"action":"set_volume", "bus_id":"sfx", "volume":0.5}),
+            json!({"action":"capture_snapshot", "name":"Calm"}),
+            json!({"action":"set_volume", "bus_id":"sfx", "volume":1}),
+            json!({"action":"apply_snapshot", "name":"Calm"}),
+            json!({"action":"capture_snapshot", "name":"Busy"}),
+            json!({"action":"rename_snapshot", "name":"Busy", "new_name":"Loud"}),
+            json!({"action":"remove_snapshot", "name":"Loud"}),
+        ] {
+            let done = edit(&mut editor, step.clone());
+            assert_eq!(done["ok"], true, "{step}: {done}");
+        }
+        // The agent reads back what it wrote, in the file's own form.
+        let audio = inspect(&mut editor)["project_audio"].clone();
+        let music = audio["buses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|bus| bus["id"] == "music")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            music["duck"],
+            json!({"listen_to":"voice","threshold_db":-30.0,"amount_db":14.0,"attack_ms":50.0,"release_ms":500.0})
+        );
+        assert_eq!(
+            audio["snapshots"],
+            json!([{"name":"Calm","volumes":{"master":1.0,"music":1.0,"sfx":0.5,"ui":1.0,"voice":1.0}}])
+        );
+        let sfx = |editor: &ComponentWorkspace| {
+            editor
+                .audio_settings
+                .buses
+                .iter()
+                .find(|bus| bus.id == "sfx")
+                .unwrap()
+                .volume
+        };
+        assert_eq!(sfx(&editor), 0.5, "Calm was applied");
+        // Shared Undo takes back the removal, then the rename.
+        editor.command(Action::Undo);
+        assert_eq!(editor.audio_settings.snapshots[1].name, "Loud");
+        editor.command(Action::Undo);
+        assert_eq!(editor.audio_settings.snapshots[1].name, "Busy");
+        for (bad, why) in [
+            (
+                json!({"action":"apply_snapshot", "name":"Combat"}),
+                "unknown",
+            ),
+            (
+                json!({"action":"rename_snapshot", "name":"Busy", "new_name":"calm"}),
+                "a clash",
+            ),
+            (
+                json!({"action":"set_duck", "bus_id":"sfx", "duck":{"amount_db":3}}),
+                "a new duck without listen_to",
+            ),
+            (
+                json!({"action":"set_duck", "bus_id":"voice", "duck":{"listen_to":"music"}}),
+                "a ring",
+            ),
+            (
+                json!({"action":"remove", "bus_id":"voice"}),
+                "a listened bus",
+            ),
+        ] {
+            let before = editor.audio_settings.clone();
+            let refused = edit(&mut editor, bad);
+            assert_eq!(refused["ok"], false, "{why}: {refused}");
+            assert_eq!(editor.audio_settings, before, "{why}");
+        }
     }
 
     #[test]

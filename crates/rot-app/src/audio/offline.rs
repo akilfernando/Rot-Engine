@@ -102,6 +102,10 @@ impl Sink {
         each!(self, device => device.reductions())
     }
 
+    pub(super) fn ducks(&self) -> std::collections::BTreeMap<String, f32> {
+        each!(self, device => device.ducks())
+    }
+
     pub(super) fn frame(&mut self, frame: Option<&Arc<AudioFrame>>, listener: Option<AudioPose>) {
         each!(self, device => device.frame(frame, listener))
     }

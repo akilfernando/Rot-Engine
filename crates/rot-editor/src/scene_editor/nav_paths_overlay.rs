@@ -31,7 +31,7 @@ fn status_color(palette: &Palette, status: &str) -> egui::Color32 {
 }
 
 /// The box's twelve edges, as corner pairs.
-const EDGES: [(usize, usize); 12] = [
+pub(super) const EDGES: [(usize, usize); 12] = [
     (0, 1),
     (2, 3),
     (4, 5),

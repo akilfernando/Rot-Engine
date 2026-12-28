@@ -29,6 +29,7 @@ mod component_camera_area;
 mod component_chase_camera;
 mod component_field;
 mod component_follow_2d;
+mod component_force_volume;
 mod component_help;
 mod component_history_label;
 mod component_inspector;
