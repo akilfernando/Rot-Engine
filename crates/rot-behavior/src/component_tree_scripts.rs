@@ -10,6 +10,7 @@
 use super::*;
 use crate::behavior_tree::{BoardWrite, ScriptAnswer, ScriptCall, ScriptRunner, TreeLog};
 use crate::hearing::Noise;
+use crate::navigation::NavQueries;
 
 /// Whether an object's AI runs: its own and its parents' enabled flags as
 /// scripts toggled them this tick, or as they stand.
@@ -37,12 +38,14 @@ pub(super) fn controller_enabled<'a>(
 }
 
 /// Stage the AI against the tick's staged poses.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn stage_ai(
     world: &ComponentWorld,
     time: f64,
     next: u64,
     staged: Option<&[Transform]>,
     enabled: impl Fn(usize) -> bool,
+    queries: &NavQueries,
     (board_writes, noises): (&[BoardWrite], &[Noise]),
     scripts: Option<ScriptRunner<'_>>,
 ) -> AiStage {
@@ -76,6 +79,7 @@ pub(super) fn stage_ai(
         position,
         crate::ai_controller::TreeInputs {
             physics: physics.as_deref(),
+            queries,
             parents: &world.hierarchy.parents,
             forward: &forward,
             writes: board_writes,

@@ -328,3 +328,75 @@ fn heard_noise_round_trips_and_is_checked() {
         );
     }
 }
+
+#[test]
+fn find_spot_round_trips_and_is_checked() {
+    let tree = |node: serde_json::Value| -> BehaviorTree {
+        serde_json::from_value(serde_json::json!({
+            "blackboard": [{"name": "at", "type": "vector"}, {"name": "who", "type": "object"}],
+            "root": node
+        }))
+        .unwrap()
+    };
+    let short = tree(serde_json::json!({"type": "find_spot", "store": "at",
+        "rules": [{"type": "agent_distance"}, {"type": "hidden_from", "tag": "guard"}]}));
+    short.validate().unwrap();
+    assert!(!short.root.is_condition());
+    assert_eq!(
+        serde_json::to_value(&short.root).unwrap(),
+        serde_json::json!({"type": "find_spot", "store": "at", "radius": 10.0, "count": 64,
+            "interval": 1.0, "rules": [{"type": "agent_distance", "prefer": "near"},
+                {"type": "hidden_from", "tag": "guard"}]})
+    );
+    let full = serde_json::json!({"type": "find_spot", "store": "at", "radius": 6.5,
+    "count": 256, "interval": 0.1, "rules": [
+        {"type": "agent_distance", "prefer": "far", "weight": 0.5},
+        {"type": "tag_distance", "tag": "guard", "prefer": "near", "weight": 2.0},
+        {"type": "hidden_from", "tag": "guard", "weight": 3.0, "required": false},
+        {"type": "visible_to", "tag": "door", "required": false}
+    ]});
+    let parsed = tree(full.clone());
+    parsed.validate().unwrap();
+    assert_eq!(serde_json::to_value(&parsed.root).unwrap(), full);
+    let rule = |rule: serde_json::Value| serde_json::json!([rule]);
+    for (field, value, reason) in [
+        ("store", serde_json::json!("who"), "use a vector key"),
+        ("radius", serde_json::json!(0.0), "Radius must be above 0"),
+        ("radius", serde_json::json!(100.5), "Radius must be above 0"),
+        (
+            "count",
+            serde_json::json!(4),
+            "Points must be from 5 to 256",
+        ),
+        (
+            "count",
+            serde_json::json!(257),
+            "Points must be from 5 to 256",
+        ),
+        ("interval", serde_json::json!(0.05), "at least 0.1 seconds"),
+        ("rules", serde_json::json!([]), "Use 1 to 8 rules"),
+        (
+            "rules",
+            serde_json::json!(vec![serde_json::json!({"type": "agent_distance"}); 9]),
+            "Use 1 to 8 rules",
+        ),
+        (
+            "rules",
+            rule(serde_json::json!({"type": "agent_distance", "weight": -1.0})),
+            "Weights must be from 0 to 1000",
+        ),
+        (
+            "rules",
+            rule(serde_json::json!({"type": "visible_to", "tag": ""})),
+            "Tags use 1 to 128 bytes",
+        ),
+    ] {
+        let mut node = full.clone();
+        node[field] = value;
+        let error = tree(node).validate().unwrap_err().to_string();
+        assert!(
+            error.contains("root: ") && error.contains(reason),
+            "{error}"
+        );
+    }
+}

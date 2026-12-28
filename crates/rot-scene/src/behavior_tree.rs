@@ -154,6 +154,109 @@ fn default_memory() -> f64 {
     DEFAULT_MEMORY
 }
 
+/// The fewest and most points a Find Spot node looks at.
+pub const MIN_SPOT_COUNT: u32 = 5;
+pub const MAX_SPOT_COUNT: u32 = 256;
+/// The farthest a Find Spot node looks from its agent.
+pub const MAX_SPOT_RADIUS: f64 = 100.0;
+/// The shortest time between two searches of one Find Spot node.
+pub const MIN_SPOT_INTERVAL: f64 = 0.1;
+pub const MAX_SPOT_RULES: usize = 8;
+pub const MAX_SPOT_WEIGHT: f64 = 1000.0;
+
+/// Which end of a distance a rule scores higher.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpotPrefer {
+    #[default]
+    Near,
+    Far,
+}
+
+/// One rule of a Find Spot node: a value from 0 to 1 for each point, times
+/// the weight. A tag stands for the nearest enabled object that has it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SpotRule {
+    /// How near the point is to the agent, or how far from it.
+    AgentDistance {
+        #[serde(default)]
+        prefer: SpotPrefer,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        weight: f64,
+    },
+    /// How near the point is to a tagged object, or how far from it.
+    TagDistance {
+        tag: String,
+        #[serde(default)]
+        prefer: SpotPrefer,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        weight: f64,
+    },
+    /// 1 when a collider is between the tagged object and the point.
+    HiddenFrom {
+        tag: String,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        weight: f64,
+        /// Leaves out points that are not hidden.
+        #[serde(default = "yes", skip_serializing_if = "is_yes")]
+        required: bool,
+    },
+    /// 1 when nothing is between the tagged object and the point.
+    VisibleTo {
+        tag: String,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        weight: f64,
+        /// Leaves out points that are not visible.
+        #[serde(default = "yes", skip_serializing_if = "is_yes")]
+        required: bool,
+    },
+}
+
+impl SpotRule {
+    pub fn tag(&self) -> Option<&str> {
+        match self {
+            Self::AgentDistance { .. } => None,
+            Self::TagDistance { tag, .. }
+            | Self::HiddenFrom { tag, .. }
+            | Self::VisibleTo { tag, .. } => Some(tag),
+        }
+    }
+
+    pub fn weight(&self) -> f64 {
+        match self {
+            Self::AgentDistance { weight, .. }
+            | Self::TagDistance { weight, .. }
+            | Self::HiddenFrom { weight, .. }
+            | Self::VisibleTo { weight, .. } => *weight,
+        }
+    }
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(value: &f64) -> bool {
+    *value == 1.0
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_yes(value: &bool) -> bool {
+    *value
+}
+
+fn default_spot_radius() -> f64 {
+    10.0
+}
+
+fn default_spot_count() -> u32 {
+    64
+}
+
 /// Whether `tag` can be an object's tag, or a noise's: 1 to 128 bytes
 /// without surrounding spaces or control characters.
 pub fn valid_tag(tag: &str) -> bool {
@@ -234,6 +337,21 @@ pub enum BtNode {
     /// Walks to the object or position in a blackboard key.
     MoveTo {
         key: String,
+    },
+    /// Scores points on the ground about the agent and stores the best. It
+    /// fails when no point passes its rules.
+    FindSpot {
+        /// A vector key that receives the point.
+        store: String,
+        #[serde(default = "default_spot_radius")]
+        radius: f64,
+        /// At most this many points, spread evenly over the circle.
+        #[serde(default = "default_spot_count")]
+        count: u32,
+        /// Seconds of game time the last answer is kept before it looks again.
+        #[serde(default = "one")]
+        interval: f64,
+        rules: Vec<SpotRule>,
     },
     Wait {
         seconds: f64,
@@ -481,6 +599,41 @@ fn check_node(
         BtNode::MoveToTag { tag: name } => tag(name)?,
         BtNode::MoveTo { key: name } => {
             key(name, &[BlackboardType::Object, BlackboardType::Vector])?;
+        }
+        BtNode::FindSpot {
+            store,
+            radius,
+            count,
+            interval,
+            rules,
+        } => {
+            key(store, &[BlackboardType::Vector])?;
+            if !(*radius > 0.0 && *radius <= MAX_SPOT_RADIUS) {
+                return fail(format!(
+                    "Radius must be above 0 and at most {MAX_SPOT_RADIUS}."
+                ));
+            }
+            if !(MIN_SPOT_COUNT..=MAX_SPOT_COUNT).contains(count) {
+                return fail(format!(
+                    "Points must be from {MIN_SPOT_COUNT} to {MAX_SPOT_COUNT}."
+                ));
+            }
+            if !(interval.is_finite() && *interval >= MIN_SPOT_INTERVAL) {
+                return fail(format!(
+                    "Interval must be at least {MIN_SPOT_INTERVAL} seconds."
+                ));
+            }
+            if rules.is_empty() || rules.len() > MAX_SPOT_RULES {
+                return fail(format!("Use 1 to {MAX_SPOT_RULES} rules."));
+            }
+            for rule in rules {
+                if let Some(name) = rule.tag() {
+                    tag(name)?;
+                }
+                if !(0.0..=MAX_SPOT_WEIGHT).contains(&rule.weight()) {
+                    return fail(format!("Weights must be from 0 to {MAX_SPOT_WEIGHT}."));
+                }
+            }
         }
         BtNode::Wait { seconds } => amount(*seconds)?,
         BtNode::SetBlackboard { key: name, value } => {

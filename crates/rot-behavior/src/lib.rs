@@ -150,7 +150,7 @@ pub use script_properties::{
 };
 mod ai_controller;
 mod behavior_tree;
-pub use behavior_tree::BehaviorTreeSnapshot;
+pub use behavior_tree::{BehaviorTreeSnapshot, SpotCandidate, SpotReport};
 mod control_sets;
 mod interactions;
 mod look_at;

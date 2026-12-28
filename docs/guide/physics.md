@@ -467,6 +467,7 @@ Each tick the tree runs from the root:
 | **Blackboard Is Set** | Succeeds when the **Key** has a value. An Object key whose object is inactive counts as unset. |
 | **Move To Tag** | Walks to the nearest object with the tag. It runs until the agent arrives, then succeeds; it fails when there is no such object or no path. |
 | **Move To** | Walks to the object or position in an Object or Vector **Key**, as Move To Tag. |
+| **Find Spot** | Scores points on the ground around the agent by its rules, puts the best in a Vector key and succeeds. It fails when no point passes. |
 | **Wait** | Runs for the **Seconds** of scaled game time, then succeeds. |
 | **Set Blackboard** | Sets the **Key** to the **Value**, or clears it with **Clear Key**, and succeeds. |
 | **Script Check** | Calls the **Function** a Script on the same object offers; `true` succeeds and `false` fails. |
@@ -495,6 +496,33 @@ nearest, and a noise in a later tick replaces the one it remembers. Follow
 Heard Noise with a **Move To** on the same Vector key to send the agent to
 look, and make **Memory** long enough for the walk: when it runs out the
 condition fails and the agent goes back to what it was doing.
+
+**Find Spot** picks a place to go, like Unreal's Environment Query System
+with a few fixed tests. Give the blackboard a Vector key, choose it in
+**Store In**, and follow Find Spot with a **Move To** on that key. It looks
+at up to **Points** places spread evenly over a circle of the **Radius**
+around the agent, and leaves out those off the walkable ground or with no
+route from the agent. Each rule gives a place 0 to 1, times its **Weight**,
+and the highest total wins; the place nearer the agent wins a tie.
+
+| Rule | What it scores |
+| --- | --- |
+| **Agent Distance** | How **Near** the agent the place is, or how **Far** from it: 1 for the best of the places left, 0 for the worst. |
+| **Tag Distance** | The same, measured from the nearest object with the tag. |
+| **Hidden From** | 1 when a collider is between the nearest object with the tag and the place. |
+| **Visible To** | 1 when nothing is between them. |
+
+With **Required** ticked, Hidden From and Visible To leave out the places
+that fail them. Untick it to have them only add to the score. The line runs
+from the object's position to where the agent's position would be at the
+place, so a wall lower than both hides nothing.
+
+Find Spot keeps its answer for the **Interval** and looks again when it is
+reached after that. The searches share the budget
+[path queries](../LUA-API.md#path-queries) have each tick: when it is spent
+the node runs until the next tick with room for the whole search.
+[`host.nav.sample`](../LUA-API.md#path-queries) gives a script the same
+places to score its own way.
 
 A Move To that loses to a higher branch stops the agent on that tick,
 unless the new branch sends it somewhere else in the same tick. Like an AI

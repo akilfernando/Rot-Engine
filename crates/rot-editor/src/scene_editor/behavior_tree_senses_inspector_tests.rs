@@ -1,6 +1,7 @@
 //! The fields of a Behavior Tree's sense nodes in the Inspector: each
 //! change one Undo step that saves and reopens, and defaults write nothing.
 use super::Rig;
+use crate::scene_editor::component_field;
 use crate::scene_editor::component_workspace::component_audio::blocking_tick;
 use crate::strings::Text;
 use crate::workspace::Action;
@@ -137,6 +138,46 @@ fn heard_noise_fields_are_each_one_undo_step() {
     assert_eq!(
         serde_json::to_value(root(&rig)).unwrap(),
         json!({"type": "heard_noise", "memory": 2.5, "store": "at"})
+    );
+    saves_and_undoes(&mut rig, &steps);
+}
+
+#[test]
+fn find_spot_fields_are_each_one_undo_step() {
+    let mut rig = rig(json!({
+        "blackboard": [{"name": "at", "type": "vector"}],
+        "root": {"type": "find_spot", "store": "at",
+            "rules": [{"type": "hidden_from", "tag": "guard"}]}
+    }));
+    let mut steps = Vec::new();
+    for (field, value) in [
+        (Text::BtSpotRadius, "7.5"),
+        (Text::BtSpotCount, "32"),
+        (Text::BtSpotInterval, "0.5"),
+    ] {
+        steps.push(root(&rig));
+        rig.type_in(field, value);
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+        assert_eq!(edits(&rig), steps.len());
+        assert_eq!(rig.editor.session.history_label(true), Some(field.plain()));
+    }
+    // A rule that is not required shows its weight.
+    let field = |rig: &Rig, label| component_field::test_field(&rig.ctx, label);
+    assert!(field(&rig, Text::BtSpotWeight).is_none());
+    steps.push(root(&rig));
+    let id = field(&rig, Text::BtSpotRequired).expect("the Required tick was drawn");
+    activate(&mut rig, id);
+    steps.push(root(&rig));
+    rig.type_in(Text::BtSpotWeight, "2.5");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(edits(&rig), steps.len());
+    assert_eq!(
+        serde_json::to_value(root(&rig)).unwrap(),
+        json!({"type": "find_spot", "store": "at", "radius": 7.5, "count": 32,
+            "interval": 0.5, "rules": [{"type": "hidden_from", "tag": "guard",
+                "weight": 2.5, "required": false}]})
     );
     saves_and_undoes(&mut rig, &steps);
 }

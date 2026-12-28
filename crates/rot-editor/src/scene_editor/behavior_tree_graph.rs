@@ -197,6 +197,24 @@ pub(in crate::scene_editor) fn summary(node: &BtNode) -> String {
         }
         BtNode::BlackboardIsSet { key } | BtNode::MoveTo { key } => key.clone(),
         BtNode::MoveToTag { tag } => tag.clone(),
+        BtNode::FindSpot {
+            store,
+            radius,
+            rules,
+            ..
+        } => {
+            let rules = match rules.len() {
+                1 => Text::BtGraphOneRule.plain().to_owned(),
+                count => Text::BtGraphRules
+                    .plain()
+                    .replace("{count}", &count.to_string()),
+            };
+            Text::BtGraphSpot
+                .plain()
+                .replace("{rules}", &rules)
+                .replace("{radius}", &number(*radius))
+                .replace("{key}", store)
+        }
         BtNode::Wait { seconds } => Text::BtGraphSeconds
             .plain()
             .replace("{seconds}", &number(*seconds)),

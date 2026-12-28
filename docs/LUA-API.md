@@ -2116,10 +2116,11 @@ change nothing, so they are safe to call every tick.
 
 | Signature | Behavior and limits |
 | --- | --- |
-| `host.nav` | Read-only namespace for the three queries below. |
+| `host.nav` | Read-only namespace for the four queries below. |
 | `host.nav.path(from, to [, options])` | Returns `{status, points, length}`. `status` is `"complete"`, `"partial"` when the search stopped at its limit, or `"unreachable"` when `from` has no ground within 2 units or nothing joins it to `to`. `points` is the start on the ground, then each corner an agent at `from` would walk to, with each Navigation Link's takeoff and landing; a partial path ends at the searched point nearest the goal. `length` is measured across the ground, as `remaining_distance` is. A goal off the ground takes the nearest walkable point within 2 units, as `set_destination` does. |
 | `host.nav.nearest(point, max_distance [, options])` | Returns the walkable point nearest `point`, measured in 3D, within `max_distance` (0 to 50), or `nil`. A point over ground within 0.3 units of its height is kept as it is. |
 | `host.nav.reachable(from, to [, options])` | Returns whether an agent at `from` has a path to `to`. It checks the connected ground and links without searching. |
+| `host.nav.sample(center, radius, count [, options])` | Returns a list of at most `count` (5 to 256) points on the ground within `radius` (above 0, at most 100) of `center` that an agent standing at `center` can reach, spread evenly and nearest first. The same arguments on the same ground give the same list; it is empty with no ground within 2 units of `center`. These are the points a [Find Spot](guide/physics.md#give-an-agent-a-behavior-tree) node scores. |
 
 Points are `{x, y, z}` tables of finite numbers within 1,000,000 of 0.
 `from` is where an agent stands: ground more than 0.3 units above it is not
@@ -2130,10 +2131,10 @@ agent's are used (0.4 and 45 degrees). A bad argument raises an error that
 names it.
 
 One `path` call searches at most 65,536 cells. The queries of one tick share
-a budget of 262,144 cells: cells searched, cells scanned by `nearest` and
-`reachable`, and the cells sampled when a query is the first to need ground
-for an agent size. A call starts while any budget is left; once it is spent,
-later calls that tick return `nil` and the first one shows a warning naming
+a budget of 262,144 cells: cells searched, cells scanned by `nearest`,
+`reachable` and `sample`, and the cells sampled when a query is the first to need ground
+for an agent size. A call starts while any budget is left, but `sample`
+needs room for all its points; once the budget is spent, later calls that tick return `nil` and the first one shows a warning naming
 the script. Queries in `on_start` when Play starts return `nil` with the same
 warning: the ground is read from the first tick. Ground for at most 16 agent
 sizes is kept.

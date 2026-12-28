@@ -5720,6 +5720,7 @@ impl Engine {
                     next,
                     staged_transforms.as_deref(),
                     component_tree_scripts::controller_enabled(world, Some(&toggles)),
+                    &nav_queries,
                     (&board_writes, &noises),
                     Some(&run),
                 );
@@ -5801,6 +5802,7 @@ impl Engine {
                 next,
                 staged_transforms.as_deref(),
                 &controller_enabled,
+                &nav_queries,
                 writes.as_ref().map_or((&[], &[]), |writes| {
                     (writes.blackboard.as_slice(), writes.noises.as_slice())
                 }),

@@ -10,7 +10,9 @@ use rot_scene::navigation::NavAgent;
 
 use super::behavior_tree::{BoardWrite, ScriptRunner, TreeLog, TreeRuntime, TreeStage, TreeTick};
 use super::hearing::Noise;
-use super::navigation::{ControllerCommand, NavAgentSlot, NavCommand, NavRuntime, NavStatus};
+use super::navigation::{
+    ControllerCommand, NavAgentSlot, NavCommand, NavQueries, NavRuntime, NavStatus,
+};
 use super::physics::PhysicsState;
 
 const REPATH_DISTANCE: f64 = 0.25;
@@ -85,6 +87,8 @@ pub(super) struct AiStage {
 /// parents, and the blackboard writes scripts made this tick.
 pub(super) struct TreeInputs<'a> {
     pub(super) physics: Option<&'a PhysicsState>,
+    /// The tick's queries, whose budget Find Spot shares with scripts.
+    pub(super) queries: &'a NavQueries,
     pub(super) parents: &'a [Option<usize>],
     /// An object's forward, its +Z axis in the world.
     pub(super) forward: &'a dyn Fn(usize) -> DVec3,
@@ -296,6 +300,7 @@ impl AiRuntime {
             stage.trees = self.trees.stage(
                 &TreeTick {
                     nav,
+                    queries: inputs.queries,
                     time,
                     tick,
                     enabled: &enabled,

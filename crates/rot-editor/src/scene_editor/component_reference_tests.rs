@@ -158,7 +158,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
         fields: &[
             f("blackboard", &[T::BtBlackboard, T::BtAddKey]),
             f("root", &[T::BtTree, T::BtNode, T::BtAddNode, T::BtRemoveNode, T::AiSeconds, T::BtAngle, T::BtEyeHeight, T::BtTargetHeight, T::AudioBlockingLayers,
-                T::BtNoiseTag, T::BtMemory]),
+                T::BtNoiseTag, T::BtMemory,
+                T::BtSpotRadius, T::BtSpotCount, T::BtSpotInterval, T::BtRule, T::BtSpotPrefer,
+                T::BtSpotRequired, T::BtSpotWeight]),
         ],
     },
     Entry {

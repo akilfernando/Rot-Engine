@@ -20,12 +20,18 @@ use rot_scene::component_scene::{Component, ComponentScene, ObjectHierarchy};
 use rot_scene::navigation::NavAgent;
 
 use super::hearing::{self, Heard, Noise, NoiseRoom, Noises};
-use super::navigation::{ControllerCommand, NavAgentSlot, NavCommand, NavRuntime, NavStatus};
+use super::navigation::{
+    ControllerCommand, NavAgentSlot, NavCommand, NavQueries, NavRuntime, NavStatus,
+};
 use super::physics::{PhysicsQueryFilter, PhysicsState};
 
 #[path = "behavior_tree_sight.rs"]
 mod sight;
 use sight::Sight;
+#[path = "behavior_tree_spots.rs"]
+mod spots;
+use spots::{Finder, Rule, Spot};
+pub use spots::{SpotCandidate, SpotReport};
 
 const REPATH_DISTANCE: f64 = 0.25;
 const REPATH_INTERVAL: f64 = 0.25;
@@ -88,6 +94,9 @@ pub struct BehaviorTreeSnapshot {
     pub running: Option<String>,
     /// Each key with its type and value; objects are their object ID.
     pub blackboard: Vec<(String, BlackboardType, Option<BlackboardValue>)>,
+    /// The index path of each Find Spot node that has looked, and what it
+    /// last found.
+    pub spots: Vec<(String, Arc<SpotReport>)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -119,18 +128,20 @@ struct Tree {
 #[derive(Clone, Debug, Default)]
 struct Memory {
     heard: Vec<Option<Heard>>,
+    spots: Vec<Option<Spot>>,
 }
 
 impl Memory {
     fn new(nodes: &[Node]) -> Self {
         let count = |kind: fn(&Kind) -> bool| nodes.iter().filter(|node| kind(&node.kind)).count();
         Self {
-            heard: vec![None; count(|kind| matches!(kind, Kind::Heard(..)))],
+            heard: vec![None; count(|kind| matches!(kind, Kind::Heard(_)))],
+            spots: vec![None; count(|kind| matches!(kind, Kind::FindSpot(_)))],
         }
     }
 
     fn is_blank(&self) -> bool {
-        self.heard.iter().all(Option::is_none)
+        self.heard.iter().all(Option::is_none) && self.spots.iter().all(Option::is_none)
     }
 }
 
@@ -151,6 +162,7 @@ enum Kind {
     IsSet(usize),
     MoveToTag(usize),
     MoveTo(usize),
+    FindSpot(Arc<Finder>),
     Wait(f64),
     Set(usize, Option<Value>),
     /// A Script Task (true) or Script Check (false) and its function.
@@ -250,6 +262,8 @@ enum Status {
 /// What a tree tick needs besides the tree.
 pub(super) struct TreeTick<'a, E, P> {
     pub(super) nav: &'a NavRuntime,
+    /// The tick's queries, whose budget Find Spot shares with scripts.
+    pub(super) queries: &'a NavQueries,
     pub(super) time: f64,
     pub(super) tick: NonZeroU64,
     pub(super) enabled: &'a E,
@@ -316,7 +330,7 @@ impl TreeRuntime {
                 .map(|(index, entry)| (entry.name.as_str(), (index, entry.kind)))
                 .collect();
             let mut nodes = Vec::new();
-            let mut ears = 0;
+            let (mut ears, mut finders) = (0, 0);
             flatten(&authored.root, &mut nodes, &mut |node| {
                 let mut tag = |name: &str| {
                     let next = tags.len();
@@ -360,6 +374,23 @@ impl TreeRuntime {
                     BtNode::BlackboardIsSet { key: name } => Kind::IsSet(key(name)),
                     BtNode::MoveToTag { tag: name } => Kind::MoveToTag(tag(name)),
                     BtNode::MoveTo { key: name } => Kind::MoveTo(key(name)),
+                    BtNode::FindSpot {
+                        store,
+                        radius,
+                        count,
+                        interval,
+                        rules,
+                    } => {
+                        finders += 1;
+                        Kind::FindSpot(Arc::new(Finder {
+                            key: key(store),
+                            radius: *radius,
+                            count: *count as usize,
+                            interval: *interval,
+                            rules: rules.iter().map(|rule| Rule::new(rule, &mut tag)).collect(),
+                            slot: finders - 1,
+                        }))
+                    }
                     BtNode::Wait { seconds } => Kind::Wait(*seconds),
                     BtNode::ScriptTask { function } => Kind::Script(function.as_str().into(), true),
                     BtNode::ScriptCheck { function } => {
@@ -563,11 +594,24 @@ impl TreeRuntime {
                         )
                     })
                     .collect();
+                let spots = tree
+                    .nodes
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, node)| {
+                        let Kind::FindSpot(finder) = &node.kind else {
+                            return None;
+                        };
+                        let spot = tree.memory.spots[finder.slot].as_ref()?;
+                        Some((path_of(&tree.nodes, index), Arc::clone(&spot.report)))
+                    })
+                    .collect();
                 (
                     tree.id.clone(),
                     BehaviorTreeSnapshot {
                         running,
                         blackboard,
+                        spots,
                     },
                 )
             })
@@ -857,6 +901,7 @@ where
                     Status::Failure
                 }
             }
+            Kind::FindSpot(ref finder) => self.find_spot(index, finder),
             Kind::Wait(seconds) => {
                 let since = self
                     .previous
@@ -1046,3 +1091,7 @@ mod sight_tests;
 #[cfg(test)]
 #[path = "behavior_tree_hearing_tests.rs"]
 mod hearing_tests;
+
+#[cfg(test)]
+#[path = "behavior_tree_spots_tests.rs"]
+mod spots_tests;
