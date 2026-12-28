@@ -566,6 +566,25 @@ pub fn framed_camera_in_frame<'a>(
     )
 }
 
+/// The nearest visible surface under `position` in a running frame, as
+/// the Scene view draws it in Play (the editor's Measure tool).
+pub fn surface_at_in_frame(
+    frame: &rot_scene::SceneDrawFrame,
+    meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+    matrices: CameraMatrices,
+    rect: egui::Rect,
+    position: egui::Pos2,
+) -> Option<super::SurfaceHit> {
+    let (view_projection, coordinates) = sample(matrices, rect, position)?;
+    super::surface_pick::surface_pick(
+        DrawScene::from_frame(frame),
+        meshes,
+        view_projection,
+        coordinates,
+        |_| false,
+    )
+}
+
 fn framed_camera_in<'a>(
     draw: DrawScene<'_>,
     mesh_owner_ids: &std::collections::HashSet<&str>,

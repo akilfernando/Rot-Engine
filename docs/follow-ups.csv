@@ -1095,3 +1095,8 @@ Audio,not verified,"P5B-258 figures (a drop of 12 dB and a 500 Hz cutoff at full
 2D,not verified,"Pixel Size and Snap to Pixels with split-screen cameras or render texture cameras are not tested; only a single game camera is",P5B-257,small,open
 2D,flaw,"The platformer's runner-sheet.png keeps smooth texture filtering, so at Pixel Size the runner's edges blend inside game pixels; its texture filter could be Pixel",P5B-257,small,open
 2D,not verified,"P5B-257 choices (a small window shows the picture scaled down and blended; the Canvas draws at window resolution) are a helper's, not a creator's",P5B-257,small,open
+Scene view,not verified,"Nobody has saved and gone back to a Scene view, or measured a distance, by hand; only tests and injected events have",P5B-259,user,open
+Scene view,flaw,"An older editor that rewrites scene-views/<hash>.json keeps hidden and locked objects but drops the remembered camera and saved views",P5B-259,small,open
+Scene view,left out,"Measure offers no vertex snap during Play; points sit on the running game's surfaces only",P5B-259,small,open
+Scene view,left out,"The camera is written on scene switch, close and quit, and on the first frame after the view has been still a second; an idle editor that then crashes keeps the older camera",P5B-259,small,open
+Scene view,flaw,"Measure places no point on the back of a one-sided surface, so the outside of a room's walls cannot be measured; found on rot-yard",P5B-259,small,open

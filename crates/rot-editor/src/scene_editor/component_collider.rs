@@ -5,6 +5,8 @@ pub(super) mod foliage;
 mod outlines;
 #[path = "physics_debug_overlay.rs"]
 pub(super) mod physics_debug_overlay;
+#[path = "scene_measure.rs"]
+pub(super) mod scene_measure;
 #[path = "script_gizmos_paint.rs"]
 pub(super) mod script_gizmos_paint;
 #[path = "script_handles.rs"]

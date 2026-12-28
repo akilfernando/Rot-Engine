@@ -176,6 +176,8 @@ mod play_from_view;
 mod scene_drop;
 #[path = "scene_isolation.rs"]
 mod scene_isolation;
+#[path = "scene_saved_views.rs"]
+mod scene_saved_views;
 #[path = "scene_view_move.rs"]
 mod scene_view_move;
 use component_commands::{Handled, ObjectClipboard};
@@ -815,6 +817,10 @@ pub(super) struct ComponentWorkspace {
     hierarchy_layout: u64,
     parents: Vec<Option<usize>>,
     scene_view: SceneViewState,
+    /// The remembered Scene view camera and saved views (P5B-259).
+    saved_views: scene_saved_views::SavedViews,
+    /// Tools → Measure (P5B-259).
+    measure: component_collider::scene_measure::MeasureTool,
     view_flags: Vec<ViewFlags>,
     isolation: Option<scene_isolation::Isolation>,
     selection: HashSet<String>,
@@ -1179,6 +1185,8 @@ impl ComponentWorkspace {
             hierarchy_search_reveal: None,
             parents,
             scene_view: SceneViewState::default(),
+            saved_views: Default::default(),
+            measure: Default::default(),
             view_flags: Vec::new(),
             isolation: None,
             palette: None,
@@ -2346,17 +2354,22 @@ impl ComponentWorkspace {
         workspace.remember(&self.path);
         workspace.flush();
         match workspace.scene_view(&self.path) {
-            Ok(state) if !state.hidden.is_empty() || !state.locked.is_empty() => {
+            Ok(state) => {
+                let flagged = !state.hidden.is_empty() || !state.locked.is_empty();
+                self.restore_view_camera(&state);
                 self.scene_view = state;
-                self.refresh_view();
+                if flagged {
+                    self.refresh_view();
+                }
             }
-            Ok(_) => {}
             Err(error) => self.error = Some(error),
         }
         self.workspace = workspace;
     }
 
+    /// The scene is closing: its Scene view camera is remembered first.
     pub(super) fn take_workspace(&mut self) -> Workspace {
+        self.remember_view_camera();
         std::mem::replace(&mut self.workspace, Workspace::detached())
     }
 
@@ -4114,15 +4127,18 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::PaintFoliage => {
+                self.measure.exit();
                 self.tile_tool.exit();
                 self.toggle_foliage_tool();
                 return Handled::Done;
             }
             Action::PaintTiles | Action::EraseTiles => {
+                self.measure.exit();
                 self.toggle_tile_tool(action == Action::EraseTiles);
                 return Handled::Done;
             }
             Action::SculptTerrain => {
+                self.measure.exit();
                 self.tile_tool.exit();
                 self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
@@ -4137,6 +4153,7 @@ impl ComponentWorkspace {
             #[cfg(not(target_os = "linux"))]
             Action::CreateTerrain => return Handled::Package("not available on this platform"),
             Action::SelectTool => {
+                self.measure.exit();
                 self.tile_tool.exit();
                 self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
@@ -4150,6 +4167,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Move | Action::Rotate | Action::Scale => {
+                self.measure.exit();
                 self.tile_tool.exit();
                 self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
@@ -4165,6 +4183,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::SnapSelectionToSurface => {
+                self.measure.exit();
                 if self.transform_tool.surface_armed {
                     self.transform_tool.cancel_surface();
                 } else if self.can_snap_to_surface() {
@@ -4181,6 +4200,11 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::SnapVertexToVertex => {
+                // While measuring, the vertex snap key snaps the points.
+                if self.measure.active() {
+                    self.measure.toggle_vertex();
+                    return Handled::Done;
+                }
                 if self.transform_tool.vertex_armed {
                     self.transform_tool.cancel_surface();
                 } else if self.can_snap_to_surface() {
@@ -4432,6 +4456,30 @@ impl ComponentWorkspace {
                 self.move_selection_to_view(action);
                 return Handled::Done;
             }
+            Action::SaveView => {
+                self.begin_save_view();
+                return Handled::Done;
+            }
+            Action::Measure => {
+                if self.measure.active() {
+                    self.measure.exit();
+                } else {
+                    self.tile_tool.exit();
+                    self.foliage_tool.exit();
+                    #[cfg(target_os = "linux")]
+                    self.terrain_tool.exit();
+                    self.transform_tool.cancel_surface();
+                    self.collider_tool.exit();
+                    self.measure.enter();
+                }
+                return Handled::Done;
+            }
+            Action::GoToView1 | Action::GoToView2 | Action::GoToView3 | Action::GoToView4 => {
+                if let Err(error) = self.go_to_view(go_to_view_index(action)) {
+                    self.error = Some(error);
+                }
+                return Handled::Done;
+            }
             Action::ShadingLit => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Lit;
                 return Handled::Done;
@@ -4667,6 +4715,16 @@ impl ComponentWorkspace {
         if clicked {
             self.command_from_ui(ui.ctx(), action);
         }
+    }
+}
+
+/// The saved view Go to View 1–4 opens.
+fn go_to_view_index(action: Action) -> usize {
+    match action {
+        Action::GoToView1 => 0,
+        Action::GoToView2 => 1,
+        Action::GoToView3 => 2,
+        _ => 3,
     }
 }
 
@@ -5008,6 +5066,12 @@ impl ComponentWorkspace {
         let mut view_items = self.view_move_commands();
         view_items.extend(self.view_preset_commands());
         let mut view_action = None;
+        let saved_views = component_chrome::SavedViewsMenu {
+            names: self.saved_view_names(),
+            refusal: self.views_refusal(),
+            save_refusal: self.save_view_refusal(),
+        };
+        let mut view_request = None;
         let mut surface = rot_render::allocate_viewport_with_menus(
             ui,
             scene,
@@ -5020,10 +5084,13 @@ impl ComponentWorkspace {
                         ui,
                         &self.workspace,
                         &mut tool,
-                        tools_enabled,
-                        surface_tool_enabled,
-                        sculpt_tool_enabled,
-                        tiles_tool_enabled,
+                        component_chrome::ToolMenuEnabled {
+                            tools: tools_enabled,
+                            surface: surface_tool_enabled,
+                            sculpt: sculpt_tool_enabled,
+                            tiles: tiles_tool_enabled,
+                            measure: !blocked,
+                        },
                     );
                 },
                 diagnostics: &mut |ui| {
@@ -5039,6 +5106,7 @@ impl ComponentWorkspace {
                 },
                 view_commands: &mut |ui| {
                     view_command_items(ui, &self.workspace, &view_items, &mut view_action);
+                    saved_views.show(ui, &self.workspace, &mut view_request);
                 },
                 projection_label: Action::Projection.label(),
                 cycle_shading_label: Action::ShadingCycle.label(),
@@ -5071,8 +5139,11 @@ impl ComponentWorkspace {
             self.scene_clipboard_focus = true;
         }
         self.viewport_aspect = rect.is_positive().then(|| rect.width() / rect.height());
+        // Measure owns a plain primary press, so it starts no box selection.
         surface.input_owned = self.viewport_edit_active()
-            || (self.transform_tool.surface_armed || self.transform_tool.vertex_owns_press())
+            || (self.transform_tool.surface_armed
+                || self.transform_tool.vertex_owns_press()
+                || self.measure.active())
                 && ui.input(|input| {
                     input.pointer.primary_down()
                         && viewport_transform::surface_primary_is_plain(input)
@@ -5282,12 +5353,14 @@ impl ComponentWorkspace {
             || self.palette.is_some()
             || self.runtime.in_play_mode()
             || self.current_animation_preview().is_some();
+        // Measure only reads: handles, gizmos and icons take no click.
+        let measuring = self.measure.active();
         let marker = editing
             .then(|| {
                 self.draw_component_markers(
                     ui,
                     &interaction,
-                    !edit_blocked && !self.authored_edit_pending(),
+                    !edit_blocked && !measuring && !self.authored_edit_pending(),
                 )
             })
             .flatten();
@@ -5323,7 +5396,7 @@ impl ComponentWorkspace {
         let (moving, collider_hovered, handle_hovered) = self.scene_pointer_tools(
             ui,
             &interaction,
-            edit_blocked,
+            edit_blocked || measuring,
             gizmos_shown,
             editing,
             frame.as_ref(),
@@ -5336,6 +5409,8 @@ impl ComponentWorkspace {
             sculpting || (!moving && self.draw_foliage_tool(ui, &interaction, edit_blocked));
         let sculpting =
             sculpting || (!moving && self.draw_tile_tool(ui, &interaction, edit_blocked));
+        let sculpting =
+            sculpting || (!moving && self.draw_measure(ui, &interaction, blocked, frame.as_ref()));
         let marker_owner = marker
             .filter(|_| {
                 !moving
@@ -5351,6 +5426,7 @@ impl ComponentWorkspace {
             self.camera_authoring
                 .submit_scene_view(self.navigation.camera, &interaction);
         }
+        self.settle_view_camera(&ctx);
         if std::mem::take(&mut self.navigation.capture_camera_requested) {
             self.begin_camera_capture();
         }
@@ -5404,6 +5480,9 @@ impl ComponentWorkspace {
         self.draw_isolation_notice(ui, rect);
         if let Some(action) = tool {
             self.command_from_ui(&ctx, action);
+        }
+        if let Some(request) = view_request {
+            self.apply_view_request(request);
         }
         painted
     }
@@ -6167,6 +6246,7 @@ impl ComponentWorkspace {
             || self.scene_picker.is_some()
             || self.new_scene.is_some()
             || self.save_layout_open()
+            || self.view_dialog_open()
             || build_open
             || publishing
             || self.surface_edit_pending()
@@ -6345,6 +6425,12 @@ impl ComponentWorkspace {
                             | Action::CollapseAll
                             | Action::MoveToView
                             | Action::AlignWithView
+                            | Action::SaveView
+                            | Action::GoToView1
+                            | Action::GoToView2
+                            | Action::GoToView3
+                            | Action::GoToView4
+                            | Action::Measure
                             | Action::FindObjects
                             | Action::FindContent
                             | Action::ToggleScene
@@ -6450,6 +6536,15 @@ impl ComponentWorkspace {
                         && (action != Action::ExitIsolation || self.isolating())
                         && (!matches!(action, Action::MoveToView | Action::AlignWithView)
                             || self.view_move_refusal(action).is_none())
+                        && (action != Action::SaveView || self.save_view_refusal().is_none())
+                        && (!matches!(
+                            action,
+                            Action::GoToView1
+                                | Action::GoToView2
+                                | Action::GoToView3
+                                | Action::GoToView4
+                        ) || self.views_refusal().is_none()
+                            && self.scene_view.views.len() > go_to_view_index(action))
                         && (action != Action::PlayFromSceneView
                             || self.play_from_view_refusal().is_none())
                         && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())
@@ -6576,6 +6671,7 @@ impl ComponentWorkspace {
             return Some(document);
         }
         self.show_save_layout(&ctx, escape_pressed);
+        self.show_view_dialog(&ctx, escape_pressed);
         #[cfg(any(target_os = "linux", windows))]
         if self
             .scene_picker
@@ -6770,6 +6866,7 @@ impl ComponentWorkspace {
                         || self.scene_picker.is_some()
                         || self.new_scene.is_some()
                         || self.save_layout_open()
+                        || self.view_dialog_open()
                         || self.project_settings.is_some()
                         || self.palette.is_some()
                         || self.runtime.input_owned(),

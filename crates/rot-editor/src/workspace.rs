@@ -16,10 +16,150 @@ pub use script_shortcuts::ScriptShortcutRow;
 const MAX_SETTINGS_BYTES: usize = 64 * 1024;
 const MAX_WORKSPACE_BYTES: usize = 1024 * 1024;
 
+/// Editor data for one scene, kept in `scene-views/<hash>.json` beside the
+/// preferences and never in the scene file. Each field is optional on read
+/// and a field this version does not know is ignored, so files written by
+/// an older or a newer editor still load.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct SceneViewState {
+    #[serde(default)]
     pub hidden: BTreeSet<String>,
+    #[serde(default)]
     pub locked: BTreeSet<String>,
+    /// Where the Scene view was looking when the scene was last left. An
+    /// unreadable or invalid camera reads as none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "stored_camera::write",
+        deserialize_with = "stored_camera::read"
+    )]
+    pub camera: Option<rot_render::CameraState>,
+    /// Saved views, in menu order: the first four have Go to View 1–4.
+    /// Unreadable, invalid, repeated or extra entries are dropped.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "stored_camera::write_views",
+        deserialize_with = "stored_camera::read_views"
+    )]
+    pub views: Vec<SavedView>,
+}
+
+/// The most saved views a scene keeps.
+pub(super) const MAX_SAVED_VIEWS: usize = 10;
+/// The longest saved view name, in characters.
+pub(super) const MAX_VIEW_NAME_CHARS: usize = 40;
+
+/// A named Scene view camera.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct SavedView {
+    pub name: String,
+    pub camera: rot_render::CameraState,
+}
+
+/// The trimmed view name, or None when it is empty or too long.
+pub(super) fn view_name(name: &str) -> Option<&str> {
+    let name = name.trim();
+    (1..=MAX_VIEW_NAME_CHARS)
+        .contains(&name.chars().count())
+        .then_some(name)
+}
+
+/// Serde for the cameras in `SceneViewState`: `{"target":[x,y,z],"yaw",
+/// "pitch","distance","orthographic"}`, read leniently.
+mod stored_camera {
+    use super::{view_name, SavedView, MAX_SAVED_VIEWS};
+    use rot_render::CameraState;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde_json::Value;
+
+    #[derive(Serialize, Deserialize)]
+    struct Camera {
+        target: [f32; 3],
+        yaw: f32,
+        pitch: f32,
+        distance: f32,
+        orthographic: bool,
+    }
+
+    #[derive(Serialize)]
+    struct View<'a> {
+        name: &'a str,
+        camera: Camera,
+    }
+
+    fn record(camera: CameraState) -> Camera {
+        Camera {
+            target: camera.target,
+            yaw: camera.yaw,
+            pitch: camera.pitch,
+            distance: camera.distance,
+            orthographic: camera.orthographic,
+        }
+    }
+
+    fn valid(value: Value) -> Option<CameraState> {
+        let camera = Camera::deserialize(value).ok()?;
+        let state = CameraState {
+            target: camera.target,
+            yaw: camera.yaw,
+            pitch: camera.pitch,
+            distance: camera.distance,
+            orthographic: camera.orthographic,
+        };
+        state.is_valid().then_some(state)
+    }
+
+    pub fn write<S: Serializer>(camera: &Option<CameraState>, out: S) -> Result<S::Ok, S::Error> {
+        camera.map(record).serialize(out)
+    }
+
+    pub fn read<'de, D: Deserializer<'de>>(input: D) -> Result<Option<CameraState>, D::Error> {
+        Ok(valid(Value::deserialize(input)?))
+    }
+
+    pub fn write_views<S: Serializer>(views: &[SavedView], out: S) -> Result<S::Ok, S::Error> {
+        out.collect_seq(views.iter().map(|view| View {
+            name: &view.name,
+            camera: record(view.camera),
+        }))
+    }
+
+    pub fn read_views<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<SavedView>, D::Error> {
+        let Value::Array(entries) = Value::deserialize(input)? else {
+            return Ok(Vec::new());
+        };
+        let mut views: Vec<SavedView> = Vec::new();
+        for mut entry in entries {
+            if views.len() == MAX_SAVED_VIEWS {
+                break;
+            }
+            let Some(camera) = valid(entry["camera"].take()) else {
+                continue;
+            };
+            let Some(name) = entry["name"].as_str().and_then(view_name) else {
+                continue;
+            };
+            if super::same_view_name(&views, name, None) {
+                continue;
+            }
+            views.push(SavedView {
+                name: name.to_owned(),
+                camera,
+            });
+        }
+        Ok(views)
+    }
+}
+
+/// Whether a view other than `except` already uses this name, in any case.
+pub(super) fn same_view_name(views: &[SavedView], name: &str, except: Option<usize>) -> bool {
+    let name = name.to_lowercase();
+    views
+        .iter()
+        .enumerate()
+        .any(|(index, view)| Some(index) != except && view.name.to_lowercase() == name)
 }
 
 fn read_scene_view(path: &Path) -> Result<SceneViewState, String> {
@@ -192,6 +332,12 @@ pub(super) enum Action {
     CollapseAll,
     MoveToView,
     AlignWithView,
+    SaveView,
+    GoToView1,
+    GoToView2,
+    GoToView3,
+    GoToView4,
+    Measure,
 }
 /// Stored names of commands that no longer exist. A saved preferences file
 /// that still lists one loads, and the entry is dropped (U-02).
@@ -207,7 +353,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 147 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 153 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -361,6 +507,12 @@ impl Action {
         Self::CollapseAll,
         Self::MoveToView,
         Self::AlignWithView,
+        Self::SaveView,
+        Self::GoToView1,
+        Self::GoToView2,
+        Self::GoToView3,
+        Self::GoToView4,
+        Self::Measure,
     ];
     /// Title Case menu label (UX-STANDARDS §8). `name` stays the stored id.
     pub fn label(self) -> &'static str {
@@ -518,6 +670,12 @@ impl Action {
             Self::CollapseAll => Text::HierarchyCollapseAll.plain(),
             Self::MoveToView => Text::MoveToView.plain(),
             Self::AlignWithView => Text::AlignWithView.plain(),
+            Self::SaveView => Text::SaveView.plain(),
+            Self::GoToView1 => Text::GoToView1.plain(),
+            Self::GoToView2 => Text::GoToView2.plain(),
+            Self::GoToView3 => Text::GoToView3.plain(),
+            Self::GoToView4 => Text::GoToView4.plain(),
+            Self::Measure => Text::Measure.plain(),
         }
     }
     pub fn name(self) -> &'static str {
@@ -675,6 +833,12 @@ impl Action {
             Self::CollapseAll => "Collapse all",
             Self::MoveToView => "Move to view",
             Self::AlignWithView => "Align with view",
+            Self::SaveView => "Save view",
+            Self::GoToView1 => "Go to view 1",
+            Self::GoToView2 => "Go to view 2",
+            Self::GoToView3 => "Go to view 3",
+            Self::GoToView4 => "Go to view 4",
+            Self::Measure => "Measure",
         }
     }
 }
@@ -891,7 +1055,6 @@ pub(super) struct Preferences {
     pub recent: Vec<PathBuf>,
     /// Most recently opened scene per project directory, newest first.
     pub projects: Vec<PathBuf>,
-    pub cameras: Vec<(PathBuf, rot_render::CameraState)>,
     pub bindings: Vec<Binding>,
     pub external_editor: crate::behavior_files::LaunchSpec,
     pub theme: crate::editor_theme::ThemeChoice,
@@ -977,6 +1140,12 @@ impl Default for Preferences {
             (Action::PreviousPanel, Key::F6, false, true),
             (Action::IsolateSelection, Key::H, false, true),
             (Action::MaximizePanel, Key::Space, false, true),
+            // Saved views: digits 1, 3, 5, 7 and 0 are the view presets
+            // and Shift with a digit types a symbol, so Shift+F1 to F4.
+            (Action::GoToView1, Key::F1, false, true),
+            (Action::GoToView2, Key::F2, false, true),
+            (Action::GoToView3, Key::F3, false, true),
+            (Action::GoToView4, Key::F4, false, true),
         ];
         Self {
             hierarchy_width: 180.0,
@@ -1007,7 +1176,6 @@ impl Default for Preferences {
             movement_speed: 4.0,
             recent: Vec::new(),
             projects: Vec::new(),
-            cameras: Vec::new(),
             external_editor: crate::behavior_files::LaunchSpec {
                 executable: PathBuf::from("zeditor"),
                 args: vec!["--new".into(), "{workspace}".into(), "{file}:{line}".into()],
@@ -1139,6 +1307,8 @@ impl Default for Preferences {
                         Action::AlignWithView,
                         Action::ExpandAll,
                         Action::CollapseAll,
+                        Action::SaveView,
+                        Action::Measure,
                     ]
                     .into_iter()
                     .map(|action| Binding {
@@ -1191,7 +1361,7 @@ impl Preferences {
         value
     }
     fn json_without_icon_kinds(&self) -> Value {
-        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"review_each_lua_edit":self.review_each_lua_edit,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_size.aspect,"maximize_on_play":self.maximize_on_play,"mute_game_audio":self.mute_game_audio,"show_scene_icons":self.scene_icons.any(),"show_version_control":self.show_version_control,"reload_editor_scripts_on_save":self.reload_editor_scripts_on_save,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
+        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"review_each_lua_edit":self.review_each_lua_edit,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_size.aspect,"maximize_on_play":self.maximize_on_play,"mute_game_audio":self.mute_game_audio,"show_scene_icons":self.scene_icons.any(),"show_version_control":self.show_version_control,"reload_editor_scripts_on_save":self.reload_editor_scripts_on_save,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
     }
     pub(super) fn parse(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_WORKSPACE_BYTES {
@@ -1259,8 +1429,9 @@ impl Preferences {
         // play_players, mute_extra_players and play_connections are
         // optional later fields. themed_wording
         // is accepted and ignored: files saved before wording became the
-        // same in every style still carry it.
-        if !(keys.len() - 21..=keys.len()).contains(&map.len())
+        // same in every style still carry it. So is cameras: the Scene
+        // view camera now lives in each scene's `scene-views` file.
+        if !(keys.len() - 23..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -1334,54 +1505,6 @@ impl Preferences {
                     .collect::<Result<Vec<_>, &str>>()?
             }
         };
-        let raw_cameras = v["cameras"]
-            .as_array()
-            .filter(|v| v.len() <= 10)
-            .ok_or("Camera context exceeds ten scenes.")?;
-        let mut cameras = Vec::with_capacity(raw_cameras.len());
-        for entry in raw_cameras {
-            let map = entry.as_object().ok_or("Invalid camera context.")?;
-            if map.len() != 6
-                || map.keys().any(|k| {
-                    !["path", "target", "yaw", "pitch", "distance", "orthographic"]
-                        .contains(&k.as_str())
-                })
-            {
-                return Err("Invalid camera context fields.".into());
-            }
-            let path = entry["path"]
-                .as_str()
-                .filter(|s| s.len() <= 4096)
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .ok_or("Invalid camera scene path.")?;
-            let target = entry["target"]
-                .as_array()
-                .filter(|v| v.len() == 3)
-                .ok_or("Invalid camera target.")?;
-            let mut xyz = [0.0; 3];
-            for (i, value) in target.iter().enumerate() {
-                xyz[i] = value.as_f64().ok_or("Invalid camera target.")? as f32;
-            }
-            let camera = rot_render::CameraState {
-                target: xyz,
-                yaw: entry["yaw"].as_f64().ok_or("Invalid camera yaw.")? as f32,
-                pitch: entry["pitch"].as_f64().ok_or("Invalid camera pitch.")? as f32,
-                distance: entry["distance"]
-                    .as_f64()
-                    .ok_or("Invalid camera distance.")? as f32,
-                orthographic: entry["orthographic"]
-                    .as_bool()
-                    .ok_or("Invalid camera projection.")?,
-            };
-            if !camera.is_valid()
-                || !recent.contains(&path)
-                || cameras.iter().any(|(old, _)| old == &path)
-            {
-                return Err("Invalid, duplicate or unrelated camera context.".into());
-            }
-            cameras.push((path, camera));
-        }
         let raw = v["bindings"]
             .as_array()
             .filter(|v| v.len() <= Action::ALL.len() + RETIRED_ACTIONS.len())
@@ -1552,7 +1675,6 @@ impl Preferences {
             movement_speed: number("movement_speed", 0.05, 1000.0)?,
             recent,
             projects,
-            cameras,
             bindings,
             external_editor,
         })
@@ -2075,27 +2197,6 @@ impl Workspace {
         *state = updated;
         Ok(())
     }
-    #[cfg(test)]
-    pub fn camera_for(&self, path: &Path) -> Option<rot_render::CameraState> {
-        self.prefs
-            .cameras
-            .iter()
-            .find(|(old, _)| old == path)
-            .map(|(_, camera)| *camera)
-    }
-    #[cfg(test)]
-    pub fn remember_camera(&mut self, path: &Path, camera: rot_render::CameraState) {
-        if !camera.is_valid()
-            || !self.prefs.recent.iter().any(|p| p == path)
-            || self.camera_for(path) == Some(camera)
-        {
-            return;
-        }
-        self.prefs.cameras.retain(|(old, _)| old != path);
-        self.prefs.cameras.insert(0, (path.to_path_buf(), camera));
-        self.prefs.cameras.truncate(10);
-        self.dirty = true;
-    }
     /// Players beside Play for the project in `root`: 1 unless set.
     pub fn play_players(&self, root: &Path) -> u8 {
         self.prefs
@@ -2129,15 +2230,6 @@ impl Workspace {
             self.flush();
         }
     }
-    /// Save adoption publishes recent-file and camera preferences together.
-    #[cfg(test)]
-    pub fn remember_saved(&mut self, path: &Path, camera: Option<rot_render::CameraState>) {
-        self.stage_recent(path);
-        if let Some(camera) = camera {
-            self.remember_camera(path, camera);
-        }
-        self.flush();
-    }
     fn stage_recent(&mut self, path: &Path) -> bool {
         if let Ok(path) = path.canonicalize() {
             if !path.to_str().is_some_and(|name| name.len() <= 4096) {
@@ -2152,9 +2244,6 @@ impl Workspace {
             self.prefs.recent.retain(|p| p != &path);
             self.prefs.recent.insert(0, path);
             self.prefs.recent.truncate(10);
-            self.prefs
-                .cameras
-                .retain(|(old, _)| self.prefs.recent.contains(old));
             self.dirty = true;
             true
         } else {
@@ -2825,7 +2914,7 @@ mod tests {
         assert!(!history.prefs.recent.contains(&first));
 
         std::fs::write(&older, "scene").unwrap();
-        workspace.remember_saved(&older, None);
+        workspace.remember(&older);
         let history = Workspace::at(Some(state));
         assert!(history.error.is_empty());
         assert_eq!(history.prefs.projects.len(), 13);
@@ -3006,32 +3095,24 @@ mod tests {
         let recent = w.prefs.recent[0].clone();
         w.remember(&recent);
         assert_eq!(w.prefs.recent.len(), 10);
-        let camera = rot_render::CameraState {
-            target: [1.0, 2.0, 3.0],
-            yaw: 0.6,
-            pitch: 0.4,
-            distance: 8.0,
-            orthographic: true,
-        };
-        w.remember_camera(&recent, camera);
-        w.persist().unwrap();
-        assert_eq!(
-            Workspace::at(Some(path.clone())).camera_for(&recent),
-            Some(camera)
-        );
         let batched = dir.path().join("scene-batched.json");
         std::fs::write(&batched, "example").unwrap();
-        w.remember_saved(&batched, Some(camera));
+        w.remember(&batched);
         let reopened = Workspace::at(Some(path.clone()));
         assert_eq!(reopened.prefs.recent[0], batched);
-        assert_eq!(reopened.camera_for(&batched), Some(camera));
-        assert_eq!(reopened.camera_for(&recent), Some(camera));
         let mut invalid_theme = w.prefs.json();
         invalid_theme["theme"] = "sepia".into();
         assert!(Preferences::parse(&serde_json::to_vec(&invalid_theme).unwrap()).is_err());
-        let mut invalid_camera = w.prefs.json();
-        invalid_camera["cameras"][0]["distance"] = (-1).into();
-        assert!(Preferences::parse(&serde_json::to_vec(&invalid_camera).unwrap()).is_err());
+        // Files from before P5B-259 kept Scene view cameras here; the key
+        // still loads, whatever it holds, and is not written again.
+        assert!(w.prefs.json().get("cameras").is_none());
+        let mut old_cameras = w.prefs.json();
+        old_cameras["cameras"] = json!([{"path":recent,"target":[1,2,3],"yaw":0.6,
+            "pitch":0.4,"distance":-1,"orthographic":true}]);
+        assert_eq!(
+            Preferences::parse(&serde_json::to_vec(&old_cameras).unwrap()).unwrap(),
+            w.prefs
+        );
         let mut oversized = w.prefs.json();
         let paths: Vec<_> = (0..10)
             .map(|n| format!("/{}-{n}", "a".repeat(4000)))
@@ -3041,14 +3122,12 @@ mod tests {
         assert!(Preferences::parse(&serde_json::to_vec(&oversized).unwrap()).is_err());
         let original = std::fs::read(&path).unwrap();
         std::fs::write(&path, b"{broken").unwrap();
-        let pending_camera = rot_render::CameraState {
-            distance: 9.0,
-            ..camera
-        };
-        w.remember_saved(&batched, Some(pending_camera));
+        let later = dir.path().join("scene-later.json");
+        std::fs::write(&later, "example").unwrap();
+        w.remember(&later);
         assert!(!w.error.is_empty());
         assert!(w.dirty);
-        assert_eq!(w.camera_for(&batched), Some(pending_camera));
+        assert_eq!(w.prefs.recent[0], later);
         assert_eq!(std::fs::read(&path).unwrap(), b"{broken");
         w.prefs.scale = 1.5;
         assert!(w.persist().is_err());
