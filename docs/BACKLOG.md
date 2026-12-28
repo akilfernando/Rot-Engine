@@ -70,6 +70,14 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-259](briefs/P5B-259.md) | Scene view: save and recall views; measure a distance | Play | in progress — Opus helper, 2026-12-28 |
 | [P5B-260](briefs/P5B-260.md) | Hierarchy: sort by name; Inspector: find a property by name | Play | ready |
 | [P5B-261](briefs/P5B-261.md) | Localization: a test language, numbers by language, a list of untranslated text | Play | ready |
+| [P5B-262](briefs/P5B-262.md) | Cameras: frame a group of targets; keep a camera inside a box | Play | ready |
+| [P5B-263](briefs/P5B-263.md) | Timeline: fade the screen, start particles, play another Timeline | Play | ready |
+| [P5B-264](briefs/P5B-264.md) | Game UI: clip to any panel; UI that sits on an object in the world | Play | ready |
+| [P5B-265](briefs/P5B-265.md) | Input: prompts that change with the device in use | Play | ready |
+| [P5B-266](briefs/P5B-266.md) | Save data: upgrade old saves, notice edited saves, write off the tick | Play | ready |
+| [P5B-267](briefs/P5B-267.md) | AI: a view cone, hearing, and choosing a spot by score | Play | ready |
+| [P5B-268](briefs/P5B-268.md) | Scripting: add and remove components while the game runs | Play | ready |
+| [P5B-269](briefs/P5B-269.md) | Lighting: choose which objects a light affects | Play | ready |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 

@@ -191,7 +191,7 @@ Lighting and shadows,Bake lighting into static scenery,Progressive Lightmapper,L
 Lighting and shadows,Get real-time bounced light,Realtime Global Illumination,Lumen,advanced,none,
 Lighting and shadows,Light from a rectangle or disc,Area Light,Rect Light,advanced,none,
 Lighting and shadows,Project a pattern through a light,Light Cookie,Light Function,advanced,none,
-Lighting and shadows,Limit which objects a light affects,Rendering Layers,Lighting Channels,advanced,none,
+Lighting and shadows,Limit which objects a light affects,Rendering Layers,Lighting Channels,advanced,none,P5B-269 planned
 Lighting and shadows,Show light shafts in fog,Volumetric Fog (HDRP),Volumetric Fog,advanced,none,
 Post-processing,Add bloom around bright areas,Bloom,Bloom,common,done,guide/look.md
 Post-processing,Choose a tonemapper,Tonemapping,Tone Mapper,common,done,Four tonemappers
@@ -246,7 +246,7 @@ Scripting,Edit a script and see the change without restarting Play,Recompile And
 Scripting,See script errors with the line and open the file there,Console stack trace,Output Log,common,done,Console Open Source and external editor arguments
 Scripting,Pause on a breakpoint and inspect variables,Visual Studio or Rider debugger,Blueprint Debugger,common,done,Window → Script Debugger; scripting.md
 Scripting,Get code completion for the engine API in an external editor,IDE IntelliSense,Visual Studio IntelliSense,common,partial,Lua Completion Files writes .luarc.json and annotations; never loaded in a language server (P5B-150)
-Scripting,Add or remove components while the game runs,AddComponent,Add Component node,advanced,none,
+Scripting,Add or remove components while the game runs,AddComponent,Add Component node,advanced,none,P5B-268 planned
 Scripting,Write performance-critical code in a compiled language,C# with Burst,C++,advanced,none,Lua only
 Physics,"Dynamic, kinematic and static bodies with mass, damping and gravity",Rigidbody,Simulate Physics,common,done,
 Physics,"Box, sphere, capsule and mesh colliders",Collider components,Simple and complex collision,common,done,
@@ -328,7 +328,7 @@ Input,Switch control sets between gameplay and menus,Action Maps,Input Mapping C
 Input,Support several gamepads for local multiplayer,PlayerInputManager,Create Local Player,common,partial,Four slots with host.gamepad(n); supplied frames only: two real pads never connected (P5B-182)
 Input,Rumble the gamepad,Gamepad.SetMotorSpeeds,Force Feedback Effect,common,partial,host.gamepad_rumble in built games; not in the editor's Play view; untried on a real controller (P5B-134)
 Input,Record input and replay it for tests,Input test fixture,,advanced,done,Play Checks replay input frames
-Input,Switch on-screen prompts when the player changes device,PlayerInput controls changed,Common Input,advanced,none,
+Input,Switch on-screen prompts when the player changes device,PlayerInput controls changed,Common Input,advanced,none,P5B-265 planned
 Input,Read touch input,Touch,Touch events,advanced,none,
 Game UI,Put a screen overlay for a HUD and menus over the game,Canvas (Screen Space),Widget Blueprint added to viewport,common,done,UiCanvas in game_ui.rs; guide scripting.md Build a game HUD
 Game UI,Anchor elements to screen edges or stretch them with the screen,Rect Transform anchors,Anchors,common,done,UiRect anchor presets
@@ -350,8 +350,8 @@ Game UI,Move between controls with keys or a gamepad,Event System navigation,Wid
 Game UI,"Animate UI elements, such as a fade or slide in",Animator on UI,Widget Animations,common,done,"UiRect move_to, resize_to, fade_to with three eases, and Opacity; no keyed UI animation (P5B-152)"
 Game UI,Style a single text with mixed colors or bold words,Rich Text tags,Rich Text Block,advanced,done,Rich Text tags for bold italic colour and size in one Text (P5B-253); bold needs a Bold Font
 Game UI,Size an element to fit its content,Content Size Fitter,Size To Content,advanced,done,Fit Width and Fit Height size a Text and with Size Parent its button (P5B-253); Texts only
-Game UI,Clip children to any panel's bounds,RectMask2D,Clip to Bounds,advanced,partial,Only a scrolling Layout Group clips
-Game UI,Show UI in the 3D world such as a bar over a character,World Space Canvas,Widget Component,advanced,partial,A script pins a Text or Image to an object with Camera:world_to_screen; no world-space canvas
+Game UI,Clip children to any panel's bounds,RectMask2D,Clip to Bounds,advanced,partial,Only a scrolling Layout Group clips; P5B-264 planned
+Game UI,Show UI in the 3D world such as a bar over a character,World Space Canvas,Widget Component,advanced,partial,A script pins a Text or Image to an object with Camera:world_to_screen; no world-space canvas; P5B-264 planned
 Cameras,Place a perspective camera and set field of view and clip planes,Camera,Camera Component,common,done,
 Cameras,Use an orthographic camera,Orthographic projection,Orthographic projection mode,common,done,
 Cameras,Zoom by changing field of view from script,Camera.fieldOfView,Set Field Of View,common,done,Camera:set_fov
@@ -370,8 +370,8 @@ Cameras,Find where a world point appears on screen,Camera.WorldToScreenPoint,Pro
 Cameras,Switch cameras when the player enters an area,Cinemachine Trigger Action,,common,done,A Camera Area box shows its camera with a blend while a target is inside (P5B-206)
 Cameras,Keep the camera aimed at a target,Cinemachine Rotation Composer,Lookat Tracking,common,done,Look At with Look At Offset and Look At Damping on Transform cameras (P5B-141)
 Cameras,Move the camera along a rail or path,Cinemachine Spline Dolly,Camera Rig Rail,advanced,done,A Path of child points and a camera that rides it by target or keyed Position (P5B-255); cameras only
-Cameras,Frame a group of targets together,Cinemachine Target Group,,advanced,none,
-Cameras,Keep the camera inside level bounds,Cinemachine Confiner,,advanced,partial,Rectangular bounds for an orthographic follow; no 3D confiner or shaped bounds (P5B-206)
+Cameras,Frame a group of targets together,Cinemachine Target Group,,advanced,none,P5B-262 planned
+Cameras,Keep the camera inside level bounds,Cinemachine Confiner,,advanced,partial,Rectangular bounds for an orthographic follow; no 3D confiner or shaped bounds (P5B-206); P5B-262 planned
 Scenes and game flow,Choose which scenes ship and which one opens first,Build Settings scene list,Game Default Map,common,done,Scenes in Build in Project Settings; play-and-build.md
 Scenes and game flow,Load another scene from script,SceneManager.LoadScene,Open Level,common,done,host.load_scene
 Scenes and game flow,Restart the current scene,SceneManager.LoadScene,Open Level,common,done,host.reload_scene
@@ -396,9 +396,9 @@ Save data,Keep saves in the user's data folder so the game can move,Application.
 Save data,Clear test saves while working in the editor,Clear All PlayerPrefs,,common,done,Edit > Clear Play Save Data; separate .rot-cache/play-saves
 Save data,Survive a crash or power loss during a save,,,common,done,lua_save.rs and save_data.rs open the last valid backup
 Save data,Save the state of objects in a level,,SaveGame property flag,common,done,host.save.objects and restore: poses switches velocities spawns and each script's on_save table (P5B-225)
-Save data,Save without stalling the frame,,Async Save Game to Slot,advanced,none,Writes at the end of the tick
-Save data,Upgrade old save files when the format changes,,Custom Version,advanced,none,By hand in Lua only
-Save data,Protect saves from editing,,,advanced,none,
+Save data,Save without stalling the frame,,Async Save Game to Slot,advanced,none,Writes at the end of the tick; P5B-266 planned
+Save data,Upgrade old save files when the format changes,,Custom Version,advanced,none,By hand in Lua only; P5B-266 planned
+Save data,Protect saves from editing,,,advanced,none,P5B-266 planned
 Save data,Sync saves to the cloud,Cloud Save,Online Subsystem User Cloud,advanced,none,
 Particles and effects,"Add an emitter with lifetime, speed, size and color",Particle System,Niagara System,common,done,guide/scene.md Add a particle effect
 Particles and effects,Set an emission rate and timed bursts,Emission module,Spawn Rate and Spawn Burst,common,done,
@@ -458,9 +458,9 @@ Navigation and AI,Ask for a path or the nearest walkable point from script,NavMe
 Navigation and AI,Build a patrol and chase without code,Unity Behavior graph,Behavior Tree,common,done,AI Controller with Move To and Wait states; Guard Patrol (P5B-76)
 Navigation and AI,Author behaviour trees with a shared blackboard,Unity Behavior graph,Behavior Tree and Blackboard,common,done,Selector Sequence checks tasks and Lua Script Task and Check nodes; typed blackboard; graph pane (P5B-246)
 Navigation and AI,See an agent's path and decision while playing,NavMeshAgent gizmos,Gameplay Debugger,common,done,"Navigation Paths overlay draws path, destination and status; Current State in the Inspector (P5B-146)"
-Navigation and AI,Let agents see and hear the player,,AI Perception,advanced,partial,Can See checks distance with no collider between; no view cone and no hearing
+Navigation and AI,Let agents see and hear the player,,AI Perception,advanced,partial,Can See checks distance with no collider between; no view cone and no hearing; P5B-267 planned
 Navigation and AI,Rebuild walkable ground at runtime when the level changes,NavMeshSurface.UpdateNavMesh,Runtime Generation: Dynamic,advanced,partial,Navigation Obstacles re-carve the ground as they move; other level changes are not seen
-Navigation and AI,Pick a spot by scoring candidates such as cover,,Environment Query System,advanced,none,
+Navigation and AI,Pick a spot by scoring candidates such as cover,,Environment Query System,advanced,none,P5B-267 planned
 Timeline and cinematics,Create a cutscene and open it in a timeline window,Timeline window and Playable Director,Level Sequence in Sequencer,common,done,Timeline component and Window → Timeline
 Timeline and cinematics,"Key an object's position, rotation and scale",Animation Track,Transform Track,common,done,guide/animation.md Move objects with a timeline
 Timeline and cinematics,Scrub and preview the sequence in the editor,Timeline preview,Sequencer scrubbing,common,done,Preview and Play Preview in Edit mode
@@ -476,10 +476,10 @@ Timeline and cinematics,Fire events that scripts receive,Signal Track,Event Trac
 Timeline and cinematics,"Play, pause, stop and seek from script",PlayableDirector.Play,Level Sequence Player Play,common,done,Timeline API in LUA-API.md
 Timeline and cinematics,Loop a sequence or hold its last frame,Wrap Mode,Loop and When Finished,common,done,Loop flag; a one-shot stops on its last key
 Timeline and cinematics,Reuse one sequence in several scenes,Timeline asset,Level Sequence asset,common,done,A .timeline.json file bound per scene by slots; the Timeline pane and Record edit its keys (P5B-192 and 230)
-Timeline and cinematics,Start a particle effect at a set time,Control Track,Niagara Track,advanced,partial,An Activation or an event that calls ParticleSystem:play; particle fields are not keyable
-Timeline and cinematics,Nest one sequence inside another,Control Track with a nested Timeline,Subsequence Track,advanced,none,
+Timeline and cinematics,Start a particle effect at a set time,Control Track,Niagara Track,advanced,partial,An Activation or an event that calls ParticleSystem:play; particle fields are not keyable; P5B-263 planned
+Timeline and cinematics,Nest one sequence inside another,Control Track with a nested Timeline,Subsequence Track,advanced,none,P5B-263 planned
 Timeline and cinematics,Render a sequence to video,Recorder,Movie Render Queue,advanced,none,
-Timeline and cinematics,Fade the screen in and out,,Fade Track,advanced,partial,A Timeline key on a full-screen Image's Opacity fades the screen; no fade track of its own
+Timeline and cinematics,Fade the screen in and out,,Fade Track,advanced,partial,A Timeline key on a full-screen Image's Opacity fades the screen; no fade track of its own; P5B-263 planned
 Build and platforms,Choose the scenes and settings that go into a build,Build Profiles,Project Settings Packaging,common,done,Project Settings > Build; play-and-build.md
 Build and platforms,Build a runnable desktop game,Build,Package Project,common,done,File > Build; folder or archive
 Build and platforms,Build and launch the game in one step,Build And Run,Launch,common,done,File > Build and Run
