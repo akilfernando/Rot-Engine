@@ -88,7 +88,7 @@ impl Saves {
     fn session(&self) -> SceneSession {
         let store = SaveStore::for_game(&self.base, "Game")
             .unwrap()
-            .with_rules(self.settings.rules());
+            .with_rules(self.settings.rules("Game"));
         SceneSession::new(vec![("saves".into(), "saves".into())], "saves".into())
             .with_save_store(store)
     }
@@ -126,10 +126,10 @@ impl Play {
     }
 }
 
-const OLD: &str = include_str!("../../rot-support/src/testdata/default.json");
-const OLD_BACKUP: &str = include_str!("../../rot-support/src/testdata/default.json.bak");
-const OLD_PROFILE: &str = include_str!("../../rot-support/src/testdata/profile-2.json");
-const OLD_PROFILE_BACKUP: &str = include_str!("../../rot-support/src/testdata/profile-2.json.bak");
+const OLD: &str = include_str!("../../rot-support/tests/saves/default.json");
+const OLD_BACKUP: &str = include_str!("../../rot-support/tests/saves/default.bak.json");
+const OLD_PROFILE: &str = include_str!("../../rot-support/tests/saves/profile-2.json");
+const OLD_PROFILE_BACKUP: &str = include_str!("../../rot-support/tests/saves/profile-2.bak.json");
 
 #[test]
 fn a_project_that_sets_nothing_writes_the_files_an_earlier_editor_wrote() {
@@ -444,6 +444,105 @@ fn without_a_save_folder_nothing_is_old() {
     engine.step(&mut runtime).unwrap();
     assert_eq!(runtime.script_logs()[0].message, "time 0 version 1");
     assert_eq!(runtime.script_logs().len(), 1);
+}
+
+/// Logs what each script callback and `host.save.edited` say.
+const LISTENING: &str = r#"
+return {
+  on_save_edited = function(slot, h)
+    h.log("edited " .. slot .. " " .. tostring(h.save.edited(slot)))
+  end,
+  on_update = function(_, _, _, h)
+    h.log("coins " .. h.save.get("coins") .. " " .. tostring(h.save.edited()))
+  end,
+}"#;
+
+fn noticing_with_a_save() -> Saves {
+    let mut saves = Saves::new();
+    saves.settings.notice_edits = true;
+    saves.settings.key = "blue door".into();
+    let play = saves
+        .start(r#"return { on_start = function(_, _, h) h.save.set("coins", 10) end }"#)
+        .unwrap();
+    assert!(play.flush().is_empty());
+    saves
+}
+
+#[test]
+fn an_edited_save_loads_and_the_scripts_are_told_once() {
+    let saves = noticing_with_a_save();
+    let mut play = saves.start(LISTENING).unwrap();
+    play.step().unwrap();
+    assert_eq!(play.messages(), ["coins 10 false"]);
+
+    let written = saves.read("default.json");
+    saves.put(
+        "default.json",
+        written.replace("\"coins\":10", "\"coins\":99"),
+    );
+    let mut play = saves.start(LISTENING).unwrap();
+    play.step().unwrap();
+    assert_eq!(play.messages(), ["edited default true", "coins 99 true"]);
+    play.step().unwrap();
+    assert_eq!(play.messages(), ["coins 99 true"]);
+    assert!(play.flush().is_empty());
+
+    // The next scene of the same run is not told again.
+    let session = play.runtime.scene_session_for("saves".into());
+    let runtime = play
+        .engine
+        .reset_component_with_session(&scene(LISTENING), 0, false, session)
+        .unwrap();
+    play.runtime = runtime;
+    play.step().unwrap();
+    assert_eq!(play.messages(), ["coins 99 true"]);
+}
+
+#[test]
+fn an_edit_waits_for_a_script_that_asks_to_hear_of_it() {
+    let saves = noticing_with_a_save();
+    let written = saves.read("default.json");
+    saves.put("default.json", written.replace("10", "11"));
+    let quiet = r#"return { on_update = function(_, _, _, h) h.save.get("coins") end }"#;
+    let mut play = saves.start(quiet).unwrap();
+    play.step().unwrap();
+    let session = play.runtime.scene_session_for("saves".into());
+    play.runtime = play
+        .engine
+        .reset_component_with_session(&scene(LISTENING), 0, false, session)
+        .unwrap();
+    play.step().unwrap();
+    assert_eq!(play.messages(), ["edited default true", "coins 11 true"]);
+    // An error in the callback is the script's, as in any other.
+    let mut play = saves
+        .start(r#"return { on_save_edited = function(slot) error("no " .. slot) end }"#)
+        .unwrap();
+    let error = play.step().unwrap_err();
+    assert!(error.message.contains("no default"), "{}", error.message);
+}
+
+#[test]
+fn a_save_with_no_check_value_is_not_edited_and_gets_one_when_written() {
+    let mut saves = Saves::new();
+    saves.settings.notice_edits = true;
+    saves.put(
+        "default.json",
+        r#"{"format":"rot-save","version":1,"data":{"coins":3}}"#,
+    );
+    let mut play = saves
+        .start(&LISTENING.replace("h.log(\"coins", "h.save.set(\"n\", 1) h.log(\"coins"))
+        .unwrap();
+    play.step().unwrap();
+    assert_eq!(play.messages(), ["coins 3 false"]);
+    assert!(play.flush().is_empty());
+    assert!(saves
+        .read("default.json")
+        .starts_with(r#"{"format":"rot-save","version":2,"check":""#));
+    // A changed Save Key makes it one from elsewhere.
+    saves.settings.key = "new".into();
+    let mut play = saves.start(LISTENING).unwrap();
+    play.step().unwrap();
+    assert_eq!(play.messages(), ["edited default true", "coins 3 true"]);
 }
 
 /// Tick time with a 4 MiB slot changed every tick. Figures only: run with

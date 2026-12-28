@@ -1552,7 +1552,9 @@ fn tools() -> Value {
                 json!("Draw the game at exactly this size, shown in whole-number steps.");
             let saves = object_schema(json!({
                 "version":{"type":"integer","minimum":1,"maximum":rot_support::save_data::MAX_SAVE_VERSION,
-                    "description":"The Save Version each save records. Raise it when saves change shape; a host.save.on_upgrade function updates older ones."}
+                    "description":"The Save Version each save records. Raise it when saves change shape; a host.save.on_upgrade function updates older ones."},
+                "notice_edits":{"type":"boolean","description":"Write a check value with each save, so host.save.edited and on_save_edited tell scripts of a save changed by hand. It notices casual edits and is not security."},
+                "key":{"type":"string","maxLength":rot_support::save_data::MAX_SAVE_KEY_BYTES,"description":"Text mixed into the check value. It ships in the game; changing it makes older saves count as edited."}
             }), vec![]);
             properties.insert("profile".into(), object_schema(json!({
                 "title":{"type":"string","minLength":1,"maxLength":128},

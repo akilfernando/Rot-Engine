@@ -1123,9 +1123,9 @@ fn packaged_save_survives_player_restart_using_project_identity() {
 }
 
 /// Release 1 of a packaged game saves; release 2, with a higher Save
-/// Version, upgrades that save once.
+/// Version, upgrades that save once and notices one changed by hand.
 #[test]
-fn a_packaged_games_next_release_upgrades_the_save_once() {
+fn a_packaged_games_next_release_upgrades_the_save_once_and_notices_an_edit() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().canonicalize().unwrap();
     let data = root.join("data");
@@ -1182,13 +1182,29 @@ fn a_packaged_games_next_release_upgrades_the_save_once() {
             end)
             h.log("Best " .. h.save.get("best_ms") .. " at version " .. h.save.version())
         end,
+        on_save_edited = function(slot, h) h.log("Edited " .. slot) end,
     }"#;
-    let first = run(2, json!({"version": 4}), next);
+    let saves = json!({"version": 4, "notice_edits": true, "key": "blue door"});
+    let first = run(2, saves.clone(), next);
     assert!(first.contains("Upgrade default from 1"), "{first}");
     assert!(first.contains("Best 61500.0 at version 4"), "{first}");
-    let second = run(2, json!({"version": 4}), next);
+    assert!(!first.contains("Edited default"), "{first}");
+    let second = run(2, saves.clone(), next);
     assert!(!second.contains("Upgrade default"), "{second}");
+    assert!(!second.contains("Edited default"), "{second}");
     assert!(second.contains("Best 61500.0 at version 4"), "{second}");
+
+    let data = if cfg!(target_os = "macos") {
+        root.join("Library/Application Support")
+    } else {
+        data.clone()
+    };
+    let file = data.join("Upgraded Game/saves/default.json");
+    let written = fs::read_to_string(&file).unwrap();
+    fs::write(&file, written.replace("61500", "10")).unwrap();
+    let third = run(2, saves, next);
+    assert!(third.contains("Best 10.0 at version 4"), "{third}");
+    assert!(third.contains("Edited default"), "{third}");
 }
 
 fn clip_json(end: f32) -> String {

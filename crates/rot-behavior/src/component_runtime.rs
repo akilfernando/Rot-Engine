@@ -818,6 +818,8 @@ mod component_net_messages;
 mod component_object_loads;
 #[path = "component_particle_hits.rs"]
 mod component_particle_hits;
+#[path = "component_save_edits.rs"]
+mod component_save_edits;
 #[path = "component_tree_scripts.rs"]
 mod component_tree_scripts;
 use component_lifecycle::run_lifecycle_changes;
@@ -5177,6 +5179,23 @@ impl Engine {
                     modules,
                     callback,
                     next,
+                    &mut staged_transforms,
+                )?;
+            }
+        }
+        // A save changed outside the game is told once, whoever read it.
+        if let (true, Some(modules), Some(callback)) =
+            (advance, modules.as_deref_mut(), callback.as_ref())
+        {
+            let edited = callback.snapshot().scene.untold_save_edits();
+            if !edited.is_empty() {
+                had_load_writes |= component_save_edits::dispatch(
+                    self,
+                    world,
+                    modules,
+                    callback,
+                    next,
+                    edited,
                     &mut staged_transforms,
                 )?;
             }

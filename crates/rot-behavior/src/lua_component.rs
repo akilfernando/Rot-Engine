@@ -1441,6 +1441,8 @@ pub(super) struct Module {
     /// `on_load(transform, properties, data, host)`: what `on_save`
     /// returned, handed back by `host.save.restore`.
     on_load: Option<Function>,
+    /// `on_save_edited(slot, host)`: a save's check value did not match.
+    pub(super) on_save_edited: Option<Function>,
     pub(super) host: Table,
     pub(super) props: Table,
     /// What other scripts reach through `Script:call` and `Script.properties`.
@@ -6867,6 +6869,7 @@ impl Engine {
             let on_carry: Option<Function> = module.raw_get("on_carry")?;
             let on_save: Option<Function> = module.raw_get("on_save")?;
             let on_load: Option<Function> = module.raw_get("on_load")?;
+            let on_save_edited: Option<Function> = module.raw_get("on_save_edited")?;
             let functions = script_calls::offered_functions(&self.lua, module)?;
             if start.is_none()
                 && on_enable.is_none()
@@ -6887,6 +6890,7 @@ impl Engine {
                 && on_carry.is_none()
                 && on_save.is_none()
                 && on_load.is_none()
+                && on_save_edited.is_none()
                 && functions.is_none()
             {
                 return Ok(None);
@@ -6926,6 +6930,7 @@ impl Engine {
                 on_late_update,
                 on_carry,
                 on_load,
+                on_save_edited,
                 host,
                 props,
                 call,

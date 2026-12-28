@@ -520,6 +520,22 @@ stays as it was and the Console says so. See
 To try it, play and save at version 1, press **Stop**, raise **Save
 Version**, add the function and press **Play**.
 
+### Notice a save changed by hand
+
+**Notice Edited Saves** in **Edit → Project Settings → Player** adds a
+check value to each save. A save whose data no longer matches still loads,
+`host.save.edited(slot)` returns true and scripts that define
+`on_save_edited(slot, host)` are called, so the game can, for example, keep
+that profile off its high score table. **Save Key** is optional text mixed
+into the check.
+
+This notices casual edits, such as a number changed in a text editor. It
+is not security: the key ships inside the game, and a player who wants to
+can make a file that passes. Do not rely on it for anything that matters
+to other players. Turning it on, or raising Save Version above 1, writes
+saves in a newer file format that builds made before these settings do not
+read. See [Noticing edited saves](../LUA-API.md#noticing-edited-saves).
+
 ### Save the objects in a level
 
 `host.save.objects("level", "crate")` saves every object with the

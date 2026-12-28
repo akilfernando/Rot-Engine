@@ -1,6 +1,7 @@
 //! Save Data in Project Settings: each edit is one Undo step, and a Play
 //! started from the editor follows it.
 use super::Rig;
+use crate::scene_editor::component_field;
 use crate::scene_editor::project_settings::ProjectPage;
 use crate::strings::Text;
 use crate::workspace::Action;
@@ -48,6 +49,33 @@ fn save_version_is_set_in_project_settings_one_undo_step_at_a_time() {
     assert!(saves(&rig).is_default());
     rig.editor.command(Action::Undo);
     assert_eq!(saves(&rig).version, 3);
+    rig.editor.command(Action::Undo);
+    assert!(saves(&rig).is_default());
+}
+
+#[test]
+fn notice_edited_saves_turns_on_the_save_key() {
+    let mut rig = Rig::new(|_| {});
+    open(&mut rig);
+    let toggle = component_field::test_field(&rig.ctx, Text::PlayerNoticeEdits).unwrap();
+    rig.ctx.memory_mut(|memory| memory.request_focus(toggle));
+    rig.frame(vec![]);
+    rig.key(egui::Key::Space);
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    assert!(saves(&rig).notice_edits);
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::PlayerNoticeEdits.plain())
+    );
+    type_and_enter(&mut rig, Text::PlayerSaveKey, "blue door");
+    assert_eq!(saves(&rig).key, "blue door");
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::PlayerSaveKey.plain())
+    );
+    rig.editor.command(Action::Undo);
+    assert_eq!(saves(&rig).key, "");
     rig.editor.command(Action::Undo);
     assert!(saves(&rig).is_default());
 }

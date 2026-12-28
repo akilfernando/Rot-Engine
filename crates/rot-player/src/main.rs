@@ -638,7 +638,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         .ok_or_else(|| "No absolute per-user application data directory is available.".to_owned())
         .and_then(|base| {
             rot_support::save_data::SaveStore::for_game(&base, &game_name)
-                .map(|store| store.with_rules(manifest.player.saves.rules()))
+                .map(|store| store.with_rules(manifest.player.saves.rules(&game_name)))
                 .map_err(|error| error.to_string())
         });
     // A headless run never opens a window, so it never reads this.

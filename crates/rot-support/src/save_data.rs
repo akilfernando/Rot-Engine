@@ -1,7 +1,8 @@
 //! Bounded, versioned game saves and isolated editor Play saves.
 use crate::platform::save_files::SaveDirectory;
 pub use crate::save_format::{
-    validate_size, SaveRules, SaveSettings, FIRST_SAVE_VERSION, MAX_SAVE_VERSION,
+    validate_size, SaveRules, SaveSettings, FIRST_SAVE_VERSION, MAX_SAVE_KEY_BYTES,
+    MAX_SAVE_VERSION,
 };
 use crate::save_format::{Decoded, MAX_FILE_BYTES};
 use sha2::{Digest, Sha256};
@@ -98,6 +99,8 @@ pub struct LoadedSlot {
     /// The Save Version that wrote the slot, or the project's for a slot
     /// with nothing in it.
     pub version: u32,
+    /// The project notices edits and the slot's check value does not match.
+    pub edited: bool,
     pub revision: SlotRevision,
     pub recovery: Option<Recovery>,
     /// The accepted runtime can quarantine an empty slot without saving data.
@@ -123,7 +126,7 @@ struct SaveFile {
 }
 
 impl SaveFile {
-    fn read(directory: &SaveDirectory, name: &str) -> io::Result<Self> {
+    fn read(directory: &SaveDirectory, name: &str, rules: &SaveRules) -> io::Result<Self> {
         let Some(bytes) = directory.read(name, MAX_FILE_BYTES)? else {
             return Ok(Self::default());
         };
@@ -133,7 +136,7 @@ impl SaveFile {
                 ..Self::default()
             });
         }
-        let data = crate::save_format::decode(&bytes);
+        let data = crate::save_format::decode(&bytes, rules);
         Ok(Self {
             revision: FileRevision::Present(Sha256::digest(&bytes).into()),
             bytes,
@@ -193,6 +196,7 @@ impl SaveStore {
         LoadedSlot {
             data: SaveMap::new(),
             version: self.rules.version,
+            edited: false,
             revision: SlotRevision::default(),
             recovery: None,
             needs_quarantine: false,
@@ -204,7 +208,7 @@ impl SaveStore {
         let Some(directory) = SaveDirectory::open(&self.root, false)? else {
             return Ok(self.empty());
         };
-        let (primary, backup) = read_pair(&directory, &id)?;
+        let (primary, backup) = read_pair(&directory, &id, &self.rules)?;
         let recovery = if primary.data.is_some() {
             None
         } else if backup.data.is_some() {
@@ -217,10 +221,12 @@ impl SaveStore {
         let found = primary.data.or(backup.data).unwrap_or(Decoded {
             data: SaveMap::new(),
             version: self.rules.version,
+            edited: false,
         });
         Ok(LoadedSlot {
             data: found.data,
             version: found.version,
+            edited: found.edited,
             revision: SlotRevision {
                 primary: primary.revision,
                 backup: backup.revision,
@@ -259,11 +265,11 @@ impl SaveStore {
         version: u32,
     ) -> io::Result<()> {
         let id = slot_id(name)?;
-        let bytes = crate::save_format::encode(data, version)?;
+        let bytes = crate::save_format::encode(data, version, &self.rules)?;
         let directory = SaveDirectory::open(&self.root, true)?
             .ok_or_else(|| io::Error::from(ErrorKind::NotFound))?;
         let _lock = directory.lock()?;
-        let (primary, backup) = read_pair(&directory, &id)?;
+        let (primary, backup) = read_pair(&directory, &id, &self.rules)?;
         if primary.revision != revision.primary || backup.revision != revision.backup {
             return Err(changed_since_loaded());
         }
@@ -312,7 +318,7 @@ impl SaveStore {
             .filter_map(|name| file_slot_id(name))
             .collect::<BTreeSet<_>>()
         {
-            let (primary, backup) = read_pair(&directory, id)?;
+            let (primary, backup) = read_pair(&directory, id, &self.rules)?;
             if primary.data.is_some() || backup.data.is_some() {
                 slots.insert(id.to_owned());
             }
@@ -332,7 +338,7 @@ impl SaveStore {
             return Ok(SlotRevision::default());
         };
         let _lock = directory.lock()?;
-        let (primary, backup) = read_pair(&directory, &id)?;
+        let (primary, backup) = read_pair(&directory, &id, &self.rules)?;
         if primary.revision != expected.primary || backup.revision != expected.backup {
             return Err(changed_since_loaded());
         }
@@ -390,10 +396,14 @@ fn file_slot_id(name: &str) -> Option<&str> {
     (slot_id(id).ok().as_deref() == Some(id)).then_some(id)
 }
 
-fn read_pair(directory: &SaveDirectory, slot: &str) -> io::Result<(SaveFile, SaveFile)> {
+fn read_pair(
+    directory: &SaveDirectory,
+    slot: &str,
+    rules: &SaveRules,
+) -> io::Result<(SaveFile, SaveFile)> {
     Ok((
-        SaveFile::read(directory, &format!("{slot}.json"))?,
-        SaveFile::read(directory, &format!("{slot}.json.bak"))?,
+        SaveFile::read(directory, &format!("{slot}.json"), rules)?,
+        SaveFile::read(directory, &format!("{slot}.json.bak"), rules)?,
     ))
 }
 
@@ -411,7 +421,7 @@ mod tests {
     use std::fs;
 
     fn encode(data: &SaveMap) -> io::Result<Vec<u8>> {
-        crate::save_format::encode(data, FIRST_SAVE_VERSION)
+        crate::save_format::encode(data, FIRST_SAVE_VERSION, &SaveRules::default())
     }
     use tempfile::TempDir;
 
@@ -428,11 +438,15 @@ mod tests {
     }
 
     /// Files an editor from before Save Version wrote.
-    const OLD: &[u8] = include_bytes!("testdata/default.json");
-    const OLD_BACKUP: &[u8] = include_bytes!("testdata/default.json.bak");
+    const OLD: &[u8] = include_bytes!("../tests/saves/default.json");
+    const OLD_BACKUP: &[u8] = include_bytes!("../tests/saves/default.bak.json");
 
     fn at_version(store: &SaveStore, version: u32) -> SaveStore {
-        store.clone().with_rules(SaveSettings { version }.rules())
+        let settings = SaveSettings {
+            version,
+            ..SaveSettings::default()
+        };
+        store.clone().with_rules(settings.rules("My 世界"))
     }
 
     #[test]
@@ -489,10 +503,105 @@ mod tests {
             r#"{"format":"rot-save","version":3,"data":{}}"#,
         ] {
             assert!(
-                crate::save_format::decode(bad.as_bytes()).is_none(),
+                crate::save_format::decode(bad.as_bytes(), &SaveRules::default()).is_none(),
                 "{bad}"
             );
         }
+    }
+
+    fn noticing(store: &SaveStore, version: u32, key: &str) -> SaveStore {
+        let settings = SaveSettings {
+            version,
+            notice_edits: true,
+            key: key.into(),
+        };
+        settings.validate().unwrap();
+        store.clone().with_rules(settings.rules("My 世界"))
+    }
+
+    #[test]
+    fn a_changed_byte_in_the_data_is_noticed_and_the_slot_still_loads() {
+        let (_temp, store, root) = fixture();
+        let file = root.join("default.json");
+        for version in [1, 3] {
+            let store = noticing(&store, version, "blue door");
+            let data = map(json!({"coins": 10, "name": "世界", "rate": 0.1}));
+            store
+                .write("default", &store.load("default").unwrap().revision, &data)
+                .unwrap();
+            let loaded = store.load("default").unwrap();
+            assert_eq!((loaded.version, loaded.edited), (version, false));
+            assert_eq!(loaded.data, data);
+            let written = fs::read_to_string(&file).unwrap();
+            let start = if version == 1 {
+                r#"{"format":"rot-save","version":2,"check":""#
+            } else {
+                r#"{"format":"rot-save","version":2,"save_version":3,"check":""#
+            };
+            let rest = written.strip_prefix(start).unwrap();
+            assert!(rest[..64].bytes().all(|byte| byte.is_ascii_hexdigit()));
+            assert!(rest[64..].starts_with(r#"","data":{"key":{"coins":10,"#));
+
+            fs::write(&file, written.replace("\"coins\":10", "\"coins\":90")).unwrap();
+            let edited = store.load("default").unwrap();
+            assert!(edited.edited);
+            assert_eq!(edited.data["key"]["coins"], 90);
+            assert_eq!(edited.recovery, None);
+            // Spaces are not data, but the check is over the bytes stored.
+            fs::write(&file, written.replace("\"coins\":10", "\"coins\": 10")).unwrap();
+            assert!(store.load("default").unwrap().edited);
+            // So is the version beside it.
+            if version == 3 {
+                fs::write(
+                    &file,
+                    written.replace("\"save_version\":3", "\"save_version\":2"),
+                )
+                .unwrap();
+                assert!(store.load("default").unwrap().edited);
+            }
+            // The next write by the game makes a file that matches.
+            store
+                .write("default", &store.load("default").unwrap().revision, &data)
+                .unwrap();
+            assert!(!store.load("default").unwrap().edited);
+        }
+    }
+
+    #[test]
+    fn a_missing_check_value_is_not_an_edit_and_a_changed_key_is() {
+        let (_temp, store, root) = fixture();
+        let file = root.join("default.json");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&file, OLD).unwrap();
+        let red = noticing(&store, 1, "red");
+        let loaded = red.load("default").unwrap();
+        assert!(!loaded.edited);
+        red.write("default", &loaded.revision, &loaded.data)
+            .unwrap();
+        assert!(!red.load("default").unwrap().edited);
+        assert!(noticing(&store, 1, "blue").load("default").unwrap().edited);
+        assert!(noticing(&store, 1, "").load("default").unwrap().edited);
+        // Another game's saves do not match either.
+        let settings = SaveSettings {
+            notice_edits: true,
+            key: "red".into(),
+            ..SaveSettings::default()
+        };
+        let other = store.clone().with_rules(settings.rules("Other"));
+        assert!(other.load("default").unwrap().edited);
+        // A project that does not notice edits reads the file as it is.
+        let loaded = store.load("default").unwrap();
+        assert!(!loaded.edited);
+        assert_eq!(encode(&loaded.data).unwrap(), OLD);
+        // Without its check value the file is not edited.
+        let written = fs::read_to_string(&file).unwrap();
+        let at = written.find(r#","check":""#).unwrap();
+        let end = at + r#","check":"","#.len() + 64 - 1;
+        fs::write(&file, format!("{}{}", &written[..at], &written[end..])).unwrap();
+        let loaded = red.load("default").unwrap();
+        assert!(!loaded.edited);
+        assert_eq!(loaded.recovery, None);
+        assert_eq!(encode(&loaded.data).unwrap(), OLD);
     }
 
     #[test]
@@ -500,11 +609,12 @@ mod tests {
         let (_temp, store, _root) = fixture();
         let overhead = encode(&map(json!(""))).unwrap().len();
         let exact = map(json!("a".repeat(MAX_SAVE_BYTES - overhead)));
-        let store = at_version(&store, MAX_SAVE_VERSION);
+        let store = noticing(&store, MAX_SAVE_VERSION, "key");
         store
             .write("default", &SlotRevision::default(), &exact)
             .unwrap();
-        assert_eq!(store.load("default").unwrap().data, exact);
+        let loaded = store.load("default").unwrap();
+        assert_eq!((loaded.data, loaded.edited), (exact, false));
     }
 
     #[test]

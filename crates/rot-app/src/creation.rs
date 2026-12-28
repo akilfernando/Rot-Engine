@@ -783,7 +783,7 @@ pub struct PlayerWindow {
         deserialize_with = "present_player_value"
     )]
     pub pixel_size: Option<PlayerWindowSize>,
-    /// The project's Save Version.
+    /// The project's Save Version and edited save check.
     #[serde(
         default,
         skip_serializing_if = "rot_support::save_data::SaveSettings::is_default"

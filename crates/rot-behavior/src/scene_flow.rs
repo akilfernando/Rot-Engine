@@ -658,6 +658,10 @@ impl SceneFlow {
 
     pub(super) fn commit(&mut self, mut writes: SceneWrites) {
         self.commit_preferences(std::mem::take(&mut writes.saves), &writes.bus_volume);
+        if !writes.edits_told.is_empty() {
+            Arc::make_mut(&mut self.saves.borrow_mut())
+                .edits_told(std::mem::take(&mut writes.edits_told));
+        }
         self.net.commit(std::mem::take(&mut writes.net));
         if !writes.game_vars.is_empty() {
             Arc::make_mut(&mut self.session.game_vars)
@@ -835,6 +839,8 @@ pub(super) struct SceneWrites {
     loads_taken: bool,
     /// Slots whose upgrade function is running, outermost first.
     upgrading: Vec<String>,
+    /// Edited slots this pass told the scripts about.
+    edits_told: Vec<String>,
 }
 
 pub(super) struct SceneCallback {
@@ -1046,6 +1052,22 @@ impl SceneCallback {
         Arc::make_mut(&mut saves)
             .slot_version(id)
             .map_err(mlua::Error::external)
+    }
+
+    pub(super) fn save_edited(&self, id: &str) -> mlua::Result<bool> {
+        let mut saves = self.saves.borrow_mut();
+        Arc::make_mut(&mut saves)
+            .slot_edited(id)
+            .map_err(mlua::Error::external)
+    }
+
+    pub(super) fn untold_save_edits(&self) -> Vec<String> {
+        self.saves.borrow().untold_edits()
+    }
+
+    /// The scripts heard of these edited slots; it goes with the commit.
+    pub(super) fn save_edits_told(&self, ids: Vec<String>) {
+        self.writes.borrow_mut().edits_told = ids;
     }
 
     /// The version `id` is to be upgraded from, unless it is up to date or

@@ -30,6 +30,10 @@ struct SaveSlot {
     data: Arc<SaveMap>,
     /// The Save Version the slot is at; the project's once upgraded.
     version: u32,
+    /// The file's check value did not match when it was read.
+    edited: bool,
+    /// The scripts have been told so.
+    edit_told: bool,
     /// The slot was read with an older version and nothing to upgrade it,
     /// or its upgrade failed: what was last said about it.
     upgrade_problem: Option<String>,
@@ -52,6 +56,29 @@ impl SaveSession {
         Ok(self.slot(id)?.version)
     }
 
+    /// Whether `id`'s file was changed outside the game, reading it if
+    /// nothing has. It stays so for the run, whatever the game writes.
+    pub(super) fn slot_edited(&mut self, id: &str) -> io::Result<bool> {
+        Ok(self.slot(id)?.edited)
+    }
+
+    /// Edited slots no script has been told about.
+    pub(super) fn untold_edits(&self) -> Vec<String> {
+        self.slots
+            .iter()
+            .filter(|(_, slot)| slot.edited && !slot.edit_told)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    pub(super) fn edits_told(&mut self, ids: Vec<String>) {
+        for id in ids {
+            if let Some(slot) = self.slots.get_mut(&id) {
+                slot.edit_told = true;
+            }
+        }
+    }
+
     pub(super) fn data(&mut self, id: &str) -> io::Result<&Arc<SaveMap>> {
         Ok(&self.slot(id)?.data)
     }
@@ -71,6 +98,7 @@ impl SaveSession {
                 let LoadedSlot {
                     data,
                     version,
+                    edited,
                     revision,
                     recovery,
                     needs_quarantine,
@@ -85,6 +113,7 @@ impl SaveSession {
                 entry.insert(SaveSlot {
                     data: Arc::new(data),
                     version,
+                    edited,
                     revision,
                     needs_quarantine,
                     ..SaveSlot::default()
@@ -268,6 +297,13 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
         lua.create_function(|lua, name: Value| {
             let id = named_slot(name)?;
             current_callback(lua)?.scene.save_version(&id)
+        })?,
+    )?;
+    table.raw_set(
+        "edited",
+        lua.create_function(|lua, name: Value| {
+            let id = named_slot(name)?;
+            current_callback(lua)?.scene.save_edited(&id)
         })?,
     )?;
     read_only_table(lua, &table)

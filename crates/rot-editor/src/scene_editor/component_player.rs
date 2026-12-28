@@ -8,7 +8,9 @@ use rot_app::creation::{
     PlayerQuality, PlayerWindow, PlayerWindowMode, PlayerWindowSize, DEFAULT_WINDOW_SIZE,
     MAX_PIXEL_SIZE, MAX_WINDOW_SIZE, MIN_PIXEL_SIZE, MIN_WINDOW_SIZE,
 };
-use rot_support::save_data::{SaveSettings, FIRST_SAVE_VERSION, MAX_SAVE_VERSION};
+use rot_support::save_data::{
+    SaveSettings, FIRST_SAVE_VERSION, MAX_SAVE_KEY_BYTES, MAX_SAVE_VERSION,
+};
 use sha2::{Digest, Sha256};
 use std::ops::RangeInclusive;
 
@@ -183,8 +185,16 @@ fn text_field(
                 .desired_width(width)
         })
         .labelled_by(label_id);
-        if label == Text::PlayerIcon {
-            response.on_hover_text(Text::PlayerIconHint.plain());
+        match label {
+            Text::PlayerIcon => {
+                response.on_hover_text(Text::PlayerIconHint.plain());
+            }
+            Text::PlayerSaveKey => {
+                response
+                    .on_hover_text(Text::PlayerSaveKeyHint.plain())
+                    .on_disabled_hover_text(Text::PlayerSaveKeyHint.plain());
+            }
+            _ => {}
         }
     });
     *value = (!text.is_empty()).then_some(text);
@@ -248,6 +258,22 @@ fn save_data(ui: &mut egui::Ui, saves: &mut SaveSettings) {
         FIRST_SAVE_VERSION..=MAX_SAVE_VERSION,
     )
     .on_hover_text(Text::PlayerSaveVersionHint.plain());
+    let _notice =
+        ui_kit::checkbox_row(ui, &mut saves.notice_edits, Text::PlayerNoticeEdits.plain())
+            .on_hover_text(Text::PlayerNoticeEditsHint.plain());
+    #[cfg(test)]
+    component_field::remember_test_field(ui, Text::PlayerNoticeEdits, _notice.id);
+    ui.add_enabled_ui(saves.notice_edits, |ui| {
+        let mut key = (!saves.key.is_empty()).then(|| std::mem::take(&mut saves.key));
+        text_field(
+            ui,
+            &mut key,
+            Text::PlayerSaveKey,
+            Text::PlayerSaveKeyNone,
+            MAX_SAVE_KEY_BYTES + 1,
+        );
+        saves.key = key.unwrap_or_default();
+    });
 }
 
 /// The Pixel Size row: a width and a height, both empty when it is off.
@@ -596,6 +622,10 @@ impl ComponentWorkspace {
             Text::PlayerPixelSize
         } else if player.saves.version != initial.saves.version {
             Text::PlayerSaveVersion
+        } else if player.saves.notice_edits != initial.saves.notice_edits {
+            Text::PlayerNoticeEdits
+        } else if player.saves.key != initial.saves.key {
+            Text::PlayerSaveKey
         } else {
             Text::PlayerWindowMode
         };
