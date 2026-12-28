@@ -107,8 +107,8 @@ reduction shows under Master's fader while the bell rings.
 ## Lower music while a voice plays
 
 Choose a bus in **Duck Under** to make this bus drop while that one is
-loud, as Unity's Duck Volume does. Put voice lines on a **Voice** bus and
-set Music's **Duck Under** to **Voice**: while Voice is louder than
+loud, as Unity's Duck Volume does. Put voice lines on a Voice bus and
+set Music's **Duck Under** to Voice: while Voice is louder than
 **Threshold** (-30 dB by default), Music drops by **Drop** (10 dB), taking
 **Attack** (50 ms) to go all the way down and **Release** (500 ms) to come
 back once Voice is quiet. It changes only what you hear: scripts read the
@@ -123,10 +123,10 @@ decibels its Duck is holding it down.
 
 ## Switch the whole mix with snapshots
 
-A snapshot stores the volume of every bus under a name, such as **Calm**
-or **Combat**. In **Window → Audio Mixer**, type a name under
+A snapshot stores the volume of every bus under a name, such as Calm
+or Combat. In **Window → Audio Mixer**, type a name under
 **Snapshots** and choose **Capture** (with no name it is called
-**Snapshot 1**, and capturing an existing name replaces it). **Apply**
+Snapshot 1, and capturing an existing name replaces it). **Apply**
 sets the buses to a snapshot's volumes, the name field renames it and
 **Remove** deletes it; each is one Undo step, and none can be changed
 during Play. From a script,
@@ -136,10 +136,10 @@ later `fade_bus` or `set_bus_volume` on one bus takes over that bus. A bus
 added after the snapshot was captured keeps its volume, and a bus removed
 since is passed over.
 
-In Harbor Bell, the bell plays on **Voice** and Music ducks under it by
+In Harbor Bell, the bell plays on Voice and Music ducks under it by
 9 dB, so the pier music dips while the bell rings and comes back over
-0.8 seconds. Press **B** to ring it again. **M** switches between the
-**Calm** snapshot (Music 0.6, SFX 0.5) and **Lively** (everything at 1).
+0.8 seconds. Press B to ring it again. M switches between the
+Calm snapshot (Music 0.6, SFX 0.5) and Lively (everything at 1).
 
 ## Check reverb during Play
 
