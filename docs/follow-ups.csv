@@ -1076,4 +1076,4 @@ Cameras,not verified,"P5B-255 cost (about 214 us a tick for one camera on a 64-p
 Scene view,not verified,"Nobody has saved and gone back to a Scene view, or measured a distance, by hand; only tests and injected events have",P5B-259,user,open
 Scene view,flaw,"An older editor that rewrites scene-views/<hash>.json keeps hidden and locked objects but drops the remembered camera and saved views",P5B-259,small,open
 Scene view,left out,"Measure offers no vertex snap during Play; points sit on the running game's surfaces only",P5B-259,small,open
-Scene view,left out,"The camera is written on scene switch, close, quit and a second after the view stops; a crash in that second keeps the previous camera",P5B-259,small,open
+Scene view,left out,"The camera is written on scene switch, close and quit, and on the first frame after the view has been still a second; an idle editor that then crashes keeps the older camera",P5B-259,small,open

@@ -99,7 +99,7 @@ impl ComponentWorkspace {
     }
 
     /// After each Scene view frame: write the camera once it has stayed
-    /// still, and wake the editor when that time comes.
+    /// still for a second with no button held.
     pub(super) fn settle_view_camera(&mut self, ctx: &egui::Context) {
         if self.prefab_stage.is_some() {
             return;
@@ -112,21 +112,15 @@ impl ComponentWorkspace {
             return;
         }
         let (now, held) = ctx.input(|input| (input.time, input.pointer.any_down()));
+        // No frame is asked for: a settled editor stays idle, and the next
+        // frame after the wait, or closing the scene, writes the camera.
         match self.saved_views.settle {
             Some((waiting, since)) if waiting == camera && !held => {
-                let waited = now - since;
-                if waited >= SETTLE_SECONDS {
+                if now - since >= SETTLE_SECONDS {
                     self.remember_view_camera();
-                } else {
-                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(
-                        SETTLE_SECONDS - waited,
-                    ));
                 }
             }
-            _ => {
-                self.saved_views.settle = Some((camera, now));
-                ctx.request_repaint_after(std::time::Duration::from_secs_f64(SETTLE_SECONDS));
-            }
+            _ => self.saved_views.settle = Some((camera, now)),
         }
     }
 }

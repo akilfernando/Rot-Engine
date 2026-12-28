@@ -173,8 +173,8 @@ so they cannot be selected.
 
 Each scene remembers its Scene view camera. Close the scene, switch to
 another or quit, and the scene opens again where you left it. The editor
-also writes the camera a second after you stop moving the view. A scene you
-have never opened starts with the default view.
+also writes the camera when it next draws once the view has been still for
+a second. A scene you have never opened starts with the default view.
 
 To keep a view by name, choose **View Presets → Saved Views → Save View…**,
 type a name and press **Enter**. A scene keeps up to ten saved views. Choose
