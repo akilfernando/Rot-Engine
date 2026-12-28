@@ -1102,3 +1102,4 @@ Cameras,flaw,"A blend between two cameras confined to different boxes eases in a
 Cameras,left out,"Confine To and Target Groups act only in Play; the stopped Game view and Camera Preview show the camera unheld and the group object where it was put",P5B-262,small,open
 Cameras,left out,"Confine To has no Scene view handles for the box, and cannot use a Box Collider or any other shape",P5B-262,small,open
 Cameras,left out,"Fit Group does not change the Third Person Follow arm length or an orbit's distance; only a 2D follow's size and a Look At's field of view",P5B-262,small,open
+Cameras,not verified,"The Group and Box save and restore test compares object poses, not the damped camera view or fitted size after the restore",P5B-262,small,open
