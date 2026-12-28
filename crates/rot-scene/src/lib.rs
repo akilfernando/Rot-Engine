@@ -122,6 +122,7 @@ pub use baked_lighting::{
     BakedLighting, BakedLightmap, BakedRenderer, BakedSpan, StaticRow, StaticRows,
     StaticRowsBuilder,
 };
+pub mod camera_fit;
 pub mod sprite;
 pub mod sprite_clip;
 pub mod sprite_slice;

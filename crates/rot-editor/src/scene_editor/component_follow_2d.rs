@@ -112,6 +112,7 @@ pub(super) fn fields(
         component_field::note(ui, Text::CameraFollowTarget);
     }
     let adaptive = lens.aspect_ratio.is_none();
+    let size = lens.vertical_size;
     let Some(follow) = &mut lens.follow else {
         return changed;
     };
@@ -203,5 +204,13 @@ pub(super) fn fields(
             ui.weak(Text::CameraFollowBoundsAdaptive.plain());
         }
     }
+    let group = super::component_group_fit::is_group(references, &follow.target);
+    changed |= super::component_group_fit::fields(
+        ui,
+        &mut follow.fit,
+        super::component_group_fit::Fitted::Size,
+        size,
+        group,
+    );
     changed
 }

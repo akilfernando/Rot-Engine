@@ -1124,7 +1124,8 @@ pub fn draw_matrix(transform: &Transform) -> Mat4 {
 enum RuntimeCamera {
     Transform {
         owner_index: usize,
-        lens: TransformLens,
+        /// Boxed: a lens with its follow, look and path is large.
+        lens: Box<TransformLens>,
         /// The object Look At aims at, when it has one in the scene.
         look_target: Option<usize>,
         /// The object a 2D follow keeps in view.
@@ -1477,7 +1478,7 @@ impl ComponentDrawPlan {
                             }
                             RuntimeCamera::Transform {
                                 owner_index: index,
-                                lens: lens.clone(),
+                                lens: Box::new(lens.clone()),
                                 look_target,
                                 follow_target,
                                 path: path_cameras
@@ -2010,7 +2011,7 @@ impl ComponentDrawPlan {
         match self.cameras.get(id)? {
             RuntimeCamera::Transform {
                 owner_index, lens, ..
-            } => Some((*owner_index, lens)),
+            } => Some((*owner_index, &**lens)),
             RuntimeCamera::Orbit { .. } | RuntimeCamera::Chase(_) => None,
         }
     }
@@ -2032,6 +2033,7 @@ impl ComponentDrawPlan {
                 follow_target,
                 path,
             }) => {
+                let lens: &TransformLens = lens;
                 let rotation = lens
                     .look_at()
                     .zip(*look_target)

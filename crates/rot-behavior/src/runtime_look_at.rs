@@ -16,6 +16,16 @@ fn pose_rotation(pose: &TransformCameraPose) -> Option<DQuat> {
     Some(DQuat::from_mat3(&DMat3::from_cols(right, up, -forward)).normalize())
 }
 
+/// The field of view a perspective sample drew with.
+fn drawn_fov(sample: &ChaseCameraSample) -> Option<f32> {
+    match sample.pose.projection {
+        TransformProjection::Perspective {
+            vertical_fov_degrees,
+        } => Some(vertical_fov_degrees),
+        TransformProjection::Orthographic { .. } => None,
+    }
+}
+
 /// The pose with a field of view a script or Timeline set.
 fn with_fov(mut pose: TransformCameraPose, fov: Option<f32>) -> TransformCameraPose {
     if let (Some(fov), TransformProjection::Perspective { .. }) = (fov, pose.projection) {
@@ -69,6 +79,10 @@ impl ComponentWorld {
                 Some(last) => last.slerp(wanted, camera.look.blend(dt)).normalize(),
                 None => wanted,
             };
+            // A script's or Timeline's field of view wins over Fit Group.
+            let set = fov(&camera.id);
+            let fov =
+                |_: &str| set.or_else(|| self.fitted_fov(camera, world, rotation, previous, dt));
             if let Some(index) = on_path {
                 let Some((_, lens)) = plan.transform_camera(&camera.id) else {
                     continue;
@@ -106,10 +120,53 @@ impl ComponentWorld {
                 continue;
             }
             if let Some(rotation) = pose_rotation(&sample.pose) {
-                let fov = fov(&sample.id);
+                // A fitted view keeps the field of view it had.
+                let fitted = plan
+                    .transform_camera(&sample.id)
+                    .and_then(|(_, lens)| lens.look_at())
+                    .is_some_and(|look| look.fit.is_some());
+                let fov = fov(&sample.id).or_else(|| drawn_fov(sample).filter(|_| fitted));
                 self.push_aimed(samples, &sample.id, &sample.target_id, rotation, fov);
             }
         }
+    }
+
+    /// The field of view Fit Group gives an aimed perspective camera this
+    /// tick, from `world`, its position, turned by `rotation`. `None` for a
+    /// camera without it. A group with no member that counts holds the
+    /// field of view it had.
+    fn fitted_fov(
+        &self,
+        camera: &rot_scene::PlannedLookAt,
+        world: glam::DMat4,
+        rotation: DQuat,
+        previous: Option<&[ChaseCameraSample]>,
+        dt: f64,
+    ) -> Option<f32> {
+        let fit = camera.look.fit?;
+        let before = previous
+            .and_then(|samples| chase_sample(samples, &camera.id))
+            .filter(|sample| sample.target_id == camera.target_id)
+            .and_then(drawn_fov)
+            .map(f64::from);
+        let Some(frame) = self.target_groups.frame(camera.target_index) else {
+            return before.map(|fov| fov as f32);
+        };
+        let Some((_, rot_scene::component_scene::TransformLens::Perspective(lens))) =
+            self.draw_plan.transform_camera(&camera.id)
+        else {
+            return None;
+        };
+        let aspect = lens
+            .aspect_ratio
+            .map_or(rot_scene::camera_fit::ADAPTIVE_ASPECT, f64::from);
+        let wanted = fit.field_of_view(world.w_axis.truncate(), rotation, aspect, &frame.members);
+        let fov = match before {
+            Some(before) if dt > 0.0 => fit.step(before, wanted, dt),
+            Some(before) => before,
+            None => wanted,
+        };
+        Some(fov as f32)
     }
 
     fn push_aimed(

@@ -227,3 +227,71 @@ fn edits_through_mcp_are_checked_and_the_stopped_view_is_centred_on_the_target()
     rig.editor.command(Action::Undo);
     assert_eq!(rig.editor.session.scene(), &before);
 }
+
+/// Fit Group on a follow whose target holds a Target Group: the switch and
+/// a limit are one Undo step each, and a maximum below the minimum is not
+/// taken.
+#[test]
+fn fit_group_rows_are_one_undo_step_each() {
+    let mut rig = Rig::new(|scene| {
+        let mut camera = AddComponent::Camera.instance("side-camera".into());
+        let mut lens = TransformOrthographic::new(
+            6.0,
+            Some(2.0),
+            OrthographicClip {
+                near: 0.1,
+                far: 100.0,
+            },
+        );
+        let pair = scene.objects[1].id.clone();
+        lens.follow = Some(CameraFollow2d::new(pair));
+        if let Component::Camera { view, .. } = &mut camera.kind {
+            *view = CameraView::Transform(TransformLens::Orthographic(lens));
+        }
+        let holder = &mut scene.objects[0];
+        holder.components.push(camera);
+        holder.parent = None;
+        let group = &mut scene.objects[1];
+        group.parent = None;
+        group.components.clear();
+        group
+            .components
+            .push(AddComponent::TargetGroup.instance("pair-group".into()));
+    });
+    let before = rig.editor.session.scene().clone();
+    assert!(component_field::test_field(&rig.ctx, Text::CameraFitMax).is_none());
+    let id = component_field::test_field(&rig.ctx, Text::CameraFitGroup);
+    focus(&mut rig, id);
+    rig.frame(vec![]);
+    rig.key(egui::Key::Space);
+    rig.frame(vec![]);
+    let fit = follow(&rig).unwrap().fit.expect("Fit Group is on");
+    assert_eq!((fit.min, fit.max), (6.0, 18.0));
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::CameraFitGroup.plain())
+    );
+    let fitted = rig.editor.session.scene().clone();
+
+    rig.type_in(Text::CameraFitMax, "30");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(follow(&rig).unwrap().fit.unwrap().max, 30.0);
+    assert_eq!(rig.editor.session.history_position(), (2, 2));
+    let widened = rig.editor.session.scene().clone();
+    rig.type_in(Text::CameraFitMax, "2");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene(), &widened, "below the minimum");
+
+    assert!(rig.editor.save());
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        rig.editor.session.scene()
+    );
+    for expected in [&fitted, &before] {
+        rig.editor.command(Action::Undo);
+        assert_eq!(rig.editor.session.scene(), expected);
+    }
+}

@@ -34,6 +34,10 @@ pub struct CameraFollow2d {
     /// stays inside.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounds: Option<FollowBounds>,
+    /// When the target is a Target Group, change the vertical size to keep
+    /// every member in view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit: Option<crate::camera_fit::GroupFit>,
 }
 
 /// The lower-left and upper-right corners of the level, along the camera's
@@ -132,6 +136,7 @@ impl CameraFollow2d {
             damping: [0.0; 2],
             look_ahead: 0.0,
             bounds: None,
+            fit: None,
         }
     }
 
@@ -169,6 +174,9 @@ impl CameraFollow2d {
             {
                 return invalid("bounds need min below max on both axes, within ±10000.");
             }
+        }
+        if let Some(fit) = &self.fit {
+            fit.validate(camera, crate::camera_fit::GroupFit::SIZE)?;
         }
         Ok(())
     }

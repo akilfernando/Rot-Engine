@@ -1076,6 +1076,15 @@ impl ComponentScene {
                         if let CameraView::Transform(lens) = view {
                             if let Some(look) = lens.look_at() {
                                 look.validate(&component.id)?;
+                                if let Some(fit) = &look.fit {
+                                    if matches!(lens, TransformLens::Orthographic(_)) {
+                                        return Err(SceneError::Invalid(format!(
+                                            "Camera {} Look At fits a perspective view; use Follow's Fit Group.",
+                                            component.id
+                                        )));
+                                    }
+                                    fit.validate(&component.id, crate::camera_fit::GroupFit::FOV)?;
+                                }
                                 if !object_indices.contains_key(look.target.as_str()) {
                                     return Err(SceneError::Invalid(format!(
                                         "Camera {} Look At target {} is missing.",

@@ -19,6 +19,10 @@ pub struct CameraLookAt {
     /// once.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub damping: f32,
+    /// On a perspective camera whose target is a Target Group, change the
+    /// field of view to keep every member in view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit: Option<crate::camera_fit::GroupFit>,
 }
 
 fn is_zero_offset(offset: &[f32; 3]) -> bool {
@@ -38,6 +42,7 @@ impl CameraLookAt {
             target,
             offset: [0.0; 3],
             damping: 0.0,
+            fit: None,
         }
     }
 

@@ -89,6 +89,12 @@ impl TargetGroups {
         &self.members
     }
 
+    /// Where the members of the group on the object at `index` stood this
+    /// tick, when any counted.
+    pub(crate) fn frame(&self, index: usize) -> Option<&GroupFrame> {
+        self.frames.get(&index)
+    }
+
     /// Apply this tick's script changes, in the order they were made, for
     /// the next tick.
     pub(crate) fn commit(&mut self, commands: &[(String, GroupCommand)]) {
