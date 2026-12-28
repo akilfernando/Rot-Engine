@@ -83,6 +83,7 @@ Return a table with at least one callback or a `functions` table of functions ot
 | `on_trigger_exit(transform, properties, other, host)` | Runs when a sensor overlap with `other` ends. |
 | `on_input_device_changed(transform, properties, device, host)` | Runs once on each active script when the player picks up the other device; `device` is `"keyboard"` or `"gamepad"`, as `host.input_device()` returns. Runs after `host.on` input events, before `on_update`, and also while the game is paused by its menu. See [Device in use](#device-in-use). |
 | `on_particle_hit(transform, properties, hit, host)` | Runs on scripts on a Particle System's object for each hit of one of its particles on a solid collider. `hit` is `{position, normal, object, object_id}`. See [Particle System](#particle-system). |
+| `on_joint_break(transform, properties, info, host)` | Runs once on scripts on both objects a Joint held, in the tick after it breaks. `info` is `{force, torque, joint, object, object_id}`. See [Joint](#joint). |
 | `on_save()` | Runs when `host.save.objects` saves this script's object; returns a table to save, or nil. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
 | `on_load(transform, properties, data, host)` | Runs at the start of the tick after `host.save.restore` with the table `on_save` returned. |
 | `on_save_edited(slot, host)` | Runs once for a save slot whose file was changed outside the game. See [Noticing edited saves](#noticing-edited-saves). |
@@ -2401,6 +2402,39 @@ A Hinge or Slider joint with **Motor** ticked drives itself at a target velocity
 | `Joint.enabled` | Authored component enabled flag. |
 | `Joint.motor_velocity` | The motor's target velocity, including a request made earlier in this tick: radians per second for a hinge, units per second for a slider. `nil` without a motor. |
 | `Joint:set_motor_velocity(velocity)` | Retargets the motor from this tick's physics step, for the rest of the Play session. Use a number in `[-10000, 10000]`; `0` holds the joint still against forces up to Max Force. Fails on a joint without a motor. |
+| `Joint.broken` | `true` once the joint has let go past its **Break Force** or **Break Torque**, for the rest of Play. |
+
+A Joint with a **Break Force** (newtons) or **Break Torque** (newton metres)
+lets go when it carries more, as Unity's `breakForce` does: both objects stay,
+and the joint stops acting. In the next tick, after contact callbacks, each
+script on the object with the Joint and then on the object it was connected
+to hears `on_joint_break(transform, properties, info, host)` once. `info` has:
+
+| Field | Value |
+| --- | --- |
+| `info.force` | The pull that broke it, in newtons. |
+| `info.torque` | The twist about the anchor, in newton metres. |
+| `info.joint` | The Joint. Its `broken` reads `true`. |
+| `info.object`, `info.object_id` | The object at the other end, as a handle and an ID; `nil` for a joint to the world. |
+
+```lua
+return {
+  on_joint_break = function(transform, properties, info, host)
+    host.log(string.format("let go at %.0f N", info.force))
+  end,
+}
+```
+
+Both are the mean over one tick: a blow that takes 5 kg m/s through the joint
+in one tick reads as 300 N at 60 ticks a second. Joints that break in one tick
+are heard in scene order. A broken joint stays broken when its object is
+switched off and on; **Reset** and loading the scene again make it whole.
+`host.save.objects` remembers which joints were broken and
+`host.save.restore` puts them back that way, broken or whole, without
+calling `on_joint_break`. In a networked session a joint is judged only by
+the game that controls both of its objects: other games see the objects come
+apart, but their copy of the joint does not break and their scripts hear
+nothing.
 
 ### CharacterController
 

@@ -270,6 +270,10 @@ fn fill(
     if !volumes.is_empty() {
         record.insert("force_volumes".into(), Json::Object(volumes));
     }
+    let broken = broken_joints(snapshot, object);
+    if !broken.is_empty() {
+        record.insert("broken_joints".into(), Json::Array(broken));
+    }
     let mut scripts = Map::new();
     for (column, key) in script_keys(scene, index) {
         let component = &object.components[column];
@@ -322,6 +326,30 @@ fn fill(
         }
     }
     Ok(())
+}
+
+/// The IDs of the Joints on `object` that have let go this Play.
+fn broken_joints(
+    snapshot: &CallbackSnapshot,
+    object: &rot_scene::component_scene::ObjectNode,
+) -> Vec<Json> {
+    let Some(physics) = snapshot.physics.as_ref() else {
+        return Vec::new();
+    };
+    joints(object)
+        .filter(|id| physics.borrow().joint_broken(id))
+        .map(|id| Json::String(id.to_owned()))
+        .collect()
+}
+
+/// The authored Joints on `object`, by component ID.
+fn joints(object: &rot_scene::component_scene::ObjectNode) -> impl Iterator<Item = &str> {
+    object
+        .components
+        .iter()
+        .filter(|component| matches!(component.kind, Component::Joint { .. }))
+        .map(|component| component.id.as_str())
+        .filter(|id| !crate::is_added_component(id))
 }
 
 /// Each Force Volume on `object` as it is now, by component ID: whether it
@@ -477,6 +505,7 @@ struct Record {
     enabled: Option<bool>,
     velocity: Option<([f32; 3], [f32; 3])>,
     force_volumes: Vec<(String, SavedVolume)>,
+    broken_joints: Vec<String>,
     scripts: Vec<(String, Json)>,
     looks: Vec<(String, SavedLook)>,
 }
@@ -571,7 +600,7 @@ impl SavedLook {
     }
 }
 
-const FIELDS: [&str; 15] = [
+const FIELDS: [&str; 16] = [
     "id",
     "destroyed",
     "spawn",
@@ -585,6 +614,7 @@ const FIELDS: [&str; 15] = [
     "velocity",
     "spin",
     "force_volumes",
+    "broken_joints",
     "scripts",
     "look_at",
 ];
@@ -659,6 +689,7 @@ impl Record {
                 enabled: None,
                 velocity: None,
                 force_volumes: Vec::new(),
+                broken_joints: Vec::new(),
                 scripts: Vec::new(),
                 looks: Vec::new(),
             });
@@ -692,6 +723,15 @@ impl Record {
                 .collect::<Result<_, String>>()?,
             Some(_) => return Err("force_volumes is not a table".into()),
         };
+        let broken_joints = match record.get("broken_joints") {
+            None => Vec::new(),
+            Some(Json::Array(joints)) => joints
+                .iter()
+                .map(|id| id.as_str().map(str::to_owned))
+                .collect::<Option<_>>()
+                .ok_or("broken_joints is not a list of IDs")?,
+            Some(_) => return Err("broken_joints is not a list of IDs".into()),
+        };
         let scripts = match record.get("scripts") {
             None => Vec::new(),
             Some(Json::Object(scripts)) => scripts
@@ -718,6 +758,7 @@ impl Record {
             enabled,
             velocity,
             force_volumes,
+            broken_joints,
             scripts,
             looks,
         })
@@ -788,6 +829,7 @@ struct Set {
     enabled: bool,
     velocity: Option<([f32; 3], [f32; 3])>,
     force_volumes: Vec<(String, SavedVolume)>,
+    broken_joints: Vec<String>,
     scripts: Vec<(String, Json)>,
     looks: Vec<(String, SavedLook)>,
 }
@@ -819,6 +861,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             enabled,
             velocity,
             force_volumes,
+            broken_joints,
             scripts,
             looks,
         } = record;
@@ -854,6 +897,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
                 enabled,
                 velocity,
                 force_volumes,
+                broken_joints,
                 scripts,
                 looks,
             });
@@ -981,6 +1025,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             enabled,
             velocity,
             force_volumes,
+            broken_joints,
             scripts,
             looks,
         } = set;
@@ -1014,6 +1059,11 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
                 ]);
             }
         }
+        // A joint that broke since the save is whole again.
+        let object = &lookup.scene.objects[index];
+        writes.joint_restores.extend(
+            joints(object).map(|id| (id.to_owned(), broken_joints.iter().any(|saved| saved == id))),
+        );
         for (id, look) in looks {
             let known = look_ids.iter().any(|&(_, known)| known == id);
             if !known {

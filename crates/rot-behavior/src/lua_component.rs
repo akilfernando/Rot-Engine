@@ -1438,6 +1438,7 @@ pub(super) struct Module {
     on_net_message: Option<Function>,
     on_input_device_changed: Option<Function>,
     on_particle_hit: Option<Function>,
+    on_joint_break: Option<Function>,
     on_late_update: Option<Function>,
     /// `on_carry()`: this script's data for the next scene when it is kept.
     on_carry: Option<Function>,
@@ -1455,6 +1456,8 @@ pub(super) struct Module {
     pub(super) source_hash: String,
 }
 
+#[path = "lua_breaks.rs"]
+pub(super) mod breaks;
 #[path = "lua_bus_tuning.rs"]
 mod bus_tuning;
 #[path = "lua_input_device.rs"]
@@ -3197,6 +3200,9 @@ pub(super) struct CallbackWrites {
     pub(super) nav_area_commands: Vec<(String, crate::navigation::AreaCommand)>,
     pub(super) timeline_commands: Vec<(String, TimelineCommand)>,
     pub(super) joint_motors: Vec<(String, f32)>,
+    /// Joints `host.save.restore` puts back broken (true) or whole, by
+    /// component ID.
+    pub(super) joint_restores: Vec<(String, bool)>,
     /// Force Volume changes scripts made, by component ID, in call order.
     pub(super) force_volumes: Vec<(String, crate::physics::force_volume::VolumeCommand)>,
     pub(super) animator_writes: Vec<AnimatorWrite>,
@@ -3859,6 +3865,7 @@ impl CurrentCallback {
             || !writes.nav_area_commands.is_empty()
             || !writes.timeline_commands.is_empty()
             || !writes.joint_motors.is_empty()
+            || !writes.joint_restores.is_empty()
             || !writes.force_volumes.is_empty()
             || !writes.animator_writes.is_empty()
             || !writes.audio.is_empty()
@@ -5413,6 +5420,7 @@ impl JointHandle {
 
 impl UserData for JointHandle {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        breaks::joint_fields(fields);
         fields.add_field_method_get("kind", |lua, handle| {
             use rot_scene::component_scene::JointKind;
             let snapshot = current_callback(lua)?;
@@ -6958,6 +6966,7 @@ impl Engine {
             let on_input_device_changed: Option<Function> =
                 module.raw_get("on_input_device_changed")?;
             let on_particle_hit: Option<Function> = module.raw_get("on_particle_hit")?;
+            let on_joint_break: Option<Function> = module.raw_get("on_joint_break")?;
             let on_late_update: Option<Function> = module.raw_get("on_late_update")?;
             let on_carry: Option<Function> = module.raw_get("on_carry")?;
             let on_save: Option<Function> = module.raw_get("on_save")?;
@@ -6980,6 +6989,7 @@ impl Engine {
                 && on_net_message.is_none()
                 && on_input_device_changed.is_none()
                 && on_particle_hit.is_none()
+                && on_joint_break.is_none()
                 && on_late_update.is_none()
                 && on_carry.is_none()
                 && on_save.is_none()
@@ -7022,6 +7032,7 @@ impl Engine {
                 on_net_message,
                 on_input_device_changed,
                 on_particle_hit,
+                on_joint_break,
                 on_late_update,
                 on_carry,
                 on_load,

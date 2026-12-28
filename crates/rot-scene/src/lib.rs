@@ -61,6 +61,7 @@ mod animation;
 pub mod audio_mixer;
 mod authoring;
 pub mod blend_space;
+pub mod breakable;
 pub mod camera_area;
 pub mod camera_culling;
 pub mod camera_follow_2d;

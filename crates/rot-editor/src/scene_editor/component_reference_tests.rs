@@ -302,6 +302,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
             w("damping", &[T::ComponentDamping], "Joint Type is Spring"),
             f("collide_connected", &[T::ComponentCollideConnected]),
             w("motor", &[T::JointMotor, T::JointMotorVelocity, T::JointMotorMaxForce], "Joint Type is Hinge or Slider"),
+            f("break_force", &[T::JointBreakForce]),
+            f("break_torque", &[T::JointBreakTorque]),
         ],
     },
     Entry {

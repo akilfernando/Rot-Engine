@@ -54,6 +54,30 @@ has two balls that share one file.
 3. Use the **Connected Body** dropdown to join it to another body in the
    scene instead. Press **Play** again to test the connection.
 
+## Break a joint
+
+Tick **Break Force** or **Break Torque** on a **Joint** to let it go when it
+carries too much: a rope bridge that snaps, a sign torn off its hook. Both
+objects stay in the scene and stop holding each other. Ticked, each starts at
+1000. Without them a joint never breaks.
+
+- **Break Force** is a pull in newtons. A hanging mass pulls with its mass
+  times gravity, 9.81: a 2 kg sign pulls 20 N, so 60 N holds the sign and
+  lets go when something about 4 kg more hangs on it. A blow counts too, as
+  mass times change of speed times 60: stopping a 0.5 kg ball that comes in at
+  20 units a second takes 600 N for one tick.
+- **Break Torque** is a twist about the anchor in newton metres: the pull
+  times how far out it is. Only a joint that stops some turning feels one, so
+  a **Ball** or **Spring** never breaks by it.
+
+A rope or bridge pulls far harder along its length than it weighs, and
+harder the straighter it hangs. Start with a high limit and lower it until it
+holds alone and snaps under the load you want.
+
+Scripts on both objects hear `on_joint_break`; see
+[Joint](../LUA-API.md#joint). The joint stays broken for the rest of Play,
+also when its object is switched off and on.
+
 ## Freeze axes
 
 A **Dynamic** Rigid Body has **Freeze Position** and **Freeze Rotation**

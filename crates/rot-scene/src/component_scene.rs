@@ -1314,10 +1314,17 @@ impl ComponentScene {
                         damping,
                         collide_connected: _,
                         motor,
+                        break_force,
+                        break_torque,
                     } => {
                         if let Some(motor) = motor {
                             motor.validate(&component.id, *kind)?;
                         }
+                        crate::breakable::validate_joint_limits(
+                            &component.id,
+                            *break_force,
+                            *break_torque,
+                        )?;
                         if let Some(target) = connected_body {
                             validate_id(target)?;
                             if target == &object.id {
@@ -2971,6 +2978,13 @@ pub enum Component {
         /// Drives a Hinge or Slider at a velocity.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         motor: Option<JointMotor>,
+        /// The pull in newtons past which the joint lets go for the rest of
+        /// Play. `None` never breaks.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        break_force: Option<f32>,
+        /// The same for the twist about the anchor, in newton metres.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        break_torque: Option<f32>,
     },
     CharacterController {
         #[serde(
@@ -3757,6 +3771,8 @@ mod tests {
                     damping: 1.0,
                     collide_connected: false,
                     motor,
+                    break_force: None,
+                    break_torque: None,
                 },
             });
             scene.objects.push(wheel);
@@ -5469,6 +5485,8 @@ mod tests {
                 damping: 1.0,
                 collide_connected: false,
                 motor: None,
+                break_force: None,
+                break_torque: None,
             }
         );
         let mut out = Vec::new();
@@ -5476,6 +5494,7 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         assert!(!text.contains("\"rest_length\""));
         assert!(!text.contains("\"collide_connected\""));
+        assert!(!text.contains("\"break_"));
 
         for kind in [
             JointKind::Fixed,
@@ -5497,12 +5516,40 @@ mod tests {
                 damping: 2.5,
                 collide_connected: true,
                 motor: None,
+                break_force: None,
+                break_torque: None,
             };
             s.validate().unwrap();
             let mut buf = Vec::new();
             s.write_json(&mut buf).unwrap();
             let back = ComponentScene::read_json(buf.as_slice()).unwrap();
             assert_eq!(back.objects[1].components[1], s.objects[1].components[1]);
+        }
+
+        // Break Force and Break Torque are checked on their own.
+        for (force, torque, valid) in [
+            (Some(200.0), None, true),
+            (None, Some(35.5), true),
+            (Some(0.0), None, false),
+            (None, Some(f32::NAN), false),
+            (Some(-1.0), None, false),
+        ] {
+            let mut s = parsed.clone();
+            if let Component::Joint {
+                break_force,
+                break_torque,
+                ..
+            } = &mut s.objects[1].components[1].kind
+            {
+                (*break_force, *break_torque) = (force, torque);
+            }
+            assert_eq!(s.validate().is_ok(), valid, "{force:?} {torque:?}");
+            if valid {
+                let mut buf = Vec::new();
+                s.write_json(&mut buf).unwrap();
+                let back = ComponentScene::read_json(buf.as_slice()).unwrap();
+                assert_eq!(back.objects[1].components[1], s.objects[1].components[1]);
+            }
         }
 
         // Self-connection or unknown connected_body fails validation.

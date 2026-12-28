@@ -7,10 +7,10 @@ use rapier3d_f64::control::{
     CharacterAutostep, CharacterCollision, CharacterLength, KinematicCharacterController,
 };
 use rapier3d_f64::dynamics::{
-    CCDSolver, CoefficientCombineRule, FixedJointBuilder, GenericJoint, ImpulseJointSet,
-    IslandManager, JointAxis, LockedAxes, MultibodyJointSet, PrismaticJointBuilder,
-    RevoluteJointBuilder, RigidBodyBuilder, RigidBodyHandle, RigidBodySet, SphericalJointBuilder,
-    SpringJointBuilder,
+    CCDSolver, CoefficientCombineRule, FixedJointBuilder, GenericJoint, ImpulseJointHandle,
+    ImpulseJointSet, IslandManager, JointAxis, LockedAxes, MultibodyJointSet,
+    PrismaticJointBuilder, RevoluteJointBuilder, RigidBodyBuilder, RigidBodyHandle, RigidBodySet,
+    SphericalJointBuilder, SpringJointBuilder,
 };
 use rapier3d_f64::geometry::{
     ColliderBuilder, ColliderHandle, ColliderSet, CollisionEvent, ContactPair, DefaultBroadPhase,
@@ -324,6 +324,8 @@ pub(crate) struct PhysicsState {
     one_way: one_way::OneWayPlatforms,
     /// See `physics_carry.rs`.
     carried_contacts: carry::CarriedContacts,
+    /// See `physics_joint_break.rs`.
+    joint_breaks: joint_break::JointBreaks,
 }
 
 impl Clone for PhysicsState {
@@ -377,6 +379,7 @@ impl Clone for PhysicsState {
             component_to_vehicle: self.component_to_vehicle.clone(),
             one_way: self.one_way.clone(),
             carried_contacts: self.carried_contacts.clone(),
+            joint_breaks: self.joint_breaks.clone(),
         }
     }
 }
@@ -419,6 +422,8 @@ struct JointAuthoring {
     damping: f32,
     collide_connected: bool,
     motor: Option<rot_scene::component_scene::JointMotor>,
+    break_force: Option<f32>,
+    break_torque: Option<f32>,
 }
 
 struct CharacterAuthoring {
@@ -585,6 +590,37 @@ impl PhysicsState {
         collect_events: bool,
         layers: CollisionLayers<'_>,
     ) -> Result<Option<Self>, Diagnostic> {
+        Self::build_or_empty(
+            scene,
+            hierarchy,
+            local,
+            world_matrices,
+            world_rotations,
+            colliders,
+            meshes,
+            fixed_dt,
+            collect_events,
+            layers,
+            false,
+        )
+    }
+
+    /// `build`, which gives a scene without physics no world unless
+    /// `keep_empty` asks for one to remember broken joints in.
+    #[allow(clippy::too_many_arguments)]
+    fn build_or_empty(
+        scene: &ComponentScene,
+        hierarchy: &ObjectHierarchy,
+        local: &[Transform],
+        world_matrices: &[DMat4],
+        world_rotations: &[DQuat],
+        colliders: &[ComponentColliderSlot],
+        meshes: &CollisionMeshes,
+        fixed_dt: f64,
+        collect_events: bool,
+        layers: CollisionLayers<'_>,
+        keep_empty: bool,
+    ) -> Result<Option<Self>, Diagnostic> {
         let mut authored_bodies = Vec::new();
         let mut authored_joints = Vec::new();
         let mut authored_ccs = Vec::new();
@@ -644,6 +680,8 @@ impl PhysicsState {
                         damping,
                         collide_connected,
                         motor,
+                        break_force,
+                        break_torque,
                     } => {
                         authored_joints.push(JointAuthoring {
                             owner_index,
@@ -660,6 +698,8 @@ impl PhysicsState {
                             damping: *damping,
                             collide_connected: *collide_connected,
                             motor: *motor,
+                            break_force: *break_force,
+                            break_torque: *break_torque,
                         });
                     }
                     Component::CharacterController {
@@ -696,7 +736,8 @@ impl PhysicsState {
             }
         }
 
-        if authored_bodies.is_empty()
+        if !keep_empty
+            && authored_bodies.is_empty()
             && authored_ccs.is_empty()
             && authored_joints.is_empty()
             && colliders.is_empty()
@@ -948,6 +989,7 @@ impl PhysicsState {
         // Build Impulse Joints attached to authored RigidBodies.
         let mut world_anchor_handle = None;
         let mut motorized_joints = HashMap::new();
+        let mut joint_breaks = joint_break::JointBreaks::default();
         for j in &authored_joints {
             let Some(body1_idx) = owner_to_body[j.owner_index] else {
                 continue;
@@ -986,6 +1028,15 @@ impl PhysicsState {
             let handle = physics_world
                 .impulse_joints
                 .insert(body1, body2, joint, true);
+            joint_breaks.add(
+                j,
+                connected,
+                [
+                    Some(body1_idx),
+                    connected.and_then(|row| owner_to_body[row]),
+                ],
+                handle,
+            );
             if let (Some(motor), Some(axis)) = (j.motor, motor_axis(j.kind)) {
                 motorized_joints.insert(
                     j.component_id.clone(),
@@ -1116,6 +1167,7 @@ impl PhysicsState {
             bodies_with_forces: Vec::new(),
             pending_events: Vec::new(),
             carried_contacts: Default::default(),
+            joint_breaks,
             collect_events,
             has_simulation,
             driven_count: 0,
@@ -1129,6 +1181,7 @@ impl PhysicsState {
         if !authored_vehicles.is_empty() {
             state.build_vehicles(authored_vehicles, scene, world_matrices, layers);
         }
+        state.find_loaded_joints();
         Ok(Some(state))
     }
 
@@ -1175,6 +1228,7 @@ impl PhysicsState {
 
     pub(crate) fn clear_pending_events(&mut self) {
         self.pending_events.clear();
+        self.joint_breaks.pending.clear();
     }
 
     pub(crate) fn character_info(&self, component_id: &str) -> Option<CharacterControllerInfo> {
@@ -1583,7 +1637,7 @@ impl PhysicsState {
         collect_events: bool,
         layers: CollisionLayers<'_>,
     ) -> Result<Option<Self>, Diagnostic> {
-        let Some(mut next) = Self::build(
+        let Some(mut next) = Self::build_or_empty(
             scene,
             hierarchy,
             local,
@@ -1594,12 +1648,14 @@ impl PhysicsState {
             fixed_dt,
             collect_events,
             layers,
+            previous.is_some_and(Self::has_broken_joints),
         )?
         else {
             return Ok(None);
         };
         if let Some(prev) = previous {
             next.adopt_joint_motors(prev);
+            next.adopt_joint_breaks(prev);
             next.adopt_force_volumes(prev);
             let velocities: BTreeMap<String, ([f32; 3], [f32; 3])> = next
                 .body_slots
@@ -2144,6 +2200,9 @@ impl PhysicsState {
     pub(crate) fn step(&mut self, dt: f64) {
         self.initial_queries = None;
         self.world.integration_parameters.dt = dt;
+        let joints = self
+            .measures_joints()
+            .then(|| self.joint_bodies_before(self.joint_breaks.loaded()));
         if self.collect_events {
             let collector = EventCollector(Mutex::new(Vec::new()));
             self.step_world(&collector);
@@ -2209,6 +2268,9 @@ impl PhysicsState {
             }
         } else {
             self.step_world(&());
+        }
+        if let Some(before) = joints {
+            self.break_joints(&before, dt);
         }
         if !self.bodies_with_forces.is_empty() {
             for handle in self.bodies_with_forces.drain(..) {
@@ -2415,6 +2477,10 @@ mod carry;
 pub(crate) mod force_volume;
 #[path = "physics_ground.rs"]
 mod ground;
+#[path = "physics_joint_break.rs"]
+pub(crate) mod joint_break;
+#[path = "physics_joint_load.rs"]
+mod joint_load;
 #[path = "physics_net.rs"]
 mod net;
 #[path = "physics_one_way.rs"]
@@ -3489,6 +3555,8 @@ return {
                 damping: 5.0,
                 collide_connected: false,
                 motor: None,
+                break_force: None,
+                break_torque: None,
             },
         });
         scene.objects.push(fixed_box);
@@ -3515,6 +3583,8 @@ return {
                 damping: 5.0,
                 collide_connected: false,
                 motor: None,
+                break_force: None,
+                break_torque: None,
             },
         });
         scene.objects.push(hinge_box);
@@ -3541,6 +3611,8 @@ return {
                 damping: 5.0,
                 collide_connected: false,
                 motor: None,
+                break_force: None,
+                break_torque: None,
             },
         });
         scene.objects.push(slider_box);
@@ -3567,6 +3639,8 @@ return {
                 damping: 5.0,
                 collide_connected: false,
                 motor: None,
+                break_force: None,
+                break_torque: None,
             },
         });
         scene.objects.push(ball_box);
@@ -3599,6 +3673,8 @@ return {
                 damping: 5.0,
                 collide_connected: false,
                 motor: None,
+                break_force: None,
+                break_torque: None,
             },
         });
         scene.objects.push(spring_box);
@@ -3676,6 +3752,8 @@ return {
                 damping: 5.0,
                 collide_connected: false,
                 motor: None,
+                break_force: None,
+                break_torque: None,
             },
         });
         let mut disabled = hinge.components.last().unwrap().clone();
@@ -3986,6 +4064,8 @@ return {
                 damping: 5.0,
                 collide_connected: false,
                 motor: None,
+                break_force: None,
+                break_torque: None,
             },
         });
         scene.objects.push(box1);
@@ -4028,6 +4108,8 @@ return {
             damping: 5.0,
             collide_connected: false,
             motor: None,
+            break_force: None,
+            break_torque: None,
         };
         updated.objects[1].components[1].kind = Component::CharacterController {
             radius: 0.4,

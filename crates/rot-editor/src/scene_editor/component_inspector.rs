@@ -228,6 +228,8 @@ impl AddComponent {
                     damping: 1.0,
                     collide_connected: false,
                     motor: None,
+                    break_force: None,
+                    break_torque: None,
                 },
                 Self::CharacterController => Component::CharacterController {
                     radius: 0.4,
@@ -1085,6 +1087,8 @@ pub(super) fn components(
                 damping,
                 collide_connected,
                 motor,
+                break_force,
+                break_torque,
             } => {
                 submit |= joint_fields(
                     ui,
@@ -1103,6 +1107,7 @@ pub(super) fn components(
                     collide_connected,
                     motor,
                 );
+                submit |= super::component_breakable::joint_limits(ui, break_force, break_torque);
             }
             Component::CharacterController {
                 radius,
@@ -3098,7 +3103,7 @@ fn joint_kind_label(kind: JointKind) -> Text {
 
 /// A checkbox whose accessible name is its row's visible label, so a Tab
 /// walk or a screen reader names it.
-fn named_checkbox(
+pub(super) fn named_checkbox(
     ui: &mut egui::Ui,
     value: &mut bool,
     row: egui::Id,

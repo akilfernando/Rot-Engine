@@ -838,6 +838,8 @@ pub(super) fn show(
                                 damping,
                                 collide_connected,
                                 motor,
+                                break_force,
+                                break_torque,
                             } => {
                                 let scene_objects = frame
                                     .component_scene
@@ -859,6 +861,11 @@ pub(super) fn show(
                                     damping,
                                     collide_connected,
                                     motor,
+                                );
+                                super::component_breakable::joint_limits(
+                                    ui,
+                                    break_force,
+                                    break_torque,
                                 );
                             }
                             Component::CharacterController {

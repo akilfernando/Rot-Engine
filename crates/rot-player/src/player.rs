@@ -42,6 +42,8 @@ mod hud_controls;
 mod input_device_tests;
 #[cfg(test)]
 mod input_modes_sample_tests;
+#[cfg(test)]
+mod joint_break_tests;
 mod kept;
 #[cfg(test)]
 mod kept_music_sample_tests;
@@ -4787,6 +4789,8 @@ mod tests {
                         damping: 5.0,
                         collide_connected: false,
                         motor: None,
+                        break_force: None,
+                        break_torque: None,
                     },
                 },
             ],

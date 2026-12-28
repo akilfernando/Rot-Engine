@@ -828,6 +828,8 @@ mod component_ui;
 
 #[path = "component_animation_events.rs"]
 mod component_animation_events;
+#[path = "component_breaks.rs"]
+mod component_breaks;
 #[path = "component_commands.rs"]
 pub(crate) mod component_commands;
 #[path = "component_input_device.rs"]
@@ -4317,6 +4319,7 @@ impl Engine {
                     }
                     phys_mut.apply_lua_writes(&writes.rigid_bodies);
                     phys_mut.apply_joint_motor_writes(&writes.joint_motors);
+                    phys_mut.apply_joint_restores(&writes.joint_restores);
                     phys_mut.apply_force_volume_writes(&writes.force_volumes);
                     phys_mut.apply_vehicle_inputs(&writes.vehicle_inputs);
                     for (id, seconds) in &writes.drops {
@@ -5421,6 +5424,24 @@ impl Engine {
                 }
             }
         }
+        // Then what the last step broke.
+        if simulate && !world.scripts.is_empty() {
+            let joints = world.physics.as_ref().map_or_else(Vec::new, |physics| {
+                physics.borrow().pending_joint_breaks().to_vec()
+            });
+            if let (false, Some(modules), Some(callback)) =
+                (joints.is_empty(), modules.as_deref_mut(), callback.as_ref())
+            {
+                had_contact_writes |= component_breaks::Stage {
+                    engine: self,
+                    world,
+                    authoring: &runtime.authoring,
+                    callback,
+                    attempt: next,
+                }
+                .joint_breaks(&joints, modules, &mut staged_transforms)?;
+            }
+        }
         // Particle hits from the last tick follow contacts, in the order the
         // systems logged them.
         let mut had_particle_hit_writes = false;
@@ -6492,6 +6513,7 @@ impl Engine {
                         ));
                     }
                     physics.apply_joint_motor_writes(&writes.joint_motors);
+                    physics.apply_joint_restores(&writes.joint_restores);
                     physics.apply_force_volume_writes(&writes.force_volumes);
                     physics.apply_vehicle_inputs(&writes.vehicle_inputs);
                     for (id, seconds) in &writes.drops {

@@ -563,6 +563,12 @@ pub fn catalog() -> Value {
             "inverse_bind_matrices": required("matrix array", "One 16-number finite column-major inverse bind matrix per joint")
         }
     });
+    catalog["joint"]["break_force"] = optional("number or null", Value::Null, "0.001..1000000000 newtons: past this pull the joint lets go for the rest of Play and scripts on both objects hear on_joint_break. A resting mass pulls with mass times gravity. null never breaks");
+    catalog["joint"]["break_torque"] = optional(
+        "number or null",
+        Value::Null,
+        "0.001..1000000000 newton metres: the same for the twist about the anchor",
+    );
     catalog["animator"]["state_machine"]["layers"] = animator_layers_schema();
     catalog["light_probe_volume"] = json!({
         "size": optional("number[3]", [8.0, 3.0, 8.0], "Full width, height and depth of the box, each positive. The object's transform places, turns and scales it."),
@@ -1406,6 +1412,8 @@ mod tests {
                     target_velocity: 2.0,
                     max_force: 50.0,
                 }),
+                break_force: Some(500.0),
+                break_torque: Some(80.0),
             },
             Component::Light {
                 color: [0.5; 3],
