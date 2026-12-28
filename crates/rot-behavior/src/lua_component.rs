@@ -1925,6 +1925,8 @@ pub(super) struct EventBus {
     dispatched_this_tick: usize,
     /// `host.commands` handlers, which go with their script as listeners do.
     pub(super) commands: crate::component_runtime::component_commands::Registry,
+    /// The `host.save.on_upgrade` function, which goes the same way.
+    pub(super) save_upgrade: crate::save_upgrade::Registered,
 }
 
 impl EventBus {
@@ -1947,6 +1949,7 @@ impl EventBus {
     pub(super) fn merge_from(&mut self, trial: Self) {
         self.next_id = self.next_id.max(trial.next_id);
         self.commands.merge_from(trial.commands);
+        self.save_upgrade.merge_from(trial.save_upgrade);
         for (name, subs) in trial.subscriptions {
             self.total += subs.len();
             self.subscriptions.entry(name).or_default().extend(subs);
@@ -2005,6 +2008,7 @@ impl EventBus {
 
     pub(super) fn prune_module(&mut self, module_index: usize) {
         self.commands.prune_module(module_index);
+        self.save_upgrade.prune_module(module_index);
         self.subscriptions.retain(|_, list| {
             let before = list.len();
             list.retain(|item| item.module_index != module_index);

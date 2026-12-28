@@ -8,6 +8,7 @@ use rot_app::creation::{
     PlayerQuality, PlayerWindow, PlayerWindowMode, PlayerWindowSize, DEFAULT_WINDOW_SIZE,
     MAX_PIXEL_SIZE, MAX_WINDOW_SIZE, MIN_PIXEL_SIZE, MIN_WINDOW_SIZE,
 };
+use rot_support::save_data::{SaveSettings, FIRST_SAVE_VERSION, MAX_SAVE_VERSION};
 use sha2::{Digest, Sha256};
 use std::ops::RangeInclusive;
 
@@ -195,21 +196,23 @@ fn dimension(
     label: Text,
     default: u32,
     range: RangeInclusive<u32>,
-) {
+) -> egui::Response {
     let mut text = if *value == default {
         String::new()
     } else {
         value.to_string()
     };
     let before = text.clone();
-    let response = ui_kit::property_row_with_label(ui, label.plain(), |ui, label| {
+    let response = ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
         let width = ui.available_width();
+        #[cfg(test)]
+        component_field::remember_test_field(ui, label, ui.next_auto_id());
         component_field::text(ui, &mut text, |edit| {
             edit.char_limit(8)
                 .desired_width(width)
                 .hint_text(default.to_string())
         })
-        .labelled_by(label)
+        .labelled_by(label_id)
     });
     let mut invalid = None;
     if text != before {
@@ -231,6 +234,20 @@ fn dimension(
         }
     }
     component_field::number_feedback(ui, &response, invalid);
+    response
+}
+
+/// How the project's saves are written.
+fn save_data(ui: &mut egui::Ui, saves: &mut SaveSettings) {
+    ui_kit::section_title(ui, Text::PlayerSaveData.plain());
+    dimension(
+        ui,
+        &mut saves.version,
+        Text::PlayerSaveVersion,
+        FIRST_SAVE_VERSION,
+        FIRST_SAVE_VERSION..=MAX_SAVE_VERSION,
+    )
+    .on_hover_text(Text::PlayerSaveVersionHint.plain());
 }
 
 /// The Pixel Size row: a width and a height, both empty when it is off.
@@ -552,6 +569,7 @@ impl ComponentWorkspace {
         if player.pixel_size.is_some() && scales_render(&player) {
             ui_kit::status_warning(ui, Text::PlayerPixelSizeRenderScale.plain());
         }
+        save_data(ui, &mut player.saves);
         if let Some(error) = settings.error.as_ref().or_else(|| prior.as_ref().err()) {
             ui_kit::status_warning(ui, error);
         }
@@ -576,6 +594,8 @@ impl ComponentWorkspace {
             Text::PlayerInitialHeight
         } else if player.pixel_size != initial.pixel_size {
             Text::PlayerPixelSize
+        } else if player.saves.version != initial.saves.version {
+            Text::PlayerSaveVersion
         } else {
             Text::PlayerWindowMode
         };

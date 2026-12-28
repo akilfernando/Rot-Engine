@@ -54,6 +54,7 @@ pub enum Callback {
     Call,
     Load,
     TypedCommand,
+    SaveUpgrade,
 }
 
 impl Callback {
@@ -83,6 +84,7 @@ impl Callback {
             Self::Call => "Script:call",
             Self::Load => "on_load",
             Self::TypedCommand => "host.commands",
+            Self::SaveUpgrade => "host.save.on_upgrade",
         }
     }
 }

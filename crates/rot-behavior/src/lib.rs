@@ -136,6 +136,7 @@ pub use sandbox_names::sandbox_globals;
 mod lua_window;
 pub mod net;
 mod save_settings;
+mod save_upgrade;
 mod script_markers;
 pub mod script_profile;
 mod script_properties;
@@ -2768,6 +2769,8 @@ mod root_motion_height_tests;
 mod root_motion_layer_tests;
 #[cfg(test)]
 mod root_motion_tests;
+#[cfg(test)]
+mod save_file_tests;
 #[cfg(test)]
 mod save_objects_tests;
 #[cfg(test)]

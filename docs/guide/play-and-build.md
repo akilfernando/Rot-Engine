@@ -506,6 +506,20 @@ game keeps its saves in the current user's application data directory
 under the game's save directory name, so the game can be moved without
 losing progress. See the [Lua save API](../LUA-API.md#save-data).
 
+### Update saves from an older release
+
+When an update to your game stores progress differently, raise **Save
+Version** in **Edit → Project Settings → Player** and register a function
+with `host.save.on_upgrade`. The game calls it with a slot's name and the
+version that wrote it, once, the first time an older slot is read, and
+writes the slot again at the new version. Saves made before you set a
+Save Version count as version 1. If the function fails, the player's file
+stays as it was and the Console says so. See
+[Upgrading old saves](../LUA-API.md#upgrading-old-saves) for an example.
+
+To try it, play and save at version 1, press **Stop**, raise **Save
+Version**, add the function and press **Play**.
+
 ### Save the objects in a level
 
 `host.save.objects("level", "crate")` saves every object with the

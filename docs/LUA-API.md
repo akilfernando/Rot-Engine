@@ -688,6 +688,8 @@ survive restarting the game.
 | `host.save.slots()` | Return existing slot names in sorted order. |
 | `host.save.objects(key, objects)` | Stage the state of a list of objects, or of every object with a tag when `objects` is text, under `key`. Returns how many it saved. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
 | `host.save.restore(key)` | Put back the objects saved under `key`. Returns `false` when nothing is saved there. |
+| `host.save.on_upgrade(fn)` | Register `fn(slot, from_version)` to update saves from an older Save Version. See [Upgrading old saves](#upgrading-old-saves). |
+| `host.save.version(slot?)` | The Save Version a slot is at: the number in its file, or the project's for a new or upgraded slot. The default slot when no name is given. |
 
 Values can be booleans, finite numbers, UTF-8 strings, or plain nested
 tables. Each table uses either string keys or consecutive integer keys
@@ -699,6 +701,72 @@ A callback can read its staged changes immediately. Accepted changes are
 written at the end of the tick and on quit. The engine reserves
 `rot.settings` in the default slot for input binding overrides and mixer
 gains. Editor Play keeps its own save data under the project.
+
+### Upgrading old saves
+
+**Edit → Project Settings → Player → Save Version** is a whole number
+that starts at 1. Each slot records the number of the game that wrote it,
+and a save from before the setting existed counts as 1. When a new
+release stores its progress differently, raise the number and register a
+function that updates what is there:
+
+```lua
+local Progress = {}
+
+function Progress.on_start(transform, properties, host)
+    host.save.on_upgrade(function(slot, from_version)
+        local save = host.save.slot(slot)
+        if from_version < 2 then
+            -- Version 1 kept the best time in seconds.
+            local seconds = save.get("best_time")
+            if seconds then
+                save.set("best_time_ms", math.floor(seconds * 1000))
+            end
+            save.delete("best_time")
+        end
+        if from_version < 3 then
+            save.set("coins", save.get("coins", 0))
+        end
+    end)
+end
+
+return Progress
+```
+
+The function runs in the tick that first reads or changes an older slot,
+inside that `get`, `set`, `delete`, `objects` or `restore` call, as the
+script that registered it. It uses the ordinary calls on the slot, which
+do not start it again. When it returns, the slot is at the project's
+version and is written with that tick, so it runs once for each slot. The
+file from before the upgrade is kept as the slot's `.json.bak` until the
+next write. The same file always gives the same result, since the
+function is part of the tick.
+
+- Register it in `on_start` of a script that starts before anything reads
+  a save. The latest function registered counts, and it goes with its
+  script, so every scene that may be the first to read a slot needs it.
+- An error takes back everything the function saved and is raised from
+  the call that read the slot. The file stays as it was, the Console says
+  so, and the next read tries again.
+- An older slot read with no function registered keeps its number, and
+  the Console says so once.
+- A slot from a higher version is read as it is, and the function is not
+  called. `host.save.version(slot)` returns its number, so a game can
+  refuse to go on. A change the game makes keeps that number.
+- `host.save.clear()` needs no upgrade: the slot starts again at the
+  project's version. `host.save.slots()` and engine settings such as bus
+  volumes do not upgrade a slot either.
+- Objects saved with `host.save.objects` have a version of their own,
+  which this leaves alone.
+- Play Checks and recorded checks run without save files, so nothing in
+  them is old and `host.save.version()` returns 1. In a network session
+  each game upgrades its own saves, and nothing about them is sent.
+
+A slot at Save Version 1 is written exactly as before the setting
+existed. A slot above 1 is written in a newer file format. A game or
+editor from before the setting treats such a file as damaged: it opens the
+`.json.bak` if that is still in the old format, and otherwise starts empty
+and sets the file aside.
 
 ### Saving the objects in a level
 
@@ -1156,6 +1224,8 @@ load return every renderer to its saved material.
 | `host.save.slots()` | Return a sorted array of save slot names. |
 | `host.save.objects(key, objects)` | Stage the state of a list of objects, or of every object with a tag, under `key`. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
 | `host.save.restore(key)` | Put the objects saved under `key` back; `false` when nothing is saved there. |
+| `host.save.on_upgrade(fn)` | Register `fn(slot, from_version)`, which updates a slot from an older Save Version before its first use. See [Upgrading old saves](#upgrading-old-saves). |
+| `host.save.version(slot?)` | The Save Version a slot is at. |
 
 Keys and strings must be UTF-8. Save values can contain booleans, finite
 numbers, strings, and nested plain tables. Use string keys for records or

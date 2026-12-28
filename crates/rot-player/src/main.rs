@@ -638,6 +638,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         .ok_or_else(|| "No absolute per-user application data directory is available.".to_owned())
         .and_then(|base| {
             rot_support::save_data::SaveStore::for_game(&base, &game_name)
+                .map(|store| store.with_rules(manifest.player.saves.rules()))
                 .map_err(|error| error.to_string())
         });
     // A headless run never opens a window, so it never reads this.
@@ -819,6 +820,9 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             });
             if let Some(size) = manifest.player.pixel_size {
                 output["player_window"]["pixel_size"] = serde_json::json!(size);
+            }
+            if !manifest.player.saves.is_default() {
+                output["player_window"]["saves"] = serde_json::json!(manifest.player.saves);
             }
         }
         println!(

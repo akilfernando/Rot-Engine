@@ -1014,7 +1014,7 @@ mod tests {
             "expected_player_fingerprint":"a".repeat(64),
             "profile":{"initial_size":{"width":800,"height":620},"quality":"medium","render_scale":0.5,
                 "quality_levels":{"low":{"anti_aliasing":1,"render_scale":0.6,"shadow_resolution":256,"lod_bias":0.5}},
-                "pixel_size":{"width":320,"height":180}}
+                "pixel_size":{"width":320,"height":180},"saves":{"version":3}}
         });
         assert_eq!(
             describe["result"]["inputSchema"]["properties"]["profile"]["properties"]["pixel_size"]
@@ -1043,6 +1043,9 @@ mod tests {
             ("profile", json!({"pixel_size":{"width":320,"height":2161}})),
             ("profile", json!({"pixel_size":{"width":320}})),
             ("profile", json!({"pixel_size":[320,180]})),
+            ("profile", json!({"saves":{"version":0}})),
+            ("profile", json!({"saves":{"version":1.5}})),
+            ("profile", json!({"saves":{"versions":2}})),
         ] {
             let mut invalid = valid.clone();
             invalid[key] = malformed;

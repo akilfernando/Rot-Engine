@@ -1,7 +1,8 @@
 //! Lua save namespaces and Play-session save transactions.
 use mlua::{Lua, Table, Value};
 use rot_support::save_data::{
-    slot_id, validate_size, LoadedSlot, Recovery, SaveMap, SaveStore, SlotRevision, MAX_SAVE_BYTES,
+    slot_id, validate_size, LoadedSlot, Recovery, SaveMap, SaveStore, SlotRevision,
+    FIRST_SAVE_VERSION, MAX_SAVE_BYTES,
 };
 use serde_json::{Number, Value as Json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -10,6 +11,7 @@ use std::sync::Arc;
 
 use crate::lua_component::{current_callback, read_only_table};
 use crate::lua_json::to_lua;
+use crate::save_upgrade;
 
 const SAVE_NULL: &str = "Save data contains an unsupported null value";
 
@@ -26,6 +28,11 @@ pub(super) struct SaveSession {
 #[derive(Clone, Debug, Default)]
 struct SaveSlot {
     data: Arc<SaveMap>,
+    /// The Save Version the slot is at; the project's once upgraded.
+    version: u32,
+    /// The slot was read with an older version and nothing to upgrade it,
+    /// or its upgrade failed: what was last said about it.
+    upgrade_problem: Option<String>,
     revision: SlotRevision,
     dirty: bool,
     needs_quarantine: bool,
@@ -33,22 +40,41 @@ struct SaveSlot {
 }
 
 impl SaveSession {
+    /// The Save Version of the project; 1 without a store.
+    pub(super) fn version(&self) -> u32 {
+        self.store
+            .as_ref()
+            .map_or(FIRST_SAVE_VERSION, |store| store.rules().version)
+    }
+
+    /// The Save Version `id` is at, reading it if nothing has.
+    pub(super) fn slot_version(&mut self, id: &str) -> io::Result<u32> {
+        Ok(self.slot(id)?.version)
+    }
+
     pub(super) fn data(&mut self, id: &str) -> io::Result<&Arc<SaveMap>> {
+        Ok(&self.slot(id)?.data)
+    }
+
+    fn slot(&mut self, id: &str) -> io::Result<&mut SaveSlot> {
         use std::collections::btree_map::Entry;
-        let slot = match self.slots.entry(id.to_owned()) {
+        let project = self.version();
+        Ok(match self.slots.entry(id.to_owned()) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
+                let Some(store) = &self.store else {
+                    return Ok(entry.insert(SaveSlot {
+                        version: project,
+                        ..SaveSlot::default()
+                    }));
+                };
                 let LoadedSlot {
                     data,
+                    version,
                     revision,
                     recovery,
                     needs_quarantine,
-                } = self
-                    .store
-                    .as_ref()
-                    .map(|store| store.load(id))
-                    .transpose()?
-                    .unwrap_or_default();
+                } = store.load(id)?;
                 if let Some(recovery) = recovery {
                     let detail = match recovery {
                         Recovery::Backup => "opened the last valid backup",
@@ -58,13 +84,23 @@ impl SaveSession {
                 }
                 entry.insert(SaveSlot {
                     data: Arc::new(data),
+                    version,
                     revision,
                     needs_quarantine,
                     ..SaveSlot::default()
                 })
             }
-        };
-        Ok(&slot.data)
+        })
+    }
+
+    /// Say once that an old slot was not upgraded, and why.
+    pub(super) fn upgrade_problem(&mut self, id: &str, problem: String) {
+        if let Ok(slot) = self.slot(id) {
+            if slot.upgrade_problem.as_ref() != Some(&problem) {
+                slot.upgrade_problem = Some(problem.clone());
+                self.warn(problem);
+            }
+        }
     }
 
     pub(super) fn names(&self) -> io::Result<BTreeSet<String>> {
@@ -86,11 +122,12 @@ impl SaveSession {
     }
 
     pub(super) fn commit(&mut self, updates: SaveUpdates) {
-        for (id, data) in updates {
+        for (id, StagedSlot { data, version }) in updates {
             // Staging loaded this slot and pinned its revision even if it was new.
             let slot = self.slots.entry(id).or_default();
-            if slot.data.as_ref() != &data {
-                slot.data = Arc::new(data);
+            if slot.version != version || slot.data != data {
+                slot.data = data;
+                slot.version = version;
                 slot.dirty = true;
                 slot.last_error = None;
             }
@@ -120,17 +157,25 @@ impl SaveSession {
         }
         let mut settings = self.settings();
         update(&mut settings);
-        let result = self.data(DEFAULT_SLOT).map(|data| {
-            let mut data = data.as_ref().clone();
+        // The engine's own settings are written at whatever version the slot
+        // is at, so they never pass an old slot off as upgraded.
+        let result = self.slot(DEFAULT_SLOT).map(|slot| {
+            let mut data = slot.data.as_ref().clone();
             if settings.is_empty() {
                 data.remove(SETTINGS_KEY);
             } else {
                 data.insert(SETTINGS_KEY.into(), Json::Object(settings));
             }
-            data
+            (data, slot.version)
         });
-        match result.and_then(|data| validate_size(&data).map(|()| data)) {
-            Ok(data) => self.commit([(DEFAULT_SLOT.into(), data)].into()),
+        match result.and_then(|(data, version)| {
+            validate_size(&data)?;
+            Ok(StagedSlot {
+                data: Arc::new(data),
+                version,
+            })
+        }) {
+            Ok(staged) => self.commit([(DEFAULT_SLOT.into(), staged)].into()),
             Err(error) => self.warn(format!("Could not stage saved settings: {error}.")),
         }
     }
@@ -152,13 +197,14 @@ impl SaveSession {
             .filter(|(_, slot)| slot.dirty || slot.needs_quarantine)
         {
             let result = if slot.dirty {
-                store.write(name, &slot.revision, &slot.data)
+                store.publish(name, &mut slot.revision, &slot.data, slot.version)
             } else {
-                store.quarantine_empty(name, &slot.revision)
+                store
+                    .quarantine_empty(name, &slot.revision)
+                    .map(|revision| slot.revision = revision)
             };
             match result {
-                Ok(revision) => {
-                    slot.revision = revision;
+                Ok(()) => {
                     slot.dirty = false;
                     slot.needs_quarantine = false;
                     slot.last_error = None;
@@ -176,7 +222,14 @@ impl SaveSession {
     }
 }
 
-pub(super) type SaveUpdates = BTreeMap<String, SaveMap>;
+/// A slot's contents as a tick leaves them, to commit with it.
+#[derive(Clone, Debug)]
+pub(super) struct StagedSlot {
+    pub(super) data: Arc<SaveMap>,
+    pub(super) version: u32,
+}
+
+pub(super) type SaveUpdates = BTreeMap<String, StagedSlot>;
 
 /// What `host.save.restore` hands one object at the start of the next
 /// tick: a respawned body's velocity and spin, and the table each of its
@@ -206,6 +259,17 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
             lua.create_sequence_from(names)
         })?,
     )?;
+    table.raw_set(
+        "on_upgrade",
+        lua.create_function(|lua, handler: Value| save_upgrade::register(lua, handler))?,
+    )?;
+    table.raw_set(
+        "version",
+        lua.create_function(|lua, name: Value| {
+            let id = named_slot(name)?;
+            current_callback(lua)?.scene.save_version(&id)
+        })?,
+    )?;
     read_only_table(lua, &table)
 }
 
@@ -216,6 +280,7 @@ fn slot_functions(lua: &Lua, id: Arc<str>) -> mlua::Result<Table> {
         "get",
         lua.create_function(move |lua, (key, default): (Value, Value)| {
             let key = save_key(&slot, key)?;
+            save_upgrade::before_use(lua, &slot)?;
             let callback = current_callback(lua)?;
             callback.scene.with_save_data(&slot, |data| {
                 data.get(&key)
@@ -230,6 +295,7 @@ fn slot_functions(lua: &Lua, id: Arc<str>) -> mlua::Result<Table> {
             let key = save_key(&slot, key)?;
             let mut remaining = MAX_SAVE_BYTES;
             let value = capture(value, 0, &mut HashSet::new(), &mut remaining)?;
+            save_upgrade::before_use(lua, &slot)?;
             current_callback(lua)?
                 .scene
                 .update_save(&slot, move |data| {
@@ -242,6 +308,7 @@ fn slot_functions(lua: &Lua, id: Arc<str>) -> mlua::Result<Table> {
         "delete",
         lua.create_function(move |lua, key: Value| {
             let key = save_key(&slot, key)?;
+            save_upgrade::before_use(lua, &slot)?;
             current_callback(lua)?
                 .scene
                 .update_save(&slot, move |data| {
@@ -254,6 +321,7 @@ fn slot_functions(lua: &Lua, id: Arc<str>) -> mlua::Result<Table> {
         "objects",
         lua.create_function(move |lua, (key, objects): (Value, Value)| {
             let key = save_key(&slot, key)?;
+            save_upgrade::before_use(lua, &slot)?;
             crate::lua_component::save_objects::save(lua, &slot, key, objects)
         })?,
     )?;
@@ -262,18 +330,27 @@ fn slot_functions(lua: &Lua, id: Arc<str>) -> mlua::Result<Table> {
         "restore",
         lua.create_function(move |lua, key: Value| {
             let key = save_key(&slot, key)?;
+            save_upgrade::before_use(lua, &slot)?;
             crate::lua_component::save_objects::restore(lua, &slot, &key)
         })?,
     )?;
     table.raw_set(
         "clear",
         lua.create_function(move |lua, ()| {
-            current_callback(lua)?.scene.update_save(&id, |data| {
+            current_callback(lua)?.scene.clear_save(&id, |data| {
                 data.retain(|key, _| id.as_ref() == DEFAULT_SLOT && key == SETTINGS_KEY);
             })
         })?,
     )?;
     Ok(table)
+}
+
+/// A slot by name, or the default slot for none.
+fn named_slot(name: Value) -> mlua::Result<String> {
+    if name.is_nil() {
+        return Ok(DEFAULT_SLOT.to_owned());
+    }
+    slot_id(&text(name, "slot name")?).map_err(mlua::Error::external)
 }
 
 fn text(value: Value, label: &str) -> mlua::Result<String> {

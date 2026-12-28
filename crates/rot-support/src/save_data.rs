@@ -1,9 +1,12 @@
 //! Bounded, versioned game saves and isolated editor Play saves.
 use crate::platform::save_files::SaveDirectory;
-use serde::{Deserialize, Serialize};
+pub use crate::save_format::{
+    validate_size, SaveRules, SaveSettings, FIRST_SAVE_VERSION, MAX_SAVE_VERSION,
+};
+use crate::save_format::{Decoded, MAX_FILE_BYTES};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -89,9 +92,12 @@ pub enum Recovery {
     Empty,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct LoadedSlot {
     pub data: SaveMap,
+    /// The Save Version that wrote the slot, or the project's for a slot
+    /// with nothing in it.
+    pub version: u32,
     pub revision: SlotRevision,
     pub recovery: Option<Recovery>,
     /// The accepted runtime can quarantine an empty slot without saving data.
@@ -102,43 +108,32 @@ pub struct LoadedSlot {
 pub struct SaveStore {
     root: PathBuf,
     editor: bool,
+    rules: SaveRules,
     warned: Arc<Mutex<BTreeSet<String>>>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Envelope<T> {
-    format: String,
-    version: u32,
-    data: T,
+    /// The next write fails between its backup and its slot.
+    #[cfg(test)]
+    fail_half_way: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Default)]
 struct SaveFile {
     revision: FileRevision,
     bytes: Vec<u8>,
-    data: Option<SaveMap>,
+    data: Option<Decoded>,
 }
 
 impl SaveFile {
     fn read(directory: &SaveDirectory, name: &str) -> io::Result<Self> {
-        let Some(bytes) = directory.read(name, MAX_SAVE_BYTES)? else {
+        let Some(bytes) = directory.read(name, MAX_FILE_BYTES)? else {
             return Ok(Self::default());
         };
-        if bytes.len() > MAX_SAVE_BYTES {
+        if bytes.len() > MAX_FILE_BYTES {
             return Ok(Self {
                 revision: FileRevision::Oversized,
                 ..Self::default()
             });
         }
-        let data = if let Ok(value) = crate::strict_json::parse(&bytes) {
-            serde_json::from_value::<Envelope<SaveMap>>(value)
-                .ok()
-                .filter(|file| file.format == "rot-save" && file.version == 1)
-                .map(|file| file.data)
-        } else {
-            None
-        };
+        let data = crate::save_format::decode(&bytes);
         Ok(Self {
             revision: FileRevision::Present(Sha256::digest(&bytes).into()),
             bytes,
@@ -177,14 +172,37 @@ impl SaveStore {
         Ok(Self {
             root,
             editor,
+            rules: SaveRules::default(),
             warned: Arc::default(),
+            #[cfg(test)]
+            fail_half_way: Arc::default(),
         })
+    }
+
+    /// The same store, following a project's save settings.
+    pub fn with_rules(mut self, rules: SaveRules) -> Self {
+        self.rules = rules;
+        self
+    }
+
+    pub fn rules(&self) -> &SaveRules {
+        &self.rules
+    }
+
+    fn empty(&self) -> LoadedSlot {
+        LoadedSlot {
+            data: SaveMap::new(),
+            version: self.rules.version,
+            revision: SlotRevision::default(),
+            recovery: None,
+            needs_quarantine: false,
+        }
     }
 
     pub fn load(&self, name: &str) -> io::Result<LoadedSlot> {
         let id = slot_id(name)?;
         let Some(directory) = SaveDirectory::open(&self.root, false)? else {
-            return Ok(LoadedSlot::default());
+            return Ok(self.empty());
         };
         let (primary, backup) = read_pair(&directory, &id)?;
         let recovery = if primary.data.is_some() {
@@ -196,8 +214,13 @@ impl SaveStore {
         } else {
             None
         };
+        let found = primary.data.or(backup.data).unwrap_or(Decoded {
+            data: SaveMap::new(),
+            version: self.rules.version,
+        });
         Ok(LoadedSlot {
-            data: primary.data.or(backup.data).unwrap_or_default(),
+            data: found.data,
+            version: found.version,
             revision: SlotRevision {
                 primary: primary.revision,
                 backup: backup.revision,
@@ -212,25 +235,37 @@ impl SaveStore {
         })
     }
 
-    /// Serialize before opening or creating anything. A stale revision never
-    /// overwrites a save produced by another writer.
+    /// Publish `data` with the project's own Save Version.
     pub fn write(
         &self,
         name: &str,
         expected: &SlotRevision,
         data: &SaveMap,
     ) -> io::Result<SlotRevision> {
+        let mut revision = expected.clone();
+        self.publish(name, &mut revision, data, self.rules.version)?;
+        Ok(revision)
+    }
+
+    /// Serialize before opening or creating anything. A stale revision never
+    /// overwrites a save produced by another writer. `revision` follows each
+    /// file as it is replaced, so a write that fails half way can be tried
+    /// again.
+    pub fn publish(
+        &self,
+        name: &str,
+        revision: &mut SlotRevision,
+        data: &SaveMap,
+        version: u32,
+    ) -> io::Result<()> {
         let id = slot_id(name)?;
-        let bytes = encode(data)?;
+        let bytes = crate::save_format::encode(data, version)?;
         let directory = SaveDirectory::open(&self.root, true)?
             .ok_or_else(|| io::Error::from(ErrorKind::NotFound))?;
         let _lock = directory.lock()?;
         let (primary, backup) = read_pair(&directory, &id)?;
-        if primary.revision != expected.primary || backup.revision != expected.backup {
-            return Err(io::Error::new(
-                ErrorKind::WouldBlock,
-                "save slot changed since it was loaded",
-            ));
+        if primary.revision != revision.primary || backup.revision != revision.backup {
+            return Err(changed_since_loaded());
         }
         let primary_name = format!("{id}.json");
         let backup_name = format!("{id}.json.bak");
@@ -245,25 +280,25 @@ impl SaveStore {
         if primary.damaged() && backup.data.is_none() || backup.damaged() {
             directory.sync()?;
         }
-        let backup_revision = if primary.data.is_some() {
+        if primary.data.is_some() {
             directory.prepare(&primary.bytes)?.publish(&backup_name)?;
+            revision.backup = primary.revision;
             directory.sync()?;
-            primary.revision
-        } else {
-            backup.revision.clone()
-        };
+        }
+        #[cfg(test)]
+        if self
+            .fail_half_way
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(io::Error::other("half way"));
+        }
         pending.publish(&primary_name)?;
-        let backup_revision = if primary.data.is_none() && backup.damaged() {
+        revision.primary = FileRevision::Present(Sha256::digest(&bytes).into());
+        if primary.data.is_none() && backup.damaged() {
             directory.remove(&backup_name)?;
-            FileRevision::Missing
-        } else {
-            backup_revision
-        };
-        directory.sync()?;
-        Ok(SlotRevision {
-            primary: FileRevision::Present(Sha256::digest(&bytes).into()),
-            backup: backup_revision,
-        })
+            revision.backup = FileRevision::Missing;
+        }
+        directory.sync()
     }
 
     pub fn slots(&self) -> io::Result<Vec<String>> {
@@ -299,10 +334,7 @@ impl SaveStore {
         let _lock = directory.lock()?;
         let (primary, backup) = read_pair(&directory, &id)?;
         if primary.revision != expected.primary || backup.revision != expected.backup {
-            return Err(io::Error::new(
-                ErrorKind::WouldBlock,
-                "save slot changed since it was loaded",
-            ));
+            return Err(changed_since_loaded());
         }
         if primary.data.is_some() || backup.data.is_some() {
             return Err(io::Error::new(
@@ -365,52 +397,11 @@ fn read_pair(directory: &SaveDirectory, slot: &str) -> io::Result<(SaveFile, Sav
     ))
 }
 
-/// Serialize the exact on-disk representation while it is still in memory.
-pub fn encode(data: &SaveMap) -> io::Result<Vec<u8>> {
-    let mut output = Vec::new();
-    write_bounded(data, &mut output)?;
-    Ok(output)
-}
-
-/// Enforce the on-disk limit without constructing another copy of the slot.
-pub fn validate_size(data: &SaveMap) -> io::Result<()> {
-    write_bounded(data, io::sink())
-}
-
-fn write_bounded(data: &SaveMap, output: impl Write) -> io::Result<()> {
-    struct Limited<W> {
-        output: W,
-        remaining: usize,
-    }
-    impl<W: Write> Write for Limited<W> {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            if bytes.len() > self.remaining {
-                return Err(io::Error::new(
-                    ErrorKind::InvalidData,
-                    "save slot exceeds 16 MiB",
-                ));
-            }
-            let written = self.output.write(bytes)?;
-            self.remaining -= written;
-            Ok(written)
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            self.output.flush()
-        }
-    }
-    let output = Limited {
-        output,
-        remaining: MAX_SAVE_BYTES,
-    };
-    serde_json::to_writer(
-        output,
-        &Envelope {
-            format: "rot-save".into(),
-            version: 1,
-            data,
-        },
+fn changed_since_loaded() -> io::Error {
+    io::Error::new(
+        ErrorKind::WouldBlock,
+        "save slot changed since it was loaded",
     )
-    .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
 }
 
 #[cfg(test)]
@@ -418,6 +409,10 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
+
+    fn encode(data: &SaveMap) -> io::Result<Vec<u8>> {
+        crate::save_format::encode(data, FIRST_SAVE_VERSION)
+    }
     use tempfile::TempDir;
 
     fn fixture() -> (TempDir, SaveStore, PathBuf) {
@@ -430,6 +425,109 @@ mod tests {
 
     fn map(value: serde_json::Value) -> SaveMap {
         [("key".to_owned(), value)].into_iter().collect()
+    }
+
+    /// Files an editor from before Save Version wrote.
+    const OLD: &[u8] = include_bytes!("testdata/default.json");
+    const OLD_BACKUP: &[u8] = include_bytes!("testdata/default.json.bak");
+
+    fn at_version(store: &SaveStore, version: u32) -> SaveStore {
+        store.clone().with_rules(SaveSettings { version }.rules())
+    }
+
+    #[test]
+    fn a_file_from_before_save_versions_reads_the_same_and_is_rewritten_byte_for_byte() {
+        let (_temp, store, root) = fixture();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("default.json"), OLD).unwrap();
+        fs::write(root.join("default.json.bak"), OLD_BACKUP).unwrap();
+        for project in [1, 3] {
+            let loaded = at_version(&store, project).load("default").unwrap();
+            assert_eq!(loaded.version, 1);
+            assert_eq!(loaded.recovery, None);
+            assert_eq!(loaded.data["name"], "世界 \"quoted\" \\ \n");
+            assert_eq!(loaded.data["numbers"][2], 9_007_199_254_740_993_i64);
+            assert_eq!(loaded.data["tick"], 2);
+        }
+        let loaded = store.load("default").unwrap();
+        assert_eq!(encode(&loaded.data).unwrap(), OLD);
+        store
+            .write("default", &loaded.revision, &loaded.data)
+            .unwrap();
+        assert_eq!(fs::read(root.join("default.json")).unwrap(), OLD);
+        assert_eq!(fs::read(root.join("default.json.bak")).unwrap(), OLD);
+    }
+
+    #[test]
+    fn a_save_version_is_recorded_only_above_one() {
+        let (_temp, store, root) = fixture();
+        let file = root.join("default.json");
+        let data = map(json!(1));
+        store
+            .write("default", &SlotRevision::default(), &data)
+            .unwrap();
+        assert_eq!(
+            fs::read(&file).unwrap(),
+            br#"{"format":"rot-save","version":1,"data":{"key":1}}"#
+        );
+        let newer = at_version(&store, 3);
+        let loaded = newer.load("default").unwrap();
+        assert_eq!(loaded.version, 1);
+        assert_eq!(newer.load("other").unwrap().version, 3);
+        newer.write("default", &loaded.revision, &data).unwrap();
+        assert_eq!(
+            fs::read(&file).unwrap(),
+            br#"{"format":"rot-save","version":2,"save_version":3,"data":{"key":1}}"#
+        );
+        // A project at an older version reads it and learns its number.
+        let loaded = store.load("default").unwrap();
+        assert_eq!((loaded.version, &loaded.data), (3, &data));
+        for bad in [
+            r#"{"format":"rot-save","version":1,"save_version":3,"data":{}}"#,
+            r#"{"format":"rot-save","version":2,"save_version":null,"data":{}}"#,
+            r#"{"format":"rot-save","version":2,"extra":3,"data":{}}"#,
+            r#"{"format":"rot-save","version":3,"data":{}}"#,
+        ] {
+            assert!(
+                crate::save_format::decode(bad.as_bytes()).is_none(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_largest_slot_reads_back_with_every_field() {
+        let (_temp, store, _root) = fixture();
+        let overhead = encode(&map(json!(""))).unwrap().len();
+        let exact = map(json!("a".repeat(MAX_SAVE_BYTES - overhead)));
+        let store = at_version(&store, MAX_SAVE_VERSION);
+        store
+            .write("default", &SlotRevision::default(), &exact)
+            .unwrap();
+        assert_eq!(store.load("default").unwrap().data, exact);
+    }
+
+    #[test]
+    fn a_write_that_fails_half_way_can_be_tried_again() {
+        let (_temp, store, root) = fixture();
+        let mut revision = store
+            .write("default", &SlotRevision::default(), &map(json!(1)))
+            .unwrap();
+        revision = store.write("default", &revision, &map(json!(2))).unwrap();
+        store
+            .fail_half_way
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        let error = store
+            .publish("default", &mut revision, &map(json!(3)), 1)
+            .unwrap_err();
+        assert_eq!(error.to_string(), "half way");
+        let read = |name: &str| fs::read(root.join(name)).unwrap();
+        assert_eq!(read("default.json"), read("default.json.bak"));
+        store
+            .publish("default", &mut revision, &map(json!(3)), 1)
+            .unwrap();
+        assert_eq!(read("default.json"), encode(&map(json!(3))).unwrap());
+        assert_eq!(read("default.json.bak"), encode(&map(json!(2))).unwrap());
     }
 
     #[test]
@@ -590,7 +688,7 @@ mod tests {
         assert!(!root.exists());
         fs::create_dir_all(&root).unwrap();
         let oversized_file = fs::File::create(root.join("default.json")).unwrap();
-        oversized_file.set_len(MAX_SAVE_BYTES as u64 + 1).unwrap();
+        oversized_file.set_len(MAX_FILE_BYTES as u64 + 1).unwrap();
         assert_eq!(
             store.load("default").unwrap().recovery,
             Some(Recovery::Empty)
