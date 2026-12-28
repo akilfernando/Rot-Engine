@@ -151,6 +151,16 @@ pub struct ExpectedSceneLoad {
     pub build_scenes_sha256: String,
 }
 
+impl PlayCheck {
+    /// Whether the recording carries typed commands (`$commands`), which
+    /// only the editor and a Development Build may run.
+    pub fn has_typed_commands(&self) -> bool {
+        self.frames
+            .iter()
+            .any(|frame| frame.0.contains_key(rot_scene::input::COMMANDS_ID))
+    }
+}
+
 impl ExpectedSceneLoad {
     fn validate(&self, source: &CheckIdentity) -> Result<(), String> {
         rot_scene::validate_scene_file(&self.file).map_err(|error| error.to_string())?;
@@ -745,6 +755,7 @@ fn install_scene_load(
         Arc::clone(&source_engine.cancel),
     )
     .map_err(SceneLoadFailure::Reset)?;
+    engine.set_commands_enabled(source_engine.commands_enabled);
     engine.set_clips(target.clips.clone());
     engine.set_collision_meshes(meshes);
     engine.set_sound_durations(sound_durations);
@@ -891,6 +902,10 @@ fn run_with_source(
                 Ok(engine) => engine,
                 Err(failure) => return report.script_error(failure, None),
             };
+            // A check replays its recording, typed commands included. A
+            // packaged check in a build that is not a Development Build
+            // refuses a recording with commands before it gets here.
+            engine.set_commands_enabled(true);
             engine.set_clips(clips.clone());
             engine.set_collision_meshes(resources.meshes);
             engine.set_sound_durations(resources.sound_durations);
@@ -971,6 +986,10 @@ fn run_with_source(
                 Ok(engine) => engine,
                 Err(failure) => return report.script_error(failure, None),
             };
+            // A check replays its recording, typed commands included. A
+            // packaged check in a build that is not a Development Build
+            // refuses a recording with commands before it gets here.
+            engine.set_commands_enabled(true);
             engine.set_clips(clips.clone());
             let mut runtime = match engine.reset(session.scene(), session.authoring()) {
                 Ok(runtime) => runtime,

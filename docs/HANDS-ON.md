@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 125 open rows of size `user` in
+This covers all 126 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (107 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (108 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 357 minutes of checks plus
+  grouped so each project is opened once. About 362 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 125 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, D6, G13, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, D6, G13, G14, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -357,6 +357,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: **This opens a second game window and starts a program in a terminal.** 1. Choose **2 Players** in the menu to the right of Stop, and **Slow** in the **Connection** menu beside it. 2. Press **Play** and move in each window in turn; watch how the other window follows. Press **Stop**. 3. Repeat with **Poor**, then set **Connection** back to **Good** and the menu to **1 Player**. 4. In a terminal run `~/rot-hands-on/builds/net-session/application --server`, wait for the hosting line, type `stop` and press Enter.
 - Works: Under **Slow** the other player's capsule trails behind and catches up; under **Poor** it also freezes now and then and jumps forward. Nobody is dropped from the session. With **Good** it is as before. The server prints that it is hosting, opens no window and makes no sound, and ends with a line that says how many ticks it ran.
 - Fault: A player dropped under a preset, a preset you cannot tell from **Good**, a game that ends in a different state in the two windows, a server that opens a window, or one that does not stop when asked.
+
+### G14. Profiling and debugging — Nobody has typed a command into a running game by hand or read a marker row in the Profiler to judge whether either is useful (5 min)
+- Open: the debug-draw copy from G9 (`scanner.scene.json`). Needs an editor installed from main after P5B-254.
+- Do: 1. Press **Play** and open the **Console**. In the line at its foot that reads **Type a command, such as help**, type `help` and press Enter. 2. Type `range 4` and press Enter, then `zone`. Press the Up arrow twice and Enter. 3. Type a word that is not a command. 4. Press **Stop**. Open the **Profiler**, press **Record**, press **Play**, wait a few seconds and press **Pause**. Open its **Scripts** tab.
+- Works: `help` lists the sample's two commands with a line about each. `range 4` shortens the red ray in the Game view and the Console says so. Up brings back earlier lines. The unknown word gets one plain refusal. Typing in the line does not move anything in the game. In **Scripts**, a row named **Outline box contents** sits under `on_update` with its time and calls. The command line is gone when Play stops.
+- Fault: A command that runs twice or late, keys that reach the game while you type, a reply you cannot tell from other Console lines, a marker row that is missing or whose time is larger than its callback's, or a command line that shows outside Play.
 
 ## H. Built games (terminal, no editor needed)
 

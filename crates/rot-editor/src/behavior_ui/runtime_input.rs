@@ -499,6 +499,7 @@ impl RuntimeUi {
                                     ActionValue::Axis2d { x, y } => format!("{id} · X {x:.3} · Y {y:.3}"),
                                     ActionValue::Keys(keys) => format!("{id} · {}", keys.describe()),
                                     ActionValue::Pads(pads) => format!("{id} · {}", pads.describe()),
+                                    ActionValue::Commands { lines } => format!("{id} · {}", lines.join(" · ")),
                                 });
                             }
                         } else {

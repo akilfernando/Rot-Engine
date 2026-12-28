@@ -177,3 +177,99 @@ fn debug_draw_sample_draws_the_ray_and_its_hit_point_only_when_asked() {
         .count();
     assert_eq!(outlines, 3);
 }
+
+/// One frame of a headless Development Build with its Profiler on, the way
+/// the host runs it: lines typed over the link go in first, and what their
+/// ticks logged goes back out.
+fn linked_frame(
+    runtime: &mut rot_app::Runtime<PlayerApp>,
+    recorder: &mut rot_app::profile_link::Recorder,
+    link: &mut rot_app::profile_link::Link,
+    id: u64,
+) {
+    rot_app::profile_link::take_commands(runtime.app_mut(), link);
+    recorder.begin_frame(id, None, std::time::Instant::now());
+    runtime.step().unwrap();
+    rot_app::profile_link::end_frame(recorder, runtime.app_mut(), id, Some(link));
+}
+
+#[test]
+fn a_command_typed_over_the_profiler_link_runs_in_a_game_without_a_window() {
+    use rot_app::profile_link::{list, Link, Reader};
+    use rot_app::Application;
+    let mut game = start(false);
+    game.app_mut().allow_commands(true);
+    game.app_mut().set_script_timing(true);
+    let root = tempfile::tempdir().unwrap();
+    let mut link = Link::open(
+        &root.path().join("Debug Draw").join("logs"),
+        "Debug Draw",
+        None,
+    )
+    .unwrap();
+    let mut recorder = rot_app::profile_link::Recorder::default();
+    recorder.set_recording(true);
+    let running = list(root.path()).pop().unwrap();
+    let mut reader = Reader::connect(&running).unwrap();
+    assert!(reader.takes_commands());
+    let mut id = 0;
+    let mut frame = |game: &mut rot_app::Runtime<PlayerApp>| {
+        id += 1;
+        linked_frame(game, &mut recorder, &mut link, id);
+    };
+    frame(&mut game);
+    for line in ["help", "range 4", "warp"] {
+        assert_eq!(reader.command(line).unwrap(), Ok(()));
+    }
+    let mut replies = Vec::new();
+    let wait = std::time::Instant::now();
+    while replies.len() < 4 && wait.elapsed() < std::time::Duration::from_secs(20) {
+        frame(&mut game);
+        replies.extend(reader.ask().unwrap().messages);
+    }
+    // The tick that ran them also logs what the scanner saw; the replies
+    // are the lines the commands logged, in the order they were typed.
+    let replies: Vec<&str> = replies
+        .iter()
+        .map(String::as_str)
+        .filter(|line| !line.starts_with("Scanner now sees") && !line.starts_with("Box holds"))
+        .collect();
+    assert_eq!(
+        replies,
+        [
+            "range: Set how far the ray reaches in metres",
+            "zone: List what the corner box holds",
+            "Ray reaches 4.0 m",
+            "Unknown command \"warp\". Type help to list commands.",
+        ]
+    );
+    // The marker around the box loop shows under on_update.
+    let markers: Vec<_> = recorder
+        .frames
+        .iter()
+        .filter_map(|frame| frame.cpu.as_ref())
+        .flat_map(|cpu| cpu.markers.iter())
+        .map(|row| (row.callback.as_str(), row.name.as_str()))
+        .collect();
+    assert!(
+        markers.contains(&("on_update", "Outline box contents")),
+        "{markers:?}"
+    );
+}
+
+#[test]
+fn a_build_that_is_not_a_development_build_refuses_typed_commands() {
+    use rot_app::Application;
+    let mut game = start(false);
+    assert_eq!(
+        game.app_mut().type_command("range 4".into()),
+        Err("Commands run only in a Development Build.".into())
+    );
+    // Nothing was queued: the next ticks run no handler.
+    for _ in 0..3 {
+        game.step().unwrap();
+    }
+    assert!(!sightings(&game)
+        .iter()
+        .any(|line| line == "Ray reaches 4.0 m"));
+}

@@ -570,6 +570,10 @@ impl<A: Application> Host<A> {
 
     /// Before the frame's ticks: Stats' frame time, and the Profiler's frame.
     fn begin_profile_frame(&mut self, id: u64, cpu_seconds: Option<f32>) {
+        // Lines typed in the editor's Profiler run at this frame's ticks.
+        if let Some(link) = &self.link {
+            crate::profile_link::take_commands(self.runtime.app_mut(), link);
+        }
         self.navigation.frame_cpu_seconds = cpu_seconds;
         self.navigation.profiler = self
             .profiler

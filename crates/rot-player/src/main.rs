@@ -611,6 +611,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         tick_duration,
     )?;
     app.set_debug_draw(debug_draw_requested(&options));
+    app.allow_commands(development_mode(&options, &manifest));
     if let Some((player, players)) = options.play {
         app.set_play_players(player, players);
     }

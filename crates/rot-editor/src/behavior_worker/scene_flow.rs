@@ -285,6 +285,7 @@ fn install_scene(
                     .play_players
                     .load(std::sync::atomic::Ordering::Relaxed),
             );
+            engine.set_commands_enabled(true);
             engine.set_clips(target.clips);
             engine.set_sound_durations(rot_app::audio::sound_durations(&target.sounds));
             engine.set_collision_meshes(target.meshes);

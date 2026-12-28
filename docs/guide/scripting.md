@@ -255,6 +255,28 @@ leaving a field applies a valid edit, Escape cancels the current edit, and
 then a second press leaves the search field. **Clear on Play** starts each Play session
 with an empty Console. Uncheck it to compare messages across runs.
 
+## Add a command to try things during Play
+
+Add a command in `on_start` to change the game while it runs, for example
+to shorten a ray or list what a script is watching:
+
+```lua
+on_start = function(transform, properties, host)
+    host.commands.add("range", "Set how far the ray reaches in metres", function(words)
+        range = tonumber(words[1]) or range
+        host.log("Ray reaches " .. tostring(range))
+    end)
+end,
+```
+
+During Play, type `range 4` in the Console's command line and press Enter.
+The handler gets the rest of the line as a list of words and runs at the
+start of the next tick. `help` lists the commands. To time part of a
+callback, wrap it in `host.profile.scope(name, fn)` and read its row in the
+Profiler's **Scripts** tab. The [Debug Draw sample](../../examples/content/debug-draw/scanner.scene.json)
+does both; see
+[Type a command into the game](play-and-build.md#type-a-command-into-the-game).
+
 ## Draw lines and shapes from a script
 
 To see what a script sees, draw it. `host.debug.line`, `ray`, `box`,

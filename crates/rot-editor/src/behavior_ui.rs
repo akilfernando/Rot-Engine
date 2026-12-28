@@ -3007,6 +3007,14 @@ impl RuntimeUi {
         }
     }
 
+    /// Queue a Console command line for Play's next tick.
+    pub(super) fn type_command(&self, line: &str) -> Result<(), &'static str> {
+        match &self.worker {
+            Some(worker) if self.in_play_mode() => worker.type_command(line),
+            _ => Err("Commands run while the game plays"),
+        }
+    }
+
     /// Ask Play for its Lua heap and clips; None when Play has no worker.
     pub(super) fn request_memory(&self) -> Option<u64> {
         Some(self.worker.as_ref()?.request_memory())

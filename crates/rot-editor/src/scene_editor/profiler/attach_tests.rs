@@ -25,6 +25,8 @@ struct Scripted {
     content: Content,
     timing: bool,
     ticks: Vec<u64>,
+    /// Replies to typed commands, as the game's script logs would be.
+    replies: Vec<String>,
 }
 
 impl Application for Scripted {
@@ -84,6 +86,17 @@ impl Application for Scripted {
     fn script_path(&self, source_id: &str) -> Option<String> {
         (source_id == "file-lua-1").then(|| "Assets/Door.lua".to_owned())
     }
+    fn type_command(&mut self, line: String) -> Result<(), String> {
+        if line == "open" {
+            self.replies.push("The door opens".into());
+            Ok(())
+        } else {
+            Err("Unknown here".into())
+        }
+    }
+    fn take_command_output(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.replies)
+    }
 }
 
 /// A headless Development Build with its Profiler on: the runtime, its
@@ -101,6 +114,7 @@ impl Game {
             content: Content::new(rot_scene::Scene::demo(), MeshMap::new()).unwrap(),
             timing: false,
             ticks: Vec::new(),
+            replies: Vec::new(),
         };
         let mut runtime = Runtime::new(app, Duration::from_millis(16)).unwrap();
         runtime.app_mut().set_script_timing(true);
@@ -119,6 +133,9 @@ impl Game {
     fn frame(&mut self) {
         let id = self.next;
         self.next += 1;
+        if let Some(link) = &self.link {
+            rot_app::profile_link::take_commands(self.runtime.app_mut(), link);
+        }
         self.recorder.begin_frame(id, Some(0.004), Instant::now());
         self.runtime.step().unwrap();
         end_frame(
@@ -434,4 +451,32 @@ fn profiler_attach_lists_no_game_for_a_stale_locator_and_removes_it() {
     let drawn = texts(&ctx, &mut profiler);
     let row = format!("Sample · process {}", std::process::id());
     assert!(drawn.contains(&row), "{drawn:?}");
+}
+
+#[test]
+fn profiler_attach_types_a_command_into_the_game_and_shows_its_reply() {
+    let root = tempfile::tempdir().unwrap();
+    let mut game = Game::start(&root);
+    let ctx = egui::Context::default();
+    let mut profiler = Profiler::default();
+    profiler.attach.root = Some(root.path().to_owned());
+    attach_by_menu(&ctx, &mut profiler);
+    assert!(wait_for(|| game.readers() == 1));
+    let drawn = texts(&ctx, &mut profiler);
+    assert!(
+        drawn.iter().any(|t| t == Text::ConsoleCommandHint.plain()),
+        "{drawn:?}"
+    );
+    let live = profiler.opened.as_mut().unwrap().live.as_mut().unwrap();
+    assert!(live.type_command("open"));
+    assert!(live.type_command("close"));
+    assert!(!live.type_command("  "));
+    let shown = |drawn: &[String]| {
+        drawn.iter().any(|t| t == "The door opens")
+            && drawn.iter().any(|t| t == "close: Unknown here")
+    };
+    assert!(wait_for(|| {
+        game.frame();
+        shown(&texts(&ctx, &mut profiler))
+    }));
 }

@@ -536,6 +536,8 @@ fresh session.
 | `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
 | `host.wind` | Read-only namespace for the scene's Wind while the game runs. See [Wind](#wind). |
 | `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
+| `host.profile` | Read-only namespace for naming a stretch of script time in the Profiler. See [Profile markers](#profile-markers). |
+| `host.commands` | Read-only namespace for commands typed into the running game. See [Typed commands](#typed-commands). |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
 | `host.vars` | Read-only namespace for the project's Game Variables, shared with Visual Scripts. See [Game Variables](#game-variables). |
 | `host.set_time_scale(scale)` | Stages a finite, nonnegative value. A value of 1 is normal. A value of 0 freezes updates, physics and animation while Canvas input and unscaled waits still run. |
@@ -954,6 +956,53 @@ During editor Play an AI app reads the shapes with
 `behavior_runtime_inspect`: at offset 0, `debug_shapes` holds the count,
 the line pieces and the first 16 shapes of the current frame. It is absent
 after Stop.
+
+### Profile markers
+
+| Signature | Behavior |
+| --- | --- |
+| `host.profile.scope(name, fn, ...)` | Calls `fn(...)` inside a marker named `name` and returns what `fn` returns. If `fn` raises an error, the marker closes and the same error is raised again. |
+| `host.profile.begin(name)` | Opens a marker. Close it with `finish` in the same callback. |
+| `host.profile.finish()` | Closes the innermost open marker. Without one it does nothing. |
+
+The Profiler's **Scripts** tab shows each marker as a row under the
+callback that ran it, with its whole time, its calls and its longest call;
+a marker opened inside another shows under it. A marker still open when its
+callback ends is closed there, with one warning per Play. Names are cut to
+64 bytes. A Play session keeps 256 names; later ones count under **Other
+markers**, with one warning. Markers nest 16 deep; deeper ones run their
+function but are not timed, with one warning. A name that is not a string
+counts under **Other markers**.
+
+Markers never change the game. With the Profiler closed, or in a built game
+without its Profiler on, `scope` checks one flag and calls `fn` directly,
+and `begin` and `finish` return at once. Timing uses the Profiler's own
+clock; a script cannot read it.
+
+### Typed commands
+
+| Signature | Behavior |
+| --- | --- |
+| `host.commands.add(name, help, fn)` | Adds a command for the life of the scene. `fn(words, host)` gets the rest of the typed line split at spaces, as a list of strings. Adding a name again replaces the earlier command. |
+
+A name is 1 to 32 letters, digits, `_`, `.` or `-`, other than `help`; the
+help is one line of at most 120 bytes. A scene keeps 128 commands; more
+raise an error. Commands are typed in the editor Console's command line
+during Play, sent from the editor's Profiler to a Development Build, or
+carried in an MCP step's input frame as
+`{"$commands":{"type":"commands","lines":["range 4"]}}`. A line is at most
+256 bytes, and a tick takes 16 lines; later ones wait for the next tick.
+
+Each line runs at the start of the next tick, after `on_start` for new
+objects and before `on_update`, in the order it was typed. The words are
+plain strings: nothing in a line is run as Lua. `help` logs each command
+and its help, in name order. An unknown command, or one whose script is
+not active, logs a warning. A command is input for its tick, so a recorded
+session and a Play Check replay it at the same tick with the same result.
+A built game that is not a Development Build refuses every line with a
+warning and runs no handler, and its packaged Play Check fails if the
+recording has typed commands. In a networked game the command runs only in
+the game where it was typed.
 
 ## Handles
 

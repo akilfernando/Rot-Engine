@@ -5,7 +5,7 @@ mod cpu;
 pub mod memory;
 mod passes;
 mod recorder;
-pub use cpu::{gpu_passes_ui, systems_ui, CpuFrame, ScriptRow, Span, Tick, SCRIPTS};
+pub use cpu::{gpu_passes_ui, systems_ui, CpuFrame, MarkerRow, ScriptRow, Span, Tick, SCRIPTS};
 pub(crate) use passes::{pass_times, scene_span, PassTimer, Timestamps};
 pub use passes::{GpuPass, PassTimes, MAX_PASSES};
 pub use recorder::{

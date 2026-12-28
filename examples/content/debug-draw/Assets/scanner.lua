@@ -11,8 +11,15 @@
 -- with Debug Draw on the Game view. A built game draws them only when it
 -- starts with --debug-draw or ROT_DEBUG_DRAW=1. Drawing never changes the
 -- game: the scanner finds the same things either way.
+--
+-- Two commands can be typed in Play, in the Console's command line, or in a
+-- Development Build from the editor's Profiler: "range 4" shortens the ray
+-- and "zone" lists what the box holds. "help" lists both. The Profiler's
+-- Scripts tab shows the time spent outlining the box as a marker row under
+-- on_update.
 local last_hit
 local last_inside
+local range
 
 -- The watched box: its centre and half its size along each axis.
 local ZONE_CENTER = { -5.75, 1.5, -5.25 }
@@ -27,11 +34,13 @@ local function watch_zone(host)
         ZONE_HALF[1] * 2, ZONE_HALF[2] * 2, ZONE_HALF[3] * 2,
     }, { color = { 0.3, 0.6, 1 } })
     local names = {}
-    for _, found in ipairs(inside) do
-        local pose = found.object.world_transform
-        host.debug.box(pose.translation, pose.scale, { color = { 1, 1, 1 } })
-        names[#names + 1] = found.object.name
-    end
+    host.profile.scope("Outline box contents", function()
+        for _, found in ipairs(inside) do
+            local pose = found.object.world_transform
+            host.debug.box(pose.translation, pose.scale, { color = { 1, 1, 1 } })
+            names[#names + 1] = found.object.name
+        end
+    end)
     local listed = table.concat(names, ", ")
     if listed ~= last_inside then
         host.log("Box holds " .. (listed ~= "" and listed or "nothing"))
@@ -42,12 +51,29 @@ end
 return {
     properties = { range = 8, turn_speed = 0.6 },
 
+    on_start = function(transform, properties, host)
+        host.commands.add("range", "Set how far the ray reaches in metres", function(words)
+            local metres = tonumber(words[1])
+            if not metres or metres <= 0 then
+                host.log("range needs a distance above 0, such as range 4")
+                return
+            end
+            range = metres
+            host.log(string.format("Ray reaches %.1f m", metres))
+        end)
+        host.commands.add("zone", "List what the corner box holds", function()
+            local listed = last_inside or ""
+            host.log("The box holds " .. (listed ~= "" and listed or "nothing") .. " now")
+        end)
+    end,
+
     on_update = function(transform, properties, dt, host)
         local origin = host.self.world_transform.translation
         local angle = host.time() * properties.turn_speed
         local direction = { math.sin(angle), 0, -math.cos(angle) }
         transform.rotation[2] = -angle
-        local hit = host.raycast(origin, direction, properties.range)
+        local reach = range or properties.range
+        local hit = host.raycast(origin, direction, reach)
         if hit then
             -- Green up to the hit point, a sphere on it and the distance.
             host.debug.line(origin, hit.point, { color = { 0.2, 1, 0.3 } })
@@ -63,9 +89,9 @@ return {
         else
             -- A miss: the whole ray in red.
             host.debug.ray(origin, {
-                direction[1] * properties.range,
+                direction[1] * reach,
                 0,
-                direction[3] * properties.range,
+                direction[3] * reach,
             }, { color = { 1, 0.25, 0.2 } })
         end
         local hit_name = hit and hit.object.name

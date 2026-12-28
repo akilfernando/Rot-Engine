@@ -9,9 +9,18 @@
 //! The frame thread only hands finished frames to a bounded queue. A thread
 //! of the link's own answers the readers; a reader that falls behind loses
 //! its oldest frames, never the game's time.
+//!
+//! A reader may also send a typed command line for the game's
+//! `host.commands`. The link only queues it, at most [`MAX_COMMANDS`] at a
+//! time; the game takes the lines between frames and runs them at the start
+//! of its next tick, then the link sends back what those ticks logged. A
+//! build that is not a Development Build opens no link at all.
 
 use crate::profile_capture;
-use rot_render::profiler::{Frame, Recorder};
+use rot_render::profiler::Frame;
+/// The frame recorder a host keeps while profiling, for hosts without
+/// `rot_render` of their own.
+pub use rot_render::profiler::Recorder;
 use rot_support::connection::{self, Framing, Stream};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -40,6 +49,10 @@ const MAX_READERS: usize = 4;
 /// A reply stops adding frames past this size, under the pipe's buffer.
 const BATCH_BYTES: usize = 12 * 1024;
 const LOCATOR_BYTES: u64 = 4096;
+/// Typed lines waiting for the game to take them; more are refused.
+pub const MAX_COMMANDS: usize = 16;
+/// Reply lines a reader may fall behind by; older ones are dropped.
+const MAX_MESSAGES: usize = 64;
 
 /// What a locator file says. Public identity only: the endpoint itself
 /// admits only the same user.
@@ -68,6 +81,10 @@ struct Shared {
     stop: AtomicBool,
     queue: Mutex<Queue>,
     readers: AtomicUsize,
+    /// Typed lines readers sent, oldest first.
+    commands: Mutex<VecDeque<String>>,
+    /// What the game logged for typed lines, for every reader.
+    messages: Mutex<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -145,6 +162,7 @@ impl Link {
         let hello = json!({
             "format": FORMAT, "version": VERSION, "game": game, "adapter": adapter,
             "frames": profile_capture::FORMAT, "frames_version": profile_capture::VERSION,
+            "commands": true,
         });
         link.thread = Some(
             thread::Builder::new()
@@ -162,6 +180,31 @@ impl Link {
     /// Readers attached now.
     pub fn readers(&self) -> usize {
         self.shared.readers.load(Ordering::Acquire)
+    }
+
+    /// The typed lines readers sent since the last call, oldest first.
+    pub fn take_commands(&self) -> Vec<String> {
+        let mut commands = self
+            .shared
+            .commands
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        commands.drain(..).collect()
+    }
+
+    /// Send `lines`, what the game logged for typed commands, to readers.
+    pub fn post_messages(&self, lines: Vec<String>) {
+        if lines.is_empty() {
+            return;
+        }
+        let mut messages = self
+            .shared
+            .messages
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        messages.extend(lines);
+        let over = messages.len().saturating_sub(MAX_MESSAGES);
+        messages.drain(..over);
     }
 
     /// Hand the recorder's finished frames to the queue, oldest first. A
@@ -243,8 +286,25 @@ pub fn end_frame<A: crate::Application>(
     }
     recorder.arm(id, crate::resident_bytes);
     if let Some(link) = link {
+        link.post_messages(app.take_command_output());
         link.offer(recorder);
     }
+}
+
+/// Before a Development Build's ticks: hand the lines readers typed to the
+/// game, and tell them of any it refused.
+pub fn take_commands<A: crate::Application>(app: &mut A, link: &Link) {
+    let refused: Vec<String> = link
+        .take_commands()
+        .into_iter()
+        .filter_map(|line| {
+            let shown = line.clone();
+            app.type_command(line)
+                .err()
+                .map(|problem| format!("{shown}: {problem}"))
+        })
+        .collect();
+    link.post_messages(refused);
 }
 
 fn now_ms() -> u64 {
@@ -311,6 +371,8 @@ struct Peer {
     /// The last frame it was given on attaching. Those recent frames make
     /// room for new ones without counting as dropped.
     backfill: Option<u64>,
+    /// Typed command replies not sent yet.
+    messages: VecDeque<String>,
 }
 
 fn push_bounded(
@@ -350,6 +412,7 @@ fn serve(listener: Listener, shared: &Shared, hello: &Value) {
                     backfill: recent.back().map(|frame: &Frame| frame.id),
                     queue: recent.clone(),
                     dropped: 0,
+                    messages: VecDeque::new(),
                 });
             }
         }
@@ -360,12 +423,21 @@ fn serve(listener: Listener, shared: &Shared, hello: &Value) {
                 std::mem::take(&mut queue.dropped),
             )
         };
+        let messages = std::mem::take(
+            &mut *shared
+                .messages
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
         push_bounded(&mut recent, &frames, &mut 0, None);
         for peer in &mut peers {
             peer.dropped += dropped;
             push_bounded(&mut peer.queue, &frames, &mut peer.dropped, peer.backfill);
+            peer.messages.extend(messages.iter().cloned());
+            let over = peer.messages.len().saturating_sub(MAX_MESSAGES);
+            peer.messages.drain(..over);
         }
-        peers.retain_mut(Peer::answer);
+        peers.retain_mut(|peer| peer.answer(shared));
         shared.readers.store(peers.len(), Ordering::Release);
         if peers.is_empty() {
             thread::sleep(connection::POLL);
@@ -375,13 +447,23 @@ fn serve(listener: Listener, shared: &Shared, hello: &Value) {
 
 impl Peer {
     /// Answer a pending request. False when the reader left or misbehaved.
-    fn answer(&mut self) -> bool {
+    fn answer(&mut self, shared: &Shared) -> bool {
         match self.framing.poll(&mut self.stream) {
             Ok(None) => true,
-            Ok(Some(request)) if request.get("ask").and_then(Value::as_str) == Some("frames") => {
-                let reply = self.batch();
-                connection::send(&mut self.stream, &reply).is_ok()
-            }
+            Ok(Some(request)) => match request.get("ask").and_then(Value::as_str) {
+                Some("frames") => {
+                    let reply = self.batch();
+                    connection::send(&mut self.stream, &reply).is_ok()
+                }
+                Some("command") => {
+                    let reply = match queue_command(shared, request.get("line")) {
+                        Ok(()) => json!({"queued": true}),
+                        Err(problem) => json!({"refused": problem}),
+                    };
+                    connection::send(&mut self.stream, &reply).is_ok()
+                }
+                _ => false,
+            },
             _ => false,
         }
     }
@@ -404,14 +486,37 @@ impl Peer {
             bytes += size;
             frames.push(value);
         }
-        let reply = json!({
+        let mut reply = json!({
             "frames": frames,
             "dropped": self.dropped,
             "more": !self.queue.is_empty(),
         });
+        if !self.messages.is_empty() {
+            reply["messages"] = self.messages.drain(..).collect();
+        }
         self.dropped = 0;
         reply
     }
+}
+
+/// Queue one typed line for the game, or say why not. Only the line's text
+/// travels: the game splits it into words for its own handler.
+fn queue_command(shared: &Shared, line: Option<&Value>) -> Result<(), String> {
+    let line = line
+        .and_then(Value::as_str)
+        .ok_or("A command is a line of text")?;
+    if let Some(problem) = rot_scene::input::command_line_problem(line) {
+        return Err(problem.into());
+    }
+    let mut commands = shared
+        .commands
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if commands.len() >= MAX_COMMANDS {
+        return Err("Too many commands are waiting; try again.".into());
+    }
+    commands.push_back(line.to_owned());
+    Ok(())
 }
 
 /// A running Development Build with its Profiler on, read from its locator.
@@ -538,12 +643,16 @@ pub struct Batch {
     pub dropped: u64,
     /// The game has more frames ready now.
     pub more: bool,
+    /// What the game logged for typed commands since the last reply.
+    pub messages: Vec<String>,
 }
 
 /// The editor's end of the link.
 pub struct Reader {
     stream: Stream,
     hello: Hello,
+    /// Whether the game takes typed commands; a build before them does not.
+    commands: bool,
 }
 
 impl Reader {
@@ -568,8 +677,19 @@ impl Reader {
         if connection::peer_pid(&stream)? != running.pid {
             return Err(io::Error::other("another process answered"));
         }
-        let hello = read_hello(&receive(&mut stream)?).map_err(io::Error::other)?;
-        Ok(Self { stream, hello })
+        let value = receive(&mut stream)?;
+        let hello = read_hello(&value).map_err(io::Error::other)?;
+        let commands = value.get("commands").and_then(Value::as_bool) == Some(true);
+        Ok(Self {
+            stream,
+            hello,
+            commands,
+        })
+    }
+
+    /// Whether the game takes typed commands over this link.
+    pub fn takes_commands(&self) -> bool {
+        self.commands
     }
 
     pub fn hello(&self) -> &Hello {
@@ -592,7 +712,37 @@ impl Reader {
             frames,
             dropped: reply.get("dropped").and_then(Value::as_u64).unwrap_or(0),
             more: reply.get("more").and_then(Value::as_bool).unwrap_or(false),
+            messages: reply
+                .get("messages")
+                .and_then(Value::as_array)
+                .map(|lines| {
+                    lines
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
         })
+    }
+
+    /// Send a typed command line. The outer error means the game ended or
+    /// left; the inner one is the game's refusal. A queued line runs at the
+    /// game's next tick, and what it logged arrives in a later [`Batch`].
+    pub fn command(&mut self, line: &str) -> io::Result<Result<(), String>> {
+        if !self.commands {
+            return Ok(Err("This game does not take typed commands.".into()));
+        }
+        connection::send(&mut self.stream, &json!({"ask": "command", "line": line}))?;
+        let reply = receive(&mut self.stream)?;
+        if reply.get("queued").and_then(Value::as_bool) == Some(true) {
+            return Ok(Ok(()));
+        }
+        Ok(Err(reply
+            .get("refused")
+            .and_then(Value::as_str)
+            .unwrap_or("The game refused the command.")
+            .to_owned()))
     }
 }
 

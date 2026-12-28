@@ -405,6 +405,9 @@ mod script_hint_tests;
 #[cfg(test)]
 #[path = "script_layout_tests.rs"]
 mod script_layout_tests;
+#[cfg(test)]
+#[path = "typed_command_play_tests.rs"]
+mod typed_command_play_tests;
 
 const RUNTIME_GENERATION: u64 = 1;
 

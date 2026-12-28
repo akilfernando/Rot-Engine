@@ -116,7 +116,7 @@ impl ScriptCalls {
         self.slots.borrow().get(index).cloned().unwrap_or_default()
     }
 
-    pub(super) fn note_ran(&self, index: usize) {
+    pub(crate) fn note_ran(&self, index: usize) {
         let mut ran = self.ran.borrow_mut();
         if !ran.contains(&index) {
             ran.push(index);

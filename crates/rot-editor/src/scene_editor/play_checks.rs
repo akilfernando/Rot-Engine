@@ -1999,6 +1999,9 @@ fn edit_frame_action(
                 ActionValue::Pads(pads) => {
                     ui.label(pads.describe());
                 }
+                ActionValue::Commands { lines } => {
+                    ui.label(lines.join(" · "));
+                }
             }
             !Icon::Remove
                 .button(ui, true, None, Text::RemoveAction.plain(), "")

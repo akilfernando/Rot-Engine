@@ -8,6 +8,7 @@ use scene_flow::{handle_scene_request, transition_on_press};
 pub(super) use scene_flow::{PlayScenes, SceneVisit};
 mod script_profile;
 pub(crate) use script_profile::{PlayProfile, ProfileOperation};
+mod typed_commands;
 
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -256,6 +257,8 @@ struct InputSlot {
     epoch: u64,
     claimed: bool,
     keys: KeyEventAccumulator,
+    /// Console command lines waiting for the next tick.
+    typed: VecDeque<String>,
 }
 impl InputSlot {
     fn synchronize(&mut self, epoch: u64) {
@@ -2182,6 +2185,8 @@ fn prepare_reset_engine(
     let mut engine = match Engine::with_cancellation(limits.clone(), shared.cancel.clone()) {
         Ok(mut engine) => {
             engine.set_play_players(1, shared.play_players.load(Ordering::Relaxed));
+            // The editor's Play takes typed commands from its Console and MCP.
+            engine.set_commands_enabled(true);
             engine
         }
         Err(diagnostic) => {
@@ -2319,6 +2324,7 @@ fn finish_reset(
                     epoch,
                     claimed: false,
                     keys,
+                    typed: VecDeque::new(),
                 });
                 // A successful Reset installs a fully validated replacement;
                 // uncertain poisoned state is never reused for execution.
@@ -3101,6 +3107,8 @@ fn step(
             slot.claimed = false;
         }
         let mut snapshot = slot.keys.take_snapshot();
+        let mut typed = ActionFrame::default();
+        typed_commands::admit(&mut slot.typed, &mut typed);
         // Revocation does not wait for this mutex. Its last epoch read is
         // admission's linearization point; a later revoke affects later ticks.
         let final_epoch = shared.input_epoch.load(Ordering::SeqCst);
@@ -3120,7 +3128,11 @@ fn step(
                 mouse_motion: snapshot.mouse_motion(),
                 game_screen: shared.game_screen(),
             },
-            frame: snapshot.into_frame(),
+            frame: {
+                let mut frame = snapshot.into_frame();
+                frame.0.extend(typed.0);
+                frame
+            },
             map_identity: slot.map_identity,
             epoch,
             origin: if native {
