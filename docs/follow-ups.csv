@@ -170,7 +170,7 @@ Post-processing,not verified,Cost of depth of field and auto exposure on a quiet
 Post-processing,left out,"Bokeh shapes, physical aperture and focal length, metering modes, exposure compensation curves, per-camera lens settings",P5B-107,package,open
 Animation,flaw,Two Bone IK is approximate under non-uniform ancestor scale,P5B-109,small,open
 Animation,not verified,Two Bone IK cost on a quiet machine (about 1.8 us per chain on a busy one); pole on the other side in the real editor; a human look,P5B-109,small,open
-Animation,left out,"Foot placement on ground (raycast targets and hip offset), look-at, longer IK chains; a hand target offset from the wrist pivot",P5B-109,package,open
+Animation,left out,"Longer IK chains; a hand target offset from the wrist pivot (foot placement and look-at landed in P5B-252)",P5B-109,package,open
 Editor shell,flaw,"Git status is off for a repository whose own config sets core.fsmonitor to true (Git's built-in monitor), which is harmless",P5B-112,small,done
 Editor shell,flaw,Git status is off when a repository sets up Git LFS or another filter only in its own config; there is no per-project trust switch,P5B-112,user,open
 Editor shell,not verified,Git status on Windows and macOS; the 5 s kill; refresh on focus and after save in a real window; the MCP vcs field; that config reads run nothing (argued only),P5B-112,small,open
@@ -1011,3 +1011,9 @@ Editor shell,not verified,"The Stats overlay, box select, fly mode and sound wit
 Editor shell,flaw,"P5B-248 brief line not met: a popped-out view has no MCP screenshot to compare with the docked one; Scene is refused and Game is drawn off screen",P5B-248,small,open
 Editor shell,flaw,"Two existing Pop Out tests changed in P5B-248: the Scene and Game refusal test now covers Agent only and the damaged-entries test names a pane that does not exist",P5B-248,small,open
 Editor shell,flaw,"ui_drive.py --isolate-windows adds a Hyprland window rule for the run and disables it after; disabled rules stay in the compositor until it reloads",P5B-248,small,open
+Animation,not verified,Nobody has watched a head follow a target or feet settle on a step and a slope by eye,P5B-252,user,open
+Animation,left out,"Look At aim offsets, eye bones as a group, and blending Look At by an Animator parameter or curve",P5B-252,package,open
+Animation,left out,Foot locking against sliding and full-body IK beside Stick to Ground,P5B-252,package,open
+Animation,flaw,"Lowered hips also lower a lifted foot; the foot's lift is measured before the hips move",P5B-252,small,open
+Animation,flaw,"Stick to Ground skips only colliders under the character's top object; a prop parented under it is skipped too",P5B-252,small,open
+Animation,flaw,A save keeps Look At weight but still not Two Bone IK weight,P5B-252,small,open

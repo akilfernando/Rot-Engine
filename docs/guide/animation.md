@@ -256,7 +256,9 @@ meets. With **Match Rotation** on, the foot also tilts to the surface.
   keeps its clip pose, so it moves down with the hips.
 
 Like the bend, the planted feet show in Play; a stopped scene shows the
-clip's pose.
+clip's pose. The Look and Stand scene in the
+[Two Bone IK sample](../../examples/content/two-bone-ik/README.md) has a
+runner standing across a step and a ramp whose head follows a moving ball.
 
 ## Turn a head toward a target
 

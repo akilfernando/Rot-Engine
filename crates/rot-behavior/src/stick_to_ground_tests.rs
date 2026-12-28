@@ -513,3 +513,104 @@ fn each_player_in_a_session_shows_the_same_pose() {
         .collect();
     assert!(differ.is_empty(), "lag {lag}: {differ:?}");
 }
+
+/// `count` copies of [`both`] side by side, each with its own ball and
+/// ground; with `features` off, no Look At and no Stick to Ground.
+fn crowd(count: usize, features: bool) -> ComponentScene {
+    let base = both();
+    let ids: Vec<String> = base
+        .objects
+        .iter()
+        .map(|object| object.id.clone())
+        .collect();
+    let mut objects = Vec::new();
+    for copy in 0..count {
+        let mut value = serde_json::to_value(&base.objects).unwrap();
+        fn rename(value: &mut Value, ids: &[String], copy: usize) {
+            match value {
+                Value::String(text) if ids.contains(text) => *text = format!("{text}-{copy}"),
+                Value::Array(items) => items.iter_mut().for_each(|item| rename(item, ids, copy)),
+                Value::Object(map) => {
+                    for (key, item) in map.iter_mut() {
+                        if key != "name" && key != "type" {
+                            rename(item, ids, copy);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        rename(&mut value, &ids, copy);
+        let mut copies: Vec<rot_scene::component_scene::ObjectNode> =
+            serde_json::from_value(value).unwrap();
+        for object in &mut copies {
+            if object.parent.is_none() {
+                object.transform.translation[0] += 3.0 * copy as f32;
+            }
+            for component in &mut object.components {
+                component.id = format!("{}-{copy}", component.id);
+                if let Component::Script { binding, .. } = &mut component.kind {
+                    binding.target = rot_scene::BindingTarget::Object(object.id.clone());
+                }
+            }
+            if !features {
+                object.components.retain(|component| {
+                    !matches!(
+                        component.kind,
+                        Component::LookAt(_) | Component::TwoBoneIk(_)
+                    )
+                });
+            }
+        }
+        objects.extend(copies);
+    }
+    let mut scene = base;
+    scene.objects = objects;
+    scene
+}
+
+/// The Two Bone IK row's time in each of `ticks` profiled ticks, sorted.
+fn ik_row(scene: &ComponentScene, ticks: usize) -> Vec<f64> {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(scene, 0).unwrap();
+    for _ in 0..30 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let mut times = Vec::with_capacity(ticks);
+    for _ in 0..ticks {
+        engine.begin_script_profile();
+        engine.step(&mut runtime).unwrap();
+        let report = engine.finish_script_profile();
+        let span = report.ticks[0]
+            .spans
+            .iter()
+            .find(|span| span.system == crate::system_profile::System::TwoBoneIk)
+            .map_or(0.0, |span| span.duration.as_secs_f64() * 1e3);
+        times.push(span);
+    }
+    times.sort_by(f64::total_cmp);
+    times
+}
+
+#[test]
+#[ignore = "performance figure: the Two Bone IK row with 50 characters using both"]
+fn bench_50_characters_with_look_at_and_stick_to_ground() {
+    let scene = crowd(50, true);
+    let looks = scene
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .filter(|component| matches!(component.kind, Component::LookAt(_)))
+        .count();
+    assert_eq!(looks, 50);
+    let with = ik_row(&scene, 600);
+    let without = ik_row(&crowd(50, false), 600);
+    let at = |times: &[f64], part: usize| times[times.len() * part / 100];
+    println!(
+        "two bone ik row, 50 characters (2 planted feet and a Look At each): median {:.3} ms, \
+         p99 {:.3} ms; without either median {:.3} ms",
+        at(&with, 50),
+        at(&with, 99),
+        at(&without, 50)
+    );
+}

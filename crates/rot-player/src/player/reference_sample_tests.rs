@@ -39,10 +39,21 @@ fn play(folder: &str, scene: &str) -> Run {
 }
 
 fn play_with(folder: &str, scene: &str, configure: impl FnOnce(&mut PlayerApp)) -> Run {
+    play_edited(folder, scene, |_| {}, configure)
+}
+
+/// [`play_with`] on the scene as `edit` leaves it.
+fn play_edited(
+    folder: &str,
+    scene: &str,
+    edit: impl FnOnce(&mut ComponentScene),
+    configure: impl FnOnce(&mut PlayerApp),
+) -> Run {
     let example = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/content")
         .join(folder);
     let mut scene = ComponentScene::read_project_scene(&example.join(scene)).unwrap();
+    edit(&mut scene);
     let mut app = if example.join("Assets").is_dir() {
         let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
         fs::create_dir_all(&tmp).unwrap();
@@ -1272,6 +1283,110 @@ fn two_bone_ik_sample_keeps_the_hand_on_the_swinging_lever() {
     let line = (position(&run, "lever-grip") - shoulder).normalize();
     let off = (elbow - shoulder) - line * (elbow - shoulder).dot(line);
     assert!(off.z < 0.0, "the elbow points back: {off}");
+}
+
+#[test]
+fn two_bone_ik_sample_head_follows_the_ball_and_the_feet_stand_on_step_and_ramp() {
+    use rot_scene::component_scene::Component;
+    const HEAD: &str = "runner-rig-node-29";
+    const HIPS: &str = "runner-rig-node-3";
+    const FEET: [&str; 2] = ["runner-rig-node-6", "runner-rig-node-11"];
+    /// The origin and the unit X, Y and Z axes of an object, in the world.
+    let world = |run: &Run, id: &str| {
+        let scene = game(run).component_scene().unwrap();
+        let index = scene.objects.iter().position(|o| o.id == id).unwrap();
+        let matrix = game(run).world_matrices().unwrap()[index];
+        let axis = |column: [f64; 3]| {
+            let length = column.iter().map(|value| value * value).sum::<f64>().sqrt();
+            column.map(|value| value / length)
+        };
+        (
+            matrix.w_axis.truncate().to_array(),
+            [
+                axis(matrix.x_axis.truncate().to_array()),
+                axis(matrix.y_axis.truncate().to_array()),
+                axis(matrix.z_axis.truncate().to_array()),
+            ],
+        )
+    };
+    // The same sample with no Stick to Ground: the clip's feet.
+    let mut animated = play_edited(
+        "two-bone-ik",
+        "look-and-stand.scene.json",
+        |scene| {
+            for object in &mut scene.objects {
+                for component in &mut object.components {
+                    if let Component::TwoBoneIk(ik) = &mut component.kind {
+                        ik.stick_to_ground = None;
+                    }
+                }
+            }
+        },
+        |_| {},
+    );
+    let mut run = play("two-bone-ik", "look-and-stand.scene.json");
+    // The ground under a point: the Step's top on the left; the Ramp's top,
+    // turned `TILT` about X through (0, -0.05, 0), on the right.
+    const TILT: f64 = -0.22;
+    let surface = |side: usize, z: f64| {
+        if side == 0 {
+            0.08
+        } else {
+            -0.05 - TILT.tan() * z
+        }
+    };
+    // `v` turned by `TILT` about X: how Match Rotation tilts a foot there.
+    let tilted = |v: [f64; 3]| {
+        let (sin, cos) = TILT.sin_cos();
+        [v[0], v[1] * cos - v[2] * sin, v[1] * sin + v[2] * cos]
+    };
+    let close =
+        |a: [f64; 3], b: [f64; 3], within: f64| (0..3).all(|i| (a[i] - b[i]).abs() < within);
+    let (mut on_target, mut counted) = (0, 0);
+    let (mut left, mut right) = (f64::MAX, f64::MIN);
+    while run.tick() < ticks(8.0) {
+        run.step().unwrap();
+        animated.step().unwrap();
+        let tick = run.tick();
+        for (side, foot) in FEET.into_iter().enumerate() {
+            let (at, axes) = world(&run, foot);
+            let (clip, clip_axes) = world(&animated, foot);
+            assert!(clip[1] < 0.15, "tick {tick}: the clip lifts {foot}");
+            // The ankle stands as high over its surface as the clip holds
+            // it over the runner's own ground, straight above the clip's.
+            let over = at[1] - surface(side, at[2]);
+            assert!(
+                (over - clip[1]).abs() < 2e-3 && (at[0] - clip[0]).hypot(at[2] - clip[2]) < 2e-3,
+                "tick {tick}: {foot} at {at:?}, the clip's at {clip:?}"
+            );
+            for (axis, clip_axis) in axes.into_iter().zip(clip_axes) {
+                let expected = if side == 0 {
+                    clip_axis
+                } else {
+                    tilted(clip_axis)
+                };
+                assert!(close(axis, expected, 1e-3), "tick {tick}: {foot} {axis:?}");
+            }
+        }
+        // The hips went down by the right foot's drop down the ramp.
+        let drop = world(&animated, HIPS).0[1] - world(&run, HIPS).0[1];
+        let ramp = -surface(1, world(&animated, FEET[1]).0[2]);
+        assert!((drop - ramp).abs() < 2e-3, "tick {tick}: {drop} {ramp}");
+        if tick > ticks(1.0) {
+            let (head, [_, _, facing]) = world(&run, HEAD);
+            let ball = world(&run, "ball").0;
+            let to: Vec<f64> = (0..3).map(|i| ball[i] - head[i]).collect();
+            let length = to.iter().map(|value| value * value).sum::<f64>().sqrt();
+            let cos = (0..3).map(|i| facing[i] * to[i] / length).sum::<f64>();
+            counted += 1;
+            on_target += usize::from(cos.clamp(-1.0, 1.0).acos().to_degrees() < 8.0);
+            let heading = facing[0].atan2(facing[2]).to_degrees();
+            left = left.min(heading);
+            right = right.max(heading);
+        }
+    }
+    assert!(on_target * 10 >= counted * 8, "{on_target} of {counted}");
+    assert!(right - left > 90.0, "the head turned {left}..{right}");
 }
 
 #[test]
