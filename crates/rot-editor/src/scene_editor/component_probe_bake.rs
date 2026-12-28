@@ -563,6 +563,7 @@ impl ComponentWorkspace {
                                     &textures,
                                     &|id| terrains.contains(id),
                                     &mut digests.lock().unwrap_or_else(PoisonError::into_inner),
+                                    authored.scene().texels_per_metre(),
                                 )
                             });
                             bake_light(
@@ -1865,6 +1866,7 @@ mod tests {
             &editor.textures,
             &|_| false,
             &mut Default::default(),
+            editor.session.scene().texels_per_metre(),
         );
         let amber = [[0.9, 0.5, 0.1]; 9];
 

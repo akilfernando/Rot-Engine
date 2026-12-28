@@ -1,6 +1,8 @@
-//! CPU bake of sky and bounced light into the vertices of static scenery.
+//! CPU bake of sky and bounced light into static scenery: into its vertices
+//! and, where its mesh has a [lightmap layout](crate::lightmap_layout), into
+//! each texel of the lightmap.
 //!
-//! Every receiving vertex casts [`RAYS`] cosine-weighted rays through a BVH
+//! Every receiving vertex and texel casts [`RAYS`] cosine-weighted rays through a BVH
 //! of the static triangles. A ray that escapes takes the sky's radiance; a
 //! ray that hits takes the real-time lights once (each with a shadow ray)
 //! and the surface's emission, times its albedo. The mean is the vertex's
@@ -10,6 +12,7 @@
 //! Directions come from a hash of the vertex's quantized world position and
 //! normal, and work is split into fixed chunks, so a bake is byte-identical
 //! for any number of threads.
+use crate::lightmap_layout::Layout;
 use glam::Vec3;
 use std::{
     f32::consts::TAU,
@@ -119,12 +122,16 @@ pub struct Input {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cancelled;
 
-/// Baked light: one value per receiving vertex, surface after surface.
+/// Baked light: one value per receiving vertex, surface after surface, then
+/// each lightmap's texels row by row.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Traced {
     pub values: Vec<[f32; 3]>,
     /// For each receiving surface: its index in the input and first value.
     pub spans: Vec<(usize, usize)>,
+    /// For each receiving surface with a lightmap: its index in the input
+    /// and the value of its first texel.
+    pub maps: Vec<(usize, usize)>,
     /// Buried vertices moved toward their triangles to see out.
     pub nudged: usize,
     /// Buried vertices that took their neighbours' light.
@@ -154,6 +161,33 @@ pub fn trace(
     cancel: &AtomicBool,
     progress: &AtomicUsize,
 ) -> Result<Traced, Cancelled> {
+    trace_with_lightmaps(input, &[], threads, cancel, progress)
+}
+
+/// What [`trace_with_lightmaps`] counts up to: receiving vertices and the
+/// texels of the receiving surfaces' lightmaps.
+pub fn work(input: &Input, layouts: &[Option<Layout>]) -> usize {
+    receiving_vertices(input)
+        + input
+            .surfaces
+            .iter()
+            .zip(layouts)
+            .filter(|(surface, _)| surface.receives)
+            .filter_map(|(_, layout)| layout.as_ref())
+            .map(|layout| layout.texels() as usize)
+            .sum::<usize>()
+}
+
+/// Bake every receiving vertex, then every texel of the lightmaps in
+/// `layouts`, one per surface or none. `progress` counts vertices and
+/// texels.
+pub fn trace_with_lightmaps(
+    input: &Input,
+    layouts: &[Option<Layout>],
+    threads: NonZeroUsize,
+    cancel: &AtomicBool,
+    progress: &AtomicUsize,
+) -> Result<Traced, Cancelled> {
     let bvh = Bvh::build(&input.surfaces);
     let mut spans = Vec::new();
     let mut work = Vec::new();
@@ -175,6 +209,53 @@ pub fn trace(
     };
     let mut values = vec![[0.0; 3]; work.len()];
     let mut states = vec![VertexState::Open; work.len()];
+    let finished = run(
+        &mut values,
+        &mut states,
+        &work,
+        threads,
+        cancel,
+        progress,
+        |&(surface, vertex)| tracer.vertex(surface as usize, vertex as usize),
+    );
+    if !finished || cancel.load(Ordering::Acquire) {
+        return Err(Cancelled);
+    }
+    let nudged = states
+        .iter()
+        .filter(|state| **state == VertexState::Nudged)
+        .count();
+    let rejected = fill_rejected(input, &adjacency, &spans, &mut values, &states);
+    drop(states);
+    let maps = lightmaps::trace(
+        &tracer,
+        layouts,
+        &spans,
+        &mut values,
+        threads,
+        cancel,
+        progress,
+    )?;
+    Ok(Traced {
+        values,
+        spans,
+        maps,
+        nudged,
+        rejected,
+    })
+}
+
+/// Run `each` over `work` in fixed chunks on `threads`, writing values and
+/// states. False when cancelled.
+fn run<W: Sync>(
+    values: &mut [[f32; 3]],
+    states: &mut [VertexState],
+    work: &[W],
+    threads: NonZeroUsize,
+    cancel: &AtomicBool,
+    progress: &AtomicUsize,
+    each: impl Fn(&W) -> ([f32; 3], VertexState) + Sync,
+) -> bool {
     let chunks: Vec<_> = values
         .chunks_mut(CHUNK)
         .zip(states.chunks_mut(CHUNK))
@@ -185,20 +266,20 @@ pub fn trace(
     for (index, chunk) in chunks.into_iter().enumerate() {
         lanes[index % threads].push(chunk);
     }
-    let finished = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         let handles: Vec<_> = lanes
             .into_iter()
             .map(|lane| {
-                let tracer = &tracer;
+                let each = &each;
                 scope.spawn(move || {
                     for ((values, states), work) in lane {
                         if cancel.load(Ordering::Acquire) {
                             return false;
                         }
-                        for ((value, state), &(surface, vertex)) in
+                        for ((value, state), item) in
                             values.iter_mut().zip(states.iter_mut()).zip(work)
                         {
-                            (*value, *state) = tracer.vertex(surface as usize, vertex as usize);
+                            (*value, *state) = each(item);
                         }
                         progress.fetch_add(work.len(), Ordering::Relaxed);
                     }
@@ -209,20 +290,6 @@ pub fn trace(
         handles
             .into_iter()
             .all(|handle| handle.join().expect("bake thread"))
-    });
-    if !finished || cancel.load(Ordering::Acquire) {
-        return Err(Cancelled);
-    }
-    let nudged = states
-        .iter()
-        .filter(|state| **state == VertexState::Nudged)
-        .count();
-    let rejected = fill_rejected(input, &adjacency, &spans, &mut values, &states);
-    Ok(Traced {
-        values,
-        spans,
-        nudged,
-        rejected,
     })
 }
 
@@ -254,7 +321,7 @@ pub fn buried(input: &Input, points: &[Vec3]) -> Vec<bool> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum VertexState {
+pub(crate) enum VertexState {
     Open,
     Nudged,
     Rejected,
@@ -344,8 +411,8 @@ impl Adjacency {
     }
 }
 
-struct Tracer<'a> {
-    input: &'a Input,
+pub(crate) struct Tracer<'a> {
+    pub(crate) input: &'a Input,
     bvh: &'a Bvh,
     adjacency: &'a [Option<Adjacency>],
 }
@@ -359,8 +426,31 @@ struct Gathered {
 impl Tracer<'_> {
     fn vertex(&self, surface_index: usize, vertex: usize) -> ([f32; 3], VertexState) {
         let surface = &self.input.surfaces[surface_index];
-        let position = surface.positions[vertex];
-        let normal = surface.normals[vertex].normalize_or_zero();
+        let adjacency = self.adjacency[surface_index]
+            .as_ref()
+            .expect("receiving surface");
+        let around = adjacency.triangles(vertex);
+        // The middle of its own triangles, which a wall it pokes into does
+        // not cover.
+        let centre = (!around.is_empty()).then(|| {
+            around.iter().fold(Vec3::ZERO, |sum, &triangle| {
+                let corners = triangle_indices(surface, triangle as usize)
+                    .map(|index| surface.positions[index as usize]);
+                sum + (corners[0] + corners[1] + corners[2]) / 3.0
+            }) / around.len() as f32
+        });
+        self.point(surface.positions[vertex], surface.normals[vertex], centre)
+    }
+
+    /// The light at one point of a receiving surface. A point inside other
+    /// geometry is tried again nearer `centre`.
+    pub(crate) fn point(
+        &self,
+        position: Vec3,
+        normal: Vec3,
+        centre: Option<Vec3>,
+    ) -> ([f32; 3], VertexState) {
+        let normal = normal.normalize_or_zero();
         if normal == Vec3::ZERO || !position.is_finite() {
             return ([0.0; 3], VertexState::Rejected);
         }
@@ -370,19 +460,8 @@ impl Tracer<'_> {
         if first.back_faces <= BURIED_HITS {
             return (finish(first.light), VertexState::Open);
         }
-        // Inside other geometry: try again from points nearer the middle of
-        // its own triangles, which a wall it pokes into does not cover.
-        let adjacency = self.adjacency[surface_index]
-            .as_ref()
-            .expect("receiving surface");
-        let around = adjacency.triangles(vertex);
         let mut best = first;
-        if !around.is_empty() {
-            let centre = around.iter().fold(Vec3::ZERO, |sum, &triangle| {
-                let corners = triangle_indices(surface, triangle as usize)
-                    .map(|index| surface.positions[index as usize]);
-                sum + (corners[0] + corners[1] + corners[2]) / 3.0
-            }) / around.len() as f32;
+        if let Some(centre) = centre {
             for fraction in NUDGES {
                 let moved = position + (centre - position) * fraction;
                 let tried = self.gather(moved, normal, frame, shift);
@@ -910,6 +989,9 @@ impl Bvh {
         false
     }
 }
+
+#[path = "bake_lightmaps.rs"]
+mod lightmaps;
 
 #[cfg(test)]
 #[path = "bake_lighting_tests.rs"]

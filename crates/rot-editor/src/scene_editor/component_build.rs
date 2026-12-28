@@ -3087,7 +3087,8 @@ f 1 2 3
         fs::write(&player, b"test player").unwrap();
         executable_fixture(&player, 0o755);
         let mut assets = AssetStore::open(&root).unwrap();
-        let values: Vec<[f32; 3]> = (0..24).map(|i| [0.5, 0.25, i as f32 / 24.0]).collect();
+        // 24 vertex values, then a 4 by 4 lightmap.
+        let values: Vec<[f32; 3]> = (0..40).map(|i| [0.5, 0.25, i as f32 / 40.0]).collect();
         let hdr = rot_render::bake_inputs::encode_hdr(&values);
         let published = assets.publish_baked_lighting(&hdr, || true).unwrap();
         let changed = std::collections::BTreeSet::from([PathBuf::from(&published.source)]);
@@ -3121,8 +3122,16 @@ f 1 2 3
                 mesh: "0123456789abcdef".into(),
                 vertices: 24,
                 offset: 0,
+                lightmap: Some(rot_scene::BakedLightmap {
+                    offset: 24,
+                    width: 4,
+                    height: 4,
+                    density: [16.0; 3],
+                }),
             }],
+            layout: rot_render::lightmap_layout::LAYOUT_VERSION,
         });
+        scene.lightmap_texels_per_metre = Some(16);
         let path = root.join("scene.json");
         scene.save_new(&path).unwrap();
         let session = ComponentSession::open(&path).unwrap();
@@ -3137,10 +3146,11 @@ f 1 2 3
         let manifest = CreationManifest::load(&resources).unwrap();
         let packaged = manifest.load_runtime_scene(&resources).unwrap();
         assert_eq!(packaged.scene().baked_lighting, scene.baked_lighting);
+        assert_eq!(packaged.scene().lightmap_texels_per_metre, Some(16));
         let textures = manifest.load_textures(&resources).unwrap();
         let shipped = &textures[&texture];
         assert_eq!(shipped.format, rot_assets::TextureFormat::Rgba16Float);
-        assert_eq!((shipped.mips[0].width, shipped.mips[0].height), (24, 1));
+        assert_eq!((shipped.mips[0].width, shipped.mips[0].height), (40, 1));
         let first = &shipped.mips[0].bytes[..2];
         assert_eq!(half_float(first), 0.5);
     }

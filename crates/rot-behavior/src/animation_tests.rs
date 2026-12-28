@@ -907,6 +907,7 @@ pub(crate) fn build_sm_scene(
         shadow_distance: None,
         wind: None,
         baked_lighting: None,
+        lightmap_texels_per_metre: None,
         physics_materials: Default::default(),
     };
 

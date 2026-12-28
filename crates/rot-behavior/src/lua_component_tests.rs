@@ -39,6 +39,7 @@ pub(super) fn empty_component_scene(id: &str) -> ComponentScene {
         shadow_distance: None,
         wind: None,
         baked_lighting: None,
+        lightmap_texels_per_metre: None,
         physics_materials: Default::default(),
     }
 }

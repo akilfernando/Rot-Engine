@@ -321,3 +321,151 @@ fn a_point_inside_a_closed_block_is_buried_and_one_beside_it_is_not() {
         "two-sided walls are seen"
     );
 }
+
+fn mesh_of(surface: &Surface) -> rot_assets::Mesh {
+    rot_assets::Mesh {
+        vertices: surface
+            .positions
+            .iter()
+            .zip(&surface.normals)
+            .map(|(position, normal)| rot_assets::Vertex {
+                position: position.to_array(),
+                normal: normal.to_array(),
+            })
+            .collect(),
+        indices: surface.indices.clone(),
+        texcoords: None,
+        tangents: None,
+        skin_joints: None,
+        skin_weights: None,
+        colors: None,
+    }
+}
+
+/// An 8 metre floor of one quad under the sky, with a thin slab 2 cm over
+/// its west half, laid out at 8 texels a metre.
+fn ledge() -> (Input, Vec<Option<Layout>>) {
+    let floor = panel(Vec3::ZERO, 8.0, 1, Vec3::Y, Vec3::splat(0.7));
+    let slab = block(
+        Vec3::new(-4.5, 0.02, -4.5),
+        Vec3::new(0.0, 0.04, 4.5),
+        Vec3::splat(0.5),
+    );
+    let layout = crate::lightmap_layout::layout(&mesh_of(&floor), [8.0; 3]).unwrap();
+    let input = Input {
+        surfaces: vec![floor, slab],
+        lights: Vec::new(),
+        sky: Some(sky()),
+    };
+    (input, vec![Some(layout), None])
+}
+
+/// The floor's lightmap at world `x`, `z`, blended as the fragment stage
+/// blends it.
+fn lightmap_at(input: &Input, layout: &Layout, traced: &Traced, x: f32, z: f32) -> Vec3 {
+    let corner = |at: Vec3| {
+        let index = input.surfaces[0]
+            .positions
+            .iter()
+            .position(|p| p.distance(at) < 1e-4)
+            .unwrap();
+        glam::Vec2::from_array(layout.coords[index].unwrap())
+    };
+    let (origin, east, south) = (
+        corner(Vec3::new(-4.0, 0.0, -4.0)),
+        corner(Vec3::new(4.0, 0.0, -4.0)),
+        corner(Vec3::new(-4.0, 0.0, 4.0)),
+    );
+    let at = origin + (east - origin) * ((x + 4.0) / 8.0) + (south - origin) * ((z + 4.0) / 8.0);
+    let first = traced.maps[0].1;
+    let texel = |tx: i64, ty: i64| {
+        let tx = tx.clamp(0, i64::from(layout.width) - 1) as usize;
+        let ty = ty.clamp(0, i64::from(layout.height) - 1) as usize;
+        Vec3::from_array(traced.values[first + ty * layout.width as usize + tx])
+    };
+    let t = at - glam::Vec2::splat(0.5);
+    let (low, f) = (t.floor(), t - t.floor());
+    let (lx, ly) = (low.x as i64, low.y as i64);
+    let top = texel(lx, ly).lerp(texel(lx + 1, ly), f.x);
+    let bottom = texel(lx, ly + 1).lerp(texel(lx + 1, ly + 1), f.x);
+    top.lerp(bottom, f.y)
+}
+
+#[test]
+fn baked_lightmap_shows_a_shadow_edge_the_vertices_miss() {
+    let (input, layouts) = ledge();
+    let progress = AtomicUsize::new(0);
+    let traced = trace_with_lightmaps(
+        &input,
+        &layouts,
+        NonZeroUsize::new(3).unwrap(),
+        &AtomicBool::new(false),
+        &progress,
+    )
+    .unwrap();
+    let layout = layouts[0].as_ref().unwrap();
+    assert_eq!(progress.load(Ordering::Relaxed), work(&input, &layouts));
+    assert_eq!(traced.maps, [(0, 4)]);
+    assert_eq!(traced.values.len(), 4 + layout.texels() as usize);
+    let open = lightmap_at(&input, layout, &traced, 3.0, 0.0).y;
+    let under = lightmap_at(&input, layout, &traced, -3.0, 0.0).y;
+    assert!(under < open * 0.2, "under the slab {under}, open {open}");
+    // From 20% to 80% of the step within two texels, a quarter metre.
+    let level = |x: f32| (lightmap_at(&input, layout, &traced, x, 0.0).y - under) / (open - under);
+    let steps: Vec<f32> = (-16..=16).map(|step| step as f32 / 32.0).collect();
+    let rise = steps.iter().find(|&&x| level(x) > 0.2).copied().unwrap();
+    let top = steps.iter().find(|&&x| level(x) > 0.8).copied().unwrap();
+    eprintln!("lightmap edge: 20% at {rise} m, 80% at {top} m");
+    assert!(top - rise <= 0.25, "{rise}..{top}");
+    assert!(rise > -0.25 && top < 0.25, "{rise}..{top}");
+
+    // The four vertices blend one gradient across the whole floor.
+    let vertex = |x: f32| {
+        let west = value_near(&input, &traced, 0, Vec3::new(-4.0, 0.0, 0.0)).y;
+        let east = value_near(&input, &traced, 0, Vec3::new(4.0, 0.0, 0.0)).y;
+        west + (east - west) * (x + 4.0) / 8.0
+    };
+    assert!(
+        (vertex(0.5) - vertex(-0.5)) < (open - under) * 0.2,
+        "the per-vertex bake has no edge"
+    );
+
+    // Byte-identical for any thread count.
+    let one = trace_with_lightmaps(
+        &input,
+        &layouts,
+        NonZeroUsize::new(1).unwrap(),
+        &AtomicBool::new(false),
+        &AtomicUsize::new(0),
+    )
+    .unwrap();
+    assert_eq!(one, traced);
+}
+
+#[test]
+fn baked_lightmap_fills_every_texel_of_its_charts() {
+    // The open floor alone: every texel of its chart, border included,
+    // holds about the sky's light, none of them the black of an untraced
+    // texel.
+    let (mut input, layouts) = ledge();
+    input.surfaces.truncate(1);
+    let traced = trace_with_lightmaps(
+        &input,
+        &layouts[..1],
+        NonZeroUsize::new(2).unwrap(),
+        &AtomicBool::new(false),
+        &AtomicUsize::new(0),
+    )
+    .unwrap();
+    let layout = layouts[0].as_ref().unwrap();
+    let first = traced.maps[0].1;
+    let sky = sky_irradiance(&sky(), Vec3::Y);
+    for (texel, owner) in layout.owners().iter().enumerate() {
+        assert_ne!(*owner, u32::MAX, "one chart fills the floor's lightmap");
+        let value = Vec3::from_array(traced.values[first + texel]);
+        assert!(
+            (value - sky).abs().max_element() < sky.max_element() * 0.1,
+            "texel {texel}: {value}, sky {sky}"
+        );
+    }
+}

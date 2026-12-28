@@ -520,40 +520,56 @@ the east wall.
 
 ## Bake lighting
 
-Static scenery can store its soft light: how much sky reaches each vertex
-and the light that bounces once off nearby surfaces. Corners and undersides
-darken, and a wall lit red tints the floor beside it.
+Static scenery can store its soft light: how much sky reaches each part of
+a surface and the light that bounces once off nearby surfaces. Corners and
+undersides darken, a shelf casts a soft shadow on the wall under it, and a
+wall lit red tints the floor beside it.
 
 1. Tick **Static** on the Mesh Renderer of every wall, floor and fixture
    that never moves.
-2. In Edit mode, choose **Tools → Bake Lighting**. The Scene view shows the
+2. Open **Tools** and set **Texels per Metre** under **Bake Lighting**: how
+   many lightmap texels cover each metre of scenery (8 unless you change
+   it, from 1 to 64). The line under it shows the bake's size in texels.
+   More texels give sharper shadow edges and take longer to bake.
+3. In Edit mode, choose **Tools → Bake Lighting**. The Scene view shows the
    progress and **Cancel Bake**. The result is one Undo step; Undo keeps
    the baked file, and built games ship it.
 
 **What is baked.** Sky light and one bounce of the scene's lights and
-glowing surfaces, per vertex, on Static Mesh Renderers with metallic and
-roughness materials. On those objects it replaces the sky's and the Light
-Probes' soft light. **What stays real-time.** Direct light, shadows and
+glowing surfaces on Static Mesh Renderers with metallic and roughness
+materials. On those objects it replaces the sky's and the Light Probes'
+soft light. **What stays real-time.** Direct light, shadows and
 reflections on everything, and all of the light on moving objects, skinned
 meshes, foliage, terrain and the farther levels of a mesh with levels of
 detail. The scene's even **Ambient light** colour is not baked and still
 adds to everything; a scene without a sky bakes only the bounce.
 
-**Coarse geometry bakes coarsely.** The light is stored at the vertices and
-blends across each triangle, so a face with four vertices bakes as one
-gradient. Where you want darker corners or a sharper pool of colour, build
-the wall or floor from more pieces or from a mesh with more vertices.
+**Flat faces bake per texel; round ones per vertex.** Each flat face of a
+mesh (a cube's sides, a wall, a floor, a stair tread) gets its own patch of
+the lightmap, so its light changes across the face. A rounded surface
+whose triangles share vertices, such as a sphere or a cylinder's side,
+keeps the light at its vertices and blends it across each triangle. The
+Console says how many renderers baked per vertex only. A single face
+longer than 2,048 texels at the setting also bakes per vertex; lower
+**Texels per Metre** or split the piece.
+
+**Size limit.** One bake holds at most 4,194,304 lightmap texels. A larger
+bake is refused with its size; lower **Texels per Metre**.
 
 Screen-space ambient occlusion still darkens the image on top of the bake.
 
-When a Static object, its mesh or material, a light or the sky changes, the
-Scene view shows *Baked lighting: Out of date* and keeps drawing the old
-bake until you bake again. An object whose mesh now has a different number
-of vertices goes back to real-time light, and the Console says so.
+When a Static object, its mesh or material, a light, the sky or **Texels
+per Metre** changes, the Scene view shows *Baked lighting: Out of date* and
+keeps drawing the old bake until you bake again. An object whose mesh now
+has a different number of vertices goes back to real-time light, and the
+Console says so. A bake made before lightmaps draws per vertex until you
+bake again.
 
 Bake Light Probes after lighting. A probe captures the room as it draws, so
 it sees the baked light on the scenery, and moving objects then match it.
-AI apps bake with `scene_lighting_bake`.
+AI apps bake with `scene_lighting_bake`; its result reports
+`texels_per_metre`, `lightmap_texels` and `per_vertex_renderers`. The
+setting is the scene file's `lightmap_texels_per_metre`.
 
 ## Make a moving stripe with a material graph
 

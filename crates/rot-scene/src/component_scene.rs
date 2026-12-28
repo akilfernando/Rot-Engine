@@ -137,6 +137,10 @@ pub struct ComponentScene {
     /// Indirect light baked into the vertices of static Mesh Renderers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baked_lighting: Option<crate::baked_lighting::BakedLighting>,
+    /// Lightmap texels along each metre of baked scenery. None is
+    /// [`crate::baked_lighting::DEFAULT_TEXELS_PER_METRE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lightmap_texels_per_metre: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -578,6 +582,12 @@ pub struct CameraSelection<'a> {
 }
 
 impl ComponentScene {
+    /// The lighting bake's Texels per Metre, or its default.
+    pub fn texels_per_metre(&self) -> u32 {
+        self.lightmap_texels_per_metre
+            .unwrap_or(crate::baked_lighting::DEFAULT_TEXELS_PER_METRE)
+    }
+
     /// Return the designated Camera's owner index, component and authored settings.
     pub fn designated_camera(&self) -> Option<(usize, &ComponentInstance, &CameraView)> {
         let id = self.gameplay_camera.as_deref()?;
@@ -772,6 +782,7 @@ impl ComponentScene {
         if let Some(baked) = &self.baked_lighting {
             baked.validate()?;
         }
+        crate::baked_lighting::validate_texels_per_metre(self.lightmap_texels_per_metre)?;
         if let Some(gravity) = self.gravity {
             if !gravity
                 .iter()
@@ -1585,6 +1596,7 @@ impl ComponentScene {
             shadow_distance: None,
             wind: None,
             baked_lighting: None,
+            lightmap_texels_per_metre: None,
         };
         converted.validate()?;
         Ok(converted)
@@ -4934,6 +4946,7 @@ mod tests {
             shadow_distance: None,
             wind: None,
             baked_lighting: None,
+            lightmap_texels_per_metre: None,
         };
         let mut bytes = Vec::new();
         scene.write_json(&mut bytes).unwrap();
@@ -5012,6 +5025,7 @@ mod tests {
             shadow_distance: None,
             wind: None,
             baked_lighting: None,
+            lightmap_texels_per_metre: None,
         };
         let mut bytes = Vec::new();
         scene.write_json(&mut bytes).unwrap();
