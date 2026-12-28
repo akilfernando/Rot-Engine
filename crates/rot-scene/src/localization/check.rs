@@ -123,7 +123,13 @@ mod tests {
     use crate::game_ui::{UiDropdown, UiDropdownOption};
 
     const SAMPLE: &str = include_str!("../../../../examples/content/localization/menu.scene.json");
-    const STRINGS: &str = include_str!("../../../../examples/content/localization/strings.csv");
+    /// The sample's keys; the cells only need to be non-empty here.
+    const STRINGS: &str = "key,en,fr,ja\n\
+        menu.play,Play,Jouer,P\n\
+        menu.quit,Quit,Quitter,Q\n\
+        menu.french,French,Français,F\n\
+        menu.coins,{count} coins,{count} pièces,C\n\
+        menu.welcome,Welcome,Bienvenue,W\n";
 
     fn key_of<'a>(scene: &'a mut ComponentScene, component: &str) -> &'a mut String {
         scene
