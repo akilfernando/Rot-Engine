@@ -94,6 +94,9 @@ pub(super) struct ComponentCapture {
     input_active: bool,
     camera_pending: bool,
     request: Option<Request>,
+    /// The Game view was drawn in a window of its own: captures draw it
+    /// off screen, as for a Game view that is not showing.
+    game_in_own_window: bool,
 }
 
 #[derive(Default)]
@@ -265,11 +268,21 @@ impl ComponentWorkspace {
         self.capture.input_active = ctx.input(|input| input.pointer.any_down());
         scene = scene.filter(|painted| painted.receipt.view_key() == ViewKey::Scene);
         game = game.filter(|painted| painted.receipt.view_key() == ViewKey::Game);
+        // eframe cannot take a screenshot of a popped-out window.
+        let game_in_own_window = game
+            .as_ref()
+            .map_or(self.game_in_own_window(ctx), |painted| {
+                painted.window != ctx.viewport_id()
+            });
+        if game_in_own_window {
+            game = None;
+        }
+        self.capture.game_in_own_window = game_in_own_window;
         self.capture
             .update(ViewKey::Scene, scene.as_ref().map(|painted| painted.view));
         self.capture
             .update(ViewKey::Game, game.as_ref().map(|painted| painted.view));
-        let game_visible = self.live_views.contains(&ViewKey::Game);
+        let game_visible = self.live_views.contains(&ViewKey::Game) && !game_in_own_window;
         let visible_canvas = if game_visible && game.is_none() {
             self.game_view.canvas_capture_layout
         } else {
@@ -309,16 +322,11 @@ impl ComponentWorkspace {
             ctx.request_repaint_after(Duration::from_millis(16));
             return;
         }
-        let in_own_window = |painted: &Option<PaintedViewport>| {
-            painted
+        let in_own_window = request.view_key == ViewKey::Scene
+            && scene
                 .as_ref()
-                .is_some_and(|painted| painted.window != ctx.viewport_id())
-        };
-        let in_own_window = match request.view_key {
-            ViewKey::Scene => in_own_window(&scene),
-            _ => in_own_window(&game),
-        };
-        // eframe cannot take a screenshot of a popped-out window.
+                .is_some_and(|painted| painted.window != ctx.viewport_id());
+        // A Scene view in its own window has no screenshot to crop.
         let rejection = if in_own_window {
             Some("viewport_in_own_window")
         } else if !capture_commands::viewport_uncovered(ctx) {

@@ -1425,6 +1425,61 @@ fn play_in_a_popped_out_game_window_takes_its_keys_and_the_pointer_lock_ends_on_
 }
 
 #[test]
+fn mcp_view_tools_read_a_popped_out_scene_and_game_view() {
+    let mut rig = Rig::new();
+    let (mut editor, windows) = popped_scene(&mut rig, cube_and_floor());
+    let authority = crate::bridge::Authority::test_approved();
+    let inspect = editor.ai_capture_command(
+        &authority,
+        "scene",
+        "viewport_inspect",
+        &serde_json::json!({"view":"scene"}),
+    );
+    assert_eq!(inspect["ok"], true, "{inspect}");
+    let result = &inspect["result"];
+    assert_eq!(result["view"], "scene");
+    // The view the tools describe is the one in the Scene view's window.
+    assert_eq!(
+        editor.test_view_rect(rot_render::ViewKey::Scene),
+        Some(scene_rect(&editor))
+    );
+    // eframe cannot take a screenshot of that window: the capture says so.
+    let start = editor.ai_capture_command(
+        &authority,
+        "scene",
+        "viewport_capture_start",
+        &serde_json::json!({
+            "view":"scene",
+            "expected_session_token":"scene",
+            "expected_revision":editor.session.revision().to_string(),
+            "expected_view_revision":result["view_revision"],
+        }),
+    );
+    assert_eq!(start["ok"], true, "{start}");
+    let id = start["result"]["capture_id"].clone();
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    let finished = editor.ai_capture_command(
+        &authority,
+        "scene",
+        "viewport_capture_inspect",
+        &serde_json::json!({"capture_id":id}),
+    );
+    assert_eq!(finished["result"]["status"], "failed", "{finished}");
+    assert_eq!(
+        finished["result"]["reason"], "viewport_in_own_window",
+        "{finished}"
+    );
+    editor.clear_ai_capture();
+
+    // A Game view in its own window is captured off screen, as when it
+    // is not showing.
+    editor.pop_out(Pane::Game);
+    unfocused(&mut rig, &mut editor, &windows, 3);
+    assert!(editor.popped.contains(Pane::Game));
+    assert!(editor.can_capture_offscreen_game());
+}
+
+#[test]
 fn popped_out_scene_and_game_views_come_back_after_a_restart_and_dock_back_on_close() {
     let mut rig = Rig::new();
     let mut editor = rig.editor();

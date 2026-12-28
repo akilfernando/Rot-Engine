@@ -101,9 +101,10 @@ impl ComponentWorkspace {
             && self.screen_color_renderer.is_some()
     }
 
-    fn can_capture_offscreen_game(&self) -> bool {
+    pub(in crate::scene_editor) fn can_capture_offscreen_game(&self) -> bool {
         self.capture.game.view.is_none()
             && (!self.live_views.contains(&rot_render::ViewKey::Game)
+                || self.capture.game_in_own_window
                 || self.capture.visible_canvas_layout().is_some())
     }
 
