@@ -39,7 +39,7 @@ Hierarchy,See objects created while the game runs,Hierarchy in Play Mode,Outline
 Hierarchy,Keep very large hierarchies responsive,,,advanced,partial,Rows are virtualized; large production scenes are listed as missing
 Hierarchy,Edit several scenes loaded side by side,Multi-Scene editing,Levels window (sublevels),advanced,none,
 Hierarchy,Organize objects in folders that are not objects,,Outliner folders,advanced,none,
-Hierarchy,Sort the list alphabetically,Alphabetical sorting,Outliner column sort,advanced,none,P5B-260 planned
+Hierarchy,Sort the list alphabetically,Alphabetical sorting,Outliner column sort,advanced,done,A Hierarchy Order menu lists siblings by name with numbers in order; display only (P5B-260)
 Inspector,See and edit the selected object's components,Inspector,Details panel,common,done,
 Inspector,Rename an object and set its tags and layer,Inspector header,Details (Tags),common,done,
 Inspector,Turn an object and its children on or off,Active checkbox,,common,done,Object Enabled
@@ -59,7 +59,7 @@ Inspector,"Edit lists, ranges, dropdowns and nested data in script fields","List
 Inspector,Edit one field on several selected objects at once,Multi-object editing,Multi-select Details,common,done,Adds Camera and Sprite and Animator and controllers and shared script values (P5B-221); others Enabled only
 Inspector,Edit a curve value in the Inspector,AnimationCurve field,Curve Float editor,common,done,Script curve property with a key editor; no tangents or zoom or curve assets (P5B-186)
 Inspector,Lock the Inspector to one object or open a second one,Inspector lock,Details lock and Details 2,common,done,Padlock in the Inspector's first row (P5B-181); no second Inspector pane
-Inspector,Search the Inspector for a property by name,,Details search,advanced,none,P5B-260 planned
+Inspector,Search the Inspector for a property by name,,Details search,advanced,done,Search Inspector filters rows and cards by label; some controls that are not rows stay shown (P5B-260)
 Scene view,"Orbit, pan and zoom the view",Scene view navigation,Viewport navigation,common,done,
 Scene view,Fly through the scene with the mouse and keys,Flythrough mode,Fly mode,common,done,Fly Speed preference
 Scene view,Frame the selected object,Frame Selected (F),Focus (F),common,done,

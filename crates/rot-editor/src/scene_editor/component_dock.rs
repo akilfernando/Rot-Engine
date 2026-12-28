@@ -1617,8 +1617,15 @@ impl ComponentWorkspace {
         if transform_active {
             ui.disable();
         }
-        editor_theme::text_menu(ui, Text::ComponentCreate.plain(), |ui| self.create_menu(ui))
-            .on_hover_text(Text::HierarchyCreateTip.plain());
+        self.sync_hierarchy_order();
+        ui.horizontal(|ui| {
+            editor_theme::text_menu(ui, Text::ComponentCreate.plain(), |ui| self.create_menu(ui))
+                .on_hover_text(Text::HierarchyCreateTip.plain());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.hierarchy_sort_control(ui);
+            });
+        });
+        let by_name = self.hierarchy_by_name();
         // egui tracks click counts across widgets. Require both clicks on
         // this name button, including when a disclosure is nearby.
         let prior_name_click = ui
@@ -1662,7 +1669,7 @@ impl ComponentWorkspace {
         let mut clipboard_focus = None;
         let mut runtime_action = None;
         let revision = self.session.revision();
-        let mut moved = hierarchy_drop(ui, &root, None, revision, &self.selection);
+        let mut moved = hierarchy_drop(ui, &root, None, revision, &self.selection, by_name);
         let mut scroll = egui::ScrollArea::vertical().id_salt("hierarchy_tree");
         let reveal = self
             .hierarchy_search_reveal
@@ -1973,6 +1980,7 @@ impl ComponentWorkspace {
                             Some(&object.id),
                             revision,
                             &self.selection,
+                            by_name,
                         ) {
                             moved = Some(drop);
                         }
@@ -2122,6 +2130,7 @@ impl ComponentWorkspace {
                                 &self.session.scene().objects,
                                 index,
                                 &self.selection,
+                                by_name,
                             ) {
                                 moved = Some((object.id.clone(), destination));
                             }
@@ -2368,6 +2377,9 @@ impl ComponentWorkspace {
             self.edit_scene_during_play = false;
             self.live_inspector.reset();
         }
+        // The search field sits in the header row, inside the scroll area.
+        let panel = ui.max_rect();
+        let search = crate::ui_kit::filter::begin(ui, self.inspector_search.applied());
         if self.multi_draft.is_some() {
             let (focused, down, pressed, released) = ui.input(|input| {
                 (
@@ -2389,7 +2401,14 @@ impl ComponentWorkspace {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     crate::focus::scroll_focus_into_view(ui);
-                    self.multi_inspector(ui, blocked, scrub_suppressed, focused, escape_pressed)
+                    self.multi_inspector(
+                        ui,
+                        blocked,
+                        scrub_suppressed,
+                        focused,
+                        escape_pressed,
+                        panel,
+                    )
                 });
         } else {
             let (focused, down, pressed, released) = ui.input(|input| {
@@ -2435,9 +2454,13 @@ impl ComponentWorkspace {
                                 rect.center(),
                                 egui::Stroke::new(1.2, editor_theme::colors(ui).secondary),
                             );
+                            let search_width = super::inspector_search::InspectorSearch::width(
+                                ui.available_width(),
+                            );
                             let width = (ui.available_width()
                                 - CONTROL_HEIGHT
-                                - ui.spacing().item_spacing.x)
+                                - search_width
+                                - 2.0 * ui.spacing().item_spacing.x)
                                 .max(0.0);
                             let before = draft.name.clone();
                             let _recoverable = component_field::draft_object_part(
@@ -2481,7 +2504,9 @@ impl ComponentWorkspace {
                                     Text::ComponentEnabled.plain(),
                                 )
                             });
+                            self.inspector_search.show(ui, panel, search_width);
                         });
+                        self.inspector_search.note(ui);
                         ui.add_enabled_ui(!blocked, |ui| {
                             let current = self
                                 .physics_settings
@@ -2499,12 +2524,18 @@ impl ComponentWorkspace {
                             super::component_declared_properties::tags(ui, draft);
                         });
                         transform_before = Some(draft.transform.clone());
-                        transform_edit = crate::ui_kit::inspector_card(ui)
-                            .show(ui, |ui| {
+                        let frame = crate::ui_kit::inspector_card(ui);
+                        let card = ui.make_persistent_id("inspector-transform-card");
+                        transform_edit = crate::ui_kit::filter::frame_card(
+                            ui,
+                            frame,
+                            card,
+                            Text::ComponentTransform.plain(),
+                            |ui| {
                                 ui.set_min_width(ui.available_width());
                                 component_inspector::transform(ui, draft)
-                            })
-                            .inner;
+                            },
+                        );
                         submit |= transform_edit.submit;
                     }
                     self.inspector_lock_clicked |= lock_clicked;
@@ -2806,6 +2837,8 @@ impl ComponentWorkspace {
                     }
                 });
         }
+        let matched = search.finish();
+        self.inspector_search.finish(&ctx, matched);
         if !build_open
             && !asset_dialog
             && !self.play_checks.open

@@ -1107,3 +1107,11 @@ Localization,left out,"A template place cannot fix decimals ({x, number} shows u
 Localization,left out,The Check list does not read prefab files or strings typed in Lua; Test: Long Text lengthens only table strings,P5B-261,small,open
 Localization,flaw,"The Check list reads the open scene on the frame when it changes, unlike the build scan; a scene of thousands of Texts may hitch once per edit",P5B-261,small,open
 Localization,left out,"Test: Long Text uses only accents the built-in font draws, but does not fall back to plain letters for a Game Font that lacks them; those show boxes",P5B-261,small,open
+Hierarchy,not verified,"Nobody has sorted a real scene's Hierarchy by name by hand; tests and ui_drive.py used injected events",P5B-260,user,open
+Hierarchy,left out,"In Name order, objects the game creates in Play are sorted among themselves after a parent's own children, not mixed in with them",P5B-260,small,open
+Hierarchy,flaw,"A settings file saved with Name order (or with the new Search Inspector shortcut) asks an older editor to reset its preferences",P5B-260,small,open
+Inspector,not verified,"Nobody has searched the Inspector by hand; tests and ui_drive.py used injected events and set text",P5B-260,user,open
+Inspector,left out,"Play Values and an asset's import settings have no search field",P5B-260,small,open
+Inspector,left out,"Controls that are not property rows stay shown: Local Transform, Parent, material buttons, list entries, axis ticks and sub-headings",P5B-260,small,open
+Inspector,left out,"Check boxes drawn with plain ui.checkbox in Animator state rows, Tilemap layer rows and camera culling layers are not filtered by their own text",P5B-260,small,open
+Inspector,flaw,"A card that newly matches the search text appears one frame after the text changes",P5B-260,small,open

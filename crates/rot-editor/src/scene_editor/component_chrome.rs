@@ -64,6 +64,7 @@ impl ComponentWorkspace {
                         self.menu_action(ui, Action::Frame);
                     });
                     self.menu_action(ui, Action::FindObjects);
+                    self.menu_action(ui, Action::FindProperties);
                     ui.separator();
                     self.menu_action(ui, Action::Play);
                     self.menu_action(ui, Action::Pause);
@@ -281,13 +282,14 @@ impl ComponentWorkspace {
                         .response
                         .on_disabled_hover_text(refusal.map_or("", |reason| reason.plain()));
                     }
+                    let by_name = self.hierarchy_by_name();
                     let objects = &self.session.scene().objects;
                     if let Some(index) = objects
                         .iter()
                         .position(|object| self.selection.contains(&object.id))
                     {
                         if let Some(destination) =
-                            sibling_move_items(ui, objects, index, &self.selection)
+                            sibling_move_items(ui, objects, index, &self.selection, by_name)
                         {
                             let id = objects[index].id.clone();
                             self.move_in_hierarchy(Some(&id), destination);

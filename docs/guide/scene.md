@@ -46,6 +46,23 @@ so an object called `t:rex` is still found. The **Type** menu beside the box
 lists **All Types** and the types in the scene; choosing one writes its
 `t:` token into the box. Escape or the clear button removes it.
 
+### Sort the list by name
+
+The menu at the right of the Hierarchy's header switches between **Scene
+Order** and **Name**. By **Name**, the objects under each parent are listed
+A to Z, ignoring case, with numbers in names read as numbers, so `Crate 2`
+comes before `Crate 10`. Objects with the same name keep their scene order.
+Objects the game creates in Play are sorted the same way among themselves.
+Search results follow the order shown.
+
+Sorting changes only the list. The scene file, the order objects are drawn
+in and what scripts see stay in scene order, and the scene is not marked
+changed. While sorted, dragging onto an object still makes it the parent,
+and Shift-click selects the rows as shown. Dropping between rows and
+**Move Up** and **Move Down** are off, because a sorted list cannot show
+where the object would go; switch back to **Scene Order** to arrange
+objects. The choice is kept with the editor's settings.
+
 ### Expand or collapse a branch
 
 Alt+click an arrow to open or close that object and everything under it.
@@ -107,6 +124,23 @@ counts the rest, and search still finds them.
    the view's position and rotation, so a camera placed this way sees what
    the Scene view sees. Each is one Undo step, and both wait for Stop
    during Play.
+
+## Find a property in the Inspector
+
+Type part of a property's name in the **Search Inspector** field at the top
+right of the Inspector, beside the object's name, or press **Ctrl+I** to go
+to it. Only rows whose names
+contain the text stay, in any case, and a component with no matching row is
+hidden. When a component's title matches, all of its rows show. Collapsed
+components with a match open while the search is on and close again when it
+is cleared. Escape or the clear button brings every row back.
+
+The text stays when you select another object, so you can compare one
+property across objects. It works with several objects selected and with
+Script properties. A field you are typing in is never hidden while you type.
+Buttons and other controls that are not property rows stay in any component
+that is shown. **Add Component** still works; a component added during a
+search shows if it matches.
 
 ## Edit several objects at once
 

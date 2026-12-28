@@ -70,11 +70,21 @@ pub(super) struct RuntimeRows {
     pub(super) generation: u64,
     /// A runtime row to focus next frame, and whether to scroll to it.
     pub(super) focus: Option<(String, bool)>,
+    /// Runtime siblings are listed by name, as the Hierarchy is (P5B-260).
+    by_name: bool,
     #[cfg(test)]
     pub(super) rebuilds: usize,
 }
 
 impl RuntimeRows {
+    /// List runtime siblings by name; a change rebuilds the rows.
+    pub(super) fn set_by_name(&mut self, by_name: bool) {
+        if self.by_name != by_name {
+            self.by_name = by_name;
+            self.key = None;
+        }
+    }
+
     /// Rebuild when the running scene, the Play Values choice or the
     /// authored layout changed. A quiet frame compares a pointer and
     /// returns false.
@@ -145,6 +155,18 @@ impl RuntimeRows {
                 under_authored.entry(parent).or_default().push(index);
             } else {
                 roots.push(index);
+            }
+        }
+        if self.by_name {
+            // Under each parent the runtime objects are A to Z, after the
+            // authored children, which keep their own Name order.
+            let name = |index: &usize| display_name(&scene.objects[*index]);
+            super::component_hierarchy_sort::sort_by_name(&mut roots, name);
+            for list in under_runtime
+                .values_mut()
+                .chain(under_authored.values_mut())
+            {
+                super::component_hierarchy_sort::sort_by_name(list, name);
             }
         }
         let count = layout.visible.map_or(layout.rows.len(), <[usize]>::len);
@@ -367,6 +389,7 @@ impl ComponentWorkspace {
             revision: self.session.revision(),
             layout: self.hierarchy_layout,
         };
+        self.runtime_rows.set_by_name(self.hierarchy_by_name());
         if self
             .runtime_rows
             .update(scene, !self.edit_scene_during_play, &layout)
