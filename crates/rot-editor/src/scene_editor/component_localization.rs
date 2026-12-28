@@ -17,8 +17,11 @@ use std::{ops::Bound, sync::Arc};
 
 const MAX_KEY_PAGE: usize = 64;
 
+#[path = "component_localization_check.rs"]
+mod check;
 #[path = "component_localization_languages.rs"]
 mod languages;
+pub(super) use check::LocalizationCheck;
 
 struct StringsSnapshot {
     bytes: Option<Arc<[u8]>>,
@@ -53,6 +56,10 @@ pub(super) struct LocalizationSettings {
     player: Option<Result<super::super::project_startup::Observation, String>>,
     /// Font files under Assets, found when the Player profile is read.
     font_files: Vec<String>,
+    /// The Check list shows in place of the table.
+    checking: bool,
+    /// The translation cell to focus once, chosen from the Check list.
+    focus_language: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -75,6 +82,15 @@ impl LocalizationSettings {
         }
         self.rebuild_keys();
         self.error = None;
+    }
+
+    /// Show a key's translations, from a Check row, focusing one cell.
+    fn show_key(&mut self, key: String, language: Option<String>) {
+        self.checking = false;
+        self.search.clear();
+        self.selected = Some(key);
+        self.focus_language = language;
+        self.rebuild_keys();
     }
 
     fn rebuild_keys(&mut self) {
@@ -178,7 +194,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn inspect_project_localization(
-        &self,
+        &mut self,
         args: &Value,
     ) -> Result<Value, (&'static str, String)> {
         let invalid = || {
@@ -188,10 +204,12 @@ impl ComponentWorkspace {
             )
         };
         let map = args.as_object().ok_or_else(invalid)?;
-        if map
-            .keys()
-            .any(|key| !matches!(key.as_str(), "after_key" | "limit" | "key" | "language"))
-        {
+        if map.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "after_key" | "limit" | "key" | "language" | "check"
+            )
+        }) {
             return Err(invalid());
         }
         let bounded = |field: &str, max| {
@@ -215,8 +233,18 @@ impl ComponentWorkspace {
                     .filter(|limit| (1..=MAX_KEY_PAGE).contains(limit))
             })
             .ok_or_else(invalid)?;
+        let check = map
+            .get("check")
+            .map(|value| {
+                value
+                    .as_u64()
+                    .and_then(|offset| usize::try_from(offset).ok())
+            })
+            .map(|offset| offset.ok_or_else(invalid))
+            .transpose()?;
         if key.is_some() && (after.is_some() || map.contains_key("limit"))
             || key.is_none() && language.is_some()
+            || check.is_some() && (key.is_some() || after.is_some())
         {
             return Err(invalid());
         }
@@ -241,7 +269,10 @@ impl ComponentWorkspace {
             // Test: Long Text, which is not a column.
             "preview_long_text": *self.preview_choice() == super::component_game::PreviewChoice::LongText,
         });
-        if let Some(key) = key {
+        if let Some(offset) = check {
+            let table = observed.table.clone();
+            result["check"] = self.inspect_localization_check(&table, offset, limit);
+        } else if let Some(key) = key {
             let cells = table.rows.get(key).ok_or_else(|| {
                 (
                     "localization_key_missing",
@@ -318,6 +349,8 @@ impl ComponentWorkspace {
                 error: None,
                 player: None,
                 font_files: Vec::new(),
+                checking: false,
+                focus_language: None,
             };
             settings.set_file(self.read_localization());
             settings
@@ -325,6 +358,10 @@ impl ComponentWorkspace {
 
         languages::show(self, ui, editable, &mut settings);
         let (refresh, edit) = settings.show(ui, editable);
+        if settings.checking && settings.file.is_ok() {
+            ui.separator();
+            self.show_localization_check(ui, &mut settings);
+        }
         if refresh && edit.is_none() {
             settings.set_file(self.read_localization());
             settings.player = None;
@@ -377,7 +414,16 @@ impl LocalizationSettings {
                         }
                     });
                 });
-                localization_button(ui, Text::LocalizationRefresh).clicked()
+                let refresh = localization_button(ui, Text::LocalizationRefresh).clicked();
+                let check = ui
+                    .selectable_label(self.checking, Text::LocalizationCheck.plain())
+                    .on_hover_text(Text::LocalizationCheckHint.plain());
+                #[cfg(test)]
+                component_field::remember_test_field(ui, Text::LocalizationCheck, check.id);
+                if check.clicked() {
+                    self.checking = !self.checking;
+                }
+                refresh
             })
             .inner;
 
@@ -421,6 +467,9 @@ impl LocalizationSettings {
                     });
                 }
             }
+        }
+        if self.checking {
+            return (refresh, edit);
         }
         if let Ok(file) = &self.file {
             if !has_language {
@@ -503,7 +552,8 @@ impl LocalizationSettings {
                     .id_salt("localization-translations")
                     .max_height(height)
                     .show(ui, |ui| {
-                        self.show_translations(ui, editable, edit);
+                        let focus = self.focus_language.take();
+                        self.show_translations(ui, editable, edit, focus.as_deref());
                         crate::focus::scroll_focus_into_view(ui);
                     });
             });
@@ -518,6 +568,7 @@ impl LocalizationSettings {
         ui: &mut egui::Ui,
         editable: bool,
         edit: &mut Option<StringTableEdit>,
+        focus: Option<&str>,
     ) {
         let (Ok(file), Some(key)) = (&self.file, &self.selected) else {
             return;
@@ -543,6 +594,10 @@ impl LocalizationSettings {
                     })
                     .labelled_by(label)
                     .on_hover_text(Text::LocalizationTranslationHint.plain());
+                    if focus == Some(language.as_str()) {
+                        _response.request_focus();
+                        _response.scroll_to_me(None);
+                    }
                     #[cfg(test)]
                     if Some(language) == file.table.languages.first() {
                         component_field::remember_test_field(

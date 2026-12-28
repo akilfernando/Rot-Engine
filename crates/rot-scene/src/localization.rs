@@ -5,6 +5,7 @@ use crate::game_ui::{MAX_UI_KEY_BYTES, MAX_UI_TEXT_BYTES};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::Arc};
 
+pub mod check;
 pub mod format;
 pub mod language;
 pub mod number;

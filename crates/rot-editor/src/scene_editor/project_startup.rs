@@ -12,8 +12,10 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
+mod check_scenes;
 #[cfg(windows)]
 mod windows_scene;
+pub(super) use check_scenes::SceneStamp;
 
 #[cfg(any(target_os = "linux", windows))]
 pub(super) struct SavedSceneReadPin {
