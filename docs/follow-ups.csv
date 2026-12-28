@@ -1115,3 +1115,12 @@ Inspector,left out,"Play Values and an asset's import settings have no search fi
 Inspector,left out,"Controls that are not property rows stay shown: Local Transform, Parent, material buttons, list entries, axis ticks and sub-headings",P5B-260,small,open
 Inspector,left out,"Check boxes drawn with plain ui.checkbox in Animator state rows, Tilemap layer rows and camera culling layers are not filtered by their own text",P5B-260,small,open
 Inspector,flaw,"A card that newly matches the search text appears one frame after the text changes",P5B-260,small,open
+Input,not verified,Nobody has switched between a real keyboard and a real gamepad and watched a prompt change; tests inject the input,P5B-265,user,open
+Input,not verified,"The 24-pixel mouse and 0.15 stick thresholds were chosen by reasoning, not tried with a real drifting stick or a desk bump",P5B-265,hardware,open
+Input,left out,Pictures of buttons in prompts; {action:id} shows a name only,P5B-265,package,open
+Input,left out,"Detecting a gamepad's make: gilrs gives a name and sometimes a USB vendor ID, not a make; Gamepad Labels is one project choice",P5B-265,small,open
+Input,left out,{action:id} places in Dropdown options and an Input Field's placeholder show as typed,P5B-265,small,open
+Input,left out,A player cannot choose Gamepad Labels in the game: scripts read the project's choice only,P5B-265,small,open
+Input,left out,Gamepad Labels and Gamepad Dead Zone cannot be set through MCP; behavior_inspect reports them,P5B-265,small,open
+Input,left out,"Play Checks run with Neutral labels and no string table, so a script that branches on host.binding_prompt text can differ",P5B-265,small,open
+Input,left out,Prompts in a Text follow the main player; a Text cannot show gamepad slot 2's prompt without a script,P5B-265,small,open
