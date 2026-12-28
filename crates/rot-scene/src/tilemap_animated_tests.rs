@@ -156,3 +156,145 @@ fn a_smaller_sheet_drops_frames_and_tiles_past_it() {
     wide.keep_fitting_animated_tiles();
     assert_eq!(wide.animated_tiles[0].frames, [3, 4]);
 }
+
+fn object() -> crate::component_scene::ObjectNode {
+    crate::component_scene::ObjectNode {
+        tags: Vec::new(),
+        layer: 0,
+        layer_generation: 0,
+        id: "pond".into(),
+        name: "Pond".into(),
+        parent: None,
+        transform: crate::Transform::default(),
+        enabled: true,
+        components: Vec::new(),
+    }
+}
+
+/// What the shader samples at each corner: (u, 1 - v).
+fn sampled(mesh: &rot_assets::Mesh) -> Vec<[f32; 2]> {
+    let uv = mesh.texcoords.as_ref().unwrap();
+    uv.iter().map(|[u, v]| [*u, 1.0 - v]).collect()
+}
+
+#[test]
+fn animated_cells_draw_apart_with_their_first_frame_inset() {
+    let map = water();
+    let sorting = Default::default();
+    let draws = map.draws(&object(), "pond", &sorting);
+    let ids: Vec<_> = draws
+        .iter()
+        .map(|draw| draw.object.mesh.clone().unwrap())
+        .collect();
+    assert_eq!(ids, ["tilemap.pond", "tilemap.pond~0"]);
+    assert_eq!(draws[0].sort_key, draws[1].sort_key);
+    // The still draw holds tile 2's cell; the animated one tile 1's two.
+    assert_eq!(draws[0].mesh.vertices.len(), 4);
+    assert_eq!(draws[1].mesh.vertices.len(), 8);
+    let inset = 1.0 / 256.0;
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
+    // Tile 5, the first frame, is column 0 of row 1: its quad stays a
+    // hair inside it, as a still tile's does.
+    let corners = sampled(&draws[1].mesh);
+    assert!(near(corners[0][0], inset / 4.0) && near(corners[0][1], (2.0 - inset) / 2.0));
+    assert!(near(corners[2][0], (1.0 - inset) / 4.0) && near(corners[2][1], (1.0 + inset) / 2.0));
+    // Moved by a frame's offset, the inset carries over: frame 2 is tile 7.
+    let [_, _, du, dv] = map.animated_uv(0, 2);
+    assert!(
+        near(corners[0][0] + du, (2.0 + inset) / 4.0)
+            && near(corners[0][1] + dv, (2.0 - inset) / 2.0)
+    );
+    assert_eq!(
+        map.animated_draws("pond"),
+        [("tilemap.pond~0".to_owned(), 0, 0)]
+    );
+    // Rule Tiles, collision and one-way tiles see the standing tile.
+    assert_eq!(map.cell(0, 0, 0), 1);
+}
+
+#[test]
+fn a_map_listing_an_unpainted_animated_tile_draws_as_without_it() {
+    let mut listed = water();
+    // Tiles 3 and 2 only; tile 1 is listed but painted nowhere.
+    listed.layers[0].cells = TileCells::new(vec![3, 0, 0, 0, 2, 0]);
+    let mut plain = Tilemap {
+        animated_tiles: Vec::new(),
+        ..listed.clone()
+    };
+    // Its own cells, so neither map reads the other's cached mesh.
+    plain.layers[0].cells = TileCells::new(vec![3, 0, 0, 0, 2, 0]);
+    let (a, b) = (listed.layer_mesh(0).unwrap(), plain.layer_mesh(0).unwrap());
+    assert_eq!(
+        (&a.vertices, &a.texcoords, &a.indices),
+        (&b.vertices, &b.texcoords, &b.indices)
+    );
+    assert!(listed.animated_draws("pond").is_empty());
+    assert_eq!(
+        listed.draws(&object(), "pond", &Default::default()).len(),
+        1
+    );
+}
+
+#[test]
+fn animated_meshes_rebuild_only_when_their_cells_or_first_frame_change() {
+    let map = water();
+    let sorting = Default::default();
+    let mesh =
+        |map: &Tilemap, index: usize| map.draws(&object(), "pond", &sorting)[index].mesh.clone();
+    let (still, animated) = (mesh(&map, 0), mesh(&map, 1));
+    // Speed and later frames do not change what is built.
+    let mut faster = map.clone();
+    faster.animated_tiles[0].fps = 12.0;
+    faster.animated_tiles[0].frames.push(8);
+    assert!(std::sync::Arc::ptr_eq(&still, &mesh(&faster, 0)));
+    assert!(std::sync::Arc::ptr_eq(&animated, &mesh(&faster, 1)));
+    // Another first frame rebuilds the layer's meshes.
+    let mut first = map.clone();
+    first.animated_tiles[0].frames = vec![8];
+    assert!(!std::sync::Arc::ptr_eq(&animated, &mesh(&first, 1)));
+    // Hiding the layer draws neither.
+    let mut hidden = map.clone();
+    hidden.layers[0].visible = false;
+    assert!(hidden.draws(&object(), "pond", &sorting).is_empty());
+    assert!(hidden.animated_draws("pond").is_empty());
+}
+
+#[test]
+fn a_rule_tile_whose_piece_is_animated_shows_that_animation() {
+    // A 4 by 4 sheet that is one rule tile block; a lone cell picks the
+    // single piece at the block's bottom right, tile 16, which animates.
+    let mut map = Tilemap {
+        columns: 4,
+        rows: 4,
+        width: 3,
+        height: 3,
+        rule_tiles: vec![super::super::RuleTile {
+            name: "ground".into(),
+            tile: 1,
+        }],
+        animated_tiles: vec![AnimatedTile {
+            tile: 16,
+            frames: vec![13, 14],
+            fps: 2.0,
+        }],
+        ..Tilemap::default()
+    };
+    map.layers[0].cells = map
+        .painted_with_rules(0, [(1, 1, 1)], Some("ground"))
+        .unwrap();
+    map.validate("ground").unwrap();
+    assert_eq!(map.cell(0, 1, 1), 16);
+    let draws = map.draws(&object(), "ground", &Default::default());
+    let ids: Vec<_> = draws
+        .iter()
+        .map(|d| d.object.mesh.clone().unwrap())
+        .collect();
+    assert_eq!(ids, ["tilemap.ground~0"]);
+    // A neighbour joins it: both pick other pieces and stop animating.
+    map.layers[0].cells = map
+        .painted_with_rules(0, [(2, 1, 1)], Some("ground"))
+        .unwrap();
+    assert_eq!(map.rule_tile_of(map.cell(0, 1, 1)), Some(0));
+    assert_ne!(map.cell(0, 1, 1), 16);
+    assert!(map.animated_draws("ground").is_empty());
+}

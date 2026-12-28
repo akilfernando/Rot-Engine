@@ -26,10 +26,12 @@ impl AnimatedTile {
     pub const DEFAULT_FPS: f32 = 4.0;
 
     /// The position in `frames` shown `time` seconds into the game: whole
-    /// frames since time 0, wrapping. Always inside the list.
+    /// frames since time 0, wrapping. Always inside the list. A hair of
+    /// slack keeps a frame time summed from ticks on its frame, as sprite
+    /// clips do.
     pub fn frame_at(&self, time: f64) -> usize {
         let count = self.frames.len().max(1) as f64;
-        let steps = (time * f64::from(self.fps)).floor();
+        let steps = (time * f64::from(self.fps) + 1e-6).floor();
         if !steps.is_finite() {
             return 0;
         }

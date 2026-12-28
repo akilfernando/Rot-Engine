@@ -254,3 +254,174 @@ fn tilemap_four_layer_cost_probe() {
         println!("{line}");
     }
 }
+
+/// The 3 by 2 map of `frame` where tile 1 plays tiles 5, 6 and 7, drawn
+/// with its frame table at `shown`, or with none.
+fn animated_frame(cells: &[(u32, u32, u16)], shown: Option<usize>) -> SceneDrawFrame {
+    let mut scene =
+        ComponentScene::from_legacy(&rot_scene::Session::new(Scene::empty("tiles")).unwrap())
+            .unwrap();
+    let mut tilemap = Tilemap {
+        texture: Some("sheet".into()),
+        columns: 4,
+        rows: 2,
+        cell_size: 0.8,
+        width: 3,
+        height: 2,
+        animated_tiles: vec![rot_scene::tilemap::AnimatedTile {
+            tile: 1,
+            frames: vec![5, 6, 7],
+            fps: 4.0,
+        }],
+        ..Tilemap::default()
+    };
+    tilemap.layers[0].cells = tilemap.painted(0, cells.iter().copied()).unwrap();
+    let table = shown.map(|frame| {
+        let draw = rot_scene::sprite::SpriteDraw {
+            uv_transform: Some(tilemap.animated_uv(0, frame)),
+            quad: None,
+            sorting_order: 0,
+        };
+        let id = Tilemap::animated_draw_id("ground-tiles", 0, 0);
+        Arc::new(rot_scene::sprite::SpriteFrame([(id, draw)].into()))
+    });
+    scene.objects = vec![ObjectNode {
+        tags: Vec::new(),
+        layer: 0,
+        layer_generation: 0,
+        id: "ground".into(),
+        name: "Ground".into(),
+        parent: None,
+        transform: Transform {
+            translation: [-1.2, -0.8, 0.0],
+            ..Transform::default()
+        },
+        enabled: true,
+        components: vec![ComponentInstance {
+            id: "ground-tiles".into(),
+            enabled: true,
+            kind: Component::Tilemap(tilemap),
+        }],
+    }];
+    scene.validate().unwrap();
+    let mut frame = ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
+    frame.set_sprites(table);
+    frame
+}
+
+/// Named so the GPU gate's `tilemap_cells_probe` filter runs it.
+#[test]
+#[ignore = "offscreen Vulkan animated tile readback"]
+fn tilemap_cells_probe_with_animated_tiles() {
+    let textures = [("sheet".into(), sheet())].into();
+    let harness = Harness::new([256, 192], 1);
+    let centre = |x: u32, y: u32| (-0.8 + 0.8 * x as f32, -0.4 + 0.8 * y as f32);
+    // Tile 1 animates in two cells; tile 2 beside them is still.
+    let painted = [(0, 0, 1), (1, 0, 2), (2, 0, 1), (1, 1, 1)];
+    for (shown, tile) in [(None, 5), (Some(0), 5), (Some(1), 6), (Some(2), 7)] {
+        let image = harness.draw(&animated_frame(&painted, shown), &textures, true);
+        for (x, y, cell) in painted {
+            let expected = TILES[usize::from(if cell == 1 { tile } else { cell }) - 1].map(i32::from);
+            let (px, py) = centre(x, y);
+            for (dx, dy) in [(0.0, 0.0), (-0.35, -0.35), (0.35, 0.35)] {
+                let found = harness.pixel(&image, px + dx, py + dy);
+                assert!(
+                    close(found, expected),
+                    "frame {shown:?}, cell ({x}, {y}) at ({dx}, {dy}): {found:?} not tile {tile}"
+                );
+            }
+        }
+    }
+}
+
+/// One 256 by 256 layer of 0.015-unit cells, every cell painted; with
+/// `animated`, every one of its eight tiles plays two frames.
+fn full_layer(animated: bool) -> ComponentScene {
+    let mut scene = layered(1);
+    let Component::Tilemap(tilemap) = &mut scene.objects[0].components[0].kind else {
+        unreachable!()
+    };
+    tilemap.layers.truncate(1);
+    if animated {
+        tilemap.animated_tiles = (1..=8u16)
+            .map(|tile| rot_scene::tilemap::AnimatedTile {
+                tile,
+                frames: vec![tile, tile % 8 + 1],
+                fps: 60.0,
+            })
+            .collect();
+    }
+    scene.validate().unwrap();
+    scene
+}
+
+#[test]
+#[ignore = "timing of a 256 by 256 Tilemap layer with and without animated tiles"]
+fn tilemap_animated_cost_probe() {
+    use std::time::Instant;
+    let textures = [("sheet".into(), sheet())].into();
+    let harness = Harness::new([1280, 720], 1);
+    let median = |mut samples: Vec<f64>| {
+        samples.sort_by(f64::total_cmp);
+        samples[samples.len() / 2]
+    };
+    let ms = |start: Instant| start.elapsed().as_secs_f64() * 1000.0;
+    let mut report = Vec::new();
+    for animated in [false, true] {
+        let builds: Vec<f64> = (0..5)
+            .map(|_| {
+                let scene = full_layer(animated);
+                let start = Instant::now();
+                ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
+                ms(start)
+            })
+            .collect();
+        let scene = full_layer(animated);
+        let mut frame =
+            ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
+        let Component::Tilemap(tilemap) = &scene.objects[0].components[0].kind else {
+            unreachable!()
+        };
+        let draws = tilemap.animated_draws("ground-tiles");
+        assert_eq!(draws.len(), if animated { 8 } else { 0 });
+        harness.draw(&frame, &textures, true);
+        // Every tick shows the other frame: a new table each draw, as the
+        // runtime publishes when a frame changes.
+        let samples: Vec<f64> = (0..20)
+            .map(|tick| {
+                let table = (!draws.is_empty()).then(|| {
+                    let entries = draws.iter().map(|(id, _, item)| {
+                        let draw = rot_scene::sprite::SpriteDraw {
+                            uv_transform: Some(tilemap.animated_uv(*item, tick % 2)),
+                            quad: None,
+                            sorting_order: 0,
+                        };
+                        (id.clone(), draw)
+                    });
+                    Arc::new(rot_scene::sprite::SpriteFrame(entries.collect()))
+                });
+                frame.set_sprites(table);
+                let start = Instant::now();
+                harness.draw(&frame, &textures, true);
+                ms(start)
+            })
+            .collect();
+        report.push(format!(
+            "{}: plan and mesh build median {:.2} ms, draw median {:.2} ms (each with readback)",
+            if animated { "every cell animated" } else { "no animated tile" },
+            median(builds),
+            median(samples)
+        ));
+    }
+    let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+    let adapter = harness.render.adapter.get_info();
+    println!(
+        "animated tilemap cost on {} ({:?}); load {}",
+        adapter.name,
+        adapter.backend,
+        load.trim()
+    );
+    for line in report {
+        println!("{line}");
+    }
+}

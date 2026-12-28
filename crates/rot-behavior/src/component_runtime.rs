@@ -422,19 +422,22 @@ impl ComponentWorld {
                 .is_some_and(|p| p.borrow().has_simulation())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn publish_particles(
         &mut self,
         frame: &mut rot_scene::SceneDrawFrame,
         logs: &mut Vec<crate::ScriptLog>,
         dt: f64,
+        time: f64,
         commands: &[particles::Command],
         sprite_commands: &[sprite_animation::Command],
         hit_listeners: &[usize],
     ) {
-        // Sprite cells advance beside particles on every path.
+        // Sprite cells and animated tiles advance beside particles on every
+        // path; tiles take their frame from game time.
         let sprites = self
             .sprites
-            .advance(&self.scene, &self.hierarchy, dt, sprite_commands);
+            .advance(&self.scene, &self.hierarchy, dt, time, sprite_commands);
         frame.set_sprites(sprites.or_else(|| self.draw_plan.sprites().cloned()));
         // Colliding systems cast each particle's step against solid colliders.
         let physics = self.physics.as_ref().map(|physics| physics.borrow());
@@ -2651,6 +2654,7 @@ impl Engine {
             &mut runtime.draw_frame,
             &mut runtime.script_logs,
             0.0,
+            runtime.scene_flow.time(),
             &[],
             &[],
             &[],
@@ -3197,6 +3201,7 @@ impl Engine {
                 &mut runtime.draw_frame,
                 &mut runtime.script_logs,
                 0.0,
+                runtime.scene_flow.time(),
                 particle_commands,
                 writes
                     .as_ref()
@@ -4226,6 +4231,7 @@ impl Engine {
                 &mut runtime.draw_frame,
                 &mut runtime.script_logs,
                 0.0,
+                runtime.scene_flow.time(),
                 reset_writes
                     .as_ref()
                     .map_or(&[], |writes| writes.particles.as_slice()),
@@ -4429,6 +4435,7 @@ impl Engine {
                 &mut runtime.draw_frame,
                 &mut runtime.script_logs,
                 dt,
+                runtime.scene_flow.time(),
                 &[],
                 &[],
                 &[],
@@ -4576,6 +4583,7 @@ impl Engine {
                 &mut runtime.draw_frame,
                 &mut runtime.script_logs,
                 dt,
+                runtime.scene_flow.time(),
                 &[],
                 &[],
                 &[],
@@ -6370,6 +6378,7 @@ impl Engine {
             &mut runtime.draw_frame,
             &mut particle_logs,
             elapsed,
+            runtime.scene_flow.time(),
             writes
                 .as_ref()
                 .map_or(&[], |writes| writes.particles.as_slice()),
