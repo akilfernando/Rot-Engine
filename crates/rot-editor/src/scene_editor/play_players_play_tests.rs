@@ -200,3 +200,76 @@ fn play_with_two_players_hosts_in_the_editor_and_the_extra_player_joins() {
     #[cfg(target_os = "linux")]
     assert!(!std::path::Path::new(&format!("/proc/{second}")).exists());
 }
+
+// P5B-251: the Connection beside Players is kept for the project in the
+// editor's own settings, reaches the editor's game when Play starts, and
+// comes back after a restart. Extra players get it as flags (see
+// `extra_players_get_the_connection_as_flags`).
+#[test]
+fn the_connection_reaches_the_editors_game_and_survives_a_restart() {
+    use crate::play_connection::{Connection, Numbers};
+    let project = crate::scene_editor::component_build::play_players_test::net_session_copy();
+    let root = project.path().canonicalize().unwrap();
+    let path = root.join("session.scene.json");
+    let settings = root.join("editor.json");
+    let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+    editor.adopt_workspace(crate::workspace::Workspace::at_for_test(settings.clone()));
+    editor.workspace.set_play_players(&root, 1);
+    let mut rig = Rig {
+        ctx: egui::Context::default(),
+        time: 0.0,
+    };
+    crate::editor_theme::configure(&rig.ctx);
+    step_until(&mut rig, &mut editor, "assets", |editor| {
+        !editor.assets_loading()
+    });
+    assert_eq!(editor.play_connection_choice(), Connection::Good);
+    assert_eq!(editor.runtime.net_conditions().0, None);
+
+    // A preset, then Custom with its own numbers.
+    editor
+        .workspace
+        .set_play_connection(&root, Connection::Poor);
+    rig.until(&mut editor, |_| true);
+    assert_eq!(
+        editor.runtime.net_conditions().0,
+        Connection::Poor.conditions()
+    );
+    let custom = Connection::Custom(Numbers {
+        delay_ms: 90,
+        jitter_ms: 15,
+        stall_percent: 1.5,
+    });
+    editor.workspace.set_play_connection(&root, custom);
+    rig.until(&mut editor, |_| true);
+    let conditions = editor.runtime.net_conditions().0.unwrap();
+    assert_eq!(
+        (
+            conditions.delay_ms,
+            conditions.jitter_ms,
+            conditions.stall_percent
+        ),
+        (90, 15, 1.5)
+    );
+
+    // Play hands it to the game's worker, which gives it to the session.
+    editor.runtime.queue_shortcut(PlayShortcut::Play);
+    step_until(&mut rig, &mut editor, "Play to run 10 ticks", |editor| {
+        editor.runtime.in_play_mode()
+            && editor
+                .runtime
+                .displayed_frame()
+                .is_some_and(|frame| frame.tick >= 10)
+    });
+    assert_eq!(editor.runtime.net_conditions().1, Some(Some(conditions)));
+    editor.runtime.queue_shortcut(PlayShortcut::Play);
+    step_until(&mut rig, &mut editor, "Stop", |editor| {
+        !editor.runtime.in_play_mode()
+    });
+
+    // A restart reads it back; the scene does not hold it.
+    let reopened = crate::workspace::Workspace::at_for_test(settings);
+    assert_eq!(reopened.play_connection(&root), custom);
+    let scene = std::fs::read_to_string(&path).unwrap();
+    assert!(!scene.contains("delay_ms") && !scene.contains("play_connection"));
+}

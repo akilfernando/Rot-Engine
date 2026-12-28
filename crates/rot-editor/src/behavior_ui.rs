@@ -2225,6 +2225,8 @@ pub(super) struct RuntimeUi {
     /// Players beside Play (0 reads as 1), given to each new worker; the
     /// editor's game is player 1 of them.
     play_players: u8,
+    /// The Connection beside Players, given to each new worker.
+    net_conditions: Option<rot_app::NetConditions>,
     /// The Game view's Language preview, given to each new Play.
     preview_language: Option<String>,
     /// The Audio Mixer pane's Mute and Solo, given to each new worker.
@@ -2870,6 +2872,35 @@ impl RuntimeUi {
         }
     }
 
+    /// The Connection beside Players: the editor's game in the next Play
+    /// sends slowly and unevenly, or as normal with `None`.
+    pub(super) fn set_net_conditions(&mut self, conditions: Option<rot_app::NetConditions>) {
+        if self.net_conditions == conditions {
+            return;
+        }
+        self.net_conditions = conditions;
+        if let Some(worker) = &self.worker {
+            worker.set_net_conditions(conditions);
+        }
+        if !self.in_play_mode() && !self.playing {
+            self.ready = false;
+        }
+    }
+
+    /// The conditions the next Play's game gets, and those its worker holds.
+    #[cfg(test)]
+    pub(super) fn net_conditions(
+        &self,
+    ) -> (
+        Option<rot_app::NetConditions>,
+        Option<Option<rot_app::NetConditions>>,
+    ) {
+        (
+            self.net_conditions,
+            self.worker.as_ref().map(|worker| worker.net_conditions()),
+        )
+    }
+
     /// The Game view's Language preview: the next Play starts in this column
     /// over the saved choice. `None` is the project's normal start.
     pub(super) fn set_preview_language(&mut self, language: Option<String>) {
@@ -3002,6 +3033,7 @@ impl RuntimeUi {
             worker.observe_pad_slots(self.input_control.pad_slots);
             worker.set_audio_muted(self.audio_muted);
             worker.set_play_players(self.play_players.max(1));
+            worker.set_net_conditions(self.net_conditions);
             worker.set_audio_monitor(self.bus_monitor.clone());
             #[cfg(test)]
             if self.offline_audio {

@@ -546,6 +546,10 @@ impl ComponentWorkspace {
                 self.runtime.set_play_players(players);
                 #[cfg(any(target_os = "linux", windows))]
                 let mute_extra = self.workspace.prefs.mute_extra_players;
+                #[cfg(any(target_os = "linux", windows))]
+                let conditions = self.play_connection_choice().conditions();
+                #[cfg(any(target_os = "linux", windows))]
+                self.runtime.set_net_conditions(conditions);
                 let ctx = ui.ctx().clone();
                 ui.scope_builder(part(playback_left, playback_right, "playback"), |ui| {
                     self.runtime.controls_for_source(
@@ -580,6 +584,7 @@ impl ComponentWorkspace {
                                         &mut self.console,
                                         players,
                                         mute_extra,
+                                        conditions,
                                         &self.session,
                                         self.startup_project.as_ref().ok(),
                                         &self.path,
@@ -595,7 +600,7 @@ impl ComponentWorkspace {
                 {
                     self.update_extra_players();
                     let left = playback_right + SPACE_S;
-                    ui.scope_builder(part(left, left + 96.0, "players"), |ui| {
+                    ui.scope_builder(part(left, left + 192.0, "players"), |ui| {
                         self.play_players_control(ui);
                     });
                 }

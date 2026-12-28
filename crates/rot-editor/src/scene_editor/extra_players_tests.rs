@@ -55,6 +55,7 @@ fn launch(player: PathBuf) -> Launch {
         players: 3,
         mute: false,
         window: Window::Native,
+        conditions: None,
     }
 }
 
@@ -74,6 +75,33 @@ fn a_test_build_never_starts_a_windowed_or_audible_player() {
     assert_eq!(args[at("--play-player")], "2");
     assert_eq!(args[at("--play-players")], "3");
     assert_eq!(args[at("--creation")], descriptor.to_string_lossy());
+    assert!(
+        !args.iter().any(|arg| arg.starts_with("--net-")),
+        "{args:?}"
+    );
+}
+
+// P5B-251: the Connection beside Players reaches each extra player as the
+// player's own flags.
+#[test]
+fn extra_players_get_the_connection_as_flags() {
+    let mut slow = launch("rot-player".into());
+    slow.conditions = crate::play_connection::Connection::Slow.conditions();
+    let descriptor = Path::new("project/.rot-cache/play-players/game/app.json");
+    let args: Vec<_> = command(&slow, descriptor, 3)
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let at = |flag: &str| args.iter().position(|arg| arg == flag).unwrap() + 1;
+    assert_eq!(
+        [
+            &args[at("--net-delay")],
+            &args[at("--net-jitter")],
+            &args[at("--net-stall")]
+        ],
+        ["120", "40", "0.5"]
+    );
+    assert_eq!(args[at("--play-player")], "3");
 }
 
 #[test]

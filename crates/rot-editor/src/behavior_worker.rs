@@ -607,6 +607,8 @@ struct Shared {
     audio_muted: AtomicBool,
     /// How many players Play starts; the editor's game is player 1.
     play_players: std::sync::atomic::AtomicU8,
+    /// The Connection beside Players: test conditions on Play's network.
+    net_conditions: Mutex<Option<rot_app::NetConditions>>,
     /// The Audio Mixer pane's Mute and Solo.
     audio_monitor: Mutex<BusMonitor>,
     /// Peaks a headless test plays in place of an audio device.
@@ -803,6 +805,7 @@ impl Worker {
             pad_slots: std::sync::atomic::AtomicU8::new(0),
             audio_muted: AtomicBool::new(false),
             play_players: std::sync::atomic::AtomicU8::new(1),
+            net_conditions: Mutex::default(),
             audio_monitor: Mutex::default(),
             #[cfg(test)]
             test_peaks: Mutex::default(),
@@ -981,6 +984,25 @@ impl Worker {
     /// scripts as `host.net.play_players`. The editor's game is player 1.
     pub fn set_play_players(&self, players: u8) {
         self.shared.play_players.store(players, Ordering::Relaxed);
+    }
+
+    /// The Connection beside Players: the next Reset's network sends
+    /// slowly and unevenly, or as normal with `None`.
+    pub fn set_net_conditions(&self, conditions: Option<rot_app::NetConditions>) {
+        *self
+            .shared
+            .net_conditions
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = conditions;
+    }
+
+    #[cfg(test)]
+    pub fn net_conditions(&self) -> Option<rot_app::NetConditions> {
+        *self
+            .shared
+            .net_conditions
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
     }
 
     /// The Audio Mixer pane's Mute and Solo: only what is heard changes.
@@ -2292,6 +2314,13 @@ fn finish_reset(
                 .map(|scenes| scenes.project.game_name())
                 .unwrap_or_default();
             execution.net = play_net(&game);
+            let conditions = *shared
+                .net_conditions
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            if let Some(conditions) = conditions {
+                execution.net = std::mem::take(&mut execution.net).with_conditions(conditions);
+            }
             execution.saves_cancelled = false;
             execution.key = Some(key);
             execution.physics_revision = physics_revision;

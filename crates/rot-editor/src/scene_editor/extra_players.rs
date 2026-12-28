@@ -55,6 +55,8 @@ pub(super) struct Launch {
     pub(super) players: u8,
     pub(super) mute: bool,
     pub(super) window: Window,
+    /// The Connection beside Players, passed on as the player's flags.
+    pub(super) conditions: Option<rot_app::NetConditions>,
 }
 
 /// The command that starts player `number`. A test build can never open a
@@ -79,6 +81,15 @@ pub(super) fn command(launch: &Launch, descriptor: &Path, number: u8) -> Command
         .stdin(Stdio::null());
     if launch.mute || cfg!(test) {
         command.arg("--mute");
+    }
+    if let Some(conditions) = launch.conditions {
+        command
+            .arg("--net-delay")
+            .arg(conditions.delay_ms.to_string())
+            .arg("--net-jitter")
+            .arg(conditions.jitter_ms.to_string())
+            .arg("--net-stall")
+            .arg(conditions.stall_percent.to_string());
     }
     match window {
         Window::Native => {
