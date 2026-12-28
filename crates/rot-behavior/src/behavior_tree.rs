@@ -5,6 +5,10 @@
 //! child that was running and re-checks the conditions before it. Without
 //! Parallel nodes at most one leaf runs at a time, so the tree's whole state
 //! is that leaf, when it started, its Nav Agent goal and the blackboard.
+//!
+//! A Script Task or Script Check calls a function a Script on the tree's
+//! object offers. The runtime passes the call in [`TreeTick::scripts`]; a
+//! node whose call goes wrong fails and logs once, naming its path.
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
@@ -99,6 +103,8 @@ struct Tree {
     nodes: Vec<Node>,
     board: Board,
     running: Option<Running>,
+    /// Script nodes that have logged a failure, by node.
+    logged: Vec<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -119,12 +125,56 @@ enum Kind {
     MoveTo(usize),
     Wait(f64),
     Set(usize, Option<Value>),
+    /// A Script Task (true) or Script Check (false) and its function.
+    Script(Arc<str>, bool),
 }
 
 impl Kind {
     fn is_condition(&self) -> bool {
-        matches!(self, Self::Within(..) | Self::CanSee(..) | Self::IsSet(_))
+        matches!(
+            self,
+            Self::Within(..) | Self::CanSee(..) | Self::IsSet(_) | Self::Script(_, false)
+        )
     }
+}
+
+/// One Script Task or Script Check call.
+pub(crate) struct ScriptCall<'a> {
+    /// The Behavior Tree's component ID.
+    pub(crate) tree: &'a str,
+    /// The tree's object row.
+    pub(crate) owner: usize,
+    pub(crate) function: &'a str,
+    /// A task, which may return "running"; otherwise a check.
+    pub(crate) task: bool,
+    /// Seconds since the task started running; 0 on its first call.
+    pub(crate) seconds: f64,
+    /// The tree's blackboard as the walk has it; the call may change it.
+    pub(crate) board: &'a mut Vec<Option<Value>>,
+}
+
+/// What a script node's call came to.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ScriptAnswer {
+    Running,
+    Success,
+    Failure,
+    /// The node fails, and logs this reason once.
+    Failed(String),
+}
+
+pub(crate) type ScriptRunner<'a> = &'a dyn Fn(ScriptCall<'_>) -> ScriptAnswer;
+
+/// A script node's failure, logged when its tick commits.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TreeLog {
+    /// The Behavior Tree's component ID.
+    pub(crate) tree: String,
+    /// The tree's object row.
+    pub(crate) owner: usize,
+    pub(crate) message: String,
+    index: usize,
+    node: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -165,12 +215,15 @@ pub(super) struct TreeTick<'a, E, P> {
     pub(super) physics: Option<&'a PhysicsState>,
     pub(super) parents: &'a [Option<usize>],
     pub(super) writes: &'a [BoardWrite],
+    /// Runs script nodes' functions; without it they fail.
+    pub(super) scripts: Option<ScriptRunner<'a>>,
 }
 
 /// Changes become visible only if the normal simulation tick commits.
 #[derive(Default)]
 pub(super) struct TreeStage {
     changes: Vec<(usize, Option<Running>, Option<Board>)>,
+    pub(super) logs: Vec<TreeLog>,
 }
 
 impl TreeRuntime {
@@ -228,6 +281,10 @@ impl TreeRuntime {
                     BtNode::MoveToTag { tag: name } => Kind::MoveToTag(tag(name)),
                     BtNode::MoveTo { key: name } => Kind::MoveTo(key(name)),
                     BtNode::Wait { seconds } => Kind::Wait(*seconds),
+                    BtNode::ScriptTask { function } => Kind::Script(function.as_str().into(), true),
+                    BtNode::ScriptCheck { function } => {
+                        Kind::Script(function.as_str().into(), false)
+                    }
                     BtNode::SetBlackboard { key: name, value } => {
                         let (index, kind) = keys[name.as_str()];
                         Kind::Set(
@@ -256,6 +313,7 @@ impl TreeRuntime {
                 nav_id: agent.id.clone(),
                 nav_agent: agent.agent.clone(),
                 authored: authored.clone(),
+                logged: vec![false; nodes.len()],
                 nodes,
                 board: Arc::new(board),
                 running: None,
@@ -286,6 +344,15 @@ impl TreeRuntime {
 
     pub(super) fn is_empty(&self) -> bool {
         self.trees.is_empty()
+    }
+
+    /// Whether any tree has a Script Task or Script Check.
+    pub(super) fn has_script_nodes(&self) -> bool {
+        self.trees.iter().any(|tree| {
+            tree.nodes
+                .iter()
+                .any(|node| matches!(node.kind, Kind::Script(..)))
+        })
     }
 
     /// Writes from scripts' `on_start`, before the first tick.
@@ -345,6 +412,9 @@ impl TreeRuntime {
                         })
                         .collect(),
                 );
+            }
+            if tree.authored.root == previous.authored.root {
+                tree.logged.clone_from(&previous.logged);
             }
             let keep = tree.authored.root == previous.authored.root
                 && hierarchy.effectively_enabled[tree.owner];
@@ -444,6 +514,7 @@ impl TreeRuntime {
             let mut walk = Walk {
                 runtime: self,
                 tree,
+                index,
                 tick,
                 origin: (tick.position)(tree.owner),
                 board: board.as_deref().unwrap_or(&tree.board).to_vec(),
@@ -451,6 +522,7 @@ impl TreeRuntime {
                 previous: tree.running,
                 next: None,
                 commands,
+                logs: &mut stage.logs,
             };
             walk.node(0);
             // A move that lost to another branch stops, unless a new move
@@ -475,6 +547,9 @@ impl TreeRuntime {
     }
 
     pub(super) fn commit(&mut self, stage: TreeStage) {
+        for log in &stage.logs {
+            self.trees[log.index].logged[log.node] = true;
+        }
         let mut published = false;
         for (index, running, board) in stage.changes {
             let tree = &mut self.trees[index];
@@ -550,6 +625,8 @@ fn path_of(nodes: &[Node], target: usize) -> String {
 struct Walk<'a, 'b, E, P> {
     runtime: &'a TreeRuntime,
     tree: &'a Tree,
+    /// The tree's place in the runtime.
+    index: usize,
     tick: &'a TreeTick<'b, E, P>,
     origin: DVec3,
     board: Vec<Option<Value>>,
@@ -557,6 +634,7 @@ struct Walk<'a, 'b, E, P> {
     previous: Option<Running>,
     next: Option<Running>,
     commands: &'a mut Vec<ControllerCommand>,
+    logs: &'a mut Vec<TreeLog>,
 }
 
 impl<E, P> Walk<'_, '_, E, P>
@@ -643,6 +721,7 @@ where
                 self.set(key, value.clone());
                 Status::Success
             }
+            Kind::Script(ref function, task) => self.script(index, function, task),
             Kind::MoveToTag(tag) => match self.nearest(tag) {
                 Some((target, at, _)) => self.move_to(index, Destination::Object(target), at),
                 None => Status::Failure,
@@ -655,6 +734,74 @@ where
                 _ => Status::Failure,
             },
         }
+    }
+
+    /// Call a script node's function. A task keeps its start time while it
+    /// returns "running"; anything that goes wrong fails the node.
+    fn script(&mut self, index: usize, function: &str, task: bool) -> Status {
+        let time = self.tick.time;
+        let since = self
+            .previous
+            .filter(|running| task && running.node == index)
+            .map_or(time, |running| running.since);
+        let answer = match self.tick.scripts {
+            Some(run) => {
+                let before = self.board.clone();
+                let answer = run(ScriptCall {
+                    tree: &self.tree.id,
+                    owner: self.tree.owner,
+                    function,
+                    task,
+                    seconds: time - since,
+                    board: &mut self.board,
+                });
+                if self.board != before {
+                    self.board_changed = true;
+                }
+                answer
+            }
+            None => ScriptAnswer::Failed(format!("No Script on this object offers {function}.")),
+        };
+        match answer {
+            ScriptAnswer::Success => Status::Success,
+            ScriptAnswer::Failure => Status::Failure,
+            ScriptAnswer::Running if task => {
+                self.next = Some(Running {
+                    node: index,
+                    since,
+                    goal: None,
+                });
+                Status::Running
+            }
+            ScriptAnswer::Running => {
+                self.log(
+                    index,
+                    format!("{function} returned \"running\"; return true or false."),
+                );
+                Status::Failure
+            }
+            ScriptAnswer::Failed(reason) => {
+                self.log(index, reason);
+                Status::Failure
+            }
+        }
+    }
+
+    /// Log a script node's failure once a Play session.
+    fn log(&mut self, node: usize, reason: String) {
+        if self.tree.logged[node] || reason.is_empty() {
+            return;
+        }
+        self.logs.push(TreeLog {
+            tree: self.tree.id.clone(),
+            owner: self.tree.owner,
+            message: format!(
+                "Behavior Tree {}: {reason}",
+                path_of(&self.tree.nodes, node)
+            ),
+            index: self.index,
+            node,
+        });
     }
 
     fn set(&mut self, key: usize, value: Option<Value>) {
@@ -764,3 +911,7 @@ where
 #[cfg(test)]
 #[path = "behavior_tree_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "behavior_tree_script_tests.rs"]
+mod script_tests;

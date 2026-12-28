@@ -442,10 +442,11 @@ fn terrain_layers_gpu_probe() {
         "legacy unflagged draws multiply by vertex colour: {multiplied:?}"
     );
     let tiling = per_layer_tiling(&device, &queue, &mut r);
+    let normals = layer_normals(&device, &queue, &mut r);
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     let errors = errors.lock().unwrap();
     assert!(errors.is_empty(), "validation errors: {errors:?}");
-    eprintln!("GPU probe: terrain layers blend by vertex colour in Surface HDR, show the base in Legacy SDR, and unflagged draws still multiply by vertex colour; {tiling}");
+    eprintln!("GPU probe: terrain layers blend by vertex colour in Surface HDR, show the base in Legacy SDR, and unflagged draws still multiply by vertex colour; {tiling}; {normals}");
 }
 
 /// Per-layer tiling: a checker on the base and on layer 1, drawn across the
@@ -514,11 +515,28 @@ fn per_layer_tiling(device: &wgpu::Device, queue: &wgpu::Queue, r: &mut Resource
     let base_at_two = render_row(device, queue, r, "base", None, &double);
     assert_eq!(built(r), pipelines, "a new multiplier builds no pipeline");
     let changes = [&base, &at_one, &at_two, &base_at_two].map(|row| colour_changes(row));
-    // Texel edges at 0.5 steps of U from 0.1 to 4.1: eight changes.
+    // Texel edges at 0.5 steps of U from 0.1 to 4.1: eight changes. The
+    // layer ignores the 0.1 Offset (P5B-228): edges from 0 to 4 give seven
+    // inside the view, and from 0 to 8 at a multiplier of 2, fifteen.
     assert_eq!(changes[0], 8, "the base at the material's Tiling: {base:?}");
-    assert_eq!(at_one, base, "a multiplier of 1 reads the trunk's pixels");
-    assert_eq!(changes[2], 16, "a multiplier of 2 doubles the changes");
+    assert_eq!(changes[1], 7, "a multiplier of 1 repeats as the base does");
+    assert_eq!(changes[2], 15, "a multiplier of 2 doubles the repeats");
     assert_eq!(base_at_two, base, "the base keeps the material's Tiling");
+    // A different Offset moves the base but leaves the layer's pattern.
+    queue.write_buffer(
+        &r.primary().instances,
+        0,
+        bytemuck::bytes_of(&tiled_instance(true, [4.0, 1.0, 0.35, 0.2])),
+    );
+    let base_moved = render_row(device, queue, r, "base", None, &trunk);
+    let layer_moved = render_row(device, queue, r, "layer1", None, &trunk);
+    assert_ne!(base_moved, base, "the Offset moves the base");
+    assert_eq!(layer_moved, at_one, "the Offset leaves the layer's pattern");
+    queue.write_buffer(
+        &r.primary().instances,
+        0,
+        bytemuck::bytes_of(&tiled_instance(true, [4.0, 1.0, 0.1, 0.0])),
+    );
     // The surface function still reads its four parameters.
     let layout = r.pipeline_layouts[0].clone();
     r.surface_banks.ensure(
@@ -544,5 +562,151 @@ fn per_layer_tiling(device: &wgpu::Device, queue: &wgpu::Queue, r: &mut Resource
         changes[1],
         changes[2],
         read[SIDE as usize / 2]
+    )
+}
+
+/// A normal map of upright ridges: one texel leans toward +U, the next
+/// toward -U, 45 degrees each, and the one-texel mip is flat.
+fn ridges() -> Arc<rot_assets::Texture> {
+    Arc::new(rot_assets::Texture {
+        sampling: Default::default(),
+        role: rot_assets::TextureRole::Normal,
+        format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::Normal),
+        width: 2,
+        height: 1,
+        mips: vec![
+            rot_assets::TextureMip {
+                width: 2,
+                height: 1,
+                bytes: vec![218, 128, 218, 255, 38, 128, 218, 255],
+            },
+            rot_assets::TextureMip {
+                width: 1,
+                height: 1,
+                bytes: vec![128, 128, 255, 255],
+            },
+        ],
+    })
+}
+
+/// Brightest minus darkest red along a row.
+fn contrast(row: &[[f32; 3]]) -> f32 {
+    let (low, high) = row.iter().fold((f32::MAX, f32::MIN), |(low, high), rgb| {
+        (low.min(rgb[0]), high.max(rgb[0]))
+    });
+    high - low
+}
+
+/// Layer normal maps, lit from the side by a sun toward +U: a strip
+/// painted fully with a layer whose normal map is ridged shows the ridges,
+/// the same strip without the map is even, a half blend with the flat base
+/// shows about half the contrast, and the base's own Normal map shows the
+/// same ridges. Once a layer has a map, a layer without one is flat.
+/// Returns the probe's summary.
+fn layer_normals(device: &wgpu::Device, queue: &wgpu::Queue, r: &mut Resources) -> String {
+    let white = solid([255, 255, 255]);
+    let ridge = ridges();
+    let mut sun = rot_scene::Light::directional(None);
+    sun.intensity = 1.0;
+    let mut packet = PackedLighting::try_pack(&rot_scene::Lighting::Authored {
+        ambient: rot_scene::Ambient {
+            color: [0.0; 3],
+            intensity: 0.0,
+        },
+        lights: BTreeMap::from([("sun".to_owned(), sun)]),
+    })
+    .unwrap()
+    .uniform;
+    let to_light = Vec3::new(0.6, 0.0, 0.8);
+    packet.direction_to_light = [to_light.x, to_light.y, to_light.z, 0.0];
+    r.primary_mut().lighting.prepare(queue, &packet);
+    // Two white layers over a white base; only the normals differ.
+    let key = |base: Option<&str>, normals: [Option<&str>; 2]| {
+        let material = rot_scene::OpaqueMaterial {
+            base_color_texture: Some("white".into()),
+            normal_texture: base.map(str::to_owned),
+            terrain_layers: vec!["white".into(), "white".into()],
+            terrain_layer_normals: normals.map(|id| id.map(str::to_owned)).to_vec(),
+            ..Default::default()
+        };
+        let bound = [normals[0], normals[1], None];
+        BindingKey {
+            texture: Some("white".into()),
+            normal: base.map(str::to_owned),
+            layers: [Some("white".into()), Some("white".into()), None],
+            layer_normals: bound.map(|id| id.map(str::to_owned)),
+            parameters: super::binding_parameters(&material, &bound),
+            ..Default::default()
+        }
+    };
+    let plain = key(None, [None, None]);
+    let layered = key(None, [Some("ridge"), None]);
+    let based = key(Some("ridge"), [None, None]);
+    let unmapped = key(Some("ridge"), [None, Some("ridge")]);
+    let keys = [&plain, &layered, &based, &unmapped];
+    r.materials.prepare(
+        device,
+        queue,
+        keys.into_iter().map(|key| {
+            (
+                key,
+                MaterialTextureInputs {
+                    texture: Some(&white),
+                    normal: key.normal.as_ref().map(|_| &ridge),
+                    layers: [Some(&white), Some(&white), None],
+                    layer_normals: key
+                        .layer_normals
+                        .each_ref()
+                        .map(|id| id.as_ref().map(|_| &ridge)),
+                    ..Default::default()
+                },
+            )
+        }),
+    );
+    assert!(prepare_mesh(device, &mut r.meshes, "half", &row([0.5, 0.0, 0.0])).is_some());
+    let draw = |mesh: &str, key: &BindingKey| {
+        let mapped = key.normal.is_some() || key.layer_normals.iter().any(Option::is_some);
+        let mut lit = tiled_instance(true, [4.0, 1.0, 0.0, 0.0]);
+        // Diffuse response, Normal map state and strength 1.
+        lit.response = [0.0; 4];
+        lit.pbr_maps = [0.0, f32::from(u8::from(mapped)), 0.0, -1.0];
+        queue.write_buffer(&r.primary().instances, 0, bytemuck::bytes_of(&lit));
+        render_row(device, queue, r, mesh, None, key)
+    };
+    let ridged = draw("layer1", &layered);
+    let even = draw("layer1", &plain);
+    let half = draw("half", &layered);
+    let base = draw("base", &based);
+    let base_even = draw("base", &plain);
+    let flat_layer = draw("layer1", &unmapped);
+    let mean = even.iter().map(|rgb| rgb[0]).sum::<f32>() / even.len() as f32;
+    let (low, high) = ridged
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(low, high), rgb| {
+            (low.min(rgb[0]), high.max(rgb[0]))
+        });
+    let [ridged, even, half, base, base_even, flat_layer] =
+        [&ridged, &even, &half, &base, &base_even, &flat_layer].map(|row| contrast(row));
+    assert!(mean > 0.2, "the sun lights the flat strip: {mean}");
+    assert!(even < 0.02, "without the map the strip is even: {even}");
+    assert!(
+        high > mean + 0.15 && low < mean - 0.15,
+        "the ridged layer is brighter and darker than the flat strip ({mean}): {low}..{high}"
+    );
+    assert!(
+        (0.35 * ridged..0.7 * ridged).contains(&half),
+        "a half blend with the flat base has about half the contrast: {half} of {ridged}"
+    );
+    assert!(base_even < 0.02, "a flat base is even: {base_even}");
+    assert!(
+        (ridged - base).abs() < 0.1 * ridged,
+        "the base Normal map shows the same ridges: {base} and {ridged}"
+    );
+    assert!(
+        flat_layer < 0.02,
+        "a layer without a map is flat over a ridged base: {flat_layer}"
+    );
+    format!(
+        "a ridged layer normal map gives contrast {ridged:.3} (flat {even:.3}), a half blend {half:.3}, the base Normal map {base:.3}, a layer without a map {flat_layer:.3}"
     )
 }

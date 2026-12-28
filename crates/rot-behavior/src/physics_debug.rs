@@ -68,6 +68,19 @@ pub struct NavArea {
     pub blocked: bool,
 }
 
+/// An enabled Force Volume as it applies this tick.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ForceVolume {
+    pub object: String,
+    /// The box's corners in world space; bit 0 of the index is +x, bit 1
+    /// is +y and bit 2 is +z in the box's own axes.
+    pub corners: [[f64; 3]; 8],
+    /// The middle of the box.
+    pub centre: [f64; 3],
+    /// The push in the world at full strength: an acceleration or newtons.
+    pub push: [f64; 3],
+}
+
 #[derive(Debug, Default)]
 pub struct Snapshot {
     pub tick: u64,
@@ -87,6 +100,8 @@ pub struct Snapshot {
     pub nav_paths: Vec<NavPath>,
     /// Every enabled Navigation Area, in scene order.
     pub nav_areas: Vec<NavArea>,
+    /// Every enabled Force Volume, in scene order.
+    pub force_volumes: Vec<ForceVolume>,
 }
 
 impl Snapshot {
@@ -97,6 +112,6 @@ impl Snapshot {
     pub(super) const ID_LIMIT: usize = 256;
     /// Walkable-ground edges kept, in Play and in the editor's outline.
     pub const WALKABLE_LIMIT: usize = 4096;
-    /// Nav Agent paths and Navigation Areas kept, each.
+    /// Nav Agent paths, Navigation Areas and Force Volumes kept, each.
     pub const NAV_LIMIT: usize = 256;
 }

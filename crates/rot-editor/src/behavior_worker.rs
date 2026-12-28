@@ -8,6 +8,7 @@ use scene_flow::{handle_scene_request, transition_on_press};
 pub(super) use scene_flow::{PlayScenes, SceneVisit};
 mod script_profile;
 pub(crate) use script_profile::{PlayProfile, ProfileOperation};
+mod typed_commands;
 
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -25,6 +26,7 @@ use rot_behavior::debug::{
     Breakpoint, DebugError, DebugHandle, DebugRunId, DebugSession, Resume, StopId, StopSnapshot,
 };
 use rot_behavior::{Diagnostic, Engine, Limits, Runtime};
+use rot_render::profiler::memory::MemoryRow;
 use rot_scene::component_scene::ComponentScene;
 use rot_scene::input::{
     ActionFrame, ActionMap, ActionValue, BindingChange, BindingCommand, CursorSettings,
@@ -89,6 +91,7 @@ pub(super) struct Frame {
     /// records it for the Game view and never changes a window.
     pub window_request: Option<rot_scene::window_settings::WindowRequest>,
     pub resolved_transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
+    pub variables: Arc<rot_behavior::GameVars>,
     pub state: Arc<rot_behavior::RuntimeState>,
     pub input: Option<Arc<LastConsumedInput>>,
     pub recording: Option<RecordingProgress>,
@@ -134,6 +137,12 @@ impl Frame {
 pub(crate) struct AudioMix {
     pub mixer: Arc<rot_scene::audio_mixer::AudioMixerState>,
     pub peaks: std::collections::BTreeMap<String, f32>,
+    /// How far each compressor pulled its bus down since the previous
+    /// frame, in decibels, for Master and each bus with a compressor.
+    pub reductions: std::collections::BTreeMap<String, f32>,
+    /// How far each Duck held its bus down since the previous frame, in
+    /// decibels, for each bus with a Duck.
+    pub ducks: std::collections::BTreeMap<String, f32>,
 }
 
 #[derive(Clone, Debug)]
@@ -148,6 +157,9 @@ pub(super) struct AudioReport {
     /// The Mute and Solo applied to the output.
     #[cfg(test)]
     pub monitor: BusMonitor,
+    /// Each Audio Source voice: seconds into its clip, and paused.
+    #[cfg(test)]
+    pub sources: std::collections::BTreeMap<String, (f64, bool)>,
 }
 
 #[derive(Clone, Debug)]
@@ -245,6 +257,8 @@ struct InputSlot {
     epoch: u64,
     claimed: bool,
     keys: KeyEventAccumulator,
+    /// Console command lines waiting for the next tick.
+    typed: VecDeque<String>,
 }
 impl InputSlot {
     fn synchronize(&mut self, epoch: u64) {
@@ -597,11 +611,24 @@ struct Shared {
     pad_slots: std::sync::atomic::AtomicU8,
     /// Mute Audio on the Game view.
     audio_muted: AtomicBool,
+    /// How many players Play starts; the editor's game is player 1.
+    play_players: std::sync::atomic::AtomicU8,
+    /// The Connection beside Players: test conditions on Play's network.
+    net_conditions: Mutex<Option<rot_app::NetConditions>>,
     /// The Audio Mixer pane's Mute and Solo.
     audio_monitor: Mutex<BusMonitor>,
     /// Peaks a headless test plays in place of an audio device.
     #[cfg(test)]
     test_peaks: Mutex<Option<std::collections::BTreeMap<String, f32>>>,
+    /// Compressor reductions a headless test plays in place of a device.
+    #[cfg(test)]
+    test_reductions: Mutex<Option<std::collections::BTreeMap<String, f32>>>,
+    /// Duck readings a headless test plays in place of a device.
+    #[cfg(test)]
+    test_ducks: Mutex<Option<std::collections::BTreeMap<String, f32>>>,
+    /// Play renders into memory, a tick per publish, in place of a device.
+    #[cfg(test)]
+    offline_audio: AtomicBool,
     /// The Game view's size in pixels, width high and height low; 0 for none.
     game_screen: AtomicU64,
     capture_active: AtomicBool,
@@ -613,6 +640,10 @@ struct Shared {
     script_profile_epoch: AtomicU64,
     physics_debug_epoch: AtomicU64,
     script_profile_failure: Mutex<Option<Arc<PlayProfile>>>,
+    /// The Profiler's latest memory snapshot request; 0 for none.
+    memory_request: AtomicU64,
+    /// The Play engine's Lua heap and clips for a request, by its number.
+    memory_reply: Mutex<Option<(u64, Vec<MemoryRow>)>>,
     live_patch: Mutex<Option<PendingLivePatch>>,
     physics_settings: Mutex<Option<PendingPhysicsSettings>>,
     start_transition: Mutex<Option<(RunKey, StartTransition)>>,
@@ -724,6 +755,31 @@ impl Worker {
             .store(epoch, Ordering::Relaxed);
     }
 
+    /// Ask Play for its Lua heap and decoded clips. The worker answers
+    /// between ticks, or at once while paused; read it with
+    /// [`Worker::take_memory`]. Returns the request's number.
+    pub(super) fn request_memory(&self) -> u64 {
+        let request = self.shared.memory_request.fetch_add(1, Ordering::AcqRel) + 1;
+        if let Some(wake) = &self.wake {
+            let _ = wake.try_send(());
+        }
+        request
+    }
+
+    /// The answer to memory request `request`, once.
+    pub(super) fn take_memory(&self, request: u64) -> Option<Vec<MemoryRow>> {
+        let mut reply = self
+            .shared
+            .memory_reply
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if reply.as_ref().is_some_and(|(number, _)| *number == request) {
+            reply.take().map(|(_, rows)| rows)
+        } else {
+            None
+        }
+    }
+
     pub(super) fn take_script_profile_failure(&self, epoch: u64) -> Option<Arc<PlayProfile>> {
         self.shared
             .script_profile_failure
@@ -757,9 +813,17 @@ impl Worker {
             gamepad_connected: AtomicBool::new(false),
             pad_slots: std::sync::atomic::AtomicU8::new(0),
             audio_muted: AtomicBool::new(false),
+            play_players: std::sync::atomic::AtomicU8::new(1),
+            net_conditions: Mutex::default(),
             audio_monitor: Mutex::default(),
             #[cfg(test)]
             test_peaks: Mutex::default(),
+            #[cfg(test)]
+            test_reductions: Mutex::default(),
+            #[cfg(test)]
+            test_ducks: Mutex::default(),
+            #[cfg(test)]
+            offline_audio: AtomicBool::new(false),
             game_screen: AtomicU64::new(0),
             capture_active: AtomicBool::new(false),
             input_settings: Mutex::default(),
@@ -770,6 +834,8 @@ impl Worker {
             script_profile_epoch: AtomicU64::new(0),
             physics_debug_epoch: AtomicU64::new(0),
             script_profile_failure: Mutex::default(),
+            memory_request: AtomicU64::new(0),
+            memory_reply: Mutex::new(None),
             live_patch: Mutex::new(None),
             physics_settings: Mutex::new(None),
             start_transition: Mutex::new(None),
@@ -925,6 +991,31 @@ impl Worker {
         self.shared.audio_muted.load(Ordering::Relaxed)
     }
 
+    /// How many players the next Reset's game says Play started, read by
+    /// scripts as `host.net.play_players`. The editor's game is player 1.
+    pub fn set_play_players(&self, players: u8) {
+        self.shared.play_players.store(players, Ordering::Relaxed);
+    }
+
+    /// The Connection beside Players: the next Reset's network sends
+    /// slowly and unevenly, or as normal with `None`.
+    pub fn set_net_conditions(&self, conditions: Option<rot_app::NetConditions>) {
+        *self
+            .shared
+            .net_conditions
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = conditions;
+    }
+
+    #[cfg(test)]
+    pub fn net_conditions(&self) -> Option<rot_app::NetConditions> {
+        *self
+            .shared
+            .net_conditions
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
     /// The Audio Mixer pane's Mute and Solo: only what is heard changes.
     pub fn set_audio_monitor(&self, monitor: BusMonitor) {
         *self
@@ -952,6 +1043,33 @@ impl Worker {
             .test_peaks
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = Some(peaks);
+    }
+
+    /// Have Play report these compressor reductions, as a device would.
+    #[cfg(test)]
+    pub fn inject_audio_reductions(&self, reductions: std::collections::BTreeMap<String, f32>) {
+        *self
+            .shared
+            .test_reductions
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(reductions);
+    }
+
+    /// Have Play report these Duck readings, as a device would.
+    #[cfg(test)]
+    pub fn inject_audio_ducks(&self, ducks: std::collections::BTreeMap<String, f32>) {
+        *self
+            .shared
+            .test_ducks
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(ducks);
+    }
+
+    /// Have Play render its sound into memory, one tick each time it
+    /// publishes, so a test hears nothing and can read each voice.
+    #[cfg(test)]
+    pub fn render_audio_offline(&self) {
+        self.shared.offline_audio.store(true, Ordering::Relaxed);
     }
 
     /// Record the Game view's pixel size for Lua's screen conversions.
@@ -1630,6 +1748,11 @@ impl Execution {
                 );
                 self.audio_last_batch = Some(Arc::new(batch.clone()));
             }
+            #[cfg(test)]
+            if shared.offline_audio.load(Ordering::Relaxed) {
+                let frames = f64::from(rot_app::audio::OFFLINE_SAMPLE_RATE) * self.limits.fixed_dt;
+                self.audio.render(frames as usize);
+            }
             Some(AudioCommit {
                 tick: runtime.tick(),
                 revision: runtime.commit_revision(),
@@ -1665,6 +1788,8 @@ impl Execution {
             muted: self.audio.muted(),
             #[cfg(test)]
             monitor: self.audio.monitor().clone(),
+            #[cfg(test)]
+            sources: self.audio.source_positions(),
         };
         *slot = Some((key, report));
     }
@@ -1865,6 +1990,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
         shared,
         Frame {
             scene_visit: execution.scene_visit.clone(),
+            variables: runtime.variable_snapshot(),
             state: Arc::clone(
                 execution
                     .runtime
@@ -1904,6 +2030,8 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             audio_mix: Some(Arc::new(AudioMix {
                 mixer: Arc::clone(runtime.audio_mixer()),
                 peaks: audio_peaks(shared, &execution.audio),
+                reductions: audio_reductions(shared, &execution.audio),
+                ducks: audio_ducks(shared, &execution.audio),
             })),
             component_scene: runtime.component_scene_snapshot(),
             component_transforms: runtime.component_transform_snapshot(),
@@ -1939,7 +2067,10 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             } else {
                 runtime.cursor_settings()
             },
-            ui_session: runtime.ui_session().clone(),
+            ui_session: rot_scene::game_ui::UiSession {
+                tick: runtime.tick(),
+                ..runtime.ui_session().clone()
+            },
             capture_active: shared.capture_active.load(Ordering::Relaxed),
             active_bindings: Some(runtime.input_bindings()),
             query_observations,
@@ -1972,6 +2103,39 @@ fn audio_peaks(shared: &Shared, audio: &AudioOutput) -> std::collections::BTreeM
     }
     let _ = shared;
     audio.peaks()
+}
+
+/// Each compressor's reduction since the last frame; reading resets them.
+fn audio_reductions(
+    shared: &Shared,
+    audio: &AudioOutput,
+) -> std::collections::BTreeMap<String, f32> {
+    #[cfg(test)]
+    if let Some(reductions) = shared
+        .test_reductions
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+    {
+        return reductions;
+    }
+    let _ = shared;
+    audio.reductions()
+}
+
+/// How far each Duck held its bus down since the last frame.
+fn audio_ducks(shared: &Shared, audio: &AudioOutput) -> std::collections::BTreeMap<String, f32> {
+    #[cfg(test)]
+    if let Some(ducks) = shared
+        .test_ducks
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+    {
+        return ducks;
+    }
+    let _ = shared;
+    audio.ducks()
 }
 
 fn publish_frame(shared: &Shared, frame: Frame, repaint: &Option<Repaint>) {
@@ -2019,7 +2183,12 @@ fn prepare_reset_engine(
         return Break(None);
     }
     let mut engine = match Engine::with_cancellation(limits.clone(), shared.cancel.clone()) {
-        Ok(engine) => engine,
+        Ok(mut engine) => {
+            engine.set_play_players(1, shared.play_players.load(Ordering::Relaxed));
+            // The editor's Play takes typed commands from its Console and MCP.
+            engine.set_commands_enabled(true);
+            engine
+        }
         Err(diagnostic) => {
             return Break(Some(Event::Error {
                 key,
@@ -2155,6 +2324,7 @@ fn finish_reset(
                     epoch,
                     claimed: false,
                     keys,
+                    typed: VecDeque::new(),
                 });
                 // A successful Reset installs a fully validated replacement;
                 // uncertain poisoned state is never reused for execution.
@@ -2184,6 +2354,13 @@ fn finish_reset(
                 .map(|scenes| scenes.project.game_name())
                 .unwrap_or_default();
             execution.net = play_net(&game);
+            let conditions = *shared
+                .net_conditions
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            if let Some(conditions) = conditions {
+                execution.net = std::mem::take(&mut execution.net).with_conditions(conditions);
+            }
             execution.saves_cancelled = false;
             execution.key = Some(key);
             execution.physics_revision = physics_revision;
@@ -2206,6 +2383,10 @@ fn finish_reset(
                         active(&shared, key) && !shared.cancel.load(Ordering::SeqCst)
                     })
                 });
+                #[cfg(test)]
+                if shared.offline_audio.load(Ordering::Relaxed) {
+                    execution.audio = AudioOutput::offline(Sounds::new());
+                }
                 execution.audio.reset_scoped(sounds, Some(guard));
                 execution
                     .audio
@@ -2926,6 +3107,8 @@ fn step(
             slot.claimed = false;
         }
         let mut snapshot = slot.keys.take_snapshot();
+        let mut typed = ActionFrame::default();
+        typed_commands::admit(&mut slot.typed, &mut typed);
         // Revocation does not wait for this mutex. Its last epoch read is
         // admission's linearization point; a later revoke affects later ticks.
         let final_epoch = shared.input_epoch.load(Ordering::SeqCst);
@@ -2945,7 +3128,11 @@ fn step(
                 mouse_motion: snapshot.mouse_motion(),
                 game_screen: shared.game_screen(),
             },
-            frame: snapshot.into_frame(),
+            frame: {
+                let mut frame = snapshot.into_frame();
+                frame.0.extend(typed.0);
+                frame
+            },
             map_identity: slot.map_identity,
             epoch,
             origin: if native {
@@ -3385,11 +3572,29 @@ fn run(
     };
     let mut pending: Option<Event> = None;
     let mut net_serviced = Instant::now();
+    let mut memory_answered = 0;
     loop {
         if shared.shutdown.load(Ordering::SeqCst) {
             let _ = execution.finish_play();
             execution.flush_saves();
             break;
+        }
+        // A memory snapshot is read only when the Profiler asks for one.
+        let memory_request = shared.memory_request.load(Ordering::Acquire);
+        if memory_request != memory_answered {
+            memory_answered = memory_request;
+            let rows = execution
+                .engine
+                .as_ref()
+                .map(rot_app::memory_snapshot::engine_rows)
+                .unwrap_or_default();
+            *shared
+                .memory_reply
+                .lock()
+                .unwrap_or_else(|p| p.into_inner()) = Some((memory_request, rows));
+            if let Some(notify) = &repaint {
+                notify();
+            }
         }
         if execution.key.is_some_and(|key| !active(&shared, key)) {
             execution.playing = false;
@@ -4198,6 +4403,85 @@ mod tests {
         close(&mut worker);
     }
 
+    /// The Lua heap row grows with a table a script fills, and nothing is
+    /// read until the Profiler asks.
+    #[test]
+    fn memory_snapshot_reads_the_play_lua_heap_only_on_request() {
+        use rot_scene::component_scene::{Component, ComponentInstance, ScriptFile};
+        let (mut worker, pulses) = worker(Limits::default());
+        let mut base = Scene::empty("memory-worker");
+        base.objects.push(Object::cube("cube", None));
+        let mut scene =
+            ComponentScene::from_legacy(&rot_scene::Session::new(base).unwrap()).unwrap();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "growing-script".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: rot_scene::BindingTarget::Object("cube".into()),
+                    commands: Default::default(),
+                    state_defaults: Default::default(),
+                    source_id: "script".into(),
+                    enabled: true,
+                    properties: Default::default(),
+                },
+                source_kind: None,
+                movement: Default::default(),
+            },
+        });
+        scene.script_files.insert("script".into(), ScriptFile {
+            asset_id: "script".into(),
+            path: "Assets/Grow.lua".into(),
+            text: "local kept={} return {on_update=function(o) for i=1,8000 do kept[#kept+1]={i} end end}".into(),
+        });
+        let key = worker.advance(1, 0).unwrap();
+        worker
+            .try_request(Command::ResetComponent {
+                physics: Default::default(),
+                meshes: Default::default(),
+                key,
+                scene: Arc::new(scene),
+                sounds: Sounds::new(),
+                clips: Default::default(),
+            })
+            .unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::Reset { .. }));
+        let lua_heap = |worker: &Worker, pulses: &Receiver<()>| {
+            let request = worker.request_memory();
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Some(rows) = worker.take_memory(request) {
+                    let heap = rows
+                        .iter()
+                        .find(|row| row.kind == rot_render::profiler::memory::MemoryKind::LuaHeap)
+                        .expect("a Lua heap row");
+                    return heap.bytes;
+                }
+                let _ = pulses.recv_timeout(until.saturating_duration_since(Instant::now()));
+                assert!(Instant::now() < until, "no memory reply");
+            }
+        };
+        worker.try_request(Command::Step { key }).unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::Step { .. }));
+        assert!(
+            worker.shared.memory_reply.lock().unwrap().is_none(),
+            "no request, nothing read"
+        );
+        let before = lua_heap(&worker, &pulses);
+        for _ in 0..3 {
+            worker.try_request(Command::Step { key }).unwrap();
+            assert!(matches!(wait_event(&worker, &pulses), Event::Step { .. }));
+        }
+        assert!(worker.shared.memory_reply.lock().unwrap().is_none());
+        let after = lua_heap(&worker, &pulses);
+        // 24,000 more small tables are kept.
+        assert!(
+            after > before + 24_000 * 16,
+            "Lua heap {before} then {after}"
+        );
+        close(&mut worker);
+    }
+
     fn close(worker: &mut Worker) {
         worker.request_shutdown().unwrap();
         let until = Instant::now() + Duration::from_secs(5);
@@ -4394,6 +4678,65 @@ mod tests {
             spawned.component_world_matrices.as_ref().unwrap(),
             quiet.component_world_matrices.as_ref().unwrap()
         ));
+        close(&mut worker);
+    }
+
+    // P5B-242: the editor's game is player 1, of 1 unless Players asks for
+    // more; scripts read both values from the first Reset.
+    #[test]
+    fn editor_play_is_player_one_of_the_players_chosen() {
+        use rot_scene::component_scene::{Component, ComponentInstance, ScriptFile};
+
+        let scene = || {
+            let mut base = Scene::empty("worker-players");
+            base.objects = vec![Object::cube("session", None)];
+            let mut scene =
+                ComponentScene::from_legacy(&rot_scene::Session::new(base).unwrap()).unwrap();
+            scene.objects[0].components.push(ComponentInstance {
+                id: "players-script".into(),
+                enabled: true,
+                kind: Component::Script {
+                    binding: BehaviorBinding {
+                        target: rot_scene::BindingTarget::Object("session".into()),
+                        commands: Default::default(),
+                        state_defaults: Default::default(),
+                        source_id: "players".into(),
+                        enabled: true,
+                        properties: Default::default(),
+                    },
+                    source_kind: None,
+                    movement: Default::default(),
+                },
+            });
+            scene.script_files.insert("players".into(), ScriptFile {
+                asset_id: "players".into(),
+                path: "Assets/Players.lua".into(),
+                text: "return {on_start=function(_, _, host) host.log('player ' .. host.net.play_player .. ' of ' .. host.net.play_players) end}".into(),
+            });
+            Arc::new(scene)
+        };
+        let (mut worker, pulses) = worker(Limits::default());
+        for (players, expected) in [(1, "player 1 of 1"), (3, "player 1 of 3")] {
+            worker.set_play_players(players);
+            let key = worker.advance(1, u64::from(players)).unwrap();
+            worker
+                .try_request(Command::ResetComponent {
+                    physics: Default::default(),
+                    meshes: Default::default(),
+                    key,
+                    scene: scene(),
+                    sounds: Sounds::new(),
+                    clips: Default::default(),
+                })
+                .unwrap();
+            assert!(matches!(wait_event(&worker, &pulses), Event::Reset { .. }));
+            let logs: Vec<_> = worker
+                .take_script_logs()
+                .into_iter()
+                .map(|log| log.message)
+                .collect();
+            assert_eq!(logs, [expected]);
+        }
         close(&mut worker);
     }
 
@@ -5910,6 +6253,9 @@ mod tests {
             gravity: None,
             shadow_distance: None,
             wind: None,
+            baked_lighting: None,
+            lightmap_texels_per_metre: None,
+            physics_materials: Default::default(),
         };
         let mut light_obj = ObjectNode {
             tags: Vec::new(),

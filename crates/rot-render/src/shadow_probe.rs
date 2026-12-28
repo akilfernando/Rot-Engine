@@ -820,6 +820,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 mesh: None,
                 lod_bounds: None,
                 occluder_hint: Default::default(),
@@ -841,6 +842,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 mesh: Some(Arc::clone(caster_mesh)),
                 lod_bounds: None,
                 occluder_hint: Default::default(),
@@ -882,7 +884,6 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 camera_projection: Mat4::IDENTITY,
                 local_casters: &[],
                 context: &context,
-                timestamps: None,
                 shader_time: 0.0,
                 wind: [0.0; 4],
                 max_sun_size: None,
@@ -890,6 +891,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
             },
             &mut [],
             None,
+            &mut crate::profiler::PassTimer::off(),
         );
         let image = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("alpha shadow probe image"),

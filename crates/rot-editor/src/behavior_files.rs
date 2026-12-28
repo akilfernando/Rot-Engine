@@ -1081,6 +1081,7 @@ fn property_type(value: &PropertyValue) -> (&'static str, bool) {
         PropertyValue::TextList(_) => ("string[]", false),
         PropertyValue::NumberList(_) => ("number[]", false),
         PropertyValue::Curve(_) => ("RotCurve", false),
+        PropertyValue::Group(_) => ("table", false),
         PropertyValue::ObjectList(_) => ("(RotObjectId|false)[]", false),
         PropertyValue::AssetList(_) => ("(RotAssetId|false)[]", false),
         PropertyValue::PrefabList(_) => ("(RotPrefabId|false)[]", false),

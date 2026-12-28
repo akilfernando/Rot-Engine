@@ -80,6 +80,10 @@ enum ContextAction {
     #[cfg(target_os = "linux")]
     CreateAnimationClip(PathBuf),
     #[cfg(target_os = "linux")]
+    CreateMaterialFunction(PathBuf),
+    #[cfg(target_os = "linux")]
+    CreatePhysicsMaterial(PathBuf),
+    #[cfg(target_os = "linux")]
     OpenScript {
         id: String,
         source: PathBuf,
@@ -404,14 +408,31 @@ pub(in crate::scene_editor) struct Browser {
 pub(super) const ANIMATION_CLIP_KIND: &str = "Animation Clip";
 /// The row kind of a Timeline file.
 pub(super) const TIMELINE_FILE_KIND: &str = "Timeline";
+/// The row kind of a Material Function file.
+pub(super) const MATERIAL_FUNCTION_KIND: &str = "Material Function";
+/// The row kind of a Physics Material file.
+pub(super) const PHYSICS_MATERIAL_KIND: &str = "Physics Material";
 
-/// The row kind of a keyed-motion file by its ending.
+/// The row kind of a keyed-motion or function file by its ending.
 fn motion_kind(source: &str) -> &'static str {
     if source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION) {
         TIMELINE_FILE_KIND
+    } else if source.ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION) {
+        MATERIAL_FUNCTION_KIND
+    } else if source.ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION) {
+        PHYSICS_MATERIAL_KIND
     } else {
         ANIMATION_CLIP_KIND
     }
+}
+
+/// Whether `source` is listed from the clips list: an Animation Clip,
+/// Timeline, Material Function or Physics Material file.
+fn listed_with_clips(source: &str) -> bool {
+    source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
+        || source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
+        || source.ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
+        || source.ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION)
 }
 
 impl Default for Browser {
@@ -562,6 +583,27 @@ impl Browser {
     pub(super) fn open_new_animation_clip(&mut self, parent: PathBuf) {
         self.open = true;
         self.start_file_dialog(FileDialog::AnimationClip {
+            parent,
+            name: String::new(),
+        });
+    }
+
+    /// Create → Material Function: a name dialog for an empty function file.
+    #[cfg(target_os = "linux")]
+    pub(super) fn open_new_material_function(&mut self, parent: PathBuf) {
+        self.open = true;
+        self.start_file_dialog(FileDialog::MaterialFunction {
+            parent,
+            name: String::new(),
+        });
+    }
+
+    /// Create → Physics Material: a name dialog for a new file with the
+    /// plain Collider values.
+    #[cfg(target_os = "linux")]
+    pub(super) fn open_new_physics_material(&mut self, parent: PathBuf) {
+        self.open = true;
+        self.start_file_dialog(FileDialog::PhysicsMaterial {
             parent,
             name: String::new(),
         });
@@ -899,9 +941,7 @@ impl Browser {
                 if represented {
                     return None;
                 }
-                let kind = if source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
-                    || source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
-                {
+                let kind = if listed_with_clips(source) {
                     motion_kind(source)
                 } else if source.ends_with(rot_assets::MATERIAL_EXTENSION) {
                     "Material"
@@ -1081,6 +1121,22 @@ impl Browser {
         true
     }
 
+    /// How Assets names an asset: its project path, or a model's mesh name.
+    pub(in crate::scene_editor) fn asset_label(&self, id: &str) -> Option<&str> {
+        self.model_mesh_labels
+            .get(id)
+            .map(String::as_str)
+            .or_else(|| {
+                let row = &self.rows[*self.by_id.get(id)?];
+                let name = if row.source.is_empty() {
+                    &row.label
+                } else {
+                    &row.source
+                };
+                row.registered.then_some(name.as_str())
+            })
+    }
+
     pub(in crate::scene_editor) fn imported_mesh_label(&self, id: &str) -> Option<&str> {
         self.model_mesh_labels
             .get(id)
@@ -1120,7 +1176,11 @@ impl Browser {
                 if folder != Path::new("") {
                     ui.label("/");
                 }
-                if ui.button(folder_name(folder)).clicked() {
+                if ui
+                    .button(folder_name(folder))
+                    .on_hover_text(Text::AssetFolderTip.plain())
+                    .clicked()
+                {
                     opened_folder = Some(folder.to_owned());
                 }
             }
@@ -1132,6 +1192,13 @@ impl Browser {
                         .hint_text(Text::AssetSearch.plain())
                         .desired_width(128.0),
                 );
+                crate::ui_kit::name_control(
+                    &search,
+                    egui::Role::TextInput,
+                    Text::AssetSearch.plain(),
+                    Some(&self.query),
+                );
+                let search = search.on_hover_text(Text::AssetSearchTip.plain());
                 if std::mem::take(&mut self.focus_search) {
                     search.request_focus();
                 }
@@ -1195,7 +1262,10 @@ impl Browser {
                         }
                     });
                 focus.restore(ui, &combo.response, selected);
-                combo.response.labelled_by(label.id).on_hover_text(current);
+                combo
+                    .response
+                    .labelled_by(label.id)
+                    .on_hover_text(Text::AssetTypeFilterTip.plain());
                 if prior != self.type_filter {
                     filter_changed = true;
                     preserve_selection = false;
@@ -1209,7 +1279,8 @@ impl Browser {
                 egui::Slider::new(&mut self.size, 40.0..=112.0)
                     .show_value(false)
                     .text(Text::ThumbnailSize.plain()),
-            );
+            )
+            .on_hover_text(Text::ThumbnailSizeTip.plain());
         });
         ui.separator();
         let mut selected = None;
@@ -1235,7 +1306,7 @@ impl Browser {
                                         )
                                         .truncate(),
                                     )
-                                    .on_hover_text(folder.display().to_string());
+                                    .on_hover_text(folder_tip(folder));
                                 if row.clicked() {
                                     opened_folder = Some(folder.clone());
                                 }
@@ -1300,6 +1371,36 @@ impl Browser {
                                     {
                                         self.context_action = Some(
                                             ContextAction::CreateAnimationClip(folder.clone()),
+                                        );
+                                        ui.close();
+                                    }
+                                    #[cfg(target_os = "linux")]
+                                    if ui
+                                        .add_enabled(
+                                            folder.starts_with("Assets"),
+                                            egui::Button::new(
+                                                Text::AssetNewMaterialFunction.plain(),
+                                            ),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.context_action = Some(
+                                            ContextAction::CreateMaterialFunction(folder.clone()),
+                                        );
+                                        ui.close();
+                                    }
+                                    #[cfg(target_os = "linux")]
+                                    if ui
+                                        .add_enabled(
+                                            folder.starts_with("Assets"),
+                                            egui::Button::new(
+                                                Text::AssetNewPhysicsMaterial.plain(),
+                                            ),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.context_action = Some(
+                                            ContextAction::CreatePhysicsMaterial(folder.clone()),
                                         );
                                         ui.close();
                                     }
@@ -1857,8 +1958,7 @@ fn move_action(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         && (row.registered
             || row.model
             || row.source.ends_with(rot_assets::MATERIAL_EXTENSION)
-            || row.source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
-            || row.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
+            || listed_with_clips(&row.source)
             || row.source.ends_with(".prefab"));
     if ui
         .add_enabled(
@@ -1993,6 +2093,17 @@ fn find_uses_action(ui: &mut egui::Ui, row: &AssetRow, unique: bool) -> Option<C
 /// Lua and Visual Script rows are both Script assets.
 fn is_script_row(kind: &str) -> bool {
     kind == Text::ComponentScript.plain() || kind == Text::AssetVisualScript.plain()
+}
+
+/// A folder row's tip: its path, which a narrow column cuts short, and
+/// what selecting it does.
+fn folder_tip(folder: &Path) -> String {
+    let path = folder.display().to_string();
+    if path.is_empty() {
+        Text::AssetFolderTip.plain().to_owned()
+    } else {
+        format!("{path}\n{}", Text::AssetFolderTip.plain())
+    }
 }
 
 fn folder_name(folder: &Path) -> &str {
@@ -2428,6 +2539,16 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             Some(ContextAction::CreateAnimationClip(parent)) => {
                 self.asset_browser.open_new_animation_clip(parent);
+                ctx.request_repaint();
+            }
+            #[cfg(target_os = "linux")]
+            Some(ContextAction::CreateMaterialFunction(parent)) => {
+                self.asset_browser.open_new_material_function(parent);
+                ctx.request_repaint();
+            }
+            #[cfg(target_os = "linux")]
+            Some(ContextAction::CreatePhysicsMaterial(parent)) => {
+                self.asset_browser.open_new_physics_material(parent);
                 ctx.request_repaint();
             }
             #[cfg(target_os = "linux")]

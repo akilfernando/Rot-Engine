@@ -2,8 +2,9 @@
 mod camera;
 use crate::camera_output::{ordered_outputs, CameraOutput, CameraOutputView};
 use crate::component_scene::{
-    CameraView, ChaseLook, Component, ComponentScene, Geometry, MeshLodLevel, ObjectHierarchy,
-    ThirdPersonFollowView, TransformCameraPose, TransformLens, TransformProjection,
+    CameraSelectionReason, CameraView, ChaseLook, Component, ComponentScene, Geometry,
+    MeshLodLevel, ObjectHierarchy, ThirdPersonFollowView, TransformCameraPose, TransformLens,
+    TransformProjection,
 };
 use crate::foliage::FoliageRows;
 use crate::{
@@ -23,6 +24,141 @@ pub struct LightRuntimeOverride {
     pub intensity: Option<f32>,
     pub color: Option<[f32; 3]>,
     pub enabled: Option<bool>,
+    /// A Point or Spot light's range, 0.1..10000.
+    pub range: Option<f32>,
+    /// A Spot light's outer half-angle in degrees, 1..90. Its inner angle is
+    /// held below it.
+    pub spot_angle: Option<f32>,
+}
+
+impl LightRuntimeOverride {
+    /// Whether it changes how the light is drawn; `enabled` changes the
+    /// scene component instead.
+    pub fn draws(&self) -> bool {
+        self.intensity.is_some()
+            || self.color.is_some()
+            || self.range.is_some()
+            || self.spot_angle.is_some()
+    }
+
+    /// Check the values a script or a Timeline set.
+    pub fn validate(&self, id: &str) -> Result<(), SceneError> {
+        if let Some(intensity) = self.intensity {
+            Light::validate_intensity(f64::from(intensity))?;
+        }
+        if let Some(color) = self.color {
+            if !color
+                .iter()
+                .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+            {
+                return Err(SceneError::Invalid(format!(
+                    "invalid runtime color on light {id}"
+                )));
+            }
+        }
+        if self
+            .range
+            .is_some_and(|range| !(LIGHT_RANGE.0..=LIGHT_RANGE.1).contains(&range))
+        {
+            return Err(SceneError::Invalid(format!(
+                "light range on {id} must be finite in 0.1..=10000"
+            )));
+        }
+        if self
+            .spot_angle
+            .is_some_and(|angle| !(SPOT_ANGLE.0..=SPOT_ANGLE.1).contains(&angle))
+        {
+            return Err(SceneError::Invalid(format!(
+                "spot angle on {id} must be finite in 1..=90 degrees"
+            )));
+        }
+        Ok(())
+    }
+
+    /// The light's kind with this range and spot angle. A spot's inner
+    /// angle is held below its outer one; a directional light has neither.
+    pub fn shape(&self, kind: &LightKind) -> LightKind {
+        let mut kind = kind.clone();
+        match &mut kind {
+            LightKind::Directional { .. } => {}
+            LightKind::Point { range, .. } => {
+                *range = self.range.unwrap_or(*range);
+            }
+            LightKind::Spot {
+                range,
+                inner_degrees,
+                outer_degrees,
+                ..
+            } => {
+                *range = self.range.unwrap_or(*range);
+                if let Some(angle) = self.spot_angle {
+                    *outer_degrees = angle;
+                    *inner_degrees = inner_degrees.min(angle * 0.99);
+                }
+            }
+        }
+        kind
+    }
+}
+
+/// The range a light's range override is held to.
+pub const LIGHT_RANGE: (f32, f32) = (0.1, 10_000.0);
+/// The range a spot angle override is held to, in degrees.
+pub const SPOT_ANGLE: (f32, f32) = (1.0, 90.0);
+
+/// A Transform camera's clip planes and orthographic size, set during Play.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CameraLensOverride {
+    pub near: Option<f32>,
+    pub far: Option<f32>,
+    /// An orthographic camera's vertical size.
+    pub size: Option<f32>,
+    /// A camera on a Path: its Position along the path.
+    pub path_position: Option<f32>,
+}
+
+/// The ranges camera lens overrides are held to.
+pub const NEAR_CLIP: (f32, f32) = (0.01, 1000.0);
+pub const FAR_CLIP: (f32, f32) = (0.1, 1_000_000.0);
+pub const ORTHOGRAPHIC_SIZE: (f32, f32) = (0.01, 10_000.0);
+/// The clip planes a perspective camera without its own draws with.
+pub const DEFAULT_CLIP: (f32, f32) = (0.1, 1000.0);
+
+impl CameraLensOverride {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Put the overrides on a resolved pose. A far plane at or before the
+    /// near one is held just beyond it.
+    pub fn apply(&self, pose: &mut TransformCameraPose) -> Result<(), SceneError> {
+        let within = |value: Option<f32>, (low, high): (f32, f32)| {
+            value.is_none_or(|value| (low..=high).contains(&value))
+        };
+        if !within(self.near, NEAR_CLIP)
+            || !within(self.far, FAR_CLIP)
+            || !within(self.size, ORTHOGRAPHIC_SIZE)
+        {
+            return Err(SceneError::Invalid(
+                "Camera clip planes or orthographic size are out of range.".into(),
+            ));
+        }
+        if self.near.is_some() || self.far.is_some() {
+            let clip = pose.clip.unwrap_or(crate::component_scene::CameraClip {
+                near: DEFAULT_CLIP.0,
+                far: Some(DEFAULT_CLIP.1),
+            });
+            let near = self.near.unwrap_or(clip.near);
+            let far = self.far.or(clip.far).map(|far| far.max(near * 1.001));
+            pose.clip = Some(crate::component_scene::CameraClip { near, far });
+        }
+        if let (Some(size), TransformProjection::Orthographic { vertical_size }) =
+            (self.size, &mut pose.projection)
+        {
+            *vertical_size = size;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -57,6 +193,8 @@ pub struct RuntimeVisualOverrides {
     pub meshes: BTreeMap<String, MeshRuntimeOverride>,
     pub object_enabled: BTreeMap<usize, bool>,
     pub camera_fovs: BTreeMap<String, f32>,
+    /// Transform cameras' clip planes and orthographic sizes.
+    pub camera_lenses: BTreeMap<String, CameraLensOverride>,
     pub ui: Arc<BTreeMap<String, crate::game_ui::UiOverride>>,
 }
 
@@ -66,6 +204,7 @@ impl RuntimeVisualOverrides {
             && self.meshes.is_empty()
             && self.object_enabled.is_empty()
             && self.camera_fovs.is_empty()
+            && self.camera_lenses.is_empty()
             && self.ui.is_empty()
     }
 }
@@ -82,7 +221,14 @@ pub struct SceneDrawFrame {
     camera_outputs: Option<Arc<[CameraOutputView]>>,
     chase_cameras: Option<Arc<[ChaseCameraSample]>>,
     ui: Option<crate::game_ui::UiFrame>,
+    /// Present when a Text in the Canvas sizes its rectangle.
+    ui_fit: Option<Arc<crate::game_ui::fit::UiFitPlan>>,
+    /// Present when a Canvas element follows an object this frame.
+    ui_follow: Option<Arc<crate::game_ui::follow::UiFollowFrame>>,
     audio: Option<Arc<crate::component_audio::AudioFrame>>,
+    /// What the tick worked out from how sources and the listener moved;
+    /// present while a source uses it.
+    audio_motion: Option<Arc<crate::component_audio::AudioMotion>>,
     particles: Option<Arc<crate::particles::ParticleFrame>>,
     sprites: Option<Arc<crate::sprite::SpriteFrame>>,
     /// Meshes built from components, such as tilemaps.
@@ -97,8 +243,17 @@ pub struct SceneDrawFrame {
     wind_override: Option<crate::wind::Wind>,
     /// Shake added to cameras' drawn views; poses above stay steady.
     camera_shakes: Option<Arc<[crate::camera_shake::CameraShakeSample]>>,
+    /// Confined cameras' boxes, sorted by camera, that hold the drawn view,
+    /// shake and all.
+    camera_confines: Option<Arc<[crate::camera_confine::ConfineBox]>>,
     /// Shapes scripts drew with `host.debug`, shown while the game runs.
     debug_shapes: Option<Arc<crate::debug_draw::DebugShapes>>,
+    /// Objects' layers, resolved with project settings and run-time
+    /// `set_layer`, while a camera hides a layer.
+    object_layers: Option<Arc<crate::camera_culling::ObjectLayers>>,
+    /// A Timeline's fade over the game picture: colour and alpha. Picture
+    /// only; never saved and never read by scripts.
+    screen_fade: Option<[f32; 4]>,
 }
 
 impl SceneDrawFrame {
@@ -118,7 +273,10 @@ impl SceneDrawFrame {
             chase_cameras: None,
             camera_blend: None,
             ui: None,
+            ui_fit: None,
+            ui_follow: None,
             audio: None,
+            audio_motion: None,
             particles: None,
             sprites: None,
             meshes: Default::default(),
@@ -126,7 +284,10 @@ impl SceneDrawFrame {
             post_override: None,
             wind_override: None,
             camera_shakes: None,
+            camera_confines: None,
             debug_shapes: None,
+            object_layers: None,
+            screen_fade: None,
         }
     }
 
@@ -147,7 +308,10 @@ impl SceneDrawFrame {
             chase_cameras: None,
             camera_blend: None,
             ui: None,
+            ui_fit: None,
+            ui_follow: None,
             audio: None,
+            audio_motion: None,
             particles: None,
             sprites: None,
             meshes: Default::default(),
@@ -155,8 +319,31 @@ impl SceneDrawFrame {
             post_override: None,
             wind_override: None,
             camera_shakes: None,
+            camera_confines: None,
             debug_shapes: None,
+            object_layers: None,
+            screen_fade: None,
         }
+    }
+
+    /// The colour and alpha a Timeline fade lays over the whole game
+    /// picture, Game UI included; `None` when the picture is clear.
+    pub fn screen_fade(&self) -> Option<[f32; 4]> {
+        self.screen_fade
+    }
+
+    pub fn set_screen_fade(&mut self, fade: Option<[f32; 4]>) {
+        self.screen_fade = fade;
+    }
+
+    /// Every object's layer for cameras' Culling Layers; none while no
+    /// camera hides a layer.
+    pub fn object_layers(&self) -> Option<&Arc<crate::camera_culling::ObjectLayers>> {
+        self.object_layers.as_ref()
+    }
+
+    pub fn set_object_layers(&mut self, layers: Option<Arc<crate::camera_culling::ObjectLayers>>) {
+        self.object_layers = layers;
     }
 
     pub fn particles(&self) -> Option<&Arc<crate::particles::ParticleFrame>> {
@@ -255,6 +442,15 @@ impl SceneDrawFrame {
         self.audio.as_ref()
     }
 
+    /// What the tick worked out from how sources and the listener moved.
+    pub fn audio_motion(&self) -> Option<&Arc<crate::component_audio::AudioMotion>> {
+        self.audio_motion.as_ref()
+    }
+
+    pub fn set_audio_motion(&mut self, motion: Option<Arc<crate::component_audio::AudioMotion>>) {
+        self.audio_motion = motion;
+    }
+
     fn with_audio(mut self, audio: Option<Arc<crate::component_audio::AudioFrame>>) -> Self {
         self.audio = audio;
         self
@@ -278,7 +474,33 @@ impl SceneDrawFrame {
         self.ui.as_ref()
     }
 
-    fn with_ui(mut self, plan: Option<&Arc<crate::game_ui::UiDrawPlan>>) -> Self {
+    /// What the Canvas needs to place Texts that size their rectangle;
+    /// none when no Text does. See [`crate::game_ui::UiFrame::fit`].
+    pub fn ui_fit(&self) -> Option<&Arc<crate::game_ui::fit::UiFitPlan>> {
+        self.ui_fit.as_ref()
+    }
+
+    /// Where each element that follows an object has its point in the
+    /// world this frame; none when nothing follows. See
+    /// [`crate::game_ui::follow`].
+    pub fn ui_follow(&self) -> Option<&Arc<crate::game_ui::follow::UiFollowFrame>> {
+        self.ui_follow.as_ref()
+    }
+
+    fn with_ui_follow(
+        mut self,
+        follow: Option<Arc<crate::game_ui::follow::UiFollowFrame>>,
+    ) -> Self {
+        self.ui_follow = follow;
+        self
+    }
+
+    fn with_ui(
+        mut self,
+        plan: Option<&Arc<crate::game_ui::UiDrawPlan>>,
+        fit: Option<&Arc<crate::game_ui::fit::UiFitPlan>>,
+    ) -> Self {
+        self.ui_fit = fit.cloned();
         self.ui = plan.map(|plan| crate::game_ui::UiFrame {
             plan: Arc::clone(plan),
             overrides: Arc::default(),
@@ -405,6 +627,16 @@ impl SceneDrawFrame {
         self.camera_shakes.as_ref()
     }
 
+    /// The boxes confined cameras are held inside this tick, sorted by
+    /// camera ID.
+    pub fn set_camera_confines(&mut self, boxes: Arc<[crate::camera_confine::ConfineBox]>) {
+        self.camera_confines = (!boxes.is_empty()).then_some(boxes);
+    }
+
+    pub fn camera_confines(&self) -> Option<&Arc<[crate::camera_confine::ConfineBox]>> {
+        self.camera_confines.as_ref()
+    }
+
     /// A camera's pose as drawn: with its shake, if it has one.
     pub fn shaken_pose(&self, id: &str, pose: TransformCameraPose) -> TransformCameraPose {
         let shake = self.camera_shakes.as_deref().and_then(|shakes| {
@@ -413,10 +645,21 @@ impl SceneDrawFrame {
                 .ok()
                 .map(|index| &shakes[index].shake)
         });
-        match shake {
-            Some(shake) => crate::camera_shake::apply(pose, shake),
-            None => pose,
+        let Some(shake) = shake else {
+            return pose;
+        };
+        let mut shaken = crate::camera_shake::apply(pose, shake);
+        // A confined camera's shake stays inside its box too.
+        if let Some(held) = self.camera_confines.as_deref().and_then(|boxes| {
+            boxes
+                .binary_search_by(|held| held.id.as_ref().cmp(id))
+                .ok()
+                .map(|index| &boxes[index])
+        }) {
+            let eye = glam::DVec3::from_array(shaken.eye.map(f64::from));
+            shaken.eye = held.confine.clamp(eye, held.matrix).as_vec3().to_array();
         }
+        shaken
     }
 
     /// The active camera's pose as drawn, with its shake. During a blend
@@ -475,19 +718,7 @@ impl SceneDrawFrame {
             for (id, existing) in current_lights {
                 let ov = overrides.lights.get(id);
                 if let Some(ov) = ov {
-                    if let Some(intensity) = ov.intensity {
-                        Light::validate_intensity(f64::from(intensity))?;
-                    }
-                    if let Some(color) = ov.color {
-                        if !color
-                            .iter()
-                            .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
-                        {
-                            return Err(SceneError::Invalid(format!(
-                                "invalid runtime color on light {id}"
-                            )));
-                        }
-                    }
+                    ov.validate(id)?;
                 }
                 let base_light = base_lights.and_then(|m| m.get(id));
                 let target_intensity = ov
@@ -498,7 +729,15 @@ impl SceneDrawFrame {
                     .and_then(|o| o.color)
                     .or_else(|| base_light.map(|l| l.color))
                     .unwrap_or(existing.color);
-                if existing.intensity != target_intensity || existing.color != target_color {
+                let base_kind = base_light.map_or(&existing.kind, |l| &l.kind);
+                let target_kind = match ov {
+                    Some(ov) => ov.shape(base_kind),
+                    None => base_kind.clone(),
+                };
+                if existing.intensity != target_intensity
+                    || existing.color != target_color
+                    || existing.kind != target_kind
+                {
                     let Lighting::Authored { lights, .. } =
                         lighting.get_or_insert_with(|| (*hierarchy.lighting).clone())
                     else {
@@ -507,6 +746,7 @@ impl SceneDrawFrame {
                     let target = lights.get_mut(id).expect("resolved light");
                     target.intensity = target_intensity;
                     target.color = target_color;
+                    target.kind = target_kind;
                 }
             }
         }
@@ -516,6 +756,15 @@ impl SceneDrawFrame {
                 lighting: Arc::new(lighting),
                 ..(**hierarchy).clone()
             }));
+        }
+        if let Some(lens) = self
+            .active_camera()
+            .and_then(|camera| overrides.camera_lenses.get(&camera.component_id))
+        {
+            if let Some(mut cam) = next.transform_camera {
+                lens.apply(&mut cam)?;
+                next.transform_camera = Some(cam);
+            }
         }
         if let Some(&fov) = self
             .active_camera()
@@ -569,6 +818,23 @@ impl SceneDrawFrame {
                             TransformProjection::Perspective {
                                 vertical_fov_degrees: fov,
                             };
+                    }
+                }
+            }
+        }
+        if !overrides.camera_lenses.is_empty() {
+            if let Some(outputs) = &mut next.camera_outputs {
+                for index in 0..outputs.len() {
+                    let Some(lens) = overrides
+                        .camera_lenses
+                        .get(outputs[index].component_id.as_ref())
+                    else {
+                        continue;
+                    };
+                    let mut pose = outputs[index].pose;
+                    lens.apply(&mut pose)?;
+                    if pose != outputs[index].pose {
+                        Arc::make_mut(outputs)[index].pose = pose;
                     }
                 }
             }
@@ -630,11 +896,16 @@ impl SceneDrawFrame {
 pub struct HierarchyDraw {
     reflection_probes: Vec<crate::ResolvedReflectionProbe>,
     light_probes: Vec<crate::ResolvedLightProbe>,
+    light_probe_volumes: Vec<crate::ResolvedLightProbeVolume>,
     /// Enabled Post Process Volumes where this frame places them; each view
     /// resolves them for its own camera.
     post_volumes: Vec<crate::post_volume::VolumeFrame>,
     /// Cameras whose Post-processing is not Scene, sorted by ID.
     camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
+    /// Cameras that hide a layer, sorted by ID.
+    camera_culling: Option<Arc<[crate::camera_culling::CameraCulling]>>,
+    /// Orthographic cameras with Snap to Pixels, sorted by ID.
+    pixel_snap: Option<Arc<[Arc<str>]>>,
     matrices: Arc<Vec<Mat4>>,
     lighting: Arc<Lighting>,
     player_view: Option<ResolvedPlayerView>,
@@ -644,6 +915,8 @@ pub struct HierarchyDraw {
     lod_rows: MeshLodRows,
     foliage_rows: FoliageRows,
     shadow_rows: crate::ShadowCastRows,
+    /// Static Mesh Renderer rows and their baked light; empty without one.
+    static_rows: crate::StaticRows,
 }
 
 /// Immutable LODs aligned with projected renderer rows. No vector is allocated
@@ -697,13 +970,17 @@ impl HierarchyDraw {
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
             camera_looks: None,
+            camera_culling: None,
+            pixel_snap: None,
             light_probes: Vec::new(),
+            light_probe_volumes: Vec::new(),
             has_attached_lights: false,
             skin_matrices: Arc::new(Vec::new()),
             skin_ranges: Arc::new(Vec::new()),
             lod_rows: MeshLodRows::default(),
             foliage_rows: FoliageRows::default(),
             shadow_rows: Default::default(),
+            static_rows: Default::default(),
         }
     }
 
@@ -715,6 +992,10 @@ impl HierarchyDraw {
         &self.light_probes
     }
 
+    pub fn light_probe_volumes(&self) -> &[crate::ResolvedLightProbeVolume] {
+        &self.light_probe_volumes
+    }
+
     pub fn post_volumes(&self) -> &[crate::post_volume::VolumeFrame] {
         &self.post_volumes
     }
@@ -723,6 +1004,18 @@ impl HierarchyDraw {
     /// [`crate::camera_post::look_of`].
     pub fn camera_looks(&self) -> &[crate::camera_post::CameraLook] {
         self.camera_looks.as_deref().unwrap_or_default()
+    }
+
+    /// Cameras that hide a layer, sorted by ID for
+    /// [`crate::camera_culling::hidden_of`].
+    pub fn camera_culling(&self) -> &[crate::camera_culling::CameraCulling] {
+        self.camera_culling.as_deref().unwrap_or_default()
+    }
+
+    /// Orthographic cameras with Snap to Pixels, sorted by ID for
+    /// [`crate::camera_screen::snaps_to_pixels`].
+    pub fn pixel_snap(&self) -> &[Arc<str>] {
+        self.pixel_snap.as_deref().unwrap_or_default()
     }
 
     pub fn attached_lighting(&self) -> Option<&Lighting> {
@@ -765,6 +1058,10 @@ impl HierarchyDraw {
         &self.shadow_rows
     }
 
+    pub fn static_rows(&self) -> &crate::StaticRows {
+        &self.static_rows
+    }
+
     /// Construct prepared draw rows, lighting and resolved player view directly for a component frame.
     pub fn from_component_frame(
         matrices: Vec<Mat4>,
@@ -778,13 +1075,17 @@ impl HierarchyDraw {
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
             camera_looks: None,
+            camera_culling: None,
+            pixel_snap: None,
             light_probes: Vec::new(),
+            light_probe_volumes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(Vec::new()),
             skin_ranges: Arc::new(Vec::new()),
             lod_rows: MeshLodRows::default(),
             foliage_rows: FoliageRows::default(),
             shadow_rows: Default::default(),
+            static_rows: Default::default(),
         }
     }
 
@@ -805,19 +1106,29 @@ impl HierarchyDraw {
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
             camera_looks: None,
+            camera_culling: None,
+            pixel_snap: None,
             light_probes: Vec::new(),
+            light_probe_volumes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(skin_matrices),
             skin_ranges: Arc::new(skin_ranges),
             lod_rows,
             foliage_rows,
             shadow_rows: Default::default(),
+            static_rows: Default::default(),
         }
     }
 
     /// Rows that do not cast, or cast without being drawn.
     pub fn with_shadow_rows(mut self, rows: crate::ShadowCastRows) -> Self {
         self.shadow_rows = rows;
+        self
+    }
+
+    /// Static renderer rows, with where the scene's bake holds their light.
+    pub fn with_static_rows(mut self, rows: crate::StaticRows) -> Self {
+        self.static_rows = rows;
         self
     }
 
@@ -873,9 +1184,14 @@ pub fn draw_matrix(transform: &Transform) -> Mat4 {
 enum RuntimeCamera {
     Transform {
         owner_index: usize,
-        lens: TransformLens,
+        /// Boxed: a lens with its follow, look and path is large.
+        lens: Box<TransformLens>,
         /// The object Look At aims at, when it has one in the scene.
         look_target: Option<usize>,
+        /// The object a 2D follow keeps in view.
+        follow_target: Option<usize>,
+        /// Its Path part, in the plan's path cameras.
+        path: Option<usize>,
     },
     Orbit {
         view: PlayerView,
@@ -894,6 +1210,30 @@ pub struct PlannedChaseCamera {
     pub view: ThirdPersonFollowView,
 }
 
+/// What a confined camera keeps looking at when its box holds it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ConfineAim {
+    /// Nothing: it keeps its turn.
+    Keep,
+    /// Its Look At target, by index in the plan's Look At cameras.
+    LookAt(usize),
+    /// An orbit's anchor, this far ahead of the eye.
+    Orbit(f64),
+    /// The Third Person Follow pivot, the arm's length ahead of the eye.
+    Arm,
+}
+
+/// A camera whose position is held inside an object's box in Play.
+#[derive(Clone, Debug)]
+pub struct PlannedConfine {
+    pub id: Arc<str>,
+    pub owner_index: usize,
+    pub enabled: bool,
+    pub box_index: usize,
+    pub confine: crate::camera_confine::CameraConfine,
+    pub aim: ConfineAim,
+}
+
 /// A Transform camera with Look At and a target in the scene.
 #[derive(Clone, Debug)]
 pub struct PlannedLookAt {
@@ -905,8 +1245,23 @@ pub struct PlannedLookAt {
     pub look: crate::component_scene::CameraLookAt,
 }
 
-/// The pose a follow camera, or a Transform camera with Look At, drew with
-/// at the committed tick. A Look At sample has distance 0 and no look.
+/// An orthographic Transform camera with a 2D follow and a target in the
+/// scene.
+#[derive(Clone, Debug)]
+pub struct PlannedFollow2d {
+    pub id: Arc<str>,
+    pub owner_index: usize,
+    pub target_id: Arc<str>,
+    pub target_index: usize,
+    pub enabled: bool,
+    pub follow: crate::camera_follow_2d::CameraFollow2d,
+    /// Half the view, for bounds; none under Viewport Adaptive.
+    pub half_view: Option<glam::DVec2>,
+}
+
+/// The pose a follow camera, or a Transform camera with Look At or a 2D
+/// follow, drew with at the committed tick. A Look At or 2D follow sample
+/// has distance 0 and no look.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChaseCameraSample {
     pub id: Arc<str>,
@@ -915,6 +1270,10 @@ pub struct ChaseCameraSample {
     pub pose: TransformCameraPose,
     /// The player's look when the camera names look actions or a script aimed it.
     pub look: ChaseLook,
+    /// Where a 2D follow's view and target were, for the next tick.
+    pub follow: Option<crate::camera_follow_2d::FollowTrack>,
+    /// Where a camera on a Path was along it, for the next tick.
+    pub path: Option<crate::camera_path::PathTrack>,
 }
 
 /// Samples are sorted by camera ID before being attached to a frame.
@@ -963,22 +1322,36 @@ pub struct ComponentDrawPlan {
     foliage_rows: FoliageRows,
     /// Renderer rows that do not cast or are not drawn; empty at defaults.
     shadow_rows: crate::ShadowCastRows,
+    /// Static renderer rows; empty in a scene without one.
+    static_rows: crate::StaticRows,
     skin_bindings: Vec<SkinBinding>,
     light_owners: Vec<LightOwner>,
     probe_owners: Vec<(usize, usize, bool)>,
     camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
+    camera_culling: Option<Arc<[crate::camera_culling::CameraCulling]>>,
+    pixel_snap: Option<Arc<[Arc<str>]>>,
     cameras: BTreeMap<String, RuntimeCamera>,
     chase_cameras: Vec<PlannedChaseCamera>,
     look_at_cameras: Vec<PlannedLookAt>,
+    follow_cameras: Vec<PlannedFollow2d>,
+    /// Cameras held inside a box; empty in a scene without one.
+    confined_cameras: Vec<PlannedConfine>,
+    /// Paths and the cameras riding them; empty in a scene without one.
+    paths: Vec<crate::camera_path::PlannedPath>,
+    path_cameras: Vec<crate::camera_path::PlannedPathCamera>,
     active_camera: ActiveSelection,
     primary_viewport: Option<([f32; 4], i32)>,
     camera_outputs: Vec<PlannedCameraOutput>,
+    /// Whether the scene has a Camera Area, so Play tests its target.
+    camera_areas: bool,
     light_budget_exceeded: bool,
     ui: Option<Arc<crate::game_ui::UiDrawPlan>>,
+    ui_fit: Option<Arc<crate::game_ui::fit::UiFitPlan>>,
+    ui_follow: Option<Arc<crate::game_ui::follow::UiFollowPlan>>,
     audio: Option<crate::component_audio::AudioPlan>,
     /// Authored Sorting Orders; none when every sprite's is 0.
     sprites: Option<Arc<crate::sprite::SpriteFrame>>,
-    /// Tilemap meshes; none in a scene without one.
+    /// Tilemap and moving water meshes; none in a scene without one.
     meshes: crate::tilemap::GeneratedMeshes,
 }
 
@@ -1069,6 +1442,8 @@ impl ComponentDrawPlan {
         enabled: Option<&[bool]>,
     ) -> HierarchyDraw {
         draw.camera_looks.clone_from(&self.camera_looks);
+        draw.camera_culling.clone_from(&self.camera_culling);
+        draw.pixel_snap.clone_from(&self.pixel_snap);
         for &(owner, slot, initially_enabled) in &self.probe_owners {
             let part = &scene.objects[owner].components[slot];
             if !enabled.map_or(initially_enabled, |flags| flags[owner]) {
@@ -1081,6 +1456,9 @@ impl ComponentDrawPlan {
                 Component::LightProbe(probe) => draw
                     .light_probes
                     .extend(probe.resolve(&part.id, world[owner])),
+                Component::LightProbeVolume(volume) => draw
+                    .light_probe_volumes
+                    .extend(volume.resolve(&part.id, world[owner])),
                 Component::PostProcessVolume(volume) => {
                     draw.post_volumes.push(crate::post_volume::VolumeFrame {
                         volume: volume.clone(),
@@ -1114,6 +1492,9 @@ impl ComponentDrawPlan {
         let mut cameras = BTreeMap::new();
         let mut chase_cameras = Vec::new();
         let mut look_at_cameras = Vec::new();
+        let mut follow_cameras = Vec::new();
+        let mut confined_cameras = Vec::new();
+        let (paths, path_cameras) = crate::camera_path::plan(scene, hierarchy, indices);
         let mut has_camera_outputs = false;
         let mut draw_owners = Vec::new();
         let mut draw_locals = Vec::new();
@@ -1121,6 +1502,7 @@ impl ComponentDrawPlan {
         let mut draw_skins = Vec::new();
         let mut lod_rows = Vec::new();
         let mut shadow_rows = Vec::new();
+        let mut static_rows = crate::StaticRowsBuilder::new(scene.baked_lighting.as_ref());
         let mut skin_bindings = Vec::new();
         let mut light_owners = Vec::new();
         let mut probe_owners = Vec::new();
@@ -1141,6 +1523,7 @@ impl ComponentDrawPlan {
                         component.kind,
                         Component::ReflectionProbe(_)
                             | Component::LightProbe(_)
+                            | Component::LightProbeVolume(_)
                             | Component::PostProcessVolume(_)
                     )
                 {
@@ -1163,10 +1546,32 @@ impl ComponentDrawPlan {
                                     look: look.clone(),
                                 });
                             }
+                            let follow_target = lens
+                                .follow()
+                                .and_then(|follow| indices.get(follow.target.as_str()).copied());
+                            if let (TransformLens::Orthographic(ortho), Some(target)) =
+                                (lens, follow_target)
+                            {
+                                if let Some(follow) = &ortho.follow {
+                                    follow_cameras.push(PlannedFollow2d {
+                                        id: Arc::from(component.id.as_str()),
+                                        owner_index: index,
+                                        target_id: Arc::from(follow.target.as_str()),
+                                        target_index: target,
+                                        enabled: component.enabled,
+                                        follow: follow.clone(),
+                                        half_view: crate::camera_follow_2d::half_view(ortho),
+                                    });
+                                }
+                            }
                             RuntimeCamera::Transform {
                                 owner_index: index,
-                                lens: lens.clone(),
+                                lens: Box::new(lens.clone()),
                                 look_target,
+                                follow_target,
+                                path: path_cameras
+                                    .iter()
+                                    .position(|camera| *camera.id == *component.id),
                             }
                         }
                         CameraView::Orbit(view) => RuntimeCamera::Orbit {
@@ -1192,6 +1597,29 @@ impl ComponentDrawPlan {
                             RuntimeCamera::Chase(slot)
                         }
                     };
+                    if let Some(confine) = view.confine() {
+                        if let Some(&box_index) = indices.get(confine.object.as_str()) {
+                            let id = component.id.as_str();
+                            let aim = match view {
+                                CameraView::Transform(_) => look_at_cameras
+                                    .iter()
+                                    .position(|look| *look.id == *id)
+                                    .map_or(ConfineAim::Keep, ConfineAim::LookAt),
+                                CameraView::Orbit(view) => {
+                                    ConfineAim::Orbit(f64::from(view.distance))
+                                }
+                                CameraView::ThirdPersonFollow(_) => ConfineAim::Arm,
+                            };
+                            confined_cameras.push(PlannedConfine {
+                                id: Arc::from(id),
+                                owner_index: index,
+                                enabled: component.enabled,
+                                box_index,
+                                confine: confine.clone(),
+                                aim,
+                            });
+                        }
+                    }
                     cameras.insert(component.id.clone(), camera);
                 }
             }
@@ -1243,9 +1671,12 @@ impl ComponentDrawPlan {
                         material,
                         lod_levels,
                         cast_shadows,
-                        // Static does not change how a renderer draws.
-                        is_static: _,
+                        is_static,
                     } => {
+                        // A static renderer draws with the scene's baked light.
+                        if *is_static {
+                            static_rows.set(base.objects.len(), &component.id);
+                        }
                         let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
                         draw.transform = object.transform.clone();
                         draw.color = *tint;
@@ -1297,29 +1728,41 @@ impl ComponentDrawPlan {
                         ordered_sprites.push((component.id.as_str(), sprite));
                     }
                     Component::Tilemap(tilemap) => {
-                        let Some((draw, mesh)) = tilemap.draw(object, &component.id) else {
-                            continue;
-                        };
-                        let id = draw.mesh.clone().expect("a tilemap draw names its mesh");
-                        base.materials.insert(id.clone(), tilemap.material());
-                        base.objects.push(draw);
-                        generated.insert(id, mesh);
-                        draw_owners.push(index);
-                        draw_locals.push(None);
-                        draw_component_ids.push(component.id.clone());
-                        draw_skins.push(None);
-                        tilemaps.push((component.id.as_str(), tilemap.sort_key(layers)));
+                        for tile in tilemap.draws(object, &component.id, layers) {
+                            let id = tile
+                                .object
+                                .mesh
+                                .clone()
+                                .expect("a tilemap draw names its mesh");
+                            base.materials.insert(id.clone(), tilemap.material());
+                            base.objects.push(tile.object);
+                            generated.insert(id.clone(), tile.mesh);
+                            draw_owners.push(index);
+                            draw_locals.push(None);
+                            draw_component_ids.push(component.id.clone());
+                            draw_skins.push(None);
+                            tilemaps.push((id, tile.sort_key));
+                        }
                     }
-                    // Water is the built-in Plane at its size with its own
-                    // lit, blended material; the waves are in its shading.
-                    Component::ReflectionProbe(_) | Component::LightProbe(_) => {}
+                    // Water is a grid over the built-in Plane's square at its
+                    // size, whose vertices its material lifts with the waves,
+                    // or the Plane itself at Wave Height 0.
+                    Component::ReflectionProbe(_)
+                    | Component::LightProbe(_)
+                    | Component::LightProbeVolume(_) => {}
                     Component::Water(water) => {
                         let mut draw =
                             Object::procedural(object.id.clone(), Some(object.name.clone()), None);
                         draw.transform = object.transform.clone();
                         draw.color = [1.0; 4];
-                        draw.primitive = Some(crate::Primitive::Plane);
                         let material = crate::water::Water::material_id(&component.id);
+                        match water.surface_mesh() {
+                            Some(mesh) => {
+                                draw.mesh = Some(material.clone());
+                                generated.insert(material.clone(), mesh);
+                            }
+                            None => draw.primitive = Some(crate::Primitive::Plane),
+                        }
                         base.materials.insert(material.clone(), water.material());
                         draw.material = Some(material);
                         base.objects.push(draw);
@@ -1410,6 +1853,7 @@ impl ComponentDrawPlan {
                     | Component::NavArea(_)
                     | Component::NavObstacle(_)
                     | Component::TwoBoneIk(_)
+                    | Component::LookAt(_)
                     | Component::Vehicle(_)
                     | Component::AiController(_)
                     | Component::BehaviorTree(_)
@@ -1420,6 +1864,10 @@ impl ComponentDrawPlan {
                     | Component::UiImage(_)
                     | Component::AudioReverbZone(_)
                     | Component::PostProcessVolume(_)
+                    | Component::CameraArea(_)
+                    | Component::ForceVolume(_)
+                    | Component::Path(_)
+                    | Component::TargetGroup(_)
                     | Component::Script { .. } => {}
                 }
             }
@@ -1483,6 +1931,7 @@ impl ComponentDrawPlan {
             }
         }
         base.lighting.validate_clustered()?;
+        let ui = crate::game_ui::UiDrawPlan::new(scene, hierarchy);
         Ok(Self {
             base_scene: Arc::new(base),
             draw_owners,
@@ -1492,18 +1941,36 @@ impl ComponentDrawPlan {
             lod_rows: MeshLodRows::new(lod_rows),
             foliage_rows: FoliageRows::new(foliage_rows),
             shadow_rows: crate::ShadowCastRows::new(shadow_rows),
+            static_rows: static_rows.finish(),
             skin_bindings,
             light_owners,
             probe_owners,
             camera_looks: crate::camera_post::camera_looks(scene),
+            camera_culling: crate::camera_culling::camera_culling(scene),
+            pixel_snap: crate::camera_screen::pixel_snap_cameras(scene),
             cameras,
             chase_cameras,
             look_at_cameras,
+            follow_cameras,
+            confined_cameras,
+            paths,
+            path_cameras,
             active_camera,
             primary_viewport,
             camera_outputs,
+            camera_areas: scene
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .any(|component| matches!(component.kind, Component::CameraArea(_))),
             light_budget_exceeded,
-            ui: crate::game_ui::UiDrawPlan::new(scene, hierarchy),
+            ui_fit: ui
+                .as_ref()
+                .and_then(|plan| crate::game_ui::fit::UiFitPlan::new(scene, plan)),
+            ui_follow: ui.as_ref().and_then(|plan| {
+                crate::game_ui::follow::UiFollowPlan::new(scene, hierarchy, plan).map(Arc::new)
+            }),
+            ui,
             audio: crate::component_audio::AudioPlan::new(scene, hierarchy),
             sprites: crate::sprite::SpriteFrame::with_material_orders(
                 crate::sprite::SpriteFrame::with_tilemap_orders(
@@ -1525,6 +1992,100 @@ impl ComponentDrawPlan {
         self.sprites.as_ref()
     }
 
+    /// Whether a camera hides a layer, so frames need objects' layers.
+    pub fn hides_layers(&self) -> bool {
+        self.camera_culling.is_some()
+    }
+
+    /// Whether the scene has a Camera Area, enabled or not.
+    pub fn has_camera_areas(&self) -> bool {
+        self.camera_areas
+    }
+
+    /// The object index of an enabled Audio Source, by its component ID.
+    pub fn audio_source_owner(&self, id: &str) -> Option<usize> {
+        self.audio.as_ref()?.source_owner(id)
+    }
+
+    /// The object index of each enabled Audio Listener, in Hierarchy order.
+    pub fn audio_listener_owners(&self) -> &[usize] {
+        self.audio
+            .as_ref()
+            .map_or(&[], |plan| plan.listener_owners())
+    }
+
+    /// The camera a Camera Area shows over every priority, if one does.
+    pub fn raised_camera(&self) -> Option<&str> {
+        self.active_camera
+            .as_deref()
+            .filter(|camera| camera.reason == CameraSelectionReason::CameraArea)
+            .map(|camera| camera.component_id.as_str())
+    }
+
+    /// This plan with `camera` shown over every Camera priority, as a Camera
+    /// Area does while its target is inside. `None`, or a camera that cannot
+    /// be the gameplay camera, restores the choice by priority, which keeps
+    /// following the scene's priorities and `set_active_camera` beneath.
+    /// Only the active camera, its split region and the orbit view change.
+    pub fn with_raised_camera(
+        &self,
+        scene: &ComponentScene,
+        hierarchy: &ObjectHierarchy,
+        camera: Option<&str>,
+    ) -> Self {
+        let mut plan = self.clone();
+        let selection = (!plan.cameras.is_empty())
+            .then(|| scene.camera_selection_raised(hierarchy, camera))
+            .flatten();
+        let player_view = selection.and_then(|camera| match camera.view {
+            CameraView::Orbit(view) => Some(view.clone()),
+            _ => None,
+        });
+        Arc::make_mut(&mut plan.base_scene).player_view = player_view;
+        plan.primary_viewport = selection.and_then(|camera| match &camera.component.kind {
+            Component::Camera {
+                output:
+                    Some(CameraOutput::Viewport {
+                        rect,
+                        primary: true,
+                        order,
+                    }),
+                ..
+            } => Some((*rect, *order)),
+            _ => None,
+        });
+        plan.active_camera =
+            selection.map(|camera| Arc::new(ActiveCamera::from_selection(scene, camera)));
+        plan
+    }
+
+    /// Puts this plan's active camera into `frame`, built from an earlier
+    /// plan of the same scene and transforms, without rebuilding the rest.
+    pub fn refresh_frame_camera(
+        &self,
+        frame: &mut SceneDrawFrame,
+        world: &[DMat4],
+        rotations: &[DQuat],
+        overrides: &RuntimeVisualOverrides,
+    ) -> Result<(), SceneError> {
+        let (player_view, transform_camera) = match &self.active_camera {
+            Some(camera) => {
+                self.resolve_camera(&camera.component_id, world, rotations, Some(overrides))?
+            }
+            None => (None, None),
+        };
+        frame.active_camera = self.active_camera.clone();
+        frame.primary_viewport = self.primary_viewport;
+        frame.transform_camera = transform_camera;
+        if let Some(hierarchy) = &mut frame.hierarchy {
+            Arc::make_mut(hierarchy).player_view = player_view;
+        }
+        if frame.scene.player_view != self.base_scene.player_view {
+            Arc::make_mut(&mut frame.scene).player_view = self.base_scene.player_view.clone();
+        }
+        Ok(())
+    }
+
     pub fn has_transform_camera(&self) -> bool {
         self.active_camera.as_ref().is_some_and(|camera| {
             matches!(
@@ -1542,6 +2103,22 @@ impl ComponentDrawPlan {
         &self.look_at_cameras
     }
 
+    pub fn follow_cameras(&self) -> &[PlannedFollow2d] {
+        &self.follow_cameras
+    }
+
+    pub fn confined_cameras(&self) -> &[PlannedConfine] {
+        &self.confined_cameras
+    }
+
+    pub fn path_cameras(&self) -> &[crate::camera_path::PlannedPathCamera] {
+        &self.path_cameras
+    }
+
+    pub fn paths(&self) -> &[crate::camera_path::PlannedPath] {
+        &self.paths
+    }
+
     /// The owner and lens of a Transform camera, for a Look At camera whose
     /// target was destroyed and which keeps its last direction.
     /// Whether the plan has a camera with this component ID.
@@ -1553,7 +2130,7 @@ impl ComponentDrawPlan {
         match self.cameras.get(id)? {
             RuntimeCamera::Transform {
                 owner_index, lens, ..
-            } => Some((*owner_index, lens)),
+            } => Some((*owner_index, &**lens)),
             RuntimeCamera::Orbit { .. } | RuntimeCamera::Chase(_) => None,
         }
     }
@@ -1563,15 +2140,19 @@ impl ComponentDrawPlan {
         id: &str,
         world: &[DMat4],
         rotations: &[DQuat],
-        fov: Option<f32>,
+        overrides: Option<&RuntimeVisualOverrides>,
     ) -> Result<(Option<ResolvedPlayerView>, Option<TransformCameraPose>), SceneError> {
+        let fov = overrides.and_then(|overrides| overrides.camera_fovs.get(id).copied());
         match self.cameras.get(id) {
             None => Ok((None, None)),
             Some(RuntimeCamera::Transform {
                 owner_index,
                 lens,
                 look_target,
+                follow_target,
+                path,
             }) => {
+                let lens: &TransformLens = lens;
                 let rotation = lens
                     .look_at()
                     .zip(*look_target)
@@ -1583,7 +2164,45 @@ impl ComponentDrawPlan {
                         )
                     })
                     .unwrap_or(rotations[*owner_index]);
-                let mut pose = lens.resolve_pose(world[*owner_index], rotation)?;
+                // Outside Play a 2D follow is centred on its target at once.
+                let placed = match (lens, lens.follow().zip(*follow_target)) {
+                    (TransformLens::Orthographic(ortho), Some((follow, target))) => {
+                        crate::camera_follow_2d::stopped_placement(
+                            ortho,
+                            follow,
+                            world[*owner_index],
+                            rotation,
+                            world[target].w_axis.truncate(),
+                        )
+                    }
+                    _ => world[*owner_index],
+                };
+                // Outside Play a camera on a Path is at its goal at once.
+                let fixed = overrides.and_then(|o| o.camera_lenses.get(id)?.path_position);
+                let (placed, rotation) = path
+                    .and_then(|index| {
+                        let camera = &self.path_cameras[index];
+                        let table = self.paths[camera.path?].table(world)?;
+                        let track = camera.settings.stopped(
+                            &table,
+                            camera.target.as_ref().map(|t| world[t.1].w_axis.truncate()),
+                            fixed.unwrap_or(camera.settings.position),
+                        );
+                        let (eye, along) =
+                            crate::camera_path::pose_at(&table, track.distance, rotation);
+                        let mut placed = placed;
+                        placed.w_axis = eye.extend(1.0);
+                        let aimed = lens.look_at().zip(*look_target).and_then(|(look, target)| {
+                            crate::camera_look_at::aim(
+                                eye,
+                                look.aim_point(world[target].w_axis.truncate(), rotations[target]),
+                                along,
+                            )
+                        });
+                        Some((placed, aimed.unwrap_or(along)))
+                    })
+                    .unwrap_or((placed, rotation));
+                let mut pose = lens.resolve_pose(placed, rotation)?;
                 if let Some(fov) = fov {
                     if !matches!(lens, TransformLens::Perspective(_))
                         || !fov.is_finite()
@@ -1594,6 +2213,10 @@ impl ComponentDrawPlan {
                     pose.projection = TransformProjection::Perspective {
                         vertical_fov_degrees: fov,
                     };
+                }
+                if let Some(lens) = overrides.and_then(|overrides| overrides.camera_lenses.get(id))
+                {
+                    lens.apply(&mut pose)?;
                 }
                 Ok((None, Some(pose)))
             }
@@ -1617,8 +2240,7 @@ impl ComponentDrawPlan {
         rotations: &[DQuat],
         overrides: &RuntimeVisualOverrides,
     ) -> Result<Option<TransformCameraPose>, SceneError> {
-        let (orbit, pose) =
-            self.resolve_camera(id, world, rotations, overrides.camera_fovs.get(id).copied())?;
+        let (orbit, pose) = self.resolve_camera(id, world, rotations, Some(overrides))?;
         Ok(pose.or_else(|| orbit.map(orbit_pose)))
     }
 
@@ -1628,7 +2250,7 @@ impl ComponentDrawPlan {
         world: &[DMat4],
         rotations: &[DQuat],
         effective: Option<&[bool]>,
-        fov_for: impl Fn(&str) -> Option<f32>,
+        overrides: Option<&RuntimeVisualOverrides>,
     ) -> Result<SceneDrawFrame, SceneError> {
         frame.primary_viewport = self.primary_viewport;
         let mut outputs = Vec::new();
@@ -1636,12 +2258,8 @@ impl ComponentDrawPlan {
             if !effective.map_or(camera.authored_enabled, |effective| effective[camera.owner]) {
                 continue;
             }
-            let (orbit, pose) = self.resolve_camera(
-                &camera.component_id,
-                world,
-                rotations,
-                fov_for(&camera.component_id),
-            )?;
+            let (orbit, pose) =
+                self.resolve_camera(&camera.component_id, world, rotations, overrides)?;
             if let Some(pose) = pose.or_else(|| orbit.map(orbit_pose)) {
                 outputs.push(CameraOutputView {
                     pose,
@@ -1741,118 +2359,123 @@ impl ComponentDrawPlan {
         } else {
             Vec::new()
         };
-        let (draw_scene, matrices, lod_rows, foliage_rows, shadow_rows) = if needs_mesh_scene {
-            let mut custom_scene = (*self.base_scene).clone();
-            let mut kept_objects = Vec::with_capacity(self.draw_owners.len());
-            let mut matrices = Vec::with_capacity(self.draw_owners.len());
-            let mut lod_rows = Vec::new();
-            let mut shadow_rows = Vec::new();
-            let mut foliage_rows = Vec::new();
-            let base_foliage = self.foliage_rows.as_slice();
-            let first_foliage = self.draw_owners.len() - base_foliage.len();
-            for (slot, (&owner, comp_id)) in self
-                .draw_owners
-                .iter()
-                .zip(self.draw_component_ids.iter())
-                .enumerate()
-            {
-                let mesh_ov = overrides.meshes.get(comp_id);
-                let mesh_enabled =
-                    effective[owner] && mesh_ov.and_then(|ov| ov.enabled).unwrap_or(true);
-                if !mesh_enabled {
-                    continue;
-                }
-                let mut obj = custom_scene.objects[slot].clone();
-                if let Some(tint) = mesh_ov.and_then(|ov| ov.tint) {
-                    if !tint
-                        .iter()
-                        .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
-                    {
-                        return Err(SceneError::Invalid(format!(
-                            "invalid runtime tint on component {comp_id}"
-                        )));
+        let (draw_scene, matrices, lod_rows, foliage_rows, shadow_rows, static_rows) =
+            if needs_mesh_scene {
+                let mut custom_scene = (*self.base_scene).clone();
+                let mut kept_objects = Vec::with_capacity(self.draw_owners.len());
+                let mut matrices = Vec::with_capacity(self.draw_owners.len());
+                let mut lod_rows = Vec::new();
+                let mut shadow_rows = Vec::new();
+                let mut foliage_rows = Vec::new();
+                let mut kept_slots = Vec::with_capacity(self.draw_owners.len());
+                let base_foliage = self.foliage_rows.as_slice();
+                let first_foliage = self.draw_owners.len() - base_foliage.len();
+                for (slot, (&owner, comp_id)) in self
+                    .draw_owners
+                    .iter()
+                    .zip(self.draw_component_ids.iter())
+                    .enumerate()
+                {
+                    let mesh_ov = overrides.meshes.get(comp_id);
+                    let mesh_enabled =
+                        effective[owner] && mesh_ov.and_then(|ov| ov.enabled).unwrap_or(true);
+                    if !mesh_enabled {
+                        continue;
                     }
-                    obj.color = tint;
-                }
-                if let Some(material) = mesh_ov.and_then(|ov| ov.material.as_ref()) {
-                    obj.material = Some(material.clone());
-                }
-                if let Some(values) = mesh_ov.and_then(|ov| ov.material_values.as_deref()) {
-                    let shared = obj
-                        .material
-                        .as_ref()
-                        .and_then(|id| custom_scene.materials.get(id));
-                    if let Some(shared) = shared {
-                        let mut copy = shared.clone();
-                        values.apply(&mut copy);
-                        let id = MeshRuntimeOverride::values_material_id(comp_id);
-                        custom_scene.materials.insert(id.clone(), copy);
-                        obj.material = Some(id);
+                    let mut obj = custom_scene.objects[slot].clone();
+                    if let Some(tint) = mesh_ov.and_then(|ov| ov.tint) {
+                        if !tint
+                            .iter()
+                            .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+                        {
+                            return Err(SceneError::Invalid(format!(
+                                "invalid runtime tint on component {comp_id}"
+                            )));
+                        }
+                        obj.color = tint;
+                    }
+                    if let Some(material) = mesh_ov.and_then(|ov| ov.material.as_ref()) {
+                        obj.material = Some(material.clone());
+                    }
+                    if let Some(values) = mesh_ov.and_then(|ov| ov.material_values.as_deref()) {
+                        let shared = obj
+                            .material
+                            .as_ref()
+                            .and_then(|id| custom_scene.materials.get(id));
+                        if let Some(shared) = shared {
+                            let mut copy = shared.clone();
+                            values.apply(&mut copy);
+                            let id = MeshRuntimeOverride::values_material_id(comp_id);
+                            custom_scene.materials.insert(id.clone(), copy);
+                            obj.material = Some(id);
+                        }
+                    }
+                    if let Some(levels) = self.lod_rows.row(slot) {
+                        MeshLodRows::set_row(&mut lod_rows, kept_objects.len(), Arc::clone(levels));
+                    }
+                    crate::ShadowCastRows::set_row(
+                        &mut shadow_rows,
+                        kept_objects.len(),
+                        mesh_ov
+                            .and_then(|ov| ov.cast_shadows)
+                            .unwrap_or_else(|| self.shadow_rows.row(slot)),
+                    );
+                    if slot >= first_foliage {
+                        foliage_rows.push(base_foliage[slot - first_foliage].clone());
+                    }
+                    kept_slots.push(slot);
+                    kept_objects.push(obj);
+                    matrices.push(component_draw_matrix(
+                        self.draw_world(slot, world[owner]),
+                        &scene.objects[owner].id,
+                    )?);
+                    if has_skins {
+                        push_draw_skin(
+                            self.draw_skins[slot],
+                            &self.skin_bindings,
+                            world,
+                            &scene.objects[owner].id,
+                            &mut skin_matrices,
+                            &mut skin_ranges,
+                        )?;
                     }
                 }
-                if let Some(levels) = self.lod_rows.row(slot) {
-                    MeshLodRows::set_row(&mut lod_rows, kept_objects.len(), Arc::clone(levels));
-                }
-                crate::ShadowCastRows::set_row(
-                    &mut shadow_rows,
-                    kept_objects.len(),
-                    mesh_ov
-                        .and_then(|ov| ov.cast_shadows)
-                        .unwrap_or_else(|| self.shadow_rows.row(slot)),
-                );
-                if slot >= first_foliage {
-                    foliage_rows.push(base_foliage[slot - first_foliage].clone());
-                }
-                kept_objects.push(obj);
-                matrices.push(component_draw_matrix(
-                    self.draw_world(slot, world[owner]),
-                    &scene.objects[owner].id,
-                )?);
-                if has_skins {
-                    push_draw_skin(
-                        self.draw_skins[slot],
-                        &self.skin_bindings,
-                        world,
+                custom_scene.objects = kept_objects;
+                (
+                    Arc::new(custom_scene),
+                    matrices,
+                    MeshLodRows::new(lod_rows),
+                    FoliageRows::new(foliage_rows),
+                    crate::ShadowCastRows::new(shadow_rows),
+                    self.static_rows.kept(&kept_slots),
+                )
+            } else {
+                let mut matrices = Vec::with_capacity(self.draw_owners.len());
+                for (slot, &owner) in self.draw_owners.iter().enumerate() {
+                    matrices.push(component_draw_matrix(
+                        self.draw_world(slot, world[owner]),
                         &scene.objects[owner].id,
-                        &mut skin_matrices,
-                        &mut skin_ranges,
-                    )?;
+                    )?);
+                    if has_skins {
+                        push_draw_skin(
+                            self.draw_skins[slot],
+                            &self.skin_bindings,
+                            world,
+                            &scene.objects[owner].id,
+                            &mut skin_matrices,
+                            &mut skin_ranges,
+                        )?;
+                    }
                 }
-            }
-            custom_scene.objects = kept_objects;
-            (
-                Arc::new(custom_scene),
-                matrices,
-                MeshLodRows::new(lod_rows),
-                FoliageRows::new(foliage_rows),
-                crate::ShadowCastRows::new(shadow_rows),
-            )
-        } else {
-            let mut matrices = Vec::with_capacity(self.draw_owners.len());
-            for (slot, &owner) in self.draw_owners.iter().enumerate() {
-                matrices.push(component_draw_matrix(
-                    self.draw_world(slot, world[owner]),
-                    &scene.objects[owner].id,
-                )?);
-                if has_skins {
-                    push_draw_skin(
-                        self.draw_skins[slot],
-                        &self.skin_bindings,
-                        world,
-                        &scene.objects[owner].id,
-                        &mut skin_matrices,
-                        &mut skin_ranges,
-                    )?;
-                }
-            }
-            (
-                Arc::clone(&self.base_scene),
-                matrices,
-                self.lod_rows.clone(),
-                self.foliage_rows.clone(),
-                self.shadow_rows.clone(),
-            )
-        };
+                (
+                    Arc::clone(&self.base_scene),
+                    matrices,
+                    self.lod_rows.clone(),
+                    self.foliage_rows.clone(),
+                    self.shadow_rows.clone(),
+                    self.static_rows.clone(),
+                )
+            };
 
         let mut lighting = self.base_scene.lighting.clone();
         if !self.light_owners.is_empty() {
@@ -1872,21 +2495,15 @@ impl ComponentDrawPlan {
                     light.enabled = false;
                 }
                 if let Some(ov) = overrides.lights.get(&entry.id) {
+                    ov.validate(&entry.id)?;
                     if let Some(intensity) = ov.intensity {
-                        Light::validate_intensity(f64::from(intensity))?;
                         light.intensity = intensity;
                     }
                     if let Some(color) = ov.color {
-                        if !color
-                            .iter()
-                            .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
-                        {
-                            return Err(SceneError::Invalid(format!(
-                                "invalid runtime color on light {}",
-                                entry.id
-                            )));
-                        }
                         light.color = color;
+                    }
+                    if ov.range.is_some() || ov.spot_angle.is_some() {
+                        light.kind = ov.shape(&light.kind);
                     }
                     if let Some(enabled) = ov.enabled {
                         light.enabled = enabled && effective[entry.owner_index];
@@ -1897,12 +2514,9 @@ impl ComponentDrawPlan {
         }
 
         let (player_view, transform_camera) = match &self.active_camera {
-            Some(camera) => self.resolve_camera(
-                &camera.component_id,
-                world,
-                rotations,
-                overrides.camera_fovs.get(&camera.component_id).copied(),
-            )?,
+            Some(camera) => {
+                self.resolve_camera(&camera.component_id, world, rotations, Some(overrides))?
+            }
             None => (None, None),
         };
 
@@ -1920,7 +2534,8 @@ impl ComponentDrawPlan {
                             lod_rows,
                             foliage_rows,
                         )
-                        .with_shadow_rows(shadow_rows),
+                        .with_shadow_rows(shadow_rows)
+                        .with_static_rows(static_rows),
                         scene,
                         world,
                         Some(effective),
@@ -1934,14 +2549,19 @@ impl ComponentDrawPlan {
                     .as_ref()
                     .map(|plan| plan.frame(world, rotations, Some(effective))),
             )
-            .with_ui(self.ui.as_ref())
+            .with_ui(self.ui.as_ref(), self.ui_fit.as_ref())
             .with_ui_overrides(&overrides.ui)
+            .with_ui_follow(
+                self.ui_follow
+                    .as_ref()
+                    .and_then(|plan| plan.frame(world, Some(effective), &overrides.ui)),
+            )
             .with_sprites(self.sprites.clone())
             .with_meshes(&self.meshes),
             world,
             rotations,
             Some(effective),
-            |id| overrides.camera_fovs.get(id).copied(),
+            Some(overrides),
         )
     }
 
@@ -2015,7 +2635,8 @@ impl ComponentDrawPlan {
                             self.lod_rows.clone(),
                             self.foliage_rows.clone(),
                         )
-                        .with_shadow_rows(self.shadow_rows.clone()),
+                        .with_shadow_rows(self.shadow_rows.clone())
+                        .with_static_rows(self.static_rows.clone()),
                         scene,
                         world,
                         None,
@@ -2029,13 +2650,18 @@ impl ComponentDrawPlan {
                     .as_ref()
                     .map(|plan| plan.frame(world, rotations, None)),
             )
-            .with_ui(self.ui.as_ref())
+            .with_ui(self.ui.as_ref(), self.ui_fit.as_ref())
+            .with_ui_follow(
+                self.ui_follow
+                    .as_ref()
+                    .and_then(|plan| plan.frame(world, None, &BTreeMap::new())),
+            )
             .with_sprites(self.sprites.clone())
             .with_meshes(&self.meshes),
             world,
             rotations,
             None,
-            |_| None,
+            None,
         )
     }
 }
@@ -2379,6 +3005,7 @@ mod tests {
                 Water {
                     size: [8.0, 30.0],
                     opacity: 0.5,
+                    wave_height: 0.0,
                     ..Water::default()
                 },
             ),
@@ -2406,6 +3033,14 @@ mod tests {
         assert_eq!(plan.draw_component_ids, ["pond-water", "lake-water"]);
         assert_eq!(draws[0].primitive, Some(crate::Primitive::Plane));
         assert_eq!(draws[0].material.as_deref(), Some("water.pond-water"));
+        // Calm water is the Plane; water with waves is a grid its material
+        // lifts, generated once and shared.
+        assert_eq!(draws[0].mesh, None);
+        assert_eq!(draws[1].primitive, None);
+        assert_eq!(draws[1].mesh.as_deref(), Some("water.lake-water"));
+        let grid = plan.meshes.get("water.lake-water").unwrap();
+        assert!(Arc::ptr_eq(grid, &Water::default().surface_mesh().unwrap()));
+        assert!(plan.meshes.get("water.pond-water").is_none());
         let pond = &plan.base_scene.materials["water.pond-water"];
         let lake = &plan.base_scene.materials["water.lake-water"];
         assert_eq!(pond.alpha_mode, crate::AlphaMode::Blend);

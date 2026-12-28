@@ -341,7 +341,6 @@ pub(super) struct Request<'a> {
     pub camera_projection: Mat4,
     pub local_casters: &'a [LocalShadowCaster],
     pub context: &'a egui::Context,
-    pub timestamps: Option<&'a wgpu::QuerySet>,
     /// The seconds of Play the frame's material shaders see.
     pub shader_time: f32,
     /// The wind Foliage sways in now (`foliage_wind::uniform`).
@@ -434,6 +433,20 @@ pub(super) struct ShadowGpu {
 }
 
 impl ShadowGpu {
+    /// Bytes of the shadow maps in use and of those waiting to be freed.
+    pub fn bytes(&self) -> (u64, u64) {
+        let live = self.active.as_ref().map_or(0, Map::bytes)
+            + self.csm_active.as_ref().map_or(0, CsmMap::bytes)
+            + self.atlas_active.as_ref().map_or(0, AtlasMap::bytes);
+        let retiring = self.retiring.as_ref().map_or(0, |r| r.resource.bytes())
+            + self.csm_retiring.as_ref().map_or(0, |r| r.resource.bytes())
+            + self
+                .atlas_retiring
+                .as_ref()
+                .map_or(0, |r| r.resource.bytes());
+        (live, retiring)
+    }
+
     #[cfg(test)]
     pub fn new(
         device: &wgpu::Device,
@@ -1112,6 +1125,7 @@ impl ShadowGpu {
         request: Request<'_>,
         local_lights_out: &mut [LocalLightGpu],
         mut debugger: Option<&mut frame_debugger::Builder>,
+        timer: &mut crate::profiler::PassTimer<'_>,
     ) -> Frame {
         reap_slot(&mut self.retiring);
         reap_slot(&mut self.csm_retiring);
@@ -1343,22 +1357,8 @@ impl ShadowGpu {
             }
 
             let has_atlas = !tile_vps.is_empty() && self.atlas_active.is_some();
-            let total_passes = planned_cascades.len() + usize::from(has_atlas);
-            let mut pass_index = 0_usize;
-            let pass_timestamps = |index: usize| {
-                let begin = (index == 0).then_some(0);
-                let end = (index + 1 == total_passes).then_some(1);
-                if begin.is_none() && end.is_none() {
-                    return None;
-                }
-                request
-                    .timestamps
-                    .map(|query_set| wgpu::RenderPassTimestampWrites {
-                        query_set,
-                        beginning_of_pass_write_index: begin,
-                        end_of_pass_write_index: end,
-                    })
-            };
+            // Every cascade and the local atlas are timed as one group.
+            use crate::profiler::GpuPass;
 
             if let Some(csm) = self
                 .csm_active
@@ -1377,7 +1377,7 @@ impl ShadowGpu {
                             }),
                             stencil_ops: None,
                         }),
-                        timestamp_writes: pass_timestamps(pass_index),
+                        timestamp_writes: timer.render(GpuPass::Shadows),
                         ..Default::default()
                     });
                     let frustum = Frustum::from_view_projection(cascade.view_projection);
@@ -1401,7 +1401,6 @@ impl ShadowGpu {
                             trace,
                         );
                     }
-                    pass_index += 1;
                 }
                 self.passes += 1;
                 frame.rendered = true;
@@ -1420,7 +1419,7 @@ impl ShadowGpu {
                         }),
                         stencil_ops: None,
                     }),
-                    timestamp_writes: pass_timestamps(pass_index),
+                    timestamp_writes: timer.render(GpuPass::Shadows),
                     ..Default::default()
                 });
                 let mut trace = debugger.as_ref().map(|_| frame_debugger::Trace::default());
@@ -1541,13 +1540,7 @@ impl ShadowGpu {
                                 0,
                                 bytemuck::bytes_of(&packet),
                             );
-                            let ts = request.timestamps.map(|query_set| {
-                                wgpu::RenderPassTimestampWrites {
-                                    query_set,
-                                    beginning_of_pass_write_index: Some(0),
-                                    end_of_pass_write_index: Some(1),
-                                }
-                            });
+                            let ts = timer.render(crate::profiler::GpuPass::Shadows);
                             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                                 label: Some("opaque Sun shadow depth"),
                                 color_attachments: &[],
@@ -1623,15 +1616,7 @@ impl ShadowGpu {
         }
 
         self.sync_sample_bind(device);
-        frame.live_bytes = self.active.as_ref().map_or(0, Map::bytes)
-            + self.csm_active.as_ref().map_or(0, CsmMap::bytes)
-            + self.atlas_active.as_ref().map_or(0, AtlasMap::bytes);
-        frame.retiring_bytes = self.retiring.as_ref().map_or(0, |r| r.resource.bytes())
-            + self.csm_retiring.as_ref().map_or(0, |r| r.resource.bytes())
-            + self
-                .atlas_retiring
-                .as_ref()
-                .map_or(0, |r| r.resource.bytes());
+        (frame.live_bytes, frame.retiring_bytes) = self.bytes();
         frame.allocations = self.allocations;
         frame.passes = self.passes;
         frame.uniform_uploads = self.uniform_uploads;
@@ -1713,6 +1698,7 @@ mod tests {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 mesh: None,
                 range: 0..count,
                 visible_range: 0..count,
@@ -1751,6 +1737,7 @@ mod tests {
                 .drop_without_applying_deltas();
             let cb = SceneCallback {
                 motion: None,
+                velocity: None,
                 particles: None,
                 background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
                 skin_matrices: Vec::new(),
@@ -1758,6 +1745,7 @@ mod tests {
                 sky_image: None,
                 reflection_probes: Default::default(),
                 light_probes: Default::default(),
+                baked_lighting: Default::default(),
                 fog: None,
                 post_process: None,
                 post_extras: Default::default(),
@@ -2151,6 +2139,7 @@ mod tests {
                     emissive: None,
                     occlusion: None,
                     layers: Default::default(),
+                    layer_normals: Default::default(),
                     mesh: Some(Arc::clone(&quad_mesh)),
                     range: 1..2,
                     visible_range: 1..2,
@@ -2386,6 +2375,7 @@ mod tests {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 mesh: None,
                 range: 0..1,
                 visible_range: 0..1,
@@ -2407,6 +2397,7 @@ mod tests {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 mesh: Some(quad),
                 range: 1..2,
                 visible_range: 1..2,
@@ -2423,6 +2414,7 @@ mod tests {
                 .drop_without_applying_deltas();
             let cb = SceneCallback {
                 motion: None,
+                velocity: None,
                 fixed_size: None,
                 particles: None,
                 background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
@@ -2431,6 +2423,7 @@ mod tests {
                 sky_image: None,
                 reflection_probes: Default::default(),
                 light_probes: Default::default(),
+                baked_lighting: Default::default(),
                 fog: None,
                 post_process: None,
                 post_extras: Default::default(),

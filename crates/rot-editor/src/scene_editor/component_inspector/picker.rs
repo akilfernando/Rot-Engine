@@ -175,6 +175,7 @@ impl ComponentPicker {
                     AddComponent::AudioListener,
                     AddComponent::AudioReverbZone,
                     AddComponent::PostProcessVolume,
+                    AddComponent::CameraArea,
                     AddComponent::ParticleSystem,
                     AddComponent::SpriteRenderer,
                     AddComponent::Tilemap,
@@ -183,6 +184,7 @@ impl ComponentPicker {
                     AddComponent::LineRenderer,
                     AddComponent::TrailRenderer,
                     AddComponent::TwoBoneIk,
+                    AddComponent::LookAt,
                     AddComponent::Vehicle,
                     AddComponent::UiButton,
                     AddComponent::UiSlider,
@@ -194,6 +196,7 @@ impl ComponentPicker {
                     AddComponent::RigidBody,
                     AddComponent::Joint,
                     AddComponent::CharacterController,
+                    AddComponent::ForceVolume,
                     AddComponent::NavAgent,
                     AddComponent::NavLink,
                     AddComponent::NavArea,
@@ -209,7 +212,10 @@ impl ComponentPicker {
                     AddComponent::SpotLight,
                     AddComponent::ReflectionProbe,
                     AddComponent::LightProbe,
+                    AddComponent::LightProbeVolume,
                     AddComponent::KeepAcrossScenes,
+                    AddComponent::Path,
+                    AddComponent::TargetGroup,
                 ] {
                     // A Button, a Slider, a Toggle or an Input Field needs a Rect
                     // Transform and excludes the others.
@@ -242,6 +248,30 @@ impl ComponentPicker {
                             .components
                             .iter()
                             .any(|part| matches!(part.kind, Component::Foliage(_)))
+                    {
+                        continue;
+                    }
+                    if matches!(kind, AddComponent::Path)
+                        && owner
+                            .components
+                            .iter()
+                            .any(|part| matches!(part.kind, Component::Path(_)))
+                    {
+                        continue;
+                    }
+                    // A group moves its object, so it takes a root object
+                    // without physics, and one group on it.
+                    if matches!(kind, AddComponent::TargetGroup)
+                        && (owner.parent.is_some()
+                            || owner.components.iter().any(|part| {
+                                matches!(
+                                    part.kind,
+                                    Component::TargetGroup(_)
+                                        | Component::RigidBody { .. }
+                                        | Component::Collider { .. }
+                                        | Component::CharacterController { .. }
+                                )
+                            }))
                     {
                         continue;
                     }
@@ -300,6 +330,15 @@ impl ComponentPicker {
                                 .components
                                 .iter()
                                 .any(|part| matches!(part.kind, Component::TwoBoneIk(_))))
+                    {
+                        continue;
+                    }
+                    // One Look At per bone.
+                    if matches!(kind, AddComponent::LookAt)
+                        && owner
+                            .components
+                            .iter()
+                            .any(|part| matches!(part.kind, Component::LookAt(_)))
                     {
                         continue;
                     }
@@ -378,7 +417,7 @@ impl ComponentPicker {
         // closes it from inside, so the search field also stays usable.
         let config = egui::menu::MenuConfig::find(ui)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-        let (_, popup) = if egui::menu::is_in_menu(ui) {
+        let (button, popup) = if egui::menu::is_in_menu(ui) {
             egui::menu::SubMenuButton::new(label.plain())
                 .config(config)
                 .ui(ui, contents)
@@ -387,6 +426,9 @@ impl ComponentPicker {
                 .config(config)
                 .ui(ui, contents)
         };
+        if label == Text::ComponentAdd {
+            button.on_hover_text(Text::ComponentAddTip.plain());
+        }
         let visible =
             popup.is_some_and(|p| !p.response.should_close()) && add.is_none() && !self.ragdoll;
         // A menu bar opens the popup in a hidden sizing pass. It can drop

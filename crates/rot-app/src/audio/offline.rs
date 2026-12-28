@@ -98,12 +98,35 @@ impl Sink {
         each!(self, device => device.peaks())
     }
 
+    pub(super) fn reductions(&self) -> std::collections::BTreeMap<String, f32> {
+        each!(self, device => device.reductions())
+    }
+
+    pub(super) fn ducks(&self) -> std::collections::BTreeMap<String, f32> {
+        each!(self, device => device.ducks())
+    }
+
     pub(super) fn frame(&mut self, frame: Option<&Arc<AudioFrame>>, listener: Option<AudioPose>) {
         each!(self, device => device.frame(frame, listener))
     }
 
+    pub(super) fn set_motion(
+        &mut self,
+        motion: Option<&Arc<rot_scene::component_audio::AudioMotion>>,
+    ) {
+        each!(self, device => device.set_motion(motion))
+    }
+
     pub(super) fn stop_source(&mut self, id: &str) {
         each!(self, device => device.stop_source(id))
+    }
+
+    pub(super) fn keep_sources(&mut self, kept: &std::collections::BTreeSet<String>) {
+        each!(self, device => device.keep_sources(kept))
+    }
+
+    pub(super) fn source_positions(&self) -> std::collections::BTreeMap<String, (f64, bool)> {
+        each!(self, device => device.source_positions())
     }
 
     pub(super) fn pause_source(&mut self, id: &str) {

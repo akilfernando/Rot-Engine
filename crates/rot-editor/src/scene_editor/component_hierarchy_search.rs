@@ -56,6 +56,7 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::LineRenderer,
         A::TrailRenderer,
         A::TwoBoneIk,
+        A::LookAt,
         A::Vehicle,
         A::UiCanvas,
         A::UiRect,
@@ -89,8 +90,13 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::SpotLight,
         A::ReflectionProbe,
         A::LightProbe,
+        A::LightProbeVolume,
         A::AudioReverbZone,
         A::PostProcessVolume,
+        A::CameraArea,
+        A::ForceVolume,
+        A::Path,
+        A::TargetGroup,
     ]
     .into_iter()
     .map(|kind| kind.instance(String::new()).kind)
@@ -284,11 +290,20 @@ pub(super) struct Search {
     pub(super) query: String,
     revision: Option<u64>,
     pub(super) results: Vec<usize>,
+    /// Matching objects only the running game has: running-scene indices
+    /// listed after `results`.
+    pub(super) runtime_results: Vec<usize>,
+    runtime_generation: Option<u64>,
+    runtime_index: SearchIndex,
+    /// The query the results are for.
+    searched: String,
     active: usize,
     focused_control: Option<egui::Id>,
     pub(super) focus_requested: bool,
     /// The type menu's entries and the revision they were read at.
     menu_types: Option<(u64, Vec<&'static str>)>,
+    /// The results are in Name order (P5B-260).
+    by_name: bool,
 }
 
 impl Search {
@@ -299,6 +314,7 @@ impl Search {
     fn clear(&mut self) {
         self.query.clear();
         self.results.clear();
+        self.runtime_results.clear();
         self.active = 0;
         self.focused_control = None;
     }
@@ -425,6 +441,7 @@ impl ComponentWorkspace {
                             Text::LabelFindObjects.plain(),
                         )
                     });
+                    let edit = edit.on_hover_text(Text::HierarchySearchTip.plain());
                     if !self.hierarchy_search.query.is_empty() {
                         let clear =
                             ui_kit::icon_button(ui, "×", Text::ClearSearch.plain(), None, false);
@@ -452,7 +469,7 @@ impl ComponentWorkspace {
                     let mut chosen = None;
                     let menu = &mut search.menu_types;
                     let combo = egui::ComboBox::from_id_salt("hierarchy_type_filter")
-                        .selected_text(shown)
+                        .selected_text(shown.clone())
                         .width(combo_width)
                         .truncate()
                         .show_ui(ui, |ui| {
@@ -471,9 +488,15 @@ impl ComponentWorkspace {
                             }
                         });
                     focus.restore(ui, &combo.response, false);
+                    ui_kit::name_control(
+                        &combo.response,
+                        egui::Role::ComboBox,
+                        Text::HierarchyTypeFilter.plain(),
+                        Some(&shown),
+                    );
                     let response = combo
                         .response
-                        .on_hover_text(Text::HierarchyTypeFilter.plain());
+                        .on_hover_text(Text::HierarchyTypeFilterTip.plain());
                     if !blocked && response.has_focus() {
                         search.focused_control = Some(response.id);
                     }
@@ -496,16 +519,52 @@ impl ComponentWorkspace {
         let objects = &self.session.scene().objects;
         let (prefab_marks, prefab_files) = (&self.prefab_marks, &self.prefab_files);
         let search = &mut self.hierarchy_search;
-        let changed = edit.changed() || filter_changed || search.revision != Some(revision);
+        let runtime = &self.runtime_rows;
+        let running = runtime.scene().filter(|_| runtime.listing());
+        let generation = running.map(|_| runtime.generation);
+        let name_order = self.hierarchy_name_order.as_ref();
+        let changed = edit.changed()
+            || filter_changed
+            || search.revision != Some(revision)
+            || search.runtime_generation != generation
+            || search.searched != search.query
+            || search.by_name != name_order.is_some();
         if changed {
             self.hierarchy_search_index
                 .update(revision, &self.rows, objects);
             search.results = self.hierarchy_search_index.matches(&search.query).collect();
+            search.runtime_results = match (running, generation) {
+                (Some(scene), Some(generation)) => {
+                    let rows: Vec<_> = runtime.all().iter().map(|&index| (index, 0)).collect();
+                    search
+                        .runtime_index
+                        .update(generation, &rows, &scene.objects);
+                    let mut found: Vec<_> = search.runtime_index.matches(&search.query).collect();
+                    if name_order.is_some() {
+                        super::component_hierarchy_sort::sort_by_name(&mut found, |&index| {
+                            super::component_hierarchy_runtime::display_name(&scene.objects[index])
+                        });
+                    }
+                    found
+                }
+                _ => Vec::new(),
+            };
+            // Results follow the Hierarchy: by name, they come in its order.
+            if let Some(order) = name_order {
+                search
+                    .results
+                    .sort_unstable_by_key(|&index| order.rank[index]);
+            }
+            search.by_name = name_order.is_some();
             search.revision = Some(revision);
+            search.runtime_generation = generation;
+            search.searched.clone_from(&search.query);
             search.active = 0;
         }
+        let authored_count = search.results.len();
+        let total = authored_count + search.runtime_results.len();
 
-        if search.results.is_empty() {
+        if total == 0 {
             ui.weak(Text::HierarchySearchEmpty.plain());
             return true;
         }
@@ -517,7 +576,7 @@ impl ComponentWorkspace {
         if up {
             search.active = search.active.saturating_sub(1);
         } else if down {
-            search.active = (search.active + 1).min(search.results.len() - 1);
+            search.active = (search.active + 1).min(total - 1);
         }
         let mut list = list;
         if changed || previous != search.active {
@@ -530,24 +589,37 @@ impl ComponentWorkspace {
             };
             list = list.vertical_scroll_offset(offset as f32 * extent);
         }
-        let mut reveal = enter.then_some(search.results[search.active]);
+        let mut reveal = enter.then_some(search.active);
         let window_focused = ui.input(|input| input.focused);
-        list.show_rows(ui, result_height, search.results.len(), |ui, range| {
+        list.show_rows(ui, result_height, total, |ui, range| {
             for row in range {
-                let index = search.results[row];
-                let object = &objects[index];
-                let (parents, truncated) = parents_for(index, objects, &self.parents);
+                let (object, (parents, truncated), mark) = match search.results.get(row) {
+                    Some(&index) => (
+                        &objects[index],
+                        parents_for(index, objects, &self.parents),
+                        prefab_marks.row(index, objects, |asset| {
+                            prefab_files.get(asset).map(|file| file.source.as_str())
+                        }),
+                    ),
+                    None => {
+                        let index = search.runtime_results[row - authored_count];
+                        let Some(object) = running.and_then(|scene| scene.objects.get(index))
+                        else {
+                            continue;
+                        };
+                        (object, runtime.parent_names(index), None)
+                    }
+                };
                 let mut breadcrumb = if parents.is_empty() {
                     Text::ComponentSceneRoot.plain().to_owned()
                 } else {
                     let prefix = if truncated { "… / " } else { "" };
                     format!("{prefix}{}", parents.join(" / "))
                 };
-                let mark = prefab_marks.row(index, objects, |asset| {
-                    prefab_files.get(asset).map(|file| file.source.as_str())
-                });
                 if let Some(mark) = mark.as_ref().filter(|mark| !mark.tag.is_empty()) {
                     breadcrumb = format!("{breadcrumb} · {}", mark.tag);
+                } else if row >= authored_count {
+                    breadcrumb = format!("{breadcrumb} · {}", Text::HierarchyRuntimeTag.plain());
                 }
                 let (_, rect) = ui.allocate_space(egui::vec2(ui.available_width(), result_height));
                 let response = ui
@@ -639,13 +711,24 @@ impl ComponentWorkspace {
                     None => response.on_hover_text(hover),
                 };
                 if response.clicked() {
-                    reveal = Some(index);
+                    reveal = Some(row);
                 }
             }
         });
-        if let Some(index) = reveal {
-            let id = objects[index].id.clone();
+        let chosen = reveal.and_then(|row| match self.hierarchy_search.results.get(row) {
+            Some(&index) => Some((objects[index].id.clone(), false)),
+            None => self
+                .hierarchy_search
+                .runtime_results
+                .get(row - authored_count)
+                .and_then(|&index| running?.objects.get(index))
+                .map(|object| (object.id.clone(), true)),
+        });
+        if let Some((id, runtime)) = chosen {
             if self.apply() {
+                if runtime {
+                    self.runtime_rows.focus = Some((id.clone(), true));
+                }
                 self.select_and_reveal_hierarchy(id, ui.ctx());
                 ui.memory_mut(|memory| memory.surrender_focus(input_id));
             }

@@ -39,10 +39,21 @@ fn play(folder: &str, scene: &str) -> Run {
 }
 
 fn play_with(folder: &str, scene: &str, configure: impl FnOnce(&mut PlayerApp)) -> Run {
+    play_edited(folder, scene, |_| {}, configure)
+}
+
+/// [`play_with`] on the scene as `edit` leaves it.
+fn play_edited(
+    folder: &str,
+    scene: &str,
+    edit: impl FnOnce(&mut ComponentScene),
+    configure: impl FnOnce(&mut PlayerApp),
+) -> Run {
     let example = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/content")
         .join(folder);
     let mut scene = ComponentScene::read_project_scene(&example.join(scene)).unwrap();
+    edit(&mut scene);
     let mut app = if example.join("Assets").is_dir() {
         let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
         fs::create_dir_all(&tmp).unwrap();
@@ -88,10 +99,71 @@ fn play_with(folder: &str, scene: &str, configure: impl FnOnce(&mut PlayerApp)) 
         .unwrap()
     };
     app.route_script_logs_to_stderr();
+    if let Some(physics) = project_physics(&example) {
+        app.set_physics_settings(physics);
+    }
+    if let Some(audio) = project_audio(&example) {
+        audio.validate().unwrap();
+        app.set_audio_settings(audio);
+    }
     configure(&mut app);
     let mut run = rot_app::Runtime::new(app, DT).unwrap();
     run.reset().unwrap();
     run
+}
+
+/// A sample scene with its Lua assets baked in.
+fn baked_scene(example: &Path, scene: &str) -> ComponentScene {
+    let mut scene = ComponentScene::read_project_scene(&example.join(scene)).unwrap();
+    // A copy of Assets, so opening the store writes nothing beside the sample.
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&tmp).unwrap();
+    let temp = tempfile::Builder::new()
+        .prefix("reference-sample-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    copy_dir(&example.join("Assets"), &temp.path().join("Assets"));
+    let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let sources = scene
+        .script_asset_ids()
+        .into_iter()
+        .map(|id| {
+            let (info, text) = assets.verify_script(id).unwrap();
+            let file = ScriptFile {
+                asset_id: id.to_owned(),
+                path: info.source.clone(),
+                text: text.to_string(),
+            };
+            (id.to_owned(), file)
+        })
+        .collect();
+    scene.bake_script_assets(sources).unwrap();
+    scene
+}
+
+/// The project's collision and Sorting Layers, as a build carries them.
+fn project_physics(example: &Path) -> Option<rot_scene::physics_settings::PhysicsSettings> {
+    project_settings(example)?.physics
+}
+
+/// The project's audio buses, as a build carries them.
+fn project_audio(example: &Path) -> Option<rot_scene::audio_mixer::AudioMixerSettings> {
+    project_settings(example)?.audio
+}
+
+#[derive(serde::Deserialize)]
+struct ProjectSettings {
+    #[serde(default)]
+    physics: Option<rot_scene::physics_settings::PhysicsSettings>,
+    #[serde(default)]
+    audio: Option<rot_scene::audio_mixer::AudioMixerSettings>,
+}
+
+fn project_settings(example: &Path) -> Option<ProjectSettings> {
+    let example = example.canonicalize().unwrap();
+    let text = fs::read_to_string(example.join(".rot-project.json")).ok()?;
+    Some(serde_json::from_str(&text).unwrap())
 }
 
 fn game(run: &Run) -> &rot_behavior::Runtime {
@@ -328,10 +400,8 @@ fn guard_patrol_tree_sample_chases_what_it_sees_and_loses_it_behind_the_wall() {
         &fs::read(example.join("guard-patrol-tree.scene.play-check.json")).unwrap(),
     )
     .unwrap();
-    let scene = ComponentScene::read_json(
-        fs::File::open(example.join("guard-patrol-tree.scene.json")).unwrap(),
-    )
-    .unwrap();
+    // With its Assets script baked in, as a build has it.
+    let scene = baked_scene(&example, "guard-patrol-tree.scene.json");
     let report = rot_behavior::play_check::run_component(
         &scene,
         &case,
@@ -344,6 +414,41 @@ fn guard_patrol_tree_sample_chases_what_it_sees_and_loses_it_behind_the_wall() {
         rot_behavior::play_check::Status::Passed,
         "{report:?}"
     );
+}
+
+#[test]
+fn guard_patrol_tree_sample_counts_its_patrol_rounds_in_a_script_task() {
+    // README: the Script Task after the second Wait adds one to rounds
+    // each time the guard finishes a patrol of both posts.
+    let mut run = play("guard-patrol", "guard-patrol-tree.scene.json");
+    let rounds = |run: &Run| {
+        game(run).behavior_tree_states()["guard-tree"]
+            .blackboard
+            .iter()
+            .find(|(name, _, _)| name == "rounds")
+            .and_then(|(_, _, value)| value.clone())
+    };
+    let zero = Some(rot_scene::behavior_tree::BlackboardValue::Number(0.0));
+    assert_eq!(rounds(&run), zero);
+    let mut counted = None;
+    for tick in 0..ticks(24.0) {
+        run.step().unwrap();
+        assert!(
+            game(&run).script_logs().is_empty(),
+            "{:?}",
+            game(&run).script_logs()
+        );
+        if counted.is_none() && rounds(&run) != zero {
+            counted = Some(tick);
+        }
+    }
+    // The chase at seven seconds breaks the first round; the guard
+    // finishes one once it is back on patrol.
+    assert!(counted.is_some(), "no round counted");
+    let Some(rot_scene::behavior_tree::BlackboardValue::Number(count)) = rounds(&run) else {
+        panic!("rounds is not a number");
+    };
+    assert!(count >= 1.0 && count.fract() == 0.0, "{count}");
 }
 
 #[test]
@@ -413,6 +518,112 @@ fn screen_color_sample_switch_asks_for_the_stock_view() {
 }
 
 #[test]
+fn screen_color_sample_outline_reads_neighbours_and_time_then_switches() {
+    use rot_app::creation::{BuildScene, SceneCatalog};
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/screen-color");
+    let catalog = SceneCatalog::new(vec![
+        BuildScene {
+            scene_id: "outline-preview".into(),
+            file: "outline.scene.json".into(),
+            manifest: "app.json".into(),
+        },
+        BuildScene {
+            scene_id: "stock-preview".into(),
+            file: "stock.scene.json".into(),
+            manifest: "scenes/1/app.json".into(),
+        },
+    ])
+    .unwrap();
+    let root = rot_app::ResourceRoot::new(example.canonicalize().unwrap()).unwrap();
+    let mut run = play_with("screen-color", "outline.scene.json", |app| {
+        app.set_catalog(root, catalog)
+    });
+    step(&mut run, 1);
+    // The game plays the outline shader: four neighbour taps and the clock.
+    let scene = game(&run).component_scene().unwrap();
+    let source = scene
+        .screen_color
+        .as_deref()
+        .expect("the outline view has a shader");
+    assert!(source.contains("time: f32) -> vec3<f32>"), "{source}");
+    assert_eq!(source.matches("scene_color(uv").count(), 4, "{source}");
+    let shapes = scene
+        .objects
+        .iter()
+        .filter(|object| ["Crate", "Ball", "Pillar"].contains(&object.name.as_str()))
+        .count();
+    assert_eq!(shapes, 3, "the shapes the outline traces");
+    run.app_mut()
+        .dispatch_game_ui(UiInput::Click("switch".into()), Default::default())
+        .unwrap();
+    run.app_mut().collect_scene_request();
+    assert_eq!(run.app().queued_load.as_deref(), Some("stock.scene.json"));
+}
+
+#[test]
+fn screen_color_sample_depth_view_fogs_by_distance_and_outlines_in_its_second_camera() {
+    use rot_app::creation::{BuildScene, SceneCatalog};
+    use rot_scene::camera_post::CameraPostProcessing;
+    use rot_scene::component_scene::Component;
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/screen-color");
+    let catalog = SceneCatalog::new(vec![
+        BuildScene {
+            scene_id: "depth-preview".into(),
+            file: "depth.scene.json".into(),
+            manifest: "app.json".into(),
+        },
+        BuildScene {
+            scene_id: "stock-preview".into(),
+            file: "stock.scene.json".into(),
+            manifest: "scenes/1/app.json".into(),
+        },
+    ])
+    .unwrap();
+    let root = rot_app::ResourceRoot::new(example.canonicalize().unwrap()).unwrap();
+    let mut run = play_with("screen-color", "depth.scene.json", |app| {
+        app.set_catalog(root, catalog)
+    });
+    step(&mut run, 1);
+    // The scene's shader fogs by distance; the second camera draws its own
+    // outline from depth. rot-render's sample test checks both compile.
+    let scene = game(&run).component_scene().unwrap();
+    let fog = scene.screen_color.as_deref().expect("the scene's shader");
+    assert!(fog.contains("scene_depth(uv)"), "{fog}");
+    let own: Vec<_> = scene
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .filter_map(|component| match &component.kind {
+            Component::Camera {
+                post_processing: CameraPostProcessing::Own(own),
+                ..
+            } => own
+                .screen_color()
+                .map(|source| (component.id.as_str(), source.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(own.len(), 1, "one camera has a shader of its own");
+    let (camera, outline) = &own[0];
+    assert_eq!(*camera, "outline-camera-camera");
+    assert!(outline.contains("scene_position(uv)"), "{outline}");
+    // Both cameras draw side by side, and the frame carries the outline
+    // camera's choice for its view.
+    let frame = game(&run).draw_frame();
+    assert!(frame.has_screen_camera_outputs());
+    let looks = frame.hierarchy().unwrap().camera_looks();
+    assert!(matches!(
+        rot_scene::camera_post::look_of(looks, "outline-camera-camera"),
+        Some(CameraPostProcessing::Own(own)) if own.screen_color() == Some(outline)
+    ));
+    run.app_mut()
+        .dispatch_game_ui(UiInput::Click("switch".into()), Default::default())
+        .unwrap();
+    run.app_mut().collect_scene_request();
+    assert_eq!(run.app().queued_load.as_deref(), Some("stock.scene.json"));
+}
+
+#[test]
 fn beacon_workshop_sample_rolls_the_cart_into_the_kiln_room() {
     // The kiln's baked Light Probe, as the built game draws it.
     let kiln_light = |run: &Run, point: [f32; 3]| {
@@ -421,22 +632,67 @@ fn beacon_workshop_sample_rolls_the_cart_into_the_kiln_room() {
         assert_eq!(probes.len(), 1, "the kiln Light Probe ships baked");
         probes[0].weight_at(point)
     };
+    // How fully the kiln room's Light Probe Volume lights a point: 1 inside
+    // its box, easing to 0 over its blend distance outside.
+    let room_light = |run: &Run, point: [f32; 3]| {
+        let frame = game(run).draw_frame();
+        let volumes = frame.hierarchy().unwrap().light_probe_volumes();
+        assert_eq!(volumes.len(), 1, "the kiln Light Probe Volume ships baked");
+        volumes[0].weight_at(point)
+    };
     let mut run = play("beacon-workshop", "workshop.scene.json");
+    // The room is Static and ships its baked lighting.
+    let frame = game(&run).draw_frame();
+    let rows = frame.hierarchy().unwrap().static_rows();
+    assert!(rows.has_baked(), "the workshop draws its baked lighting");
+    let texture = rows.texture().unwrap();
+    let baked = run.app().content.textures().get(texture).cloned().unwrap();
+    assert_eq!(baked.format, rot_assets::TextureFormat::Rgba16Float);
+    // The volume's baked file ships too: 19 texels for each of its probes.
+    let volume = frame.hierarchy().unwrap().light_probe_volumes()[0].clone();
+    let file = run.app().content.textures().get(&volume.texture).cloned();
+    let file = file.expect("the volume's baked file");
+    assert_eq!(file.format, rot_assets::TextureFormat::Rgba16Float);
+    let probes = volume.probes.iter().product::<u32>() as usize;
+    assert!(
+        file.mips[0].bytes.len() >= probes * 19 * 8,
+        "{probes} probes"
+    );
+    // The Chrome Beacon's centre, 1.03 m above the cart: the renderer
+    // lights each mesh from the centre of its bounds.
+    let globe = |run: &Run| {
+        let [x, y, z] = at(run, "cart");
+        [x, y + 1.03, z]
+    };
     let start = at(&run, "cart");
-    assert_eq!(kiln_light(&run, start), 0.0, "the yard has the sky's light");
-    // Hold D for three seconds at three metres a second.
+    assert_eq!(
+        kiln_light(&run, globe(&run)),
+        0.0,
+        "the yard has the sky's light"
+    );
+    assert_eq!(room_light(&run, start), 0.0, "the yard has the sky's light");
+    // Hold D for three seconds at three metres a second. On the way the
+    // cart passes the kiln probe at the furnace window.
+    let mut strongest: f32 = 0.0;
     for _ in 0..ticks(3.0) {
         step_input(&mut run, axes(&[("move_x", 1.0)]));
+        strongest = strongest.max(kiln_light(&run, globe(&run)));
     }
+    assert_eq!(strongest, 1.0, "the cart passes through the kiln probe");
     let end = at(&run, "cart");
     assert_eq!(
-        kiln_light(&run, end),
-        1.0,
-        "the kiln room's light at {end:?}"
+        kiln_light(&run, globe(&run)),
+        0.0,
+        "past the kiln probe at {end:?}"
     );
-    // The cart rolls past the probe's centre (X 2.8) into the kiln room
+    assert_eq!(
+        room_light(&run, globe(&run)),
+        1.0,
+        "the room's light at {end:?}"
+    );
+    // The cart rolls past the probe's centre (X 3.2) into the kiln room
     // and stops at the east Track Stop (X 5.63).
-    assert!((2.8..5.63).contains(&end[0]), "{start:?} -> {end:?}");
+    assert!((4.4..5.63).contains(&end[0]), "{start:?} -> {end:?}");
     assert!(
         (end[1] - start[1]).abs() < 0.1,
         "stays on the track: {end:?}"
@@ -475,6 +731,59 @@ fn belt_crossing_sample_courier_crosses_both_conveyors_to_receiving() {
         text(&run, "status-ui_text").as_deref(),
         Some("Delivery received")
     );
+}
+
+#[test]
+fn belt_crossing_sample_crates_share_one_graph_in_two_colours() {
+    use rot_scene::MaterialNodeKind;
+    let run = play("belt-crossing", "loading-bay.scene.json");
+    let scene = game(&run).component_scene().unwrap();
+    let material = |id: &str| &scene.materials[id];
+    let (red, teal) = (
+        material("material-belt-crossing-red-crate"),
+        material("material-belt-crossing-teal-crate"),
+    );
+    // One graph and one shader, with a Color parameter each instance sets.
+    assert_eq!(red.surface_shader, teal.surface_shader);
+    let shader = red.surface_shader.as_deref().expect("the graph compiles");
+    assert!(shader.contains("paint: vec3<f32>"), "{shader}");
+    assert_eq!(red.shader_parameters["paint"], [0.72, 0.12, 0.08, 0.0]);
+    assert_eq!(teal.shader_parameters["paint"], [0.08, 0.48, 0.52, 0.0]);
+    // Its Stripe Mask function places Belt Scroll.
+    let graph = red.material_graph.as_ref().unwrap().authored();
+    let inner: Vec<_> = graph
+        .nodes
+        .iter()
+        .filter_map(|node| match &node.kind {
+            MaterialNodeKind::Function { function, body, .. }
+                if function == "matfn-belt-crossing-stripe-mask" =>
+            {
+                Some(body)
+            }
+            _ => None,
+        })
+        .flat_map(|body| &body.nodes)
+        .filter_map(|node| match &node.kind {
+            MaterialNodeKind::Function { function, .. } => Some(function.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(inner, ["matfn-belt-crossing-belt-scroll"]);
+    let painted = |id: &str| {
+        scene
+            .objects
+            .iter()
+            .filter(|object| {
+                object.components.iter().any(|component| {
+                    matches!(&component.kind,
+                        rot_scene::component_scene::Component::MeshRenderer { material, .. }
+                            if material.as_deref() == Some(id))
+                })
+            })
+            .count()
+    };
+    assert_eq!(painted("material-belt-crossing-red-crate"), 1);
+    assert_eq!(painted("material-belt-crossing-teal-crate"), 2);
 }
 
 #[test]
@@ -536,6 +845,86 @@ fn runner_wave_sample_masks_the_wave_to_the_right_arm() {
         rotation(&waving, LEFT_UP_LEG),
         rotation(&plain, LEFT_UP_LEG)
     );
+}
+
+#[test]
+fn retarget_sample_points_both_characters_limbs_the_same_way() {
+    // (Runner bone, its child, Mannequin bone, its child), by object name.
+    const LIMBS: [(&str, &str, &str, &str); 4] = [
+        ("LeftArm", "LeftForeArm", "upperarm_l", "lowerarm_l"),
+        ("RightArm", "RightForeArm", "upperarm_r", "lowerarm_r"),
+        ("LeftUpLeg", "LeftLeg", "thigh_l", "calf_l"),
+        ("RightUpLeg", "RightLeg", "thigh_r", "calf_r"),
+    ];
+    let direction = |game: &rot_behavior::Runtime, from: &str, to: &str| {
+        let scene = game.component_scene().unwrap();
+        let index = |name: &str| {
+            let found: Vec<_> = scene
+                .objects
+                .iter()
+                .enumerate()
+                .filter(|(_, object)| object.name == name)
+                .collect();
+            assert_eq!(found.len(), 1, "one {name}");
+            found[0].0
+        };
+        let world = game.world_matrices().unwrap();
+        (world[index(to)].w_axis.truncate() - world[index(from)].w_axis.truncate()).normalize()
+    };
+    // The Runner's limb directions, once each pair points the same way.
+    let check = |game: &rot_behavior::Runtime, route: &str| {
+        LIMBS.map(|(bone, child, other, other_child)| {
+            let runner = direction(game, bone, child);
+            let mannequin = direction(game, other, other_child);
+            let degrees = runner.angle_between(mannequin).to_degrees();
+            assert!(
+                degrees < 1.0,
+                "{route}: {bone} points {runner} and {other} {mannequin}, {degrees}° apart"
+            );
+            eprintln!("{route}: {bone} and {other} are {degrees:.4}° apart");
+            runner
+        })
+    };
+
+    // The built game's player, from the imported project.
+    let mut run = play("retarget", "retarget.scene.json");
+    while run.tick() < ticks(0.25) {
+        run.step().unwrap();
+    }
+    let earlier = check(game(&run), "player at 0.25 s");
+    while run.tick() < ticks(0.5) {
+        run.step().unwrap();
+    }
+    let later = check(game(&run), "player");
+    // The Run clip swings the limbs in between.
+    let moved = earlier
+        .iter()
+        .zip(&later)
+        .map(|(a, b)| a.angle_between(*b).to_degrees())
+        .fold(0.0, f64::max);
+    eprintln!("the limbs moved up to {moved:.1}° from 0.25 s to 0.5 s");
+    assert!(moved > 10.0, "the limbs moved {moved}°");
+
+    // Editor Play steps the same scene in the behaviour engine with the
+    // clips the editor's asset snapshot holds.
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/retarget");
+    let scene = ComponentScene::read_project_scene(&example.join("retarget.scene.json")).unwrap();
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&tmp).unwrap();
+    let temp = tempfile::Builder::new()
+        .prefix("reference-sample-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    copy_dir(&example.join("Assets"), &temp.path().join("Assets"));
+    let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default()).unwrap();
+    engine.set_clips(rot_behavior::decode_clips(&assets.clip_snapshots()).unwrap());
+    let mut editor = engine.reset_component(&scene, 0).unwrap();
+    for _ in 0..ticks(0.5) {
+        engine.step(&mut editor).unwrap();
+    }
+    check(&editor, "editor Play");
 }
 
 #[test]
@@ -784,6 +1173,88 @@ fn root_motion_directions_sample_blends_on_two_parameters_with_breathing_added()
 }
 
 #[test]
+fn root_motion_climb_sample_reaches_its_ledge_the_same_in_editor_play_and_the_player() {
+    // examples/content/root-motion/climb.scene.json: the figure starts at
+    // (0, 0, -1). Its Climb layer walks 0.4 m, rises 0.52 m in place, walks
+    // 1 m on over the 0.5 m ledge and stands; Assets/climb.lua turns the
+    // layer off after 140 ticks.
+    let walker = |runtime: &rot_behavior::Runtime| {
+        let scene = runtime.component_scene().unwrap();
+        let index = scene.objects.iter().position(|o| o.id == "walker").unwrap();
+        runtime.component_transforms().unwrap()[index].translation
+    };
+    let checkpoints = [0.5, 1.3, 3.0];
+    let mut run = play("root-motion", "climb.scene.json");
+    let mut player = Vec::new();
+    for seconds in checkpoints {
+        while run.tick() < ticks(seconds) {
+            run.step().unwrap();
+        }
+        player.push(walker(game(&run)));
+    }
+    let [floor, risen, ledge] = [player[0], player[1], player[2]];
+    assert!(
+        floor[1].abs() < 0.03 && (floor[2] + 0.6).abs() < 0.03,
+        "{floor:?}"
+    );
+    assert!(
+        (risen[1] - 0.52).abs() < 0.03 && (risen[2] + 0.6).abs() < 0.03,
+        "{risen:?}"
+    );
+    assert!(
+        (0.48..0.56).contains(&ledge[1]) && (ledge[2] - 0.4).abs() < 0.03,
+        "on the ledge: {ledge:?}"
+    );
+
+    // Editor Play steps the same scene in the behaviour engine.
+    let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/root-motion")
+        .canonicalize()
+        .unwrap();
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&tmp).unwrap();
+    let project = tempfile::Builder::new()
+        .prefix("climb-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    copy_dir(&example.join("Assets"), &project.path().join("Assets"));
+    let (assets, issues) = rot_assets::AssetStore::open_project(project.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let mut scene = ComponentScene::read_project_scene(&example.join("climb.scene.json")).unwrap();
+    let sources = scene
+        .script_asset_ids()
+        .into_iter()
+        .map(|id| {
+            let (info, text) = assets.verify_script(id).unwrap();
+            let file = ScriptFile {
+                asset_id: id.to_owned(),
+                path: info.source.clone(),
+                text: text.to_string(),
+            };
+            (id.to_owned(), file)
+        })
+        .collect();
+    scene.bake_script_assets(sources).unwrap();
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default()).unwrap();
+    engine.set_clips(rot_behavior::decode_clips(&assets.clip_snapshots()).unwrap());
+    let mut editor = engine.reset_component(&scene, 0).unwrap();
+    let mut tick = 0;
+    for (seconds, expected) in checkpoints.into_iter().zip(&player) {
+        while tick < ticks(seconds) {
+            engine.step(&mut editor).unwrap();
+            tick += 1;
+        }
+        let at = walker(&editor);
+        // The controller settles onto the ledge within 0.1 mm differently
+        // in the two; the clip's travel itself matches to 1e-6.
+        assert!(
+            (0..3).all(|axis| (at[axis] - expected[axis]).abs() < 1e-3),
+            "editor Play at {seconds} s: {at:?}, the player: {expected:?}"
+        );
+    }
+}
+
+#[test]
 fn two_bone_ik_sample_keeps_the_hand_on_the_swinging_lever() {
     let position = |run: &Run, id: &str| {
         let scene = game(run).component_scene().unwrap();
@@ -812,6 +1283,110 @@ fn two_bone_ik_sample_keeps_the_hand_on_the_swinging_lever() {
     let line = (position(&run, "lever-grip") - shoulder).normalize();
     let off = (elbow - shoulder) - line * (elbow - shoulder).dot(line);
     assert!(off.z < 0.0, "the elbow points back: {off}");
+}
+
+#[test]
+fn two_bone_ik_sample_head_follows_the_ball_and_the_feet_stand_on_step_and_ramp() {
+    use rot_scene::component_scene::Component;
+    const HEAD: &str = "runner-rig-node-29";
+    const HIPS: &str = "runner-rig-node-3";
+    const FEET: [&str; 2] = ["runner-rig-node-6", "runner-rig-node-11"];
+    // The origin and the unit X, Y and Z axes of an object, in the world.
+    let world = |run: &Run, id: &str| {
+        let scene = game(run).component_scene().unwrap();
+        let index = scene.objects.iter().position(|o| o.id == id).unwrap();
+        let matrix = game(run).world_matrices().unwrap()[index];
+        let axis = |column: [f64; 3]| {
+            let length = column.iter().map(|value| value * value).sum::<f64>().sqrt();
+            column.map(|value| value / length)
+        };
+        (
+            matrix.w_axis.truncate().to_array(),
+            [
+                axis(matrix.x_axis.truncate().to_array()),
+                axis(matrix.y_axis.truncate().to_array()),
+                axis(matrix.z_axis.truncate().to_array()),
+            ],
+        )
+    };
+    // The same sample with no Stick to Ground: the clip's feet.
+    let mut animated = play_edited(
+        "two-bone-ik",
+        "look-and-stand.scene.json",
+        |scene| {
+            for object in &mut scene.objects {
+                for component in &mut object.components {
+                    if let Component::TwoBoneIk(ik) = &mut component.kind {
+                        ik.stick_to_ground = None;
+                    }
+                }
+            }
+        },
+        |_| {},
+    );
+    let mut run = play("two-bone-ik", "look-and-stand.scene.json");
+    // The ground under a point: the Step's top on the left; the Ramp's top,
+    // turned `TILT` about X through (0, -0.05, 0), on the right.
+    const TILT: f64 = -0.22;
+    let surface = |side: usize, z: f64| {
+        if side == 0 {
+            0.08
+        } else {
+            -0.05 - TILT.tan() * z
+        }
+    };
+    // `v` turned by `TILT` about X: how Match Rotation tilts a foot there.
+    let tilted = |v: [f64; 3]| {
+        let (sin, cos) = TILT.sin_cos();
+        [v[0], v[1] * cos - v[2] * sin, v[1] * sin + v[2] * cos]
+    };
+    let close =
+        |a: [f64; 3], b: [f64; 3], within: f64| (0..3).all(|i| (a[i] - b[i]).abs() < within);
+    let (mut on_target, mut counted) = (0, 0);
+    let (mut left, mut right) = (f64::MAX, f64::MIN);
+    while run.tick() < ticks(8.0) {
+        run.step().unwrap();
+        animated.step().unwrap();
+        let tick = run.tick();
+        for (side, foot) in FEET.into_iter().enumerate() {
+            let (at, axes) = world(&run, foot);
+            let (clip, clip_axes) = world(&animated, foot);
+            assert!(clip[1] < 0.15, "tick {tick}: the clip lifts {foot}");
+            // The ankle stands as high over its surface as the clip holds
+            // it over the runner's own ground, straight above the clip's.
+            let over = at[1] - surface(side, at[2]);
+            assert!(
+                (over - clip[1]).abs() < 2e-3 && (at[0] - clip[0]).hypot(at[2] - clip[2]) < 2e-3,
+                "tick {tick}: {foot} at {at:?}, the clip's at {clip:?}"
+            );
+            for (axis, clip_axis) in axes.into_iter().zip(clip_axes) {
+                let expected = if side == 0 {
+                    clip_axis
+                } else {
+                    tilted(clip_axis)
+                };
+                assert!(close(axis, expected, 1e-3), "tick {tick}: {foot} {axis:?}");
+            }
+        }
+        // The hips went down by the right foot's drop down the ramp.
+        let drop = world(&animated, HIPS).0[1] - world(&run, HIPS).0[1];
+        let ramp = -surface(1, world(&animated, FEET[1]).0[2]);
+        assert!((drop - ramp).abs() < 2e-3, "tick {tick}: {drop} {ramp}");
+        if tick > ticks(1.0) {
+            let (head, [_, _, facing]) = world(&run, HEAD);
+            let ball = world(&run, "ball").0;
+            let to: Vec<f64> = (0..3).map(|i| ball[i] - head[i]).collect();
+            let length = to.iter().map(|value| value * value).sum::<f64>().sqrt();
+            let cos = (0..3).map(|i| facing[i] * to[i] / length).sum::<f64>();
+            counted += 1;
+            on_target += usize::from(cos.clamp(-1.0, 1.0).acos().to_degrees() < 8.0);
+            let heading = facing[0].atan2(facing[2]).to_degrees();
+            left = left.min(heading);
+            right = right.max(heading);
+        }
+    }
+    assert!(on_target * 10 >= counted * 8, "{on_target} of {counted}");
+    assert!(right - left > 90.0, "the head turned {left}..{right}");
 }
 
 #[test]
@@ -1079,6 +1654,43 @@ fn graphics_settings_sample_window_rows_ask_for_a_window_and_keep_the_choice() {
 }
 
 #[test]
+fn graphics_settings_sample_steps_through_the_anti_aliasing_choices() {
+    use rot_scene::AntiAliasing;
+    let mut run = play("graphics-settings", "settings.scene.json");
+    step(&mut run, 1);
+    let drawn = |run: &Run| {
+        game(run)
+            .draw_frame()
+            .post_process()
+            .cloned()
+            .unwrap_or_default()
+            .anti_aliasing
+    };
+    assert_eq!(
+        text(&run, "anti-aliasing-text").as_deref(),
+        Some("Anti-Aliasing: MSAA 4x")
+    );
+    assert_eq!(drawn(&run), AntiAliasing::Msaa4x);
+    for (label, choice) in [
+        ("MSAA 2x", AntiAliasing::Msaa2x),
+        ("FXAA", AntiAliasing::Fxaa),
+        ("TAA", AntiAliasing::Taa),
+        ("Off", AntiAliasing::Off),
+        ("MSAA 4x", AntiAliasing::Msaa4x),
+    ] {
+        run.app_mut()
+            .dispatch_game_ui(UiInput::Click("anti-aliasing".into()), Default::default())
+            .unwrap();
+        step(&mut run, 1);
+        assert_eq!(
+            text(&run, "anti-aliasing-text").as_deref(),
+            Some(format!("Anti-Aliasing: {label}").as_str())
+        );
+        assert_eq!(drawn(&run), choice, "{label}");
+    }
+}
+
+#[test]
 fn post_volumes_sample_changes_the_look_as_the_camera_enters_the_hall() {
     let mut run = play("post-volumes", "courtyard.scene.json");
     // What the Game camera draws: the frame's settings with the volumes
@@ -1156,6 +1768,19 @@ fn camera_looks_sample_greys_the_right_view_and_keeps_the_left() {
         ["right-camera"],
         "the right view is a split region"
     );
+    // Culling Layers: the right view hides Marker, where the green block
+    // is; the left view draws it, and both draw the other blocks.
+    let culling = frame.hierarchy().unwrap().camera_culling();
+    let layers = frame.object_layers().expect("the project's layers");
+    let hides = |camera: &str, object: &str| {
+        let hidden = rot_scene::camera_culling::hidden_of(culling, Some(camera));
+        layers.hides(hidden, object)
+    };
+    assert!(hides("right-camera", "green-block"));
+    assert!(!hides("left-camera", "green-block"));
+    for block in ["red-block", "blue-block", "floor"] {
+        assert!(!hides("right-camera", block) && !hides("left-camera", block));
+    }
 }
 
 #[test]
@@ -1246,6 +1871,37 @@ fn graded_look_turn_sample_swings_its_camera_with_motion_blur() {
         .windows(2)
         .all(|pair| ((pair[1] - pair[0]) * 60.0 - 1.0).abs() < 1.0e-3));
     assert_eq!(turn(), (yaws, times));
+}
+
+#[test]
+fn graded_look_moving_sample_slides_its_block_past_a_still_camera() {
+    let slide = || {
+        let mut run = play("graded-look", "moving.scene.json");
+        let blur = game(&run).draw_frame().post_process().unwrap().motion_blur;
+        assert_eq!(blur.strength, 1.0);
+        let mut cameras = Vec::new();
+        let mut xs = Vec::new();
+        for _ in 0..ticks(4.0) {
+            run.step().unwrap();
+            let camera = game(&run).draw_frame().transform_camera().unwrap();
+            cameras.push((camera.eye, camera.forward));
+            xs.push(at(&run, "block")[0]);
+        }
+        (cameras, xs)
+    };
+    let (cameras, xs) = slide();
+    // The camera holds still, so only the block's own motion blurs.
+    assert!(cameras.iter().all(|camera| *camera == cameras[0]));
+    // It slides 1.8 m each way, 5.4 m a second through the middle: 0.09 m
+    // a tick, a blur of about 23 pixels at 1080 lines 5 m away.
+    let widest = xs.iter().fold(0_f32, |most, x| most.max(x.abs()));
+    assert!((widest - 1.8).abs() < 0.01, "{widest}");
+    let fastest = xs
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .fold(0_f32, f32::max);
+    assert!((fastest - 0.09).abs() < 0.001, "{fastest}");
+    assert_eq!(slide(), (cameras, xs), "a second run is identical");
 }
 
 #[test]
@@ -1345,13 +2001,59 @@ struct HarborRender {
     commands: Vec<(u64, rot_scene::component_audio::AudioCommand)>,
     /// The Audio Reverb Zone's reverb for SFX at the listener, each tick.
     zone: Vec<Option<f32>>,
+    /// A hash of the game's state after each tick: every transform, the
+    /// sound commands and cues, and each bus's level, volume and fade.
+    states: Vec<u64>,
 }
 
 fn render_harbor(seconds: f64) -> HarborRender {
+    render_harbor_with(seconds, |_| {}, true)
+}
+
+/// The game's state after a tick, hashed: what scripts, saves and other
+/// players can see. The mixer's authored effects, Ducks among them, are
+/// left out; their levels are not.
+fn state_hash(game: &rot_behavior::Runtime) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    format!("{:?}", game.component_transforms()).hash(&mut hasher);
+    if let Some(batch) = game.audio_batch() {
+        format!("{:?}{:?}", batch.commands, batch.cues).hash(&mut hasher);
+    }
+    let mixer = game.audio_mixer();
+    for bus in &mixer.settings.buses {
+        format!("{} {} {}", bus.id, bus.volume, mixer.level(&bus.id)).hash(&mut hasher);
+    }
+    format!("{:?} {}", mixer.fades, mixer.paused).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Harbor Bell with its mixer changed by `audio`, rendered offline as the
+/// player feeds its output, or with no output at all when `sound` is false.
+fn render_harbor_with(
+    seconds: f64,
+    audio: impl FnOnce(&mut rot_scene::audio_mixer::AudioMixerSettings),
+    sound: bool,
+) -> HarborRender {
+    render_harbor_edited(seconds, |_| {}, audio, sound)
+}
+
+/// [`render_harbor_with`] on the scene as `edit` leaves it.
+fn render_harbor_edited(
+    seconds: f64,
+    edit: impl FnOnce(&mut ComponentScene),
+    audio: impl FnOnce(&mut rot_scene::audio_mixer::AudioMixerSettings),
+    sound: bool,
+) -> HarborRender {
     use rot_app::audio::{Output, OutputStatus, OFFLINE_SAMPLE_RATE};
     let sounds = harbor_sounds();
-    let mut run = play_with("harbor-bell", "harbor-bell.scene.json", |app| {
-        app.set_sounds(sounds.clone())
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/harbor-bell");
+    let mut settings = project_audio(&example).unwrap();
+    audio(&mut settings);
+    settings.validate().unwrap();
+    let mut run = play_edited("harbor-bell", "harbor-bell.scene.json", edit, |app| {
+        app.set_sounds(sounds.clone());
+        app.set_audio_settings(settings);
     });
     let mut output = Output::offline(sounds);
     let per_tick = (f64::from(OFFLINE_SAMPLE_RATE) * DT.as_secs_f64()) as usize;
@@ -1359,32 +2061,20 @@ fn render_harbor(seconds: f64) -> HarborRender {
         samples: Vec::new(),
         commands: Vec::new(),
         zone: Vec::new(),
+        states: Vec::new(),
     };
     for tick in 0..=ticks(seconds) {
         if tick > 0 {
             run.step().unwrap();
         }
         let game = game(&run);
+        rendered.states.push(state_hash(game));
         // The player's own wiring, as in `live_step_committed`.
         let frame = game.draw_frame();
-        output.frame(frame, std::time::Instant::now());
-        output.set_mixer(
-            game.audio_mixer(),
-            game.ui_session().paused || game.time_scale() == 0.0,
-        );
-        output.pause(false);
         if let Some(batch) = game.audio_batch() {
             rendered
                 .commands
                 .extend(batch.commands.iter().map(|command| (tick, command.clone())));
-            output.consume_frame(
-                batch.commit_revision,
-                &batch.commands,
-                batch
-                    .cues
-                    .iter()
-                    .map(|cue| (cue.asset_id.as_str(), cue.gain, cue.pan, cue.position)),
-            );
         }
         let listener = frame.audio_listener(std::time::Instant::now());
         let zones = frame.audio().map_or(&[][..], |audio| &audio.zones);
@@ -1397,12 +2087,139 @@ fn render_harbor(seconds: f64) -> HarborRender {
             .get("sfx")
             .copied(),
         );
+        if !sound {
+            continue;
+        }
+        output.frame(frame, std::time::Instant::now());
+        output.set_mixer(
+            game.audio_mixer(),
+            game.ui_session().paused || game.time_scale() == 0.0,
+        );
+        output.pause(false);
+        if let Some(batch) = game.audio_batch() {
+            output.consume_frame(
+                batch.commit_revision,
+                &batch.commands,
+                batch
+                    .cues
+                    .iter()
+                    .map(|cue| (cue.asset_id.as_str(), cue.gain, cue.pan, cue.position)),
+            );
+        }
         rendered.samples.extend(output.render(per_tick));
     }
-    assert_ne!(output.status(), OutputStatus::Unavailable);
+    if sound {
+        assert_ne!(output.status(), OutputStatus::Unavailable);
+    }
     // The player's own output stays closed: the host is not running.
     assert_eq!(run.app_mut().audio.status(), OutputStatus::Idle);
     rendered
+}
+
+#[test]
+fn harbor_bell_plays_the_same_ticks_with_or_without_its_duck_and_with_no_sound() {
+    // Music ducks under Voice, where the bell rings at startup.
+    let no_duck = |audio: &mut rot_scene::audio_mixer::AudioMixerSettings| {
+        let music = audio
+            .buses
+            .iter_mut()
+            .find(|bus| bus.id == "music")
+            .unwrap();
+        assert!(music.duck.is_some(), "the sample's Duck");
+        music.duck = None;
+    };
+    let ducked = render_harbor_with(4.0, |_| {}, true);
+    let plain = render_harbor_with(4.0, no_duck, true);
+    let silent = render_harbor_with(4.0, |_| {}, false);
+    let differing = ducked
+        .samples
+        .iter()
+        .zip(&plain.samples)
+        .filter(|(a, b)| a.to_bits() != b.to_bits())
+        .count();
+    eprintln!(
+        "duck: {} ticks hashed, {differing} of {} samples differ with the Duck",
+        ducked.states.len(),
+        ducked.samples.len()
+    );
+    assert!(differing > 0, "the Duck is heard");
+    assert_eq!(ducked.states, plain.states, "the Duck changes no state");
+    assert_eq!(ducked.states, silent.states, "nor does having no sound");
+    assert!(silent.samples.is_empty());
+}
+
+#[test]
+fn harbor_bell_plays_the_same_ticks_with_doppler_and_occlusion_on_or_off_and_with_no_sound() {
+    use rot_scene::component_scene::Component;
+    let mut found = (false, false);
+    let off = |scene: &mut ComponentScene| {
+        for component in scene.objects.iter_mut().flat_map(|o| &mut o.components) {
+            if let Component::AudioSource(source) = &mut component.kind {
+                source.doppler = 0.0;
+                source.occlusion = 0.0;
+            }
+        }
+    };
+    let check = |scene: &mut ComponentScene| {
+        for component in scene.objects.iter().flat_map(|o| &o.components) {
+            if let Component::AudioSource(source) = &component.kind {
+                found.0 |= source.doppler > 0.0;
+                found.1 |= source.occlusion > 0.0;
+            }
+        }
+    };
+    // Four seconds: the Motorboat passes the pier and the Walker rounds
+    // the Sea Wall.
+    let on = render_harbor_edited(4.0, check, |_| {}, true);
+    assert_eq!(found, (true, true), "the sample's Motorboat and Radio");
+    let plain = render_harbor_edited(4.0, off, |_| {}, true);
+    let silent = render_harbor_edited(4.0, |_| {}, |_| {}, false);
+    let differing = on
+        .samples
+        .iter()
+        .zip(&plain.samples)
+        .filter(|(a, b)| a.to_bits() != b.to_bits())
+        .count();
+    eprintln!(
+        "doppler and occlusion: {} ticks hashed, {differing} of {} samples differ with them on",
+        on.states.len(),
+        on.samples.len()
+    );
+    assert!(differing > 0, "both are heard");
+    assert_eq!(on.states, plain.states, "they change no state");
+    assert_eq!(on.states, silent.states, "nor does having no sound");
+    assert_eq!(on.commands, plain.commands, "nor any sound command");
+    assert!(silent.samples.is_empty());
+}
+
+#[test]
+fn harbor_bell_sample_switches_its_mix_between_two_snapshots_on_a_key() {
+    let mut run = play("harbor-bell", "harbor-bell.scene.json");
+    let levels = |run: &Run| {
+        let mixer = game(run).audio_mixer();
+        ["music", "sfx", "voice"].map(|id| mixer.level(id))
+    };
+    assert_eq!(levels(&run), [1.0, 1.0, 1.0]);
+    // M: Calm, over a second and a half.
+    step_input(&mut run, press("switch_mix"));
+    step(&mut run, ticks(0.75));
+    let half = levels(&run);
+    eprintln!("switch to Calm: half way {half:?}");
+    assert!(half[0] < 0.95 && half[0] > 0.65, "{half:?}");
+    step(&mut run, ticks(1.0));
+    assert_eq!(levels(&run), [0.6, 0.5, 1.0]);
+    // M again: Lively.
+    step_input(&mut run, press("switch_mix"));
+    step(&mut run, ticks(2.0));
+    assert_eq!(levels(&run), [1.0, 1.0, 1.0]);
+    // B rings the bell again, on the Voice bus.
+    use rot_scene::component_audio::SourceAction;
+    step_input(&mut run, press("ring_bell"));
+    let batch = game(&run).audio_batch().unwrap();
+    assert!(batch
+        .commands
+        .iter()
+        .any(|c| c.source_id == "cue-component" && c.action == SourceAction::Play));
 }
 
 #[test]
@@ -1424,6 +2241,12 @@ fn harbor_bell_sample_steps_crossfades_at_the_boathouse_and_renders_the_same_twi
     );
     assert!(energy > 1.0, "the sample is heard: {energy}");
     assert_eq!(differing, 0, "two runs render the same output");
+    // The project's EQ on Music and compressor on Master reach the game.
+    let run = play("harbor-bell", "harbor-bell.scene.json");
+    let mixer = &game(&run).audio_mixer().settings;
+    let bus = |id: &str| mixer.buses.iter().find(|bus| bus.id == id).unwrap();
+    assert!(bus("music").eq.is_some_and(|eq| eq.low_db < 0.0));
+    assert!(bus("master").compressor.is_some());
 
     // Footsteps: every half second, never the same clip twice in a row.
     let steps: Vec<_> = first
@@ -1645,6 +2468,135 @@ fn script_layout_sample_drones_walk_and_fly_and_replay_the_same() {
     }
     assert_eq!(said, ["Flyer turned", "Flyer turned"]);
     assert_eq!(fly(), (path, said), "a second run is identical");
+}
+
+#[test]
+fn script_calls_sample_lever_opens_the_door_and_the_camera_keeps_up() {
+    // README: when the runner passes the lever at x -2, the lever calls the
+    // door's `open` and logs what `is_open` and the door's properties say.
+    // The door rises three metres in two seconds; the runner waits at x 1
+    // until it is up, then walks to x 6. The camera follows in
+    // `on_late_update` at {0, 3, 9} from the runner's pose of the same tick.
+    let walk = || {
+        let mut run = play("script-calls", "lever-door.scene.json");
+        let (mut path, mut said) = (Vec::new(), Vec::new());
+        for tick in 0..ticks(8.0) as usize {
+            run.step().unwrap();
+            let logs = game(&run).script_logs();
+            said.extend(logs.iter().map(|e| (tick, e.message.clone())));
+            let (runner, camera) = (at(&run, "runner"), at(&run, "camera"));
+            let expected = [runner[0], runner[1] + 3.0, runner[2] + 9.0];
+            assert!(
+                (0..3).all(|axis| (camera[axis] - expected[axis]).abs() < 1e-5),
+                "tick {tick}: camera {camera:?} for runner {runner:?}"
+            );
+            path.push((runner, at(&run, "door")));
+        }
+        (path, said)
+    };
+    let (path, said) = walk();
+    let pulled = said[0].0;
+    assert_eq!(
+        said,
+        [
+            (pulled, "Door opened by Lever".to_owned()),
+            (pulled, "Door open: true, rising 3 m".to_owned()),
+        ]
+    );
+    let two_seconds = ticks(2.0) as usize;
+    assert!(
+        (two_seconds - 1..=two_seconds + 1).contains(&pulled),
+        "pulled at tick {pulled}"
+    );
+    assert!(path[..=pulled].iter().all(|(_, door)| door[1] == 1.5));
+    let door_at = |tick: usize| path[tick].1[1];
+    let halfway = door_at(pulled + ticks(1.0) as usize);
+    assert!((halfway - 3.0).abs() < 0.03, "{halfway}");
+    // The runner never passes x 1 before the door is all the way up, and it
+    // does wait there.
+    for (runner, door) in &path {
+        assert!(
+            door[1] > 4.4999 || runner[0] <= 1.0 + 1e-5,
+            "{runner:?} {door:?}"
+        );
+    }
+    let waited = path.iter().filter(|(runner, _)| runner[0] == 1.0).count();
+    assert!(waited > ticks(0.4) as usize, "waited {waited} ticks");
+    let (runner, door) = *path.last().unwrap();
+    assert_eq!(runner, [6.0, 0.5, 0.0]);
+    assert!((door[1] - 4.5).abs() < 1e-4, "{door:?}");
+    assert_eq!(walk(), (path, said), "a second run is identical");
+
+    // A Play Check of the same eight seconds ends in the same place.
+    let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/script-calls")
+        .canonicalize()
+        .unwrap();
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    let project = tempfile::Builder::new()
+        .prefix("script-calls-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    copy_dir(&example.join("Assets"), &project.path().join("Assets"));
+    let (assets, issues) = rot_assets::AssetStore::open_project(project.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let mut scene =
+        ComponentScene::read_project_scene(&example.join("lever-door.scene.json")).unwrap();
+    let sources = scene
+        .script_asset_ids()
+        .into_iter()
+        .map(|id| {
+            let (info, text) = assets.verify_script(id).unwrap();
+            let file = ScriptFile {
+                asset_id: id.to_owned(),
+                path: info.source.clone(),
+                text: text.to_string(),
+            };
+            (id.to_owned(), file)
+        })
+        .collect();
+    scene.bake_script_assets(sources).unwrap();
+    use rot_behavior::play_check::{self, CheckIdentity, Comparison, Expectation, Selection};
+    let identity = CheckIdentity::for_saved_scene(
+        "a".repeat(64),
+        &scene.actions,
+        "b".repeat(64),
+        DT.as_nanos() as u64,
+    )
+    .unwrap();
+    let ends = [
+        ("door", [2.0, 4.5, 0.0]),
+        ("runner", [6.0, 0.5, 0.0]),
+        ("camera", [6.0, 3.5, 9.0]),
+    ];
+    let case = play_check::PlayCheck {
+        format: play_check::FORMAT.into(),
+        version: play_check::VERSION,
+        name: "Script calls".into(),
+        identity: identity.clone(),
+        frames: vec![Default::default(); ticks(8.0) as usize],
+        expectations: ends
+            .iter()
+            .map(|(object, expected)| Expectation {
+                select: Selection::Translation {
+                    object_id: (*object).into(),
+                },
+                comparison: Comparison::Equals {
+                    expected: rot_scene::StateValue::Vec3(*expected),
+                    tolerance: Some(1e-4),
+                },
+            })
+            .collect(),
+        scene_load: None,
+    };
+    let report = play_check::run_component(
+        &scene,
+        &case,
+        identity,
+        &Default::default(),
+        Default::default(),
+    );
+    assert_eq!(report.status, play_check::Status::Passed, "{report:?}");
 }
 
 #[test]

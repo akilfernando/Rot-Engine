@@ -1,5 +1,5 @@
 //! Authored Particle System settings shared by scenes, prefabs and builds.
-use crate::{validate_id, SceneError};
+use crate::{validate_id, Curve, SceneError};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +123,10 @@ pub struct ParticleSystem {
     pub color_over_lifetime: Vec<ColorKey>,
     #[serde(skip_serializing_if = "is_one_pair")]
     pub size_over_lifetime: [f32; 2],
+    /// Multiplies the start size over a particle's life, from 0 at birth to
+    /// 1 at its end, in place of `size_over_lifetime`. Absent when off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size_curve: Option<Curve>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub texture: Option<String>,
     #[serde(skip_serializing_if = "is_alpha")]
@@ -307,6 +311,7 @@ impl Default for ParticleSystem {
             shape: ParticleShape::default(),
             color_over_lifetime: NEUTRAL_COLOR_KEYS.to_vec(),
             size_over_lifetime: [1.0; 2],
+            size_curve: None,
             texture: None,
             blend: ParticleBlend::Alpha,
             collision: None,
@@ -452,6 +457,18 @@ impl ParticleSystem {
             .all(|value| scalar.contains(value))
         {
             return Err(invalid("size over lifetime"));
+        }
+        if let Some(curve) = &self.size_curve {
+            // Its times span a life and its values multiply the start size,
+            // as size over lifetime's do.
+            let in_range = curve.validate().is_ok()
+                && curve.keys.iter().all(|key| {
+                    (0.0..=1.0).contains(&key.time)
+                        && (0.0..=f64::from(MAX_SCALAR)).contains(&key.value)
+                });
+            if !in_range {
+                return Err(invalid("size curve"));
+            }
         }
         if let Some(texture) = &self.texture {
             validate_id(texture)?;
@@ -724,6 +741,7 @@ pub(crate) mod tests {
                 },
             ],
             size_over_lifetime: [1.5, 0.2],
+            size_curve: Some(crate::CurvePreset::EaseOut.curve()),
             texture: Some("spark".into()),
             blend: ParticleBlend::Additive,
             collision: Some(ParticleCollision {
@@ -812,6 +830,58 @@ pub(crate) mod tests {
         assert!(
             serde_json::from_value::<ParticleSystem>(json!({"trail": {"length": 1.0}})).is_err()
         );
+    }
+
+    #[test]
+    fn a_size_curve_is_absent_until_set_and_round_trips() {
+        use crate::{CurveEase, CurveKey, CurvePreset};
+        assert_eq!(ParticleSystem::default().size_curve, None);
+        assert!(serde_json::to_value(ParticleSystem::default())
+            .unwrap()
+            .get("size_curve")
+            .is_none());
+        // A pop: swells to twice the start size, then shrinks away.
+        let pop = Curve {
+            keys: vec![
+                CurveKey::new(0.0, 0.2, CurveEase::EaseOut),
+                CurveKey::new(0.3, 2.0, CurveEase::Smooth),
+                CurveKey::new(1.0, 0.0, CurveEase::Linear),
+            ],
+        };
+        let system = ParticleSystem {
+            size_curve: Some(pop),
+            ..Default::default()
+        };
+        system.validate("pop").unwrap();
+        let wire = serde_json::to_value(&system).unwrap();
+        assert_eq!(
+            wire,
+            json!({"size_curve": {"keys": [
+                {"time": 0.0, "value": 0.2, "ease": "ease_out"},
+                {"time": 0.3, "value": 2.0, "ease": "smooth"},
+                {"time": 1.0, "value": 0.0}
+            ]}})
+        );
+        let read: ParticleSystem = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(read, system);
+        assert_eq!(serde_json::to_value(&read).unwrap(), wire);
+        // Every preset is a valid size curve.
+        for preset in CurvePreset::ALL {
+            ParticleSystem {
+                size_curve: Some(preset.curve()),
+                ..Default::default()
+            }
+            .validate("pop")
+            .unwrap();
+        }
+        // Unknown key fields and eases are refused when read.
+        for bad in [
+            json!({"size_curve": {"keys": [{"time": 0, "value": 1, "tangent": 0}]}}),
+            json!({"size_curve": {"keys": [{"time": 0, "value": 1, "ease": "bounce"}]}}),
+            json!({"size_curve": [[0, 1]]}),
+        ] {
+            assert!(serde_json::from_value::<ParticleSystem>(bad).is_err());
+        }
     }
 
     #[test]
@@ -1037,6 +1107,34 @@ pub(crate) mod tests {
             s.color_over_lifetime[1].color[0] = 1.01
         });
         reject("size over lifetime", |s| s.size_over_lifetime[1] = -1.0);
+        fn keys(keys: &[(f64, f64)]) -> Option<Curve> {
+            Some(Curve {
+                keys: keys
+                    .iter()
+                    .map(|&(time, value)| {
+                        crate::CurveKey::new(time, value, crate::CurveEase::Linear)
+                    })
+                    .collect(),
+            })
+        }
+        reject("size curve", |s| s.size_curve = keys(&[]));
+        reject("size curve", |s| s.size_curve = keys(&[(-0.1, 1.0)]));
+        reject("size curve", |s| {
+            s.size_curve = keys(&[(0.0, 1.0), (1.5, 1.0)])
+        });
+        reject("size curve", |s| s.size_curve = keys(&[(0.0, -0.5)]));
+        reject("size curve", |s| s.size_curve = keys(&[(0.0, 2_000_000.0)]));
+        reject("size curve", |s| s.size_curve = keys(&[(0.0, f64::NAN)]));
+        reject("size curve", |s| {
+            s.size_curve = keys(&[(0.5, 1.0), (0.5, 2.0)])
+        });
+        reject("size curve", |s| {
+            s.size_curve = Some(Curve {
+                keys: (0..=crate::MAX_CURVE_KEYS)
+                    .map(|i| crate::CurveKey::new(i as f64 / 100.0, 1.0, crate::CurveEase::Linear))
+                    .collect(),
+            })
+        });
         reject("sheet columns", |s| s.sheet_columns = 0);
         reject("sheet columns", |s| s.sheet_columns = 257);
         reject("sheet rows", |s| s.sheet_rows = 0);

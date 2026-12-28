@@ -35,8 +35,8 @@ Plays the clips of a placed model, with an optional state machine, layers and ro
 | Clip, Loop (when the clip is in Assets; the bone targets are not shown) | `binding` | object | {clip:clip asset ID, looping:boolean, targets:{source node path:descendant object ID}}; 1..1024 targets, driven by one animator | Required |
 | Start Playback, Button | `start_playback` | object | {type:on_play} or {type:on_button_press, action_id:button action ID} | `{"type":"on_play"}` |
 | Playback Speed | `playback_speed` | number | Positive and finite | `1` |
-| State Machine, Entry State, Parameters, Layers, States, Transitions (when a state machine is added with Add State Machine) | `state_machine` | object or null | {entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?}], parameters?:{name:{type:bool\|float\|int\|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?,blending?,reference_time?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order; with parameter_y (a second Float) each child also has threshold_y and positions need only differ. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order | None |
-| Apply Root Motion, Root Bone, Moves | `root_motion` | object or null | {node:binding node key of the root bone, target?:object ID}. The root bone's ground travel (X, Z and turn about Y) in the base clips moves target instead of the bone: the Animator's object by default, or one of its parents. Through its Character Controller when target has one, so walls stop it. Height stays on the bone. Lua animator.root_motion switches it in Play | None |
+| State Machine, Entry State, Parameters, Layers, States, Transitions (when a state machine is added with Add State Machine) | `state_machine` | object or null | {entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?,position?}], parameters?:{name:{type:bool\|float\|int\|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?,blending?,reference_time?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order; with parameter_y (a second Float) each child also has threshold_y and positions need only differ. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Position is [x,y], where the editor graph draws the state. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order | None |
+| Apply Root Motion, Root Bone, Moves, Include Height | `root_motion` | object or null | {node:binding node key of the root bone, target?:object ID, include_height?:boolean default false}. The root bone's ground travel (X, Z and turn about Y) moves target instead of the bone: the Animator's object by default, or one of its parents. Through its Character Controller when target has one, so walls stop it. include_height moves target up and down too; otherwise height stays on the bone. Base clips and layers whose mask holds the root bone count, weighted as the pose. Lua animator.root_motion switches it in Play | None |
 
 ## Audio Listener
 
@@ -77,6 +77,9 @@ Plays a sound asset from this object, in 2D or positioned in the scene. Inspecto
 | Clips | `clips` | array | More ready sound asset IDs, at most 256, no repeats; needs clip. Each play picks one of them or clip, never the same twice in a row. Use expected_asset_revision to assign. | `[]` |
 | Pitch Variation | `pitch_variation` | number | 0..1. Each play multiplies pitch by a random factor from 1 - this to 1 + this, kept within 0.1..3. | `0` |
 | Volume Variation | `volume_variation` | number | 0..1. Each play multiplies volume by a random factor from 1 - this to 1. | `0` |
+| Doppler | `doppler` | number | 0..5. Pitch rises as the source and listener close and falls as they part; 1 is true to life. Scales the spatial share only. | `0` |
+| Occlusion | `occlusion` | number | 0..1. A solid collider on occlusion_layers between the listener and this source lowers it by up to 12 dB and cuts its high tones, easing over 0.15 s. Spatial share only; sensors, the source's own object and the listener's do not block. | `0` |
+| Blocking Layers | `occlusion_layers` | integer | Collision layers that block it, bit n for layer n (0..31), as in project_physics. Every layer when omitted. | `4294967295` |
 
 ## Behavior Tree
 
@@ -85,7 +88,7 @@ Runs a Nav Agent by a tree of Selector and Sequence nodes over a blackboard, wit
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
 | Blackboard, Add Key | `blackboard` | array | Up to 256 keys {name,type,value?}. Types number, boolean, text, vector ([x,y,z]) or object (an object ID). Unique ID-style names. | `[]` |
-| Tree, Node, Add Node, Remove Node, Seconds | `root` | node | Up to 256 nodes, depth 32, named by path like root.children[0]. {type:selector\|sequence,children:[..]} (not empty); conditions {type:target_within,tag,distance}, {type:can_see,tag,distance,store?} (object key), {type:blackboard_is_set,key}; tasks {type:move_to_tag,tag}, {type:move_to,key} (object or vector key), {type:wait,seconds}, {type:set_blackboard,key,value?} (no value clears). Requires a Nav Agent; not with an AI Controller. | Long; see `topic:components` |
+| Tree, Node, Add Node, Remove Node, Seconds | `root` | node | Up to 256 nodes, depth 32, named by path like root.children[0]. {type:selector\|sequence,children:[..]} (not empty); conditions {type:target_within,tag,distance}, {type:can_see,tag,distance,store?} (object key), {type:blackboard_is_set,key}, {type:script_check,function}; tasks {type:move_to_tag,tag}, {type:move_to,key} (object or vector key), {type:wait,seconds}, {type:set_blackboard,key,value?} (no value clears), {type:script_task,function}. A script node calls a function in a Script's functions table on this object: a check returns true or false, a task "running", "success" or "failure". Requires a Nav Agent; not with an AI Controller. | Long; see `topic:components` |
 
 ## Button
 
@@ -107,8 +110,23 @@ Shows the scene from this object in Game, a part of it, or a render texture. Ins
 | --- | --- | --- | --- | --- |
 | Priority | `priority` | integer | Signed 32-bit whole number. Highest enabled gameplay Camera priority supplies the primary Game view. Ties prefer gameplay_camera, then Hierarchy order. | `0` |
 | Output, Primary, Order, Exclude Object | `output` | object or null | {type:viewport, rect:[x,y,width,height], primary:boolean, order:integer} with normalized bottom-left coordinates; or {type:texture, name:ID, size:[width,height], format:rgba8_srgb, excluded_objects?:[object IDs]} with 1..4096 pixel dimensions. Omit for the legacy full Game view. Only primary viewports and cameras without an output enter gameplay selection. | None |
-| Camera Mode, Projection, Vertical FOV, Near Clip, Far Clip, Vertical Size, Target, Pivot Height, Arm Distance, Elevation, Probe Radius, Recovery Speed, Player Look, Look At, Look At Offset, Look At Damping | `view` | object | Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°. Third Person Follow uses type:third_person_follow and the fields described below. A Transform view's optional look_at, described below, turns it toward an object. | Required |
-| Post-Processing, Scene, Off, Own, Override | `post_processing` | string or object | scene: the scene's post_process, host.post.set values and volumes. off: default values with the scene's anti_aliasing. {own: values shaped like a post_process_volume's overrides}: set at full weight after volumes; values not named still follow volumes. Same names, ranges and refusals as the volume's overrides. A texture output does not draw color_lookup, film_grain, chromatic_aberration or motion_blur. Omit when replacing to keep it. | `"scene"` |
+| Camera Mode, Projection, Vertical FOV, Near Clip, Far Clip, Vertical Size, Target, Pivot Height, Arm Distance, Elevation, Probe Radius, Recovery Speed, Player Look, Look At, Look At Offset, Look At Damping, Follow Target, Follow Offset, Dead Zone, Follow Damping, Look Ahead, Level Bounds, Bounds Min, Bounds Max, Fit Group, Fit Min, Fit Max, Fit Margin, Fit Damping, Confine To, Confine Size, Path, Path Position, Path Target, Path Offset, Path Damping | `view` | object | Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°. Third Person Follow uses type:third_person_follow and the fields described below. A Transform view's optional look_at, described below, turns it toward an object; an orthographic one's optional follow slides it to keep an object in view. | Required |
+| Post-Processing, Scene, Off, Own, Override | `post_processing` | string or object | scene: the scene's post_process, host.post.set values and volumes. off: default values with the scene's anti_aliasing. {own: values shaped like a post_process_volume's overrides}: set at full weight after volumes; values not named still follow volumes. Same names, ranges and refusals as the volume's overrides; own.screen_color is this camera's Screen Color Shader in place of the scene's and volumes', and off draws none. A texture output does not draw color_lookup, film_grain, chromatic_aberration, motion_blur or screen_color. Omit when replacing to keep it. | `"scene"` |
+| Culling Layers | `hidden_layers` | integer | Culling Layers: bit n (0..31) leaves objects on collision layer n, and their shadows and particles, out of this camera's view, its render texture and its Camera Preview. 0 draws every layer. Layers come from project_physics; a deleted layer's bit hides nothing. Lights, UI, debug shapes and the Scene view are not culled. Omit when replacing to keep it. | `0` |
+
+## Camera Area
+
+Shows its camera in Play while a target object, or any object with a tag, is inside its box. Inspector header: **Camera Area**. Catalog type: `camera_area`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Size | `size` | number[3] | Box width, height and depth, each above 0 and at most 10000, centred on the object and turning and scaling with it. | `[10.0,5.0,10.0]` |
+| Camera | `camera` | ID or null | Camera component shown while the target is inside: one with no output or a split region, not a render texture. Null does nothing. | None |
+| Target | `target` | ID or null | Object whose position is tested each fixed tick; no collider is needed. Use target or tag, not both. | None |
+| Target Tag (when Target is Object with Tag) | `tag` | string or null | Instead of a target: any enabled object with this tag. | None |
+| Priority | `priority` | integer | -1000..1000. Where areas holding their target overlap the highest wins, then the first in the Hierarchy. The area sits above Camera priorities and host.set_active_camera, which still apply beneath it. | `0` |
+| Blend In | `blend_in` | number | 0..30 seconds to blend to the area's camera on entering. | `0.5` |
+| Blend Out | `blend_out` | number | 0..30 seconds to blend back to the camera beneath on leaving. | `0.5` |
 
 ## Canvas
 
@@ -141,10 +159,11 @@ Gives the object a collision shape that blocks bodies or reports overlaps. Inspe
 | --- | --- | --- | --- | --- |
 | Role, Blocker, Sensor | `role` | enum | blocker or sensor | Required |
 | Center | `offset` | vec3 | Each axis -10000..10000 local units | Required |
-| Shape, Size, Radius, Height, Convex | `shape` | object | {type:box, half_extents:[x,y,z]}, {type:sphere, radius:r}, {type:capsule, radius:r, height:h}, or {type:mesh, convex?:boolean}. Half extents and radius 0.001..1000; capsule full Y height from twice the radius to 2000. Mesh convex defaults to false and uses the first Mesh Renderer on the same object. Dynamic bodies always use the hull. | Required |
-| Friction | `friction` | number | 0..1 | `0.5` |
-| Bounciness | `bounciness` | number | 0..1 | `0` |
+| Shape, Size, Radius, Height, Convex, Polygon, Points, Depth | `shape` | object | {type:box, half_extents:[x,y,z]}, {type:sphere, radius:r}, {type:capsule, radius:r, height:h}, {type:mesh, convex?:boolean}, or {type:polygon, points:[[x,y],...], depth?:d}. Half extents, radius and depth 0.001..1000; capsule full Y height from twice the radius to 2000. Mesh convex defaults to false and uses the first Mesh Renderer on the same object. Dynamic bodies always use the hull. Polygon: 3..32 points in -1000..1000 in the object's XY plane, either way round, concave allowed, edges must not cross; depth defaults to 1 along Z. | Required |
+| Friction | `friction` | number | 0..1. Ignored while material is set. | `0.5` |
+| Bounciness | `bounciness` | number | 0..1. Ignored while material is set. | `0` |
 | One Way, Off, Up, Down, Left, Right | `one_way` | enum or null | up, down, left or right: a one-way platform bodies and Character Controllers land on from that side (the collider's own axes) and pass through from the others. Blockers only. null or omitted is an ordinary collider. Scripts drop through with RigidBody:drop_through(seconds) or CharacterController:drop_through(seconds). | None |
+| Material, None | `material` | ID or null | Asset ID of a Physics Material file (.physmat.json, see project_physics_material_create). Its friction, bounciness and combine rules replace this collider's own; editing the file changes every collider that names it. A missing file stops Play with an error naming it. null or omitted uses friction and bounciness here, combining friction by minimum and bounciness by maximum. | None |
 
 ## Decal
 
@@ -152,12 +171,16 @@ Projects a texture down onto the opaque surfaces inside a box. Inspector header:
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
-| Texture | `texture` | ID or null | Base Color texture asset ID projected onto the opaque surfaces inside the box; null shows nothing. The top of the texture faces the object's -Z. | None |
-| Color | `color` | RGBA | Multiplies the texture, alpha included. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| Texture | `texture` | ID or null | Base Color texture asset ID projected onto the opaque surfaces inside the box; null paints the color alone. The top of the texture faces the object's -Z. | None |
+| Color | `color` | RGBA | Multiplies the texture, alpha included. Channels 0..1. A decal paints its own color over the surface; it cannot read the surface's color. | `[1.0,1.0,1.0,1.0]` |
 | Size X, Size Y, Size Z | `size` | number[3] | The box [x, y, z] in scene units, each above 0 and at most 10000, before the object's scale, centred on the object. It projects along the object's local -Y onto its XZ plane, follows uneven ground and covers anything opaque inside it. One per object, not beside a mesh_renderer, sprite_renderer or water. Shows in the Surface HDR display only; not on blended surfaces. | `[1.0,1.0,1.0]` |
 | Fade | `fade` | number | 0..1, the share of the box depth over which it fades out at the far (-Y) side, and of the turn away over which it fades on surfaces not facing +Y; 0 is a hard edge. | `0.25` |
 | Sorting Layer | `sorting_layer` | integer | Sorting Layer ID, as sprite_renderer | `0` |
 | Sorting Order | `sorting_order` | integer | -32768..32767, as sprite_renderer: a higher order draws over a lower one where decals overlap | `0` |
+| Normal Map | `normal_texture` | ID or null | Normal map texture asset ID, imported as data_linear, projected as texture is: it bends the surface the decal lights, so a crack looks dented. null leaves the surface's own direction. | None |
+| Normal Strength (when Normal Map is set) | `normal_strength` | number | 0..2, how far normal_texture bends the surface; 0 is flat. Fades with the decal's alpha. | `1.0` |
+| Roughness | `roughness` | number | 0.08..1, how rough the decal is lit: low is glossy, such as a wet patch; high is matte. | `0.8999999761581421` |
+| Metallic | `metallic` | number | 0..1, how metallic the decal is lit. | `0.0` |
 
 ## Dropdown
 
@@ -188,6 +211,18 @@ Draws many copies of one mesh painted onto a terrain. Inspector header: **Foliag
 | Placements | `placements` | array | Local [x,y,z,yaw,scale] tuples, with yaw in radians and positive uniform scale. Up to 200000 placements across a scene. Use scene_components_edit stamp_foliage on an enabled group beneath terrain and scene_components_inspect with placements_offset to page the result. Replacing a Foliage component without this field preserves the placements. | `[]` |
 | Draw Distance | `draw_distance` | number or null | Metres from the camera, 1..100000. Plants beyond it are not drawn and cast no shadow; over its last quarter they thin out and shrink. Omit to draw every plant. | None |
 | Wind Response | `wind_response` | number | 0..1. How far the plants sway in the scene's wind, by height above each plant's base. 0 does not move. | `0` |
+
+## Force Volume
+
+Pushes every Dynamic Rigid Body whose centre is inside its box: wind, a fan, an updraft or thick air. Inspector header: **Force Volume**. Catalog type: `force_volume`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Size | `size` | number[3] | Box width, height and depth, each above 0 and at most 10000, centred on the object and turning and scaling with it. No collider or rigid_body is needed. Before each fixed step it pushes every Dynamic rigid_body whose centre of mass is inside; Kinematic and Static bodies and bodies another networked game controls are left alone. | `[2.0,2.0,2.0]` |
+| Force | `force` | number[3] | Each axis -1000000..1000000, in the volume's own axes (its rotation; scale does not change it). Units per second squared with force_is_acceleration, else newtons. Overlapping volumes add. Lua ForceVolume:set_force(x, y, z) changes it in Play. | `[0.0,10.0,0.0]` |
+| Force Is Acceleration | `force_is_acceleration` | boolean | true: the same push for every mass, as wind or lift. false: force over mass, so heavy bodies move less. | `true` |
+| Falloff | `falloff` | number | 0..1. The push and drag fade from full at the middle of the box to 1 - falloff at its faces; 0 is even throughout. | `0.0` |
+| Drag | `drag` | number | 0..1000 per second. Slows a body in proportion to its speed, as Rigid Body linear damping does; it never reverses a body in a step. Lua ForceVolume:set_drag(d). | `0.0` |
 
 ## Image
 
@@ -268,7 +303,7 @@ Lights the scene from a point, a cone or one direction, with optional shadows. I
 | --- | --- | --- | --- | --- |
 | Color | `color` | RGB | Three numbers in 0..1 | Required |
 | Intensity | `intensity` | number | 0..16 | Required |
-| Shadows, Range, Inner Half-Angle, Outer Half-Angle, Quality | `kind` | object | {type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, optional softness in 0..1 (0 sharp, 1 widens the edge over 4 shadow texels), quality:standard\|high for directional. | Required |
+| Shadows, Range, Inner Half-Angle, Outer Half-Angle, Quality | `kind` | object |  | Required |
 
 ## Light Probe
 
@@ -280,6 +315,18 @@ Stores baked diffuse light for the objects inside its radius. Inspector header: 
 | Blend Distance | `blend_distance` | number | Distance to fade inside the outer radius, from zero to radius. | `1.0` |
 | Intensity | `intensity` | number | Nonnegative linear diffuse multiplier. | `1.0` |
 | Lighting, Bake from Scene | `sh` | array | Nine baked [r,g,b] irradiance coefficients, or null until baked. Bake from Scene or scene_light_probe_bake fills it; an unbaked probe lights nothing. | None |
+
+## Light Probe Volume
+
+Stores baked diffuse light at a grid of probes in a box and blends it across objects inside. Inspector header: **Light Probe Volume**. Catalog type: `light_probe_volume`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Size | `size` | number[3] | Full width, height and depth of the box, each positive. The object's transform places, turns and scales it. | `[8.0,3.0,8.0]` |
+| Probes | `probes` | integer[3] | Probes along X, Y and Z, corners included: 2..8 each, at most 256 in all. | `[4,2,4]` |
+| Intensity | `intensity` | number | Nonnegative linear diffuse multiplier. | `1.0` |
+| Blend Distance | `blend_distance` | number | Nonnegative distance outside the box over which its light fades to single Light Probes or the sky. | `1.0` |
+| Lighting, Bake from Scene, {count} inside scenery, Baked file missing. Bake again. | `baked` | object | {texture,inputs}: the baked Assets/BakedLighting .hdr and what the bake read, or null. scene_light_probe_bake fills it; an unbaked volume lights nothing. | None |
 
 ## Line Renderer
 
@@ -295,6 +342,20 @@ Draws a camera-facing ribbon through a list of points: a beam, a rope or a path.
 | End Color | `end_color` | RGBA | Colour at the last point; channels 0..1. | `[1.0,1.0,1.0,1.0]` |
 | Blend, Alpha, Additive | `blend` | enum | alpha or additive, as particle_system. Untextured; drawn with blended surfaces, at most 256 lines and trails a scene. | `"alpha"` |
 
+## Look At
+
+Turns a bone, such as a head, toward a target object in Play, within limits. Inspector header: **Look At**. Catalog type: `look_at`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Target | `target` | ID or null | Object this bone (a head) turns toward, in Play after animation and before Two Bone IK. Not this object; null leaves the animated pose. Lua LookAt.target reads and sets it. Scripts cannot move the bone while it is on. | None |
+| Forward Axis | `forward_axis` | enum | z, -z, x, -x, y or -y: the bone's own axis that points the way it faces. Left-right turns are about the bone's +Y, or its +Z when forward is y or -y. | `"z"` |
+| Weight | `weight` | number | 0..1: 0 keeps the animated pose, 1 turns all the way. Lua LookAt.weight reads and writes it. | `1.0` |
+| Left/Right Limit | `left_right_limit` | number | 0..180 degrees left or right of the animated pose, in the bone's parent's space. A target past it holds the bone at the limit; one behind keeps the side the bone was turned to. | `70.0` |
+| Up/Down Limit | `up_down_limit` | number | 0..90 degrees up or down from the animated pose. | `40.0` |
+| Turn Speed | `speed` | number | Degrees a second the turn may change by, above 0 up to 100000. Play starts from the animated pose. | `240.0` |
+| Parent Share | `parent_share` | number | 0..1 of the turn the bone's parent (a neck) makes; the bone makes the rest. Above 0 needs a parent, which scripts then cannot move. | `0.0` |
+
 ## Mesh Renderer
 
 Draws a mesh with a material. Inspector header: **Mesh Renderer**. Catalog type: `mesh_renderer`.
@@ -306,7 +367,7 @@ Draws a mesh with a material. Inspector header: **Mesh Renderer**. Catalog type:
 | Tint | `tint` | RGBA | Four numbers in 0..1 | Required |
 | Level of Detail | `lod_levels` | array | Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold. | `[]` |
 | Cast Shadows | `cast_shadows` | string | on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected. | `"on"` |
-| Static | `static` | boolean | Marks scenery that does not move. Saved only when true. It does not change how the renderer draws. | `false` |
+| Static | `static` | boolean | Marks scenery that does not move. Saved only when true. Bake Lighting bakes sky and bounce light into its lightmap or vertices. | `false` |
 
 ## Nav Agent
 
@@ -387,10 +448,11 @@ Emits and draws many small particles for smoke, sparks, dust and similar effects
 | Add Burst, Time, Count (when the Emission section is open) | `bursts` | object array | [{time,count}]; time in seconds from 0 to Duration; count is an integer in 1..1000000 | `[]` |
 | Shape, Angle, Radius, Size (when the Shape section is open) | `shape` | object | {type:cone, angle_degrees:0..90, radius}, {type:sphere, radius}, or {type:box, size:[x,y,z]}; radius and each axis size in 0..1000000 scene units | `{"angle_degrees":25.0,"radius":1.0,"type":"cone"}` |
 | Color Key, Time (when the Color over Lifetime section is open) | `color_over_lifetime` | object array | [{time,color:[r,g,b,a]}]; two to four keys with strictly increasing times; time and channels in 0..1 | Long; see `topic:components` |
-| Start, End (when the Size over Lifetime section is open) | `size_over_lifetime` | number[2] | Start and end size multipliers, each in 0..1000000 | `[1.0,1.0]` |
+| Start, End (when the Size over Lifetime section is open) | `size_over_lifetime` | number[2] | Start and end size multipliers, each in 0..1000000. Ignored while size_curve is set | `[1.0,1.0]` |
+| Size Curve, Size Multiplier, Preset, Key Time, Key Value, Ease (when the Size over Lifetime section is open) | `size_curve` | object or null | {keys:[{time,value,ease}]}: 1..64 keys with strictly increasing times in 0..1 (birth to end of life) and values in 0..1000000 that multiply the start size; ease is linear (default), ease_in, ease_out, smooth or step and shapes the stretch to the next key. Replaces size_over_lifetime for drawing and collision. null or omitted is off. | None |
 | Texture (when the Renderer section is open) | `texture` | ID or null | Optional Base Color texture asset ID | None |
 | Blend, Alpha, Additive (when the Renderer section is open) | `blend` | enum | alpha or additive | `"alpha"` |
-| Collide With World, Bounce, Lifetime Loss, Radius Scale (when the Collision section is open) | `collision` | object or null | {bounce:0..1 default 0.5, lifetime_loss:0..1 default 0, radius_scale:0..1 default 1}: in Play particles hit solid colliders, keep that share of their speed reflected, and lose that share of their lifetime per hit. radius_scale is the share of the drawn size that collides: 1 rests a particle's edge on the surface, 0 its centre. null or omitted is off. | None |
+| Collide With World, Bounce, Lifetime Loss, Radius Scale (when the Collision section is open) | `collision` | object or null | {bounce:0..1 default 0.5, lifetime_loss:0..1 default 0, radius_scale:0..1 default 1}: particles hit solid colliders, in Play and the Scene preview, keep that share of their speed reflected, and lose that share of their lifetime per hit. radius_scale is the share of the drawn size that collides: 1 rests a particle's edge on the surface, 0 its centre. A Script on the object may define on_particle_hit to hear each hit. null or omitted is off. | None |
 | Sheet Columns (when the Renderer section is open) | `sheet_columns` | integer | 1..256 frames across the texture; columns times rows is at most 256. 1 by 1 draws the whole texture | `1` |
 | Sheet Rows (when the Renderer section is open) | `sheet_rows` | integer | 1..256 frames down the texture, numbered left to right, then top to bottom | `1` |
 | Sheet Mode, Over Lifetime, Loop, Random Frame (when the Renderer section is open and the sheet has more than one frame) | `sheet_mode` | enum | lifetime plays the frames once over each particle's life, loop repeats them at sheet_frame_rate, random holds one frame chosen at emission | `"lifetime"` |
@@ -400,7 +462,16 @@ Emits and draws many small particles for smoke, sparks, dust and similar effects
 | Random Spin Direction (when the Main section is open) | `random_spin_direction` | boolean | Half of the particles, chosen at random, spin the other way | `false` |
 | Trails, Trail Time, Trail Width, Fade to Tail (when the Renderer section is open) | `trail` | object or null | {time:0.01..10 seconds default 0.25, width:0.01..10 default 0.5, fade:boolean default true}: each particle draws a camera-facing ribbon through where it was over the last time seconds, width times its size wide, in its colour and the system's blend, fading to the tail when fade is on. Up to 4096 particles of a system carry one at once. null or omitted is off. | None |
 | Use Noise, Strength, Frequency, Scroll Speed (when the Noise section is open) | `noise` | object or null | {strength:0..1000 units per second default 1, frequency:0.001..100 swirls per unit default 0.5, scroll_speed:0..100 swirls per second default 0}: particles drift through a smooth swirling field in the simulation space, at about strength units per second, on top of their velocity, which is unchanged. Higher frequency is finer motion; scroll_speed moves the field itself. Strength 0 is the same as none. Runs in Play and the Scene preview. null or omitted is off. | None |
-| Add Sub Emitter, Trigger, Death, Collision, Target, Count (when the Sub Emitters section is open) | `sub_emitters` | object array | Up to 4 [{trigger:death\|collision default death, target: object ID, count:1..1000000 default 1}]. Where a particle dies (lifetime ends or a hit ends it) or hits a solid collider (Play only), the target object's first enabled Particle System emits count particles from its own shape and settings, placed there; nothing is inherited. The target must exist and following targets must not lead back to this system. Up to 4096 deaths and hits fire per tick in a scene. | `[]` |
+| Add Sub Emitter, Trigger, Death, Collision, Target, Count (when the Sub Emitters section is open) | `sub_emitters` | object array | Up to 4 [{trigger:death\|collision default death, target: object ID, count:1..1000000 default 1}]. Where a particle dies (lifetime ends or a hit ends it) or hits a solid collider, the target object's first enabled Particle System emits count particles from its own shape and settings, placed there; nothing is inherited. The target must exist and following targets must not lead back to this system. Up to 4096 deaths and hits fire per tick in a scene. | `[]` |
+
+## Path
+
+A line through its enabled child objects, in Hierarchy order, that a camera can ride. Inspector header: **Path**. Catalog type: `path`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Smooth | `smooth` | boolean | true: a curve through every point. false: straight lines between them. The points are not a field: they are the object's enabled direct children in Hierarchy order, at their world positions, at most 1000; move, add, duplicate, delete or reorder them as objects. Fewer than two points draws nothing and a camera on it holds still. | `true` |
+| Closed | `closed` | boolean | true: the last point joins the first. | `false` |
 
 ## Post Process Volume
 
@@ -413,7 +484,7 @@ Overrides chosen post-processing values while a camera is inside its box, or eve
 | Blend Distance (when Global is off) | `blend_distance` | number | 0..1000 scene units outside the box over which the change fades to none. | `2.0` |
 | Weight | `weight` | number | 0..1. How much of the change applies inside. | `1.0` |
 | Priority | `priority` | integer | -1000..1000. Volumes apply lowest first, Global before local at equal priority, so the highest has the last word. | `0` |
-| SSAO, Override, Bloom, Tonemapper, Saturation, Depth of Field, Auto Exposure, Film Grain, Chromatic Aberration, Motion Blur | `overrides` | object | Only the overridden values, shaped like the scene's post_process, for example {"grading": {"saturation": 0.2}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper, auto_exposure.enabled and motion_blur.quality switch at half weight. Names: ssao.enabled, ssao.radius, ssao.intensity, ssao.bias, bloom.enabled, bloom.threshold, bloom.soft_knee, bloom.intensity, grading.tonemapper, grading.saturation, grading.contrast, grading.temperature, grading.tint, grading.vignette, depth_of_field.enabled, depth_of_field.focus_distance, depth_of_field.focus_range, depth_of_field.blur, auto_exposure.enabled, auto_exposure.min_stops, auto_exposure.max_stops, auto_exposure.speed, color_lookup.strength, film_grain.strength, film_grain.size, chromatic_aberration.strength, motion_blur.strength, motion_blur.quality. Anti-aliasing and the lookup texture are set for the whole scene. | `{}` |
+| SSAO, Override, Bloom, Tonemapper, Saturation, Depth of Field, Auto Exposure, Film Grain, Chromatic Aberration, Motion Blur | `overrides` | object | Only the overridden values, shaped like the scene's post_process, for example {"grading": {"saturation": 0.2}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper, auto_exposure.enabled and motion_blur.quality switch at half weight. Names: ssao.enabled, ssao.radius, ssao.intensity, ssao.bias, bloom.enabled, bloom.threshold, bloom.soft_knee, bloom.intensity, grading.tonemapper, grading.saturation, grading.contrast, grading.temperature, grading.tint, grading.vignette, depth_of_field.enabled, depth_of_field.focus_distance, depth_of_field.focus_range, depth_of_field.blur, auto_exposure.enabled, auto_exposure.min_stops, auto_exposure.max_stops, auto_exposure.speed, color_lookup.strength, film_grain.strength, film_grain.size, chromatic_aberration.strength, motion_blur.strength, motion_blur.quality. Anti-aliasing and the lookup texture are set for the whole scene. screen_color: WGSL source (8 KiB) of a Screen Color Shader, checked as scene_display_set checks the scene's, that replaces the scene's while the camera is inside the box (everywhere when global, at any weight above 0); where several apply the highest priority wins, with no blending. | `{}` |
 
 ## Rect Transform
 
@@ -426,6 +497,8 @@ Places a Game UI element inside its parent with anchors and offsets. Inspector h
 | Pos X, Pos Y, Width, Height, Left, Bottom | `offset_min` | vec2 | Lower-left offset in reference pixels, +X right and +Y up. | `[-100,-30]` |
 | Pos X, Pos Y, Width, Height, Right, Top | `offset_max` | vec2 | Upper-right offset in reference pixels, +X right and +Y up. | `[100,30]` |
 | Opacity | `opacity` | number | 0..1. Multiplies the alpha of this element and its descendants. At 0 they take no pointer input and focus skips them. | `1` |
+| Clip Children | `clip_children` | boolean | Its descendants are drawn and take the pointer only inside this rectangle. Nested clips intersect, with each other and with scrolling Layout Groups. A control cut away entirely takes no focus. | `false` |
+| Follow | `follow` | object or null | Only on an element directly under a Canvas: {object, offset, hide_behind_camera}. Its anchor point is placed each frame where the object's world position plus offset (vec3, world units, default 0) appears on screen; anchors, offsets and size still apply from there. hide_behind_camera defaults to true. A missing or disabled object hides it. | None |
 
 ## Reflection Probe
 
@@ -494,21 +567,34 @@ Lets a player drag or step a value between a minimum and a maximum. Inspector he
 
 ## Sprite Renderer
 
-Draws a flat, unlit picture, or one cell of a sprite sheet, in the object's XY plane. Inspector header: **Sprite Renderer**. Catalog type: `sprite_renderer`.
+Draws a flat, unlit picture, or one frame of a sprite sheet, in the object's XY plane, and plays its named clips. Inspector header: **Sprite Renderer**. Catalog type: `sprite_renderer`.
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
 | Texture | `texture` | ID or null | Base Color texture asset ID. Where it is transparent the sprite is too. null draws a plain rectangle. | None |
 | Color | `color` | RGBA | Multiplies the texture, alpha included. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
-| Width, Height | `size` | number[2] | Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane, unlit; nearer sprites draw over farther ones. | `[1.0,1.0]` |
+| Width, Height (when no frames are cut) | `size` | number[2] | Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane, unlit; nearer sprites draw over farther ones. Unused once frames are cut: each frame draws at its pixels over pixels_per_unit. | `[1.0,1.0]` |
 | Flip X | `flip_x` | boolean | Mirror left to right. | `false` |
 | Flip Y | `flip_y` | boolean | Mirror top to bottom. | `false` |
-| Columns | `columns` | integer | 1..256: the texture is a grid sheet this many cells across | `1` |
-| Rows | `rows` | integer | 1..256 cells down the sheet | `1` |
-| Frame | `frame` | integer | The cell shown, below columns*rows, counted left to right then top to bottom from 0 | `0` |
+| Columns (when no frames are cut) | `columns` | integer | 1..256: the texture is a grid sheet this many cells across | `1` |
+| Rows (when no frames are cut) | `rows` | integer | 1..256 cells down the sheet | `1` |
+| Frame | `frame` | integer | The frame shown from 0: an index into frames, or without frames a cell below columns*rows, counted left to right then top to bottom | `0` |
 | Sorting Layer | `sorting_layer` | integer | Sorting Layer ID from scene_inspect project_physics.sorting_layers; layers draw in list order before sorting_order. 0 is Default; a removed layer's draws draw on Default | `0` |
 | Sorting Order | `sorting_order` | integer | -32768..32767, like Unity's Order in Layer: a higher order draws over a lower one whatever their distance; equal orders draw nearer over farther | `0` |
-| Animation, Frames per Second, First Frame, Last Frame, Loop, Play on Start | `animation` | object or null | {fps:0.1..240 default 12, first:cell default 0, last:cell or omitted for the sheet's last, looping default true, play_on_start default true}: plays cells first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off. | None |
+| Animation, Frames per Second, First Frame, Last Frame, Loop, Play on Start | `animation` | object or null | {fps:0.1..240 default 12, first:frame default 0, last:frame or omitted for the last, looping default true, play_on_start default true}: plays frames first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off. | None |
+| Not a row. Set by Apply Frames in the Sprite Editor from the sheet's pixel size. | `sheet_size` | integer[2] | The sheet's [width, height] in pixels, 1..16384, that frames are cut from; required with frames, [0,0] without | `[0,0]` |
+| Not a row. Cut in the Sprite Editor, opened with Edit Frames…: Slice Grid, Auto Slice, dragged rectangles and Pivot. | `frames` | array | Up to 4096 {rect:[left,top,width,height] pixels from the sheet's top-left, inside sheet_size, pivot?:[x,y] default [0.5,0.5]}. The pivot is a fraction of the frame from its bottom-left, -10..10, placed on the object's origin. Empty uses the columns by rows grid. | `[]` |
+| Pixels Per Unit (when frames are cut) | `pixels_per_unit` | number | 0.01..100000 sheet pixels per scene unit for cut frames | `100.0` |
+| Clips, Name, Clip Frames, Clip Frames per Second, Mode, Add Clip, Remove Clip | `clips` | array | Up to 256 {name:1..64 bytes, unique, frames:[frame,...] 1..4096 in play order, fps?:0.1..240 default 12, mode?:loop\|ping_pong\|once default loop}. Lua play(name) plays one; once holds its last frame. | `[]` |
+| Default Clip (when the sprite has a clip) | `default_clip` | string or null | A clip name that plays when Play starts, before any animation | None |
+
+## Target Group
+
+Stands for several objects: in Play its object moves to their weighted centre, for a camera to name. Inspector header: **Target Group**. Catalog type: `target_group`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Add Member, Object, Weight, Radius, Remove Member | `members` | array | At most 16 of {object: object ID, weight?: 0..100 default 1, radius?: 0..10000 world units default 1}, no object twice and not the group's own object. Each fixed tick in Play the group's object moves to the weighted centre of the members that are in the scene, enabled and weigh more than 0; with none it stays where it was. Name the group's object as a camera's target. The object must have no parent and no rigid_body, collider or character_controller. Its moved position is not saved into the scene. Lua TargetGroup:add, :remove and :members change the list for the Play session. | `[]` |
 
 ## Text
 
@@ -524,6 +610,13 @@ Draws text in a Game UI, optionally replaced by a translation in Play. Inspector
 | Vertical, Top, Center, Bottom | `align_y` | enum | top, center, bottom | `"center"` |
 | Wrap | `wrap` | boolean | Wrap to the Rect Transform's width | `true` |
 | Font, Default | `font` | string | Project path of one of the Game Fonts in Project Settings > Localization to draw with first, such as Assets/Fonts/Title.ttf. Empty uses the list in order. A character it lacks comes from the rest of the list, then the built-in font. A path not in the list draws with the default and warns once. | `""` |
+| Rich Text | `rich_text` | boolean | Read tags in the text: `<b>`, `<i>`, `<color=red>` or `<color=#rrggbb>`, `<size=150%>`, each closed as `</b>`. `&lt;` `&gt;` `&amp;` write `<` `>` `&`. A mistake shows the text as typed and warns once. | `false` |
+| Bold Font, Default (when Rich Text is on) | `bold_font` | string | Game Font for `<b>` runs, as font. Empty draws them in the Text's own font: no bolder weight. | `""` |
+| Italic Font, Default (when Rich Text is on) | `italic_font` | string | Game Font for `<i>` runs, as font. Empty slants the Text's own font. | `""` |
+| Fit Width | `fit_width` | boolean | The Rect Transform's width follows the measured text on one line plus fit_padding. In a Layout Group that stretches its children, the group's width wins. | `false` |
+| Fit Height | `fit_height` | boolean | The Rect Transform's height follows the measured text plus fit_padding; with wrap on and fit_width off, the text wraps to the rectangle's width. | `false` |
+| Padding X, Padding Y (when Fit Width or Fit Height is on) | `fit_padding` | vec2 | Reference units added on each side of a fitted axis: [left and right, top and bottom], 0..1000. | `[0,0]` |
+| Size Parent (when Fit Width or Fit Height is on) | `fit_parent` | boolean | The parent's Rect Transform takes the fitted size too, so a button fits its label. Ignored under a Layout Group, and for any but the parent's first such child. | `false` |
 
 ## Tilemap
 
@@ -539,15 +632,17 @@ Draws a grid of tiles from a tile sheet, painted in the Scene view, with optiona
 | Height | `height` | integer | 1..256 cells up | `8` |
 | Not a row. Painted with Paint Tiles and Erase Tiles from the Tile Palette. | `cells` | string | Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}, or flood:[x,y,tile] alone to set the cells joined side by side to (x,y) holding its tile (any tile of one rule tile counts as one), as the Tile Palette's Fill; tile 0 erases. With rule_tile:<name>, any non-zero tile paints that rule tile and neighbours re-pick. scene_components_inspect returns rows, bottom first; page with placements_offset. | `""` |
 | Collision | `collision` | boolean | Painted cells block like Box Colliders 1 unit deep. | `false` |
-| One Way Tiles (when Collision is on) | `one_way_tiles` | array | Up to 64 distinct tile numbers, as in cells (1..columns*rows), whose cells are one-way platforms: bodies land on them from above and pass through from below and the sides. Needs collision. | `[]` |
+| Layers, Layer Name, Order Offset, Collision, Add Layer, Remove Layer | `layers` | array | 1..8 {name:1..64 bytes, unique, cells?:as cells, order?:integer added to sorting_order, visible?:boolean (default true), collision?:boolean}, drawn first to last; a hidden layer neither draws nor takes paint. Omit for one layer named Layer 1 kept in the top-level cells and collision, which must then be absent. paint_tiles takes layer:<name>; without it, the first layer. | `[]` |
+| One Way Tiles (when Collision is on) | `one_way_tiles` | array | Up to 64 distinct tile numbers, as in cells (1..columns*rows), whose cells are one-way platforms: bodies land on them from above and pass through from below and the sides. Needs collision on the cell's layer. | `[]` |
 | Rule Tiles, Name, Top-Left Tile | `rule_tiles` | array | Up to 16 {name:1..64 bytes, unique, tile:the top-left tile number of a 4x4 block of the sheet}; blocks fit the sheet and do not overlap. A cell whose tile lies in a block belongs to that rule tile and shows the block piece its up/right/down/left neighbours of the same rule tile pick. Block rows top to bottom: a 3x3 patch of corners, edges and centre, a vertical strip in column 4, a horizontal strip in row 4, the single tile at the bottom right. Paint with paint_tiles rule_tile. | `[]` |
+| Animated Tiles, Frames, Speed, Add Animated Tile, Add Frame | `animated_tiles` | array | Up to 32 {tile:tile number painted in cells (1..columns*rows), each listed once, frames:1..64 tile numbers shown in turn, fps:0.1..240}. Cells keep tile and all show frames[floor(game time*fps) mod len] in step; editing shows frames[0]. Collision, one_way_tiles, rule_tiles, Lua get_cell and saves see tile, never a frame. A rule tile piece listed here animates. | `[]` |
 | Sorting Layer | `sorting_layer` | integer | Sorting Layer ID, as sprite_renderer | `0` |
 | Sorting Order | `sorting_order` | integer | -32768..32767, as sprite_renderer | `0` |
 | Color | `color` | RGBA | Multiplies the texture. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
 
 ## Timeline
 
-Plays keyed motion, events, sounds, camera cuts and Animator states over time, with no script. Inspector header: **Timeline**. Catalog type: `timeline`.
+Plays keyed motion, events, sounds, camera cuts, Animator states, model clips, screen fades, particle effects and other Timelines over time, with no script. Inspector header: **Timeline**. Catalog type: `timeline`.
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
@@ -555,13 +650,17 @@ Plays keyed motion, events, sounds, camera cuts and Animator states over time, w
 | Speed | `speed` | number | Seconds of timeline per second of game time. 0..100. | `1` |
 | Play On Start | `play_on_start` | boolean | Start playing when Play starts. | `true` |
 | Loop | `looping` | boolean | Wrap to the start at the end instead of holding the last pose. | `false` |
-| Add Track, Track Target, Time, Ease | `tracks` | array | At most 64 of {target: object ID, keys: [...]}, one per target. 1..256 keys in rising time within the duration: {time, translation:[x,y,z] default 0, rotation:[x,y,z] Euler radians default 0, scale:[x,y,z] default 1, ease: linear (default), smooth or step, shaping the stretch to the next key}. Values between keys are interpolated per component. Plays without a script; scripts use the Timeline handle. | `[]` |
+| Add Track, Track Target, Time, Ease | `tracks` | array | At most 64 of {target: object ID, keys: [...]}, one per target. 1..256 keys in rising time within the duration: {time, translation:[x,y,z] default 0, rotation:[x,y,z] Euler radians default 0, scale:[x,y,z] default 1, ease: linear (default), smooth, ease_in, ease_out, step or curve, shaping the stretch to the next key, curve: [x1, y1, x2, y2] only with ease curve: a cubic Bezier's handles from (0,0) to (1,1) as in CSS, x in 0..1, y in -1..2 to overshoot or anticipate}. Values between keys are interpolated per component. Plays without a script; scripts use the Timeline handle. | `[]` |
 | Events, Add Event, Event Name, Event Time, Event Value | `events` | array | At most 64 of {time: seconds within the duration, name: 1..128 bytes, value?: a finite number or text of 0..128 bytes}. When playback reaches one, scripts on this object get on_animation_event with the name and the value (nil when absent). | `[]` |
 | Activation, Object, Start, End | `activations` | array | At most 64 of {target: object ID, start, end: seconds, 0 <= start < end <= duration}. While the timeline plays, the target is switched on when any of its ranges holds the time (start <= t < end) and off otherwise. Not the Timeline's own object or a parent of it. Scripts on the target get on_enable and on_disable. | `[]` |
-| Audio, Audio Source, Time, Volume | `audio` | array | At most 64 of {time: seconds within the duration, source: Audio Source component ID, volume: 0..1 default 1}. Plays the source as a one-shot when playback reaches the time, once per pass; a seek skips it. A disabled source is skipped. | `[]` |
+| Audio, Audio Source, Time, Volume, Trim, Length, Clip In, Fade In, Fade Out | `audio` | array | At most 64 of {time: seconds within the duration, source: Audio Source component ID, volume: 0..1 default 1, length?, offset?, fade_in?, fade_out?: seconds}. Without length, plays the source as a one-shot when playback reaches the time, once per pass; a seek skips it. With length (0.01.., ending within the duration) it is a clip: it sounds from time for length seconds, offset seconds into the sound, rising over fade_in and falling over the last fade_out (fades fit within length); pause, stop and seek reach it, and a seek into it starts it at that point. A disabled source is skipped. | `[]` |
 | Camera Cuts, Camera, Time, Blend | `camera_cuts` | array | At most 64 of {time: seconds within the duration, camera: Camera component ID, blend: seconds default 0}. Makes the camera the active gameplay camera when playback reaches the time, blending over blend seconds (0 cuts); a seek skips it. A disabled camera is skipped. | `[]` |
 | Animations, Animator, State, Time, Cross-Fade | `animations` | array | At most 64 of {time: seconds within the duration, animator: ID of an Animator component with a state machine, state: one of its state names, crossfade: seconds 0..10 default 0}. Starts the state from its beginning when playback reaches the time, cross-fading from the current state; once per pass, a seek skips it. Two for one Animator in one tick: the later wins. A disabled Animator or a state it does not have is skipped; a script's Animator:play in the same tick wins. | `[]` |
-| Property Tracks, Component, Field, Add Property Track | `property_tracks` | array | At most 64 of {target: object ID, component: ID of a component on it, field: catalog field name (a.b for a nested one), keys: [{time, value, ease}]}, one per component and field; 1..256 keys in rising time within the duration. value is a number, a boolean, or [r,g,b] / [r,g,b,a] channels as the field stores them; ease is linear (default), smooth or step, shaping the stretch to the next key. Booleans and integers step. Values are held to the field's range. While the timeline plays, each tick writes the value as a script's setter does, before scripts run, so a script writing the same field wins. Keyable fields: light.intensity, light.color, mesh_renderer.tint, camera.view.vertical_fov_degrees, audio_source.volume, audio_source.pitch, audio_source.looping, sprite_renderer.frame, ui_text.color, ui_image.color, ui_image.fill. A track whose object, component or field is missing does nothing. Omitted when empty. | `[]` |
+| Clips, Animator, Clip, Time, Length, Clip In, Speed | `clips` | array | At most 64 of {time, length: seconds, length 0.01.. ending within the duration, animator: Animator component ID, clip: asset ID of one of its model's clips, offset: seconds into the clip default 0, speed: 0.01..10 default 1}. Poses the Animator's bones with the clip from time for length seconds, repeating past the clip's end; no state machine needed. Overlapping clips on one Animator: the later start shows. Paused or stopped inside, the pose holds; after it the Animator carries on. With Root Motion the clip's travel moves the object. A clip the model lacks shows nothing. Omitted when empty. | `[]` |
+| Property Tracks, Component, Field, Add Property Track | `property_tracks` | array | At most 64 of {target: object ID, component: ID of a component on it, field: catalog field name (a.b for a nested one), keys: [{time, value, ease, curve}]}, one per component and field; 1..256 keys in rising time within the duration. value is a number, a boolean, or [r,g,b] / [r,g,b,a] channels as the field stores them; ease is linear (default), smooth, ease_in, ease_out, step or curve, shaping the stretch to the next key; curve needs curve: [x1, y1, x2, y2], a cubic Bezier's handles from (0,0) to (1,1) as in CSS, x in 0..1, y in -1..2 to overshoot or anticipate, written only with ease curve. Booleans and integers step. Values are held to the field's range. While the timeline plays, each tick writes the value as a script's setter does, before scripts run, so a script writing the same field wins. Keyable fields: light.color, light.enabled, light.intensity, light.kind.range, light.kind.outer_degrees, mesh_renderer.enabled, mesh_renderer.tint, audio_source.doppler, audio_source.looping, audio_source.occlusion, audio_source.pitch, audio_source.volume, ui_image.color, ui_image.fill, ui_text.color, ui_text.rich_text, camera.enabled, camera.priority, camera.view.vertical_fov_degrees, camera.view.clip.near, camera.view.clip.far, camera.view.vertical_size, camera.view.path.position, sprite_renderer.frame, trail_renderer.emitting, ui_button.interactable, ui_slider.interactable, ui_slider.value, ui_toggle.interactable, ui_toggle.is_on, ui_input_field.interactable, ui_dropdown.interactable, ui_rect.clip_children, ui_rect.opacity, ui_rect.position.x, ui_rect.position.y, ui_rect.size.x, ui_rect.size.y, nav_agent.speed, nav_area.blocked, nav_area.cost, nav_area.enabled, nav_obstacle.enabled, timeline.speed, animation_player.speed, animator.enabled, two_bone_ik.weight, look_at.weight. A track whose object, component or field is missing does nothing. Omitted when empty. | `[]` |
+| Fades, Add Fade, Direction, Start, End, Color, Ease | `fades` | array | At most 64 of {start, end: seconds, 0 <= start < end <= duration, direction: out (default) or in, color: [r,g,b] 0..1 default black, ease: linear (default), smooth, ease_in, ease_out or step}. Fades the whole game picture, Game UI included, to color (out) or back (in); after an out the color holds until the next in. Follows the playhead; a stop clears it. Of several Timelines the strongest fade shows. Omitted when empty. | `[]` |
+| Effects, Add Effect, Particle System, Start, Set End, End | `effects` | array | At most 64 of {system: Particle System component ID, start, end?: seconds, 0 <= start < end <= duration, end defaulting to the duration}. Playing into start plays the system from empty; passing end stops emitting and the particles live out. A loop or a seek before start empties it. Omitted when empty. | `[]` |
+| Timelines, Add Timeline, Timeline, Start, Set End, End | `timelines` | array | At most 64 of {timeline: another Timeline component ID, start, end?: seconds within the duration}. From start the other Timeline's time is (time - start) x its speed, until end, its own end or this one's; pause and seek carry through. It fires its own events, sounds and cuts; its play_on_start is ignored. Refused when it plays this one back, directly or through others. Omitted when empty. | `[]` |
 | Timeline File, Save as Timeline File (when playing a Timeline file) | `sequence` | string | Asset ID of a Timeline file (.timeline.json) to play in place of this Timeline's own lists, which must then be empty; its duration comes from the file. Omit or empty for none. | `""` |
 | Slots (when playing a Timeline file) | `bindings` | object | For a Timeline file: {slot name: object ID in this scene}. A slot's tracks move its object; its sound, camera and Animator entries use the first such component there; its property tracks the first component of their kind. An unbound slot is skipped with one Console warning. A slot with activations cannot bind this Timeline's object or a parent of it. Omit when empty. | `{}` |
 
@@ -603,7 +702,8 @@ Bends a bone's parent and grandparent so the bone reaches a target in Play. Insp
 | Target | `target` | ID or null | Object the end bone reaches for: this object (a hand or foot) is the end, its parent the middle bone (forearm, shin) and its grandparent the upper bone. Solved in Play after animation, root motion, scripts and Nav Agents. Not one of the three bones; null does nothing. Scripts cannot move the three bones while it is on. | None |
 | Pole | `pole` | ID or null | Object the middle joint (elbow, knee) bends toward; null keeps the bend of the animated pose. Not one of the three bones. | None |
 | Weight | `weight` | number | 0..1: 0 keeps the animated pose, 1 reaches the target. Lua TwoBoneIk.weight reads and writes it. | `1.0` |
-| Match Rotation | `match_rotation` | boolean | The end bone also takes the target's world rotation. | `false` |
+| Match Rotation | `match_rotation` | boolean | The end bone also takes the target's world rotation. With stick_to_ground it tilts to the ground's slope instead. | `false` |
+| Stick to Ground, Reach Up, Reach Down, Lifted Above, Hips | `stick_to_ground` | object or null | Place the end bone (a foot) on the ground under its animated position instead of on target, which it then ignores. {reach_up, reach_down, lifted_above, hips}, each optional. Each tick a ray from reach_up metres above the character's own ground under the foot (the height of the character's origin: the highest object above the chain with an Animator, Character Controller or Rigid Body, else the topmost) goes down to reach_down below it, ignoring the character's own colliders and sensors; the foot moves up or down by the height of what it meets. reach_up, reach_down: 0..100 m, default 0.5. lifted_above: 0..100 m, default 0.25; a foot the animation holds higher than this above the origin swings free. hips: ID or null, a bone above the chain lowered by the larger drop of the feet naming it before the legs bend. No ground in reach, or no physics in the scene, leaves the animated foot. null or omitted is off. | None |
 
 ## Vehicle
 
@@ -611,10 +711,11 @@ Turns a Dynamic Rigid Body into a car on ray-cast wheels with springs. Inspector
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
-| Max Engine Force | `max_engine_force` | number | 0..1e9 newtons at full throttle, shared between the wheels that drive. Needs a Dynamic rigid_body on the same object; its forward is the object's -Z. Lua Vehicle.throttle (-1..1, negative reverses), brake (0..1) and steer (-1..1, positive right) drive it. Top speed comes from the rigid_body's linear_damping. | `6000.0` |
+| Max Engine Force | `max_engine_force` | number | 0..1e9 newtons at full throttle, shared between the wheels that drive. Needs a Dynamic rigid_body on the same object; its forward is the object's -Z. Lua Vehicle.throttle (-1..1, negative reverses), brake (0..1) and steer (-1..1, positive right) drive it. Without an engine, top speed comes from the rigid_body's linear_damping. Unused while engine is set. | `6000.0` |
 | Max Brake Force | `max_brake_force` | number | 0..1e9 newtons at full brake, shared between all wheels. Braking wins over throttle on a wheel. | `12000.0` |
 | Max Steer | `max_steer_degrees` | number | 0..89 degrees the steering wheels turn at full lock. | `30.0` |
 | Add Wheel, Object, Position, Radius, Rest Length, Stiffness, Damping, Grip, Steers, Drives | `wheels` | array | 1..8 wheels {object, position, radius, rest_length, stiffness, damping, grip, steers, drives}. object: ID or null, a child of this object shown as the wheel; in Play it rides the suspension, steers and spins, and scripts cannot move it; it and its children hold no rigid_body or blocker collider. position: [x,y,z] top of the suspension in this object's space, default [0,0,0]. radius: 0.001..1000 m, default 0.35. rest_length: 0..1000 m from position down to the wheel centre at rest, default 0.3. stiffness: spring N/m, default 35000. damping: N*s/m, default 4500. grip: 0..1000 share of the load the tyre can push with before sliding, default 1.5. steers, drives: booleans, default false. The default is four wheels: front pair steers, rear pair drives. | Long; see `topic:components` |
+| Engine, Idle RPM, Max RPM, Torque Curve, Add Gear, Remove Gear, Reverse Ratio, Final Drive, Shift Up RPM, Shift Down RPM, Shift Time | `engine` | object or null | A torque curve and gearbox in place of max_engine_force; {} is the default engine, which the Inspector's Add Component starts with. Fields, each optional: idle_rpm (default 1000) and max_rpm (default 6000), 0..100000 with idle below max; the revs follow the driving wheels through the gear, held between them, and the engine stops pushing at max_rpm. torque_curve: {keys:[{time,value,ease}]}, N*m (value) at rpm (time), 1..64 keys, rpm 0..100000, torque 0..1e9; default {"keys":[{"time":1000.0,"value":170.0},{"time":4000.0,"value":200.0},{"time":6000.0,"value":170.0}]}. gears: 1..8 forward ratios, each 0.01..100, default [3.5, 2.2, 1.5, 1.1, 0.9]. reverse_ratio: 0.01..100, default 3.2. final_drive: 0.01..100, default 3. Wheel force is torque times gear ratio times final_drive over the radius, shared between driving wheels. Automatic shifting moves up at shift_up_rpm (idle..max, default 5200) and down at shift_down_rpm (idle..below up, default 2500), pausing shift_time seconds (0..10, default 0.25) with no drive after each change; negative throttle near rest selects reverse, and throttle against the gear brakes. Lua reads Vehicle.rpm and gear, sets handbrake and automatic, and calls Vehicle:shift(gear). null or omitted is off. | None |
 
 ## Water
 
@@ -622,7 +723,7 @@ Draws a lit, see-through water surface with waves that can float bodies. Inspect
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
-| Size X, Size Z | `size` | number[2] | Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A flat, lit, see-through surface over the object's XZ plane; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only. | `[20.0,20.0]` |
+| Size X, Size Z | `size` | number[2] | Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A lit, see-through surface over the object's XZ plane that its waves move; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only. | `[20.0,20.0]` |
 | Color | `color` | RGB | Colour of shallow water, linear 0..1. | Long; see `topic:components` |
 | Deep Color | `deep_color` | RGB | Colour where the ground is far below; troughs lean toward it. Linear 0..1. | Long; see `topic:components` |
 | Clarity | `clarity` | number | 0.05..100 metres of depth at which the colour reaches deep_color. | `2.0` |
@@ -636,5 +737,5 @@ Draws a lit, see-through water surface with waves that can float bodies. Inspect
 | Foam | `foam` | number | 0..10 metres of depth the foam line covers where the water meets the ground and around anything standing in it; 0 is none. The Inspector's Add Component starts at 0.15. | `0.0` |
 | Foam Color | `foam_color` | RGB | Colour of the shore foam and whitecaps, linear 0..1. | `[1.0,1.0,1.0]` |
 | Whitecaps | `whitecaps` | number | 0..1, the top fraction of each wave's rise that foams; 0 is none, 0.3 caps the tallest crests. | `0.0` |
-| Buoyancy | `buoyancy` | number | 0..10. Lifts Dynamic rigid bodies whose centre is over the surface, with the waves: 1 floats any body half submerged, below 0.5 sinks slowly, 0 is off. The Inspector's Add Component starts at 1. | `0.0` |
+| Buoyancy | `buoyancy` | number | 0..10. Lifts Dynamic rigid bodies whose centre is over the surface, on nine points, so they tilt with the waves and right themselves: 1 floats any body half submerged, below 0.5 sinks slowly, 0 is off. The Inspector's Add Component starts at 1. | `0.0` |
 | Drag | `drag` | number | 0..20 per second. Slows the speed and spin of bodies in the water so they settle. | `1.0` |

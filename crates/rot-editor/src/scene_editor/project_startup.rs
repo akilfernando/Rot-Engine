@@ -12,8 +12,10 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
+mod check_scenes;
 #[cfg(windows)]
 mod windows_scene;
+pub(super) use check_scenes::SceneStamp;
 
 #[cfg(any(target_os = "linux", windows))]
 pub(super) struct SavedSceneReadPin {
@@ -2576,7 +2578,7 @@ impl Observation {
 
 #[cfg(any(unix, windows))]
 pub(super) fn player_context(player: &PlayerWindow, scene_id: &str) -> serde_json::Value {
-    serde_json::json!({
+    let mut context = serde_json::json!({
         "status": "ready",
         "title": player.effective_title(scene_id),
         "title_source": if player.title.is_some() { "project_settings" } else { "default" },
@@ -2588,7 +2590,11 @@ pub(super) fn player_context(player: &PlayerWindow, scene_id: &str) -> serde_jso
         "icon": player.icon,
         "quality": player.effective_quality(),
         "render_scale": player.resolved_quality().render_scale,
-    })
+    });
+    if let Some(size) = player.pixel_size {
+        context["pixel_size"] = serde_json::json!(size);
+    }
+    context
 }
 
 #[cfg(any(unix, windows))]

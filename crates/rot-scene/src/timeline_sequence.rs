@@ -11,10 +11,16 @@ use crate::animation_clip::first_of_kind;
 use crate::component_scene::ObjectNode;
 use crate::timeline::{
     Timeline, TimelineActivation, TimelineAnimation, TimelineAudio, TimelineCameraCut,
-    TimelineEvent, TimelineScene, TimelineTrack, MAX_TIMELINE_DURATION, MAX_TIMELINE_TRACKS,
+    TimelineClip, TimelineEvent, TimelineScene, TimelineTrack, MAX_TIMELINE_DURATION,
+    MAX_TIMELINE_TRACKS,
 };
+use crate::timeline_cues::{TimelineEffect, TimelineNested};
 use crate::timeline_property::TimelinePropertyTrack;
 use crate::SceneError;
+
+#[path = "timeline_sequence_edit.rs"]
+mod edit;
+pub use edit::FileEditError;
 
 /// The file name ending of a Timeline file in `Assets/`.
 pub const TIMELINE_FILE_EXTENSION: &str = rot_assets::TIMELINE_FILE_EXTENSION;
@@ -50,9 +56,21 @@ pub struct TimelineSequence {
     /// `animator` is a slot; its object's first Animator is started.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub animations: Vec<TimelineAnimation>,
+    /// `animator` is a slot; the clip plays on its object's first Animator.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<TimelineClip>,
     /// `target` is a slot and `component` a component kind.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub property_tracks: Vec<TimelinePropertyTrack>,
+    /// Fades of the game picture; they name no slot.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fades: Vec<crate::timeline_cues::TimelineFade>,
+    /// `system` is a slot; its object's first Particle System plays.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<crate::timeline_cues::TimelineEffect>,
+    /// `timeline` is a slot; its object's first Timeline plays inside.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub timelines: Vec<crate::timeline_cues::TimelineNested>,
 }
 
 impl Default for TimelineSequence {
@@ -65,7 +83,11 @@ impl Default for TimelineSequence {
             audio: Vec::new(),
             camera_cuts: Vec::new(),
             animations: Vec::new(),
+            clips: Vec::new(),
             property_tracks: Vec::new(),
+            fades: Vec::new(),
+            effects: Vec::new(),
+            timelines: Vec::new(),
         }
     }
 }
@@ -85,6 +107,30 @@ pub fn validate_slot(slot: &str) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// A slot name for an object called `object_name`: the name without control
+/// characters, or "Object", numbered from 2 while `taken` holds it.
+pub fn new_slot_name(object_name: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut base: String = object_name
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .to_owned();
+    if base.is_empty() {
+        base = "Object".into();
+    }
+    while base.len() > MAX_SLOT_NAME - 4 {
+        base.pop();
+    }
+    let mut name = base.clone();
+    let mut number = 2;
+    while taken(&name) {
+        name = format!("{base} {number}");
+        number += 1;
+    }
+    name
 }
 
 /// Validation of a file's lists: every slot exists, holds every kind and
@@ -107,6 +153,12 @@ impl TimelineScene for AnySlot {
     fn animator_has_states(&self, _: &str) -> Option<bool> {
         Some(true)
     }
+    fn is_particle_system(&self, _: &str) -> bool {
+        true
+    }
+    fn is_timeline(&self, _: &str) -> bool {
+        true
+    }
 }
 
 fn kind_name(kind: &str) -> &str {
@@ -116,6 +168,8 @@ fn kind_name(kind: &str) -> &str {
         "animator" => "Animator",
         "light" => "Light",
         "mesh_renderer" => "Mesh Renderer",
+        "particle_system" => "Particle System",
+        "timeline" => "Timeline",
         other => other,
     }
 }
@@ -150,7 +204,11 @@ impl TimelineSequence {
             audio: self.audio.clone(),
             camera_cuts: self.camera_cuts.clone(),
             animations: self.animations.clone(),
+            clips: self.clips.clone(),
             property_tracks: self.property_tracks.clone(),
+            fades: self.fades.clone(),
+            effects: self.effects.clone(),
+            timelines: self.timelines.clone(),
             ..Timeline::default()
         }
     }
@@ -220,6 +278,9 @@ impl TimelineSequence {
             .chain(self.audio.iter().map(|cue| cue.source.as_str()))
             .chain(self.camera_cuts.iter().map(|cut| cut.camera.as_str()))
             .chain(self.animations.iter().map(|entry| entry.animator.as_str()))
+            .chain(self.clips.iter().map(|clip| clip.animator.as_str()))
+            .chain(self.effects.iter().map(|effect| effect.system.as_str()))
+            .chain(self.timelines.iter().map(|entry| entry.timeline.as_str()))
             .chain(
                 self.property_tracks
                     .iter()
@@ -263,25 +324,7 @@ impl TimelineSequence {
             if let Some(slot) = slot_of.get(&object.id) {
                 return slot.clone();
             }
-            let mut base: String = object
-                .name
-                .chars()
-                .filter(|c| !c.is_control())
-                .collect::<String>()
-                .trim()
-                .to_owned();
-            if base.is_empty() {
-                base = "Object".into();
-            }
-            while base.len() > MAX_SLOT_NAME - 4 {
-                base.pop();
-            }
-            let mut name = base.clone();
-            let mut number = 2;
-            while bindings.contains_key(&name) {
-                name = format!("{base} {number}");
-                number += 1;
-            }
+            let name = new_slot_name(&object.name, |name| bindings.contains_key(name));
             bindings.insert(name.clone(), object.id.clone());
             slot_of.insert(object.id.clone(), name.clone());
             name
@@ -289,6 +332,7 @@ impl TimelineSequence {
         let mut sequence = Self {
             duration: timeline.duration,
             events: timeline.events.clone(),
+            fades: timeline.fades.clone(),
             ..Self::default()
         };
         for track in &timeline.tracks {
@@ -350,6 +394,30 @@ impl TimelineSequence {
                 });
             }
         }
+        for clip in &timeline.clips {
+            if let Some(object) = carrier.get(clip.animator.as_str()) {
+                sequence.clips.push(TimelineClip {
+                    animator: slot(object),
+                    ..clip.clone()
+                });
+            }
+        }
+        for effect in &timeline.effects {
+            if let Some(object) = carrier.get(effect.system.as_str()) {
+                sequence.effects.push(TimelineEffect {
+                    system: slot(object),
+                    ..effect.clone()
+                });
+            }
+        }
+        for entry in &timeline.timelines {
+            if let Some(object) = carrier.get(entry.timeline.as_str()) {
+                sequence.timelines.push(TimelineNested {
+                    timeline: slot(object),
+                    ..entry.clone()
+                });
+            }
+        }
         (sequence, bindings)
     }
 
@@ -365,6 +433,19 @@ impl TimelineSequence {
         objects: &[ObjectNode],
         owner: &str,
     ) -> ResolvedTimeline {
+        self.resolve_traced(id, component, objects, owner).0
+    }
+
+    /// [`Self::resolve`], and for each entry it played, the index of the
+    /// file entry it came from.
+    fn resolve_traced(
+        &self,
+        id: &str,
+        component: &Timeline,
+        objects: &[ObjectNode],
+        owner: &str,
+    ) -> (ResolvedTimeline, edit::Trace) {
+        let mut trace = edit::Trace::default();
         let by_id: HashMap<&str, &ObjectNode> = objects
             .iter()
             .map(|object| (object.id.as_str(), object))
@@ -406,9 +487,10 @@ impl TimelineSequence {
             looping: component.looping,
             speed: component.speed,
             events: self.events.clone(),
+            fades: self.fades.clone(),
             ..Timeline::default()
         };
-        for track in &self.tracks {
+        for (index, track) in self.tracks.iter().enumerate() {
             let Some(object) = bound(&track.target) else {
                 continue;
             };
@@ -423,9 +505,10 @@ impl TimelineSequence {
                 target: object.id.clone(),
                 keys: track.keys.clone(),
             });
+            trace.tracks.push(index);
         }
         let mut own_object: BTreeSet<&str> = BTreeSet::new();
-        for range in &self.activations {
+        for (index, range) in self.activations.iter().enumerate() {
             let Some(object) = bound(&range.target) else {
                 continue;
             };
@@ -437,6 +520,7 @@ impl TimelineSequence {
                 target: object.id.clone(),
                 ..range.clone()
             });
+            trace.activations.push(index);
         }
         for slot in own_object {
             warnings.push(format!(
@@ -453,31 +537,61 @@ impl TimelineSequence {
                 }
             }
         };
-        for cue in &self.audio {
+        for (index, cue) in self.audio.iter().enumerate() {
             if let Some((_, source)) = first(&cue.source, "audio_source") {
                 timeline.audio.push(TimelineAudio {
                     source,
                     ..cue.clone()
                 });
+                trace.audio.push(index);
             }
         }
-        for cut in &self.camera_cuts {
+        for (index, cut) in self.camera_cuts.iter().enumerate() {
             if let Some((_, camera)) = first(&cut.camera, "camera") {
                 timeline.camera_cuts.push(TimelineCameraCut {
                     camera,
                     ..cut.clone()
                 });
+                trace.camera_cuts.push(index);
             }
         }
-        for entry in &self.animations {
+        for (index, entry) in self.animations.iter().enumerate() {
             if let Some((_, animator)) = first(&entry.animator, "animator") {
                 timeline.animations.push(TimelineAnimation {
                     animator,
                     ..entry.clone()
                 });
+                trace.animations.push(index);
             }
         }
-        for track in &self.property_tracks {
+        for (index, clip) in self.clips.iter().enumerate() {
+            if let Some((_, animator)) = first(&clip.animator, "animator") {
+                timeline.clips.push(TimelineClip {
+                    animator,
+                    ..clip.clone()
+                });
+                trace.clips.push(index);
+            }
+        }
+        for (index, effect) in self.effects.iter().enumerate() {
+            if let Some((_, system)) = first(&effect.system, "particle_system") {
+                timeline.effects.push(TimelineEffect {
+                    system,
+                    ..effect.clone()
+                });
+                trace.effects.push(index);
+            }
+        }
+        for (index, entry) in self.timelines.iter().enumerate() {
+            if let Some((_, played)) = first(&entry.timeline, "timeline") {
+                timeline.timelines.push(TimelineNested {
+                    timeline: played,
+                    ..entry.clone()
+                });
+                trace.timelines.push(index);
+            }
+        }
+        for (index, track) in self.property_tracks.iter().enumerate() {
             let Some(object) = bound(&track.target) else {
                 continue;
             };
@@ -498,6 +612,7 @@ impl TimelineSequence {
                 field: track.field.clone(),
                 keys: track.keys.clone(),
             });
+            trace.property_tracks.push(index);
         }
         for slot in &unbound {
             warnings.push(format!(
@@ -515,7 +630,7 @@ impl TimelineSequence {
                 kind_name(kind)
             ));
         }
-        ResolvedTimeline { timeline, warnings }
+        (ResolvedTimeline { timeline, warnings }, trace)
     }
 }
 
@@ -583,6 +698,50 @@ pub fn sequence_ids(objects: &[ObjectNode]) -> BTreeSet<&str> {
             _ => None,
         })
         .collect()
+}
+
+/// The animation clip IDs a Timeline plays: its own clips', or those of
+/// the Timeline file it names when `sequences` holds it.
+pub fn timeline_clip_ids<'a>(
+    component: &'a Timeline,
+    sequences: &'a BTreeMap<String, TimelineSequence>,
+) -> impl Iterator<Item = &'a str> {
+    let clips = if component.sequence.is_empty() {
+        component.clips.as_slice()
+    } else {
+        sequences
+            .get(&component.sequence)
+            .map_or(&[][..], |sequence| sequence.clips.as_slice())
+    };
+    clips.iter().map(|clip| clip.clip.as_str())
+}
+
+/// For each Animator component ID, the clip IDs the Timelines in `objects`
+/// play on it, with Timeline files bound to their objects.
+pub fn clips_by_animator(
+    objects: &[ObjectNode],
+    sequences: &BTreeMap<String, TimelineSequence>,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for object in objects {
+        for component in &object.components {
+            let crate::component_scene::Component::Timeline(timeline) = &component.kind else {
+                continue;
+            };
+            if timeline.clips.is_empty()
+                && sequences
+                    .get(&timeline.sequence)
+                    .is_none_or(|sequence| sequence.clips.is_empty())
+            {
+                continue;
+            }
+            let resolved = resolve_timeline(timeline, sequences, objects, &object.id).timeline;
+            for clip in resolved.clips {
+                found.entry(clip.animator).or_default().insert(clip.clip);
+            }
+        }
+    }
+    found
 }
 
 /// Whether binding `slot` to `object` is allowed for a Timeline on `owner`:

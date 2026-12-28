@@ -106,6 +106,16 @@ fn graph_schema() -> Value {
         }
         super::object_schema(shape, required)
     };
+    // A noise node: Float U and V, the mesh UV where unconnected.
+    let noise = |name| {
+        super::object_schema(
+            json!({
+                "type":{"const":name},"u":input.clone(),"v":input.clone(),
+                "scale":{"type":"number","description":"Features across one unit of U or V. Default 8."}
+            }),
+            vec!["type"],
+        )
+    };
     let node = super::object_schema(
         json!({
             "id":id_schema(false),"position":position,"kind":{"oneOf":[
@@ -113,12 +123,14 @@ fn graph_schema() -> Value {
                 super::object_schema(json!({
                     "type":{"const":"float"},"value":value,
                     "parameter":{"type":["string","null"],
-                        "description":"Expose this Float under an optional shader parameter name. value seeds it when no override exists."}
+                        "description":"Expose this Float under an optional shader parameter name. value seeds it when no override exists. A graph exposes at most 4 Float and Color parameters, one slot each."}
                 }),vec!["type","value"]),
                 super::object_schema(json!({
                     "type":{"const":"color"},
                     "value":{"type":"array","minItems":3,"maxItems":3,"items":value,
-                        "description":"Linear red, green and blue channels."}
+                        "description":"Linear red, green and blue channels."},
+                    "parameter":{"type":["string","null"],
+                        "description":"Expose this Color under an optional shader parameter name, set as [r,g,b] in shader_parameters. value seeds it."}
                 }),vec!["type","value"]),
                 kind("world_x", &[]),kind("world_y", &[]),kind("world_z", &[]),
                 kind("add", &["a","b"]),kind("subtract", &["a","b"]),
@@ -128,16 +140,32 @@ fn graph_schema() -> Value {
                 fielded("clamp", &[("min", "Lowest result; not above max."), ("max", "Highest result.")]),
                 fielded("smoothstep", &[("edge0", "Where the result is 0."), ("edge1", "Where the result is 1; differs from edge0, and below it fades out.")]),
                 kind("step", &["edge","value"]),kind("mix", &["a","b","weight"]),
-                kind("output", &["color","emission","roughness","metallic","opacity","vertex_offset"]),
+                kind("output", &["color","emission","roughness","metallic","normal","opacity","vertex_offset"]),
                 super::object_schema(json!({
                     "type":{"const":"fresnel"},"power":input.clone(),
                     "default_power":{"type":"number","exclusiveMinimum":0,
                         "description":"The Power used while power is unconnected; above 0. Default 5."}
                 }),vec!["type"]),
+                noise("gradient_noise"),noise("voronoi"),
+                super::object_schema(json!({
+                    "type":{"const":"normal_from_height"},"height":input.clone(),"strength":input.clone(),
+                    "default_strength":{"type":"number",
+                        "description":"The Strength used while strength is unconnected. Default 1."}
+                }),vec!["type"]),
                 super::object_schema(json!({
                     "type":{"const":"sample_texture"},"slot":{"enum":["a","b"]},
                     "channel":{"enum":["color","r","g","b","a"]},"u":input.clone(),"v":input.clone()
-                }),vec!["type","slot","channel"])
+                }),vec!["type","slot","channel"]),
+                super::object_schema(json!({
+                    "type":{"const":"function"},
+                    "function":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
+                        "description":"A Material Function file's ID from project_material_function_inspect."},
+                    "inputs":{"type":"object","maxProperties":rot_scene::MAX_MATERIAL_FUNCTION_INPUTS,
+                        "additionalProperties":input.clone(),
+                        "description":"The file's input names, each mapped to the node ID it reads."},
+                    "digest":{"type":"string","description":"Filled in by the editor; omit."},
+                    "body":{"type":"object","description":"Filled in by the editor; omit."}
+                }),vec!["type","function"])
             ]}
         }),
         vec!["id", "position", "kind"],
@@ -149,7 +177,7 @@ fn graph_schema() -> Value {
         vec!["nodes"],
     );
     graph["type"] = json!(["object", "null"]);
-    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Subtract, Multiply, Divide, One Minus and Clamp take two Floats or two Colors and output the same type; Divide by 0 gives 0. Fract, Sine (in turns: 1 is a full cycle, result -1..1), Power, Smoothstep, Step and Mix weight take Float. world_x/y/z output the world position in metres; time is seconds of Play. Mix A/B and Output color and emission take Color; Output roughness, metallic and opacity take Float. Output color is required; an omitted emission, roughness, metallic or opacity keeps the material's own value. opacity fades alpha_mode blend and, with alpha_mode mask, cuts holes where it is below alpha_cutoff, in the surface and its shadow; opaque ignores it. Optional Output vertex_offset takes a Color read as X, Y, Z metres each vertex moves in world space (each axis held within 1 m; the shadow moves too); its chain cannot use base_color, sample_texture or fresnel. fresnel outputs a Float: 0 facing the camera, 1 edge-on, raised to its Float power input (default_power when unconnected). sample_texture reads shader_textures slot a (texture_a) or b; channel color is a Color, r/g/b/a a Float; unconnected u/v use the mesh UV. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
+    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Subtract, Multiply, Divide, One Minus and Clamp take two Floats or two Colors and output the same type; Divide by 0 gives 0. Fract, Sine (in turns: 1 is a full cycle, result -1..1), Power, Smoothstep, Step and Mix weight take Float. world_x/y/z output the world position in metres; time is seconds of Play. Mix A/B and Output color, emission and normal take Color; Output roughness, metallic and opacity take Float. Output color is required; an omitted emission, roughness, metallic, normal or opacity keeps the material's own value. Output normal is a tangent-space normal 0..1 per axis as a normal map texel (x toward +U, y toward V 0, 0.5,0.5,1 is flat) applied with the mesh tangent; its chain cannot use base_color. opacity fades alpha_mode blend and, with alpha_mode mask, cuts holes where it is below alpha_cutoff, in the surface and its shadow; opaque ignores it. Optional Output vertex_offset takes a Color read as X, Y, Z metres each vertex moves in world space (each axis held within 1 m; the shadow moves too); its chain cannot use base_color, sample_texture, fresnel or normal_from_height. fresnel outputs a Float: 0 facing the camera, 1 edge-on, raised to its Float power input (default_power when unconnected). sample_texture reads shader_textures slot a (texture_a) or b; channel color is a Color, r/g/b/a a Float; unconnected u/v use the mesh UV. gradient_noise (smooth, 0..1) and voronoi (distance to the nearest scattered point, 0..1) output a Float at (u, v) times scale; unconnected u/v use the mesh UV. normal_from_height outputs the normal Color for Output normal from the slopes of its Float height, read again a small step along +U and +V, times strength (default_strength when unconnected); its height cannot use another normal_from_height. function places a Material Function file by ID: its inputs map each of the file's input names to a node, its output is the file's output type, and the editor fills in its stored copy. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
     graph
 }
 
@@ -184,40 +212,48 @@ fn shape(tool: &str, field: &str) -> Value {
             shape["description"] = json!("With graph_material_id: node_range gives this node's min and max per channel over the Node Preview square (UV 0..1, time 0).");
             shape
         }
-        "material" => super::object_schema(
-            json!({
-                "name":name_schema(),
-                "tint":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":0,"maximum":1},"description":"Linear RGB tint."},
-                "uv_tiling":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}},
-                "uv_offset":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}},
-                "double_sided":{"type":"boolean"},
-                "opacity":{"type":"number","minimum":0,"maximum":1},
-                "alpha_mode":{"enum":["opaque","mask","blend"]},
-                "alpha_cutoff":{"type":"number","minimum":0,"maximum":1},
-                "emission_color":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":0,"maximum":1}},
-                "emission_intensity":{"type":"number","minimum":0,"maximum":1000},
-                "metallic":{"type":"number","minimum":0,"maximum":1},
-                "normal_scale":{"type":"number","minimum":0,"maximum":2},
-                "occlusion_strength":{"type":"number","minimum":0,"maximum":1},
-                "base_color_texture":id_schema(true),
-                "base_color_render_texture":id_schema(true),
-                "roughness_texture":id_schema(true),
-                "metallic_texture":id_schema(true),
-                "normal_texture":id_schema(true),
-                "emissive_texture":id_schema(true),
-                "occlusion_texture":id_schema(true),
-                "terrain_layers":{"type":["array","null"],"maxItems":3,"items":id_schema(false),"description":"Up to three Base Color texture IDs a terrain paints over this material's Base Color map (layer 0) with terrain_sculpt mode paint. Omitted keeps them, null or [] clears."},
-                "terrain_layer_tiling":{"type":["array","null"],"maxItems":3,"items":{"type":"number","minimum":0.05,"maximum":64},"description":"Per terrain layer, how many times its texture repeats for each repeat of uv_tiling: entry i is layer i + 1, missing entries are 1; below 1 the texture reads larger. No more entries than terrain_layers. The Base Color layer keeps uv_tiling. Omitted keeps them, null or [] resets to 1."},
-                "shader_textures":{"type":["array","null"],"maxItems":2,"items":{"type":"object","additionalProperties":false,"properties":{"texture":id_schema(true),"linear":{"type":"boolean","description":"true for data (noise, masks, flow): the texture must be imported with texture_role data_linear. false (default) for colour: base_color_srgb."}}},"description":"The surface shader's own textures: the first is read by texture_a(uv), the second by texture_b(uv); a null texture reads white. Not with terrain_layers, which use the same slots. material_inspect lists which ones the shader reads. Omitted keeps them, null or [] clears."},
-                "filter":{"enum":["nearest","linear"]},
-                "address":{"enum":["repeat","clamp"]},
-                "response":response_schema(),
-                "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows); fn roughness and fn metallic take base: f32 and return f32; fn normal, shaped like surface, takes the world-space shading normal and returns the one to light with; fn alpha(base: f32, ...) -> f32 returns coverage: blend fades, mask cuts holes below alpha_cutoff (shadows too), opaque ignores it. fn vertex_offset(base: vec3<f32>, uv, world[, time]) -> vec3<f32> gets the vertex in the mesh's own space and its world position and returns metres to move it in world space, each axis held within 1 m; its shadow moves too, but picking, colliders, the outline and normals keep the rest shape, and it may call no engine function. Any of these; time is seconds of Play. A function may read this material's maps at any UV with base_texture, roughness_texture, metallic_texture, emissive_texture, occlusion_texture, and its own shader_textures with texture_a and texture_b (uv: vec2<f32>) -> vec4<f32> (white when empty) and normal_texture(uv) -> vec3<f32> (decoded tangent-space, flat when empty); view_direction(world) -> vec3<f32> is the unit vector to the camera (the view's backward axis for orthographic; toward the light in shadows) and fresnel(world, power: f32) -> f32 is 0 facing the camera and 1 edge-on, using the shading normal; call nothing else. After world and time a function may declare up to four named parameters of f32, vec2<f32>, vec3<f32> or vec4<f32>, set per material in shader_parameters. Only lets and one return, f32 math. Omitted keeps it, null clears. Surface HDR only."},
-                "material_graph":graph_schema(),
-                "shader_parameters":{"type":["object","null"],"maxProperties":64,"additionalProperties":{"oneOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"number"}}]},"description":"Values for the surface shader's named parameters, e.g. {\"stripe\":[1,0.2,0.1],\"speed\":2}; a vec3 is a linear colour. material_inspect lists the declared names and types. A declared name without a value is 0; a value with no declaration is kept and ignored. Omitted keeps them, null or {} clears."}
-            }),
-            vec!["tint", "base_color_texture", "filter", "address"],
-        ),
+        "material" => {
+            let mut shape = super::object_schema(
+                json!({
+                    "name":name_schema(),
+                    "tint":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":0,"maximum":1},"description":"Linear RGB tint."},
+                    "uv_tiling":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}},
+                    "uv_offset":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}},
+                    "double_sided":{"type":"boolean"},
+                    "opacity":{"type":"number","minimum":0,"maximum":1},
+                    "alpha_mode":{"enum":["opaque","mask","blend"]},
+                    "alpha_cutoff":{"type":"number","minimum":0,"maximum":1},
+                    "emission_color":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":0,"maximum":1}},
+                    "emission_intensity":{"type":"number","minimum":0,"maximum":1000},
+                    "metallic":{"type":"number","minimum":0,"maximum":1},
+                    "normal_scale":{"type":"number","minimum":0,"maximum":2},
+                    "occlusion_strength":{"type":"number","minimum":0,"maximum":1},
+                    "base_color_texture":id_schema(true),
+                    "base_color_render_texture":id_schema(true),
+                    "roughness_texture":id_schema(true),
+                    "metallic_texture":id_schema(true),
+                    "normal_texture":id_schema(true),
+                    "emissive_texture":id_schema(true),
+                    "occlusion_texture":id_schema(true),
+                    "terrain_layers":{"type":["array","null"],"maxItems":3,"items":id_schema(false),"description":"Up to three Base Color texture IDs a terrain paints over this material's Base Color map (layer 0) with terrain_sculpt mode paint. Omitted keeps them, null or [] clears."},
+                    "terrain_layer_tiling":{"type":["array","null"],"maxItems":3,"items":{"type":"number","minimum":0.05,"maximum":64},"description":"Per terrain layer, how many times its texture repeats for each repeat of uv_tiling: entry i is layer i + 1, missing entries are 1; below 1 the texture reads larger. No more entries than terrain_layers. The Base Color layer keeps uv_tiling. Omitted keeps them, null or [] resets to 1."},
+                    "shader_textures":{"type":["array","null"],"maxItems":2,"items":{"type":"object","additionalProperties":false,"properties":{"texture":id_schema(true),"linear":{"type":"boolean","description":"true for data (noise, masks, flow): the texture must be imported with texture_role data_linear. false (default) for colour: base_color_srgb."}}},"description":"The surface shader's own textures: the first is read by texture_a(uv), the second by texture_b(uv); a null texture reads white. Not with terrain_layers, which use the same slots. material_inspect lists which ones the shader reads. Omitted keeps them, null or [] clears."},
+                    "filter":{"enum":["nearest","linear"]},
+                    "address":{"enum":["repeat","clamp"]},
+                    "response":response_schema(),
+                    "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows); fn roughness and fn metallic take base: f32 and return f32; fn normal, shaped like surface, takes the world-space shading normal and returns the one to light with; fn alpha(base: f32, ...) -> f32 returns coverage: blend fades, mask cuts holes below alpha_cutoff (shadows too), opaque ignores it. fn vertex_offset(base: vec3<f32>, uv, world[, time]) -> vec3<f32> gets the vertex in the mesh's own space and its world position and returns metres to move it in world space, each axis held within 1 m; its shadow moves too, but picking, colliders, the outline and normals keep the rest shape, and it may call only gradient_noise and cell_noise. Any of these; time is seconds of Play. A function may read this material's maps at any UV with base_texture, roughness_texture, metallic_texture, emissive_texture, occlusion_texture, and its own shader_textures with texture_a and texture_b (uv: vec2<f32>) -> vec4<f32> (white when empty) and normal_texture(uv) -> vec3<f32> (decoded tangent-space, flat when empty); view_direction(world) -> vec3<f32> is the unit vector to the camera (the view's backward axis for orthographic; toward the light in shadows) and fresnel(world, power: f32) -> f32 is 0 facing the camera and 1 edge-on, using the shading normal; gradient_noise(p: vec2<f32>) -> f32 and cell_noise(p) -> f32 return noise 0..1 with features one unit across; tangent_to_world(normal, v: vec3<f32>) -> vec3<f32> turns a tangent-space vector into world space with the mesh tangent; surface_point(world, offset: vec2<f32>) -> vec3<f32> moves offset metres along the surface (x +U, y +V); call nothing else. After world and time a function may declare up to four named parameters of f32, vec2<f32>, vec3<f32> or vec4<f32>, set per material in shader_parameters. Statements: let, var and assignment, if/else, return on every path, and for (var i = 0; i < 8; i++) loops with constant start, bound and step, at most 64 turns, nested two deep; no while, loop or switch. Up to 8 helper fns of your own taking and returning f32, bool or their vectors, called from these and never recursively. One cost budget covers the source. f32 math; integers only count loops. Omitted keeps it, null clears. Surface HDR only."},
+                    "material_graph":graph_schema(),
+                    "shader_parameters":{"type":["object","null"],"maxProperties":64,"additionalProperties":{"oneOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"number"}}]},"description":"Values for the surface shader's or graph's named parameters, e.g. {\"stripe\":[1,0.2,0.1],\"speed\":2}; a vec3 or graph Color is a linear colour. material_inspect lists the declared names and types. A declared name without a value is 0; a value with no declaration is kept and ignored. Omitted keeps them, null or {} clears."}
+                }),
+                vec!["tint", "base_color_texture", "filter", "address"],
+            );
+            // Added apart: one json! of every property passes the macro's
+            // recursion limit.
+            let properties = &mut shape["properties"];
+            properties["terrain_layer_normals"] = json!({"type":["array","null"],"maxItems":3,"items":id_schema(true),"description":"Per terrain layer, a normal map (texture_role normal_linear) blended by its paint like its colour, at its Tiling; null for none. No more entries than terrain_layers. Omitted keeps them, null or [] clears."});
+            properties["terrain_layer_normal_strength"] = json!({"type":["array","null"],"maxItems":3,"items":{"type":"number","minimum":0,"maximum":2},"description":"Per terrain layer, how far its normal map bends the ground, like normal_scale; missing entries are 1. Omitted keeps them, null or [] resets to 1."});
+            shape
+        }
         "material_id" => id_schema(tool == "scene_material_assign"),
         "parent" => {
             let mut shape = id_schema(false);
@@ -398,6 +434,8 @@ fn valid_material(value: &Value) -> bool {
             "occlusion_texture",
             "terrain_layers",
             "terrain_layer_tiling",
+            "terrain_layer_normals",
+            "terrain_layer_normal_strength",
             "shader_textures",
             "emission_color",
             "emission_intensity",
@@ -472,6 +510,27 @@ fn valid_material(value: &Value) -> bool {
                         })
                 })
         })
+        && material.get("terrain_layer_normals").is_none_or(|v| {
+            v.is_null()
+                || v.as_array().is_some_and(|maps| {
+                    maps.len() <= rot_scene::MAX_TERRAIN_LAYERS
+                        && maps.iter().all(|map| map.is_null() || valid_id(map))
+                })
+        })
+        && material
+            .get("terrain_layer_normal_strength")
+            .is_none_or(|v| {
+                v.is_null()
+                    || v.as_array().is_some_and(|strengths| {
+                        strengths.len() <= rot_scene::MAX_TERRAIN_LAYERS
+                            && strengths.iter().all(|strength| {
+                                strength.as_f64().is_some_and(|strength| {
+                                    rot_scene::TERRAIN_LAYER_NORMAL_STRENGTH_RANGE
+                                        .contains(&(strength as f32))
+                                })
+                            })
+                    })
+            })
         && material.get("shader_textures").is_none_or(|v| {
             v.is_null()
                 || v.as_array().is_some_and(|slots| {
@@ -608,8 +667,9 @@ mod tests {
         let kinds = nodes["items"]["properties"]["kind"]["oneOf"]
             .as_array()
             .unwrap();
-        // The 13 earlier kinds, ten maths and world-position kinds, Fresnel.
-        assert_eq!(kinds.len(), 24);
+        // The 13 earlier kinds, ten maths and world-position kinds, Fresnel,
+        // Function, the two noise kinds and Normal From Height.
+        assert_eq!(kinds.len(), 28);
         let kind = |name: &str| {
             kinds
                 .iter()
@@ -633,6 +693,11 @@ mod tests {
             json!(["string", "null"])
         );
         assert!(kind("fresnel")["properties"]["default_power"].is_object());
+        assert_eq!(kind("function")["required"], json!(["type", "function"]));
+        assert_eq!(
+            kind("function")["properties"]["inputs"]["additionalProperties"]["type"],
+            json!(["string", "null"])
+        );
         // The WGSL source describes both view builtins and Mask alpha.
         let wgsl = definition["result"]["inputSchema"]["properties"]["material"]["properties"]
             ["surface_shader"]["description"]
@@ -643,6 +708,8 @@ mod tests {
             "fresnel(world, power: f32) -> f32",
             "mask cuts holes below alpha_cutoff",
             "fn vertex_offset(base: vec3<f32>, uv, world[, time]) -> vec3<f32>",
+            "for (var i = 0; i < 8; i++)",
+            "Up to 8 helper fns",
         ] {
             assert!(wgsl.contains(needed), "{needed}: {wgsl}");
         }
@@ -744,6 +811,7 @@ mod tests {
             "emission",
             "roughness",
             "metallic",
+            "normal",
             "opacity",
             "vertex_offset",
         ] {
@@ -761,6 +829,46 @@ mod tests {
         outputs["nodes"][1]["kind"]["shine"] = json!("r");
         fields["material_graph"] = outputs;
         assert!(!valid_material(&fields));
+        // Noise, Normal From Height and the Output's Normal.
+        for (name, required) in [
+            ("gradient_noise", json!(["type"])),
+            ("voronoi", json!(["type"])),
+            ("normal_from_height", json!(["type"])),
+        ] {
+            assert_eq!(kind(name)["required"], required, "{name}");
+            assert_eq!(kind(name)["additionalProperties"], false, "{name}");
+        }
+        let bumps = json!({"nodes":[
+            {"id":"base","position":[0,0],"kind":{"type":"base_color"}},
+            {"id":"u","position":[0,0],"kind":{"type":"uv_u"}},
+            {"id":"ripple","position":[0,0],"kind":{"type":"gradient_noise","u":"u","scale":6}},
+            {"id":"cells","position":[0,0],"kind":{"type":"voronoi"}},
+            {"id":"bump","position":[0,0],"kind":{"type":"normal_from_height","height":"ripple","default_strength":0.5}},
+            {"id":"output","position":[250,0],"kind":{"type":"output","color":"base","roughness":"cells","normal":"bump"}}
+        ]});
+        fields["material_graph"] = bumps.clone();
+        assert!(valid_material(&fields));
+        for (node, field, value) in [
+            (2, "scale", json!("6")),
+            (3, "octaves", json!(2)),
+            (4, "default_strength", json!(null)),
+            (5, "normal", json!(3)),
+        ] {
+            let mut malformed = bumps.clone();
+            malformed["nodes"][node]["kind"][field] = value;
+            fields["material_graph"] = malformed;
+            assert!(!valid_material(&fields), "{field}");
+        }
+        let description = definition["result"]["inputSchema"]["properties"]["material"]
+            ["properties"]["material_graph"]["description"]
+            .as_str()
+            .unwrap();
+        for needed in ["gradient_noise", "voronoi", "normal_from_height", "normal"] {
+            assert!(description.contains(needed), "{needed}");
+        }
+        for needed in ["gradient_noise(p: vec2<f32>) -> f32", "surface_point(world"] {
+            assert!(wgsl.contains(needed), "{needed}: {wgsl}");
+        }
         assert!(valid(
             "material_inspect",
             &json!({"graph_material_id":"belt","offset":"16","limit":"8"})
@@ -856,6 +964,36 @@ mod tests {
         assert_eq!(field["maxItems"], json!(3));
         assert_eq!(field["items"]["minimum"], json!(0.05));
         assert_eq!(field["items"]["maximum"], json!(64));
+    }
+
+    #[test]
+    fn material_shape_accepts_a_normal_map_and_strength_per_terrain_layer() {
+        let material = |normals: Value, strength: Value| {
+            json!({"tint":[1.0, 1.0, 1.0], "base_color_texture":"dirt", "filter":"linear",
+                "address":"repeat", "terrain_layers":["grass", "rock"],
+                "terrain_layer_normals":normals, "terrain_layer_normal_strength":strength})
+        };
+        assert!(valid_material(&material(
+            json!([null, "rock_n"]),
+            json!([1, 0.5])
+        )));
+        assert!(valid_material(&material(json!([]), json!([0, 2]))));
+        assert!(valid_material(&material(Value::Null, Value::Null)));
+        assert!(!valid_material(&material(
+            json!(["a", "b", "c", "d"]),
+            json!([])
+        )));
+        assert!(!valid_material(&material(json!(["bad id"]), json!([]))));
+        assert!(!valid_material(&material(json!([]), json!([2.5]))));
+        assert!(!valid_material(&material(json!([]), json!([-0.1]))));
+        assert!(!valid_material(&material(json!([]), json!([1, 1, 1, 1]))));
+        let schema = shape("scene_material_set", "material");
+        assert_eq!(
+            schema["properties"]["terrain_layer_normals"]["maxItems"],
+            json!(3)
+        );
+        let strength = &schema["properties"]["terrain_layer_normal_strength"];
+        assert_eq!(strength["items"]["maximum"], json!(2));
     }
 
     #[test]

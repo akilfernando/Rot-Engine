@@ -178,6 +178,16 @@ impl SaveSession {
 
 pub(super) type SaveUpdates = BTreeMap<String, SaveMap>;
 
+/// What `host.save.restore` hands one object at the start of the next
+/// tick: a respawned body's velocity and spin, and the table each of its
+/// scripts' `on_save` returned, by script key (see `save_objects`).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ObjectLoad {
+    pub(crate) object: String,
+    pub(crate) velocity: Option<([f32; 3], [f32; 3])>,
+    pub(crate) scripts: Vec<(String, Json)>,
+}
+
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
     let table = slot_functions(lua, Arc::from(DEFAULT_SLOT))?;
     table.raw_set(
@@ -200,7 +210,7 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
 }
 
 fn slot_functions(lua: &Lua, id: Arc<str>) -> mlua::Result<Table> {
-    let table = lua.create_table_with_capacity(0, 4)?;
+    let table = lua.create_table_with_capacity(0, 6)?;
     let slot = id.clone();
     table.raw_set(
         "get",
@@ -237,6 +247,22 @@ fn slot_functions(lua: &Lua, id: Arc<str>) -> mlua::Result<Table> {
                 .update_save(&slot, move |data| {
                     data.remove(&key);
                 })
+        })?,
+    )?;
+    let slot = id.clone();
+    table.raw_set(
+        "objects",
+        lua.create_function(move |lua, (key, objects): (Value, Value)| {
+            let key = save_key(&slot, key)?;
+            crate::lua_component::save_objects::save(lua, &slot, key, objects)
+        })?,
+    )?;
+    let slot = id.clone();
+    table.raw_set(
+        "restore",
+        lua.create_function(move |lua, key: Value| {
+            let key = save_key(&slot, key)?;
+            crate::lua_component::save_objects::restore(lua, &slot, &key)
         })?,
     )?;
     table.raw_set(
@@ -278,7 +304,7 @@ fn charge(remaining: &mut usize, count: usize) -> mlua::Result<()> {
     Ok(())
 }
 
-fn capture(
+pub(crate) fn capture(
     value: Value,
     depth: usize,
     active: &mut HashSet<*const std::ffi::c_void>,
@@ -312,9 +338,18 @@ fn capture(
             active.remove(&identity);
             Ok(value)
         }
-        _ => Err(mlua::Error::runtime(
-            "Save values must be booleans, finite numbers, UTF-8 strings or plain tables",
-        )),
+        other => Err(mlua::Error::runtime(format!(
+            "Save values must be booleans, finite numbers, UTF-8 strings or plain tables, not {}",
+            article(other.type_name())
+        ))),
+    }
+}
+
+fn article(name: &str) -> String {
+    match name {
+        "nil" => "nil".to_owned(),
+        "integer" | "userdata" => format!("an {name}"),
+        _ => format!("a {name}"),
     }
 }
 

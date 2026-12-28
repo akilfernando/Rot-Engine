@@ -1,0 +1,18 @@
+{
+  "format": "rot-material",
+  "format_version": 1,
+  "material": {
+    "name": "Red Crate",
+    "parent": "material-belt-crossing-crate-paint",
+    "overrides": {
+      "shader_parameters": {
+        "paint": [
+          0.72,
+          0.12,
+          0.08,
+          0.0
+        ]
+      }
+    }
+  }
+}

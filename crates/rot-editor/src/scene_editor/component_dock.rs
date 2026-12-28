@@ -11,8 +11,12 @@ use std::path::{Path, PathBuf};
 mod dock_layouts;
 pub(super) use dock_layouts::DockLayouts;
 use dock_layouts::{shown_pane, NamedLayout};
+#[path = "dock_popout.rs"]
+mod dock_popout;
+pub(super) use dock_popout::PoppedPanes;
+use dock_popout::{popped_json, read_popped, PoppedPane};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(super) enum Pane {
     Hierarchy,
     Scene,
@@ -27,12 +31,14 @@ pub(super) enum Pane {
     Timeline,
     ScriptPanels,
     AudioMixer,
+    Animator,
+    BehaviorTree,
     #[cfg(any(target_os = "linux", windows))]
     Agent,
 }
 
 impl Pane {
-    pub(super) const ALL: [Self; 13 + cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub(super) const ALL: [Self; 15 + cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
@@ -46,6 +52,8 @@ impl Pane {
         Self::Timeline,
         Self::ScriptPanels,
         Self::AudioMixer,
+        Self::Animator,
+        Self::BehaviorTree,
         #[cfg(any(target_os = "linux", windows))]
         Self::Agent,
     ];
@@ -64,6 +72,8 @@ impl Pane {
             Self::Timeline => Text::SequencerTitle.plain(),
             Self::ScriptPanels => Text::ScriptPanelsTitle.plain(),
             Self::AudioMixer => Text::AudioMixerTitle.plain(),
+            Self::Animator => Text::AnimatorPaneTitle.plain(),
+            Self::BehaviorTree => Text::BehaviorTree.plain(),
             #[cfg(any(target_os = "linux", windows))]
             Self::Agent => Text::AgentPanelTitle.plain(),
             Self::UndoHistory => Action::ToggleUndoHistory.label(),
@@ -121,6 +131,8 @@ pub(super) fn default_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::Timeline);
     insert_hidden_pane(&mut tree, Pane::ScriptPanels);
     insert_hidden_pane(&mut tree, Pane::AudioMixer);
+    insert_hidden_pane(&mut tree, Pane::Animator);
+    insert_hidden_pane(&mut tree, Pane::BehaviorTree);
     #[cfg(any(target_os = "linux", windows))]
     insert_hidden_pane(&mut tree, Pane::Agent);
     tree
@@ -141,6 +153,8 @@ pub(super) enum DockRequest {
     Maximize(Pane),
     Restore,
     ApplySaved(usize),
+    PopOut(Pane),
+    DockIn(Pane),
 }
 
 /// The two layouts. Each keeps its own arrangement.
@@ -200,6 +214,8 @@ pub(super) fn side_by_side_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::Timeline);
     insert_hidden_pane(&mut tree, Pane::ScriptPanels);
     insert_hidden_pane(&mut tree, Pane::AudioMixer);
+    insert_hidden_pane(&mut tree, Pane::Animator);
+    insert_hidden_pane(&mut tree, Pane::BehaviorTree);
     #[cfg(any(target_os = "linux", windows))]
     insert_hidden_pane(&mut tree, Pane::Agent);
     tree
@@ -212,6 +228,8 @@ pub(super) struct SavedLayouts {
     pub(super) side_by_side: Tree<Pane>,
     /// Named layouts saved with Save Layout As.
     pub(super) custom: Vec<NamedLayout>,
+    /// Panes to reopen in their own windows.
+    pub(super) popped: Vec<PoppedPane>,
     /// The file existed and was read.
     pub(super) loaded: bool,
 }
@@ -240,6 +258,7 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
         default: default_tree(),
         side_by_side: side_by_side_tree(),
         custom: Vec::new(),
+        popped: Vec::new(),
         loaded,
     };
     let Some(path) = path else {
@@ -269,16 +288,32 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
         .as_ref()
         .map(|value| dock_layouts::read_saved(&value["custom"]))
         .unwrap_or_default();
-    let custom_warning = (damaged > 0).then(|| {
-        Text::LayoutSavedDamaged
-            .plain()
-            .replace("{count}", &damaged.to_string())
-    });
+    let (popped, popped_damaged) = value
+        .as_ref()
+        .map(|value| read_popped(&value["popped"]))
+        .unwrap_or_default();
+    // One warning for the whole file.
+    let custom_warning = [
+        (damaged > 0).then(|| {
+            Text::LayoutSavedDamaged
+                .plain()
+                .replace("{count}", &damaged.to_string())
+        }),
+        (popped_damaged > 0).then(|| {
+            Text::PopOutDamaged
+                .plain()
+                .replace("{count}", &popped_damaged.to_string())
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    .reduce(|first, second| format!("{first} {second}"));
     let Some(default) = tree(LayoutKind::Default) else {
         let warning = "The saved panel layout is damaged; using the default layout.";
         return (
             SavedLayouts {
                 custom,
+                popped,
                 ..fresh(false)
             },
             Some(match custom_warning {
@@ -297,6 +332,7 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
             default,
             side_by_side: tree(LayoutKind::SideBySide).unwrap_or_else(side_by_side_tree),
             custom,
+            popped,
             loaded: true,
         },
         custom_warning,
@@ -317,6 +353,8 @@ fn repair_tree(value: &serde_json::Value) -> Option<Tree<Pane>> {
                 Pane::Timeline,
                 Pane::ScriptPanels,
                 Pane::AudioMixer,
+                Pane::Animator,
+                Pane::BehaviorTree,
                 #[cfg(any(target_os = "linux", windows))]
                 Pane::Agent,
             ] {
@@ -329,13 +367,15 @@ fn repair_tree(value: &serde_json::Value) -> Option<Tree<Pane>> {
         .filter(complete)
 }
 
-/// Write both layouts by temporary file and rename.
+/// Write both layouts by temporary file and rename. Popped-out panes are
+/// docked in the trees, so an editor that ignores `popped` docks them.
 fn save_layouts(
     path: &Path,
     active: LayoutKind,
     default: &Tree<Pane>,
     side_by_side: &Tree<Pane>,
     custom: &[NamedLayout],
+    popped: &[PoppedPane],
 ) -> std::io::Result<()> {
     let mut value = serde_json::json!({
         "format": "rot-editor-layout",
@@ -343,12 +383,15 @@ fn save_layouts(
         "active": active.key(),
         "layouts": { "default": default, "side_by_side": side_by_side },
     });
-    // Older editors read by key and ignore this one.
+    // Older editors read by key and ignore these.
     if !custom.is_empty() {
         value["custom"] = custom
             .iter()
             .map(|layout| serde_json::json!({ "name": layout.name, "tree": layout.tree }))
             .collect();
+    }
+    if !popped.is_empty() {
+        value["popped"] = popped_json(popped);
     }
     let bytes = serde_json::to_vec_pretty(&value)?;
     if let Some(parent) = path.parent() {
@@ -404,6 +447,22 @@ pub(super) struct PaneEnv {
     pub(super) escape_pressed: bool,
 }
 
+/// What drawing one pane needs besides the editor: the frame's panel state
+/// and, in the dock, the views and the AI indicator.
+#[derive(Clone, Copy)]
+pub(super) struct PaneDraw<'a> {
+    pub(super) palette: &'static editor_theme::Palette,
+    pub(super) env: PaneEnv,
+    /// Scene and Game paint their views; false in a popped-out window.
+    pub(super) draw_viewport: bool,
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) agent_listening: bool,
+    pub(super) viewport_ai: Option<(
+        &'a crate::scene_editor::ai_indicator::AiStatus,
+        rot_render::ViewKey,
+    )>,
+}
+
 struct Dock<'a> {
     editor: &'a mut ComponentWorkspace,
     palette: &'static editor_theme::Palette,
@@ -426,180 +485,18 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
         _tile_id: TileId,
         pane: &mut Pane,
     ) -> egui_tiles::UiResponse {
-        ui.painter()
-            .rect_filled(ui.max_rect(), 0.0, self.palette.surface);
-        let editor = &mut *self.editor;
-        let env = self.env;
-        let margin = crate::ui_kit::tokens::SPACE_S as i8;
-        // Window, Find and F6 focus a pane's first control: an anchor takes
-        // focus for one frame, then Tab order moves on to the next widget.
-        if let Some((target, armed)) = editor.pane_focus {
-            if target == *pane {
-                // Stages follow frames, not passes: egui may lay a frame out twice.
-                let frame = ui.ctx().cumulative_frame_nr();
-                // An explicit id: allocating would shift the pane's auto ids
-                // and the focused control would lose focus next frame.
-                let anchor = ui.interact(
-                    egui::Rect::from_min_size(ui.cursor().min, egui::Vec2::ZERO),
-                    ui.scope_id().with("rot_pane_focus_anchor"),
-                    egui::Sense::FOCUSABLE,
-                );
-                if *pane == Pane::Scene {
-                    editor.scene_clipboard_anchor = Some(anchor.id);
-                }
-                match armed {
-                    None => {
-                        match pane {
-                            Pane::Scene => {
-                                editor.focused_view = rot_render::ViewKey::Scene;
-                                editor.scene_clipboard_focus = true;
-                            }
-                            Pane::Game => {
-                                editor.focused_view = rot_render::ViewKey::Game;
-                                editor.scene_clipboard_focus = false;
-                            }
-                            _ => editor.scene_clipboard_focus = false,
-                        }
-                        anchor.request_focus();
-                        editor.pane_focus = Some((target, Some(frame)));
-                        crate::focus::move_on_next_frame(ui.ctx());
-                    }
-                    Some(armed_frame) if frame > armed_frame => editor.pane_focus = None,
-                    Some(_) => {}
-                }
-            }
-        }
-        match pane {
-            Pane::Scene | Pane::Game => {
-                if self.draw_viewport {
-                    let blocked = env.blocked
-                        || env.asset_dialog
-                        || editor.project_settings.is_some()
-                        || editor.dock_dragging;
-                    let (index, key) = if *pane == Pane::Game {
-                        (1, rot_render::ViewKey::Game)
-                    } else {
-                        (0, rot_render::ViewKey::Scene)
-                    };
-                    let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
-                    if !blocked
-                        && ui.input(|input| {
-                            input.pointer.any_pressed()
-                                && input
-                                    .pointer
-                                    .interact_pos()
-                                    .is_some_and(|pos| rect.contains(pos))
-                        })
-                    {
-                        editor.focused_view = key;
-                    }
-                    editor.live_views.push(key);
-                    editor.painted_viewports[index] = match pane {
-                        Pane::Game => editor.game_viewport(ui, blocked),
-                        _ => editor.viewport(ui, blocked),
-                    };
-                    if let Some((ai, _)) = self.viewport_ai.filter(|(_, target)| *target == key) {
-                        ai.paint_viewport_activity(ui, rect);
-                    }
-                }
-            }
-            Pane::Hierarchy => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.hierarchy_panel(ui, env);
-                });
-            }
-            Pane::Inspector => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = crate::ui_kit::tokens::SPACE_XXS;
-                    editor.inspector_panel(ui, env);
-                });
-            }
-            Pane::Assets => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.assets_panel(ui, env.blocked || env.transform_active);
-                });
-            }
-            Pane::ScriptDebugger => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.debugger_ui(ui, env.blocked);
-                });
-            }
-            Pane::Timeline => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.sequencer_pane(ui, env.blocked || env.transform_active);
-                });
-            }
-            Pane::ScriptPanels => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.script_panels_pane(ui, env.blocked || env.transform_active);
-                });
-            }
-            Pane::AudioMixer => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.audio_mixer_pane(ui, env.blocked || env.transform_active);
-                });
-            }
-            #[cfg(any(target_os = "linux", windows))]
-            Pane::Agent => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.agent_pane(ui, env, self.agent_listening);
-                });
-            }
-            Pane::UndoHistory => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    let enabled = !env.blocked
-                        && !env.transform_active
-                        && !env.asset_dialog
-                        && editor.palette.is_none()
-                        && editor.project_settings.is_none()
-                        && !editor.runtime.input_owned()
-                        && !editor.authored_edit_pending();
-                    let target = ui
-                        .add_enabled_ui(enabled, |ui| editor.undo_history.show(ui, &editor.session))
-                        .inner;
-                    if let Some(target) = target {
-                        editor.navigate_history(target);
-                    }
-                });
-            }
-            Pane::FrameDebugger => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    ui.add_enabled_ui(!env.blocked, |ui| editor.frame_debugger_ui(ui));
-                });
-            }
-            Pane::Profiler => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    let action = ui
-                        .add_enabled_ui(!env.blocked, |ui| {
-                            editor
-                                .profiler
-                                .ui_for_scene(ui, Some(editor.session.scene()))
-                        })
-                        .inner;
-                    editor
-                        .runtime
-                        .configure_script_profile(editor.profiler.script_epoch());
-                    if let Some(action) = action {
-                        editor.profiled_script_action(ui.ctx(), action);
-                    }
-                });
-            }
-            Pane::Console => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    match editor.console.ui(ui) {
-                        Some(crate::console::Request::OpenSource(location)) => {
-                            editor.open_console_source(location);
-                        }
-                        #[cfg(any(target_os = "linux", windows))]
-                        Some(crate::console::Request::DraftInAgent(fault)) if !env.blocked => {
-                            editor.draft_from_console_fault(fault);
-                            ui.ctx().request_repaint();
-                        }
-                        _ => {}
-                    }
-                });
-            }
-        }
+        self.editor.draw_pane(
+            ui,
+            *pane,
+            PaneDraw {
+                palette: self.palette,
+                env: self.env,
+                draw_viewport: self.draw_viewport,
+                #[cfg(any(target_os = "linux", windows))]
+                agent_listening: self.agent_listening,
+                viewport_ai: self.viewport_ai,
+            },
+        );
         egui_tiles::UiResponse::None
     }
 
@@ -777,6 +674,196 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
 }
 
 impl ComponentWorkspace {
+    /// Draw one pane's contents into `ui`: a tab in the dock or the whole
+    /// of a popped-out window.
+    pub(super) fn draw_pane(&mut self, ui: &mut egui::Ui, pane: Pane, draw: PaneDraw<'_>) {
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, draw.palette.surface);
+        let env = draw.env;
+        let margin = crate::ui_kit::tokens::SPACE_S as i8;
+        // Window, Find and F6 focus a pane's first control: an anchor takes
+        // focus for one frame, then Tab order moves on to the next widget.
+        if let Some((target, armed)) = self.pane_focus {
+            if target == pane {
+                // Stages follow frames, not passes: egui may lay a frame out twice.
+                let frame = ui.ctx().cumulative_frame_nr();
+                // An explicit id: allocating would shift the pane's auto ids
+                // and the focused control would lose focus next frame.
+                let anchor = ui.interact(
+                    egui::Rect::from_min_size(ui.cursor().min, egui::Vec2::ZERO),
+                    ui.scope_id().with("rot_pane_focus_anchor"),
+                    egui::Sense::FOCUSABLE,
+                );
+                if pane == Pane::Scene {
+                    self.scene_clipboard_anchor = Some(anchor.id);
+                }
+                match armed {
+                    None => {
+                        match pane {
+                            Pane::Scene => {
+                                self.focused_view = rot_render::ViewKey::Scene;
+                                self.scene_clipboard_focus = true;
+                            }
+                            Pane::Game => {
+                                self.focused_view = rot_render::ViewKey::Game;
+                                self.scene_clipboard_focus = false;
+                            }
+                            _ => self.scene_clipboard_focus = false,
+                        }
+                        anchor.request_focus();
+                        self.pane_focus = Some((target, Some(frame)));
+                        crate::focus::move_on_next_frame(ui.ctx());
+                    }
+                    Some(armed_frame) if frame > armed_frame => self.pane_focus = None,
+                    Some(_) => {}
+                }
+            }
+        }
+        match pane {
+            Pane::Scene | Pane::Game => {
+                if draw.draw_viewport {
+                    let blocked = env.blocked
+                        || env.asset_dialog
+                        || self.project_settings.is_some()
+                        || self.dock_dragging;
+                    let (index, key) = if pane == Pane::Game {
+                        (1, rot_render::ViewKey::Game)
+                    } else {
+                        (0, rot_render::ViewKey::Scene)
+                    };
+                    let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+                    if !blocked
+                        && ui.input(|input| {
+                            input.pointer.any_pressed()
+                                && input
+                                    .pointer
+                                    .interact_pos()
+                                    .is_some_and(|pos| rect.contains(pos))
+                        })
+                    {
+                        self.focused_view = key;
+                    }
+                    self.live_views.push(key);
+                    self.painted_viewports[index] = match pane {
+                        Pane::Game => self.game_viewport(ui, blocked),
+                        _ => self.viewport(ui, blocked),
+                    };
+                    if let Some((ai, _)) = draw.viewport_ai.filter(|(_, target)| *target == key) {
+                        ai.paint_viewport_activity(ui, rect);
+                    }
+                }
+            }
+            Pane::Hierarchy => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.hierarchy_panel(ui, env);
+                });
+            }
+            Pane::Inspector => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = crate::ui_kit::tokens::SPACE_XXS;
+                    self.inspector_panel(ui, env);
+                });
+            }
+            Pane::Assets => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.assets_panel(ui, env.blocked || env.transform_active);
+                });
+            }
+            Pane::ScriptDebugger => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.debugger_ui(ui, env.blocked);
+                });
+            }
+            Pane::Timeline => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.sequencer_pane(ui, env.blocked || env.transform_active);
+                });
+            }
+            Pane::ScriptPanels => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.script_panels_pane(ui, env.blocked || env.transform_active);
+                });
+            }
+            Pane::AudioMixer => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.audio_mixer_pane(ui, env.blocked || env.transform_active);
+                });
+            }
+            Pane::Animator => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.animator_graph_pane(ui, env.blocked || env.transform_active);
+                });
+            }
+            Pane::BehaviorTree => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.behavior_tree_graph_pane(ui, env.blocked || env.transform_active);
+                });
+            }
+            #[cfg(any(target_os = "linux", windows))]
+            Pane::Agent => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.agent_pane(ui, env, draw.agent_listening);
+                });
+            }
+            Pane::UndoHistory => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    let enabled = !env.blocked
+                        && !env.transform_active
+                        && !env.asset_dialog
+                        && self.palette.is_none()
+                        && self.project_settings.is_none()
+                        && !self.runtime.input_owned()
+                        && !self.authored_edit_pending();
+                    let target = ui
+                        .add_enabled_ui(enabled, |ui| self.undo_history.show(ui, &self.session))
+                        .inner;
+                    if let Some(target) = target {
+                        self.navigate_history(target);
+                    }
+                });
+            }
+            Pane::FrameDebugger => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    ui.add_enabled_ui(!env.blocked, |ui| self.frame_debugger_ui(ui));
+                });
+            }
+            Pane::Profiler => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    let action = ui
+                        .add_enabled_ui(!env.blocked, |ui| {
+                            self.profiler.ui_for_scene(ui, Some(self.session.scene()))
+                        })
+                        .inner;
+                    self.runtime
+                        .configure_script_profile(self.profiler.script_epoch());
+                    if let Some(action) = action {
+                        self.profiled_script_action(ui.ctx(), action);
+                    }
+                });
+            }
+            Pane::Console => {
+                self.console.set_play(self.runtime.in_play_mode());
+                egui::Frame::new()
+                    .inner_margin(margin)
+                    .show(ui, |ui| match self.console.ui(ui) {
+                        Some(crate::console::Request::OpenSource(location)) => {
+                            self.open_console_source(location);
+                        }
+                        Some(crate::console::Request::RunCommand(line)) => {
+                            let result = self.runtime.type_command(&line);
+                            self.console.command_sent(&line, result);
+                        }
+                        #[cfg(any(target_os = "linux", windows))]
+                        Some(crate::console::Request::DraftInAgent(fault)) if !env.blocked => {
+                            self.draft_from_console_fault(fault);
+                            ui.ctx().request_repaint();
+                        }
+                        _ => {}
+                    });
+            }
+        }
+    }
+
     /// The dock below the toolbar: every panel in a tab. Returns what the
     /// viewport painted this frame.
     pub(super) fn dock_ui(
@@ -806,6 +893,7 @@ impl ComponentWorkspace {
             tree.set_visible(tile, false);
         }
         if self.frame_debugger.active()
+            && !self.popped.contains(Pane::FrameDebugger)
             && tile_of(&tree, Pane::FrameDebugger).is_none_or(|tile| !tree.is_visible(tile))
         {
             self.frame_debugger.release();
@@ -813,7 +901,10 @@ impl ComponentWorkspace {
         self.dock_dragging = tree.dragged_id(ui.ctx()).is_some();
         self.painted_viewports = Default::default();
         self.live_views.clear();
-        self.hierarchy_clipboard_focus = None;
+        // A popped-out Hierarchy resets it in its own window's pass.
+        if !self.popped.contains(Pane::Hierarchy) {
+            self.hierarchy_clipboard_focus = None;
+        }
         self.scene_clipboard_anchor = None;
         self.draw_camera_preview = draw_viewport;
         // A pane maximized by hand wins over Maximize on Play.
@@ -918,7 +1009,7 @@ impl ComponentWorkspace {
             ui.ctx().request_repaint();
         }
         if self.asset_browser.has_thumbnail_demand()
-            && (maximized || !self.pane_active(Pane::Assets))
+            && (maximized && !self.popped.contains(Pane::Assets) || !self.pane_active(Pane::Assets))
         {
             self.asset_browser.hide_thumbnails();
         }
@@ -952,7 +1043,10 @@ impl ComponentWorkspace {
         if !ui.input(|input| input.pointer.any_down()) {
             self.flush_layout();
         }
-        self.game_view.finish_canvas_frame(frame_id);
+        // A Game view in its own window finishes its frame there.
+        if !self.game_in_own_window(ui.ctx()) {
+            self.game_view.finish_canvas_frame(frame_id);
+        }
         std::mem::take(&mut self.painted_viewports)
     }
 
@@ -963,10 +1057,12 @@ impl ComponentWorkspace {
         let in_play = self.runtime.play_view_continues();
         let new_layout = self.runtime.take_play_view_boundary();
         let was_in_play = std::mem::replace(&mut self.game_view.was_in_play, in_play);
-        let tree = self.dock.as_mut().unwrap();
         if new_layout || !in_play && was_in_play {
             if let Some(pane) = self.game_view.before_play.take() {
-                activate_view(tree, pane);
+                // A view in its own window has no tab to bring forward.
+                if !self.popped.contains(pane) {
+                    activate_view(self.dock.as_mut().unwrap(), pane);
+                }
                 self.focused_view = if pane == Pane::Game {
                     rot_render::ViewKey::Game
                 } else {
@@ -981,10 +1077,15 @@ impl ComponentWorkspace {
             && self.runtime.native_play_view()
             && self.workspace.prefs.switch_to_game_on_play
         {
-            self.game_view.before_play = Some(focused_view(tree, self.focused_view));
-            activate_view(tree, Pane::Game);
+            self.game_view.before_play = Some(self.focused_pane(self.dock.as_ref().unwrap()));
+            // A Game view in its own window takes the keyboard there.
+            let game_popped = self.popped.contains(Pane::Game);
+            let tree = self.dock.as_mut().unwrap();
+            if !game_popped {
+                activate_view(tree, Pane::Game);
+            }
             self.focused_view = rot_render::ViewKey::Game;
-            self.focus_game_requested = view_visible(tree, Pane::Game);
+            self.focus_game_requested = game_popped || view_visible(tree, Pane::Game);
         }
     }
 
@@ -1008,6 +1109,8 @@ impl ComponentWorkspace {
                 DockRequest::Maximize(pane) => self.maximize_pane(pane),
                 DockRequest::Restore => self.restore_pane(),
                 DockRequest::ApplySaved(index) => self.apply_saved_layout(index),
+                DockRequest::PopOut(pane) => self.pop_out(pane),
+                DockRequest::DockIn(pane) => self.dock_in(pane),
             }
         }
     }
@@ -1027,10 +1130,13 @@ impl ComponentWorkspace {
         self.layout_loaded = saved.loaded;
         self.active_layout = saved.active;
         self.dock_layouts.loaded(saved.custom);
-        let (active, other) = match saved.active {
+        let (mut active, other) = match saved.active {
             LayoutKind::Default => (saved.default, saved.side_by_side),
             LayoutKind::SideBySide => (saved.side_by_side, saved.default),
         };
+        // Panes saved in their own windows reopen there.
+        self.popped.panes = saved.popped;
+        self.popped.hide_in(&mut active);
         self.dock = Some(active);
         self.other_dock = Some(other);
     }
@@ -1051,10 +1157,13 @@ impl ComponentWorkspace {
             .then(|| focused_view(self.dock.as_ref().unwrap(), self.focused_view));
         let keep_debugger =
             self.runtime.debug_snapshot().is_some() && self.pane_active(Pane::ScriptDebugger);
-        std::mem::swap(&mut self.dock, &mut self.other_dock);
-        if self.dock.is_none() {
-            self.dock = Some(kind.tree());
+        // Popped-out panes stay in their windows, out of both layouts.
+        if let Some(tree) = self.dock.as_mut() {
+            self.popped.restore_in(tree);
         }
+        std::mem::swap(&mut self.dock, &mut self.other_dock);
+        let tree = self.dock.get_or_insert_with(|| kind.tree());
+        self.popped.hide_in(tree);
         if let Some(pane) = play_view {
             activate_view(self.dock.as_mut().unwrap(), pane);
         }
@@ -1083,17 +1192,35 @@ impl ComponentWorkspace {
         }
     }
 
+    /// A Game view in its own window already fills it: the main window's
+    /// dock is left as it is.
     fn game_should_maximize(&self, tree: &Tree<Pane>) -> bool {
         self.runtime.play_view_continues()
             && self.runtime.native_play_view()
             && self.runtime.debug_snapshot().is_none()
             && self.workspace.prefs.maximize_on_play
             && self.dock_layouts.maximized(tree).is_none()
+            && !self.popped.contains(Pane::Game)
             && focused_view(tree, self.focused_view) == Pane::Game
     }
 
+    /// Scene or Game, as `focused_view` picks it, counting a view in its
+    /// own window as shown.
+    fn focused_pane(&self, tree: &Tree<Pane>) -> Pane {
+        let shown = |pane| self.popped.contains(pane) || view_visible(tree, pane);
+        if shown(Pane::Game)
+            && (self.focused_view == rot_render::ViewKey::Game || !shown(Pane::Scene))
+        {
+            Pane::Game
+        } else {
+            Pane::Scene
+        }
+    }
+
+    /// Console is the front tab of a dock in the main window. A popped-out
+    /// Console takes its own window's keys.
     pub(super) fn active_console(&self) -> bool {
-        self.pane_active(Pane::Console)
+        !self.popped.contains(Pane::Console) && self.pane_active(Pane::Console)
     }
 
     pub(super) fn scene_view_active(&self) -> bool {
@@ -1101,7 +1228,11 @@ impl ComponentWorkspace {
         self.dock.is_none() || self.pane_active(Pane::Scene)
     }
 
+    /// Drawn this frame: in its own window, or the front tab of a shown dock.
     fn pane_active(&self, pane: Pane) -> bool {
+        if self.popped.contains(pane) {
+            return true;
+        }
         let Some(tree) = &self.dock else {
             return false;
         };
@@ -1131,10 +1262,7 @@ impl ComponentWorkspace {
             .as_ref()
             .is_some_and(|tree| match self.dock_layouts.maximized(tree) {
                 Some(pane) => pane == Pane::Game,
-                None => {
-                    self.game_should_maximize(tree)
-                        || focused_view(tree, self.focused_view) == Pane::Game
-                }
+                None => self.game_should_maximize(tree) || self.focused_pane(tree) == Pane::Game,
             })
     }
 
@@ -1145,11 +1273,14 @@ impl ComponentWorkspace {
             .is_some_and(|tree| self.game_should_maximize(tree))
     }
 
+    /// Shown, docked or in its own window: Window's check mark.
     pub(super) fn pane_visible(&mut self, pane: Pane) -> bool {
         self.ensure_dock();
-        self.dock
-            .as_ref()
-            .is_none_or(|tree| tile_of(tree, pane).is_some_and(|tile| tree.is_visible(tile)))
+        self.popped.contains(pane)
+            || self
+                .dock
+                .as_ref()
+                .is_none_or(|tree| tile_of(tree, pane).is_some_and(|tile| tree.is_visible(tile)))
     }
 
     /// Whether the Inspector is drawn this frame: shown, and the front tab
@@ -1161,6 +1292,13 @@ impl ComponentWorkspace {
             return;
         }
         self.ensure_dock();
+        // A pane in its own window is already shown there.
+        if self.popped.contains(pane) {
+            if focus {
+                self.pane_focus = Some((pane, None));
+            }
+            return;
+        }
         if self.dock_layouts.maximized_pane() != Some(pane) {
             self.dock_layouts.clear_maximized();
         }
@@ -1186,6 +1324,11 @@ impl ComponentWorkspace {
             self.frame_debugger.release();
         }
         self.ensure_dock();
+        // Its window closes; the tile stays hidden in its dock.
+        if self.popped.remove(pane) {
+            self.dock_dirty = true;
+            return;
+        }
         self.dock_layouts.clear_maximized();
         let tree = self.dock.as_mut().unwrap();
         if let Some(tile) = tile_of(tree, pane) {
@@ -1213,6 +1356,8 @@ impl ComponentWorkspace {
         }
         self.ensure_dock();
         self.dock_layouts.clear_maximized();
+        // Popped-out windows close: each pane goes where the layout puts it.
+        self.popped.clear();
         self.dock = Some(self.active_layout.tree());
         self.dock_dirty = true;
     }
@@ -1238,17 +1383,15 @@ impl ComponentWorkspace {
             .unwrap_or_else(|| self.active_layout.other().tree());
         // Play tab changes are transient. Persist the pre-Play choice if
         // another dock is edited before Stop.
-        let mut saved_active;
-        let active = if let Some(pane) = self.game_view.before_play {
-            saved_active = active.clone();
-            activate_view(&mut saved_active, pane);
-            &saved_active
-        } else {
-            active
-        };
+        let mut active = active.clone();
+        if let Some(pane) = self.game_view.before_play {
+            activate_view(&mut active, pane);
+        }
+        // Popped-out panes are saved docked, with the `popped` list.
+        self.popped.show_in(&mut active);
         let (default, side_by_side) = match self.active_layout {
-            LayoutKind::Default => (active, &other),
-            LayoutKind::SideBySide => (&other, active),
+            LayoutKind::Default => (&active, &other),
+            LayoutKind::SideBySide => (&other, &active),
         };
         if let Err(error) = save_layouts(
             &path,
@@ -1256,6 +1399,7 @@ impl ComponentWorkspace {
             default,
             side_by_side,
             &self.dock_layouts.saved,
+            &self.popped.panes,
         ) {
             self.console.push(
                 crate::console::Level::Warning,
@@ -1358,6 +1502,8 @@ impl ComponentWorkspace {
             (Action::ToggleTimeline, Pane::Timeline),
             (Action::ToggleScriptPanels, Pane::ScriptPanels),
             (Action::ToggleAudioMixer, Pane::AudioMixer),
+            (Action::ToggleAnimator, Pane::Animator),
+            (Action::ToggleBehaviorTree, Pane::BehaviorTree),
             #[cfg(any(target_os = "linux", windows))]
             (Action::ToggleAgent, Pane::Agent),
         ] {
@@ -1471,13 +1617,22 @@ impl ComponentWorkspace {
         if transform_active {
             ui.disable();
         }
-        editor_theme::text_menu(ui, Text::ComponentCreate.plain(), |ui| self.create_menu(ui));
+        self.sync_hierarchy_order();
+        ui.horizontal(|ui| {
+            editor_theme::text_menu(ui, Text::ComponentCreate.plain(), |ui| self.create_menu(ui))
+                .on_hover_text(Text::HierarchyCreateTip.plain());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.hierarchy_sort_control(ui);
+            });
+        });
+        let by_name = self.hierarchy_by_name();
         // egui tracks click counts across widgets. Require both clicks on
         // this name button, including when a disclosure is nearby.
         let prior_name_click = ui
             .input(|input| input.pointer.any_released())
             .then(|| self.hierarchy_name_click.take())
             .flatten();
+        self.sync_runtime_rows();
         if self.show_hierarchy_search(ui, blocked || transform_active, popup_was_open) {
             self.hierarchy_rename = None;
             return;
@@ -1490,8 +1645,10 @@ impl ComponentWorkspace {
         });
         let mut rename_step = RenameStep::FocusLost;
         let mut rename = None;
-        let root = ui.selectable_label(self.selection.is_empty(), Text::ComponentSceneRoot.plain());
-        if self.rows.is_empty() {
+        let root = ui
+            .selectable_label(self.selection.is_empty(), Text::ComponentSceneRoot.plain())
+            .on_hover_text(Text::HierarchySceneRootTip.plain());
+        if self.rows.is_empty() && !self.runtime_rows.active() {
             ui.weak(Text::EmptyHierarchy.plain());
         }
         let mut selected = root.clicked().then_some(None);
@@ -1510,8 +1667,9 @@ impl ComponentWorkspace {
         let mut toggle = None;
         let mut selection_focus = None;
         let mut clipboard_focus = None;
+        let mut runtime_action = None;
         let revision = self.session.revision();
-        let mut moved = hierarchy_drop(ui, &root, None, revision, &self.selection);
+        let mut moved = hierarchy_drop(ui, &root, None, revision, &self.selection, by_name);
         let mut scroll = egui::ScrollArea::vertical().id_salt("hierarchy_tree");
         let reveal = self
             .hierarchy_search_reveal
@@ -1534,6 +1692,8 @@ impl ComponentWorkspace {
         if let Some(row) = focus
             .filter(|&(_, scroll)| scroll)
             .and_then(|(index, _)| self.visible_row_of(index))
+            .map(|row| self.runtime_rows.display_of(row))
+            .or_else(|| self.runtime_focus_scroll())
         {
             scroll = scroll
                 .vertical_scroll_offset(row as f32 * (ROW_HEIGHT + ui.spacing().item_spacing.y));
@@ -1544,8 +1704,23 @@ impl ComponentWorkspace {
             .filter(egui::Response::has_focus)
             .map(|response| response.rect.center());
         self.update_prefab_marks();
-        scroll.show_rows(ui, ROW_HEIGHT, self.visible_row_count(), |ui, range| {
-            for row in range.clone() {
+        let row_count = self.runtime_rows.count(self.visible_row_count());
+        scroll.show_rows(ui, ROW_HEIGHT, row_count, |ui, range| {
+            for display in range.clone() {
+                use component_hierarchy_runtime::Row;
+                let row = match self.runtime_rows.row(display) {
+                    Row::Authored(row) => row,
+                    Row::Runtime(shown) => {
+                        if let Some(action) = self.runtime_row_ui(ui, display, shown, &range) {
+                            runtime_action = Some(action);
+                        }
+                        continue;
+                    }
+                    Row::More => {
+                        self.runtime_more_row(ui);
+                        continue;
+                    }
+                };
                 let full_row = self.full_row_at(row);
                 let (index, depth) = self.rows[full_row];
                 let has_children = self
@@ -1731,34 +1906,62 @@ impl ComponentWorkspace {
                             })
                             .and_then(|id| hierarchy_key(ui, id));
                         if let Some((key, modifiers)) = tree_key {
-                            let target = match key {
-                                egui::Key::ArrowLeft | egui::Key::ArrowRight if modifiers.alt => {
-                                    if has_children {
-                                        let close = key == egui::Key::ArrowLeft;
-                                        toggle = Some((index, Some(close)));
+                            let runtime_step = self.runtime_rows.active()
+                                && matches!(key, egui::Key::ArrowUp | egui::Key::ArrowDown);
+                            let target = if runtime_step {
+                                let next = if key == egui::Key::ArrowUp {
+                                    display.checked_sub(1)
+                                } else {
+                                    Some(display + 1)
+                                };
+                                match next.and_then(|next| self.row_target(next, modifiers, &range))
+                                {
+                                    Some(component_hierarchy_runtime::RowAction::Authored {
+                                        row,
+                                        modifiers,
+                                        focus,
+                                    }) => {
+                                        selection_focus = Some(focus);
+                                        selected = Some(Some((row, modifiers)));
                                     }
-                                    None
+                                    Some(action) => runtime_action = Some(action),
+                                    None => {}
                                 }
-                                egui::Key::ArrowLeft if has_children && !collapsed => {
-                                    toggle = Some((index, None));
-                                    None
+                                None
+                            } else {
+                                match key {
+                                    egui::Key::ArrowLeft | egui::Key::ArrowRight
+                                        if modifiers.alt =>
+                                    {
+                                        if has_children {
+                                            let close = key == egui::Key::ArrowLeft;
+                                            toggle = Some((index, Some(close)));
+                                        }
+                                        None
+                                    }
+                                    egui::Key::ArrowLeft if has_children && !collapsed => {
+                                        toggle = Some((index, None));
+                                        None
+                                    }
+                                    egui::Key::ArrowRight if collapsed => {
+                                        toggle = Some((index, None));
+                                        None
+                                    }
+                                    egui::Key::ArrowLeft => self.parents[index]
+                                        .and_then(|parent| self.visible_row_of(parent)),
+                                    egui::Key::ArrowRight if has_children => Some(row + 1),
+                                    egui::Key::ArrowUp => row.checked_sub(1),
+                                    egui::Key::ArrowDown if row + 1 < self.visible_row_count() => {
+                                        Some(row + 1)
+                                    }
+                                    _ => None,
                                 }
-                                egui::Key::ArrowRight if collapsed => {
-                                    toggle = Some((index, None));
-                                    None
-                                }
-                                egui::Key::ArrowLeft => self.parents[index]
-                                    .and_then(|parent| self.visible_row_of(parent)),
-                                egui::Key::ArrowRight if has_children => Some(row + 1),
-                                egui::Key::ArrowUp => row.checked_sub(1),
-                                egui::Key::ArrowDown if row + 1 < self.visible_row_count() => {
-                                    Some(row + 1)
-                                }
-                                _ => None,
                             };
                             if let Some(target) = target {
-                                selection_focus =
-                                    Some((self.row_at(target).0, !range.contains(&target)));
+                                selection_focus = Some((
+                                    self.row_at(target).0,
+                                    !range.contains(&self.runtime_rows.display_of(target)),
+                                ));
                                 selected = Some(Some((target, modifiers)));
                             }
                         }
@@ -1777,6 +1980,7 @@ impl ComponentWorkspace {
                             Some(&object.id),
                             revision,
                             &self.selection,
+                            by_name,
                         ) {
                             moved = Some(drop);
                         }
@@ -1926,6 +2130,7 @@ impl ComponentWorkspace {
                                 &self.session.scene().objects,
                                 index,
                                 &self.selection,
+                                by_name,
                             ) {
                                 moved = Some((object.id.clone(), destination));
                             }
@@ -1995,6 +2200,8 @@ impl ComponentWorkspace {
             self.report_prefab_result(Text::PrefabSave, result);
         } else if let Some(id) = deleted {
             self.delete(Some(&id));
+        } else if let Some(action) = runtime_action.filter(|_| !self.authored_edit_pending()) {
+            self.apply_runtime_row_action(ui.ctx(), action);
         } else if let Some(selected) = selected.filter(|_| !self.authored_edit_pending()) {
             let selection = match selected {
                 Some((row, modifiers)) => DeferredSelection::Row {
@@ -2096,11 +2303,14 @@ impl ComponentWorkspace {
                         self.place_asset(&asset, None);
                     }
                     self.sound_audition_controls(ui, blocked);
+                    self.physics_material_inspector(ui, blocked);
                     self.texture_import_controls(ui, blocked);
                     #[cfg(any(target_os = "linux", windows))]
                     self.import_scale_controls(ui, blocked);
                     #[cfg(any(target_os = "linux", windows))]
                     self.model_lod_controls(ui, blocked);
+                    #[cfg(any(target_os = "linux", windows))]
+                    self.model_retarget_controls(ui, blocked);
                 });
             return;
         }
@@ -2126,6 +2336,10 @@ impl ComponentWorkspace {
             if !self.edit_scene_during_play {
                 let frame = self.live_inspector_frame().cloned();
                 let inspected_index = self.inspected_index;
+                let runtime_index = self.inspected_runtime_index();
+                let declared = self.script_metadata(
+                    inspected_index.and_then(|index| self.session.scene().objects.get(index)),
+                );
                 let outcome = egui::ScrollArea::both()
                     .id_salt("play_values")
                     .show(ui, |ui| {
@@ -2139,8 +2353,10 @@ impl ComponentWorkspace {
                             self.inspector_lock.as_ref().unwrap_or(&self.selection),
                             inspected_index,
                             authored,
+                            runtime_index,
                             self.assets.as_ref(),
                             self.physics_settings.sorting_layers(),
+                            (&self.editor_scripts, &declared),
                             &mut self.live_inspector,
                         )
                     })
@@ -2161,6 +2377,9 @@ impl ComponentWorkspace {
             self.edit_scene_during_play = false;
             self.live_inspector.reset();
         }
+        // The search field sits in the header row, inside the scroll area.
+        let panel = ui.max_rect();
+        let search = crate::ui_kit::filter::begin(ui, self.inspector_search.applied());
         if self.multi_draft.is_some() {
             let (focused, down, pressed, released) = ui.input(|input| {
                 (
@@ -2182,7 +2401,14 @@ impl ComponentWorkspace {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     crate::focus::scroll_focus_into_view(ui);
-                    self.multi_inspector(ui, blocked, scrub_suppressed, focused, escape_pressed)
+                    self.multi_inspector(
+                        ui,
+                        blocked,
+                        scrub_suppressed,
+                        focused,
+                        escape_pressed,
+                        panel,
+                    )
                 });
         } else {
             let (focused, down, pressed, released) = ui.input(|input| {
@@ -2228,9 +2454,13 @@ impl ComponentWorkspace {
                                 rect.center(),
                                 egui::Stroke::new(1.2, editor_theme::colors(ui).secondary),
                             );
+                            let search_width = super::inspector_search::InspectorSearch::width(
+                                ui.available_width(),
+                            );
                             let width = (ui.available_width()
                                 - CONTROL_HEIGHT
-                                - ui.spacing().item_spacing.x)
+                                - search_width
+                                - 2.0 * ui.spacing().item_spacing.x)
                                 .max(0.0);
                             let before = draft.name.clone();
                             let _recoverable = component_field::draft_object_part(
@@ -2245,12 +2475,18 @@ impl ComponentWorkspace {
                                 Text::ComponentName,
                                 ui.next_auto_id(),
                             );
-                            component_field::text(ui, &mut draft.name, |edit| {
+                            let name = component_field::text(ui, &mut draft.name, |edit| {
                                 edit.hint_text(Text::ComponentName.plain())
                                     .desired_width(width)
                                     .min_size(egui::vec2(width, CONTROL_HEIGHT))
-                            })
-                            .on_hover_text(Text::ComponentName.plain());
+                            });
+                            crate::ui_kit::name_control(
+                                &name,
+                                egui::Role::TextInput,
+                                Text::ComponentName.plain(),
+                                Some(&draft.name),
+                            );
+                            name.on_hover_text(Text::ObjectNameTip.plain());
                             if draft.name != before {
                                 component_field::note(ui, Text::ComponentName);
                             }
@@ -2259,7 +2495,7 @@ impl ComponentWorkspace {
                                     [CONTROL_HEIGHT, CONTROL_HEIGHT],
                                     egui::Checkbox::without_text(&mut draft.enabled),
                                 )
-                                .on_hover_text(Text::ComponentEnabled.plain());
+                                .on_hover_text(Text::ObjectEnabledTip.plain());
                             enabled.widget_info(|| {
                                 egui::WidgetInfo::selected(
                                     egui::Role::CheckBox,
@@ -2268,7 +2504,9 @@ impl ComponentWorkspace {
                                     Text::ComponentEnabled.plain(),
                                 )
                             });
+                            self.inspector_search.show(ui, panel, search_width);
                         });
+                        self.inspector_search.note(ui);
                         ui.add_enabled_ui(!blocked, |ui| {
                             let current = self
                                 .physics_settings
@@ -2286,12 +2524,18 @@ impl ComponentWorkspace {
                             super::component_declared_properties::tags(ui, draft);
                         });
                         transform_before = Some(draft.transform.clone());
-                        transform_edit = crate::ui_kit::inspector_card(ui)
-                            .show(ui, |ui| {
+                        let frame = crate::ui_kit::inspector_card(ui);
+                        let card = ui.make_persistent_id("inspector-transform-card");
+                        transform_edit = crate::ui_kit::filter::frame_card(
+                            ui,
+                            frame,
+                            card,
+                            Text::ComponentTransform.plain(),
+                            |ui| {
                                 ui.set_min_width(ui.available_width());
                                 component_inspector::transform(ui, draft)
-                            })
-                            .inner;
+                            },
+                        );
                         submit |= transform_edit.submit;
                     }
                     self.inspector_lock_clicked |= lock_clicked;
@@ -2423,6 +2667,7 @@ impl ComponentWorkspace {
                                     legacy_display: self.session.scene().display
                                         == rot_scene::DisplayProfile::LegacySdr,
                                     sorting_layers: self.physics_settings.sorting_layers(),
+                                    collision_layers: &self.physics_settings,
                                     allow_collider_fit: allow_inspector_actions && !blocked,
                                     allow_mesh_reveal: allow_mesh_reveal && !blocked,
                                     collider_fit_feedback: self
@@ -2438,6 +2683,7 @@ impl ComponentWorkspace {
                                     animation_clips: &self.animation_clip_files,
                                     timeline_files: &self.timeline_files,
                                     timeline_sequences: &self.timeline_sequences,
+                                    physics_material_files: &self.physics_material_files,
 
                                     reveal: self
                                         .asset_use_reveal
@@ -2451,15 +2697,33 @@ impl ComponentWorkspace {
                                 },
                             );
                             self.restore_previewed_values(previewed);
+                            if let Some(id) =
+                                crate::scene_editor::component_animator_rows::take_graph_request(
+                                    ui.ctx(),
+                                )
+                            {
+                                self.open_animator_graph(id);
+                            }
+                            if crate::scene_editor::component_behavior_tree::take_graph_request(
+                                ui.ctx(),
+                            ) {
+                                self.open_behavior_tree_graph();
+                            }
                             submit |= edits.submit;
                             if let Some((index, component_menu::Action::OpenHelp)) = edits.menu {
-                                self.url_request = self
+                                if let Some(anchor) = self
                                     .draft
                                     .as_ref()
                                     .and_then(|draft| draft.components.get(index))
                                     .map(|item| {
-                                        crate::scene_editor::component_help::url(&item.kind)
-                                    });
+                                        crate::scene_editor::component_help::anchor(&item.kind)
+                                    })
+                                {
+                                    self.documentation.open_at(
+                                        crate::scene_editor::component_help::REFERENCE_PATH,
+                                        Some(&anchor),
+                                    );
+                                }
                             } else if let Some((index, action)) = edits.menu {
                                 let asset_revision = self.material_asset_revision();
                                 if let Some(draft) = self.draft.as_mut() {
@@ -2492,6 +2756,13 @@ impl ComponentWorkspace {
                                 self.keep_timeline_preview_across(|editor| {
                                     editor.commit_inspector(ui, None);
                                 });
+                            }
+                            for note in edits.group_notes {
+                                self.console.push(
+                                    crate::console::Level::Info,
+                                    Text::ComponentScript.plain(),
+                                    note,
+                                );
                             }
                             if let Some(target) = edits.script_reveal {
                                 self.reveal_script_reference(target);
@@ -2566,6 +2837,8 @@ impl ComponentWorkspace {
                     }
                 });
         }
+        let matched = search.finish();
+        self.inspector_search.finish(&ctx, matched);
         if !build_open
             && !asset_dialog
             && !self.play_checks.open
@@ -2604,9 +2877,21 @@ fn release_modifiers(input: &egui::InputState) -> Option<egui::Modifiers> {
 #[path = "dock_layouts_tests.rs"]
 mod dock_layouts_tests;
 
+#[cfg(test)]
+#[path = "dock_popout_tests.rs"]
+mod dock_popout_tests;
+
 #[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "build_result_tests.rs"]
 mod build_result_tests;
+
+#[cfg(test)]
+#[path = "documentation_window_tests.rs"]
+mod documentation_window_tests;
+
+#[cfg(test)]
+#[path = "tooltip_audit_tests.rs"]
+mod tooltip_audit_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2686,7 +2971,7 @@ mod tests {
         tree.tiles.rect(tile_of(tree, pane).unwrap()).unwrap()
     }
 
-    fn parent_of(editor: &ComponentWorkspace, pane: Pane) -> Option<TileId> {
+    pub(super) fn parent_of(editor: &ComponentWorkspace, pane: Pane) -> Option<TileId> {
         let tree = editor.dock.as_ref().unwrap();
         tree.tiles.parent_of(tile_of(tree, pane).unwrap())
     }
@@ -3036,6 +3321,7 @@ mod tests {
                 priority: 0,
                 output: None,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
         let mut editor = rig.editor_with(scene);

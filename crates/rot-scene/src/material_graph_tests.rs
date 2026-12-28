@@ -299,6 +299,7 @@ fn material_graph_sample_texture_emits_slot_swizzle_and_mesh_uv_defaults() {
             "tint",
             MaterialNodeKind::Color {
                 value: [1.0, 0.0, 0.0],
+                parameter: None,
             },
         ),
         node(
@@ -486,6 +487,7 @@ fn all_outputs() -> MaterialGraph {
             "glow",
             MaterialNodeKind::Color {
                 value: [2.0, 1.0, 0.0],
+                parameter: None,
             },
         ),
         node(
@@ -523,6 +525,7 @@ fn all_outputs() -> MaterialGraph {
         metallic: Some("band".into()),
         opacity: Some("fade".into()),
         vertex_offset: None,
+        normal: None,
     };
     graph
 }
@@ -611,7 +614,7 @@ fn material_graph_outputs_emit_one_function_each_with_their_own_nodes() {
             .material_graph
             .as_ref()
             .unwrap()
-            .scalar_parameters()
+            .parameters()
             .map(|(name, _)| name)
             .collect::<Vec<_>>(),
         ["fade", "speed"]
@@ -661,6 +664,7 @@ fn material_graph_outputs_check_types_names_and_the_code_budget() {
             metallic: None,
             opacity: None,
             vertex_offset: None,
+            normal: None,
         },
     ));
     assert!(graph

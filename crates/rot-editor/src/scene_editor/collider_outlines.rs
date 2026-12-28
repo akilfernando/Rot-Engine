@@ -348,6 +348,20 @@ impl ComponentWorkspace {
                         line(top + dir * radius, bottom + dir * radius);
                     }
                 }
+                WorldCollider::Polygon(matrix, outline, depth) => {
+                    let half = depth * 0.5;
+                    let corner = |[x, y]: [f32; 2], z: f64| {
+                        matrix.transform_point3(DVec3::new(f64::from(x), f64::from(y), z))
+                    };
+                    let points = outline.points();
+                    for (index, &point) in points.iter().enumerate() {
+                        let next = points[(index + 1) % points.len()];
+                        for z in [-half, half] {
+                            line(corner(point, z), corner(next, z));
+                        }
+                        line(corner(point, -half), corner(point, half));
+                    }
+                }
                 WorldCollider::Mesh(matrix) => {
                     let Some(geometry) = object.components.iter().find_map(|c| match &c.kind {
                         Component::MeshRenderer { geometry, .. } => Some(geometry),

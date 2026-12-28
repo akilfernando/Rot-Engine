@@ -1,4 +1,5 @@
 //! Project sources and their adjacent metadata are the inputs to the catalog.
+use super::glb_retarget::validate_retarget_from;
 use super::{
     atomic_write, confined_path, digest, error, read_bounded, validate_id,
     validate_project_relative, validate_registry, AssetError, AssetKind, AssetMutation,
@@ -40,10 +41,12 @@ mod materials;
 #[path = "project_prefabs.rs"]
 mod prefabs;
 pub use clips::{
-    publish_project_animation_clip, publish_project_timeline_file,
-    verify_project_animation_clip_sidecar, AnimationClipFile, TimelineFile,
-    ANIMATION_CLIP_EXTENSION, MAX_ANIMATION_CLIP_BYTES, MAX_TIMELINE_FILE_BYTES,
-    TIMELINE_FILE_EXTENSION,
+    publish_project_animation_clip, publish_project_material_function,
+    publish_project_physics_material, publish_project_timeline_file,
+    verify_project_animation_clip_sidecar, AnimationClipFile, MaterialFunctionFile,
+    PhysicsMaterialFile, TimelineFile, ANIMATION_CLIP_EXTENSION, MATERIAL_FUNCTION_EXTENSION,
+    MAX_ANIMATION_CLIP_BYTES, MAX_MATERIAL_FUNCTION_BYTES, MAX_PHYSICS_MATERIAL_BYTES,
+    MAX_TIMELINE_FILE_BYTES, PHYSICS_MATERIAL_EXTENSION, TIMELINE_FILE_EXTENSION,
 };
 pub use materials::{
     publish_project_material, verify_project_material, verify_project_material_sidecar,
@@ -110,6 +113,12 @@ struct Metadata {
     /// A model's generated LOD triangle ratios.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     lods: Vec<LodRatio>,
+    /// The models whose clips a model takes retargeted copies of.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    retarget_from: Vec<String>,
+    /// A model's edited humanoid bones over the automatic map.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    humanoid: crate::humanoid::HumanoidMap,
 }
 
 fn is_default_value<T: Default + PartialEq>(value: &T) -> bool {
@@ -192,6 +201,8 @@ impl Importer {
             texture_compression: TextureCompression::Automatic,
             import_scale: None,
             lods: Vec::new(),
+            retarget_from: Vec::new(),
+            humanoid: BTreeMap::new(),
         }
     }
 }
@@ -220,6 +231,12 @@ fn project_source_limit(source: &str) -> Option<usize> {
     }
     if source.ends_with(TIMELINE_FILE_EXTENSION) {
         return Some(MAX_TIMELINE_FILE_BYTES);
+    }
+    if source.ends_with(MATERIAL_FUNCTION_EXTENSION) {
+        return Some(MAX_MATERIAL_FUNCTION_BYTES);
+    }
+    if source.ends_with(PHYSICS_MATERIAL_EXTENSION) {
+        return Some(MAX_PHYSICS_MATERIAL_BYTES);
     }
     match Importer::from_path(source)? {
         Importer::Asset(kind) => Some(kind.source_limit(source)),
@@ -407,6 +424,106 @@ impl AssetStore {
             .and_then(|entries| entries.into_iter().find(|entry| entry.id == id))
             .map(|entry| entry.lods)
             .unwrap_or_default())
+    }
+
+    /// The retarget sources and edited humanoid bones a model's sidecar
+    /// sets for `id`. A source with no sidecar has none.
+    pub(super) fn sidecar_retarget(
+        &self,
+        id: &str,
+        source: &str,
+    ) -> Result<(Vec<String>, crate::humanoid::HumanoidMap), AssetError> {
+        if !source.starts_with("Assets/") {
+            return Ok(Default::default());
+        }
+        let path = sidecar_path(&confined_path(&self.root, source, false)?);
+        let retarget = existing_metadata(&path)?
+            .and_then(|entries| entries.into_iter().find(|entry| entry.id == id))
+            .map(|entry| (entry.retarget_from, entry.humanoid))
+            .unwrap_or_default();
+        validate_retarget_from(id, &retarget.0)?;
+        Ok(retarget)
+    }
+
+    /// Write the models a model takes clips from to its sidecar when the
+    /// sidecar still holds `expected`. The watcher re-imports the model.
+    pub fn edit_model_retarget(
+        &self,
+        id: &str,
+        source: &str,
+        expected: &[String],
+        replacement: &[String],
+    ) -> Result<(), AssetError> {
+        validate_retarget_from(id, replacement)?;
+        self.with_current_catalog(|| {
+            let known = self
+                .registry
+                .models
+                .get(id)
+                .is_some_and(|model| model.source == source);
+            if !known || !source.starts_with("Assets/") {
+                return Err(error("The model moved or was removed."));
+            }
+            if let Some(unknown) = replacement
+                .iter()
+                .find(|from| !self.registry.models.contains_key(*from))
+            {
+                return Err(error(format!("No model has the ID {unknown:?}.")));
+            }
+            let path = sidecar_path(&confined_path(&self.root, source, false)?);
+            let previous = load_metadata(&path)?;
+            let mut entries = previous.clone();
+            let entry = entries
+                .iter_mut()
+                .find(|entry| entry.id == id)
+                .ok_or_else(|| error("The model sidecar no longer has the accepted ID."))?;
+            if entry.retarget_from != expected {
+                return Err(error("Take Clips From changed on disk; refresh and retry."));
+            }
+            if expected == replacement {
+                return Ok(());
+            }
+            entry.retarget_from = replacement.to_vec();
+            write_metadata(&path, Some(&previous), &entries)
+        })
+    }
+
+    /// Write a model's edited humanoid bones to its sidecar when the sidecar
+    /// still holds `expected`; an empty map returns the model to its
+    /// automatic map. The watcher re-imports the model and its copies.
+    pub fn edit_model_humanoid(
+        &self,
+        id: &str,
+        source: &str,
+        expected: &crate::humanoid::HumanoidMap,
+        replacement: &crate::humanoid::HumanoidMap,
+    ) -> Result<(), AssetError> {
+        self.with_current_catalog(|| {
+            let model = self
+                .registry
+                .models
+                .get(id)
+                .filter(|model| model.source == source && source.starts_with("Assets/"))
+                .ok_or_else(|| error("The model moved or was removed."))?;
+            crate::humanoid::validate_edits(model, replacement)?;
+            let path = sidecar_path(&confined_path(&self.root, source, false)?);
+            let previous = load_metadata(&path)?;
+            let mut entries = previous.clone();
+            let entry = entries
+                .iter_mut()
+                .find(|entry| entry.id == id)
+                .ok_or_else(|| error("The model sidecar no longer has the accepted ID."))?;
+            if entry.humanoid != *expected {
+                return Err(error(
+                    "The Humanoid map changed on disk; refresh and retry.",
+                ));
+            }
+            if expected == replacement {
+                return Ok(());
+            }
+            entry.humanoid.clone_from(replacement);
+            write_metadata(&path, Some(&previous), &entries)
+        })
     }
 
     /// Write a model's generated LOD ratios to its sidecar when the sidecar
@@ -984,6 +1101,9 @@ impl AssetStore {
         if source.ends_with(TIMELINE_FILE_EXTENSION) {
             return clips::verify_timeline_sidecar(id, sidecar);
         }
+        if let Some(result) = clips::verify_json_file_sidecar(source, id, sidecar) {
+            return result;
+        }
         let accepted = self.registered_interpretations(source);
         if !accepted.iter().any(|entry| entry.id == id) {
             return Err(error("The selected asset no longer belongs to this file."));
@@ -1201,6 +1321,8 @@ impl AssetStore {
                 texture_compression: record.texture_settings.compression,
                 import_scale: record.import_scale,
                 lods: Vec::new(),
+                retarget_from: Vec::new(),
+                humanoid: BTreeMap::new(),
             })
             .chain(
                 self.registry
@@ -1210,6 +1332,8 @@ impl AssetStore {
                     .map(|record| Metadata {
                         import_scale: record.import_scale,
                         lods: record.lods.clone(),
+                        retarget_from: record.retarget_from.clone(),
+                        humanoid: record.humanoid.clone(),
                         ..Importer::Model.metadata(record.id.clone())
                     }),
             )
@@ -1277,6 +1401,7 @@ impl AssetStore {
                             "GLB requires one ID without OBJ or texture settings.",
                         ));
                     }
+                    validate_retarget_from(&entry.id, &entry.retarget_from)?;
                     if self.registry.assets.contains_key(&entry.id) {
                         return Err(existing_asset_id(&entry.id));
                     }
@@ -1393,6 +1518,8 @@ impl AssetStore {
                     if mode != Reconcile::Reimport
                         && model.import_scale == metadata.import_scale
                         && model.lods == metadata.lods
+                        && model.retarget_from == metadata.retarget_from
+                        && model.humanoid == metadata.humanoid
                         && digest(&super::glb_catalog::read_candidate(&self.root, source)?)
                             == model.hash
                     {
@@ -1550,6 +1677,8 @@ impl AssetStore {
                     Metadata {
                         import_scale: entry.import_scale,
                         lods: entry.lods.clone(),
+                        retarget_from: entry.retarget_from.clone(),
+                        humanoid: entry.humanoid.clone(),
                         ..requested.clone()
                     } == *entry
                 }
@@ -1613,6 +1742,8 @@ impl AssetStore {
                             || stem.ends_with(materials::MATERIAL_EXTENSION)
                             || stem.ends_with(ANIMATION_CLIP_EXTENSION)
                             || stem.ends_with(TIMELINE_FILE_EXTENSION)
+                            || stem.ends_with(MATERIAL_FUNCTION_EXTENSION)
+                            || stem.ends_with(PHYSICS_MATERIAL_EXTENSION)
                     })
                 {
                     if let Ok(entries) = load_metadata(&other) {
@@ -1697,6 +1828,8 @@ fn settings(
         || !metadata.texture_settings().is_default() && !texture
         || metadata.import_scale.is_some() && !mesh
         || !metadata.lods.is_empty()
+        || !metadata.retarget_from.is_empty()
+        || !metadata.humanoid.is_empty()
     {
         return Err(error(
             "Sidecar import settings do not apply to this source type.",
@@ -2029,6 +2162,8 @@ mod tests {
             texture_compression: TextureCompression::Automatic,
             import_scale: None,
             lods: Vec::new(),
+            retarget_from: Vec::new(),
+            humanoid: BTreeMap::new(),
         };
         write_metadata(&duplicate, None, &[metadata]).unwrap();
         let before = fs::read(root.path().join(REGISTRY)).unwrap();
@@ -2089,6 +2224,8 @@ mod tests {
             texture_compression: TextureCompression::Automatic,
             import_scale: None,
             lods: Vec::new(),
+            retarget_from: Vec::new(),
+            humanoid: BTreeMap::new(),
         };
         write_metadata(&sidecar_path(&obj), None, std::slice::from_ref(&first)).unwrap();
         let before = fs::read(root.join(REGISTRY)).unwrap();

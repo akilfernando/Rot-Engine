@@ -101,6 +101,7 @@ fn camera(view: CameraView) -> ObjectNode {
                 priority: 0,
                 output: None,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         }],
     )
@@ -113,6 +114,7 @@ fn orbit(anchor: PlayerAnchor) -> CameraView {
         pitch: 0.3,
         distance: 6.0,
         vertical_fov_degrees: 50.0,
+        confine: None,
     })
 }
 

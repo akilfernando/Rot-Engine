@@ -405,6 +405,46 @@
         ]
       },
       {
+        "id": "worn",
+        "name": "Worn Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.2,
+            0.4,
+            1.6
+          ],
+          "rotation": [
+            0.0,
+            -0.4,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "worn-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "worn-paint"
+          }
+        ]
+      },
+      {
         "id": "floor",
         "name": "Floor",
         "enabled": true,
@@ -627,6 +667,35 @@
         "shader_parameters": {
           "amount": [
             0.25,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "worn-paint": {
+        "name": "Worn Paint",
+        "tint": [
+          0.12,
+          0.42,
+          0.48
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.5
+        },
+        "surface_shader": "// Rust showing through worn paint. A helper sums four layers of noise in\n// a for loop; where the result is below wear, a branch draws rough rust.\n// Paste into a material's Surface Shader, Apply, then set rust and wear\n// under Shader Parameters.\n\n// Noise from 0 to 1 in four layers, each twice as fine and half as strong.\nfn layered_noise(p: vec2<f32>) -> f32 {\n    var total = 0.0;\n    var scale = 1.0;\n    var weight = 0.5;\n    for (var i = 0; i < 4; i++) {\n        total += gradient_noise(p * scale) * weight;\n        scale *= 2.0;\n        weight *= 0.5;\n    }\n    return total / 0.9375;\n}\n\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, rust: vec3<f32>, wear: f32) -> vec3<f32> {\n    let n = layered_noise(uv * 5.0);\n    if n < wear {\n        // Darker where the rust is deepest.\n        return rust * (0.5 + 0.5 * n / wear);\n    }\n    return base;\n}\n\nfn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>, wear: f32) -> f32 {\n    if layered_noise(uv * 5.0) < wear {\n        return 0.95;\n    }\n    return base;\n}\n",
+        "shader_parameters": {
+          "rust": [
+            0.42,
+            0.16,
+            0.05,
+            0.0
+          ],
+          "wear": [
+            0.45,
             0.0,
             0.0,
             0.0

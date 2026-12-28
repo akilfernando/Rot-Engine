@@ -30,6 +30,7 @@ fn camera(owner: &str, id: &str, view: CameraView) -> ObjectNode {
             priority: 0,
             output: None,
             post_processing: Default::default(),
+            hidden_layers: 0,
         },
     });
     object

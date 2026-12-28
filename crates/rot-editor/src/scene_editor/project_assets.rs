@@ -51,13 +51,21 @@ pub(super) use script_starter::{CreatedScriptStarter, PreparedScriptStarter};
 #[cfg(target_os = "linux")]
 mod reviewed_source_write;
 
-/// Animation Clip files, then Timeline files: both are keyed-motion JSON
-/// files with a sidecar ID, carried in one list and told apart by ending.
+/// Animation Clip files, Timeline files, Material Function files, then
+/// Physics Material files:
+/// JSON files with a sidecar ID, carried in one list and told apart by
+/// ending.
 fn read_motion_files(store: &AssetStore) -> (Vec<AnimationClipFile>, Vec<ProjectFileIssue>) {
     let (mut files, mut issues) = store.read_project_animation_clips();
     let (timelines, timeline_issues) = store.read_project_timeline_files();
     files.extend(timelines);
     issues.extend(timeline_issues);
+    let (functions, function_issues) = store.read_project_material_functions();
+    files.extend(functions);
+    issues.extend(function_issues);
+    let (physics, physics_issues) = store.read_project_physics_materials();
+    files.extend(physics);
+    issues.extend(physics_issues);
     (files, issues)
 }
 
@@ -202,6 +210,16 @@ pub(super) enum FileAction {
         parent: PathBuf,
         name: String,
     },
+    /// An empty Material Function file.
+    CreateMaterialFunction {
+        parent: PathBuf,
+        name: String,
+    },
+    /// A Physics Material file with the plain Collider values.
+    CreatePhysicsMaterial {
+        parent: PathBuf,
+        name: String,
+    },
     /// A material file that takes everything from `instance_of`.
     CreateMaterialInstance {
         parent: PathBuf,
@@ -305,6 +323,8 @@ enum Job {
         bytes: Vec<u8>,
         catalog: rot_assets::AssetStateIdentity,
         reply: SyncSender<ReflectionResult>,
+        /// A lighting bake's texture rather than a probe panorama.
+        lighting: bool,
     },
 }
 
@@ -521,6 +541,24 @@ impl ProjectAssets {
             bytes,
             catalog,
             reply,
+            lighting: false,
+        })?;
+        Ok(receiver)
+    }
+
+    /// Publish a lighting bake's HDR to `Assets/BakedLighting` the way a
+    /// probe panorama publishes, and confirm its imported texture.
+    pub(super) fn publish_baked_lighting(
+        &self,
+        bytes: Vec<u8>,
+        catalog: rot_assets::AssetStateIdentity,
+    ) -> Result<Receiver<ReflectionResult>, String> {
+        let (reply, receiver) = mpsc::sync_channel(1);
+        self.submit(Job::PublishReflection {
+            bytes,
+            catalog,
+            reply,
+            lighting: true,
         })?;
         Ok(receiver)
     }
@@ -886,6 +924,7 @@ fn run(
                 bytes,
                 catalog,
                 reply,
+                lighting,
             }) => {
                 // A queued disk event may have arrived while the GPU was busy.
                 // Reconcile it before trusting the pinned accepted inputs.
@@ -893,9 +932,12 @@ fn run(
                     store.reconcile_project_files_with_reimport(&paths, None, active);
                 }
                 let outcome = if store.matches_identity(&catalog) {
-                    store
-                        .publish_probe_panorama(&bytes, active)
-                        .map_err(|error| ("asset_error", error.to_string()))
+                    if lighting {
+                        store.publish_baked_lighting(&bytes, active)
+                    } else {
+                        store.publish_probe_panorama(&bytes, active)
+                    }
+                    .map_err(|error| ("asset_error", error.to_string()))
                 } else {
                     Err((
                         "stale_asset_revision",
@@ -1576,6 +1618,30 @@ fn file_action(
                 active,
             )
         }
+        FileAction::CreateMaterialFunction { parent, name } => {
+            let file_name = text_asset_filename(&name, rot_assets::MATERIAL_FUNCTION_EXTENSION)?;
+            let bytes = rot_scene::MaterialFunction::default().to_json();
+            create_project_text_asset(
+                store,
+                held_root,
+                &parent,
+                &file_name,
+                bytes.as_bytes(),
+                active,
+            )
+        }
+        FileAction::CreatePhysicsMaterial { parent, name } => {
+            let file_name = text_asset_filename(&name, rot_assets::PHYSICS_MATERIAL_EXTENSION)?;
+            let bytes = rot_scene::physics_material::PhysicsMaterial::default().to_json();
+            create_project_text_asset(
+                store,
+                held_root,
+                &parent,
+                &file_name,
+                bytes.as_bytes(),
+                active,
+            )
+        }
         FileAction::CreateMaterialInstance {
             parent,
             name,
@@ -1709,6 +1775,8 @@ pub(super) fn split_asset_filename(leaf: &str) -> Option<(&str, &str)> {
         MATERIAL_EXTENSION,
         rot_assets::ANIMATION_CLIP_EXTENSION,
         rot_assets::TIMELINE_FILE_EXTENSION,
+        rot_assets::MATERIAL_FUNCTION_EXTENSION,
+        rot_assets::PHYSICS_MATERIAL_EXTENSION,
     ] {
         if let Some(stem) = leaf.strip_suffix(extension) {
             return (!stem.is_empty()).then_some((stem, &extension[1..]));
@@ -1736,7 +1804,12 @@ pub(super) fn material_filename(input: &str) -> Result<String, String> {
 /// `<stem>.anim.json` for a typed clip name, with or without the extension.
 #[cfg(target_os = "linux")]
 pub(super) fn animation_clip_filename(input: &str) -> Result<String, String> {
-    let extension = rot_assets::ANIMATION_CLIP_EXTENSION;
+    text_asset_filename(input, rot_assets::ANIMATION_CLIP_EXTENSION)
+}
+
+/// The file name for a new JSON asset named `input` with `extension`.
+#[cfg(target_os = "linux")]
+pub(super) fn text_asset_filename(input: &str, extension: &str) -> Result<String, String> {
     let input = input.trim();
     let stem = input.strip_suffix(extension).unwrap_or(input);
     validate_leaf(stem)?;
@@ -2325,6 +2398,8 @@ fn movable_identity(store: &AssetStore, id: &str, source: &Path) -> Result<Optio
         || relative.ends_with(".prefab")
         || relative.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
         || relative.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
+        || relative.ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
+        || relative.ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION)
     {
         return Ok(None);
     }

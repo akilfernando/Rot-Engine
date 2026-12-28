@@ -1,4 +1,5 @@
 //! Vector glyphs for common editor actions. Egui owns interaction and focus.
+use crate::strings::Text;
 use eframe::egui;
 
 #[derive(Clone, Copy)]
@@ -52,14 +53,26 @@ impl Icon {
             );
         }
         crate::editor_theme::paint_focus_ring(ui, &response);
+        let tip = self.tool_tip().map_or(label, |tip| tip.plain());
         let tooltip = if shortcut.is_empty() {
-            label.to_owned()
+            tip.to_owned()
         } else {
-            format!("{label} ({shortcut})")
+            format!("{tip} ({shortcut})")
         };
         response
             .on_hover_text(&tooltip)
             .on_disabled_hover_text(tooltip)
+    }
+
+    /// What a transform tool does, for its toolbar tooltip.
+    fn tool_tip(self) -> Option<Text> {
+        match self {
+            Self::Select => Some(Text::SelectToolTip),
+            Self::Move => Some(Text::MoveToolTip),
+            Self::Rotate => Some(Text::RotateToolTip),
+            Self::Scale => Some(Text::ScaleToolTip),
+            _ => None,
+        }
     }
 
     pub(super) fn for_object(object: &rot_scene::component_scene::ObjectNode) -> Self {

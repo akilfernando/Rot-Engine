@@ -263,8 +263,10 @@ The existing CPU owning ABI/lighting and target-cap/sample tables now cover surf
 ### Indoor occlusion benchmark
 
 Use `rot-render --benchmark-indoor --frames 120` for the fixed-camera
-5,000- and 50,000-object divider scenes. The output reports actual scene draws,
-occlusion candidates, omissions, submitted color indices and steady upload size.
+5,000- and 50,000-object divider scenes. Each count runs twice: with the
+dividers as built-in cubes, then as twelve imported wall pieces. The output
+reports actual scene draws, occlusion candidates, omissions, submitted color
+indices, steady upload size and the occlusion stage's CPU time.
 Use `ROT_DISABLE_OCCLUSION=1` for the reference rendering. The original
 `--benchmark` retains the open 5,000- and 50,000-object workloads.
 
@@ -296,6 +298,10 @@ clamped to the display range before the selection contour and framebuffer
 transfer. Use immutable lets and scalar or vector expressions such as
 `dot`, `mix`, `clamp` and `select`. The file must be UTF-8 and at most
 8 KiB, with at most 1,024 expressions.
+A third argument, `time: f32`, receives the view's game clock in seconds,
+held at 0 in the editor unless materials animate. `scene_color(uv)`
+returns the tonemapped scene at another UV, clamped to the edge texels, at
+most 16 calls per shader.
 
 To measure the same offscreen workload with and without the effect, use
 `--benchmark-views 1 --objects 5000 --frames 120` and add `--screen-color PATH`

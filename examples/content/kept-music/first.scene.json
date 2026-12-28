@@ -1,0 +1,333 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "kept-music",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Main Camera",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "type": "camera",
+            "enabled": true,
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "music",
+        "name": "Music",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "music-keep",
+            "type": "keep_across_scenes",
+            "enabled": true
+          },
+          {
+            "id": "music-audio_source",
+            "type": "audio_source",
+            "enabled": true,
+            "clip": "kept-music-tone",
+            "bus": "music",
+            "volume": 0.5,
+            "looping": true
+          }
+        ]
+      },
+      {
+        "id": "fan",
+        "name": "Fan",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "fan-audio_source",
+            "type": "audio_source",
+            "enabled": true,
+            "clip": "kept-music-tone",
+            "volume": 0.2,
+            "pitch": 1.5,
+            "looping": true
+          }
+        ]
+      },
+      {
+        "id": "canvas",
+        "name": "Canvas",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "canvas-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true,
+            "reference_height": 720
+          }
+        ]
+      },
+      {
+        "id": "title",
+        "name": "Title",
+        "parent": "canvas",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "title-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -300,
+              40
+            ],
+            "offset_max": [
+              300,
+              100
+            ]
+          },
+          {
+            "id": "title-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "First Room",
+            "font_size": 36
+          }
+        ]
+      },
+      {
+        "id": "next",
+        "name": "Next Scene",
+        "parent": "canvas",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "next-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -110,
+              -60
+            ],
+            "offset_max": [
+              110,
+              -4
+            ]
+          },
+          {
+            "id": "next-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.28,
+              0.3,
+              0.36,
+              1.0
+            ]
+          },
+          {
+            "id": "next-ui_button",
+            "type": "ui_button",
+            "enabled": true
+          },
+          {
+            "id": "next-script",
+            "type": "script",
+            "enabled": true,
+            "binding": {
+              "object_id": "next",
+              "source_id": "kept-music-next",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "next-label",
+        "name": "Next Scene Label",
+        "parent": "next",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "next-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "next-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Next Scene",
+            "font_size": 26
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.08,
+      0.1,
+      0.16
+    ],
+    "gameplay_camera": "camera-camera"
+  }
+}

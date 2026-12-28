@@ -14,5 +14,9 @@ brightens and dims, and the view cuts from **Wide** to **Close** and back.
   track is skipped.
 
 Select the **Director** to see the file and a row for each slot in the
-Inspector. Pick another object for a slot to bind it. Change the file once
-and both scenes follow it.
+Inspector. Pick another object for a slot to bind it.
+
+To change the file, choose **Open in Timeline** on the Director's
+Timeline and drag a key in **Window → Timeline**: the release writes
+`Gate.timeline.json`, and the other scene plays the new keys. **Undo**
+puts the file back.

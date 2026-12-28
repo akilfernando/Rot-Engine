@@ -576,3 +576,148 @@ fn plural_forms_follow_the_shown_language_in_scripts_and_on_the_canvas() {
     }
     assert_eq!(seen, ["0 coins", "0 pièce", "0 монет", "22 монеты"]);
 }
+
+/// A Rich Text's string with a value: the script reads and sets Rich Text,
+/// and a player's name in a value is drawn as typed, never as tags.
+#[test]
+fn set_rich_text_switches_tags_and_a_value_is_never_read_as_a_tag() {
+    let mut scene = menu(Some(
+        r#"local ticks = 0
+        return { on_update = function(_, _, _, host)
+            ticks = ticks + 1
+            local text = host.self:component("UiText")
+            if ticks == 1 then
+                assert(text.rich_text == false)
+                text:set_rich_text(true)
+                assert(text.rich_text == false, "staged until the tick ends")
+                text:set_values({ name = "<b>Ada</b>" })
+            elseif ticks == 2 then
+                assert(text.rich_text == true)
+                text:set_rich_text(false)
+            end
+        end }"#,
+    ));
+    let table = Arc::new(
+        StringTable::parse("key,English\nmenu.play,<color=red>Hi</color> {name}\n").unwrap(),
+    );
+    let session = SceneSession::new(Vec::new(), "locale-table".into()).with_string_table(table);
+    if let Component::UiText(text) = &mut scene.objects[1].components[1].kind {
+        text.text = "Authored".into();
+    }
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component_with_session(&scene, 0, false, session)
+        .unwrap();
+    engine.step(&mut runtime).unwrap();
+    // On: the string's tags style it, the value's brackets are escaped.
+    let drawn = shown(&runtime);
+    assert_eq!(drawn, "<color=red>Hi</color> &lt;b>Ada&lt;/b>");
+    let runs = rot_scene::game_ui::rich::parse(&drawn).unwrap();
+    assert_eq!(runs[1].text, " <b>Ada</b>");
+    assert!(!runs[1].bold);
+    engine.step(&mut runtime).unwrap();
+    // Off again: every bracket is a character, nothing escaped.
+    assert_eq!(shown(&runtime), "<color=red>Hi</color> <b>Ada</b>");
+}
+
+fn numbered() -> SceneSession {
+    let table = Arc::new(
+        StringTable::parse(
+            "key,en,fr\nscore,\"{name}: {score, number} ({share, percent})\",\"{name} : {score, number} ({share, percent})\"\nold,{score} {count},{score} {count}\n",
+        )
+        .unwrap(),
+    );
+    SceneSession::new(Vec::new(), "locale-table".into()).with_string_table(table)
+}
+
+#[test]
+fn host_locale_number_and_styled_places_follow_the_language() {
+    use crate::ScriptLogLevel::Info;
+    let scene = menu(Some(
+        r#"return { on_start = function(_, _, host)
+            host.log(host.locale.number(1234.5))
+            host.log(host.locale.number(-1234567))
+            host.log(host.locale.number(0.456, { style = "percent" }))
+            host.log(host.locale.number(0.12345, { style = "percent", decimals = 1 }))
+            host.log(host.locale.number(2, { decimals = 2 }))
+            host.log(host.locale.number(65.9, { style = "duration" }))
+            host.log(host.locale.number(1/0))
+            host.log(host.locale.format("score", { name = "Ada", score = 1234.5, share = 0.25 }))
+            host.log(host.locale.format("old", { score = 1234.5, count = 1000000 }))
+            host.locale.set("fr")
+            host.log(host.locale.number(1234.5))
+            host.log(host.locale.format("score", { name = "Ada", score = 1234.5, share = 0.25 }))
+            host.log(host.locale.format("old", { score = 1234.5, count = 1000000 }))
+        end }"#,
+    ));
+    let logs = messages(&start(&scene, numbered()));
+    let info = |text: &str| (Info, text.replace('_', "\u{a0}"));
+    assert_eq!(
+        logs,
+        [
+            info("1,234.5"),
+            info("-1,234,567"),
+            info("46%"),
+            info("12.3%"),
+            info("2.00"),
+            info("1:05"),
+            info("∞"),
+            info("Ada: 1,234.5 (25%)"),
+            info("1234.5 1000000"),
+            info("1_234,5"),
+            info("Ada : 1_234,5 (25_%)"),
+            info("1234.5 1000000"),
+        ]
+    );
+    for (call, error) in [
+        (r#"host.locale.number("12")"#, "needs a number"),
+        (
+            r#"host.locale.number(1, { style = "numbr" })"#,
+            "style must be",
+        ),
+        ("host.locale.number(1, { decimals = 10 })", "0 to 9"),
+        ("host.locale.number(1, { decimals = 1.5 })", "0 to 9"),
+        ("host.locale.number(1, { colour = 1 })", "Unknown option"),
+        (
+            r#"host.locale.number(1, { style = "duration", decimals = 1 })"#,
+            "does not apply",
+        ),
+    ] {
+        let scene = menu(Some(&format!(
+            "return {{ on_start = function(_, _, host) {call} end }}"
+        )));
+        let failure = Engine::new(Limits::default())
+            .unwrap()
+            .reset_component_with_session(&scene, 0, false, numbered())
+            .map(|_| ())
+            .expect_err("bad options fail");
+        assert!(failure.to_string().contains(error), "{call}: {failure}");
+    }
+}
+
+#[test]
+fn host_locale_escape_keeps_a_value_plain_on_a_rich_text() {
+    let mut scene = menu(Some(
+        r#"return { on_start = function(_, _, host)
+            local name = host.locale.escape("<b>Ada</b> & Bo")
+            host.log(name)
+            host.self:component("UiText"):set_text(host.locale.format("score", { name = name, score = 1, share = 1 }))
+        end }"#,
+    ));
+    let Component::UiText(text) = &mut scene.objects[1].components[1].kind else {
+        unreachable!()
+    };
+    text.rich_text = true;
+    let runtime = start(&scene, numbered());
+    assert_eq!(
+        messages(&runtime),
+        [(
+            crate::ScriptLogLevel::Info,
+            "&lt;b>Ada&lt;/b> &amp; Bo".into()
+        )]
+    );
+    let runs = rot_scene::game_ui::rich::parse(&shown(&runtime)).unwrap();
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert!(!runs[0].bold);
+    assert_eq!(runs[0].text, "<b>Ada</b> & Bo: 1 (100%)");
+}

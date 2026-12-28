@@ -20,7 +20,7 @@ use rot_scene::{
 
 use std::sync::Arc;
 
-const IDENTITY: &str = "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+pub(super) const IDENTITY: &str = "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
     return rgb;
 }
 ";
@@ -595,6 +595,7 @@ fn edit_post_process(ui: &mut egui::Ui, draft: &mut PostProcessDraft) {
         AntiAliasing::Msaa4x => Text::ScenePostAaMsaa4x,
         AntiAliasing::Msaa2x => Text::ScenePostAaMsaa2x,
         AntiAliasing::Fxaa => Text::ScenePostAaFxaa,
+        AntiAliasing::Taa => Text::ScenePostAaTaa,
         AntiAliasing::Off => Text::ScenePostAaOff,
     };
     ui_kit::property_row_with_label(ui, Text::ScenePostAntiAliasing.plain(), |ui, label| {
@@ -605,6 +606,7 @@ fn edit_post_process(ui: &mut egui::Ui, draft: &mut PostProcessDraft) {
                     AntiAliasing::Msaa4x,
                     AntiAliasing::Msaa2x,
                     AntiAliasing::Fxaa,
+                    AntiAliasing::Taa,
                     AntiAliasing::Off,
                 ] {
                     if ui
@@ -1846,6 +1848,70 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a Vulkan adapter to compile the screen color shader"]
+    fn screen_color_neighbour_shader_compiles_and_applies_in_one_undo_step() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let legacy = rot_scene::Session::new(rot_scene::Scene::demo()).unwrap();
+        let scene = ComponentScene::from_legacy(&legacy).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let render = rot_render::benchmark::offscreen_render_state().unwrap();
+        eprintln!("adapter: {}", render.adapter.get_info().name);
+        rot_render::install(&render);
+        editor.set_screen_color_renderer(Some(render));
+        let ctx = egui::Context::default();
+        // Compile and Apply, then wait for the compiler thread.
+        let apply = |editor: &mut ComponentWorkspace, source: &str| {
+            editor.begin_display();
+            let mut draft = editor.display_draft.take().unwrap();
+            draft.shader.text = source.to_owned();
+            editor.apply_shader_draft(&mut draft, ShaderAction::Apply, &ctx);
+            for _ in 0..3000 {
+                if draft.shader.pending.is_none() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                editor.apply_shader_draft(&mut draft, ShaderAction::None, &ctx);
+            }
+            assert!(draft.shader.pending.is_none(), "the compiler answered");
+            draft.shader.error
+        };
+        let taps = |count: usize| {
+            let sum = vec!["scene_color(uv + vec2<f32>(0.01, 0.0) * sin(time))"; count].join(" + ");
+            format!(
+                "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32> {{\n    return ({sum}) / {count}.0;\n}}"
+            )
+        };
+        // The 17th neighbour read is refused with the count; nothing changes.
+        let error = apply(&mut editor, &taps(17)).expect("17 calls are refused");
+        assert!(error.contains("17 times; at most 16"), "{error}");
+        assert_eq!(editor.session.revision(), 0);
+        // Nine taps and the clock compile and apply as one edit.
+        let source = taps(9);
+        assert_eq!(apply(&mut editor, &source), None);
+        assert_eq!(editor.session.revision(), 1);
+        assert_eq!(
+            editor.session.scene().screen_color.as_deref(),
+            Some(source.as_str())
+        );
+        assert_eq!(
+            editor
+                .preview
+                .as_ref()
+                .unwrap()
+                .scene()
+                .screen_color
+                .as_deref(),
+            Some(source.as_str())
+        );
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene().screen_color, None, "one Undo step");
+        assert_eq!(editor.session.scene(), &scene);
+    }
+
+    #[test]
     fn screen_color_compiler_diagnostic_retains_location() {
         assert_eq!(
             shader_diagnostic_location("screen color shader at 2:18: invalid"),
@@ -2598,6 +2664,33 @@ mod tests {
         let stale = editor.ai_command("scene", "scene_display_set", &request);
         assert_eq!(stale["error"]["code"], "stale_revision");
         assert_eq!(editor.session.scene(), &expected);
+
+        // TAA by its file name, as an AI client sends it.
+        let inspected = editor.ai_command("scene", "material_inspect", &json!({}));
+        let observed = &inspected["result"];
+        let mut replacement = observed["post_process"].clone();
+        replacement["anti_aliasing"] = json!("taa");
+        let taa = editor.ai_command(
+            "scene",
+            "scene_display_set",
+            &json!({
+                "expected_session_token": observed["session_token"],
+                "expected_revision": observed["revision"],
+                "post_process": replacement,
+            }),
+        );
+        assert_eq!(taa["ok"], true, "{taa}");
+        assert_eq!(
+            editor
+                .session
+                .scene()
+                .post_process
+                .as_ref()
+                .unwrap()
+                .anti_aliasing,
+            AntiAliasing::Taa
+        );
+        assert_eq!(taa["result"]["post_process"]["anti_aliasing"], "taa");
     }
 
     #[test]

@@ -25,9 +25,9 @@ pub(super) struct Store {
     record_name: String,
 }
 
-pub(super) struct Observation {
+pub(super) struct Observation<T = SavedConversation> {
     pub(super) stamp: Option<[u8; 32]>,
-    pub(super) conversation: Result<Option<SavedConversation>, String>,
+    pub(super) conversation: Result<Option<T>, String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +115,19 @@ impl Store {
     }
 
     pub(super) fn load(&self, key: &SavedSceneKey) -> Result<Observation, String> {
+        self.read_payload(key, check_text)
+    }
+
+    pub(super) fn goal_slot(mut self) -> Self {
+        self.record_name.insert_str(0, "goal-");
+        self
+    }
+
+    pub(super) fn read_payload<T: serde::de::DeserializeOwned>(
+        &self,
+        key: &SavedSceneKey,
+        validate: fn(&T) -> Result<(), String>,
+    ) -> Result<Observation<T>, String> {
         self.check_key(key)?;
         let bytes = self
             .open_directory(false)
@@ -123,7 +136,7 @@ impl Store {
         Ok(match bytes {
             Some(bytes) => Observation {
                 stamp: Some(Sha256::digest(&bytes).into()),
-                conversation: self.decode(key, &bytes),
+                conversation: self.decode(key, &bytes, validate),
             },
             None => Observation {
                 stamp: None,
@@ -138,8 +151,17 @@ impl Store {
         conversation: &SavedConversation,
         expected: Option<[u8; 32]>,
     ) -> Result<[u8; 32], String> {
-        self.check_key(key)?;
         check_text(conversation)?;
+        self.publish_payload(key, conversation, expected)
+    }
+
+    pub(super) fn publish_payload<T: Serialize>(
+        &self,
+        key: &SavedSceneKey,
+        conversation: &T,
+        expected: Option<[u8; 32]>,
+    ) -> Result<[u8; 32], String> {
+        self.check_key(key)?;
         // A second publication with the same text must still invalidate an old Forget.
         let publication = crate::connection::unpredictable()
             .map_err(|error| format!("Could not prepare the saved conversation. {error}"))?;
@@ -179,12 +201,13 @@ impl Store {
         Ok(())
     }
 
-    fn decode(
+    fn decode<T: serde::de::DeserializeOwned>(
         &self,
         key: &SavedSceneKey,
         bytes: &[u8],
-    ) -> Result<Option<SavedConversation>, String> {
-        let record: Record<SavedConversation> =
+        validate: fn(&T) -> Result<(), String>,
+    ) -> Result<Option<T>, String> {
+        let record: Record<T> =
             serde_json::from_slice(bytes).map_err(|_| "The saved conversation is malformed.")?;
         if record.version != VERSION {
             return Err("This version of Rot cannot read the saved conversation.".into());
@@ -203,7 +226,7 @@ impl Store {
         {
             return Err("The saved conversation is malformed.".into());
         }
-        check_text(&record.conversation)?;
+        validate(&record.conversation)?;
         Ok(
             (record.scene_id == key.scene_id && record.saved_sha256 == key.saved_digest)
                 .then_some(record.conversation),
@@ -318,6 +341,32 @@ mod tests {
         )
         .unwrap();
         (root, store, key)
+    }
+
+    #[test]
+    fn goal_slot_is_independent_and_rejects_a_replaced_scene_or_damaged_record() {
+        use crate::scene_editor::agent_panel::goal::{sample, Goal};
+        let (_root, store, mut key) = fixture();
+        store.save(&key, &snapshot(), None).unwrap();
+        let slot = store.goal_slot();
+        let digest = slot.publish_payload(&key, &sample(), None).unwrap();
+        let read = |key: &SavedSceneKey| {
+            slot.read_payload(key, |g: &Goal| {
+                g.valid().then_some(()).ok_or_else(|| "bad goal".into())
+            })
+            .unwrap()
+            .conversation
+        };
+        assert!(read(&key).unwrap().is_some());
+        assert!(slot.publish_payload(&key, &sample(), None).is_err());
+        key.saved_digest = [8; 32];
+        assert!(read(&key).unwrap().is_none());
+        key.saved_digest = [9; 32];
+        key.scene_id = "replacement".into();
+        assert!(read(&key).unwrap().is_none());
+        fs::write(slot.directory.join(&slot.record_name), b"{").unwrap();
+        assert!(read(&key).is_err());
+        assert!(slot.publish_payload(&key, &sample(), Some(digest)).is_err());
     }
 
     fn snapshot() -> SavedConversation {

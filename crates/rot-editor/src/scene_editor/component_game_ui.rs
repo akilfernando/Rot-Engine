@@ -4,6 +4,7 @@ use crate::ui_kit;
 use eframe::egui;
 use rot_assets::{AssetKind, AssetStatus, AssetStore, TextureRole};
 use rot_scene::component_scene::{Component, ComponentInstance};
+use rot_scene::game_ui::follow::{UiFollow, MAX_FOLLOW_OFFSET};
 use rot_scene::game_ui::{
     UiAlignX, UiAlignY, UiButton, UiCanvas, UiFillDirection, UiImage, UiImageDrawAs, UiInputField,
     UiRect, UiSlider, UiText, UiToggle,
@@ -158,6 +159,7 @@ impl ComponentWorkspace {
                         offset_min: [8.0, 0.0],
                         offset_max: [168.0, 0.0],
                         opacity: 1.0,
+                        ..UiRect::default()
                     };
                     let text = UiText {
                         text: Text::UiToggle.plain().into(),
@@ -188,6 +190,7 @@ impl ComponentWorkspace {
                         offset_min: [0.0; 2],
                         offset_max: [0.0; 2],
                         opacity: 1.0,
+                        ..UiRect::default()
                     };
                     let text = UiText {
                         text: Text::UiButton.plain().into(),
@@ -436,7 +439,51 @@ pub(in crate::scene_editor) fn apply_preset(value: &mut UiRect, anchors: [[f32; 
     [value.anchor_min, value.anchor_max] = anchors;
 }
 
-pub(in crate::scene_editor) fn rect_fields(ui: &mut egui::Ui, value: &mut UiRect) {
+/// The axes whose size a Text fits: the object's own Text, or a child's
+/// with Size Parent when the object has no Layout Group.
+pub(in crate::scene_editor) fn fitted_axes(
+    object: &ObjectNode,
+    objects: &[ObjectNode],
+) -> [bool; 2] {
+    let text = |object: &ObjectNode| {
+        object
+            .components
+            .iter()
+            .filter(|component| component.enabled)
+            .find_map(|component| match &component.kind {
+                Component::UiText(text) if text.fits() => Some(text.clone()),
+                _ => None,
+            })
+    };
+    let grouped = object
+        .components
+        .iter()
+        .any(|component| component.enabled && matches!(component.kind, Component::UiLayout(_)));
+    let child = (!grouped)
+        .then(|| {
+            objects
+                .iter()
+                .filter(|child| child.enabled && child.parent.as_deref() == Some(&object.id))
+                .filter_map(text)
+                .find(|text| text.fit_parent)
+        })
+        .flatten();
+    text(object)
+        .or(child)
+        .map_or([false; 2], |text| [text.fit_width, text.fit_height])
+}
+
+/// `fitted` axes take their size from a Text: their size fields are read
+/// only, with a note saying why.
+///
+/// `owner` is the element's object and `objects` its scene, for Follow.
+pub(in crate::scene_editor) fn rect_fields(
+    ui: &mut egui::Ui,
+    value: &mut UiRect,
+    fitted: [bool; 2],
+    owner: &str,
+    objects: &[ObjectNode],
+) {
     let mut anchors = [value.anchor_min, value.anchor_max];
     let before = anchors;
     anchor_grid(ui, &mut anchors);
@@ -485,7 +532,15 @@ pub(in crate::scene_editor) fn rect_fields(ui: &mut egui::Ui, value: &mut UiRect
         } else {
             -1e6
         };
-        number(ui, label, &mut coordinates[axis][index], 1.0, min..=1e6);
+        // A stretched axis's two edges both hold its size.
+        let sized = fitted[axis] && (index == 1 || stretch[axis]);
+        ui.add_enabled_ui(!sized, |ui| {
+            number(ui, label, &mut coordinates[axis][index], 1.0, min..=1e6);
+        });
+    }
+    if fitted.contains(&true) {
+        ui.label(egui::RichText::new(Text::UiFitDriven.plain()).weak())
+            .on_hover_text(Text::UiFitDriven.plain());
     }
     for (axis, [first, second]) in coordinates.into_iter().enumerate() {
         if [first, second] != before[axis] {
@@ -499,6 +554,105 @@ pub(in crate::scene_editor) fn rect_fields(ui: &mut egui::Ui, value: &mut UiRect
         }
     }
     number(ui, Text::UiOpacity, &mut value.opacity, 0.01, 0.0..=1.0);
+    flag(
+        ui,
+        Text::UiClipChildren,
+        Text::UiClipChildrenHint,
+        &mut value.clip_children,
+    );
+    follow_fields(ui, &mut value.follow, owner, objects);
+}
+
+/// Whether an element sits inside another element, where Follow does nothing.
+fn nested(owner: &str, objects: &[ObjectNode]) -> bool {
+    let find = |id: &str| objects.iter().find(|object| object.id == id);
+    let mut parent = find(owner).and_then(|object| object.parent.as_deref());
+    // A scene's parents never loop; the bound keeps a broken one finite.
+    for _ in 0..objects.len() {
+        let Some(object) = parent.and_then(find) else {
+            return false;
+        };
+        for part in object.components.iter().filter(|part| part.enabled) {
+            match part.kind {
+                Component::UiCanvas(_) => return false,
+                Component::UiRect(_) => return true,
+                _ => {}
+            }
+        }
+        parent = object.parent.as_deref();
+    }
+    false
+}
+
+/// Whether an object's element sits directly under its Canvas.
+pub(in crate::scene_editor) fn top_level(owner: usize, objects: &[ObjectNode]) -> bool {
+    objects
+        .get(owner)
+        .is_some_and(|object| !nested(&object.id, objects))
+}
+
+/// The object an element follows, then its offset and hiding while it
+/// follows one. A nested element shows them only when it already has one,
+/// with a note that they do nothing there.
+fn follow_fields(
+    ui: &mut egui::Ui,
+    value: &mut Option<UiFollow>,
+    owner: &str,
+    objects: &[ObjectNode],
+) {
+    let nested = nested(owner, objects);
+    if nested && value.is_none() {
+        return;
+    }
+    let choices: Vec<_> = objects
+        .iter()
+        .filter(|object| {
+            object.id != owner
+                && !object
+                    .components
+                    .iter()
+                    .any(|part| matches!(part.kind, Component::UiCanvas(_) | Component::UiRect(_)))
+        })
+        .collect();
+    let mut target = value.as_ref().map(|follow| follow.object.clone());
+    crate::scene_editor::component_two_bone_ik::object_field(
+        ui,
+        Text::UiFollow,
+        Text::UiFollowHint,
+        &format!("ui-follow-{owner}"),
+        &mut target,
+        &choices,
+    );
+    match (target, &mut *value) {
+        (None, value) => *value = None,
+        (Some(id), Some(follow)) => {
+            if follow.object != id {
+                follow.object = id;
+            }
+        }
+        (Some(id), value) => *value = Some(UiFollow::new(id)),
+    }
+    if let Some(follow) = value {
+        ui_kit::with_row_tip(ui, Some(Text::UiFollowOffsetHint.plain()), |ui| {
+            super::component_inspector::vector(
+                ui,
+                Text::UiFollowOffset,
+                &mut follow.offset,
+                0.05,
+                -MAX_FOLLOW_OFFSET..=MAX_FOLLOW_OFFSET,
+            );
+        });
+        flag(
+            ui,
+            Text::UiFollowHide,
+            Text::UiFollowHideHint,
+            &mut follow.hide_behind_camera,
+        );
+        if nested {
+            ui.label(egui::RichText::new(Text::UiFollowNested.plain()).weak())
+                .on_hover_text(Text::UiFollowNested.plain());
+        }
+    }
 }
 
 fn color(ui: &mut egui::Ui, label: Text, value: &mut [f32; 4]) {
@@ -571,6 +725,66 @@ pub(in crate::scene_editor) fn text_fields(ui: &mut egui::Ui, value: &mut UiText
             .on_hover_text(Text::UiWrap.plain());
     });
     font_field(ui, &mut value.font);
+    flag(ui, Text::UiRich, Text::UiRichHint, &mut value.rich_text);
+    if value.rich_text {
+        face_field(
+            ui,
+            &mut value.bold_font,
+            (Text::UiBoldFont, Text::UiBoldFontHint),
+            "ui-text-bold-font",
+        );
+        face_field(
+            ui,
+            &mut value.italic_font,
+            (Text::UiItalicFont, Text::UiItalicFontHint),
+            "ui-text-italic-font",
+        );
+    }
+    flag(
+        ui,
+        Text::UiFitWidth,
+        Text::UiFitWidthHint,
+        &mut value.fit_width,
+    );
+    flag(
+        ui,
+        Text::UiFitHeight,
+        Text::UiFitHeightHint,
+        &mut value.fit_height,
+    );
+    if value.fits() {
+        for (label, side) in [Text::UiFitPaddingX, Text::UiFitPaddingY]
+            .into_iter()
+            .zip(&mut value.fit_padding)
+        {
+            ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+                component_field::number(ui, side, label, 1.0, 0.0..=UiText::MAX_FIT_PADDING)
+                    .labelled_by(id)
+                    .on_hover_text(Text::UiFitPaddingHint.plain());
+            });
+        }
+        flag(
+            ui,
+            Text::UiFitParent,
+            Text::UiFitParentHint,
+            &mut value.fit_parent,
+        );
+    }
+}
+
+/// A checkbox row whose change is one Undo step named after it.
+fn flag(ui: &mut egui::Ui, label: Text, hint: Text, value: &mut bool) {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
+        let response = ui
+            .checkbox(value, "")
+            .labelled_by(label_id)
+            .on_hover_text(hint.plain());
+        #[cfg(test)]
+        component_field::remember_test_field(ui, label, response.id);
+        if response.changed() {
+            component_field::note(ui, label);
+        }
+    });
 }
 
 fn font_choices_id() -> egui::Id {
@@ -585,12 +799,17 @@ pub(in crate::scene_editor) fn set_font_choices(ctx: &egui::Context, paths: Vec<
 /// Font: Default first, then each of the project's Game Fonts. A path not
 /// in the list shows as such until another is chosen.
 fn font_field(ui: &mut egui::Ui, font: &mut String) {
+    face_field(ui, font, (Text::UiFont, Text::UiFontHint), "ui-text-font");
+}
+
+/// A Game Font choice under `label`, with `hint` as its tip.
+fn face_field(ui: &mut egui::Ui, font: &mut String, (label, hint): (Text, Text), salt: &str) {
     let choices: Arc<Vec<String>> = ui
         .ctx()
         .data(|data| data.get_temp(font_choices_id()))
         .unwrap_or_default();
-    ui_kit::property_row_with_label(ui, Text::UiFont.plain(), |ui, label_id| {
-        let focus = ComboFocus::capture(ui, "ui-text-font");
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
+        let focus = ComboFocus::capture(ui, salt);
         let caption = if font.is_empty() {
             Text::UiFontDefault.plain().to_owned()
         } else if choices.contains(font) {
@@ -599,7 +818,7 @@ fn font_field(ui: &mut egui::Ui, font: &mut String) {
             Text::UiFontNotListed.plain().replace("{path}", font)
         };
         let mut chosen = false;
-        let response = egui::ComboBox::from_id_salt("ui-text-font")
+        let response = egui::ComboBox::from_id_salt(salt)
             .width(ui.available_width())
             .truncate()
             .selected_text(caption)
@@ -622,10 +841,12 @@ fn font_field(ui: &mut egui::Ui, font: &mut String) {
             })
             .response
             .labelled_by(label_id)
-            .on_hover_text(Text::UiFontHint.plain());
+            .on_hover_text(hint.plain());
+        #[cfg(test)]
+        component_field::remember_test_field(ui, label, response.id);
         focus.restore(ui, &response, chosen);
         if chosen {
-            component_field::note(ui, Text::UiFont);
+            component_field::note(ui, label);
         }
     });
 }
@@ -799,7 +1020,7 @@ pub(in crate::scene_editor) fn texture_field(
             })
             .response
             .labelled_by(label)
-            .on_hover_text(Text::UiTexture.plain());
+            .on_hover_text(Text::UiTextureHint.plain());
         focus.restore(ui, &response, chosen);
         if let Some(drag) = response.dnd_hover_payload::<AssetDrag>() {
             if let Some(id) = drag
@@ -835,8 +1056,7 @@ pub(in crate::scene_editor) fn image_play_fields(ui: &mut egui::Ui, value: &mut 
 }
 
 pub(in crate::scene_editor) fn button_fields(ui: &mut egui::Ui, value: &mut UiButton) {
-    if ui
-        .checkbox(&mut value.interactable, Text::UiInteractable.plain())
+    if crate::ui_kit::checkbox_row(ui, &mut value.interactable, Text::UiInteractable.plain())
         .changed()
     {
         component_field::note(ui, Text::UiInteractable);
@@ -900,8 +1120,7 @@ pub(in crate::scene_editor) fn layout_fields(
     {
         number(ui, label, side, 1.0, 0.0..=UiLayout::LIMIT);
     }
-    if ui
-        .checkbox(&mut value.scroll, Text::UiLayoutScroll.plain())
+    if crate::ui_kit::checkbox_row(ui, &mut value.scroll, Text::UiLayoutScroll.plain())
         .on_hover_text(Text::UiLayoutScrollHelp.plain())
         .changed()
     {
@@ -935,8 +1154,7 @@ pub(in crate::scene_editor) fn layout_fields(
 }
 
 pub(in crate::scene_editor) fn input_fields(ui: &mut egui::Ui, value: &mut UiInputField) {
-    if ui
-        .checkbox(&mut value.interactable, Text::UiInteractable.plain())
+    if crate::ui_kit::checkbox_row(ui, &mut value.interactable, Text::UiInteractable.plain())
         .changed()
     {
         component_field::note(ui, Text::UiInteractable);
@@ -993,8 +1211,7 @@ pub(in crate::scene_editor) fn input_fields(ui: &mut egui::Ui, value: &mut UiInp
 /// A Dropdown: Interactable, its options with their keys, the chosen one,
 /// and how it draws.
 pub(in crate::scene_editor) fn dropdown_fields(ui: &mut egui::Ui, value: &mut UiDropdown) {
-    if ui
-        .checkbox(&mut value.interactable, Text::UiInteractable.plain())
+    if crate::ui_kit::checkbox_row(ui, &mut value.interactable, Text::UiInteractable.plain())
         .changed()
     {
         component_field::note(ui, Text::UiInteractable);
@@ -1126,7 +1343,7 @@ pub(in crate::scene_editor) fn toggle_fields(ui: &mut egui::Ui, value: &mut UiTo
         (Text::UiInteractable, &mut value.interactable),
         (Text::UiIsOn, &mut value.is_on),
     ] {
-        if ui.checkbox(field, label.plain()).changed() {
+        if crate::ui_kit::checkbox_row(ui, field, label.plain()).changed() {
             component_field::note(ui, label);
         }
     }
@@ -1152,8 +1369,7 @@ pub(in crate::scene_editor) fn toggle_fields(ui: &mut egui::Ui, value: &mut UiTo
 }
 
 pub(in crate::scene_editor) fn slider_fields(ui: &mut egui::Ui, value: &mut UiSlider) {
-    if ui
-        .checkbox(&mut value.interactable, Text::UiInteractable.plain())
+    if crate::ui_kit::checkbox_row(ui, &mut value.interactable, Text::UiInteractable.plain())
         .changed()
     {
         component_field::note(ui, Text::UiInteractable);
@@ -1189,8 +1405,7 @@ pub(in crate::scene_editor) fn slider_fields(ui: &mut egui::Ui, value: &mut UiSl
         0.01,
         value.min_value..=value.max_value,
     );
-    if ui
-        .checkbox(&mut value.whole_numbers, Text::UiWholeNumbers.plain())
+    if crate::ui_kit::checkbox_row(ui, &mut value.whole_numbers, Text::UiWholeNumbers.plain())
         .changed()
     {
         component_field::note(ui, Text::UiWholeNumbers);
@@ -1227,20 +1442,25 @@ pub(in crate::scene_editor) fn sprite_fields(
 ) {
     texture_field(ui, &mut value.texture, assets, false);
     color(ui, Text::UiColor, &mut value.color);
-    let limit = rot_scene::sprite::SpriteRenderer::MAX_SIZE;
-    let [width, height] = &mut value.size;
-    for (label, side) in [(Text::UiWidth, width), (Text::UiHeight, height)] {
-        number(ui, label, side, 0.05, 0.01..=limit);
+    // Cut frames take their size from their pixels and Pixels Per Unit.
+    if value.frames.is_empty() {
+        let limit = rot_scene::sprite::SpriteRenderer::MAX_SIZE;
+        let [width, height] = &mut value.size;
+        for (label, side) in [(Text::UiWidth, width), (Text::UiHeight, height)] {
+            number(ui, label, side, 0.05, 0.01..=limit);
+        }
     }
     for (label, flip) in [
         (Text::SpriteFlipX, &mut value.flip_x),
         (Text::SpriteFlipY, &mut value.flip_y),
     ] {
-        if ui.checkbox(flip, label.plain()).changed() {
+        if crate::ui_kit::checkbox_row(ui, flip, label.plain()).changed() {
             component_field::note(ui, label);
         }
     }
+    super::component_sprite::frame_fields(ui, value, assets);
     sprite_sheet_fields(ui, value, layers);
+    super::component_sprite::clip_fields(ui, value);
 }
 
 /// Grid sheet, Sorting Order and Animation rows, kept valid as they change.
@@ -1250,16 +1470,23 @@ fn sprite_sheet_fields(
     layers: &rot_scene::sorting_layers::SortingLayers,
 ) {
     use rot_scene::sprite::{SpriteAnimation, SpriteRenderer};
-    let grid = 1..=SpriteRenderer::MAX_CELLS;
-    number(
-        ui,
-        Text::SpriteColumns,
-        &mut value.columns,
-        0.05,
-        grid.clone(),
-    );
-    number(ui, Text::SpriteRows, &mut value.rows, 0.05, grid);
-    let last_cell = value.cells() - 1;
+    // The grid counts frames only until the sheet is cut.
+    if value.frames.is_empty() {
+        let cells = value.frame_count();
+        let grid = 1..=SpriteRenderer::MAX_CELLS;
+        number(
+            ui,
+            Text::SpriteColumns,
+            &mut value.columns,
+            0.05,
+            grid.clone(),
+        );
+        number(ui, Text::SpriteRows, &mut value.rows, 0.05, grid);
+        if value.frame_count() != cells {
+            super::component_sprite::fit_to_frames(value);
+        }
+    }
+    let last_cell = value.frame_count() - 1;
     value.frame = value.frame.min(last_cell);
     number(ui, Text::SpriteFrame, &mut value.frame, 0.05, 0..=last_cell);
     crate::scene_editor::component_workspace::component_sorting_layers::sorting_layer_field(
@@ -1276,10 +1503,7 @@ fn sprite_sheet_fields(
         order,
     );
     let mut animated = value.animation.is_some();
-    if ui
-        .checkbox(&mut animated, Text::SpriteAnimation.plain())
-        .changed()
-    {
+    if crate::ui_kit::checkbox_row(ui, &mut animated, Text::SpriteAnimation.plain()).changed() {
         value.animation = animated.then(SpriteAnimation::default);
         component_field::note(ui, Text::SpriteAnimation);
     }
@@ -1314,7 +1538,7 @@ fn sprite_sheet_fields(
         (Text::SpriteLoop, &mut animation.looping),
         (Text::SpritePlayOnStart, &mut animation.play_on_start),
     ] {
-        if ui.checkbox(flag, label.plain()).changed() {
+        if crate::ui_kit::checkbox_row(ui, flag, label.plain()).changed() {
             component_field::note(ui, label);
         }
     }
@@ -1489,3 +1713,11 @@ mod tests {
 #[cfg(test)]
 #[path = "component_game_ui_mcp_tests.rs"]
 mod mcp_tests;
+
+#[cfg(test)]
+#[path = "component_game_ui_fit_tests.rs"]
+mod fit_tests;
+
+#[cfg(test)]
+#[path = "component_game_ui_follow_tests.rs"]
+mod follow_tests;

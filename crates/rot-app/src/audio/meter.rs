@@ -25,6 +25,13 @@ impl Peak {
         Arc::default()
     }
 
+    /// Keep `level` if it is the largest since the last read.
+    pub(super) fn record(&self, level: f32) {
+        if level > 0.0 && level.is_finite() {
+            self.0.fetch_max(level.to_bits(), Ordering::AcqRel);
+        }
+    }
+
     /// The peak since the last read, and 0 for the next.
     pub(super) fn take(&self) -> f32 {
         f32::from_bits(self.0.swap(0, Ordering::AcqRel))
@@ -49,9 +56,7 @@ impl Effect for BusMeter {
         let peak = input.iter().fold(0.0_f32, |peak, frame| {
             peak.max(frame.left.abs()).max(frame.right.abs())
         });
-        if peak > 0.0 && peak.is_finite() {
-            self.0 .0.fetch_max(peak.to_bits(), Ordering::AcqRel);
-        }
+        self.0.record(peak);
     }
 }
 

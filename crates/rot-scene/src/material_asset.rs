@@ -60,6 +60,10 @@ struct MaterialFields {
     #[serde(default)]
     terrain_layer_tiling: Vec<f32>,
     #[serde(default)]
+    terrain_layer_normals: Vec<Option<String>>,
+    #[serde(default)]
+    terrain_layer_normal_strength: Vec<f32>,
+    #[serde(default)]
     shader_textures: Vec<crate::ShaderTexture>,
     #[serde(default = "identity_uv_tiling")]
     uv_tiling: [f32; 2],
@@ -121,6 +125,8 @@ impl MaterialFields {
             occlusion_texture: fields.occlusion_texture,
             terrain_layers: fields.terrain_layers,
             terrain_layer_tiling: fields.terrain_layer_tiling,
+            terrain_layer_normals: fields.terrain_layer_normals,
+            terrain_layer_normal_strength: fields.terrain_layer_normal_strength,
             shader_textures: fields.shader_textures,
             uv_tiling: fields.uv_tiling,
             uv_offset: fields.uv_offset,
@@ -298,6 +304,8 @@ mod tests {
             occlusion_texture: Some("bronze-ao".into()),
             terrain_layers: vec!["grass".into(), "rock".into()],
             terrain_layer_tiling: vec![1.0, 4.0],
+            terrain_layer_normals: vec![None, Some("rock-normal".into())],
+            terrain_layer_normal_strength: vec![1.0, 0.5],
             shader_textures: Vec::new(),
             uv_tiling: [2.0, 3.0],
             uv_offset: [0.25, -0.5],
@@ -460,6 +468,106 @@ mod tests {
             };
             assert!(material.validate().is_ok(), "{edge}");
         }
+    }
+
+    #[test]
+    fn terrain_layer_normals_round_trip_leave_defaults_out_and_refuse_extras() {
+        let layered = br#"{"format":"rot-material","format_version":1,"material":{"tint":[1,1,1],"terrain_layers":["dirt","rock"]}}"#;
+        let read = MaterialSource::read_json(layered).unwrap();
+        assert!(read.material().terrain_layer_normals.is_empty());
+        assert_eq!(read.material().terrain_layer_normal(1), None);
+        assert_eq!(read.material().terrain_layer_normal_strength(2), 1.0);
+        // No maps and strengths of 1 are left out of the file and the scene.
+        let defaults = OpaqueMaterial {
+            terrain_layer_normals: vec![None, None],
+            terrain_layer_normal_strength: vec![1.0],
+            ..read.material().clone()
+        };
+        let bytes = MaterialSource::new(defaults.clone())
+            .unwrap()
+            .write_json()
+            .unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(!text.contains("terrain_layer_normal"), "{text}");
+        let scene_json = serde_json::to_value(&defaults).unwrap();
+        assert!(scene_json.get("terrain_layer_normals").is_none());
+        assert!(scene_json.get("terrain_layer_normal_strength").is_none());
+        // A map on the second layer only, at half strength, round-trips.
+        let mapped = OpaqueMaterial {
+            terrain_layer_normals: vec![None, Some("rock-normal".into())],
+            terrain_layer_normal_strength: vec![1.0, 0.5],
+            ..read.material().clone()
+        };
+        assert_eq!(mapped.terrain_layer_normal(2), Some("rock-normal"));
+        assert_eq!(mapped.terrain_layer_normal_strength(2), 0.5);
+        assert!(mapped.has_any_texture());
+        let bytes = MaterialSource::new(mapped.clone())
+            .unwrap()
+            .write_json()
+            .unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("\"terrain_layer_normals\""), "{text}");
+        assert!(text.contains("\"terrain_layer_normal_strength\""), "{text}");
+        assert_eq!(
+            MaterialSource::read_json(&bytes).unwrap().material(),
+            &mapped
+        );
+        let scene_json = serde_json::to_vec(&mapped).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<OpaqueMaterial>(&scene_json).unwrap(),
+            mapped
+        );
+        // A fourth normal map, more entries than layers, a strength out of
+        // range or a bad ID is refused by name.
+        let material = |fields: &str| {
+            format!(
+                r#"{{"format":"rot-material","format_version":1,"material":{{"tint":[1,1,1],{fields}}}}}"#
+            )
+        };
+        for (refused, expected) in [
+            (
+                r#""terrain_layers":["a","b","c"],"terrain_layer_normals":[null,null,null,"d"]"#,
+                "terrain_layer_normals has 4 values but the material has 3 terrain layers",
+            ),
+            (
+                r#""terrain_layers":["a"],"terrain_layer_normals":[null,"b"]"#,
+                "terrain_layer_normals has 2 values",
+            ),
+            (
+                r#""terrain_layers":["a"],"terrain_layer_normal_strength":[2.5]"#,
+                "terrain_layer_normal_strength value 2.5 must be in 0..=2",
+            ),
+            (
+                r#""terrain_layers":["a"],"terrain_layer_normal_strength":[-0.5]"#,
+                "terrain_layer_normal_strength value",
+            ),
+            (
+                r#""terrain_layers":["a"],"terrain_layer_normal_strength":[1,1]"#,
+                "terrain_layer_normal_strength has 2 values",
+            ),
+            (
+                r#""terrain_layers":["a"],"terrain_layer_normals":[""]"#,
+                "id requires",
+            ),
+        ] {
+            let error = MaterialSource::read_json(material(refused).as_bytes())
+                .err()
+                .unwrap_or_else(|| panic!("{refused} was accepted"))
+                .to_string();
+            assert!(error.contains(expected), "{refused}: {error}");
+        }
+        for edge in [0.0, 2.0] {
+            let material = OpaqueMaterial {
+                terrain_layer_normal_strength: vec![edge, edge],
+                ..read.material().clone()
+            };
+            assert!(material.validate().is_ok(), "{edge}");
+        }
+        let nan = OpaqueMaterial {
+            terrain_layer_normal_strength: vec![f32::NAN],
+            ..read.material().clone()
+        };
+        assert!(nan.validate().is_err());
     }
 
     #[test]

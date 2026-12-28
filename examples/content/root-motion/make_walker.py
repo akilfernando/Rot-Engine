@@ -2,11 +2,13 @@
 """Build the Root Motion sample: a jointed box figure whose Route clip carries
 its own travel, and the scene that walks it into a wall. The figure also has
 in-place clips for walking in four directions and a Breathe clip, which the
-Directions scene blends on two parameters with an additive layer.
+Directions scene blends on two parameters with an additive layer, and a
+Climb clip that lifts it onto a ledge from an Animator layer.
 
-Writes Assets/Walker.glb, Assets/steer.lua, route.scene.json and
-directions.scene.json next to this file. Standard library only. Run it again
-after changing the figure, the route or the clips:
+Writes Assets/Walker.glb, Assets/steer.lua, Assets/climb.lua,
+route.scene.json, directions.scene.json and climb.scene.json next to this
+file. Standard library only. Run it again after changing the figure, the
+route or the clips:
 
     python3 examples/content/root-motion/make_walker.py
 """
@@ -235,12 +237,64 @@ def breathe_tracks():
     ]
 
 
+# The Climb clip: (seconds, root height, root forward). Walk up to the
+# ledge, rise onto it in place, walk on over it, then stand. It rises a
+# little over the ledge so the capsule clears the edge; the controller's
+# snap to ground sets it down.
+LEDGE_HEIGHT = 0.5
+CLIMB_RISE = 0.52
+CLIMB_PATH = [
+    (0.0, 0.0, 0.0),
+    (0.5, 0.0, 0.4),
+    (1.3, CLIMB_RISE, 0.4),
+    (2.1, CLIMB_RISE, 1.4),
+    (2.6, CLIMB_RISE, 1.4),
+]
+CLIMB_SECONDS = CLIMB_PATH[-1][0]
+CLIMB_KEY_SECONDS = 0.1
+
+
+def climb_at(t):
+    for (t0, y0, z0), (t1, y1, z1) in zip(CLIMB_PATH, CLIMB_PATH[1:]):
+        if t <= t1:
+            f = (t - t0) / (t1 - t0)
+            return y0 + (y1 - y0) * f, z0 + (z1 - z0) * f
+    return CLIMB_PATH[-1][1:]
+
+
+def climb_tracks():
+    """Keys of the Climb clip: the root carries the rise and the travel."""
+    count = round(CLIMB_SECONDS / CLIMB_KEY_SECONDS)
+    times = [round(i * CLIMB_KEY_SECONDS, 4) for i in range(count + 1)]
+    root, hips = [], []
+    limbs = {name: [] for name in ("LeftThigh", "LeftShin", "RightThigh", "RightShin",
+                                   "LeftArm", "RightArm")}
+    for t in times:
+        y, z = climb_at(t)
+        root.append([0.0, y, z])
+        # Both legs gather and the arms reach forward while rising.
+        lift = math.sin(math.pi * (t - 0.5) / 0.8) if 0.5 < t < 1.3 else 0.0
+        walking = 0.0 < t < 0.5 or 1.3 < t < 2.1
+        swing = SWING * math.sin(2 * math.pi * t / STRIDE_SECONDS) if walking else 0.0
+        hips.append([0.0, HIP_HEIGHT - 0.12 * lift, 0.0])
+        limbs["LeftThigh"].append(quat_x(-swing - 55 * lift))
+        limbs["RightThigh"].append(quat_x(swing - 45 * lift))
+        limbs["LeftShin"].append(quat_x(80 * lift + 30 * max(0.0, swing) / max(SWING, 1)))
+        limbs["RightShin"].append(quat_x(70 * lift + 30 * max(0.0, -swing) / max(SWING, 1)))
+        limbs["LeftArm"].append(quat_x(swing * 1.2 - 100 * lift))
+        limbs["RightArm"].append(quat_x(-swing * 1.2 - 100 * lift))
+    result = [("Root", "translation", times, root), ("Hips", "translation", times, hips)]
+    result += [(name, "rotation", times, values) for name, values in limbs.items()]
+    return result
+
+
 def animations():
     """Every clip in the model: Route first, then the in-place clips."""
     clips = [(CLIP, tracks())]
     clips += [(name, direction_tracks(seconds, lean, stride))
               for name, seconds, lean, stride in DIRECTIONS]
     clips.append(("Breathe", breathe_tracks()))
+    clips.append(("Climb", climb_tracks()))
     return clips
 
 
@@ -517,6 +571,95 @@ def directions_scene():
         "gameplay_camera": "camera-camera"}}
 
 
+CLIMB_SCRIPT_ID = "climb-script"  # Assets/climb.lua.rotmeta
+# The tick the script turns the Climb layer off: after the climb, while the
+# clip stands.
+CLIMB_DONE_TICK = 140
+CLIMB_LUA = f"""-- Plays the Climb layer once: after {CLIMB_DONE_TICK} ticks its weight goes to 0
+-- and the figure stands on the ledge in its Idle pose.
+return {{
+    on_update = function(_, _, _, host)
+        if host.frame() >= {CLIMB_DONE_TICK} then
+            host.self:component("Animator"):set_float("climb", 0)
+        end
+    end,
+}}
+"""
+CLIMB_START = (0.0, 0.0, -1.0)
+
+
+def climb_scene():
+    rig = "walker-rig"
+    ids = {name: f"{rig}-{name.lower()}" for name, *_ in NODES}
+    # The ledge's near face is 0.85 m ahead of the figure's start.
+    face = CLIMB_START[2] + 0.85
+    objects = [
+        obj("camera", "Camera", transform((4.2, 1.5, 0.2), (-0.12, 1.5708, 0.0)),
+            [{"id": "camera-camera", "enabled": True, "type": "camera",
+              "view": {"type": "transform_perspective", "vertical_fov_degrees": 45}}]),
+        obj("sun", "Sun", transform(rotation=(-0.95, 0.5, 0.0)),
+            [{"id": "sun-light", "enabled": True, "type": "light", "color": [1.0, 0.96, 0.88],
+              "intensity": 1.6, "kind": {"type": "directional",
+                                         "shadow": {"enabled": True, "quality": "standard",
+                                                    "depth_bias_texels": 0.8,
+                                                    "normal_bias_texels": 0.7}}}]),
+        cube("floor", "Floor", (0.0, -0.1, 0.0), (6.0, 0.2, 6.0), "floor", collider=True),
+        cube("ledge", "Ledge", (0.0, LEDGE_HEIGHT / 2, face + 1.0), (2.0, LEDGE_HEIGHT, 2.0),
+             "wall", collider=True),
+        obj("walker", "Walker Body", transform(CLIMB_START),
+            [{"id": "walker-controller", "enabled": True, "type": "character_controller",
+              "radius": 0.3, "height": 1.8, "offset": [0.0, 0.9, 0.0],
+              "step_height": 0.2, "skin_width": 0.02, "snap_to_ground": 0.1}]),
+        obj(rig, "Walker Figure", transform(), [
+            {
+                "id": f"{rig}-animator", "enabled": True, "type": "animator",
+                "binding": {"clip": resource_id("clip", "Idle"), "looping": True,
+                            "targets": {path_of(name): ids[name] for name, *_ in NODES}},
+                "state_machine": {
+                    "entry_state": "Idle",
+                    "parameters": {"climb": {"type": "float", "default": 1.0}},
+                    "states": [{"name": "Idle", "clip": resource_id("clip", "Idle"),
+                                "looping": True}],
+                    "layers": [{
+                        "name": "Climb", "clip": resource_id("clip", "Climb"),
+                        "mask_root": path_of("Root"), "weight": 1.0,
+                        "weight_parameter": "climb",
+                    }],
+                },
+                "root_motion": {"node": path_of("Root"), "target": "walker",
+                                "include_height": True},
+            },
+            {"id": f"{rig}-climb", "enabled": True, "type": "script", "source_kind": "asset",
+             "binding": {"object_id": rig, "source_id": CLIMB_SCRIPT_ID, "enabled": True,
+                         "properties": {}}},
+        ], parent="walker"),
+    ]
+    for name, parent, translation, parts, material in NODES:
+        components = []
+        if parts:
+            components.append({"id": f"{ids[name]}-mesh", "enabled": True, "type": "mesh_renderer",
+                               "geometry": {"type": "imported",
+                                            "asset": resource_id("mesh", path_of(name))},
+                               "tint": [1.0, 1.0, 1.0, 1.0],
+                               "material": f"{rig}-{material.lower()}"})
+        objects.append(obj(ids[name], name, transform(translation), components,
+                           parent=ids[parent] if parent else rig))
+    materials = {
+        "floor": {"name": "Floor", "tint": [0.42, 0.45, 0.4], "filter": "linear",
+                  "address": "repeat", "response": {"type": "dielectric", "roughness": 0.9}},
+        "wall": {"name": "Ledge", "tint": [0.62, 0.34, 0.27], "filter": "linear",
+                 "address": "repeat", "response": {"type": "dielectric", "roughness": 0.85}},
+    }
+    for name, color in MATERIALS.items():
+        materials[f"{rig}-{name.lower()}"] = {
+            "name": name, "tint": color, "filter": "linear", "address": "repeat",
+            "response": {"type": "dielectric", "roughness": 0.8}}
+    return {"format": "rot-scene", "format_version": 23, "scene": {
+        "id": "root-motion-climb", "objects": objects, "materials": materials,
+        "background": [0.53, 0.66, 0.78], "ambient": {"color": [0.7, 0.76, 0.85], "intensity": 0.45},
+        "gameplay_camera": "camera-camera"}}
+
+
 def main():
     assets = HERE / "Assets"
     assets.mkdir(exist_ok=True)
@@ -524,8 +667,11 @@ def main():
     (assets / "Walker.glb.rotmeta").write_text(json.dumps({"id": MODEL_ID}, indent=2) + "\n")
     (assets / "steer.lua").write_text(STEER_LUA)
     (assets / "steer.lua.rotmeta").write_text(json.dumps({"id": STEER_ID}, indent=2) + "\n")
+    (assets / "climb.lua").write_text(CLIMB_LUA)
+    (assets / "climb.lua.rotmeta").write_text(json.dumps({"id": CLIMB_SCRIPT_ID}, indent=2) + "\n")
     (HERE / "route.scene.json").write_text(json.dumps(scene(), indent=2) + "\n")
     (HERE / "directions.scene.json").write_text(json.dumps(directions_scene(), indent=2) + "\n")
+    (HERE / "climb.scene.json").write_text(json.dumps(climb_scene(), indent=2) + "\n")
 
 
 if __name__ == "__main__":

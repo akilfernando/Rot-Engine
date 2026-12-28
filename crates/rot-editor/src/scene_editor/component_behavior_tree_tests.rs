@@ -344,3 +344,57 @@ fn behavior_tree_play_values_and_mcp_show_the_running_node() {
     card.editor.command(Action::Play);
     card.frame(vec![]);
 }
+
+#[test]
+fn behavior_tree_mcp_adds_and_reads_script_tasks_and_checks() {
+    let mut card = Card::new(guard_scene(None));
+    let object = card.editor.session.scene().objects[0].id.clone();
+    let tree = json!({
+        "id":"guard-tree", "enabled":true, "type":"behavior_tree",
+        "root":{"type":"sequence","children":[
+            {"type":"script_check","function":"has_ammo"},
+            {"type":"script_task","function":"aim"}
+        ]}
+    });
+    let edits = json!([
+        {"operation":"add","object_id":object,
+         "component":{"id":"guard-nav","enabled":true,"type":"nav_agent"}},
+        {"operation":"add","object_id":object,"component":tree}
+    ]);
+    let request = json!({"expected_session_token":"scene","expected_revision":"0","edits":edits});
+    let reply = card
+        .editor
+        .ai_command("scene", "scene_components_edit", &request);
+    assert_eq!(reply["ok"], true, "{reply}");
+    let target = json!({"object_id":object,"component_id":"guard-tree"});
+    let inspected = card
+        .editor
+        .ai_command("scene", "scene_components_inspect", &target);
+    assert_eq!(inspected["result"]["component"], tree);
+    // A bad function name is refused by the node's path.
+    let mut bad = tree.clone();
+    bad["root"]["children"][1]["function"] = json!("take aim");
+    let replace = json!({"expected_session_token":"scene","expected_revision":"1",
+        "edits":[{"operation":"replace","object_id":object,"component":bad}]});
+    let reply = card
+        .editor
+        .ai_command("scene", "scene_components_edit", &replace);
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert!(reply.to_string().contains("root.children[1]"), "{reply}");
+    // The Inspector names both kinds.
+    let root = match &card.editor.session.scene().objects[0].components[1].kind {
+        Component::BehaviorTree(tree) => tree.root.clone(),
+        other => panic!("{other:?}"),
+    };
+    let kinds: Vec<_> = root
+        .children()
+        .unwrap()
+        .iter()
+        .map(crate::scene_editor::component_behavior_tree::node_label)
+        .collect();
+    assert_eq!(kinds, [Text::BtScriptCheck, Text::BtScriptTask]);
+    assert!(matches!(
+        root.children().unwrap()[1],
+        BtNode::ScriptTask { .. }
+    ));
+}

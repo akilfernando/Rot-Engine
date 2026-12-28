@@ -1,0 +1,430 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "group-and-box",
+    "objects": [
+      {
+        "id": "view",
+        "name": "Main Camera",
+        "enabled": true,
+        "parent": "pair",
+        "transform": {
+          "translation": [
+            0.0,
+            6.0,
+            9.0
+          ],
+          "rotation": [
+            -0.45,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "view-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0,
+              "look_at": {
+                "target": "pair",
+                "damping": 0.2,
+                "fit": {
+                  "min": 30.0,
+                  "max": 75.0,
+                  "margin": 1.0,
+                  "damping": 0.6
+                }
+              },
+              "confine": {
+                "object": "arena",
+                "size": [
+                  20.0,
+                  10.0,
+                  10.0
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "top",
+        "name": "Top Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            30.0,
+            0.0
+          ],
+          "rotation": [
+            -1.5707964,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "top-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_orthographic",
+              "vertical_size": 10.0,
+              "aspect_ratio": 1.7777778,
+              "clip": {
+                "near": 0.1,
+                "far": 100.0
+              },
+              "follow": {
+                "target": "pair",
+                "fit": {
+                  "min": 8.0,
+                  "max": 40.0,
+                  "margin": 1.0,
+                  "damping": 0.5
+                }
+              }
+            },
+            "output": {
+              "type": "viewport",
+              "rect": [
+                0.68,
+                0.66,
+                0.3,
+                0.3
+              ],
+              "primary": false,
+              "order": 1
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.9,
+            0.45,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 1.0,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "ground",
+        "name": "Ground",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.1,
+            -5.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            40.0,
+            0.2,
+            40.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.33,
+              0.36,
+              0.4,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "arena",
+        "name": "Arena",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            5.0,
+            5.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "red",
+        "name": "Red",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.5,
+            0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            1.0,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "red-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.9,
+              0.3,
+              0.25,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "blue",
+        "name": "Blue",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.5,
+            0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            1.0,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "blue-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.25,
+              0.5,
+              0.95,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "green",
+        "name": "Green",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.0,
+            0.5,
+            -3.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            1.0,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "green-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.3,
+              0.8,
+              0.35,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pair",
+        "name": "Pair",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pair-group",
+            "enabled": true,
+            "type": "target_group",
+            "members": [
+              {
+                "object": "red",
+                "radius": 0.6
+              },
+              {
+                "object": "blue",
+                "radius": 0.6
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "controller",
+        "name": "Controller",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "controller-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "controller",
+              "source_id": "asset-dcd38cfe4785c3126472811e",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.06,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.2
+    },
+    "gameplay_camera": "view-camera"
+  }
+}

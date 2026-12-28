@@ -157,6 +157,28 @@ pub(super) fn render_game_draw_frame_to(
     let mut primary_matrices = (Mat4::IDENTITY, Mat4::IDENTITY, Mat4::IDENTITY);
     // Where each view's debug labels go, and its camera.
     let mut label_views = Vec::new();
+    // Snap to Pixels uses the pixels each region is drawn at: a fixed
+    // resolution's, as the presentation draws it, or the screen's.
+    let drawn_ppp = navigation
+        .fixed_resolution
+        .filter(|_| rect.is_positive())
+        .map_or(dpi, |[width, _]| width as f32 / rect.width());
+    let drawn = |points: egui::Vec2| {
+        let pixels = (points * drawn_ppp).round();
+        (pixels.x >= 1.0 && pixels.y >= 1.0).then_some([pixels.x as u32, pixels.y as u32])
+    };
+    let snaps = |id: &str| {
+        rot_scene::camera_screen::snaps_to_pixels(
+            frame
+                .hierarchy()
+                .map_or(&[], |hierarchy| hierarchy.pixel_snap()),
+            Some(id),
+        )
+    };
+    let snap = |pose: TransformCameraPose, id: &str, points: egui::Vec2| match drawn(points) {
+        Some(pixels) if snaps(id) => rot_scene::camera_screen::snap_to_pixels(pose, pixels),
+        _ => pose,
+    };
 
     if let Some(content) = player_content {
         let orbit = || {
@@ -166,11 +188,14 @@ pub(super) fn render_game_draw_frame_to(
             )
         };
         let aspect = content.aspect_ratio();
+        let active = frame
+            .active_camera()
+            .map_or("", |camera| camera.component_id.as_str());
         let resolved = if let Some(camera) = camera {
             transform_camera_matrices(
                 TransformCameraPose {
                     aspect_ratio: None,
-                    ..camera
+                    ..snap(camera, active, content.size())
                 },
                 aspect,
             )
@@ -219,7 +244,13 @@ pub(super) fn render_game_draw_frame_to(
         let pose = frame.shaken_pose(&output.component_id, output.pose);
         let content = pixels.letterbox(pose.aspect_ratio);
         let [width, height] = content.size();
-        let Some(matrices) = transform_camera_matrices(pose, width as f32 / height as f32) else {
+        let drawn_pose = snap(
+            pose,
+            &output.component_id,
+            content.points(origin, dpi).size(),
+        );
+        let Some(matrices) = transform_camera_matrices(drawn_pose, width as f32 / height as f32)
+        else {
             continue;
         };
         label_views.push((content.points(origin, dpi), matrices.1 * matrices.0));
@@ -320,10 +351,19 @@ pub(super) fn scene_packet(
     let scene = draw.scene;
     let (mut lighting, shadow, _) = pack_view_lighting(draw);
     let camera = projection * view;
+    let view_post = crate::post_volumes::for_view(&draw, view);
+    let post = view_post.as_ref().or(draw.post_process);
+    let screen_color = crate::post_volumes::screen_color(&draw, navigation, view);
+    let draw = DrawScene {
+        motion_vectors: crate::post_velocity::wanted(post, navigation),
+        ..draw
+    };
     let PreparedDraws {
         mut groups,
         particles,
         culled_objects,
+        baked_starts,
+        velocity,
         ..
     } = build_draw_groups::<false>(
         &draw,
@@ -340,10 +380,9 @@ pub(super) fn scene_packet(
         group.qualify_assets();
     }
     material_shader::set_view_time(&mut lighting, &groups, navigation, &draw);
-    let view_post = crate::post_volumes::for_view(&draw, view);
-    let post = view_post.as_ref().or(draw.post_process);
     SceneCallback {
         motion: draw.motion_frame(navigation),
+        velocity,
         receipt: FrameReceipt(Arc::new(FrameEvidence {
             view_key: navigation.view_key,
             view_content_epoch: navigation.view_content_epoch,
@@ -364,7 +403,12 @@ pub(super) fn scene_packet(
         sky: scene.sky,
         sky_image: resolve_sky_image(scene, textures),
         reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
-        light_probes: crate::light_probes::Plan::new(draw.light_probes),
+        light_probes: crate::light_probes::Plan::with_volumes(
+            draw.light_probes,
+            draw.light_probe_volumes,
+            textures,
+        ),
+        baked_lighting: draw.baked_lighting(textures, baked_starts),
         fog: scene.fog,
         post_process: post.cloned(),
         post_extras: crate::post_extras::Input::new(
@@ -373,7 +417,7 @@ pub(super) fn scene_packet(
             material_shader::view_time(navigation.shader_time, draw.shader_time),
         ),
         shading_mode: navigation.shading_mode,
-        screen_color: navigation.screen_color.clone(),
+        screen_color,
         lighting,
         size,
         cpu_us: start.elapsed().as_secs_f64() * 1.0e6,
@@ -734,26 +778,16 @@ impl Presentation {
                 }
                 if let Some(camera) = camera {
                     content.set_viewport(&mut pass);
-                    let effect = region.scene.screen_color();
-                    let extras = gpu
-                        .views
-                        .get(&region.id)
-                        .and_then(|view| view.post_extras.as_ref())
-                        .zip(shared.post_extras.as_ref());
-                    match (extras, effect) {
-                        (Some((extras, _)), Some(effect)) if effect.extras().is_some() => {
-                            pass.set_pipeline(&effect.extras().expect("checked").1);
-                            pass.set_bind_group(1, &extras.bind, &[]);
-                        }
-                        (Some((extras, shared)), None) => {
-                            pass.set_pipeline(&shared.region);
-                            pass.set_bind_group(1, &extras.bind, &[]);
-                        }
-                        _ => pass.set_pipeline(
-                            effect.map_or(&gpu.pipelines.region, PreparedScreenColor::region),
-                        ),
-                    }
+                    let view = gpu.views.get(&region.id).expect("the region's view");
+                    let (pipeline, groups) = crate::composite_draw(
+                        shared,
+                        region.scene.screen_color(),
+                        view,
+                        Some(&gpu.pipelines.region),
+                    );
+                    pass.set_pipeline(pipeline);
                     pass.set_bind_group(0, &camera.bind, &[]);
+                    crate::set_composite_groups(&mut pass, groups);
                     pass.draw(0..3, 0..1);
                 }
             }
@@ -876,6 +910,7 @@ mod tests {
                         order: 0,
                     }),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             ));
         }
@@ -969,6 +1004,7 @@ mod tests {
                         order: 0,
                     }),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             ));
         }

@@ -3,7 +3,12 @@ use crate::component_scene::ObjectNode;
 use crate::timeline::Timeline;
 
 fn key(time: f32, value: TimelineValue, ease: TimelineEase) -> TimelinePropertyKey {
-    TimelinePropertyKey { time, value, ease }
+    TimelinePropertyKey {
+        time,
+        value,
+        ease,
+        curve: None,
+    }
 }
 
 fn track(field: &str, keys: Vec<TimelinePropertyKey>) -> TimelinePropertyTrack {
@@ -130,13 +135,16 @@ fn keyed_values_are_held_to_the_field_range_as_the_inspector_holds_them() {
         color.clamp(Rgba([2.0, -1.0, 0.5, 1.5])),
         Rgba([1.0, 0.0, 0.5, 1.0])
     );
-    // Every field Play changes is in the catalog with a kind, and with a
-    // range unless it is a toggle or a sprite cell, whose range is the sheet.
-    for (kind, field) in PLAYED_FIELDS {
+    // Every field a game sets while it runs, but text, can be keyed, held
+    // to the table's range: none for a toggle, a sprite cell (the sheet's),
+    // a camera's priority or a slider's value (the slider's own).
+    for entry in keyable_fields() {
+        let (kind, field) = (entry.component, entry.field);
         let found = keyable(kind, field).unwrap_or_else(|why| panic!("{kind}.{field}: {why}"));
         assert_eq!(
             found.range.is_some(),
-            !matches!(found.kind, FieldKind::Toggle) && *field != "frame",
+            !matches!(found.kind, FieldKind::Toggle)
+                && !matches!(field, "frame" | "priority" | "value"),
             "{kind}.{field}"
         );
     }
@@ -166,8 +174,34 @@ fn fields_that_are_not_numbers_toggles_or_colours_or_that_play_cannot_change_are
     );
     let light = fields("light");
     let names: Vec<_> = light.iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(names, ["color", "intensity", "kind"]);
-    assert!(light[0].1.is_ok() && light[1].1.is_ok() && light[2].1.is_err());
+    assert_eq!(
+        names,
+        [
+            "color",
+            "intensity",
+            "kind",
+            "kind.outer_degrees",
+            "kind.range",
+            "enabled"
+        ]
+    );
+    // The kind itself is an object; its range and spot angle are numbers.
+    let refused: Vec<_> = light
+        .iter()
+        .filter(|(_, keyable)| keyable.is_err())
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(refused, ["kind"]);
+    assert!(fields("camera")
+        .iter()
+        .any(|(name, keyable)| name == "view.clip.far" && keyable.is_ok()));
+    assert!(fields("ui_rect")
+        .iter()
+        .any(|(name, keyable)| name == "size.y" && keyable.is_ok()));
+    let text = fields("ui_text");
+    assert!(text
+        .iter()
+        .any(|(name, result)| name == "text" && result.is_err()));
     let camera = fields("camera");
     assert!(camera
         .iter()
@@ -389,7 +423,10 @@ fn old_timeline_scenes_load_and_save_byte_for_byte() {
             removed += std::mem::take(&mut timeline.property_tracks).len();
         }
     }
-    assert_eq!(removed, 2);
+    assert_eq!(
+        removed, 3,
+        "the sun, the title text and (P5B-233) the title panel"
+    );
     let mut old = Vec::new();
     old_scene.write_json(&mut old).unwrap();
     assert!(!String::from_utf8(old.clone())
@@ -506,34 +543,178 @@ fn the_game_view_preview_draws_keyed_values_and_leaves_the_scene_alone() {
     assert_eq!(scene, before);
 }
 
-/// Every property a Visual Script reads and sets names a catalog field of
-/// the matching kind, and holds a number to the catalog's range.
+/// Every field a game can read and set while it runs names a catalog field
+/// of the matching kind, holds a number to the catalog's range, and comes in
+/// the catalog's order. Every field the Timeline keys is one of them, since a
+/// track writes where the script setter writes.
 #[test]
-fn visual_script_component_properties_match_the_component_catalog() {
-    use rot_assets::visual_script::{VariableType, COMPONENT_PROPERTIES};
-    for row in COMPONENT_PROPERTIES {
+fn runtime_fields_match_the_component_catalog() {
+    use rot_assets::runtime_fields::{ValueKind, RUNTIME_FIELDS};
+    let mut last: Option<(&str, usize)> = None;
+    for row in RUNTIME_FIELDS {
         let at = format!("{}.{}", row.component, row.field);
+        // A Rect Transform's position and size numbers have no catalog
+        // entry: its file stores anchors and offsets. They come last.
+        if row.component == "ui_rect"
+            && rot_assets::runtime_fields::RECT_PLACEMENT.contains(&row.field)
+        {
+            assert_eq!(row.kind, ValueKind::Number, "{at}");
+            last = Some((row.component, usize::MAX));
+            continue;
+        }
         let entry = catalog_entry(row.component, row.field)
             .unwrap_or_else(|| panic!("{at} is in the catalog"));
         let kind = entry["kind"].as_str().unwrap();
-        let fits = match row.ty {
-            VariableType::Number => kind == "number",
-            VariableType::Boolean => kind == "boolean",
-            VariableType::Text => kind == "string",
-            VariableType::Vector => matches!(kind, "RGB" | "RGBA"),
-            _ => false,
+        let fits = match row.kind {
+            ValueKind::Number => kind == "number",
+            ValueKind::Whole => kind == "integer",
+            ValueKind::Toggle => kind == "boolean",
+            ValueKind::Text => kind == "string",
+            ValueKind::Color => matches!(kind, "RGB" | "RGBA"),
         };
-        assert!(fits, "{at}: {:?} for catalog kind {kind}", row.ty);
+        assert!(fits, "{at}: {:?} for catalog kind {kind}", row.kind);
         let range = entry["range"].as_str().and_then(numeric_range);
         let held = row.range.map(|(low, high)| (low as f32, high as f32));
-        match row.ty {
-            VariableType::Number | VariableType::Vector => assert_eq!(held, range, "{at}: range"),
+        match row.kind {
+            ValueKind::Number | ValueKind::Whole | ValueKind::Color => {
+                assert_eq!(held, range, "{at}: range")
+            }
             _ => assert_eq!(row.range, None, "{at}: no range"),
         }
-        // Play changes the field the way a script's setter does, except text.
-        assert!(
-            PLAYED_FIELDS.contains(&(row.component, row.field)) || row.ty == VariableType::Text,
-            "{at} is not changed by Play"
+        // The catalog's order within a component.
+        let keys: Vec<&String> = catalog()[row.component]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect();
+        let top = row.field.split('.').next().unwrap();
+        let position = keys.iter().position(|key| key.as_str() == top).unwrap();
+        if let Some((component, before)) = last.filter(|(component, _)| *component == row.component)
+        {
+            // Fields nested in one catalog field, such as a camera view's,
+            // share its place.
+            assert!(
+                before <= position,
+                "{at} comes after {component}'s earlier fields"
+            );
+        }
+        last = Some((row.component, position));
+    }
+    // The components come together.
+    let mut seen: Vec<&str> = Vec::new();
+    for row in RUNTIME_FIELDS {
+        if seen.last() != Some(&row.component) {
+            assert!(!seen.contains(&row.component), "{} is split", row.component);
+            seen.push(row.component);
+        }
+    }
+    for row in keyable_fields() {
+        let (component, field) = (row.component, row.field);
+        let keyed = keyable(component, field).unwrap();
+        assert_eq!(
+            keyed.range,
+            row.range.map(|(low, high)| (low as f32, high as f32))
         );
     }
+}
+
+/// A number in the catalog that a running game never changes, such as a
+/// body's mass, is refused, and the reason says Play cannot change it.
+#[test]
+fn a_field_play_cannot_change_is_refused_with_the_reason() {
+    let mut scene = scene();
+    scene.objects[1] = serde_json::from_value(serde_json::json!({
+        "id": "box", "name": "box", "enabled": true, "parent": null,
+        "transform": {"translation":[0,0,0], "rotation":[0,0,0], "scale":[1,1,1]},
+        "components": [{"id":"box-body","enabled":true,"type":"rigid_body"}],
+    }))
+    .unwrap();
+    let index_of = |id: &str| scene.objects.iter().position(|object| object.id == id);
+    let mass = TimelinePropertyTrack {
+        target: "box".into(),
+        component: "box-body".into(),
+        field: "mass".into(),
+        keys: vec![key(0.0, TimelineValue::Number(2.0), TimelineEase::Linear)],
+    };
+    let problem = mass.resolve(&scene, index_of).unwrap_err();
+    assert_eq!(problem, PropertyProblem::Field(NotKeyable::NotPlayed));
+    assert_eq!(
+        problem.to_string(),
+        "the field cannot be keyed: it cannot change during Play"
+    );
+    // The new light and camera fields are keyable on the lamp.
+    for (component, field) in [
+        ("lamp-light", "kind.range"),
+        ("lamp-camera", "view.clip.far"),
+        ("lamp-camera", "view.clip.near"),
+    ] {
+        let track = TimelinePropertyTrack {
+            target: "lamp".into(),
+            component: component.into(),
+            field: field.into(),
+            keys: vec![key(0.0, TimelineValue::Number(4.0), TimelineEase::Linear)],
+        };
+        assert!(track.resolve(&scene, index_of).is_ok(), "{field}");
+    }
+}
+
+/// Every sample scene with a Timeline, and the sample Timeline file, saves
+/// to the bytes it was read from: keying more fields adds nothing to them.
+#[test]
+fn sample_scenes_with_timelines_and_timeline_files_save_the_same_bytes() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content");
+    let mut checked = Vec::new();
+    for dir in std::fs::read_dir(&root).unwrap() {
+        let dir = dir.unwrap().path();
+        if !dir.is_dir() {
+            continue;
+        }
+        for file in std::fs::read_dir(&dir).unwrap() {
+            let path = file.unwrap().path();
+            if !path.to_string_lossy().ends_with(".scene.json") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).unwrap();
+            if !source.contains("\"type\": \"timeline\"") {
+                continue;
+            }
+            let scene = ComponentScene::read_json(source.as_bytes()).unwrap();
+            let mut saved = Vec::new();
+            scene.write_json(&mut saved).unwrap();
+            let saved = String::from_utf8(saved).unwrap();
+            // A hand-written sample is only reformatted: its second save
+            // matches its first. One the editor wrote saves as it was read.
+            let mut again = Vec::new();
+            ComponentScene::read_json(saved.as_bytes())
+                .unwrap()
+                .write_json(&mut again)
+                .unwrap();
+            assert_eq!(
+                String::from_utf8(again).unwrap(),
+                saved,
+                "{}",
+                path.display()
+            );
+            if saved.trim_end() == source.trim_end() {
+                checked.push(path);
+            }
+        }
+    }
+    // The Timeline sample is one the editor wrote, with property tracks.
+    assert!(
+        checked
+            .iter()
+            .any(|path| path.ends_with("timeline/lift-and-door.scene.json")),
+        "{checked:?}"
+    );
+    eprintln!(
+        "{} sample scenes with a Timeline save byte for byte",
+        checked.len()
+    );
+    let file = root.join("timeline-files/Assets/Gate.timeline.json");
+    let source = std::fs::read_to_string(file).unwrap();
+    let saved = crate::timeline_sequence::TimelineSequence::read_json(source.as_bytes())
+        .unwrap()
+        .to_json();
+    assert_eq!(saved.trim_end(), source.trim_end());
 }

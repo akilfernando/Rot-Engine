@@ -236,6 +236,7 @@ fn transform_camera_pose_commits_with_animated_parent_owner_and_rejected_step() 
                     }),
                 ),
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
     authored.gameplay_camera = Some("lens".into());
@@ -702,6 +703,7 @@ pub(crate) fn build_sm_scene(
                         events: Vec::new(),
                         looping: true,
                         speed: 1.0,
+                        position: None,
                     },
                     AnimatorState {
                         name: "Run".into(),
@@ -710,6 +712,7 @@ pub(crate) fn build_sm_scene(
                         events: Vec::new(),
                         looping: true,
                         speed: 1.0,
+                        position: None,
                     },
                     AnimatorState {
                         name: "Attack".into(),
@@ -718,6 +721,7 @@ pub(crate) fn build_sm_scene(
                         events: Vec::new(),
                         looping: false,
                         speed: 1.0,
+                        position: None,
                     },
                     AnimatorState {
                         name: "Dash".into(),
@@ -726,6 +730,7 @@ pub(crate) fn build_sm_scene(
                         events: Vec::new(),
                         looping: false,
                         speed: 1.0,
+                        position: None,
                     },
                 ],
                 transitions: vec![
@@ -901,6 +906,9 @@ pub(crate) fn build_sm_scene(
         gravity: None,
         shadow_distance: None,
         wind: None,
+        baked_lighting: None,
+        lightmap_texels_per_metre: None,
+        physics_materials: Default::default(),
     };
 
     let mut engine = Engine::new(Limits {
@@ -1438,3 +1446,41 @@ mod animator_layer_tests;
 
 #[path = "blend_2d_tests.rs"]
 mod blend_2d_tests;
+
+/// P5B-234: the snapshot names the state a cross-fade comes from and how
+/// far it is, for the editor's Animator graph.
+#[test]
+fn state_machine_snapshot_reports_the_blend_source_and_progress() {
+    let (scene, mut engine) = build_sm_scene(None, true);
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let snap = &runtime.animator_snapshots()[0];
+    assert_eq!(
+        (snap.blend_from.as_deref(), snap.blend_progress),
+        (None, 0.0)
+    );
+    let mut patch = LiveComponentPatch::default();
+    patch
+        .animator_params
+        .push(LiveAnimatorParamPatch::SetFloat {
+            component_id: "rig-anim".into(),
+            parameter: "speed".into(),
+            value: 1.0,
+        });
+    assert!(engine.apply_live_patch(&mut runtime, &patch).unwrap());
+    let snap = &runtime.animator_snapshots()[0];
+    assert_eq!(snap.current_state, "Run");
+    assert_eq!(
+        (snap.blend_from.as_deref(), snap.blend_progress),
+        (Some("Idle"), 0.0)
+    );
+    engine.step(&mut runtime).unwrap();
+    let snap = &runtime.animator_snapshots()[0];
+    assert_eq!(snap.blend_from.as_deref(), Some("Idle"));
+    assert!((snap.blend_progress - 0.5).abs() < 1e-5);
+    engine.step(&mut runtime).unwrap();
+    let snap = &runtime.animator_snapshots()[0];
+    assert_eq!(
+        (snap.blend_from.as_deref(), snap.blend_progress),
+        (None, 0.0)
+    );
+}

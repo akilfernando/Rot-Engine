@@ -60,6 +60,7 @@ fn measure(
             emissive: None,
             occlusion: None,
             layers: Default::default(),
+            layer_normals: Default::default(),
             mesh: None,
             range: 0..2,
             visible_range: 0..2,
@@ -86,6 +87,7 @@ fn measure(
             .drop_without_applying_deltas();
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             particles: None,
             background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
             skin_matrices: Vec::new(),
@@ -93,6 +95,7 @@ fn measure(
             sky_image: None,
             reflection_probes: Default::default(),
             light_probes: Default::default(),
+            baked_lighting: Default::default(),
             fog: None,
             post_process: None,
             post_extras: Default::default(),

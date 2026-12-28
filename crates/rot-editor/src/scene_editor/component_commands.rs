@@ -22,12 +22,6 @@ impl ObjectClipboard {
     }
 }
 
-/// Where the documentation lives. Opened with the platform's URL opener.
-pub(super) const DOCUMENTATION_URL: &str = concat!(
-    env!("CARGO_PKG_REPOSITORY"),
-    "/blob/main/docs/guide/README.md"
-);
-
 /// What `ComponentWorkspace::command` did with a command. Every registered
 /// command is `Done` or names the package that will build it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -282,6 +276,7 @@ impl ComponentWorkspace {
     pub(in crate::scene_editor) fn resolve_native_close_without_ui(&mut self, ctx: &egui::Context) {
         if self.native_close_can_resolve()
             && !component_field::needs_resolution_before_close(ctx)
+            && !self.popped.input.field_pending
             && !self.authored_edit_pending()
             && self.hierarchy_rename.is_none()
             && !self.inspector_changed()
@@ -315,6 +310,7 @@ impl ComponentWorkspace {
         } else if self.surface_edit_pending()
             || self.inspector_changed()
             || component_field::needs_resolution_before_close(ctx)
+            || self.popped.input.field_pending
         {
             self.error = Some(Text::FinishPendingEditBeforeClose.plain().into());
         } else {
@@ -343,6 +339,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn approve_exit(&mut self) {
+        self.remember_view_camera();
         if std::mem::take(&mut self.close_to_hub) {
             self.hub_requested = true;
         } else {
@@ -775,6 +772,7 @@ mod tests {
                             | Action::ExportPackage
                             | Action::ImportPackage
                             | Action::BakeLightProbes
+                            | Action::BakeLighting
                     ),
                     "{action:?} is not routed through command_from_ui"
                 ),

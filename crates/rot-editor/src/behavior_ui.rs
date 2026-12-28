@@ -13,6 +13,7 @@ use input_recording::{InputRecording, RecordingSettings};
 pub(crate) use play_start::PlayStart;
 mod runtime_commands;
 mod runtime_debug;
+pub(crate) use runtime_debug::node_wire;
 mod runtime_input;
 mod runtime_state;
 #[cfg(test)]
@@ -224,6 +225,9 @@ impl From<&PropertyValue> for ValueDraft {
             // The legacy draft has no curve editor: shown as its saved text.
             PropertyValue::Curve(curve) => {
                 Self::Text(serde_json::to_string(curve).unwrap_or_default())
+            }
+            PropertyValue::Group(fields) => {
+                Self::Text(serde_json::to_string(fields).unwrap_or_default())
             }
             PropertyValue::ObjectRef(id) => Self::ObjectRef(id.clone()),
             PropertyValue::SensorRef(id) => Self::ObjectRef(Some(id.clone())),
@@ -1881,6 +1885,7 @@ fn property_summary(value: &PropertyValue) -> String {
         PropertyValue::TextList(entries) => format!("List: {} entries", entries.len()),
         PropertyValue::NumberList(entries) => format!("Numbers: {} entries", entries.len()),
         PropertyValue::Curve(curve) => format!("Curve: {} keys", curve.keys.len()),
+        PropertyValue::Group(fields) => format!("Group: {} fields", fields.len()),
         PropertyValue::ObjectList(entries)
         | PropertyValue::AssetList(entries)
         | PropertyValue::PrefabList(entries)
@@ -2214,8 +2219,19 @@ pub(super) struct RuntimeUi {
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     /// Mute Audio on the Game view, given to each new worker.
     audio_muted: bool,
+    /// A test's Play renders its sound into memory.
+    #[cfg(test)]
+    offline_audio: bool,
+    /// Players beside Play (0 reads as 1), given to each new worker; the
+    /// editor's game is player 1 of them.
+    play_players: u8,
+    /// The Connection beside Players, given to each new worker.
+    net_conditions: Option<rot_app::NetConditions>,
     /// The Game view's Language preview, given to each new Play.
     preview_language: Option<String>,
+    /// The Game view's Test: Long Text, given to each new Play: the base
+    /// language's strings lengthened, read when Play starts.
+    preview_long_text: bool,
     /// The Audio Mixer pane's Mute and Solo, given to each new worker.
     bus_monitor: rot_app::audio::BusMonitor,
     transition_source: Option<String>,
@@ -2842,10 +2858,57 @@ impl RuntimeUi {
         }
     }
 
+    /// Players beside Play: scripts in the editor's game read it as
+    /// `host.net.play_players`. A change while stopped makes the next Play
+    /// start from a fresh Reset, which reads it.
+    pub(super) fn set_play_players(&mut self, players: u8) {
+        let players = players.max(1);
+        if self.play_players.max(1) == players {
+            return;
+        }
+        self.play_players = players;
+        if let Some(worker) = &self.worker {
+            worker.set_play_players(players);
+        }
+        if !self.in_play_mode() && !self.playing {
+            self.ready = false;
+        }
+    }
+
+    /// The Connection beside Players: the editor's game in the next Play
+    /// sends slowly and unevenly, or as normal with `None`.
+    pub(super) fn set_net_conditions(&mut self, conditions: Option<rot_app::NetConditions>) {
+        if self.net_conditions == conditions {
+            return;
+        }
+        self.net_conditions = conditions;
+        if let Some(worker) = &self.worker {
+            worker.set_net_conditions(conditions);
+        }
+        if !self.in_play_mode() && !self.playing {
+            self.ready = false;
+        }
+    }
+
+    /// The conditions the next Play's game gets, and those its worker holds.
+    #[cfg(test)]
+    pub(super) fn net_conditions(
+        &self,
+    ) -> (
+        Option<rot_app::NetConditions>,
+        Option<Option<rot_app::NetConditions>>,
+    ) {
+        (
+            self.net_conditions,
+            self.worker.as_ref().map(|worker| worker.net_conditions()),
+        )
+    }
+
     /// The Game view's Language preview: the next Play starts in this column
     /// over the saved choice. `None` is the project's normal start.
-    pub(super) fn set_preview_language(&mut self, language: Option<String>) {
+    pub(super) fn set_preview_language(&mut self, language: Option<String>, long_text: bool) {
         self.preview_language = language;
+        self.preview_long_text = long_text;
     }
 
     pub(super) fn bus_monitor(&self) -> &rot_app::audio::BusMonitor {
@@ -2876,10 +2939,47 @@ impl RuntimeUi {
         }
     }
 
+    /// Have Play render its sound into memory, a tick each time it
+    /// publishes, so the test hears nothing and can read each voice.
+    #[cfg(test)]
+    pub(super) fn render_audio_offline(&mut self) {
+        self.offline_audio = true;
+        if let Some(worker) = &self.worker {
+            worker.render_audio_offline();
+        }
+    }
+
+    /// Each Audio Source voice the running Play holds: seconds into its
+    /// clip, and paused.
+    #[cfg(test)]
+    pub(super) fn audio_sources_in_play(
+        &self,
+    ) -> Option<std::collections::BTreeMap<String, (f64, bool)>> {
+        let worker = self.worker.as_ref()?;
+        Some(worker.audio_report(worker.current_key())?.sources)
+    }
+
     #[cfg(test)]
     pub(super) fn inject_audio_peaks(&self, peaks: std::collections::BTreeMap<String, f32>) {
         if let Some(worker) = &self.worker {
             worker.inject_audio_peaks(peaks);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn inject_audio_reductions(
+        &self,
+        reductions: std::collections::BTreeMap<String, f32>,
+    ) {
+        if let Some(worker) = &self.worker {
+            worker.inject_audio_reductions(reductions);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn inject_audio_ducks(&self, ducks: std::collections::BTreeMap<String, f32>) {
+        if let Some(worker) = &self.worker {
+            worker.inject_audio_ducks(ducks);
         }
     }
 
@@ -2911,6 +3011,26 @@ impl RuntimeUi {
         }
     }
 
+    /// Queue a Console command line for Play's next tick.
+    pub(super) fn type_command(&self, line: &str) -> Result<(), &'static str> {
+        match &self.worker {
+            Some(worker) if self.in_play_mode() => worker.type_command(line),
+            _ => Err("Commands run while the game plays"),
+        }
+    }
+
+    /// Ask Play for its Lua heap and clips; None when Play has no worker.
+    pub(super) fn request_memory(&self) -> Option<u64> {
+        Some(self.worker.as_ref()?.request_memory())
+    }
+
+    pub(super) fn take_memory(
+        &self,
+        request: u64,
+    ) -> Option<Vec<rot_render::profiler::memory::MemoryRow>> {
+        self.worker.as_ref()?.take_memory(request)
+    }
+
     pub(super) fn take_script_profile_failure(
         &self,
         epoch: u64,
@@ -2931,7 +3051,13 @@ impl RuntimeUi {
             worker.observe_gamepad(self.input_control.gamepad_connected);
             worker.observe_pad_slots(self.input_control.pad_slots);
             worker.set_audio_muted(self.audio_muted);
+            worker.set_play_players(self.play_players.max(1));
+            worker.set_net_conditions(self.net_conditions);
             worker.set_audio_monitor(self.bus_monitor.clone());
+            #[cfg(test)]
+            if self.offline_audio {
+                worker.render_audio_offline();
+            }
             self.worker = Some(worker);
         }
         Ok(())
@@ -3025,12 +3151,31 @@ impl RuntimeUi {
                                 None
                             }
                         };
+                        let mut preview_language = self.preview_language.clone();
+                        let strings = match strings {
+                            // Test: Long Text: a lengthened copy of the base
+                            // column, which Play starts in. Nothing is saved.
+                            Some(table) if self.preview_long_text => {
+                                use rot_scene::localization::pseudo;
+                                let settings = observation
+                                    .player_window()
+                                    .map(|player| player.localization.clone())
+                                    .unwrap_or_default();
+                                preview_language =
+                                    pseudo::base_language(&settings, &table.languages);
+                                Some(Arc::new(match &preview_language {
+                                    Some(base) => pseudo::lengthen_column(&table, base),
+                                    None => (*table).clone(),
+                                }))
+                            }
+                            strings => strings,
+                        };
                         path.file_name().and_then(|name| name.to_str()).map(|name| {
                             crate::behavior_worker::PlayScenes {
                                 project: project.clone(),
                                 saves,
                                 strings,
-                                preview_language: self.preview_language.clone(),
+                                preview_language,
                                 entries,
                                 observation,
                                 initial_file: name.to_owned(),
@@ -5221,6 +5366,7 @@ mod tests {
         let old_scene = Arc::new(rot_scene::Scene::empty("old-assets"));
         let mut runtime = RuntimeUi {
             frame: Some(Frame {
+                variables: Default::default(),
                 scene_visit: None,
                 commit_revision: 0,
                 last_step_commit_revision: None,
@@ -5279,6 +5425,7 @@ mod tests {
         runtime.begin_reset(second);
         runtime.acknowledge_reset(first, 0);
         runtime.accept_frame(Frame {
+            variables: Default::default(),
             scene_visit: None,
             commit_revision: 0,
             last_step_commit_revision: None,
@@ -5327,6 +5474,7 @@ mod tests {
         #[cfg(any(unix, windows))]
         assert!(runtime.play_transition_pending());
         runtime.accept_frame(Frame {
+            variables: Default::default(),
             scene_visit: None,
             commit_revision: 0,
             last_step_commit_revision: None,

@@ -1,5 +1,9 @@
 # First alpha candidate — working release notes
 
+> **Historical.** These notes describe the November 2026 candidate and are no
+> longer updated. What opens, what upgrades and what is refused in the
+> current version is on the [upgrade page](guide/upgrading.md).
+
 Updated2026-11-05. **Candidate preparation, not accepted or published.** The first evaluation snapshot **m9-eval-1** exposed [source-archive verification/export blockers](evidence/M9-source-archive-adoption.md); the owning-tool repairs pass the full gate, and **m9-eval-2** names the corrected evaluation snapshot. Workspace package version remains0.1.0. The paired `SOURCE-MANIFEST.json` identifies frozen commit `c0eb451`/tree and the complete698-file source archive. Its actual read-only Gitless Ubuntu extraction passes176Rust/22Python tests, strict lint/format/docs (1existing GPU test ignored). This label does not assert gate acceptance. [Candidate gates](ALPHA-CANDIDATE.md) own readiness. [Decision0025](decisions/0025-first-alpha-platform-scope.md) selects Linux x86_64 for this first candidate; Windows remains an intended future target.
 
 ## Creator workflow

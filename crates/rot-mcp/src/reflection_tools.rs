@@ -78,9 +78,63 @@ pub(super) fn light_valid(args: &Value) -> bool {
     })
 }
 
+pub(super) const LIGHTING_BAKE: &str = "scene_lighting_bake";
+
+/// Bake the sky and bounce light of the open scene's static scenery.
+pub(super) fn lighting_definition() -> Value {
+    let revision = json!({"type":"string","pattern":"^(0|[1-9][0-9]*)$","maxLength":20});
+    json!({
+        "name": LIGHTING_BAKE,
+        "description": "",
+        "inputSchema": super::object_schema(json!({
+            "expected_session_token":{"type":"string","minLength":1,"maxLength":256},
+            "expected_revision":revision,
+        }), LIGHT_REQUIRED.to_vec()),
+        "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+    })
+}
+
+pub(super) fn lighting_valid(args: &Value) -> bool {
+    args.as_object().is_some_and(|fields| {
+        super::exact_keys(fields, LIGHT_REQUIRED, &[])
+            && args["expected_session_token"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty() && s.len() <= 256)
+            && super::canonical_u64(&args["expected_revision"])
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lighting_bake_is_discoverable_but_not_advertised() {
+        let mut server = super::super::tests::ready();
+        let described = super::super::tool_catalog::handle(
+            &mut server,
+            &json!({"action":"describe","name":LIGHTING_BAKE}),
+            &mut |_, _| panic!("discovery should not contact the editor"),
+        );
+        assert_eq!(
+            described["result"]["inputSchema"]["required"],
+            json!(LIGHT_REQUIRED)
+        );
+        assert!(!super::super::tool_catalog::advertised(LIGHTING_BAKE));
+        let args = json!({"expected_session_token":"token","expected_revision":"3"});
+        assert!(lighting_valid(&args));
+        for field in LIGHT_REQUIRED {
+            let mut invalid = args.clone();
+            invalid.as_object_mut().unwrap().remove(*field);
+            assert!(!lighting_valid(&invalid), "{field}");
+        }
+        let mut invalid = args.clone();
+        invalid["object_id"] = json!("room");
+        assert!(!lighting_valid(&invalid));
+        invalid = args;
+        invalid["expected_revision"] = json!("03");
+        assert!(!lighting_valid(&invalid));
+    }
 
     #[test]
     fn light_probe_bake_is_discoverable_and_takes_one_probe_or_all() {

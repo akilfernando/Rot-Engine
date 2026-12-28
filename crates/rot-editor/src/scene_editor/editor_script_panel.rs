@@ -12,7 +12,7 @@ use super::{dialog, Arguments, ComponentWorkspace, EditorScriptContext, EditorSc
 use crate::console::Level;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
-use rot_behavior::EditorScriptReportLine;
+use rot_behavior::{EditorScriptReportKind, EditorScriptReportLine};
 use std::collections::HashMap;
 
 /// What the pane remembers for this session.
@@ -22,12 +22,19 @@ pub(super) struct Panel {
     choice: Option<String>,
     /// Each panel script's last report, by file.
     reports: HashMap<String, Report>,
+    /// Successful runs so far, which a panel drawing reads to tell that the
+    /// report changed.
+    runs: u64,
     /// The last frame the pane was drawn. A gap means it has just been
     /// shown, which rereads the folder.
     shown_frame: Option<u64>,
     /// The ids of the controls drawn last frame, by label, for tests.
     #[cfg(test)]
     pub(super) drawn: HashMap<String, egui::Id>,
+    /// The report lines drawn last frame, in order, for tests: a heading,
+    /// row, separator or progress bar by kind, other lines by their text.
+    #[cfg(test)]
+    pub(super) order: Vec<String>,
 }
 
 #[derive(Default)]
@@ -40,8 +47,18 @@ struct Report {
 impl Panel {
     /// A successful run's report replaces the last one.
     pub(super) fn succeeded(&mut self, file: &str, lines: Vec<EditorScriptReportLine>) {
+        self.runs += 1;
         self.reports
             .insert(file.to_owned(), Report { lines, error: None });
+    }
+
+    /// The count of successful runs and this file's last report lines.
+    pub(super) fn report_lines(&self, file: &str) -> (u64, &[EditorScriptReportLine]) {
+        let lines = self
+            .reports
+            .get(file)
+            .map_or(&[][..], |report| report.lines.as_slice());
+        (self.runs, lines)
     }
 
     /// A failed run keeps the last report and shows why it failed.
@@ -132,6 +149,7 @@ impl ComponentWorkspace {
             .unwrap_or_default();
         let mut values = self.editor_scripts.arguments(&file, declaration);
         let hints = declaration.argument_hints.clone();
+        let drawing = declaration.panel_draw;
 
         egui::ComboBox::from_id_salt("script-panels-choice")
             .selected_text(&name)
@@ -156,6 +174,10 @@ impl ComponentWorkspace {
         }
         if let Some(button) = pressed {
             self.queue_panel_run(file.clone(), button, ui.ctx());
+        }
+        if let Some(drawing) = drawing {
+            ui.add_space(ui_kit::tokens::SPACE_S);
+            self.panel_drawing(ui, &file, &name, drawing);
         }
 
         ui.add_space(ui_kit::tokens::SPACE_S);
@@ -189,6 +211,7 @@ impl ComponentWorkspace {
             changed: false,
             reveal: None,
             sound: None,
+            dropped: Vec::new(),
         };
         ui.spacing_mut().interact_size.x = 64.0;
         for (name, value) in values.iter_mut() {
@@ -258,25 +281,82 @@ impl ComponentWorkspace {
                     ui_kit::status_warning(ui, error);
                 }
                 for (index, line) in report.lines.iter().enumerate() {
-                    ui.push_id(("script-panel-line", index), |ui| match &line.object {
-                        Some(id) => {
-                            let response = ui.link(&line.text).on_hover_text(
-                                Text::ScriptPanelsSelect.plain().replace("{id}", id),
-                            );
-                            #[cfg(test)]
-                            drawn.push((line.text.clone(), response.id));
-                            if response.clicked() {
-                                clicked = Some(id.clone());
+                    ui.push_id(("script-panel-line", index), |ui| {
+                        match (&line.kind, &line.object) {
+                            (EditorScriptReportKind::Heading, _) => {
+                                ui.add_space(ui_kit::tokens::SPACE_XS);
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(line.text.as_str()).strong(),
+                                    )
+                                    .selectable(true),
+                                );
+                                #[cfg(test)]
+                                drawn.push((format!("heading:{}", line.text), ui.scope_id()));
                             }
-                        }
-                        None => {
-                            ui.add(egui::Label::new(line.text.as_str()).selectable(true));
+                            (EditorScriptReportKind::Row { value }, _) => {
+                                ui.horizontal(|ui| {
+                                    // The labels form a left-aligned column.
+                                    let label = ui.available_width() * 0.38;
+                                    ui.allocate_ui_with_layout(
+                                        egui::vec2(label, ui.spacing().interact_size.y),
+                                        egui::Layout::left_to_right(egui::Align::Center),
+                                        |ui| {
+                                            ui.set_min_width(label);
+                                            ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(line.text.as_str()).weak(),
+                                                )
+                                                .truncate(),
+                                            );
+                                        },
+                                    );
+                                    ui.add(egui::Label::new(value.as_str()).selectable(true));
+                                });
+                                #[cfg(test)]
+                                drawn.push((format!("row:{}={value}", line.text), ui.scope_id()));
+                            }
+                            (EditorScriptReportKind::Separator, _) => {
+                                ui.separator();
+                                #[cfg(test)]
+                                drawn.push(("separator".into(), ui.scope_id()));
+                            }
+                            (EditorScriptReportKind::Progress { fraction }, _) => {
+                                let response =
+                                    ui.add(egui::ProgressBar::new(*fraction as f32).text(format!(
+                                        "{} {:.0}%",
+                                        line.text,
+                                        fraction * 100.0
+                                    )));
+                                #[cfg(test)]
+                                drawn.push((format!("progress:{}", line.text), response.id));
+                                let _ = response;
+                            }
+                            (EditorScriptReportKind::Text, Some(id)) => {
+                                let response = ui.link(&line.text).on_hover_text(
+                                    Text::ScriptPanelsSelect.plain().replace("{id}", id),
+                                );
+                                #[cfg(test)]
+                                drawn.push((line.text.clone(), response.id));
+                                if response.clicked() {
+                                    clicked = Some(id.clone());
+                                }
+                            }
+                            (EditorScriptReportKind::Text, None) => {
+                                ui.add(egui::Label::new(line.text.as_str()).selectable(true));
+                                #[cfg(test)]
+                                drawn.push((format!("text:{}", line.text), ui.scope_id()));
+                            }
                         }
                     });
                 }
             });
         #[cfg(test)]
-        self.editor_scripts.panel.drawn.extend(drawn);
+        {
+            self.editor_scripts.panel.order =
+                drawn.iter().map(|(label, _)| label.clone()).collect();
+            self.editor_scripts.panel.drawn.extend(drawn);
+        }
         clicked
     }
 
@@ -298,6 +378,7 @@ impl ComponentWorkspace {
                 button: Some(button),
             },
             panel: true,
+            handle: None,
         });
         ctx.request_repaint();
     }

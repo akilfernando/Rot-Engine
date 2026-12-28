@@ -12,10 +12,13 @@ use rot_scene::quality::{
     PlayerQuality, QualityChoice, QualitySettings, RenderScale, ResolvedQuality,
 };
 use rot_support::save_data::{SaveMap, SaveStore};
+#[path = "scene_bus_tuning.rs"]
+mod bus_tuning;
 #[path = "scene_load.rs"]
 mod load;
 #[path = "scene_window.rs"]
 mod window;
+pub(crate) use bus_tuning::{compressor_values, eq_values, Tuning as BusTuning};
 pub(crate) use load::register as register_load;
 pub use load::{SceneLoad, SCENE_LOAD_STAGES};
 use std::{
@@ -318,8 +321,12 @@ pub(super) struct SceneFlow {
     pub(super) kept: crate::kept::KeptMarks,
     /// What arrived kept from the previous scene.
     pub(super) arrival: Option<Arc<crate::kept::KeptArrival>>,
+    /// What kept scripts' `on_carry` returned for the requested load.
+    pub(super) carry: crate::carried::CarriedData,
     /// A scene load behind a loading screen; a new scene starts without.
     load: load::LoadState,
+    /// What `host.save.restore` hands objects at the next tick's start.
+    loads: Arc<Vec<lua_save::ObjectLoad>>,
 }
 
 impl Default for SceneFlow {
@@ -348,7 +355,9 @@ impl SceneFlow {
             debug: Default::default(),
             kept: Default::default(),
             arrival,
+            carry: Default::default(),
             load: Default::default(),
+            loads: Arc::default(),
         }
     }
 
@@ -506,11 +515,16 @@ impl SceneFlow {
             debug: self.debug.view(time),
             kept: self.kept.clone(),
             load: self.load.current.clone(),
+            loads: Arc::clone(&self.loads),
             writes: RefCell::default(),
         }
     }
 
     /// A Game Variable's committed value, by name.
+    pub(super) fn variable_snapshot(&self) -> Arc<crate::GameVars> {
+        Arc::clone(&self.session.game_vars)
+    }
+
     pub(super) fn game_variable(
         &self,
         name: &str,
@@ -678,7 +692,7 @@ impl SceneFlow {
                     .bus_echo
                     .get(&bus.id)
                     .is_some_and(|amount| *amount != bus.echo)
-        });
+        }) || bus_tuning::changes(&self.session.mixer.settings.buses, &writes);
         if changes_volume || changes_filter || paused != self.session.mixer.paused {
             let reached: HashMap<String, f32> = writes
                 .bus_fade
@@ -720,6 +734,7 @@ impl SceneFlow {
                     bus.echo = *amount;
                 }
             }
+            bus_tuning::commit(&mut mixer.settings.buses, &writes);
         }
         if let Some(language) = writes.locale_language.as_deref() {
             self.save_language(language);
@@ -754,6 +769,12 @@ impl SceneFlow {
         self.debug
             .commit(std::mem::take(&mut writes.debug), self.session.time);
         self.kept.commit(std::mem::take(&mut writes.kept));
+        if writes.loads_taken {
+            self.loads = Arc::default();
+        }
+        if !writes.loads.is_empty() {
+            Arc::make_mut(&mut self.loads).append(&mut writes.loads);
+        }
         let net_load = self.net.has_load();
         self.commit_load(
             std::mem::take(&mut writes.load),
@@ -783,6 +804,9 @@ pub(super) struct SceneWrites {
     bus_high_pass: HashMap<String, Option<f32>>,
     bus_reverb: HashMap<String, f32>,
     bus_echo: HashMap<String, f32>,
+    /// Changes to buses' equalisers, compressors and reverb and echo
+    /// tuning, in the order they were made.
+    bus_edits: Vec<(String, bus_tuning::BusEdit)>,
     mixer_paused: Option<bool>,
     /// Strings added to a language, in the order they were added.
     locale_tables: Vec<(String, BTreeMap<String, String>)>,
@@ -805,6 +829,10 @@ pub(super) struct SceneWrites {
     kept: BTreeMap<String, bool>,
     /// `host.load_scene_async` and `host.activate_scene`.
     load: load::LoadWrites,
+    /// What `host.save.restore` staged for the next tick.
+    loads: Vec<lua_save::ObjectLoad>,
+    /// This pass handed out the loads staged before it.
+    loads_taken: bool,
 }
 
 pub(super) struct SceneCallback {
@@ -832,10 +860,27 @@ pub(super) struct SceneCallback {
     kept: crate::kept::KeptMarks,
     /// The scene load as it was when the callback began.
     load: Option<load::SceneLoad>,
+    /// What `host.save.restore` staged in an earlier tick.
+    loads: Arc<Vec<lua_save::ObjectLoad>>,
     writes: RefCell<SceneWrites>,
 }
 
 impl SceneCallback {
+    /// Loads a restore staged in an earlier tick, for this pass to hand out.
+    pub(super) fn pending_loads(&self) -> Arc<Vec<lua_save::ObjectLoad>> {
+        Arc::clone(&self.loads)
+    }
+
+    /// This pass handed out [`Self::pending_loads`]; they go with its commit.
+    pub(super) fn take_loads(&self) {
+        self.writes.borrow_mut().loads_taken = true;
+    }
+
+    /// Stage loads for the tick after this one.
+    pub(super) fn stage_loads(&self, loads: Vec<lua_save::ObjectLoad>) {
+        self.writes.borrow_mut().loads.extend(loads);
+    }
+
     pub(super) fn kept_marks(&self) -> &crate::kept::KeptMarks {
         &self.kept
     }
@@ -1222,6 +1267,45 @@ impl SceneCallback {
         if seconds > 0.0 {
             let id = self.bus(name)?.id.clone();
             self.writes.borrow_mut().bus_fade.insert(id, seconds as f32);
+        }
+        Ok(())
+    }
+
+    /// `host.audio.set_snapshot`: fade every bus the snapshot names to its
+    /// volume there over `seconds`, as one `fade_bus` a bus. A bus added
+    /// since the snapshot was made keeps its volume; a bus it names that
+    /// was removed is passed over.
+    pub(super) fn set_snapshot(&self, name: &str, seconds: f64) -> mlua::Result<()> {
+        let max = f64::from(rot_scene::component_audio::MAX_FADE_SECONDS);
+        if !(0.0..=max).contains(&seconds) {
+            return Err(mlua::Error::runtime(format!(
+                "fade seconds must be between 0 and {max}"
+            )));
+        }
+        let settings = &self.mixer.settings;
+        let Some(snapshot) = settings.snapshot(name) else {
+            let names = settings
+                .snapshots
+                .iter()
+                .map(|snapshot| format!("{:?}", snapshot.name))
+                .collect::<Vec<_>>();
+            return Err(mlua::Error::runtime(if names.is_empty() {
+                format!("Unknown audio snapshot {name:?}; the project has none")
+            } else {
+                format!(
+                    "Unknown audio snapshot {name:?}; the snapshots are {}",
+                    names.join(", ")
+                )
+            }));
+        };
+        let mut writes = self.writes.borrow_mut();
+        for (id, volume) in snapshot.volumes_in(settings) {
+            writes.bus_volume.insert(id.to_owned(), volume);
+            if seconds > 0.0 {
+                writes.bus_fade.insert(id.to_owned(), seconds as f32);
+            } else {
+                writes.bus_fade.remove(id);
+            }
         }
         Ok(())
     }

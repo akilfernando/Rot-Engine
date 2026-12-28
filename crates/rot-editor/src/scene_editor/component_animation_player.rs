@@ -75,8 +75,12 @@ pub(in crate::scene_editor) fn settings(
             component_field::note(ui, Text::AnimationPlayerClip);
         }
     });
-    ui.checkbox(&mut player.play_on_start, Text::TimelinePlayOnStart.plain());
-    ui.checkbox(&mut player.looping, Text::TimelineLoop.plain());
+    crate::ui_kit::checkbox_row(
+        ui,
+        &mut player.play_on_start,
+        Text::TimelinePlayOnStart.plain(),
+    );
+    crate::ui_kit::checkbox_row(ui, &mut player.looping, Text::TimelineLoop.plain());
     ui_kit::property_row_with_label(ui, Text::NavSpeed.plain(), |ui, id| {
         component_field::number(
             ui,
@@ -221,7 +225,17 @@ impl super::ComponentWorkspace {
     ) {
         let mut sequences = BTreeMap::new();
         files.retain(|file| {
-            let read = if file.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION) {
+            let read = if file
+                .source
+                .ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION)
+            {
+                rot_scene::physics_material::PhysicsMaterial::read_json(&file.bytes).map(|_| ())
+            } else if file
+                .source
+                .ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
+            {
+                rot_scene::MaterialFunction::read_json(&file.bytes).map(|_| ())
+            } else if file.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION) {
                 rot_scene::timeline_sequence::TimelineSequence::read_json(&file.bytes).map(
                     |sequence| {
                         sequences.insert(file.id.clone(), sequence);
@@ -243,9 +257,23 @@ impl super::ComponentWorkspace {
             }
             true
         });
+        let is_function = |file: &&rot_assets::AnimationClipFile| {
+            file.source
+                .ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
+        };
+        let is_physics = |file: &&rot_assets::AnimationClipFile| {
+            file.source
+                .ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION)
+        };
+        self.adopt_material_functions(files.iter().filter(is_function).cloned().collect());
+        self.adopt_physics_materials(files.iter().filter(is_physics).cloned().collect());
         self.animation_clip_files = files
             .iter()
-            .filter(|file| !file.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION))
+            .filter(|file| {
+                !file.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
+                    && !is_function(file)
+                    && !is_physics(file)
+            })
             .map(|file| (file.id.clone(), file.clone()))
             .collect();
         self.timeline_files = files

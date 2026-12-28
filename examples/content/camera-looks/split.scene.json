@@ -97,7 +97,8 @@
                   "saturation": 0.0
                 }
               }
-            }
+            },
+            "hidden_layers": 2
           }
         ]
       },
@@ -227,6 +228,7 @@
         ]
       },
       {
+        "layer": 1,
         "id": "green-block",
         "name": "Green Block",
         "enabled": true,

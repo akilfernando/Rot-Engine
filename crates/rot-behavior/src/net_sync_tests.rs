@@ -353,6 +353,7 @@ fn kinematic_bodies_and_character_controllers_follow() {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         ),
         part(
@@ -510,6 +511,7 @@ fn ball_scene(rate: u32, interpolate: bool, with_crate: bool) -> ComponentScene 
                 friction: 0.0,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         )
     };

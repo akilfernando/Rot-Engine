@@ -66,6 +66,7 @@ fn cube_group(instances: Vec<Instance>) -> DrawGroup {
         emissive: None,
         occlusion: None,
         layers: Default::default(),
+        layer_normals: Default::default(),
         lod_bounds: None,
         occluder_hint: Default::default(),
         mesh: None,
@@ -120,6 +121,7 @@ fn shading_debug_views_gpu_probe() {
             .drop_without_applying_deltas();
         let cb = SceneCallback {
             motion: None,
+            velocity: None,
             particles: None,
             background: Some(BackgroundColor::new([0.0, 0.0, 0.0]).unwrap()),
             skin_matrices: Vec::new(),
@@ -127,6 +129,7 @@ fn shading_debug_views_gpu_probe() {
             sky_image: None,
             reflection_probes: Default::default(),
             light_probes: Default::default(),
+            baked_lighting: Default::default(),
             fog: None,
             post_process: post,
             post_extras: Default::default(),
@@ -627,9 +630,10 @@ fn frame_debugger_gpu_probe() {
                 }],
                 ..Default::default()
             });
-            let draws = particles::draws(Some(&emitter), &BTreeMap::new(), &[], |_| 0.0);
+            let draws = particles::draws(Some(&emitter), &BTreeMap::new(), |_| false, |_| 0.0);
             let callback = SceneCallback {
                 motion: None,
+                velocity: None,
                 fixed_size: None,
                 receipt: FrameReceipt::scene_callback(
                     ViewKey::Scene,
@@ -666,6 +670,7 @@ fn frame_debugger_gpu_probe() {
                 sky_image: None,
                 reflection_probes: Default::default(),
                 light_probes: Default::default(),
+                baked_lighting: Default::default(),
                 fog: None,
                 post_process: (hdr && !empty).then(|| post.clone()),
                 post_extras: Default::default(),

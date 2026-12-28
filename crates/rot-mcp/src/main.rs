@@ -1,7 +1,9 @@
 //! Narrow MCP 2025-06-18 stdio profile. See the crate README for limits.
+mod agent_brief;
 mod animation_clip_tools;
 mod animation_tools;
 mod asset_reveal_tools;
+mod audio_edit;
 mod behavior_tools;
 mod build_request_tools;
 mod capture_tools;
@@ -15,11 +17,13 @@ mod hud_tools;
 mod lighting_tools;
 mod localization_tools;
 mod lua_completion_tools;
+mod material_function_tools;
 mod material_tools;
 mod music_tools;
 mod nav_tools;
 mod panel;
 mod persistence_tools;
+mod physics_material_tools;
 mod play_check_tools;
 mod player_view_tools;
 mod project_scene_tools;
@@ -542,6 +546,12 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if name == project_start::NAME {
         return project_start::valid(arguments);
     }
+    if name == rot_support::agent_brief::PROGRESS {
+        return rot_support::agent_brief::Progress::parse(arguments).is_some();
+    }
+    if name == rot_support::agent_brief::REQUEST {
+        return rot_support::agent_brief::Proposal::parse(arguments).is_some();
+    }
     if asset_reveal_tools::supported(name) {
         return asset_reveal_tools::valid(name, arguments);
     }
@@ -571,11 +581,16 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if build_request_tools::supported(name) {
         return build_request_tools::valid(name, arguments);
     }
-    if matches!(
-        name,
-        "project_list" | "project_disconnect" | EDITOR_PROFILER_INSPECT
-    ) {
+    if matches!(name, "project_list" | "project_disconnect") {
         return arguments.as_object().is_some_and(|o| o.is_empty());
+    }
+    if name == EDITOR_PROFILER_INSPECT {
+        return arguments
+            .as_object()
+            .is_some_and(|o| exact_keys(o, &[], &["memory_rows"]))
+            && arguments
+                .get("memory_rows")
+                .is_none_or(|rows| rows.as_u64().is_some_and(|rows| (1..=100).contains(&rows)));
     }
     if name == "project_connect" {
         return arguments
@@ -642,6 +657,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     "render_scale",
                     "quality_levels",
                     "localization",
+                    "pixel_size",
                 ],
             )
             && profile.get("localization").is_none_or(|value| {
@@ -676,6 +692,16 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     && size["height"]
                         .as_u64()
                         .is_some_and(|height| (540..=2160).contains(&height))
+            })
+            && profile.get("pixel_size").is_none_or(|size| {
+                size.as_object()
+                    .is_some_and(|shape| exact_keys(shape, &["width", "height"], &[]))
+                    && size["width"]
+                        .as_u64()
+                        .is_some_and(|width| (16..=3840).contains(&width))
+                    && size["height"]
+                        .as_u64()
+                        .is_some_and(|height| (16..=2160).contains(&height))
             });
     }
     if name == "project_audio_edit" {
@@ -687,15 +713,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             return false;
         };
         let action = edit["action"].as_str();
-        let field = match action {
-            Some("add" | "rename") => &["action", "bus_id", "name"][..],
-            Some("remove") => &["action", "bus_id"],
-            Some("set_volume") => &["action", "bus_id", "volume"],
-            Some("set_low_pass" | "set_high_pass") => &["action", "bus_id", "cutoff_hz"],
-            Some("set_reverb" | "set_echo") => &["action", "bus_id", "amount"],
-            _ => return false,
-        };
-        return exact_keys(
+        let guards = exact_keys(
             map,
             &[
                 "expected_session_token",
@@ -715,8 +733,22 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                         && value
                             .bytes()
                             .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
-                })
-            && exact_keys(fields, field, &[])
+                });
+        if audio_edit::is_snapshot(action) {
+            return guards && audio_edit::valid_snapshot(action, fields);
+        }
+        let field = match action {
+            Some("add" | "rename") => &["action", "bus_id", "name"][..],
+            Some("remove") => &["action", "bus_id"],
+            Some("set_volume") => &["action", "bus_id", "volume"],
+            Some("set_low_pass" | "set_high_pass") => &["action", "bus_id", "cutoff_hz"],
+            Some(_) if audio_edit::is_effect(action) => &["action", "bus_id"],
+            _ => return false,
+        };
+        let effect = audio_edit::is_effect(action);
+        return guards
+            && (effect || exact_keys(fields, field, &[]))
+            && (!effect || audio_edit::valid(action, fields))
             && edit["bus_id"]
                 .as_str()
                 .is_some_and(|id| rot_scene::validate_id(id).is_ok())
@@ -728,10 +760,6 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 || edit["volume"]
                     .as_f64()
                     .is_some_and(|volume| (0.0..=1.0).contains(&volume)))
-            && (!matches!(action, Some("set_reverb" | "set_echo"))
-                || edit["amount"]
-                    .as_f64()
-                    .is_some_and(|amount| (0.0..=1.0).contains(&amount)))
             && (!matches!(action, Some("set_low_pass" | "set_high_pass"))
                 || edit["cutoff_hz"].is_null()
                 || edit["cutoff_hz"]
@@ -759,6 +787,12 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if timeline_file_tools::supported(name) {
         return timeline_file_tools::valid(name, arguments);
     }
+    if material_function_tools::supported(name) {
+        return material_function_tools::valid(name, arguments);
+    }
+    if physics_material_tools::supported(name) {
+        return physics_material_tools::valid(name, arguments);
+    }
     if music_tools::supported(name) {
         return music_tools::valid(name, arguments);
     }
@@ -767,6 +801,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if name == reflection_tools::LIGHT_BAKE {
         return reflection_tools::light_valid(arguments);
+    }
+    if name == reflection_tools::LIGHTING_BAKE {
+        return reflection_tools::lighting_valid(arguments);
     }
     if animation_tools::supported(name) {
         return animation_tools::valid(name, arguments);
@@ -1057,9 +1094,33 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             && exact_keys(
                 args,
                 &["expected_session_token", "expected_revision", "asset_id"],
-                &["import_scale", "lods"],
+                &["import_scale", "lods", "retarget_from", "humanoid"],
             )
-            && (args.contains_key("import_scale") || args.contains_key("lods"))
+            && (args.contains_key("import_scale")
+                || args.contains_key("lods")
+                || args.contains_key("retarget_from")
+                || args.contains_key("humanoid"))
+            && args.get("humanoid").is_none_or(|humanoid| {
+                humanoid.is_null()
+                    || humanoid.as_object().is_some_and(|bones| {
+                        bones.len() <= 64
+                            && bones.iter().all(|(bone, node)| {
+                                !bone.is_empty()
+                                    && bone.len() <= 64
+                                    && (node.is_null()
+                                        || node.as_str().is_some_and(|node| node.len() <= 1024))
+                            })
+                    })
+            })
+            && args.get("retarget_from").is_none_or(|from| {
+                from.as_array().is_some_and(|from| {
+                    from.len() <= 8
+                        && from.iter().all(|id| {
+                            id.as_str()
+                                .is_some_and(|id| !id.is_empty() && id.len() <= 128)
+                        })
+                })
+            })
             && args.get("import_scale").is_none_or(|scale| {
                 scale
                     .as_f64()
@@ -1438,9 +1499,9 @@ fn tools() -> Value {
         ("terrain_create", "Make a .terrain height file and import it as a mesh. With image, the file goes beside that project image and bright pixels are high ground; without one it is a flat Assets/Terrain.terrain (then Terrain 2, ...) of 129 by 129 samples, its ground a quarter of the way up so lower has room. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
         ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke. The .terrain file is rewritten and reimported, so every object showing the mesh follows. Each call is one step in the shared Undo history, named Sculpt Terrain or Paint Terrain; scene_undo puts the file back and refuses if it changed on disk since. Returns asset_id, source, asset_revision and the new revision."),
         ("asset_texture_settings", "Set a texture's own import settings, read back by asset_inspect: max_size (32 to 8192, a power of two; 8192 means no limit) drops whole mip levels until the longest edge fits; compression automatic (a build block-compresses by role) or none (a build ships the source; for pixel art and gradients); filter smooth or pixel; edges repeat or clamp. Omitted keys keep their values. Materials, sprites, UI images and particles that keep their default filter and edges follow the texture; a material's own Nearest or Clamp still wins. Only the texture is re-imported. One step in the shared Undo history. asset_inspect reports the result as build_format and build_gpu_bytes."),
-        ("asset_import_scale", "Set an OBJ's or a GLB, glTF or FBX model's Import Scale, 0.0001 to 10000 (1 is the default). Positions, node offsets, bind poses and animated translations are multiplied by it, so a skinned clip keeps its shape. Refused while the open scene uses the model's meshes. The scale is written to the sidecar and the watcher re-imports the asset. One step in the shared Undo history. For a model, lods lists up to three descending triangle ratios (0.5 keeps half) for generated LOD meshes; [] removes them. asset_inspect lists each mesh's lod_mesh_ids; put them in a Mesh Renderer's lod_levels."),
+        ("asset_import_scale", "Set an OBJ's or a GLB, glTF or FBX model's Import Scale, 0.0001 to 10000 (1 is the default). Positions, node offsets, bind poses and animated translations are multiplied by it, so a skinned clip keeps its shape. Refused while the open scene uses the model's meshes. The scale is written to the sidecar and the watcher re-imports the asset. One step in the shared Undo history. For a model, lods lists up to three descending triangle ratios (0.5 keeps half) for generated LOD meshes; [] removes them. asset_inspect lists each mesh's lod_mesh_ids; put them in a Mesh Renderer's lod_levels. retarget_from, on its own, lists up to 8 model IDs whose clips this model gets copies of, retargeted to its humanoid bones and named like \"Run (Runner)\"; [] removes them. humanoid, on its own, maps bones to nodes: {left_hand: node path or unique name, left_index_proximal: \"\" for no node, neck: null for automatic}; {} only reads; null resets every bone to automatic. It returns the whole map, the edited bones and the required bones missing. asset_inspect shows each model's humanoid_missing bones, retarget_from, retarget_problems and each copy's from."),
         ("asset_find_uses", "Find exact asset IDs and paths in the open scene, saved sibling scenes, prefabs, materials and project settings. The open_scene count includes unsaved edits and excludes its saved copy from files. For prefabs, instances list object_id, name, path and any inside_prefab. Check partial and unreadable before interpreting zero matches. Missing, changed or invalid files and bounded searches (4096 files, 256 MiB) can leave gaps."),
-        ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb amount or echo amount (each 0 to 1), in shared Undo. Master takes no effect. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
+        ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb (amount, size, damping), echo (amount, time_ms, feedback_db), EQ, compressor or duck (an object of fields, or null for none; a new duck needs listen_to, the bus to duck under), in shared Undo. Or capture, apply, rename or remove a named snapshot of every bus's volume. Fields left out are kept. Master takes only an EQ and a compressor. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
         ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
         ("scene_inspect", "Page scene objects and edit guards. Set screen_color true for the source."),
         ("scene_create", "Create one procedural cube (default/null primitive), sphere, capsule, triangular prism, cylinder or plane with a new immutable object ID and display name. Revisioned, unsaved and shares human undo; preview unchanged."),
@@ -1475,6 +1536,15 @@ fn tools() -> Value {
             );
             quality_levels["description"] =
                 json!("Edits to each level; omitted values keep the level's defaults.");
+            let mut pixel_size = object_schema(
+                json!({
+                    "width":{"type":"integer","minimum":16,"maximum":3840},
+                    "height":{"type":"integer","minimum":16,"maximum":2160}
+                }),
+                vec!["width", "height"],
+            );
+            pixel_size["description"] =
+                json!("Draw the game at exactly this size, shown in whole-number steps.");
             properties.insert("profile".into(), object_schema(json!({
                 "title":{"type":"string","minLength":1,"maxLength":128},
                 "product_version":{"type":"string","minLength":1,"maxLength":64},
@@ -1487,7 +1557,8 @@ fn tools() -> Value {
                 "initial_size":object_schema(json!({
                     "width":{"type":"integer","minimum":800,"maximum":3840},
                     "height":{"type":"integer","minimum":540,"maximum":2160}
-                }), vec!["width","height"])
+                }), vec!["width","height"]),
+                "pixel_size":pixel_size
             }), vec![]));
             required.extend(["expected_player_fingerprint", "profile"]);
         }
@@ -1495,15 +1566,14 @@ fn tools() -> Value {
             let id = json!({"type":"string","minLength":1,"maxLength":128});
             let name_field = json!({"type":"string","minLength":1});
             properties.insert("expected_audio_fingerprint".into(), json!({"type":"string","pattern":"^[0-9a-f]{64}$"}));
-            properties.insert("edit".into(), json!({"oneOf":[
+            let edits: Vec<Value> = [
                 object_schema(json!({"action":{"enum":["add","rename"]},"bus_id":id,"name":name_field}),vec!["action","bus_id","name"]),
                 object_schema(json!({"action":{"const":"remove"},"bus_id":id}),vec!["action","bus_id"]),
                 object_schema(json!({"action":{"const":"set_volume"},"bus_id":id,"volume":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","volume"]),
                 object_schema(json!({"action":{"const":"set_low_pass"},"bus_id":id,"cutoff_hz":{"type":["number","null"],"minimum":20,"maximum":20000}}),vec!["action","bus_id","cutoff_hz"]),
-                object_schema(json!({"action":{"const":"set_high_pass"},"bus_id":id,"cutoff_hz":{"type":["number","null"],"minimum":20,"maximum":20000}}),vec!["action","bus_id","cutoff_hz"]),
-                object_schema(json!({"action":{"const":"set_reverb"},"bus_id":id,"amount":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","amount"]),
-                object_schema(json!({"action":{"const":"set_echo"},"bus_id":id,"amount":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","amount"])
-            ]}));
+                object_schema(json!({"action":{"const":"set_high_pass"},"bus_id":id,"cutoff_hz":{"type":["number","null"],"minimum":20,"maximum":20000}}),vec!["action","bus_id","cutoff_hz"])
+            ].into_iter().chain(audio_edit::schemas(&id)).collect();
+            properties.insert("edit".into(), json!({"oneOf":edits}));
             required.extend(["expected_audio_fingerprint","edit"]);
         }
         if name == "scene_inspect" || name == "asset_inspect" {
@@ -1564,6 +1634,8 @@ fn tools() -> Value {
         if name == "asset_import_scale" {
             properties.insert("import_scale".into(), json!({"type":"number","minimum":0.0001,"maximum":10000}));
             properties.insert("lods".into(), json!({"type":"array","maxItems":3,"items":{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1}}));
+            properties.insert("retarget_from".into(), json!({"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":128}}));
+            properties.insert("humanoid".into(), json!({"type":["object","null"],"maxProperties":64,"additionalProperties":{"type":["string","null"],"maxLength":1024}}));
         }
         if name == "asset_inspect" {
             properties.insert("model_offset".into(), decimal.clone());
@@ -1668,12 +1740,15 @@ fn tools() -> Value {
     tools.extend(component_tools::list());
     tools.extend(hierarchy_tools::list());
     tools.push(asset_reveal_tools::object_definition());
+    tools.push(agent_brief::definition());
+    tools.push(agent_brief::progress());
     tools.extend(material_tools::list());
     tools.extend(lighting_tools::list());
     tools.extend(view_tools::list());
     tools.push(json!({
         "name":EDITOR_PROFILER_INSPECT,
-        "inputSchema":object_schema(json!({}), vec![]),
+        "inputSchema":object_schema(json!({"memory_rows":{"type":"integer","minimum":1,"maximum":100,
+            "description":"Also return this many of the latest memory snapshot's largest rows."}}), vec![]),
         "annotations":{"readOnlyHint":true,"openWorldHint":false}
     }));
     tools.extend(capture_tools::list());
@@ -1702,6 +1777,8 @@ fn tools() -> Value {
     tools.extend(localization_tools::list());
     tools.extend(animation_clip_tools::list());
     tools.extend(timeline_file_tools::list());
+    tools.extend(material_function_tools::list());
+    tools.extend(physics_material_tools::list());
     tools.extend(sorting_layer_tools::list());
     tools.extend(game_variable_tools::list());
     tools.extend(animation_tools::list());
@@ -1709,6 +1786,7 @@ fn tools() -> Value {
     tools.extend(music_tools::list());
     tools.push(reflection_tools::definition());
     tools.push(reflection_tools::light_definition());
+    tools.push(reflection_tools::lighting_definition());
     tools.push(nav_tools::definition());
     tools.push(lua_completion_tools::definition());
     tools.extend(visual_script_tools::list());
@@ -2812,11 +2890,19 @@ mod tests {
             wrapper(json!({"action":"describe","name":EDITOR_PROFILER_INSPECT})),
         );
         let definition = &description["result"]["structuredContent"]["result"];
-        assert_eq!(definition["inputSchema"], object_schema(json!({}), vec![]));
+        assert_eq!(definition["inputSchema"]["required"], json!([]));
+        assert_eq!(
+            definition["inputSchema"]["properties"]["memory_rows"]["maximum"],
+            100
+        );
         assert_eq!(
             definition["annotations"],
             json!({"readOnlyHint":true,"openWorldHint":false})
         );
+        assert!(valid_arguments(
+            EDITOR_PROFILER_INSPECT,
+            &json!({"memory_rows":20})
+        ));
         assert!(!listed(false)["tools"]
             .as_array()
             .unwrap()
@@ -2833,6 +2919,9 @@ mod tests {
             json!({"recording":true}),
             json!({"expected_session_token":"scene","expected_revision":"7"}),
             json!({"connection":{}}),
+            json!({"memory_rows":0}),
+            json!({"memory_rows":"5"}),
+            json!({"memory_rows":101}),
         ] {
             let reply = request(&mut server, "tools/call", call(arguments));
             assert_eq!(
@@ -2978,6 +3067,80 @@ mod tests {
     }
 
     #[test]
+    fn project_audio_edit_checks_the_tuning_eq_and_compressor_actions() {
+        let request = |edit: Value| {
+            json!({
+                "expected_session_token":"token", "expected_revision":"3",
+                "expected_audio_fingerprint":"a".repeat(64), "edit":edit,
+            })
+        };
+        for good in [
+            json!({"action":"set_reverb", "bus_id":"sfx", "size":0.8}),
+            json!({"action":"set_reverb", "bus_id":"sfx", "amount":0.4, "size":0, "damping":1}),
+            json!({"action":"set_echo", "bus_id":"sfx", "time_ms":20}),
+            json!({"action":"set_echo", "bus_id":"sfx", "time_ms":1000, "feedback_db":-1}),
+            json!({"action":"set_echo", "bus_id":"sfx", "feedback_db":-40}),
+            json!({"action":"set_eq", "bus_id":"master", "eq":null}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"low_db":-24, "mid_octaves":0.1, "high_hz":20000}}),
+            json!({"action":"set_compressor", "bus_id":"master", "compressor":null}),
+            json!({"action":"set_compressor", "bus_id":"master",
+                "compressor":{"threshold_db":-60, "ratio":20, "attack_ms":0.1, "release_ms":5000, "makeup_db":24}}),
+        ] {
+            assert!(
+                valid_arguments("project_audio_edit", &request(good.clone())),
+                "{good}"
+            );
+        }
+        for good in [
+            json!({"action":"set_duck", "bus_id":"music", "duck":null}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"listen_to":"voice"}}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"listen_to":"voice",
+                "threshold_db":-60, "amount_db":40, "attack_ms":1, "release_ms":10000}}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"amount_db":6}}),
+            json!({"action":"capture_snapshot", "name":"Calm"}),
+            json!({"action":"apply_snapshot", "name":"Calm"}),
+            json!({"action":"remove_snapshot", "name":"Calm"}),
+            json!({"action":"rename_snapshot", "name":"Calm", "new_name":"Quiet"}),
+        ] {
+            assert!(
+                valid_arguments("project_audio_edit", &request(good.clone())),
+                "{good}"
+            );
+        }
+        for bad in [
+            json!({"action":"set_duck", "bus_id":"music"}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"listen_to":"Voice Bus"}}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"amount_db":41}}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"ratio":2}}),
+            json!({"action":"capture_snapshot"}),
+            json!({"action":"capture_snapshot", "name":" "}),
+            json!({"action":"apply_snapshot", "name":"Calm", "bus_id":"music"}),
+            json!({"action":"rename_snapshot", "name":"Calm"}),
+            json!({"action":"set_snapshot", "name":"Calm"}),
+            json!({"action":"set_reverb", "bus_id":"sfx", "size":1.5}),
+            json!({"action":"set_reverb", "bus_id":"sfx", "damping":null}),
+            json!({"action":"set_echo", "bus_id":"sfx", "time_ms":10}),
+            json!({"action":"set_echo", "bus_id":"sfx", "feedback_db":0}),
+            json!({"action":"set_echo", "bus_id":"sfx", "time_ms":"long"}),
+            json!({"action":"set_eq", "bus_id":"music"}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":3}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"low_db":30}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"mid_octaves":0}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"bass":3}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{}, "amount":1}),
+            json!({"action":"set_compressor", "bus_id":"music", "compressor":{"ratio":0.5}}),
+            json!({"action":"set_compressor", "bus_id":"music", "compressor":{"knee":1}}),
+            json!({"action":"set_compressor", "bus_id":"music", "eq":null}),
+        ] {
+            assert!(
+                !valid_arguments("project_audio_edit", &request(bad.clone())),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
     fn asset_settings_and_uses_are_additional_commands_with_checked_arguments() {
         let all = tool_definitions();
         for name in [
@@ -3039,11 +3202,37 @@ mod tests {
                 &with(json!({"asset_id": "m", "lods": lods}))
             ));
         }
+        for from in [json!(["runner"]), json!([])] {
+            assert!(valid_arguments(
+                "asset_import_scale",
+                &with(json!({"asset_id": "m", "retarget_from": from}))
+            ));
+        }
+        for humanoid in [
+            json!(null),
+            json!({}),
+            json!({"left_hand": "Armature/hand_l", "neck": null, "left_index_proximal": ""}),
+        ] {
+            assert!(valid_arguments(
+                "asset_import_scale",
+                &with(json!({"asset_id": "m", "humanoid": humanoid}))
+            ));
+        }
+        for bad in [json!([]), json!("hips"), json!({"left_hand": 1})] {
+            assert!(!valid_arguments(
+                "asset_import_scale",
+                &with(json!({"asset_id": "m", "humanoid": bad}))
+            ));
+        }
         for bad in [
             json!({"asset_id": "m"}),
             json!({"asset_id": "m", "lods": [1.0]}),
             json!({"asset_id": "m", "lods": [0.5, 0.4, 0.3, 0.2]}),
             json!({"asset_id": "m", "lods": 0.5}),
+            json!({"asset_id": "m", "retarget_from": "runner"}),
+            json!({"asset_id": "m", "retarget_from": [""]}),
+            json!({"asset_id": "m", "retarget_from": [1]}),
+            json!({"asset_id": "m", "retarget_from": vec!["a"; 9]}),
         ] {
             assert!(
                 !valid_arguments("asset_import_scale", &with(bad.clone())),
@@ -3827,6 +4016,8 @@ mod tests {
                 "scene_group_create",
                 "scene_reparent",
                 "scene_object_reveal_request",
+                "agent_brief_request",
+                "agent_goal_progress",
                 "material_inspect",
                 "scene_material_set",
                 "scene_material_assign",
@@ -3858,6 +4049,7 @@ mod tests {
                 "behavior_action_set",
                 "behavior_action_remove",
                 "behavior_runtime_state",
+                "behavior_runtime_variables",
                 "behavior_runtime_inspect",
                 "behavior_runtime_audio_inspect",
                 "behavior_runtime_reset",
@@ -3886,6 +4078,12 @@ mod tests {
                 "project_timeline_inspect",
                 "project_timeline_create",
                 "project_timeline_edit",
+                "project_material_function_inspect",
+                "project_material_function_create",
+                "project_material_function_edit",
+                "project_physics_material_inspect",
+                "project_physics_material_create",
+                "project_physics_material_edit",
                 "project_sorting_layers_set",
                 "project_game_variables_set",
                 "scene_animation_set",
@@ -3898,6 +4096,7 @@ mod tests {
                 "project_music_export_midi",
                 "scene_reflection_probe_bake",
                 "scene_light_probe_bake",
+                "scene_lighting_bake",
                 "scene_nav_path",
                 "project_lua_completion_write",
                 "visual_script_source_inspect",

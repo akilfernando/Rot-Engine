@@ -24,6 +24,55 @@ pub struct TwoBoneIk {
     /// The end bone also takes the target's world rotation.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub match_rotation: bool,
+    /// Place the end bone (a foot) on the ground under its animated
+    /// position instead of on the target.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stick_to_ground: Option<StickToGround>,
+}
+
+/// Where Stick to Ground looks for the ground, measured from the height of
+/// the character's origin under the animated foot.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StickToGround {
+    /// Metres above the character's own ground the foot may rise to.
+    #[serde(skip_serializing_if = "is_default_reach")]
+    pub reach_up: f32,
+    /// Metres below the character's own ground the foot may reach down to.
+    #[serde(skip_serializing_if = "is_default_reach")]
+    pub reach_down: f32,
+    /// A foot the animation holds higher than this above the character's
+    /// origin is swinging and left alone.
+    #[serde(skip_serializing_if = "is_default_lift")]
+    pub lifted_above: f32,
+    /// A bone above both legs (the hips) lowered by the larger drop of the
+    /// feet that name it, so the lower foot still reaches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hips: Option<String>,
+}
+
+pub const DEFAULT_REACH: f32 = 0.5;
+pub const DEFAULT_LIFTED_ABOVE: f32 = 0.25;
+/// The longest reach and lift, in metres.
+pub const MAX_REACH: f32 = 100.0;
+
+fn is_default_reach(value: &f32) -> bool {
+    *value == DEFAULT_REACH
+}
+
+fn is_default_lift(value: &f32) -> bool {
+    *value == DEFAULT_LIFTED_ABOVE
+}
+
+impl Default for StickToGround {
+    fn default() -> Self {
+        Self {
+            reach_up: DEFAULT_REACH,
+            reach_down: DEFAULT_REACH,
+            lifted_above: DEFAULT_LIFTED_ABOVE,
+            hips: None,
+        }
+    }
 }
 
 fn is_full(value: &f32) -> bool {
@@ -37,6 +86,7 @@ impl Default for TwoBoneIk {
             pole: None,
             weight: 1.0,
             match_rotation: false,
+            stick_to_ground: None,
         }
     }
 }
@@ -50,6 +100,22 @@ impl TwoBoneIk {
         }
         for id in self.target.iter().chain(&self.pole) {
             crate::validate_id(id)?;
+        }
+        if let Some(ground) = &self.stick_to_ground {
+            for (value, what) in [
+                (ground.reach_up, "reach_up"),
+                (ground.reach_down, "reach_down"),
+                (ground.lifted_above, "lifted_above"),
+            ] {
+                if !(0.0..=MAX_REACH).contains(&value) {
+                    return Err(SceneError::Invalid(format!(
+                        "Two Bone IK {component_id} stick_to_ground {what} must be in 0..=100 metres"
+                    )));
+                }
+            }
+            if let Some(id) = &ground.hips {
+                crate::validate_id(id)?;
+            }
         }
         Ok(())
     }
@@ -109,6 +175,25 @@ pub(crate) fn validate_two_bone_ik(
             )));
         }
     }
+    if let Some(id) = ik
+        .stick_to_ground
+        .as_ref()
+        .and_then(|ground| ground.hips.as_ref())
+    {
+        let Some(&index) = indices.get(id.as_str()) else {
+            return Err(SceneError::Invalid(format!(
+                "Two Bone IK {} references missing hips {id}",
+                component.id
+            )));
+        };
+        let mut above = std::iter::successors(parents[chain[0]], |&row| parents[row]);
+        if !above.any(|row| row == index) {
+            return Err(SceneError::Invalid(format!(
+                "Two Bone IK {} hips {id} must be above the chain's upper bone",
+                component.id
+            )));
+        }
+    }
     Ok(())
 }
 
@@ -158,6 +243,7 @@ mod tests {
             pole: Some("elbow-hint".into()),
             weight: 0.5,
             match_rotation: true,
+            ..TwoBoneIk::default()
         }
     }
 

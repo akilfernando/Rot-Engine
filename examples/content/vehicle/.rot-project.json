@@ -12,6 +12,18 @@
         ]
       }
     },
+    "handbrake": {
+      "label": "Handbrake",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "left_shift"
+        ],
+        "gamepad_buttons": [
+          "east"
+        ]
+      }
+    },
     "reverse": {
       "label": "Reverse",
       "kind": {

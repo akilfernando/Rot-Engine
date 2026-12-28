@@ -18,7 +18,7 @@ use rapier3d_f64::geometry::{
 };
 use rapier3d_f64::math::{Pose, Rotation, Vector};
 use rapier3d_f64::parry::query::ShapeCastOptions;
-use rapier3d_f64::parry::shape::{Ball, Capsule, Cuboid, Shape};
+use rapier3d_f64::parry::shape::Capsule;
 use rapier3d_f64::parry::utils::PoseOpt;
 use rapier3d_f64::pipeline::{
     ActiveEvents, ActiveHooks, CollisionPipeline, EventHandler, PhysicsPipeline, PhysicsWorld,
@@ -28,6 +28,7 @@ use rapier3d_f64::prelude::{ActiveCollisionTypes, SoftBodySet, SoftBodyTearEvent
 use rot_scene::component_scene::{
     Component, ComponentScene, JointKind, ObjectHierarchy, ObjectNode,
 };
+use rot_scene::physics_material::{collider_surface, ColliderSurface, CombineRule};
 use rot_scene::physics_settings::{LayerAssignment, PhysicsSettings};
 use rot_scene::{ColliderRole, ResolvedShape, RigidBodyType, Transform};
 
@@ -92,6 +93,7 @@ pub(crate) enum CastShapeSpec {
     Capsule {
         radius: f64,
         half_height: f64,
+        rotation: [f64; 3],
     },
 }
 
@@ -308,9 +310,12 @@ pub(crate) struct PhysicsState {
     /// Whether a Dynamic body sits under another Dynamic body, so the
     /// write-back must pose children from their parents' new poses.
     chained_dynamic: bool,
-    /// Objects with an enabled Water whose Buoyancy is above 0. See
-    /// `physics_water.rs`.
+    /// Objects with a Water, whatever its Buoyancy, so raising Buoyancy
+    /// during Play lifts bodies on the next tick. See `physics_water.rs`.
     waters: Vec<usize>,
+    /// Objects with a Force Volume and the values scripts set. See
+    /// `physics_force_volume.rs`.
+    force_volumes: force_volume::ForceVolumes,
     /// One per enabled Vehicle on a Dynamic body. See `physics_vehicle.rs`.
     vehicles: Vec<vehicle::VehicleSlot>,
     component_to_vehicle: HashMap<String, usize>,
@@ -365,6 +370,7 @@ impl Clone for PhysicsState {
             driven_count: self.driven_count,
             chained_dynamic: self.chained_dynamic,
             waters: self.waters.clone(),
+            force_volumes: self.force_volumes.clone(),
             vehicles: self.vehicles.clone(),
             component_to_vehicle: self.component_to_vehicle.clone(),
             one_way: self.one_way.clone(),
@@ -450,6 +456,29 @@ fn mesh_pose_and_transform(world: DMat4, rotation: DQuat, offset: [f32; 3]) -> (
     )
 }
 
+/// A Polygon collider as one convex prism, or a compound of them for a
+/// concave outline.
+pub(crate) fn polygon_shape(shape: &ResolvedShape) -> Option<SharedShape> {
+    let mut prisms = shape
+        .polygon_prisms()
+        .into_iter()
+        .map(|corners| {
+            let points: Vec<_> = corners.into_iter().map(Vector::from_array).collect();
+            SharedShape::convex_hull(&points)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    match prisms.len() {
+        0 => None,
+        1 => prisms.pop(),
+        _ => Some(SharedShape::compound(
+            prisms
+                .into_iter()
+                .map(|prism| (Pose::IDENTITY, prism))
+                .collect(),
+        )),
+    }
+}
+
 fn locked_axes(lock_translation: [bool; 3], lock_rotation: [bool; 3]) -> LockedAxes {
     let mut axes = LockedAxes::empty();
     if lock_translation[0] {
@@ -492,6 +521,42 @@ impl CollisionLayers<'_> {
     pub(crate) fn effective_layer(&self, object: &ObjectNode) -> u8 {
         self.settings.effective_layer(self.assignment(object))
     }
+}
+
+/// Rapier's rule for a Physics Material combine rule. Rapier, like Unity
+/// and Unreal, uses the higher of two different rules in this same order.
+pub(crate) fn combine_rule(rule: CombineRule) -> CoefficientCombineRule {
+    match rule {
+        CombineRule::Average => CoefficientCombineRule::Average,
+        CombineRule::Minimum => CoefficientCombineRule::Min,
+        CombineRule::Multiply => CoefficientCombineRule::Multiply,
+        CombineRule::Maximum => CoefficientCombineRule::Max,
+    }
+}
+
+/// What a collider's contacts use: its Physics Material when it names one,
+/// else its own values. A named file Play does not hold stops Play with an
+/// error naming the collider and the file.
+pub(crate) fn slot_surface(
+    scene: &ComponentScene,
+    slot: &ComponentColliderSlot,
+) -> Result<ColliderSurface, Diagnostic> {
+    collider_surface(
+        slot.friction,
+        slot.bounciness,
+        slot.material.as_deref(),
+        &scene.physics_materials,
+    )
+    .map_err(|message| {
+        Diagnostic::plain(
+            DiagnosticCode::InvalidAuthoring,
+            Phase::Setup,
+            &format!(
+                "Collider {} on {}: {message}",
+                slot.component_id, slot.owner_id
+            ),
+        )
+    })
 }
 
 fn layer_groups(object: &ObjectNode, layers: CollisionLayers<'_>) -> InteractionGroups {
@@ -615,7 +680,7 @@ impl PhysicsState {
                             snap_to_ground: *snap_to_ground,
                         });
                     }
-                    Component::Water(water) if water.buoyancy > 0.0 => waters.push(owner_index),
+                    Component::Water(_) => waters.push(owner_index),
                     Component::Vehicle(vehicle) => {
                         authored_vehicles.push(vehicle::VehicleAuthoring {
                             owner_index,
@@ -791,15 +856,29 @@ impl PhysicsState {
                         ResolvedShape::Mesh { .. } => {
                             unreachable!("mesh geometry is cooked separately")
                         }
+                        ResolvedShape::Polygon { .. } => {
+                            let Some(shape) = polygon_shape(&resolved.shape) else {
+                                return Err(Diagnostic::plain(
+                                    DiagnosticCode::InvalidOutput,
+                                    Phase::Setup,
+                                    &format!(
+                                        "{}: the polygon collider could not be built",
+                                        slot.component_id
+                                    ),
+                                ));
+                            };
+                            ColliderBuilder::new(shape)
+                        }
                     };
                     (pose, builder, None)
                 };
+            let surface = slot_surface(scene, slot)?;
             let mut cb = builder
                 .sensor(slot.collider.role == ColliderRole::Sensor)
-                .friction(f64::from(slot.friction))
-                .friction_combine_rule(CoefficientCombineRule::Min)
-                .restitution(f64::from(slot.bounciness))
-                .restitution_combine_rule(CoefficientCombineRule::Max)
+                .friction(f64::from(surface.friction))
+                .friction_combine_rule(combine_rule(surface.friction_combine))
+                .restitution(f64::from(surface.bounciness))
+                .restitution_combine_rule(combine_rule(surface.bounce_combine))
                 .active_events(active_events)
                 .collision_groups(layer_groups(&scene.objects[slot.owner_index], layers))
                 .user_data(slot.owner_index as u128);
@@ -1038,6 +1117,7 @@ impl PhysicsState {
             driven_count: 0,
             chained_dynamic,
             waters,
+            force_volumes: force_volume::ForceVolumes::of(scene),
             vehicles: Vec::new(),
             component_to_vehicle: HashMap::new(),
             one_way,
@@ -1309,54 +1389,7 @@ impl PhysicsState {
             return Err("shapecast requires finite origin and positive max_distance".into());
         }
         let unit = dir / len_sq.sqrt();
-        let (pose, shape_box): (Pose, Box<dyn Shape>) = match spec {
-            CastShapeSpec::Sphere { radius } => {
-                if !radius.is_finite() || !(0.001..=1_000.0).contains(&radius) {
-                    return Err("shapecast sphere radius must be finite in 0.001..=1000".into());
-                }
-                (
-                    Pose::from_translation(Vector::from_array(origin)),
-                    Box::new(Ball::new(radius)),
-                )
-            }
-            CastShapeSpec::Box {
-                half_extents,
-                rotation,
-            } => {
-                if !half_extents
-                    .iter()
-                    .all(|v| v.is_finite() && (0.001..=1_000.0).contains(v))
-                    || !rotation.iter().all(|v| v.is_finite())
-                {
-                    return Err("shapecast box half_extents and rotation must be valid".into());
-                }
-                let q = DQuat::from_euler(EulerRot::ZYX, rotation[2], rotation[1], rotation[0])
-                    .normalize();
-                (
-                    Pose::from_parts(
-                        Vector::from_array(origin),
-                        Rotation::from_array([q.x, q.y, q.z, q.w]),
-                    ),
-                    Box::new(Cuboid::new(Vector::from_array(half_extents))),
-                )
-            }
-            CastShapeSpec::Capsule {
-                radius,
-                half_height,
-            } => {
-                if !radius.is_finite()
-                    || !(0.001..=1_000.0).contains(&radius)
-                    || !half_height.is_finite()
-                    || !(0.0..=1_000.0).contains(&half_height)
-                {
-                    return Err("shapecast capsule radius and half_height must be valid".into());
-                }
-                (
-                    Pose::from_translation(Vector::from_array(origin)),
-                    Box::new(Capsule::new_y(half_height, radius)),
-                )
-            }
-        };
+        let (pose, shape_box) = overlap::query_shape(spec, origin, "shapecast")?;
 
         let predicate = |_, collider: &rapier3d_f64::geometry::Collider| query.allows(collider);
         let filter = query.rapier_filter(&predicate);
@@ -1563,6 +1596,7 @@ impl PhysicsState {
         };
         if let Some(prev) = previous {
             next.adopt_joint_motors(prev);
+            next.adopt_force_volumes(prev);
             let velocities: BTreeMap<String, ([f32; 3], [f32; 3])> = next
                 .body_slots
                 .iter()
@@ -1759,24 +1793,30 @@ impl PhysicsState {
         Ok(())
     }
 
-    pub(crate) fn set_collider_material(
-        &mut self,
-        component_id: &str,
-        friction: f32,
-        bounciness: f32,
-    ) {
+    pub(crate) fn set_collider_material(&mut self, component_id: &str, surface: ColliderSurface) {
         let Some(&handle) = self.component_to_collider.get(component_id) else {
             return;
         };
         let Some(collider) = self.world.colliders.get_mut(handle) else {
             return;
         };
-        let (friction, bounciness) = (f64::from(friction), f64::from(bounciness));
-        if (collider.friction(), collider.restitution()) == (friction, bounciness) {
+        let (friction, bounciness) = (f64::from(surface.friction), f64::from(surface.bounciness));
+        let rules = (
+            combine_rule(surface.friction_combine),
+            combine_rule(surface.bounce_combine),
+        );
+        if (collider.friction(), collider.restitution()) == (friction, bounciness)
+            && (
+                collider.friction_combine_rule(),
+                collider.restitution_combine_rule(),
+            ) == rules
+        {
             return;
         }
         collider.set_friction(friction);
         collider.set_restitution(bounciness);
+        collider.set_friction_combine_rule(rules.0);
+        collider.set_restitution_combine_rule(rules.1);
         // Invalidate Rapier's cached solver contacts while reusing the cooked geometry.
         collider.set_shape(collider.shared_shape().clone());
     }
@@ -2169,6 +2209,9 @@ impl PhysicsState {
             for handle in self.bodies_with_forces.drain(..) {
                 if let Some(body) = self.world.bodies.get_mut(handle) {
                     body.reset_forces(false);
+                    // Water adds torque too; without this it piled up tick
+                    // after tick.
+                    body.reset_torques(false);
                 }
             }
         }
@@ -2361,12 +2404,20 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
     joint
 }
 
+#[path = "physics_force_volume.rs"]
+pub(crate) mod force_volume;
+#[path = "physics_ground.rs"]
+mod ground;
 #[path = "physics_net.rs"]
 mod net;
 #[path = "physics_one_way.rs"]
 pub(crate) mod one_way;
+#[path = "physics_overlap.rs"]
+pub(crate) mod overlap;
 #[path = "physics_ragdoll.rs"]
 pub(crate) mod ragdoll;
+#[path = "physics_sound.rs"]
+mod sound;
 #[path = "physics_vehicle.rs"]
 pub(crate) mod vehicle;
 #[path = "physics_water.rs"]
@@ -2374,11 +2425,20 @@ mod water;
 pub(crate) use net::BodyVelocity;
 
 #[cfg(test)]
+#[path = "audio_occlusion_tests.rs"]
+mod audio_occlusion_tests;
+#[cfg(test)]
+#[path = "physics_material_tests.rs"]
+mod material_tests;
+#[cfg(test)]
 #[path = "physics_mesh_tests.rs"]
 mod mesh_tests;
 #[cfg(test)]
 #[path = "physics_one_way_tests.rs"]
 mod one_way_tests;
+#[cfg(test)]
+#[path = "physics_overlap_tests.rs"]
+mod overlap_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -2423,6 +2483,9 @@ pub(crate) mod tests {
             gravity: None,
             shadow_distance: None,
             wind: None,
+            baked_lighting: None,
+            lightmap_texels_per_metre: None,
+            physics_materials: Default::default(),
         }
     }
 
@@ -2455,6 +2518,7 @@ pub(crate) mod tests {
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
                     one_way: None,
+                    material: None,
                 },
             },
         ];
@@ -4019,6 +4083,7 @@ return {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         });
         pair.components.push(ComponentInstance {
@@ -4033,6 +4098,7 @@ return {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         });
         pair.components.push(ComponentInstance {

@@ -19,34 +19,48 @@ mod component_animation;
 mod component_animator_blend_pad;
 mod component_animator_layers;
 mod component_animator_motion;
+mod component_animator_rows;
 mod component_behavior_tree;
 #[cfg(any(target_os = "linux", windows))]
 mod component_build;
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) use component_build::{build_project_with, installed_player, ProjectBuild};
+mod component_camera_area;
 mod component_chase_camera;
+mod component_confine;
 mod component_field;
+mod component_follow_2d;
+mod component_force_volume;
+mod component_group_fit;
 mod component_help;
 mod component_history_label;
 mod component_inspector;
 mod component_light_probe;
+mod component_light_probe_volume;
 mod component_live;
 mod component_lod;
+mod component_look_at;
 mod component_material_graph;
 mod component_menu;
 mod component_multi;
+mod component_path;
 mod component_reflection_probe;
 mod component_root_motion;
 mod component_shadows;
+mod component_target_group;
 mod component_two_bone_ik;
 mod component_vehicle;
 mod component_view;
 mod component_workspace;
 mod connection;
 mod display_ui;
+mod documentation;
+#[cfg(any(target_os = "linux", windows))]
+mod extra_players;
 mod frame_debugger;
 #[cfg(test)]
 mod gpu_shutdown_tests;
+mod graph_canvas;
 mod hud_commands;
 mod hud_interaction;
 mod lighting_viewport;
@@ -108,6 +122,8 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "scene_reflection_probe_bake",
     #[cfg(any(target_os = "linux", windows))]
     "scene_light_probe_bake",
+    #[cfg(any(target_os = "linux", windows))]
+    "scene_lighting_bake",
     "viewport_capture_start",
     "viewport_capture_inspect",
     "viewport_capture_pick",
@@ -124,6 +140,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "behavior_runtime_inspect",
     "editor_profiler_inspect",
     "behavior_runtime_state",
+    "behavior_runtime_variables",
     "behavior_runtime_reset",
     "behavior_runtime_play",
     "behavior_runtime_pause",
@@ -165,6 +182,9 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "project_timeline_inspect",
     "project_timeline_create",
     "project_timeline_edit",
+    "project_material_function_inspect",
+    "project_material_function_create",
+    "project_material_function_edit",
     "project_player_edit",
     "project_sorting_layers_set",
     "project_game_variables_set",
@@ -882,6 +902,10 @@ impl SceneEditor {
             next.connection_incarnation = self.connection_incarnation.clone();
             next.ai_listen = self.ai_listen;
             next.ai_trust.consent = self.ai_trust.consent.clone();
+            #[cfg(any(target_os = "linux", windows))]
+            {
+                next.ai_trust.sessions = std::mem::take(&mut self.ai_trust.sessions);
+            }
             next.ai_trust.store.clone_from(&self.ai_trust.store);
             next.retired_connection_receipts =
                 std::mem::take(&mut self.retired_connection_receipts);
@@ -945,8 +969,10 @@ struct Host {
 impl Host {
     fn begin_component_close(&mut self, ctx: &egui::Context) {
         #[cfg(any(target_os = "linux", windows))]
-        if let Some(component) = &self.editor.component {
+        if let Some(component) = &mut self.editor.component {
             component.cancel_build_for_retirement();
+            // Play's extra game windows close with the editor.
+            component.end_extra_players();
         }
         #[cfg(any(unix, windows))]
         self.disconnect_adapter();
@@ -965,6 +991,16 @@ impl Host {
 
 impl eframe::App for Host {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // A hidden test window never has the desktop's focus, and the Game
+        // view and shortcuts ignore input without it. An inspection build
+        // started with ROT_EDITOR_DRIVEN_FOCUS counts as focused, so driven
+        // events reach them.
+        #[cfg(feature = "inspection")]
+        if std::env::var_os("EGUI_INSPECTION").is_some()
+            && std::env::var_os("ROT_EDITOR_DRIVEN_FOCUS").is_some()
+        {
+            raw.focused = true;
+        }
         if let Some(component) = &mut self.editor.component {
             component.input_raw_focus(ctx, raw);
         }
@@ -1050,6 +1086,7 @@ impl eframe::App for Host {
                 }
                 if let Some(component) = &mut self.editor.component {
                     component.arm_profile_frame(frame_id);
+                    component.service_memory_snapshot(ui.ctx());
                 }
             }
             if to_hub || close || self.editor.recovery.open || self.component_replacement_pending()
@@ -1102,34 +1139,33 @@ pub fn run(path: PathBuf) -> Result<(), String> {
     }
 }
 
+/// The editor windows' application id; popped-out panes share it.
+fn editor_app_id() -> String {
+    // Inspection-only isolation for an adapter-launched native child:
+    // compositor exec rules do not follow an adapter's descendants.
+    #[cfg(feature = "inspection")]
+    if std::env::var_os("EGUI_INSPECTION").is_some() {
+        if let Some(id) = std::env::var("EGUI_INSPECTION_APP_ID").ok().filter(|id| {
+            id.starts_with("org.rot.editor.test-")
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        }) {
+            return id;
+        }
+    }
+    "org.rot.editor".into()
+}
+
 fn scene_native_options() -> eframe::NativeOptions {
     let mut setup = WgpuSetupCreateNew::without_display_handle();
     setup.instance_descriptor.backends = wgpu::Backends::VULKAN;
     rot_render::configure_setup(&mut setup);
     eframe::NativeOptions {
-        viewport: {
-            let viewport = egui::ViewportBuilder::default()
-                .with_inner_size([1280., 800.])
-                .with_app_id("org.rot.editor")
-                .with_icon(rot_render::window_icon());
-            // Inspection-only isolation for an adapter-launched native child:
-            // compositor exec rules do not follow an adapter's descendants.
-            #[cfg(feature = "inspection")]
-            let viewport = if std::env::var_os("EGUI_INSPECTION").is_some() {
-                std::env::var("EGUI_INSPECTION_APP_ID")
-                    .ok()
-                    .filter(|id| {
-                        id.starts_with("org.rot.editor.test-")
-                            && id
-                                .bytes()
-                                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
-                    })
-                    .map_or(viewport.clone(), |id| viewport.with_app_id(id))
-            } else {
-                viewport
-            };
-            viewport
-        },
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1280., 800.])
+            .with_app_id(editor_app_id())
+            .with_icon(rot_render::window_icon()),
         renderer: eframe::Renderer::Wgpu,
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
             wgpu_setup: WgpuSetup::CreateNew(setup),

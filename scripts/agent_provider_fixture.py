@@ -17,6 +17,13 @@ import tomllib
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp_smoke import Adapter
 
+GOAL_PROMPT = "Make a counting game."
+GOAL_DONE = "Verified a committed press."
+BRIEF_PROMPT = "Make an original poker-inspired card game."
+BRIEF_RULES = "Deal five cards, discard twice, score pairs with one bonus."
+BRIEF_LOOK = "Paper cards, pointer and keyboard controls, sliding deals."
+BRIEF_ROUND = "Play a round, see the result and restart."
+BRIEF_DONE = "Started the agreed round."
 FIRST_PROMPT = "Move Marker a quarter unit."
 STOP_PROMPT = "Move Marker three quarters of a unit."
 FINAL_PROMPT = "Move Marker half a unit and show me Game."
@@ -48,8 +55,15 @@ BUILD_CHECK_REPLY = "The build finished and Counter is still open."
 BUILD_REPLY = "Open Review Build Request in Agent to choose a build folder."
 FAULT_SOURCE = "Assets/Marker.lua"
 FAULT_MARKER = "Counter Marker smoke fault"
+LUA_TYPO_FIXED = b"pcall("
+LUA_TYPO = b"pcal("
+LUA_TYPO_NAME = "'pcal'"
 FAULT_PROMPT = "Explain the attached Marker runtime fault from the current Play run."
 FAULT_REPLY = "The Marker runtime diagnostic matches the attached Console fault."
+LUA_AUTO_PROMPT = "Add an explanatory comment to Marker.lua."
+LUA_AUTO_DONE = "Confirmed the new Marker import."
+LUA_STAGED_PROMPT = "Propose a comment for review on Marker.lua."
+LUA_STAGED_DONE = "Marker is ready for review."
 LUA_REPAIR_PROMPT = "Prepare the smallest repair for this Lua fault in the editor's review."
 LUA_REPAIR_REPLY = "The Marker repair is awaiting creator review."
 LUA_REVIEW = "Review Lua Change"
@@ -241,22 +255,55 @@ def panel_call(client, name, arguments=None):
     return reply["result"]
 
 
+def verify_goal(client, guards):
+    def operate(action, **args):
+        queued = panel_call(client, f"behavior_runtime_{action}", {**guards, **args})
+        deadline = time.monotonic() + 16
+        while time.monotonic() < deadline:
+            state = panel_call(client, "behavior_runtime_inspect", {"operation_id": queued["operation_id"]})
+            op = state["operation"]
+            if op and op["state"] not in {"pending", "unverified"} and not state["busy"]:
+                assert op["state"] == "completed" and state["diagnostic"] is None, op
+                return state
+            time.sleep(.08)
+        raise AssertionError("Counter step did not settle")
+
+    def read(state):
+        return panel_call(client, "rot_tools", {"action": "call", "name": "behavior_runtime_variables",
+            "arguments": {**guards, "expected_run_id": state["frame_run_id"], "expected_tick": state["tick"],
+                          "expected_commit_revision": state["commit_revision"], "variable": "presses"}})
+
+    state = operate("reset")
+    before = read(state)
+    assert before["value"] == 0 and not before["goal_verified"], before
+    inputs = state["input"]
+    state = operate("step", expected_run_id=state["run_id"], expected_tick=state["tick"],
+                    expected_map_identity=inputs["map_identity"], expected_input_epoch=inputs["epoch"],
+                    input_frame={"press": {"type": "button", "held": True, "pressed": True, "released": False}})
+    after = read(state)
+    assert after["value"] == 1 and after["goal_verified"] and after["end_turn"], after
+
+
 def inspect_and_move(rot, delta, image_path=None):
     with panel_client(rot) as client:
-        state = panel_call(client, "scene_inspect")
-        assert state["scene_id"] == "button-counter"
-        marker = next(item for item in state["objects"] if item["id"] == "marker")
-        transform = marker["transform"]
-        transform["translation"][0] += delta
-        result = panel_call(client, "scene_transform", {
-            "object_id": "marker", "transform": transform,
-            "expected_session_token": state["session_token"], "expected_revision": state["revision"],
-        })
-        assert result["transform"] == transform
-        if image_path is not None:
-            emit("item.started", item={"type": "mcp_tool_call", "server": "rot",
-                                       "tool": "viewport_screenshot"})
-            image_path.write_bytes(capture_game(client))
+        move_marker(client, delta, image_path)
+
+
+def move_marker(client, delta, image_path=None):
+    state = panel_call(client, "scene_inspect")
+    assert state["scene_id"] == "button-counter"
+    marker = next(item for item in state["objects"] if item["id"] == "marker")
+    transform = marker["transform"]
+    transform["translation"][0] += delta
+    result = panel_call(client, "scene_transform", {
+        "object_id": "marker", "transform": transform,
+        "expected_session_token": state["session_token"], "expected_revision": state["revision"],
+    })
+    assert result["transform"] == transform
+    if image_path is not None:
+        emit("item.started", item={"type": "mcp_tool_call", "server": "rot",
+                                   "tool": "viewport_screenshot"})
+        image_path.write_bytes(capture_game(client))
 
 
 def request_reveal(rot, request):
@@ -421,7 +468,7 @@ def propose_lua_repair(rot, directory, instructions, context):
     fault = context["script_fault"]
     assert context["scene"] == "counter.scene.json"
     assert fault["source"] == expected["source"] and fault["line"] == expected["line"]
-    assert "'buton'" in fault["message"] and "'buton'" not in instructions
+    assert LUA_TYPO_NAME in fault["message"] and LUA_TYPO_NAME not in instructions
     receipt_path = directory / "lua-proposal-id"
     previous_id = receipt_path.read_text(encoding="utf-8") if receipt_path.is_file() else None
     source = expected["source"]
@@ -432,11 +479,11 @@ def propose_lua_repair(rot, directory, instructions, context):
         assert observed["source_digest"] == source["accepted_hash"] and observed["next_offset"] is None
         original = observed["text"].encode("utf-8")
         assert sha256(original).hexdigest() == source["accepted_hash"]
-        assert original.count(b"host.buton(") == 1
-        typo = original.index(b"host.buton(")
+        assert original.count(LUA_TYPO) == 1
+        typo = original.index(LUA_TYPO)
         assert original[:typo].count(b"\n") + 1 == fault["line"]
-        offset = typo + len(b"host.but")
-        assert sha256(original[:offset] + b"t" + original[offset:]).hexdigest() == expected["repaired_hash"]
+        offset = typo + len(LUA_TYPO) - 1
+        assert sha256(original[:offset] + b"l" + original[offset:]).hexdigest() == expected["repaired_hash"]
         request = {"action": "call", "name": LUA_PROPOSE}
         guards = {
             "asset_id": observed["asset_id"], "expected_session_token": observed["session_token"],
@@ -455,7 +502,7 @@ def propose_lua_repair(rot, directory, instructions, context):
                 assert rejected.get("ok") is False and "result" not in rejected
                 assert rejected["error"]["code"] == code
         receipt = panel_call(client, "rot_tools", {
-            **request, "arguments": {**guards, "start": offset, "end": offset, "text": "t"},
+            **request, "arguments": {**guards, "start": offset, "end": offset, "text": "l"},
         })
         assert receipt["status"] == "awaiting_review" and receipt["asset_id"] == source["asset_id"]
         assert receipt["source"] == FAULT_SOURCE and receipt["review"] == f"Agent → {LUA_REVIEW}"
@@ -714,6 +761,67 @@ def main():
         instructions, context = sys.stdin.buffer.read().decode("utf-8").split("\n", 1)
         context = json.loads(context)
         request = context["request"]
+        if request == GOAL_PROMPT:
+            stage = "checking the counter goal"
+            with panel_client(rot) as client:
+                scene = panel_call(client, "scene_inspect")
+                guards = {"expected_session_token": scene["session_token"],
+                          "expected_revision": scene["revision"]}
+                if "brief" not in context:
+                    panel_call(client, "rot_tools", {"action": "call", "name": "agent_brief_request",
+                        "arguments": {**guards, "mechanics": ["Count presses", "Race the clock"],
+                            "presentation": ["Space and click", "Gamepad"],
+                            "milestones": ["Count one press", "Finish a race"],
+                            "checks": [{"milestone": 1, "variable": "presses", "button": "press",
+                                        "before": 0, "after": 1}]}})
+                    reply = "Choose a counting game."
+                elif context.get("recovery"):
+                    assert context["milestone"] == 1 and not context["verified"]
+                    verify_goal(client, guards)
+                    reply = GOAL_DONE
+                else:
+                    reply = "I’ll build that."
+            emit("item.completed", item={"type": "agent_message", "text": reply})
+            emit("turn.completed")
+            return 0
+        if request == BRIEF_PROMPT:
+            stage = "requesting the game brief"
+            assert context["authoring_guides"] and ("agent_brief_request" in instructions or "brief" in context)
+            if "brief" in context:
+                stage = "checking answers and executing"
+                assert context["brief"] == {
+                    "scope": "full_game", "scope_notes": "No campaign",
+                    "mechanics": BRIEF_RULES, "presentation": BRIEF_LOOK,
+                    "checks": [], "creator_review": False,
+                    "milestones": [BRIEF_ROUND, "Try three opponents.", "Win the tournament."],
+                }
+                with panel_client(rot) as client:
+                    move_marker(client, .25)
+                    scene = panel_call(client, "scene_inspect")
+                    panel_call(client, "rot_tools", {"action": "call", "name": "agent_goal_progress",
+                        "arguments": {"expected_session_token": scene["session_token"],
+                                      "expected_revision": scene["revision"], "action": "review",
+                                      "step": "Check the movement", "next": "Try the controls."}})
+                reply = BRIEF_DONE
+            else:
+                with panel_client(rot) as client:
+                    scene = panel_call(client, "scene_inspect")
+                    guards = {"expected_session_token": scene["session_token"],
+                              "expected_revision": scene["revision"]}
+                    result = panel_call(client, "rot_tools", {
+                        "action": "call", "name": "agent_brief_request",
+                        "arguments": {**guards, "mechanics": [BRIEF_RULES, "Draw to a target."],
+                                      "presentation": [BRIEF_LOOK, "Neon cards and quick cuts."],
+                                      "milestones": [BRIEF_ROUND, "Try three opponents.", "Win the tournament."]},
+                    })
+                    assert result["status"] == "awaiting_answers"
+                    refusal = client.call("scene_rename", {**guards, "object_id": "marker",
+                                                          "name": "Too early"})["structuredContent"]
+                    assert refusal["error"]["code"] == "awaiting_answers", refusal
+                reply = "Choose how the first round should play."
+            emit("item.completed", item={"type": "agent_message", "text": reply})
+            emit("turn.completed")
+            return 0
         if request in (REVEAL_OBJECT_PROMPT, REVEAL_ASSET_PROMPT):
             stage = "requesting a creator reveal through the stock adapter"
             reply = request_reveal(rot, request)
@@ -790,6 +898,25 @@ def main():
             stage = "checking the attached Lua fault against a native runtime read"
             inspect_fault(rot, directory, instructions, context)
             emit("item.completed", item={"type": "agent_message", "text": FAULT_REPLY})
+            emit("turn.completed")
+            return 0
+        if request in (LUA_AUTO_PROMPT,LUA_STAGED_PROMPT):
+            stage = "validating a docked Lua edit"
+            with panel_client(rot) as client:
+                observed = panel_call(client, "rot_tools", {"action": "call", "name": LUA_INSPECT,
+                    "arguments": {"asset_id": REVEAL_ASSET_ID}})
+                text = "-- Marker test\n" + observed["text"]
+                receipt = panel_call(client, "rot_tools", {"action": "call", "name": LUA_PROPOSE,
+                    "arguments": {"asset_id": REVEAL_ASSET_ID, "expected_session_token": observed["session_token"],
+                                  "expected_revision": observed["revision"], "expected_asset_revision": observed["asset_revision"],
+                                  "expected_source_digest": observed["source_digest"], "text": text}})
+                if request == LUA_AUTO_PROMPT:
+                    assert receipt["status"] == "applied" and receipt["source_digest"] == sha256(text.encode()).hexdigest()
+                    reply = LUA_AUTO_DONE
+                else:
+                    assert receipt["status"] == "awaiting_review"
+                    reply = LUA_STAGED_DONE
+            emit("item.completed", item={"type": "agent_message", "text": reply})
             emit("turn.completed")
             return 0
         if request == LUA_REPAIR_PROMPT:

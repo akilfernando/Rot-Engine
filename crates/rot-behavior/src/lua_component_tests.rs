@@ -38,6 +38,9 @@ pub(super) fn empty_component_scene(id: &str) -> ComponentScene {
         gravity: None,
         shadow_distance: None,
         wind: None,
+        baked_lighting: None,
+        lightmap_texels_per_metre: None,
+        physics_materials: Default::default(),
     }
 }
 
@@ -2322,6 +2325,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
             output: None,
             view: CameraView::transform_perspective(60.0),
             post_processing: Default::default(),
+            hidden_layers: 0,
         },
     });
     scene.objects.push(cam);
@@ -2458,7 +2462,7 @@ fn component_sandbox_blocks_unsafe_globals_and_library_mutation() {
         return {
             on_start = function(t, p, host)
                 if io or os or debug or package or load or loadfile or dofile
-                    or pcall or xpcall or _G or setmetatable or getmetatable
+                    or xpcall or not pcall or _G or setmetatable or getmetatable
                     or not math.random or not math.randomseed or string.dump
                 then
                     host.warn("leak")
@@ -3322,6 +3326,7 @@ fn lua_camera_switch_blends_moving_endpoints_and_commits_only_on_success() {
                 view: CameraView::transform_perspective(fov),
                 priority,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
         scene.objects.push(object);
@@ -3868,6 +3873,7 @@ fn time_scale_zero_freezes_updates_and_rigid_bodies_but_unscaled_wait_resumes_pl
                 friction: 0.5,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         },
     ]);
@@ -4469,6 +4475,7 @@ fn lua_camera_switch_uses_destination_viewport_and_ignores_auxiliary_priority() 
                 priority,
                 output,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
         scene.objects.push(object);

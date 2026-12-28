@@ -1,5 +1,6 @@
 //! `Tilemap:get_cell(x, y)`, `Tilemap:set_cell(x, y, tile)` and
-//! `Tilemap:set_cells(x0, y0, x1, y1, tile)` from Lua.
+//! `Tilemap:set_cells(x0, y0, x1, y1, tile)` from Lua. Each takes a layer
+//! name last; without one it uses the first layer.
 //!
 //! Changes are staged like other script writes and applied at the end of
 //! the tick: every Tilemap a tick changed is rebuilt once, picture and
@@ -18,39 +19,52 @@ pub(super) struct TilemapHandle {
 
 impl UserData for TilemapHandle {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method("get_cell", |lua, handle, (x, y): (i64, i64)| {
-            let snapshot = current_callback(lua)?;
-            let tilemap = find(&snapshot, handle)?;
-            let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
-                return Ok(0);
-            };
-            // This tick's own changes read back before they are applied.
-            let staged = snapshot
-                .writes
-                .borrow()
-                .tiles
-                .get(&handle.id)
-                .and_then(|edits| {
-                    edits
-                        .iter()
-                        .rev()
-                        .find(|&&(cx, cy, _)| (cx, cy) == (x, y))
-                        .map(|&(_, _, tile)| tile)
-                });
-            Ok(staged.unwrap_or_else(|| tilemap.cell(x, y)))
-        });
+        methods.add_method(
+            "get_cell",
+            |lua, handle, (x, y, layer): (i64, i64, Option<LuaString>)| {
+                let snapshot = current_callback(lua)?;
+                let tilemap = find(&snapshot, handle)?;
+                let layer = layer_index(tilemap, "get_cell", layer)?;
+                let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+                    return Ok(0);
+                };
+                // This tick's own changes read back before they are applied.
+                let staged = snapshot
+                    .writes
+                    .borrow()
+                    .tiles
+                    .get(&handle.id)
+                    .and_then(|edits| {
+                        edits
+                            .iter()
+                            .rev()
+                            .find(|&&(l, cx, cy, _)| (l, cx, cy) == (layer, x, y))
+                            .map(|&(_, _, _, tile)| tile)
+                    });
+                Ok(staged.unwrap_or_else(|| tilemap.cell(layer, x, y)))
+            },
+        );
         methods.add_method(
             "set_cell",
-            |lua, handle, (x, y, tile): (Value, Value, Value)| {
+            |lua, handle, (x, y, tile, layer): (Value, Value, Value, Option<LuaString>)| {
                 let [x, y, tile] = [("x", x), ("y", y), ("tile", tile)]
                     .map(|(name, value)| whole("set_cell", name, value));
                 let (x, y) = (x?, y?);
-                stage(lua, handle, "set_cell", [x, y, x, y], tile?)
+                stage(lua, handle, "set_cell", [x, y, x, y], tile?, layer)
             },
         );
         methods.add_method(
             "set_cells",
-            |lua, handle, (x0, y0, x1, y1, tile): (Value, Value, Value, Value, Value)| {
+            |lua,
+             handle,
+             (x0, y0, x1, y1, tile, layer): (
+                Value,
+                Value,
+                Value,
+                Value,
+                Value,
+                Option<LuaString>,
+            )| {
                 let [x0, y0, x1, y1, tile] = [
                     ("x0", x0),
                     ("y0", y0),
@@ -59,7 +73,7 @@ impl UserData for TilemapHandle {
                     ("tile", tile),
                 ]
                 .map(|(name, value)| whole("set_cells", name, value));
-                stage(lua, handle, "set_cells", [x0?, y0?, x1?, y1?], tile?)
+                stage(lua, handle, "set_cells", [x0?, y0?, x1?, y1?], tile?, layer)
             },
         );
     }
@@ -85,6 +99,18 @@ fn find<'a>(
         .ok_or_else(|| mlua::Error::runtime("Tilemap is unavailable"))
 }
 
+/// The layer a call names, or the first; an unknown name is refused.
+fn layer_index(
+    tilemap: &rot_scene::tilemap::Tilemap,
+    call: &str,
+    layer: Option<LuaString>,
+) -> mlua::Result<usize> {
+    let name = layer.as_ref().map(LuaString::to_str).transpose()?;
+    tilemap
+        .layer_index(name.as_deref())
+        .map_err(|error| mlua::Error::runtime(format!("{call}: {error}")))
+}
+
 /// A whole number argument, refused by name otherwise.
 fn whole(call: &str, name: &str, value: Value) -> mlua::Result<i64> {
     let number = match value {
@@ -102,9 +128,11 @@ fn stage(
     call: &str,
     [x0, y0, x1, y1]: [i64; 4],
     tile: i64,
+    layer: Option<LuaString>,
 ) -> mlua::Result<()> {
     let snapshot = current_callback(lua)?;
     let tilemap = find(&snapshot, handle)?;
+    let layer = layer_index(tilemap, call, layer)?;
     let (width, height) = (i64::from(tilemap.width), i64::from(tilemap.height));
     for (x, y) in [(x0, y0), (x1, y1)] {
         if !(0..width).contains(&x) || !(0..height).contains(&y) {
@@ -137,7 +165,7 @@ fn stage(
         .tiles
         .entry(handle.id.clone())
         .or_default()
-        .extend((bottom..=top).flat_map(|y| (left..=right).map(move |x| (x, y, tile))));
+        .extend((bottom..=top).flat_map(|y| (left..=right).map(move |x| (layer, x, y, tile))));
     Ok(())
 }
 

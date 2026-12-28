@@ -36,8 +36,8 @@ pub use session::{ComponentSave, PreparedComponentSave};
 #[path = "component_prefab.rs"]
 mod prefab;
 pub use prefab::{
-    PrefabFields, PrefabInstance, PrefabPart, PrefabProperty, PrefabSource, RuntimePrefab,
-    RuntimePrefabInstance,
+    component_field, names_scene_ids, PrefabFields, PrefabInstance, PrefabPart, PrefabProperty,
+    PrefabSource, RuntimePrefab, RuntimePrefabInstance,
 };
 #[path = "component_prefab_nesting.rs"]
 mod prefab_nesting;
@@ -115,6 +115,10 @@ pub struct ComponentScene {
     /// as clips are. A saved scene names them by ID and holds none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub timeline_sequences: BTreeMap<String, crate::timeline_sequence::TimelineSequence>,
+    /// Physics Material files by asset ID, embedded for Play, Play Checks
+    /// and Build as clips are. A saved scene names them by ID and holds none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub physics_materials: BTreeMap<String, crate::physics_material::PhysicsMaterial>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub actions: ActionMap,
     #[serde(default, skip_serializing_if = "Hud::is_default")]
@@ -130,6 +134,13 @@ pub struct ComponentScene {
     /// The scene's Wind for Foliage with a Wind Response. None is calm.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wind: Option<crate::wind::Wind>,
+    /// Indirect light baked into the vertices of static Mesh Renderers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baked_lighting: Option<crate::baked_lighting::BakedLighting>,
+    /// Lightmap texels along each metre of baked scenery. None is
+    /// [`crate::baked_lighting::DEFAULT_TEXELS_PER_METRE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lightmap_texels_per_metre: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -231,6 +242,21 @@ pub struct TransformOrthographic {
     /// Turn toward an object every tick.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look_at: Option<CameraLookAt>,
+    /// Slide across and up to keep an object in view, for 2D games.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<crate::camera_follow_2d::CameraFollow2d>,
+    /// Ride a Path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<crate::camera_path::CameraPath>,
+    /// Draw from a position rounded to whole drawn pixels, so sprites and
+    /// tiles do not shimmer as the view scrolls. Drawing only: the camera's
+    /// position, what scripts read and what is saved are unchanged.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub snap_to_pixels: bool,
+    /// Keep the camera's position inside an object's box in Play. Boxed,
+    /// as most cameras have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confine: Option<Box<crate::camera_confine::CameraConfine>>,
 }
 
 impl TransformOrthographic {
@@ -241,6 +267,10 @@ impl TransformOrthographic {
             aspect_ratio,
             clip,
             look_at: None,
+            follow: None,
+            path: None,
+            snap_to_pixels: false,
+            confine: None,
         }
     }
 }
@@ -295,6 +325,13 @@ pub struct TransformPerspective {
     /// Turn toward an object every tick.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look_at: Option<CameraLookAt>,
+    /// Ride a Path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<crate::camera_path::CameraPath>,
+    /// Keep the camera's position inside an object's box in Play. Boxed,
+    /// as most cameras have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confine: Option<Box<crate::camera_confine::CameraConfine>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -347,6 +384,29 @@ impl TransformLens {
         match self {
             Self::Perspective(lens) => &mut lens.look_at,
             Self::Orthographic(lens) => &mut lens.look_at,
+        }
+    }
+
+    /// The Path the camera rides, for either projection.
+    pub fn path(&self) -> Option<&crate::camera_path::CameraPath> {
+        match self {
+            Self::Perspective(lens) => lens.path.as_ref(),
+            Self::Orthographic(lens) => lens.path.as_ref(),
+        }
+    }
+
+    pub fn path_mut(&mut self) -> &mut Option<crate::camera_path::CameraPath> {
+        match self {
+            Self::Perspective(lens) => &mut lens.path,
+            Self::Orthographic(lens) => &mut lens.path,
+        }
+    }
+
+    /// The 2D follow setting; orthographic views only.
+    pub fn follow(&self) -> Option<&crate::camera_follow_2d::CameraFollow2d> {
+        match self {
+            Self::Perspective(_) => None,
+            Self::Orthographic(lens) => lens.follow.as_ref(),
         }
     }
 
@@ -416,6 +476,8 @@ impl CameraView {
             aspect_ratio,
             clip,
             look_at: None,
+            path: None,
+            confine: None,
         }))
     }
 
@@ -454,6 +516,80 @@ impl CameraView {
         match self {
             Self::Transform(lens) => lens.look_at_mut().as_mut().map(|look| &mut look.target),
             Self::Orbit(_) | Self::ThirdPersonFollow(_) => None,
+        }
+    }
+
+    /// The object an orthographic Transform camera's 2D follow keeps in view.
+    pub fn follow_2d_target(&self) -> Option<&str> {
+        match self {
+            Self::Transform(lens) => lens.follow().map(|follow| follow.target.as_str()),
+            Self::Orbit(_) | Self::ThirdPersonFollow(_) => None,
+        }
+    }
+
+    pub fn follow_2d_target_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Transform(TransformLens::Orthographic(lens)) => {
+                lens.follow.as_mut().map(|follow| &mut follow.target)
+            }
+            _ => None,
+        }
+    }
+
+    /// The objects a Transform camera's Path part names: the path, then
+    /// its target.
+    pub fn path_objects(&self) -> impl Iterator<Item = &str> {
+        let path = match self {
+            Self::Transform(lens) => lens.path(),
+            Self::Orbit(_) | Self::ThirdPersonFollow(_) => None,
+        };
+        path.into_iter()
+            .flat_map(|path| std::iter::once(path.object.as_str()).chain(path.target.as_deref()))
+    }
+
+    pub fn path_objects_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        let path = match self {
+            Self::Transform(lens) => lens.path_mut().as_mut(),
+            Self::Orbit(_) | Self::ThirdPersonFollow(_) => None,
+        };
+        path.into_iter()
+            .flat_map(|path| std::iter::once(&mut path.object).chain(path.target.as_mut()))
+    }
+
+    /// The box the camera's position is held inside in Play, if any.
+    pub fn confine(&self) -> Option<&crate::camera_confine::CameraConfine> {
+        match self {
+            Self::Transform(TransformLens::Perspective(lens)) => lens.confine.as_deref(),
+            Self::Transform(TransformLens::Orthographic(lens)) => lens.confine.as_deref(),
+            Self::Orbit(view) => view.confine.as_deref(),
+            Self::ThirdPersonFollow(view) => view.confine.as_deref(),
+        }
+    }
+
+    pub fn confine_mut(&mut self) -> &mut Option<Box<crate::camera_confine::CameraConfine>> {
+        match self {
+            Self::Transform(TransformLens::Perspective(lens)) => &mut lens.confine,
+            Self::Transform(TransformLens::Orthographic(lens)) => &mut lens.confine,
+            Self::Orbit(view) => &mut view.confine,
+            Self::ThirdPersonFollow(view) => &mut view.confine,
+        }
+    }
+
+    /// The object whose box holds the camera, if any.
+    pub fn confine_object(&self) -> Option<&str> {
+        self.confine().map(|confine| confine.object.as_str())
+    }
+
+    pub fn confine_object_mut(&mut self) -> Option<&mut String> {
+        self.confine_mut()
+            .as_mut()
+            .map(|confine| &mut confine.object)
+    }
+
+    /// Clears a 2D follow; the camera stays where it was authored.
+    pub fn clear_follow_2d(&mut self) {
+        if let Self::Transform(TransformLens::Orthographic(lens)) = self {
+            lens.follow = None;
         }
     }
 
@@ -520,6 +656,9 @@ pub enum CameraSelectionReason {
     HighestPriority,
     PreferredTie,
     HierarchyTie,
+    /// A Camera Area holding its target shows this camera over every
+    /// priority while the game runs.
+    CameraArea,
 }
 
 #[derive(Clone, Copy)]
@@ -532,6 +671,12 @@ pub struct CameraSelection<'a> {
 }
 
 impl ComponentScene {
+    /// The lighting bake's Texels per Metre, or its default.
+    pub fn texels_per_metre(&self) -> u32 {
+        self.lightmap_texels_per_metre
+            .unwrap_or(crate::baked_lighting::DEFAULT_TEXELS_PER_METRE)
+    }
+
     /// Return the designated Camera's owner index, component and authored settings.
     pub fn designated_camera(&self) -> Option<(usize, &ComponentInstance, &CameraView)> {
         let id = self.gameplay_camera.as_deref()?;
@@ -551,6 +696,49 @@ impl ComponentScene {
     pub fn effective_camera(&self, hierarchy: &ObjectHierarchy) -> Option<(usize, &CameraView)> {
         self.camera_selection(hierarchy)
             .map(|camera| (camera.owner, camera.view))
+    }
+
+    /// The selection with `raised` shown over every priority, as a Camera
+    /// Area does, when it names an enabled gameplay camera; otherwise the
+    /// choice by priority.
+    pub fn camera_selection_raised(
+        &self,
+        hierarchy: &ObjectHierarchy,
+        raised: Option<&str>,
+    ) -> Option<CameraSelection<'_>> {
+        let raised = raised.and_then(|id| {
+            self.objects
+                .iter()
+                .enumerate()
+                .filter(|(owner, _)| hierarchy.effectively_enabled[*owner])
+                .flat_map(|(owner, object)| {
+                    object
+                        .components
+                        .iter()
+                        .map(move |component| (owner, component))
+                })
+                .find_map(|(owner, component)| match &component.kind {
+                    Component::Camera {
+                        view,
+                        priority,
+                        output,
+                        ..
+                    } if component.id == id
+                        && component.enabled
+                        && CameraOutput::is_primary(output.as_ref()) =>
+                    {
+                        Some(CameraSelection {
+                            owner,
+                            component,
+                            view,
+                            priority: *priority,
+                            reason: CameraSelectionReason::CameraArea,
+                        })
+                    }
+                    _ => None,
+                })
+        });
+        raised.or_else(|| self.camera_selection(hierarchy))
     }
 
     pub fn camera_selection(&self, hierarchy: &ObjectHierarchy) -> Option<CameraSelection<'_>> {
@@ -680,6 +868,10 @@ impl ComponentScene {
         if let Some(wind) = &self.wind {
             wind.validate()?;
         }
+        if let Some(baked) = &self.baked_lighting {
+            baked.validate()?;
+        }
+        crate::baked_lighting::validate_texels_per_metre(self.lightmap_texels_per_metre)?;
         if let Some(gravity) = self.gravity {
             if !gravity
                 .iter()
@@ -726,6 +918,12 @@ impl ComponentScene {
                 &hierarchy.parents,
                 &object_indices,
             )?;
+            crate::look_at::validate_look_at(
+                owner,
+                &self.objects,
+                &hierarchy.parents,
+                &object_indices,
+            )?;
             crate::vehicle::validate_vehicle(
                 owner,
                 &self.objects,
@@ -750,7 +948,15 @@ impl ComponentScene {
                     Component::AudioListener | Component::KeepAcrossScenes => {}
                     Component::AudioReverbZone(zone) => zone.validate(&component.id)?,
                     Component::PostProcessVolume(volume) => volume.validate(&component.id)?,
+                    Component::CameraArea(area) => area.validate(&component.id)?,
+                    Component::ForceVolume(volume) => volume.validate(&component.id)?,
                     Component::AnimationPlayer(player) => player.validate(&component.id)?,
+                    Component::Path(_) => {
+                        crate::path::validate_owner(owner, &object.components, &hierarchy.parents)?
+                    }
+                    Component::TargetGroup(_) => {
+                        crate::target_group::validate_owner(owner, object, &hierarchy.parents)?
+                    }
                     Component::ParticleSystem(system) => system.validate(&component.id)?,
                     Component::SpriteRenderer(sprite) => sprite.validate(&component.id)?,
                     Component::NavLink(link) => link.validate(&component.id)?,
@@ -775,10 +981,12 @@ impl ComponentScene {
                     | Component::Water(_)
                     | Component::Decal(_)
                     | Component::TwoBoneIk(_)
+                    | Component::LookAt(_)
                     | Component::Vehicle(_)
                     | Component::UiImage(_) => {}
                     Component::ReflectionProbe(probe) => probe.validate()?,
                     Component::LightProbe(probe) => probe.validate()?,
+                    Component::LightProbeVolume(volume) => volume.validate()?,
                     Component::Timeline(timeline) => timeline.validate(
                         &component.id,
                         &crate::timeline::SceneLookup {
@@ -905,13 +1113,57 @@ impl ComponentScene {
                                 component.id
                             )));
                         }
+                        if let Some(confine) = view.confine() {
+                            confine.validate(&component.id)?;
+                            if !object_indices.contains_key(confine.object.as_str()) {
+                                return Err(SceneError::Invalid(format!(
+                                    "Camera {} Confine To object {} is missing.",
+                                    component.id, confine.object
+                                )));
+                            }
+                        }
                         if let CameraView::Transform(lens) = view {
                             if let Some(look) = lens.look_at() {
                                 look.validate(&component.id)?;
+                                if let Some(fit) = &look.fit {
+                                    if matches!(lens, TransformLens::Orthographic(_)) {
+                                        return Err(SceneError::Invalid(format!(
+                                            "Camera {} Look At fits a perspective view; use Follow's Fit Group.",
+                                            component.id
+                                        )));
+                                    }
+                                    fit.validate(&component.id, crate::camera_fit::GroupFit::FOV)?;
+                                }
                                 if !object_indices.contains_key(look.target.as_str()) {
                                     return Err(SceneError::Invalid(format!(
                                         "Camera {} Look At target {} is missing.",
                                         component.id, look.target
+                                    )));
+                                }
+                            }
+                            if let Some(path) = lens.path() {
+                                // A missing path or target is not refused:
+                                // the camera holds still with one warning.
+                                path.validate(&component.id)?;
+                                if lens.follow().is_some() {
+                                    return Err(SceneError::Invalid(format!(
+                                        "Camera {} has a Path and Follow; choose one.",
+                                        component.id
+                                    )));
+                                }
+                            }
+                            if let Some(follow) = lens.follow() {
+                                follow.validate(&component.id)?;
+                                if lens.look_at().is_some() {
+                                    return Err(SceneError::Invalid(format!(
+                                        "Camera {} has Look At and Follow; choose one.",
+                                        component.id
+                                    )));
+                                }
+                                if !object_indices.contains_key(follow.target.as_str()) {
+                                    return Err(SceneError::Invalid(format!(
+                                        "Camera {} Follow target {} is missing.",
+                                        component.id, follow.target
                                     )));
                                 }
                             }
@@ -997,6 +1249,7 @@ impl ComponentScene {
                         shape,
                         friction,
                         bounciness,
+                        material,
                         ..
                     } => {
                         Collider {
@@ -1007,6 +1260,16 @@ impl ComponentScene {
                         }
                         .validate()?;
                         crate::collider::validate_collider_material(*friction, *bounciness)?;
+                        if material.as_deref().is_some_and(|id| {
+                            id.trim().is_empty()
+                                || id.len() > 256
+                                || id.chars().any(char::is_control)
+                        }) {
+                            return Err(SceneError::Invalid(format!(
+                                "collider {} needs a Physics Material asset ID or none",
+                                component.id
+                            )));
+                        }
                     }
                     Component::RigidBody {
                         body_type: _,
@@ -1168,7 +1431,49 @@ impl ComponentScene {
         if has_camera_outputs {
             crate::camera_output::ordered_outputs(self, &object_indices)?;
         }
+        self.validate_camera_areas(&object_indices)?;
         Ok(hierarchy)
+    }
+
+    /// A Camera Area names a Camera that can be the gameplay camera, and a
+    /// target object that exists.
+    fn validate_camera_areas(&self, objects: &HashMap<&str, usize>) -> Result<(), SceneError> {
+        let components = || self.objects.iter().flat_map(|object| &object.components);
+        for component in components() {
+            let Component::CameraArea(area) = &component.kind else {
+                continue;
+            };
+            if let Some(camera) = &area.camera {
+                let output = components().find_map(|other| match &other.kind {
+                    Component::Camera { output, .. } if &other.id == camera => Some(output),
+                    _ => None,
+                });
+                match output {
+                    None => {
+                        return Err(SceneError::Invalid(format!(
+                            "Camera Area {} camera {camera} is missing.",
+                            component.id
+                        )))
+                    }
+                    Some(output) if !CameraOutput::is_primary(output.as_ref()) => {
+                        return Err(SceneError::Invalid(format!(
+                            "Camera Area {} camera {camera} has an auxiliary output; choose a gameplay camera.",
+                            component.id
+                        )))
+                    }
+                    Some(_) => {}
+                }
+            }
+            if let Some(target) = &area.target {
+                if !objects.contains_key(target.as_str()) {
+                    return Err(SceneError::Invalid(format!(
+                        "Camera Area {} target {target} is missing.",
+                        component.id
+                    )));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn validate_render_resources(
@@ -1255,6 +1560,7 @@ impl ComponentScene {
                         friction: crate::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
                         one_way: None,
+                        material: None,
                     },
                 });
             }
@@ -1389,6 +1695,7 @@ impl ComponentScene {
                         output: None,
                         view: view.clone().into(),
                         post_processing: Default::default(),
+                        hidden_layers: 0,
                     },
                 }],
             });
@@ -1413,12 +1720,15 @@ impl ComponentScene {
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
             timeline_sequences: BTreeMap::new(),
+            physics_materials: BTreeMap::new(),
             actions: authoring.actions.clone(),
             hud: authoring.hud.clone(),
             gameplay_camera,
             gravity: None,
             shadow_distance: None,
             wind: None,
+            baked_lighting: None,
+            lightmap_texels_per_metre: None,
         };
         converted.validate()?;
         Ok(converted)
@@ -1475,7 +1785,9 @@ impl ComponentScene {
         refs
     }
 
-    /// Clip IDs required by active Animator components on effectively-enabled objects.
+    /// Clip IDs required by active Animator components on effectively-enabled
+    /// objects, and by the clips of active Timelines there, their Timeline
+    /// files' among them once embedded.
     pub fn active_animation_clip_ids(&self, hierarchy: &ObjectHierarchy) -> BTreeSet<&str> {
         let mut clips = BTreeSet::new();
         for component in self
@@ -1497,11 +1809,18 @@ impl ComponentScene {
                     clips.extend(sm.clip_ids());
                 }
             }
+            if let Component::Timeline(timeline) = &component.kind {
+                clips.extend(crate::timeline_sequence::timeline_clip_ids(
+                    timeline,
+                    &self.timeline_sequences,
+                ));
+            }
         }
         clips
     }
 
-    /// Clip IDs referenced by any Animator component in the scene (including disabled ones).
+    /// Clip IDs referenced by any Animator or Timeline component in the scene
+    /// (including disabled ones).
     pub fn all_animation_clip_ids(&self) -> BTreeSet<&str> {
         let mut clips = BTreeSet::new();
         for component in self.objects.iter().flat_map(|object| &object.components) {
@@ -1515,6 +1834,12 @@ impl ComponentScene {
                 if let Some(sm) = state_machine {
                     clips.extend(sm.clip_ids());
                 }
+            }
+            if let Component::Timeline(timeline) = &component.kind {
+                clips.extend(crate::timeline_sequence::timeline_clip_ids(
+                    timeline,
+                    &self.timeline_sequences,
+                ));
             }
         }
         clips.extend(
@@ -1816,7 +2141,85 @@ impl ComponentScene {
             );
             crate::camera_look_at::aim(world[index].w_axis.truncate(), point, rotation)
         });
-        lens.resolve_pose(world[index], aimed.unwrap_or(rotation))
+        // A 2D follow is centred on its target at once here; Play adds the
+        // dead zone, damping and look-ahead.
+        let placed = match lens {
+            TransformLens::Orthographic(ortho) => ortho
+                .follow
+                .as_ref()
+                .and_then(|follow| {
+                    let target = self
+                        .objects
+                        .iter()
+                        .position(|object| object.id == follow.target)?;
+                    Some(crate::camera_follow_2d::stopped_placement(
+                        ortho,
+                        follow,
+                        world[index],
+                        rotation,
+                        world[target].w_axis.truncate(),
+                    ))
+                })
+                .unwrap_or(world[index]),
+            TransformLens::Perspective(_) => world[index],
+        };
+        if let Some((eye, along)) = self.stopped_path_pose(lens, hierarchy, world, rotation) {
+            let mut placed = placed;
+            placed.w_axis = eye.extend(1.0);
+            let aimed = lens.look_at().and_then(|look| {
+                let target = self
+                    .objects
+                    .iter()
+                    .position(|object| object.id == look.target)?;
+                let point = look.aim_point(
+                    world[target].w_axis.truncate(),
+                    self.world_rotation(target, &hierarchy.parents),
+                );
+                crate::camera_look_at::aim(eye, point, along)
+            });
+            return lens.resolve_pose(placed, aimed.unwrap_or(along));
+        }
+        lens.resolve_pose(placed, aimed.unwrap_or(rotation))
+    }
+
+    /// Where a camera on a Path is outside Play, and its rotation facing
+    /// along the path: at the place nearest its target, or at Position.
+    /// `None` without a Path part or with a path too short to ride.
+    fn stopped_path_pose(
+        &self,
+        lens: &TransformLens,
+        hierarchy: &ObjectHierarchy,
+        world: &[DMat4],
+        rotation: glam::DQuat,
+    ) -> Option<(glam::DVec3, glam::DQuat)> {
+        let settings = lens.path()?;
+        let index_of = |id: &str| self.objects.iter().position(|object| object.id == id);
+        let owner = index_of(&settings.object)?;
+        let path =
+            self.objects[owner]
+                .components
+                .iter()
+                .find_map(|component| match &component.kind {
+                    Component::Path(path) if component.enabled => Some(*path),
+                    _ => None,
+                })?;
+        let points: Vec<_> =
+            crate::path::point_indices(owner, &hierarchy.parents, &hierarchy.effectively_enabled)
+                .into_iter()
+                .map(|index| world[index].w_axis.truncate())
+                .collect();
+        let table = crate::path::PathTable::build(&points, path)?;
+        let target = settings
+            .target
+            .as_deref()
+            .and_then(index_of)
+            .map(|index| world[index].w_axis.truncate());
+        let track = settings.stopped(&table, target, settings.position);
+        Some(crate::camera_path::pose_at(
+            &table,
+            track.distance,
+            rotation,
+        ))
     }
 
     /// Resolve a camera without a running physics world, including stopped Game
@@ -2391,6 +2794,7 @@ pub enum Component {
     TrailRenderer(crate::ribbon::TrailRenderer),
     ReflectionProbe(crate::ReflectionProbe),
     LightProbe(crate::LightProbe),
+    LightProbeVolume(crate::LightProbeVolume),
     UiCanvas(crate::game_ui::UiCanvas),
     UiRect(crate::game_ui::UiRect),
     UiText(crate::game_ui::UiText),
@@ -2411,10 +2815,15 @@ pub enum Component {
     Timeline(crate::timeline::Timeline),
     Foliage(crate::foliage::Foliage),
     TwoBoneIk(crate::two_bone_ik::TwoBoneIk),
+    LookAt(crate::look_at::LookAt),
     Vehicle(crate::vehicle::Vehicle),
     AudioReverbZone(crate::audio_zone::AudioReverbZone),
     PostProcessVolume(crate::post_volume::PostProcessVolume),
+    CameraArea(crate::camera_area::CameraArea),
+    ForceVolume(crate::force_volume::ForceVolume),
     AnimationPlayer(crate::animation_clip::AnimationPlayer),
+    Path(crate::path::Path),
+    TargetGroup(crate::target_group::TargetGroup),
 
     Camera {
         view: CameraView,
@@ -2428,6 +2837,10 @@ pub enum Component {
             skip_serializing_if = "crate::camera_post::CameraPostProcessing::is_scene"
         )]
         post_processing: crate::camera_post::CameraPostProcessing,
+        /// Culling Layers: bit `n` leaves objects on layer `n` out of this
+        /// camera's view. Empty draws every layer and is not written.
+        #[serde(default, skip_serializing_if = "no_hidden_layers")]
+        hidden_layers: u32,
     },
     Animator {
         binding: AnimationBinding,
@@ -2490,6 +2903,10 @@ pub enum Component {
         /// the others. Absent is an ordinary collider.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         one_way: Option<crate::OneWay>,
+        /// Asset ID of a shared Physics Material file. When set, the file's
+        /// friction, bounciness and combine rules replace this Collider's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        material: Option<String>,
     },
     RigidBody {
         #[serde(default, skip_serializing_if = "RigidBodyType::is_dynamic")]
@@ -2780,7 +3197,7 @@ pub struct ObjectHierarchy {
 
 impl ObjectHierarchy {
     // Parents precede their descendants. Siblings follow authored order.
-    fn precedes(&self, first: usize, second: usize) -> bool {
+    pub(crate) fn precedes(&self, first: usize, second: usize) -> bool {
         if first == second {
             return false;
         }
@@ -2863,6 +3280,10 @@ impl ObjectHierarchy {
 
 fn camera_priority_is_default(priority: &i32) -> bool {
     *priority == 0
+}
+
+fn no_hidden_layers(hidden_layers: &u32) -> bool {
+    *hidden_layers == 0
 }
 
 #[cfg(test)]
@@ -3411,6 +3832,7 @@ mod tests {
             rotation: [0.0, 0.5, 0.0],
             scale: [1.0; 3],
             ease,
+            curve: None,
         };
         let timeline = Timeline {
             duration: 2.0,
@@ -4356,6 +4778,7 @@ mod tests {
             pitch: 0.2,
             distance: 6.,
             vertical_fov_degrees: 60.,
+            confine: None,
         };
         scene.player_view = Some(view.clone());
 
@@ -4384,6 +4807,7 @@ mod tests {
                 priority: 0,
                 output: None,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             }
         );
         let mut json = Vec::new();
@@ -4426,6 +4850,7 @@ mod tests {
                     events: Vec::new(),
                     looping: true,
                     speed: 1.0,
+                    position: None,
                 },
                 AnimatorState {
                     name: "Run".into(),
@@ -4434,6 +4859,7 @@ mod tests {
                     events: Vec::new(),
                     looping: true,
                     speed: 1.2,
+                    position: None,
                 },
             ],
             transitions: vec![AnimatorTransition {
@@ -4683,6 +5109,7 @@ mod tests {
                 friction: crate::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         });
         let scene = ComponentScene {
@@ -4704,12 +5131,15 @@ mod tests {
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
             timeline_sequences: BTreeMap::new(),
+            physics_materials: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Hud::default(),
             gameplay_camera: None,
             gravity: None,
             shadow_distance: None,
             wind: None,
+            baked_lighting: None,
+            lightmap_texels_per_metre: None,
         };
         let mut bytes = Vec::new();
         scene.write_json(&mut bytes).unwrap();
@@ -4780,12 +5210,15 @@ mod tests {
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
             timeline_sequences: BTreeMap::new(),
+            physics_materials: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Hud::default(),
             gameplay_camera: None,
             gravity: None,
             shadow_distance: None,
             wind: None,
+            baked_lighting: None,
+            lightmap_texels_per_metre: None,
         };
         let mut bytes = Vec::new();
         scene.write_json(&mut bytes).unwrap();

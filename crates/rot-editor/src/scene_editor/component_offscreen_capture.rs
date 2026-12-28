@@ -101,9 +101,10 @@ impl ComponentWorkspace {
             && self.screen_color_renderer.is_some()
     }
 
-    fn can_capture_offscreen_game(&self) -> bool {
+    pub(in crate::scene_editor) fn can_capture_offscreen_game(&self) -> bool {
         self.capture.game.view.is_none()
             && (!self.live_views.contains(&rot_render::ViewKey::Game)
+                || self.capture.game_in_own_window
                 || self.capture.visible_canvas_layout().is_some())
     }
 
@@ -158,7 +159,11 @@ impl ComponentWorkspace {
                     .capture_sample()
                     .map(|(component, seconds)| (component.to_owned(), seconds))
             },
-            aspect: self.workspace.prefs.game_size,
+            aspect: self
+                .workspace
+                .prefs
+                .game_size
+                .resolve(self.game_view.project_pixel_size.flatten()),
             project_size: self.game_view.project_size,
             visible_canvas_layout: self.capture.visible_canvas_layout(),
         }
@@ -260,6 +265,18 @@ impl ComponentWorkspace {
                     );
                 },
             );
+            let screen_colors = self.screen_color.for_sources(
+                self.screen_color_renderer.as_ref(),
+                ui.ctx(),
+                rot_render::frame_screen_colors(&frame.draw),
+                |error| {
+                    self.console.push(
+                        crate::console::Level::Warning,
+                        Text::ScreenColorShader.plain(),
+                        error,
+                    );
+                },
+            );
             rot_render::GameCaptureWorld {
                 frame: &frame.draw,
                 meshes: &self.meshes,
@@ -270,6 +287,7 @@ impl ComponentWorkspace {
                     player_view: true,
                     show_controls: false,
                     screen_color,
+                    screen_colors,
                     quality: self.game_view.navigation.quality,
                     ..Default::default()
                 },
@@ -282,6 +300,7 @@ impl ComponentWorkspace {
         let metadata = game.stamp.describe(game.view_revision);
         let camera = frame.camera;
         let canvas = frame.draw.ui();
+        let screen_fade = frame.draw.screen_fade();
         let hud_mode = if game.stamp.runtime.is_some() && game.stamp.runtime_stale {
             rot_app::hud::HudPresentationMode::StaleCapture
         } else {
@@ -293,23 +312,33 @@ impl ComponentWorkspace {
         }
         let mut paint = |painter: &egui::Painter, content: egui::Rect| {
             if let Some(canvas) = canvas {
-                ui_painter.paint(painter, content, canvas, &self.textures);
+                let camera = camera.or_else(|| frame.draw.camera_pose());
+                let fitted =
+                    ui_painter.place_with(painter.ctx(), &frame.draw, camera.as_ref(), content);
+                ui_painter.paint(
+                    painter,
+                    content,
+                    fitted.as_ref().unwrap_or(canvas),
+                    &self.textures,
+                );
             }
             if let Some((hud, rows)) = &frame.hud {
                 rot_app::hud::paint_hud(painter, content, hud, rows, hud_mode);
             }
+            rot_app::hud::paint_screen_fade(painter, content, screen_fade);
         };
-        let overlay = (canvas.is_some() || frame.hud.is_some()).then(|| {
-            let mut fonts = ui.ctx().fonts(|fonts| fonts.definitions().clone());
-            if let Some(game_fonts) = &frame.fonts {
-                game_fonts.apply(&mut fonts);
-            }
-            rot_render::GameCaptureOverlay {
-                fonts,
-                paint: &mut paint,
-                layout: (!frame.draws_world).then_some(frame.source_layout),
-            }
-        });
+        let overlay =
+            (canvas.is_some() || frame.hud.is_some() || screen_fade.is_some()).then(|| {
+                let mut fonts = ui.ctx().fonts(|fonts| fonts.definitions().clone());
+                if let Some(game_fonts) = &frame.fonts {
+                    game_fonts.apply(&mut fonts);
+                }
+                rot_render::GameCaptureOverlay {
+                    fonts,
+                    paint: &mut paint,
+                    layout: (!frame.draws_world).then_some(frame.source_layout),
+                }
+            });
         let cancelled_work = cancelled.clone();
         let queued = rot_render::queue_game_capture(
             ui,

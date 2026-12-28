@@ -7,7 +7,9 @@ use std::sync::Arc;
 use eframe::egui;
 use rot_scene::component_scene::{Component, ObjectNode, ProjectFileEdit};
 use rot_scene::timeline::{Timeline, MAX_TIMELINE_SPEED};
-use rot_scene::timeline_sequence::{resolve_timeline, TimelineSequence, TIMELINE_FILE_EXTENSION};
+use rot_scene::timeline_sequence::{
+    check_binding, resolve_timeline, FileEditError, TimelineSequence, TIMELINE_FILE_EXTENSION,
+};
 use rot_scene::SceneError;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -219,6 +221,14 @@ fn sequence_argument(value: &Value) -> Result<TimelineSequence, Failure> {
         .map_err(|error| fail("invalid_arguments", error.to_string()))
 }
 
+/// A refused write's reason as a creator reads it.
+fn refusal(error: SceneError) -> FileEditError {
+    FileEditError::Refused(match error {
+        SceneError::Invalid(reason) => reason,
+        other => other.to_string(),
+    })
+}
+
 fn new_id(source: &str) -> String {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -401,6 +411,83 @@ impl ComponentWorkspace {
                 .map_err(|error| SceneError::Invalid(error.to_string()))
             })?;
         self.accept_timeline_file_bytes(asset.to_owned(), file.source, Some(after));
+        Ok(())
+    }
+
+    /// Write a change of the Timeline a file plays as in this scene back to
+    /// the file, as one Undo step through [`Self::edit_timeline_file`].
+    /// `slot` binds a new slot to an object first; the binding and the file
+    /// are then one step. Only an added slot changes the scene.
+    pub(in crate::scene_editor) fn edit_timeline_file_from_scene(
+        &mut self,
+        owner: &str,
+        component: &str,
+        edited: &Timeline,
+        slot: Option<(&str, &str)>,
+    ) -> Result<(), FileEditError> {
+        let refused = |text: &str| FileEditError::Refused(text.to_owned());
+        if self.runtime.in_play_mode() {
+            return Err(refused("Stop Play before editing a Timeline file."));
+        }
+        let scene = self.session.scene();
+        let object = scene
+            .objects
+            .iter()
+            .find(|object| object.id == owner)
+            .ok_or_else(|| refused("Select a Timeline component."))?;
+        let index = object
+            .components
+            .iter()
+            .position(|part| part.id == component)
+            .ok_or_else(|| refused("Select a Timeline component."))?;
+        let Component::Timeline(timeline) = &object.components[index].kind else {
+            return Err(refused("Select a Timeline component."));
+        };
+        let asset = timeline.sequence.clone();
+        let sequence = self
+            .timeline_sequences
+            .get(&asset)
+            .ok_or_else(|| refused("The Timeline file is missing."))?;
+        let mut bound = timeline.clone();
+        if let Some((slot, target)) = slot {
+            check_binding(sequence, slot, target, &scene.objects, owner)
+                .map_err(FileEditError::Refused)?;
+            bound.bindings.insert(slot.to_owned(), target.to_owned());
+        }
+        let next = sequence.apply_edit(&asset, &bound, &scene.objects, owner, edited)?;
+        if slot.is_none() {
+            return self.edit_timeline_file(&asset, &next).map_err(refusal);
+        }
+        let mut changed = object.clone();
+        changed.components[index].kind = Component::Timeline(bound);
+        let file = self
+            .timeline_files
+            .get(&asset)
+            .cloned()
+            .ok_or_else(|| refused("The Timeline file is missing."))?;
+        let after: Arc<[u8]> = next.to_json().into_bytes().into();
+        let root = project_directory(&self.path).to_path_buf();
+        let edit = ProjectFileEdit::TimelineFile {
+            asset: asset.clone(),
+            path: file.source.clone(),
+            before: Some(file.bytes.clone()),
+            after: Some(after.clone()),
+        };
+        let label = format!("{} {}", Text::TimelineFile.plain(), file_name(&file.source));
+        self.session
+            .put_object_with_project_file(self.session.revision(), changed, &label, edit, || {
+                rot_assets::publish_project_timeline_file(
+                    &root,
+                    &file.source,
+                    &asset,
+                    Some(&file.bytes),
+                    Some(&after),
+                )
+                .map_err(|error| SceneError::Invalid(error.to_string()))
+            })
+            .map_err(refusal)?;
+        self.accept_timeline_file_bytes(asset, file.source, Some(after));
+        self.refresh();
         Ok(())
     }
 

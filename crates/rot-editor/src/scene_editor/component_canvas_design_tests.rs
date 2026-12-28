@@ -434,3 +434,68 @@ fn a_canvas_under_a_plain_parent_is_edited_and_takes_new_controls() {
         .row(game.object("status-card"))
         .is_none());
 }
+
+/// Edit Canvas shows a followed element where it is authored and says what
+/// it follows; out of Edit Canvas the Game view has it over the object.
+#[test]
+fn a_followed_element_stays_at_its_authored_place_with_a_note() {
+    fn has_note(shape: &egui::Shape, note: &str) -> bool {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().any(|shape| has_note(shape, note)),
+            egui::Shape::Text(text) => text.galley.job.text == note,
+            _ => false,
+        }
+    }
+    let mut owner = String::new();
+    let mut plain = Game::new();
+    let mut game = Game::with_scene(|scene| {
+        let target = scene.objects[0].clone();
+        let canvas = scene
+            .objects
+            .iter()
+            .find(|object| {
+                let mut parts = object.components.iter();
+                parts.any(|part| matches!(part.kind, Component::UiCanvas(_)))
+            })
+            .unwrap()
+            .id
+            .clone();
+        let mut cart = target;
+        cart.id = "followed-cart".into();
+        cart.name = "Cart".into();
+        cart.parent = None;
+        cart.components.clear();
+        scene.objects.push(cart);
+        let object = scene
+            .objects
+            .iter_mut()
+            .find(|object| object.parent.as_ref() == Some(&canvas))
+            .unwrap();
+        owner = object.id.clone();
+        for part in &mut object.components {
+            if let Component::UiRect(rect) = &mut part.kind {
+                rect.follow = Some(rot_scene::game_ui::follow::UiFollow::new("followed-cart"));
+            }
+        }
+    });
+    let authored = plain.row(&owner).rect;
+    assert_eq!(game.row(&owner).rect, authored);
+    let note = Text::UiFollowNote.plain().replace("{name}", "Cart");
+    let shows = |game: &mut Game| {
+        let mut output = game.ctx.clone().run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+                ..Default::default()
+            },
+            |ui| {
+                game.editor.game_viewport(ui, false);
+            },
+        );
+        output.textures_delta.clear();
+        let mut shapes = output.shapes.iter();
+        shapes.any(|clipped| has_note(&clipped.shape, &note))
+    };
+    assert!(shows(&mut game));
+    assert!(!shows(&mut plain));
+}

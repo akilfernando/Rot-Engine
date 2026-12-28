@@ -305,6 +305,9 @@ fn material_and_script_rows_and_a_reference_that_cannot_be_applied() {
         .into(),
         tag_override: None,
         layer_override: None,
+        field_overrides: Default::default(),
+        added_components: Default::default(),
+        removed_components: Default::default(),
     };
     let link = rot_scene::component_scene::PrefabInstance {
         asset: "door".into(),
@@ -314,7 +317,7 @@ fn material_and_script_rows_and_a_reference_that_cannot_be_applied() {
         materials: Default::default(),
         sources: Default::default(),
     };
-    let rows = rows(&scene, &link, &HashMap::new());
+    let rows = rows(&scene, &link, &HashMap::new(), None);
     let summary: Vec<_> = rows
         .iter()
         .map(|row| (row.label.as_str(), row.apply_blocked.is_some()))

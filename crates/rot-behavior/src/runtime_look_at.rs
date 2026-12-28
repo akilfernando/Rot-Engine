@@ -16,6 +16,26 @@ fn pose_rotation(pose: &TransformCameraPose) -> Option<DQuat> {
     Some(DQuat::from_mat3(&DMat3::from_cols(right, up, -forward)).normalize())
 }
 
+/// The field of view a perspective sample drew with.
+fn drawn_fov(sample: &ChaseCameraSample) -> Option<f32> {
+    match sample.pose.projection {
+        TransformProjection::Perspective {
+            vertical_fov_degrees,
+        } => Some(vertical_fov_degrees),
+        TransformProjection::Orthographic { .. } => None,
+    }
+}
+
+/// The pose with a field of view a script or Timeline set.
+fn with_fov(mut pose: TransformCameraPose, fov: Option<f32>) -> TransformCameraPose {
+    if let (Some(fov), TransformProjection::Perspective { .. }) = (fov, pose.projection) {
+        pose.projection = TransformProjection::Perspective {
+            vertical_fov_degrees: fov,
+        };
+    }
+    pose
+}
+
 impl ComponentWorld {
     /// Add a sample for every aimed camera. `dt` is 0 when the tick does
     /// not advance, which leaves a damped camera where it was.
@@ -33,8 +53,16 @@ impl ComponentWorld {
             if !camera.enabled || !self.hierarchy.effectively_enabled[owner] {
                 continue;
             }
-            let world = self.world_matrices[owner];
-            let own = self.world_rotations[owner];
+            let mut world = self.world_matrices[owner];
+            let mut own = self.world_rotations[owner];
+            // A camera on a Path turns from where the path put it.
+            let on_path = samples
+                .iter()
+                .position(|sample| sample.id == camera.id && sample.path.is_some());
+            if let Some(sample) = on_path.map(|index| &samples[index]) {
+                world.w_axis = DVec3::from_array(sample.pose.eye.map(f64::from)).extend(1.0);
+                own = pose_rotation(&sample.pose).unwrap_or(own);
+            }
             let last = prior(&camera.id).and_then(|sample| pose_rotation(&sample.pose));
             let target = camera.target_index;
             let point = camera.look.aim_point(
@@ -51,6 +79,19 @@ impl ComponentWorld {
                 Some(last) => last.slerp(wanted, camera.look.blend(dt)).normalize(),
                 None => wanted,
             };
+            // A script's or Timeline's field of view wins over Fit Group.
+            let set = fov(&camera.id);
+            let fov =
+                |_: &str| set.or_else(|| self.fitted_fov(camera, world, rotation, previous, dt));
+            if let Some(index) = on_path {
+                let Some((_, lens)) = plan.transform_camera(&camera.id) else {
+                    continue;
+                };
+                if let Ok(pose) = lens.resolve_pose(world, rotation) {
+                    samples[index].pose = with_fov(pose, fov(&camera.id));
+                }
+                continue;
+            }
             self.push_aimed(
                 samples,
                 &camera.id,
@@ -79,10 +120,53 @@ impl ComponentWorld {
                 continue;
             }
             if let Some(rotation) = pose_rotation(&sample.pose) {
-                let fov = fov(&sample.id);
+                // A fitted view keeps the field of view it had.
+                let fitted = plan
+                    .transform_camera(&sample.id)
+                    .and_then(|(_, lens)| lens.look_at())
+                    .is_some_and(|look| look.fit.is_some());
+                let fov = fov(&sample.id).or_else(|| drawn_fov(sample).filter(|_| fitted));
                 self.push_aimed(samples, &sample.id, &sample.target_id, rotation, fov);
             }
         }
+    }
+
+    /// The field of view Fit Group gives an aimed perspective camera this
+    /// tick, from `world`, its position, turned by `rotation`. `None` for a
+    /// camera without it. A group with no member that counts holds the
+    /// field of view it had.
+    fn fitted_fov(
+        &self,
+        camera: &rot_scene::PlannedLookAt,
+        world: glam::DMat4,
+        rotation: DQuat,
+        previous: Option<&[ChaseCameraSample]>,
+        dt: f64,
+    ) -> Option<f32> {
+        let fit = camera.look.fit?;
+        let before = previous
+            .and_then(|samples| chase_sample(samples, &camera.id))
+            .filter(|sample| sample.target_id == camera.target_id)
+            .and_then(drawn_fov)
+            .map(f64::from);
+        let Some(frame) = self.target_groups.frame(camera.target_index) else {
+            return before.map(|fov| fov as f32);
+        };
+        let Some((_, rot_scene::component_scene::TransformLens::Perspective(lens))) =
+            self.draw_plan.transform_camera(&camera.id)
+        else {
+            return None;
+        };
+        let aspect = lens
+            .aspect_ratio
+            .map_or(rot_scene::camera_fit::ADAPTIVE_ASPECT, f64::from);
+        let wanted = fit.field_of_view(world.w_axis.truncate(), rotation, aspect, &frame.members);
+        let fov = match before {
+            Some(before) if dt > 0.0 => fit.step(before, wanted, dt),
+            Some(before) => before,
+            None => wanted,
+        };
+        Some(fov as f32)
     }
 
     fn push_aimed(
@@ -96,20 +180,18 @@ impl ComponentWorld {
         let Some((owner, lens)) = self.draw_plan.transform_camera(id) else {
             return;
         };
-        let Ok(mut pose) = lens.resolve_pose(self.world_matrices[owner], rotation) else {
+        let Ok(pose) = lens.resolve_pose(self.world_matrices[owner], rotation) else {
             return;
         };
-        if let (Some(fov), TransformProjection::Perspective { .. }) = (fov, pose.projection) {
-            pose.projection = TransformProjection::Perspective {
-                vertical_fov_degrees: fov,
-            };
-        }
+        let pose = with_fov(pose, fov);
         samples.push(ChaseCameraSample {
             id: std::sync::Arc::clone(id),
             target_id: std::sync::Arc::clone(target_id),
             distance: 0.0,
             pose,
             look: Default::default(),
+            follow: None,
+            path: None,
         });
     }
 }

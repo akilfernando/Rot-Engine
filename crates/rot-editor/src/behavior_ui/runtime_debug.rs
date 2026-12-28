@@ -133,6 +133,27 @@ impl RuntimeUi {
         };
         value
     }
+    pub(super) fn completed_input_step(&self, frame: &Frame) -> Option<u64> {
+        let input = frame.input.as_ref()?;
+        if input.receipt.origin != InputOrigin::Programmatic
+            || input.receipt.tick != frame.tick
+            || input.receipt.submitted_frame_hash.is_some()
+            || Some(frame.commit_revision) != frame.last_step_commit_revision
+        {
+            return None;
+        }
+        self.debug
+            .recent
+            .iter()
+            .find(|r| {
+                r.key == frame.key
+                    && r.state == "completed"
+                    && r.input == Some(input.receipt)
+                    && r.expected_tick.and_then(|t| t.checked_add(1)) == Some(frame.tick)
+            })
+            .map(|r| r.id)
+    }
+
     pub(super) fn clear_debug_document(&mut self) {
         self.debug = DebugUi {
             next_operation: self.debug.next_operation,
@@ -641,6 +662,9 @@ impl RuntimeUi {
             .and_then(Value::as_str)
             .and_then(|s| s.parse::<usize>().ok())
             .unwrap_or(0);
+        if op == "behavior_runtime_variables" {
+            return self.variable_page(args);
+        }
         if op == "behavior_runtime_state" {
             return self.state_page(args);
         }
@@ -961,7 +985,7 @@ impl RuntimeUi {
         }))
     }
 }
-fn node_wire(node: &ValueNode) -> Value {
+pub(crate) fn node_wire(node: &ValueNode) -> Value {
     match node {
         ValueNode::Integer(value) => json!({"kind":"integer","value":value.to_string()}),
         _ => serde_json::to_value(node).expect("owned finite debugger values"),

@@ -6,6 +6,7 @@ fn object(id: &str, selected: bool) -> EditorGizmoObject {
     EditorGizmoObject {
         id: id.into(),
         name: format!("Object {id}"),
+        component: "door-script".into(),
         selected,
         position: [1.0, 2.0, 3.0],
         rotation: [0.0, 0.5, 0.0],
@@ -18,8 +19,13 @@ fn object(id: &str, selected: bool) -> EditorGizmoObject {
 }
 
 fn pass(source: &str, objects: &[EditorGizmoObject]) -> EditorGizmoPass {
-    draw_editor_gizmos("Editor/gizmos.lua", source, objects, MAX_GIZMO_SHAPES)
+    draw_editor_gizmos("Editor/gizmos.lua", source, objects, ROOM)
 }
+
+const ROOM: EditorGizmoRoom = EditorGizmoRoom {
+    shapes: MAX_GIZMO_SHAPES,
+    handles: MAX_GIZMO_HANDLES,
+};
 
 #[test]
 fn a_file_with_gizmos_and_no_run_is_accepted_and_one_with_neither_is_refused() {
@@ -36,6 +42,7 @@ fn a_file_with_gizmos_and_no_run_is_accepted_and_one_with_neither_is_refused() {
         Some(EditorScriptGizmos {
             script: "door.lua".into(),
             selected_only: true,
+            on_handle: false,
         })
     );
     let neither =
@@ -163,7 +170,11 @@ fn a_pass_stops_at_its_caps_with_one_warning_each() {
         for n = 1, 600 do draw.line({ 0, 0, 0 }, { n, 0, 0 }) end
         for n = 1, 20 do print(n) end
     end } }"#;
-    let result = draw_editor_gizmos("Editor/m.lua", source, &[object("a", false)], 100);
+    let room = EditorGizmoRoom {
+        shapes: 100,
+        handles: MAX_GIZMO_HANDLES,
+    };
+    let result = draw_editor_gizmos("Editor/m.lua", source, &[object("a", false)], room);
     assert_eq!(result.shapes.len(), 100);
     assert_eq!(result.printed.len(), 16);
     let kinds: Vec<_> = result.warnings.iter().map(|(kind, _)| *kind).collect();
@@ -233,4 +244,97 @@ fn the_draw_function_has_no_editor_table_and_ends_at_its_instruction_budget() {
         "{result:?}"
     );
     assert!(result.shapes.is_empty());
+}
+
+const HANDLES: &str = r#"return { name = "Handles", gizmos = { script = "door.lua",
+    draw = function(draw, object)
+        draw.handle_position("spot", { 1, 2, 3 })
+        draw.handle_slider("reach", object.position, { 0, 0, 2 }, object.properties.reach)
+        draw.handle_radius("size", object.position, 1.5)
+    end,
+    on_handle = function(editor, object, id, value) end,
+} }"#;
+
+#[test]
+fn handles_are_recorded_per_object_with_a_unit_axis() {
+    let result = pass(HANDLES, &[object("a", false), object("b", true)]);
+    assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+    assert_eq!(result.handles.len(), 6);
+    assert_eq!(
+        result.handles[1],
+        EditorGizmoHandle {
+            object: "a".into(),
+            id: "reach".into(),
+            kind: EditorHandleKind::Slider {
+                origin: [1.0, 2.0, 3.0],
+                axis: [0.0, 0.0, 1.0],
+                value: 4.0,
+            },
+        }
+    );
+    assert_eq!(result.handles[3].object, "b");
+    assert_eq!(
+        result.handles[5].kind,
+        EditorHandleKind::Radius {
+            center: [1.0, 2.0, 3.0],
+            radius: 1.5,
+        }
+    );
+    let declaration = inspect_editor_script("Editor/h.lua", HANDLES).unwrap();
+    assert!(declaration.gizmos.unwrap().on_handle);
+}
+
+#[test]
+fn handles_need_on_handle_valid_values_and_stop_at_their_cap() {
+    // Without on_handle: nothing, one warning.
+    let source = HANDLES.replace("on_handle = function(editor, object, id, value) end,", "");
+    let result = pass(&source, &[object("a", false)]);
+    assert!(result.handles.is_empty());
+    let kinds: Vec<_> = result.warnings.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(kinds, [EditorGizmoLimit::NoHandleFunction]);
+
+    // A bad value or a repeated id skips that handle with one warning.
+    let result = pass(
+        r#"return { name = "Bad", gizmos = { script = "door.lua",
+            draw = function(draw, object)
+                draw.handle_slider("a", { 0, 0, 0 }, { 0, 0, 0 }, 1)
+                draw.handle_radius("b", { 0, 0, 0 }, -1)
+                draw.handle_position("", { 0, 0, 0 })
+                draw.handle_position("c", { 0, 0, 0 })
+                draw.handle_position("c", { 1, 0, 0 })
+            end,
+            on_handle = function() end } }"#,
+        &[object("a", false)],
+    );
+    assert_eq!(result.handles.len(), 1);
+    let kinds: Vec<_> = result.warnings.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(kinds, [EditorGizmoLimit::BadHandle]);
+    assert!(
+        result.warnings[0].1.contains("no length"),
+        "{:?}",
+        result.warnings
+    );
+
+    // 64 handles in a pass, then one warning.
+    let result = pass(
+        r#"return { name = "Many", gizmos = { script = "door.lua",
+            draw = function(draw, object)
+                for n = 1, 100 do draw.handle_position("h" .. n, { n, 0, 0 }) end
+            end,
+            on_handle = function() end } }"#,
+        &[object("a", false)],
+    );
+    assert_eq!(result.handles.len(), MAX_GIZMO_HANDLES);
+    assert_eq!(result.warnings[0].0, EditorGizmoLimit::Handles);
+    // An on_handle that is not a function is refused when the file loads.
+    let error = inspect_editor_script(
+        "Editor/h.lua",
+        r#"return { name = "H", gizmos = { script = "door.lua",
+            draw = function() end, on_handle = 3 } }"#,
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("gizmos.on_handle needs a function"),
+        "{error}"
+    );
 }

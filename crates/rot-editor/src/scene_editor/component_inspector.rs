@@ -11,11 +11,10 @@ use rot_scene::component_scene::{
     TransformOrthographic,
 };
 use rot_scene::{
-    AnimatorCondition, AnimatorParam, AnimatorState, AnimatorStateMachine, AnimatorTransition,
-    BehaviorBinding, BindingTarget, ColliderRole, ColliderShape, Light, LightKind, LocalShadow,
-    OpaqueMaterial, Primitive, ShadowQuality, SunShadow, MAX_ANIMATOR_NAME_LEN,
-    MAX_ANIMATOR_PARAMS, MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS, MAX_TRANSITION_CONDITIONS,
-    MAX_TRANSITION_DURATION_SECS,
+    AnimatorParam, AnimatorState, AnimatorStateMachine, AnimatorTransition, BehaviorBinding,
+    BindingTarget, ColliderRole, ColliderShape, Light, LightKind, LocalShadow, OpaqueMaterial,
+    Primitive, ShadowQuality, SunShadow, MAX_ANIMATOR_NAME_LEN, MAX_ANIMATOR_PARAMS,
+    MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -34,6 +33,7 @@ pub(super) enum AddComponent {
     LineRenderer,
     TrailRenderer,
     TwoBoneIk,
+    LookAt,
     Vehicle,
     UiCanvas,
     UiRect,
@@ -65,10 +65,15 @@ pub(super) enum AddComponent {
     SpotLight,
     ReflectionProbe,
     LightProbe,
+    LightProbeVolume,
     Script { source: String, owner: String },
     AudioReverbZone,
     PostProcessVolume,
+    CameraArea,
+    ForceVolume,
     AnimationPlayer,
+    Path,
+    TargetGroup,
 }
 
 impl AddComponent {
@@ -79,7 +84,11 @@ impl AddComponent {
             Self::KeepAcrossScenes => Text::KeepAcrossScenes,
             Self::AudioReverbZone => Text::AudioReverbZone,
             Self::PostProcessVolume => Text::PostVolume,
+            Self::CameraArea => Text::CameraArea,
+            Self::ForceVolume => Text::ForceVolume,
             Self::AnimationPlayer => Text::AnimationPlayer,
+            Self::Path => Text::PathComponent,
+            Self::TargetGroup => Text::TargetGroupComponent,
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
             Self::Tilemap => Text::Tilemap,
@@ -88,6 +97,7 @@ impl AddComponent {
             Self::LineRenderer => Text::LineRenderer,
             Self::TrailRenderer => Text::TrailRenderer,
             Self::TwoBoneIk => Text::TwoBoneIk,
+            Self::LookAt => Text::LookAt,
             Self::Vehicle => Text::Vehicle,
             Self::UiCanvas => Text::UiCanvas,
             Self::UiRect => Text::UiRect,
@@ -119,6 +129,7 @@ impl AddComponent {
             Self::SpotLight => Text::LabelCreateSpotLight,
             Self::ReflectionProbe => Text::ReflectionProbe,
             Self::LightProbe => Text::LightProbe,
+            Self::LightProbeVolume => Text::LightProbeVolume,
             Self::Script { .. } => Text::ComponentScript,
         }
     }
@@ -133,7 +144,11 @@ impl AddComponent {
                 Self::KeepAcrossScenes => Component::KeepAcrossScenes,
                 Self::AudioReverbZone => Component::AudioReverbZone(Default::default()),
                 Self::PostProcessVolume => Component::PostProcessVolume(Default::default()),
+                Self::CameraArea => Component::CameraArea(Default::default()),
+                Self::ForceVolume => Component::ForceVolume(Default::default()),
                 Self::AnimationPlayer => Component::AnimationPlayer(Default::default()),
+                Self::Path => Component::Path(Default::default()),
+                Self::TargetGroup => Component::TargetGroup(Default::default()),
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
                 Self::Tilemap => Component::Tilemap(Default::default()),
@@ -148,7 +163,10 @@ impl AddComponent {
                 Self::LineRenderer => Component::LineRenderer(Default::default()),
                 Self::TrailRenderer => Component::TrailRenderer(Default::default()),
                 Self::TwoBoneIk => Component::TwoBoneIk(Default::default()),
-                Self::Vehicle => Component::Vehicle(Default::default()),
+                Self::LookAt => Component::LookAt(Default::default()),
+                // Added by hand, a car gets an engine and gears; data that
+                // leaves the engine out keeps the constant Max Engine Force.
+                Self::Vehicle => Component::Vehicle(rot_scene::vehicle::Vehicle::with_engine()),
                 Self::UiCanvas => Component::UiCanvas(Default::default()),
                 Self::UiRect => Component::UiRect(Default::default()),
                 Self::UiText => Component::UiText(Default::default()),
@@ -169,6 +187,7 @@ impl AddComponent {
                 Self::Timeline => Component::Timeline(Default::default()),
                 Self::ReflectionProbe => Component::ReflectionProbe(Default::default()),
                 Self::LightProbe => Component::LightProbe(Default::default()),
+                Self::LightProbeVolume => Component::LightProbeVolume(Default::default()),
                 Self::Foliage => Component::Foliage(Default::default()),
                 Self::MeshRenderer => Component::MeshRenderer {
                     geometry: Geometry::Cube,
@@ -185,6 +204,7 @@ impl AddComponent {
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
                     one_way: None,
+                    material: None,
                 },
                 Self::RigidBody => Component::RigidBody {
                     body_type: RigidBodyType::Dynamic,
@@ -223,6 +243,7 @@ impl AddComponent {
                     output: None,
                     view: CameraView::transform_perspective(45.0),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
                 Self::Script { source, owner } => Component::Script {
                     binding: BehaviorBinding {
@@ -361,6 +382,28 @@ fn transform_vector(
                 },
             )
             .inner;
+        let tip = match label {
+            Text::ComponentPosition => Some(Text::TransformPositionTip),
+            Text::ComponentRotation => Some(Text::TransformRotationTip),
+            Text::ComponentScale => Some(Text::TransformScaleTip),
+            _ => None,
+        };
+        let response = match tip {
+            Some(tip) => {
+                // While it is typed in, the field stays a text input whose
+                // value is the text so far, not the number last applied.
+                if !response.has_focus() {
+                    ui_kit::name_control(
+                        &response,
+                        egui::Role::SpinButton,
+                        &format!("{} {axis_label}", label.plain()),
+                        Some(&values[axis].to_string()),
+                    );
+                }
+                response.on_hover_text(tip.plain())
+            }
+            None => response,
+        };
         component_field::remember_input(&response);
         let drag_end = scrub.released || response.drag_stopped();
         if drag_end || (values[axis] != original && !response.dragged()) {
@@ -423,7 +466,11 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::KeepAcrossScenes => Text::KeepAcrossScenes,
         Component::AudioReverbZone(_) => Text::AudioReverbZone,
         Component::PostProcessVolume(_) => Text::PostVolume,
+        Component::CameraArea(_) => Text::CameraArea,
+        Component::ForceVolume(_) => Text::ForceVolume,
         Component::AnimationPlayer(_) => Text::AnimationPlayer,
+        Component::Path(_) => Text::PathComponent,
+        Component::TargetGroup(_) => Text::TargetGroupComponent,
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
         Component::Tilemap(_) => Text::Tilemap,
@@ -432,6 +479,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::LineRenderer(_) => Text::LineRenderer,
         Component::TrailRenderer(_) => Text::TrailRenderer,
         Component::TwoBoneIk(_) => Text::TwoBoneIk,
+        Component::LookAt(_) => Text::LookAt,
         Component::Vehicle(_) => Text::Vehicle,
         Component::UiCanvas(_) => Text::UiCanvas,
         Component::UiRect(_) => Text::UiRect,
@@ -455,6 +503,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::Animator { .. } => Text::ComponentAnimator,
         Component::ReflectionProbe(_) => Text::ReflectionProbe,
         Component::LightProbe(_) => Text::LightProbe,
+        Component::LightProbeVolume(_) => Text::LightProbeVolume,
         Component::Script { .. } => Text::ComponentScript,
         Component::MeshRenderer { .. } => Text::ComponentMeshRenderer,
         Component::Foliage(_) => Text::ComponentFoliage,
@@ -518,6 +567,8 @@ pub(super) struct ComponentControls<'a> {
     pub(super) collider_edit: &'a super::component_workspace::component_collider::InspectorState,
     pub(super) legacy_display: bool,
     pub(super) sorting_layers: &'a rot_scene::sorting_layers::SortingLayers,
+    /// Project collision layers, which Culling Layers lists.
+    pub(super) collision_layers: &'a rot_scene::physics_settings::PhysicsSettings,
     pub(super) probe: component_reflection_probe::Controls,
     pub(super) editor_script_buttons: EditorScriptButtons<'a>,
     /// Animation Clip files in Assets by asset ID.
@@ -526,6 +577,8 @@ pub(super) struct ComponentControls<'a> {
     pub(super) timeline_files: &'a BTreeMap<String, rot_assets::TimelineFile>,
     pub(super) timeline_sequences:
         &'a BTreeMap<String, rot_scene::timeline_sequence::TimelineSequence>,
+    /// Physics Material files in Assets by asset ID, for the Collider.
+    pub(super) physics_material_files: &'a BTreeMap<String, rot_assets::PhysicsMaterialFile>,
 }
 use super::component_workspace::editor_scripts::buttons::{
     self as editor_script_buttons, Buttons as EditorScriptButtons, Click as EditorScriptClick,
@@ -543,6 +596,8 @@ pub(super) struct ComponentEdits {
     pub(super) mesh_reveal: Option<String>,
     pub(super) light_aim: Option<String>,
     pub(super) script_reveal: Option<Reveal>,
+    /// Console notes for saved group fields an edit dropped.
+    pub(super) group_notes: Vec<String>,
     pub(super) script_property: Option<super::component_workspace::component_property::Request>,
     pub(super) manual_property_menu_focus: Option<egui::Id>,
     pub(super) sound_cue: Option<super::component_workspace::component_sound::Request>,
@@ -588,11 +643,13 @@ pub(super) fn components(
         clipboard,
         legacy_display,
         sorting_layers,
+        collision_layers,
         probe,
         editor_script_buttons: script_buttons,
         animation_clips,
         timeline_files,
         timeline_sequences,
+        physics_material_files,
     } = controls;
     use super::component_workspace::component_material::{Intent, Request};
     use super::component_workspace::component_sound::Request as SoundCueRequest;
@@ -601,6 +658,8 @@ pub(super) fn components(
     let mut script_property = None;
     let mut manual_property_menu_focus = None;
     let mut script_reveal = None;
+    let mut group_notes = Vec::new();
+    let draft_name = draft.name.clone();
     let mut sensor_binding = None;
     let mut material_request = None;
     let mut collider_request = None;
@@ -630,6 +689,7 @@ pub(super) fn components(
     let collider_body_type = attached_body_type(draft, scene_objects);
     let mut renderer_count = 0;
     let draft_id = draft.id.clone();
+    let fitted_axes = component_game_ui::fitted_axes(draft, scene_objects);
     let _draft_scope = component_field::draft_object(ui, &draft.id, &draft.name);
     for (index, component) in draft.components.iter_mut().enumerate() {
         let label = component_label(&component.kind);
@@ -652,6 +712,7 @@ pub(super) fn components(
                 | Component::Light { .. }
                 | Component::ReflectionProbe(_)
                 | Component::LightProbe(_)
+                | Component::LightProbeVolume(_)
                 | Component::Animator { .. }
                 | Component::Skin { .. }
                 | Component::AudioSource(_)
@@ -659,7 +720,11 @@ pub(super) fn components(
                 | Component::KeepAcrossScenes
                 | Component::AudioReverbZone(_)
                 | Component::PostProcessVolume(_)
+                | Component::CameraArea(_)
+                | Component::ForceVolume(_)
                 | Component::AnimationPlayer(_)
+                | Component::Path(_)
+                | Component::TargetGroup(_)
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
                 | Component::Tilemap(_)
@@ -668,6 +733,7 @@ pub(super) fn components(
                 | Component::LineRenderer(_)
                 | Component::TrailRenderer(_)
                 | Component::TwoBoneIk(_)
+                | Component::LookAt(_)
                 | Component::Vehicle(_)
                 | Component::UiCanvas(_)
                 | Component::UiRect(_)
@@ -693,7 +759,11 @@ pub(super) fn components(
                 }
         );
         let id = ui.make_persistent_id((&draft.id, &component.id));
+        let search = ui_kit::filter::card(ui, id, &heading);
         let mut card = ui_kit::inspector_card(ui).begin(ui);
+        if !search.shown() {
+            card.content_ui.set_invisible();
+        }
         let can_paste =
             clipboard.is_some_and(|entry| component_menu::matches(&entry.kind, &component.kind));
         let mut header = egui::collapsing_header::CollapsingState::load_with_default_open(
@@ -721,7 +791,7 @@ pub(super) fn components(
                 }
                 let enabled = ui
                     .checkbox(&mut component.enabled, "")
-                    .on_hover_text(Text::ComponentEnabled.plain());
+                    .on_hover_text(Text::ComponentEnabledTip.plain());
                 #[cfg(test)]
                 component_field::remember_test_field(ui, Text::ComponentEnabled, enabled.id);
                 if enabled.changed() {
@@ -748,6 +818,7 @@ pub(super) fn components(
         if reveal == Some(component.id.as_str()) {
             header.set_open(true);
         }
+        let was_open = ui_kit::filter::open_while_searching(&search, &mut header);
         let generation = card_generations.get(index).copied();
         let card_scope = component_field::draft_component(ui, generation, &heading);
         // Only the curve's disclosure survives replacement. All editor
@@ -805,6 +876,7 @@ pub(super) fn components(
                             allow_new_material,
                             egui::Button::new(Text::MaterialNew.plain()),
                         )
+                        .on_hover_text(Text::MaterialNewTip.plain())
                         .on_disabled_hover_text(Text::ComponentPrefabMaterialSource.plain())
                         .clicked()
                     {
@@ -818,6 +890,7 @@ pub(super) fn components(
                             material.is_some(),
                             egui::Button::new(Text::MaterialEdit.plain()),
                         )
+                        .on_hover_text(Text::MaterialEditTip.plain())
                         .clicked()
                     {
                         material_request = material.clone().map(|id| Request {
@@ -830,6 +903,7 @@ pub(super) fn components(
                             material.is_some(),
                             egui::Button::new(Text::MaterialMakeUnique.plain()),
                         )
+                        .on_hover_text(Text::MaterialMakeUniqueTip.plain())
                         .on_disabled_hover_text(Text::MaterialAssignBeforeCopy.plain())
                         .clicked()
                     {
@@ -844,6 +918,7 @@ pub(super) fn components(
                     if ui
                         .color_edit_button_rgba_unmultiplied(&mut color)
                         .labelled_by(label)
+                        .on_hover_text(Text::ComponentTintTip.plain())
                         .changed()
                     {
                         *tint = color;
@@ -868,10 +943,13 @@ pub(super) fn components(
                 friction,
                 bounciness,
                 one_way,
+                material,
             } => {
                 if matches!(
                     shape,
-                    ColliderShape::Box { .. } | ColliderShape::Sphere { .. }
+                    ColliderShape::Box { .. }
+                        | ColliderShape::Sphere { .. }
+                        | ColliderShape::Polygon { .. }
                 ) {
                     if let Some((_, reason)) = collider_edit
                         .entries
@@ -886,10 +964,10 @@ pub(super) fn components(
                         let response = if let Some(reason) = reason {
                             response.on_disabled_hover_text(reason.plain())
                         } else {
-                            let hint = if matches!(shape, ColliderShape::Sphere { .. }) {
-                                Text::ColliderRadiusEditHint
-                            } else {
-                                Text::ColliderEditHint
+                            let hint = match shape {
+                                ColliderShape::Sphere { .. } => Text::ColliderRadiusEditHint,
+                                ColliderShape::Polygon { .. } => Text::ColliderPointsEditHint,
+                                _ => Text::ColliderEditHint,
                             };
                             response.on_hover_text(hint.plain())
                         };
@@ -903,13 +981,16 @@ pub(super) fn components(
                     ColliderShape::Sphere { .. } => Some(Text::SphereFitHint),
                     ColliderShape::Capsule { .. } => Some(Text::CapsuleFitHint),
                     ColliderShape::Mesh { .. } => None,
+                    ColliderShape::Polygon { .. } => Some(Text::PolygonFitHint),
                 };
                 if let Some(hint) = fit_hint {
+                    let label = if matches!(shape, ColliderShape::Polygon { .. }) {
+                        Text::PolygonFitToSprite
+                    } else {
+                        Text::BoxFitToMesh
+                    };
                     if ui
-                        .add_enabled(
-                            allow_collider_fit,
-                            egui::Button::new(Text::BoxFitToMesh.plain()),
-                        )
+                        .add_enabled(allow_collider_fit, egui::Button::new(label.plain()))
                         .on_hover_text(hint.plain())
                         .on_disabled_hover_text(Text::ColliderFinishEdit.plain())
                         .clicked()
@@ -917,12 +998,50 @@ pub(super) fn components(
                         fit_request = Some(component.id.clone());
                     }
                 }
+                if let ColliderShape::Polygon { points, .. } = shape {
+                    let picked = collider_edit
+                        .point
+                        .filter(|_| collider_edit.active.as_ref() == Some(&component.id));
+                    let reason = match picked {
+                        None => Some(Text::ColliderRemovePointNone),
+                        Some(_) if points.points().len() <= 3 => {
+                            Some(Text::ColliderRemovePointLast)
+                        }
+                        Some(_) => None,
+                    };
+                    let response = ui
+                        .add_enabled(
+                            reason.is_none() && allow_collider_fit,
+                            egui::Button::new(Text::ColliderRemovePoint.plain()),
+                        )
+                        .on_hover_text(Text::ColliderRemovePointHint.plain())
+                        .on_disabled_hover_text(reason.unwrap_or(Text::ColliderFinishEdit).plain());
+                    if response.clicked() {
+                        if let Some(next) = picked.and_then(|index| points.removed(index)) {
+                            *points = next;
+                            component_field::note(ui, Text::ColliderRemovePoint);
+                            submit = true;
+                        }
+                    }
+                }
                 if let Some((id, hint)) = collider_fit_feedback {
                     if id == component.id.as_str() {
                         ui.weak(hint.plain());
                     }
                 }
-                submit |= collider_fields(ui, role, offset, shape, friction, bounciness, one_way);
+                submit |= collider_fields(
+                    ui,
+                    role,
+                    offset,
+                    shape,
+                    one_way,
+                    collider_inspector::Surface {
+                        friction,
+                        bounciness,
+                        material,
+                        files: physics_material_files,
+                    },
+                );
                 if let ColliderShape::Mesh { convex } = shape {
                     if !has_mesh_renderer {
                         collider_warning(ui, Text::MeshColliderNeedsRenderer);
@@ -1025,6 +1144,7 @@ pub(super) fn components(
                 priority,
                 output,
                 post_processing,
+                hidden_layers,
             } => {
                 submit |= camera_priority_field(ui, priority);
                 let (changed, reveal) = super::component_workspace::component_camera::output_fields(
@@ -1042,6 +1162,11 @@ pub(super) fn components(
                     ui,
                     post_processing,
                     output.as_ref(),
+                );
+                submit |= super::component_workspace::component_camera::culling_fields(
+                    ui,
+                    hidden_layers,
+                    collision_layers,
                 );
             }
             Component::ReflectionProbe(value) => {
@@ -1064,6 +1189,20 @@ pub(super) fn components(
                     &component.id,
                     value,
                     component.enabled,
+                    &probe,
+                );
+                submit |= changed;
+                if let Some(edit) = edit {
+                    light_probe = Some((component.id.clone(), edit));
+                }
+            }
+            Component::LightProbeVolume(value) => {
+                let (changed, edit) = super::component_light_probe_volume::fields(
+                    ui,
+                    &component.id,
+                    value,
+                    component.enabled,
+                    assets,
                     &probe,
                 );
                 submit |= changed;
@@ -1248,6 +1387,14 @@ pub(super) fn components(
                         allow_script_properties,
                     );
                     submit |= edits.changed;
+                    if !edits.dropped.is_empty() {
+                        group_notes.push(
+                            Text::ScriptGroupDropped
+                                .plain()
+                                .replace("{fields}", &edits.dropped.join(", "))
+                                .replace("{object}", &draft_name),
+                        );
+                    }
                     if let Some(reveal) = edits.reveal {
                         script_reveal = Some(reveal);
                     }
@@ -1261,6 +1408,18 @@ pub(super) fn components(
                         editor_script_buttons::show(ui, &script_buttons, &info.source, &draft_id)
                     }) {
                         editor_script = Some(click);
+                    }
+                    if let Some(info) = info {
+                        use super::component_workspace::editor_scripts::canvas;
+                        let section = canvas::Section {
+                            source: &info.source,
+                            object: &draft_id,
+                            name: &draft_name,
+                            component: &component.id,
+                            declared,
+                            saved: &binding.properties,
+                        };
+                        canvas::inspector_drawings(ui, script_buttons.scripts(), section);
                     }
                     if declared.is_none() {
                         use super::component_workspace::component_property::{
@@ -1388,6 +1547,7 @@ pub(super) fn components(
                     references,
                     sound_audition,
                     allow_sound_cues,
+                    collision_layers,
                 ) {
                     script_reveal = Some(target);
                 }
@@ -1399,6 +1559,26 @@ pub(super) fn components(
             Component::PostProcessVolume(volume) => {
                 super::component_workspace::component_post_volume::fields(ui, volume);
             }
+            Component::ForceVolume(volume) => {
+                super::component_force_volume::fields(ui, volume);
+            }
+            Component::Path(path) => {
+                super::component_path::fields(ui, path, &draft_id, scene_objects);
+            }
+            Component::TargetGroup(group) => super::component_target_group::fields(
+                ui,
+                group,
+                &draft_id,
+                &component.id,
+                scene_objects,
+            ),
+            Component::CameraArea(area) => super::component_camera_area::fields(
+                ui,
+                area,
+                &draft_id,
+                &component.id,
+                scene_objects,
+            ),
             Component::AnimationPlayer(player) => {
                 use super::component_workspace::component_animation_player as card;
                 card::settings(ui, &component.id, player, animation_clips);
@@ -1461,6 +1641,9 @@ pub(super) fn components(
                 &component.id,
                 scene_objects,
             ),
+            Component::LookAt(look) => {
+                super::component_look_at::fields(ui, look, &draft_id, &component.id, scene_objects)
+            }
             Component::Vehicle(vehicle) => super::component_vehicle::fields(
                 ui,
                 vehicle,
@@ -1473,7 +1656,7 @@ pub(super) fn components(
                 if driven_by_layout {
                     ui.label(egui::RichText::new(Text::UiLayoutDriven.plain()).weak());
                 }
-                component_game_ui::rect_fields(ui, value)
+                component_game_ui::rect_fields(ui, value, fitted_axes, &draft_id, scene_objects)
             }
             Component::UiText(value) => component_game_ui::text_fields(ui, value),
             Component::UiImage(value) => component_game_ui::image_fields(ui, value, assets),
@@ -1530,9 +1713,12 @@ pub(super) fn components(
                 .or(preview_edit.take());
             }
             Component::Timeline(value) => {
-                // The sheet scrubs the tracks in the Scene view without Play.
+                // The sheet scrubs the tracks and clips in the Scene view
+                // without Play.
                 let preview = (
-                    allow_animation_preview && component.enabled && !value.tracks.is_empty(),
+                    allow_animation_preview
+                        && component.enabled
+                        && !(value.tracks.is_empty() && value.clips.is_empty()),
                     animation_preview.filter(|preview| preview.component_id == component.id),
                 );
                 preview_edit = super::component_workspace::component_timeline::timeline_fields(
@@ -1540,6 +1726,7 @@ pub(super) fn components(
                     &component.id,
                     value,
                     scene_objects,
+                    assets,
                     preview,
                 )
                 .or(preview_edit.take());
@@ -1548,9 +1735,23 @@ pub(super) fn components(
                 skin_fields(ui, joints, scene_objects);
             }
         };
-        let (_, title, _) = header.body_unindented(|ui| ui.scope_builder(body, fields));
+        let (toggle, title, _) = header.body_unindented(|ui| ui.scope_builder(body, fields));
+        ui_kit::filter::restore_open(ui.ctx(), id, was_open, toggle.clicked());
+        ui_kit::name_control(&toggle, egui::Role::Button, heading.as_ref(), None);
+        toggle.on_hover_text(Text::ComponentToggleTip.plain());
+        title
+            .inner
+            .clone()
+            .on_hover_text(Text::ComponentTitleTip.plain());
         drop(card_scope);
-        card.end(ui);
+        if search.shown() {
+            card.end(ui);
+        } else {
+            // `end` takes one ID: take it without the space, so the cards
+            // after this one keep theirs.
+            ui.skip_ahead_auto_ids(1);
+        }
+        search.end(ui);
         if title.inner.clicked() {
             if let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id) {
                 state.toggle(ui);
@@ -1575,6 +1776,7 @@ pub(super) fn components(
         script_property,
         manual_property_menu_focus,
         script_reveal,
+        group_notes,
         sound_cue,
         sensor_binding,
         reflection_probe,
@@ -1805,7 +2007,7 @@ fn animator_fields(
             Text::AnimatorClipUnavailable.plain(),
         );
     }
-    ui.checkbox(&mut binding.looping, Text::Loop.plain())
+    crate::ui_kit::checkbox_row(ui, &mut binding.looping, Text::Loop.plain())
         .on_hover_text(Text::AnimationRepeatTheClipOtherwise.plain());
     draft_revision
 }
@@ -1827,7 +2029,7 @@ pub(super) fn sanitize_animator_name(raw: &str, fallback: &str) -> String {
     }
 }
 
-fn unique_state_name(existing: &[AnimatorState], base: &str) -> String {
+pub(super) fn unique_state_name(existing: &[AnimatorState], base: &str) -> String {
     let base = sanitize_animator_name(base, "State");
     if !existing.iter().any(|s| s.name == base) {
         return base;
@@ -1845,37 +2047,6 @@ fn unique_state_name(existing: &[AnimatorState], base: &str) -> String {
     unreachable!()
 }
 
-fn default_condition_for(param_name: &str, param: &AnimatorParam) -> AnimatorCondition {
-    match param {
-        AnimatorParam::Bool { .. } => AnimatorCondition::IsTrue {
-            parameter: param_name.to_owned(),
-        },
-        AnimatorParam::Float { .. } => AnimatorCondition::FloatGreater {
-            parameter: param_name.to_owned(),
-            value: 0.5,
-        },
-        AnimatorParam::Int { .. } => AnimatorCondition::IntEquals {
-            parameter: param_name.to_owned(),
-            value: 0,
-        },
-        AnimatorParam::Trigger {} => AnimatorCondition::Triggered {
-            parameter: param_name.to_owned(),
-        },
-    }
-}
-
-fn condition_op_label(cond: &AnimatorCondition) -> &'static str {
-    match cond {
-        AnimatorCondition::IsTrue { .. } => "is true",
-        AnimatorCondition::IsFalse { .. } => "is false",
-        AnimatorCondition::Triggered { .. } => "triggered",
-        AnimatorCondition::FloatGreater { .. } | AnimatorCondition::IntGreater { .. } => ">",
-        AnimatorCondition::FloatLess { .. } | AnimatorCondition::IntLess { .. } => "<",
-        AnimatorCondition::IntEquals { .. } => "==",
-        AnimatorCondition::IntNotEquals { .. } => "!=",
-    }
-}
-
 fn animator_state_machine_fields(
     ui: &mut egui::Ui,
     component_id: &str,
@@ -1885,20 +2056,7 @@ fn animator_state_machine_fields(
 ) -> Option<u64> {
     let mut draft_revision = None;
     let source = assets.and_then(|store| store.clip_owner(&binding.clip));
-    let compatible_clips: Vec<(String, String, f32)> = if let Some((model, _)) = source {
-        model
-            .clips
-            .iter()
-            .filter(|(_, clip)| {
-                clip.targets
-                    .iter()
-                    .all(|target| binding.targets.contains_key(&target.node))
-            })
-            .map(|(name, clip)| (name.clone(), clip.id.clone(), clip.duration))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let compatible_clips = super::component_animator_rows::compatible_clips(binding, assets);
 
     let Some(sm) = state_machine else {
         if ui.button(Text::AnimatorAddStateMachine.plain()).clicked() {
@@ -1912,6 +2070,7 @@ fn animator_state_machine_fields(
                     events: Vec::new(),
                     looping: binding.looping,
                     speed: 1.0,
+                    position: None,
                 });
             }
             if states.is_empty() {
@@ -1922,6 +2081,7 @@ fn animator_state_machine_fields(
                     events: Vec::new(),
                     looping: binding.looping,
                     speed: 1.0,
+                    position: None,
                 });
             }
             let entry_state = states[0].name.clone();
@@ -1942,7 +2102,7 @@ fn animator_state_machine_fields(
         .id_salt((component_id, "state_machine"))
         .default_open(true)
         .show(ui, |ui| {
-            // Entry State
+            // Entry State, and Edit Graph… beside it
             ui_kit::property_row_with_label(ui, Text::AnimatorEntryState.plain(), |ui, label| {
                 let salt = format!("{component_id}_sm_entry_state");
                 let focus = super::combo_focus::ComboFocus::capture(ui, &salt);
@@ -1963,6 +2123,7 @@ fn animator_state_machine_fields(
                     });
                 focus.restore(ui, &response.response, selected);
                 response.response.labelled_by(label);
+                super::component_animator_rows::edit_graph_button(ui, component_id);
             });
 
             // Parameters
@@ -2149,67 +2310,27 @@ fn animator_state_machine_fields(
                     .collect();
                 for (state_idx, state) in sm.states.iter_mut().enumerate() {
                     ui.push_id(("sm_state_row", state_idx), |ui| {
-                        ui.group(|ui| {
-                            ui.horizontal(|ui| {
-                                let mut name = state.name.clone();
-                                component_field::text(ui, &mut name, |edit| {
-                                    edit.desired_width(88.0)
-                                });
-                                let candidate = sanitize_animator_name(&name, &state.name);
-                                if candidate != state.name {
-                                    pending_rename = Some((state_idx, candidate));
-                                }
-                                if ui
-                                    .add_enabled(state_count > 1, egui::Button::new("×"))
-                                    .clicked()
-                                {
-                                    remove_state = Some(state_idx);
-                                }
-                            });
-                            if super::component_animator_motion::fields(
-                                ui,
-                                state,
-                                &float_parameters,
-                                &float_defaults,
-                                &compatible_clips,
-                            ) {
-                                draft_revision = assets.map(rot_assets::AssetStore::revision);
-                            }
-                            ui.horizontal(|ui| {
-                                ui.checkbox(&mut state.looping, Text::Loop.plain());
-                                ui.label(Text::AnimatorPlaybackSpeed.plain());
-                                component_field::number_with_suffix(
-                                    ui,
-                                    &mut state.speed,
-                                    Text::AnimatorPlaybackSpeed,
-                                    0.05,
-                                    0.01..=100.0,
-                                    "×",
-                                );
-                            });
-                        });
+                        let row = super::component_animator_rows::state_row(
+                            ui,
+                            state,
+                            state_count > 1,
+                            &float_parameters,
+                            &float_defaults,
+                            &compatible_clips,
+                        );
+                        if let Some(candidate) = row.rename {
+                            pending_rename = Some((state_idx, candidate));
+                        }
+                        if row.remove {
+                            remove_state = Some(state_idx);
+                        }
+                        if row.motion {
+                            draft_revision = assets.map(rot_assets::AssetStore::revision);
+                        }
                     });
                 }
                 if let Some((idx, new_name)) = pending_rename {
-                    if !sm
-                        .states
-                        .iter()
-                        .enumerate()
-                        .any(|(i, s)| i != idx && s.name == new_name)
-                    {
-                        let old_name = sm.states[idx].name.clone();
-                        sm.states[idx].name.clone_from(&new_name);
-                        if sm.entry_state == old_name {
-                            sm.entry_state.clone_from(&new_name);
-                        }
-                        for transition in &mut sm.transitions {
-                            if transition.from.as_deref() == Some(old_name.as_str()) {
-                                transition.from = Some(new_name.clone());
-                            }
-                            if transition.to == old_name {
-                                transition.to.clone_from(&new_name);
-                            }
-                        }
+                    if super::component_animator_rows::rename_state(sm, idx, &new_name) {
                         let rm_id = ui.make_persistent_id((component_id, "state_rename", idx));
                         ui.data_mut(|d| {
                             d.remove::<String>(rm_id);
@@ -2218,13 +2339,7 @@ fn animator_state_machine_fields(
                 }
                 if let Some(idx) = remove_state {
                     draft_revision = assets.map(rot_assets::AssetStore::revision);
-                    let removed = sm.states.remove(idx);
-                    if sm.entry_state == removed.name {
-                        sm.entry_state = sm.states[0].name.clone();
-                    }
-                    sm.transitions.retain(|t| {
-                        t.from.as_deref() != Some(removed.name.as_str()) && t.to != removed.name
-                    });
+                    super::component_animator_rows::remove_state(sm, idx);
                     let rm_ids: Vec<_> = (0..=sm.states.len())
                         .map(|i| ui.make_persistent_id((component_id, "state_rename", i)))
                         .collect();
@@ -2253,6 +2368,7 @@ fn animator_state_machine_fields(
                         events: Vec::new(),
                         looping: true,
                         speed: 1.0,
+                        position: None,
                     });
                     draft_revision = assets.map(rot_assets::AssetStore::revision);
                 }
@@ -2274,293 +2390,17 @@ fn animator_state_machine_fields(
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
                 for (t_idx, transition) in sm.transitions.iter_mut().enumerate() {
-                    ui.group(|ui| {
-                        ui.horizontal(|ui| {
-                            let from_label = transition
-                                .from
-                                .as_deref()
-                                .unwrap_or(Text::AnimatorAnyState.plain());
-                            egui::ComboBox::from_id_salt((component_id, "tr_from", t_idx))
-                                .selected_text(from_label)
-                                .width(84.0)
-                                .show_ui(ui, |ui| {
-                                    if ui
-                                        .selectable_label(
-                                            transition.from.is_none(),
-                                            Text::AnimatorAnyState.plain(),
-                                        )
-                                        .clicked()
-                                    {
-                                        transition.from = None;
-                                        ui.close();
-                                    }
-                                    for st in &sm.states {
-                                        if st.name != transition.to
-                                            && ui
-                                                .selectable_label(
-                                                    transition.from.as_deref()
-                                                        == Some(st.name.as_str()),
-                                                    &st.name,
-                                                )
-                                                .clicked()
-                                        {
-                                            transition.from = Some(st.name.clone());
-                                            ui.close();
-                                        }
-                                    }
-                                });
-                            ui.label("->");
-                            egui::ComboBox::from_id_salt((component_id, "tr_to", t_idx))
-                                .selected_text(&transition.to)
-                                .width(84.0)
-                                .show_ui(ui, |ui| {
-                                    for st in &sm.states {
-                                        if transition.from.as_deref() != Some(st.name.as_str())
-                                            && ui
-                                                .selectable_label(
-                                                    transition.to == st.name,
-                                                    &st.name,
-                                                )
-                                                .clicked()
-                                        {
-                                            transition.to.clone_from(&st.name);
-                                            ui.close();
-                                        }
-                                    }
-                                });
-                            if ui.small_button("×").clicked() {
-                                remove_transition = Some(t_idx);
-                            }
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label(Text::AnimatorTransitionDuration.plain());
-                            component_field::number_with_suffix(
-                                ui,
-                                &mut transition.duration,
-                                Text::AnimatorTransitionDuration,
-                                0.02,
-                                0.0..=MAX_TRANSITION_DURATION_SECS,
-                                " s",
-                            );
-                            let can_disable_exit = !transition.conditions.is_empty();
-                            ui.add_enabled(
-                                can_disable_exit || !transition.has_exit_time,
-                                egui::Checkbox::new(
-                                    &mut transition.has_exit_time,
-                                    Text::AnimatorHasExitTime.plain(),
-                                ),
-                            );
-                            if transition.has_exit_time {
-                                component_field::number(
-                                    ui,
-                                    &mut transition.exit_time,
-                                    Text::AnimatorHasExitTime,
-                                    0.02,
-                                    0.0..=1.0,
-                                );
-                            }
-                        });
-                        let mut remove_cond: Option<usize> = None;
-                        for (c_idx, cond) in transition.conditions.iter_mut().enumerate() {
-                            ui.horizontal(|ui| {
-                                let current_param = cond.parameter().to_owned();
-                                egui::ComboBox::from_id_salt((
-                                    component_id,
-                                    "tr_c_param",
-                                    t_idx,
-                                    c_idx,
-                                ))
-                                .selected_text(&current_param)
-                                .width(76.0)
-                                .show_ui(ui, |ui| {
-                                    for (pname, pdef) in &param_list {
-                                        if ui
-                                            .selectable_label(pname == &current_param, pname)
-                                            .clicked()
-                                        {
-                                            if pname != &current_param {
-                                                *cond = default_condition_for(pname, pdef);
-                                            }
-                                            ui.close();
-                                        }
-                                    }
-                                });
-                                let param_def = sm.parameters.get(cond.parameter());
-                                egui::ComboBox::from_id_salt((
-                                    component_id,
-                                    "tr_c_op",
-                                    t_idx,
-                                    c_idx,
-                                ))
-                                .selected_text(condition_op_label(cond))
-                                .width(68.0)
-                                .show_ui(ui, |ui| match param_def {
-                                    Some(AnimatorParam::Bool { .. }) => {
-                                        let p = cond.parameter().to_owned();
-                                        if ui
-                                            .selectable_label(
-                                                matches!(cond, AnimatorCondition::IsTrue { .. }),
-                                                "is true",
-                                            )
-                                            .clicked()
-                                        {
-                                            *cond = AnimatorCondition::IsTrue { parameter: p };
-                                            ui.close();
-                                        } else if ui
-                                            .selectable_label(
-                                                matches!(cond, AnimatorCondition::IsFalse { .. }),
-                                                "is false",
-                                            )
-                                            .clicked()
-                                        {
-                                            *cond = AnimatorCondition::IsFalse {
-                                                parameter: cond.parameter().to_owned(),
-                                            };
-                                            ui.close();
-                                        }
-                                    }
-                                    Some(AnimatorParam::Float { .. }) => {
-                                        let p = cond.parameter().to_owned();
-                                        let current = match cond {
-                                            AnimatorCondition::FloatGreater { value, .. }
-                                            | AnimatorCondition::FloatLess { value, .. } => *value,
-                                            _ => 0.0,
-                                        };
-                                        if ui
-                                            .selectable_label(
-                                                matches!(
-                                                    cond,
-                                                    AnimatorCondition::FloatGreater { .. }
-                                                ),
-                                                ">",
-                                            )
-                                            .clicked()
-                                        {
-                                            *cond = AnimatorCondition::FloatGreater {
-                                                parameter: p,
-                                                value: current,
-                                            };
-                                            ui.close();
-                                        } else if ui
-                                            .selectable_label(
-                                                matches!(cond, AnimatorCondition::FloatLess { .. }),
-                                                "<",
-                                            )
-                                            .clicked()
-                                        {
-                                            *cond = AnimatorCondition::FloatLess {
-                                                parameter: p,
-                                                value: current,
-                                            };
-                                            ui.close();
-                                        }
-                                    }
-                                    Some(AnimatorParam::Int { .. }) => {
-                                        let p = cond.parameter().to_owned();
-                                        let current = match cond {
-                                            AnimatorCondition::IntEquals { value, .. }
-                                            | AnimatorCondition::IntNotEquals { value, .. }
-                                            | AnimatorCondition::IntGreater { value, .. }
-                                            | AnimatorCondition::IntLess { value, .. } => *value,
-                                            _ => 0,
-                                        };
-                                        for (label, candidate) in [
-                                            (
-                                                "==",
-                                                AnimatorCondition::IntEquals {
-                                                    parameter: p.clone(),
-                                                    value: current,
-                                                },
-                                            ),
-                                            (
-                                                "!=",
-                                                AnimatorCondition::IntNotEquals {
-                                                    parameter: p.clone(),
-                                                    value: current,
-                                                },
-                                            ),
-                                            (
-                                                ">",
-                                                AnimatorCondition::IntGreater {
-                                                    parameter: p.clone(),
-                                                    value: current,
-                                                },
-                                            ),
-                                            (
-                                                "<",
-                                                AnimatorCondition::IntLess {
-                                                    parameter: p,
-                                                    value: current,
-                                                },
-                                            ),
-                                        ] {
-                                            if ui
-                                                .selectable_label(cond == &candidate, label)
-                                                .clicked()
-                                            {
-                                                *cond = candidate;
-                                                ui.close();
-                                            }
-                                        }
-                                    }
-                                    Some(AnimatorParam::Trigger {}) | None => {}
-                                });
-                                match cond {
-                                    AnimatorCondition::FloatGreater { value, .. }
-                                    | AnimatorCondition::FloatLess { value, .. } => {
-                                        component_field::number(
-                                            ui,
-                                            value,
-                                            Text::AnimatorConditions,
-                                            0.05,
-                                            f32::MIN..=f32::MAX,
-                                        );
-                                    }
-                                    AnimatorCondition::IntEquals { value, .. }
-                                    | AnimatorCondition::IntNotEquals { value, .. }
-                                    | AnimatorCondition::IntGreater { value, .. }
-                                    | AnimatorCondition::IntLess { value, .. } => {
-                                        component_field::number(
-                                            ui,
-                                            value,
-                                            Text::AnimatorConditions,
-                                            0.2,
-                                            i32::MIN..=i32::MAX,
-                                        );
-                                    }
-                                    AnimatorCondition::IsTrue { .. }
-                                    | AnimatorCondition::IsFalse { .. }
-                                    | AnimatorCondition::Triggered { .. } => {}
-                                }
-                                if ui.small_button("×").clicked() {
-                                    remove_cond = Some(c_idx);
-                                }
-                            });
-                        }
-                        if let Some(c_idx) = remove_cond {
-                            transition.conditions.remove(c_idx);
-                            if transition.conditions.is_empty() && !transition.has_exit_time {
-                                transition.has_exit_time = true;
-                            }
-                        }
-                        if ui
-                            .add_enabled(
-                                !param_list.is_empty()
-                                    && transition.conditions.len() < MAX_TRANSITION_CONDITIONS,
-                                egui::Button::new(format!(
-                                    "+ {}",
-                                    Text::AnimatorAddCondition.plain()
-                                )),
-                            )
-                            .clicked()
-                        {
-                            if let Some((pname, pdef)) = param_list.first() {
-                                transition
-                                    .conditions
-                                    .push(default_condition_for(pname, pdef));
-                            }
-                        }
-                    });
+                    if super::component_animator_rows::transition_row(
+                        ui,
+                        component_id,
+                        t_idx,
+                        transition,
+                        &sm.states,
+                        &sm.parameters,
+                        &param_list,
+                    ) {
+                        remove_transition = Some(t_idx);
+                    }
                 }
                 if let Some(t_idx) = remove_transition {
                     sm.transitions.remove(t_idx);
@@ -2590,7 +2430,9 @@ fn animator_state_machine_fields(
                             duration: 0.2,
                             has_exit_time: false,
                             exit_time: 1.0,
-                            conditions: vec![default_condition_for(pname, pdef)],
+                            conditions: vec![
+                                super::component_animator_rows::default_condition_for(pname, pdef),
+                            ],
                         });
                     }
                 }
@@ -2659,7 +2501,7 @@ fn mesh_fields(
     material_files: &BTreeMap<String, rot_assets::MaterialFile>,
     allow_reveal: bool,
 ) -> Option<String> {
-    ui_kit::property_row(ui, Text::ComponentGeometry.plain(), |ui| {
+    ui_kit::property_row_with_label(ui, Text::ComponentGeometry.plain(), |ui, label| {
         let prior = geometry.clone();
         let field = egui::ComboBox::from_id_salt("geometry")
             .width(ui.available_width())
@@ -2672,7 +2514,12 @@ fn mesh_fields(
                 }
             })
             .response
-            .on_hover_text(geometry_name(geometry, asset_browser));
+            .labelled_by(label)
+            .on_hover_text(format!(
+                "{}\n{}",
+                geometry_name(geometry, asset_browser),
+                Text::ComponentGeometryTip.plain()
+            ));
         use super::component_workspace::asset_panel::AssetDrag;
         if let Some(choice) = field
             .dnd_hover_payload::<AssetDrag>()
@@ -2696,7 +2543,7 @@ fn mesh_fields(
     } else {
         None
     };
-    ui_kit::property_row(ui, Text::ComponentMaterial.plain(), |ui| {
+    ui_kit::property_row_with_label(ui, Text::ComponentMaterial.plain(), |ui, label| {
         let prior = material.clone();
         let selected: std::borrow::Cow<'_, str> = material.as_deref().map_or_else(
             || Text::ComponentNoMaterial.plain().into(),
@@ -2713,10 +2560,11 @@ fn mesh_fields(
                 }
             },
         );
+        let tip = format!("{selected}\n{}", Text::ComponentMaterialTip.plain());
         let field = egui::ComboBox::from_id_salt("material")
             .width(ui.available_width())
             .truncate()
-            .selected_text(selected.as_ref())
+            .selected_text(selected.into_owned())
             .show_ui(ui, |ui| {
                 ui.selectable_value(material, None, Text::ComponentNoMaterial.plain());
                 for (id, surface) in materials {
@@ -2741,7 +2589,9 @@ fn mesh_fields(
                     }
                 }
             })
-            .response;
+            .response
+            .labelled_by(label)
+            .on_hover_text(tip);
         use super::component_workspace::asset_panel::AssetDrag;
         if let Some(choice) = field
             .dnd_hover_payload::<AssetDrag>()
@@ -2768,7 +2618,7 @@ pub(super) fn light_fields(
         if ui
             .color_edit_button_rgb(&mut picked)
             .labelled_by(label)
-            .on_hover_text(Text::Color.plain())
+            .on_hover_text(Text::LightColorTip.plain())
             .changed()
         {
             *color = picked;
@@ -2829,7 +2679,7 @@ fn light_range(ui: &mut egui::Ui, range: &mut f32) -> bool {
 }
 
 fn shadow_fields(ui: &mut egui::Ui, shadow: &mut SunShadow) -> bool {
-    ui.checkbox(&mut shadow.enabled, Text::Shadows.plain())
+    crate::ui_kit::checkbox_row(ui, &mut shadow.enabled, Text::Shadows.plain())
         .on_hover_text(Text::LightingUiTheSunCastsShadows.plain());
     let qualities = [
         (ShadowQuality::Standard, Text::Standard),
@@ -2853,34 +2703,35 @@ fn shadow_fields(ui: &mut egui::Ui, shadow: &mut SunShadow) -> bool {
             .on_hover_text(Text::LightingUiHigherQualityShowsFiner.plain());
     });
     let softness = super::component_shadows::softness_field(ui, &mut shadow.softness);
-    softness
-        | egui::CollapsingHeader::new(Text::ComponentAdvancedShadows.plain())
-            .show(ui, |ui| {
-                let depth = number_field(
-                    ui,
-                    Text::ComponentShadowDepthBias,
-                    &mut shadow.depth_bias_texels,
-                    0.01,
-                    0.0..=4.0,
-                    Text::ComponentShadowTexels,
-                );
-                let normal = number_field(
-                    ui,
-                    Text::ComponentShadowNormalOffset,
-                    &mut shadow.normal_bias_texels,
-                    0.01,
-                    0.0..=4.0,
-                    Text::ComponentShadowTexels,
-                );
-                depth || normal
-            })
-            .body_returned
-            .unwrap_or(false)
+    let advanced =
+        egui::CollapsingHeader::new(Text::ComponentAdvancedShadows.plain()).show(ui, |ui| {
+            let depth = number_field(
+                ui,
+                Text::ComponentShadowDepthBias,
+                &mut shadow.depth_bias_texels,
+                0.01,
+                0.0..=4.0,
+                Text::ComponentShadowTexels,
+            );
+            let normal = number_field(
+                ui,
+                Text::ComponentShadowNormalOffset,
+                &mut shadow.normal_bias_texels,
+                0.01,
+                0.0..=4.0,
+                Text::ComponentShadowTexels,
+            );
+            depth || normal
+        });
+    advanced
+        .header_response
+        .clone()
+        .on_hover_text(Text::ComponentAdvancedShadowsTip.plain());
+    softness | advanced.body_returned.unwrap_or(false)
 }
 
 fn local_shadow_fields(ui: &mut egui::Ui, shadow: &mut LocalShadow) -> bool {
-    let toggle = ui
-        .checkbox(&mut shadow.enabled, Text::Shadows.plain())
+    let toggle = crate::ui_kit::checkbox_row(ui, &mut shadow.enabled, Text::Shadows.plain())
         .on_hover_text(Text::LightingUiLocalLightCastsShadows.plain())
         .changed();
     let softness = super::component_shadows::softness_field(ui, &mut shadow.softness);
@@ -2904,9 +2755,12 @@ fn local_shadow_fields(ui: &mut egui::Ui, shadow: &mut LocalShadow) -> bool {
                 Text::ComponentShadowTexels,
             );
             depth || normal
-        })
-        .body_returned
-        .unwrap_or(false);
+        });
+    advanced
+        .header_response
+        .clone()
+        .on_hover_text(Text::ComponentAdvancedShadowsTip.plain());
+    let advanced = advanced.body_returned.unwrap_or(false);
     toggle || softness || advanced
 }
 
@@ -2917,6 +2771,55 @@ pub(super) fn camera_priority_field(ui: &mut egui::Ui, priority: &mut i32) -> bo
             .on_hover_text(Text::CameraPriorityHint.plain())
             .changed()
     })
+}
+
+/// Switch a Transform camera between perspective and orthographic, keeping
+/// its aspect ratio, clip planes, Look At, Path and Confine To. Fit Group on
+/// Look At is for perspective only, so it goes.
+pub(super) fn switch_projection(view: &mut CameraView) {
+    let CameraView::Transform(lens) = view else {
+        return;
+    };
+    let mut look_at = lens.look_at().cloned();
+    let path = lens.path().cloned();
+    let confine = view.confine_mut().take();
+    let CameraView::Transform(lens) = view else {
+        return;
+    };
+    if let (Some(look), TransformLens::Perspective(_)) = (&mut look_at, &*lens) {
+        look.fit = None;
+    }
+    *view = match lens {
+        TransformLens::Perspective(lens) => {
+            CameraView::Transform(TransformLens::Orthographic(TransformOrthographic::new(
+                8.0,
+                lens.aspect_ratio,
+                OrthographicClip {
+                    near: lens.clip.map_or(0.1, |plane| plane.near),
+                    far: lens.clip.and_then(|plane| plane.far).unwrap_or_else(|| {
+                        if lens.clip.is_some_and(|plane| plane.near >= 1000.) {
+                            f32::MAX
+                        } else {
+                            1000.
+                        }
+                    }),
+                },
+            )))
+        }
+        TransformLens::Orthographic(lens) => CameraView::transform_perspective_with_lens(
+            45.,
+            lens.aspect_ratio,
+            Some(CameraClip {
+                near: lens.clip.near,
+                far: Some(lens.clip.far),
+            }),
+        ),
+    };
+    if let CameraView::Transform(lens) = view {
+        *lens.look_at_mut() = look_at;
+        *lens.path_mut() = path;
+    }
+    *view.confine_mut() = confine;
 }
 
 pub(super) fn transform_camera_fields(ui: &mut egui::Ui, view: &mut CameraView) -> bool {
@@ -2954,36 +2857,7 @@ pub(super) fn transform_camera_fields(ui: &mut egui::Ui, view: &mut CameraView) 
         response.response.labelled_by(label);
     });
     if orthographic != original_ortho {
-        let look_at = lens.look_at().cloned();
-        *view = match lens {
-            TransformLens::Perspective(lens) => {
-                CameraView::Transform(TransformLens::Orthographic(TransformOrthographic::new(
-                    8.0,
-                    lens.aspect_ratio,
-                    OrthographicClip {
-                        near: lens.clip.map_or(0.1, |plane| plane.near),
-                        far: lens.clip.and_then(|plane| plane.far).unwrap_or_else(|| {
-                            if lens.clip.is_some_and(|plane| plane.near >= 1000.) {
-                                f32::MAX
-                            } else {
-                                1000.
-                            }
-                        }),
-                    },
-                )))
-            }
-            TransformLens::Orthographic(lens) => CameraView::transform_perspective_with_lens(
-                45.,
-                lens.aspect_ratio,
-                Some(CameraClip {
-                    near: lens.clip.near,
-                    far: Some(lens.clip.far),
-                }),
-            ),
-        };
-        if let CameraView::Transform(lens) = view {
-            *lens.look_at_mut() = look_at;
-        }
+        switch_projection(view);
     }
     let CameraView::Transform(lens) = view else {
         unreachable!()
@@ -3071,6 +2945,20 @@ pub(super) fn transform_camera_fields(ui: &mut egui::Ui, view: &mut CameraView) 
                 f32::MIN_POSITIVE..=f32::MAX,
                 Text::CameraClipHint,
             );
+            ui_kit::property_row_with_label(ui, Text::CameraSnapToPixels.plain(), |ui, label| {
+                let response = ui
+                    .checkbox(&mut lens.snap_to_pixels, "")
+                    .labelled_by(label)
+                    .on_hover_text(Text::CameraSnapToPixelsHint.plain());
+                #[cfg(test)]
+                super::component_field::remember_test_field(
+                    ui,
+                    Text::CameraSnapToPixels,
+                    response.id,
+                );
+                #[cfg(not(test))]
+                let _ = response;
+            });
             submit
         }
     }
@@ -3179,7 +3067,7 @@ pub(super) fn rigid_body_fields(
     }
     if *body_type != RigidBodyType::Static {
         let label = Text::ComponentContinuousCollision.plain();
-        ui.checkbox(ccd, label).on_hover_text(label);
+        crate::ui_kit::checkbox_row(ui, ccd, label).on_hover_text(label);
     }
     submit
 }

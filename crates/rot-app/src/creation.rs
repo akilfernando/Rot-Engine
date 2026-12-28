@@ -464,6 +464,10 @@ impl DrawDependencies {
                 Component::ReflectionProbe(probe) => {
                     probe.panorama.as_ref().map(|id| (id, "Reflection Probe"))
                 }
+                Component::LightProbeVolume(volume) => volume
+                    .baked
+                    .as_ref()
+                    .map(|baked| (&baked.texture, "Light Probe Volume")),
                 Component::UiImage(image) => image.texture.as_ref().map(|id| (id, "UI")),
                 Component::ParticleSystem(system) => {
                     system.texture.as_ref().map(|id| (id, "Particle System"))
@@ -476,6 +480,12 @@ impl DrawDependencies {
                 _ => None,
             })
             .chain(scene.sky_image.iter().map(|image| (&image.texture, "Sky")))
+            .chain(
+                scene
+                    .baked_lighting
+                    .iter()
+                    .map(|baked| (&baked.texture, "Baked lighting")),
+            )
         {
             if dependencies.meshes.contains(id)
                 || dependencies.lod_meshes.contains(id)
@@ -489,11 +499,26 @@ impl DrawDependencies {
                 ));
             }
         }
-        // A lookup table is read as stored, so it is packaged as Linear data.
-        if let Some(id) = scene
+        // A lookup table and a decal's Normal Map are read as stored, so
+        // they are packaged as Linear data.
+        for (id, use_name) in scene
             .post_process
             .as_ref()
             .and_then(|post| post.color_lookup.texture.as_ref())
+            .map(|id| (id, "Lookup table"))
+            .into_iter()
+            .chain(
+                documents()
+                    .flat_map(|scene| scene.objects.iter())
+                    .flat_map(|object| &object.components)
+                    .filter_map(|component| match &component.kind {
+                        Component::Decal(decal) => decal
+                            .normal_texture
+                            .as_ref()
+                            .map(|id| (id, "Decal Normal Map")),
+                        _ => None,
+                    }),
+            )
         {
             if dependencies.meshes.contains(id)
                 || dependencies.lod_meshes.contains(id)
@@ -503,7 +528,7 @@ impl DrawDependencies {
                     .is_some_and(|role| role != TextureRole::Data)
             {
                 return Err(format!(
-                    "Lookup table texture {id} requires the Linear data import role."
+                    "{use_name} texture {id} requires the Linear data import role."
                 ));
             }
         }
@@ -566,6 +591,13 @@ pub fn material_textures(
             .terrain_layers
             .iter()
             .map(|id| (id, TextureRole::BaseColor)),
+    )
+    .chain(
+        material
+            .terrain_layer_normals
+            .iter()
+            .flatten()
+            .map(|id| (id, TextureRole::Normal)),
     )
     .chain(material.shader_textures.iter().filter_map(|slot| {
         slot.texture
@@ -742,7 +774,23 @@ pub struct PlayerWindow {
         skip_serializing_if = "rot_scene::localization::LocalizationSettings::is_default"
     )]
     pub localization: rot_scene::localization::LocalizationSettings,
+    /// The size in pixels a pixel art game is drawn at, shown at the largest
+    /// whole-number multiple that fits the window. None draws at the
+    /// window's own size.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_player_value"
+    )]
+    pub pixel_size: Option<PlayerWindowSize>,
 }
+
+/// The smallest and largest Pixel Size edges, in pixels.
+pub const MIN_PIXEL_SIZE: PlayerWindowSize = PlayerWindowSize {
+    width: 16,
+    height: 16,
+};
+pub const MAX_PIXEL_SIZE: PlayerWindowSize = MAX_WINDOW_SIZE;
 
 fn present_player_value<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
@@ -798,7 +846,25 @@ impl PlayerWindow {
                 ));
             }
         }
+        if let Some(size) = self.pixel_size {
+            if !(MIN_PIXEL_SIZE.width..=MAX_PIXEL_SIZE.width).contains(&size.width)
+                || !(MIN_PIXEL_SIZE.height..=MAX_PIXEL_SIZE.height).contains(&size.height)
+            {
+                return Err(format!(
+                    "Pixel size must be {}–{} wide and {}–{} high in pixels.",
+                    MIN_PIXEL_SIZE.width,
+                    MAX_PIXEL_SIZE.width,
+                    MIN_PIXEL_SIZE.height,
+                    MAX_PIXEL_SIZE.height
+                ));
+            }
+        }
         Ok(())
+    }
+
+    /// The Pixel Size as width and height, when one is set.
+    pub fn pixel_size(&self) -> Option<[u32; 2]> {
+        self.pixel_size.map(|size| [size.width, size.height])
     }
 
     pub fn effective_title(&self, default_title: &str) -> String {
@@ -1758,6 +1824,52 @@ mod tests {
     }
 
     #[test]
+    fn a_decal_normal_map_is_a_linear_data_dependency() {
+        use rot_scene::component_scene::{Component, ComponentInstance};
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("dents")).unwrap()).unwrap();
+        let decal = |texture: &str| rot_scene::decal::Decal {
+            texture: Some(texture.into()),
+            normal_texture: Some("crack-normal".into()),
+            ..Default::default()
+        };
+        scene.objects = vec![rot_scene::component_scene::ObjectNode {
+            tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
+            id: "floor-crack".into(),
+            name: "Crack".into(),
+            enabled: true,
+            parent: None,
+            transform: Default::default(),
+            components: vec![ComponentInstance {
+                id: "crack".into(),
+                enabled: true,
+                kind: Component::Decal(decal("crack")),
+            }],
+        }];
+        assert_eq!(
+            DrawDependencies::from_components(&scene)
+                .unwrap()
+                .texture_roles,
+            [
+                ("crack".into(), TextureRole::BaseColor),
+                ("crack-normal".into(), TextureRole::Data)
+            ]
+            .into()
+        );
+        // The same texture as a decal's colour and its Normal Map is refused.
+        scene.objects[0].components[0].kind = Component::Decal(decal("crack-normal"));
+        let Err(error) = DrawDependencies::from_components(&scene) else {
+            panic!("one texture as colour and normal map was accepted");
+        };
+        assert_eq!(
+            error,
+            "Decal Normal Map texture crack-normal requires the Linear data import role."
+        );
+    }
+
+    #[test]
     fn a_material_only_a_script_property_names_is_packaged_with_its_maps() {
         use rot_scene::component_scene::{Component, ComponentInstance, ScriptMovement};
         use rot_scene::{BehaviorBinding, BindingTarget};
@@ -1849,6 +1961,31 @@ mod tests {
             ..Default::default()
         };
         assert!(texture_roles([&layered, &conflict].into_iter()).is_err());
+    }
+
+    #[test]
+    fn terrain_layer_normal_maps_are_normal_dependencies() {
+        let layered = OpaqueMaterial {
+            terrain_layers: vec!["grass".into(), "rock".into()],
+            terrain_layer_normals: vec![None, Some("rock-normal".into())],
+            ..Default::default()
+        };
+        assert_eq!(
+            texture_roles([&layered].into_iter()).unwrap(),
+            [
+                ("grass".into(), TextureRole::BaseColor),
+                ("rock".into(), TextureRole::BaseColor),
+                ("rock-normal".into(), TextureRole::Normal)
+            ]
+            .into()
+        );
+        // The same texture as a layer's colour and another's normal map is
+        // refused, as for any two roles.
+        let mixed = OpaqueMaterial {
+            terrain_layer_normals: vec![Some("rock".into())],
+            ..layered.clone()
+        };
+        assert!(texture_roles([&mixed].into_iter()).is_err());
     }
 
     #[test]
@@ -2328,6 +2465,7 @@ mod tests {
                     output: None,
                     view: CameraView::transform_perspective(45.),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }],
         });

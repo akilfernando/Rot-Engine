@@ -42,7 +42,13 @@ pub(super) fn show(
     can_move_up: bool,
     can_move_down: bool,
 ) -> Option<Action> {
-    let button = ui_kit::icon_button(ui, "", Text::ComponentOptions.plain(), None, false);
+    let button = ui_kit::icon_button_with_tip(
+        ui,
+        "",
+        Text::ComponentOptions.plain(),
+        Text::ComponentOptionsTip.plain(),
+        false,
+    );
     #[cfg(test)]
     super::component_field::remember_test_field(ui, Text::ComponentOptions, button.id);
     let color = ui.style().interact(&button).fg_stroke.color;
@@ -130,7 +136,11 @@ fn reset(item: &mut ComponentInstance) {
         Component::KeepAcrossScenes => AddComponent::KeepAcrossScenes,
         Component::AudioReverbZone(_) => AddComponent::AudioReverbZone,
         Component::PostProcessVolume(_) => AddComponent::PostProcessVolume,
+        Component::CameraArea(_) => AddComponent::CameraArea,
+        Component::ForceVolume(_) => AddComponent::ForceVolume,
         Component::AnimationPlayer(_) => AddComponent::AnimationPlayer,
+        Component::Path(_) => AddComponent::Path,
+        Component::TargetGroup(_) => AddComponent::TargetGroup,
         Component::ParticleSystem(_) => AddComponent::ParticleSystem,
         Component::SpriteRenderer(_) => AddComponent::SpriteRenderer,
         Component::Tilemap(_) => AddComponent::Tilemap,
@@ -139,6 +149,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::LineRenderer(_) => AddComponent::LineRenderer,
         Component::TrailRenderer(_) => AddComponent::TrailRenderer,
         Component::TwoBoneIk(_) => AddComponent::TwoBoneIk,
+        Component::LookAt(_) => AddComponent::LookAt,
         Component::Vehicle(_) => AddComponent::Vehicle,
         Component::UiCanvas(_) => AddComponent::UiCanvas,
         Component::UiRect(_) => AddComponent::UiRect,
@@ -167,6 +178,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::Camera { .. } => AddComponent::Camera,
         Component::ReflectionProbe(_) => AddComponent::ReflectionProbe,
         Component::LightProbe(_) => AddComponent::LightProbe,
+        Component::LightProbeVolume(_) => AddComponent::LightProbeVolume,
         Component::Light { kind, .. } => match kind {
             LightKind::Point { .. } => AddComponent::Light,
             LightKind::Spot { .. } => AddComponent::SpotLight,

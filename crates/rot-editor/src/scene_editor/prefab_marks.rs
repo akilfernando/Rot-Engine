@@ -38,7 +38,8 @@ pub(super) struct Mark {
 }
 
 /// Tracked values on one part that differ from the prefab: each transform
-/// field, tint, material, script property, the tags and the layer.
+/// field, tint, material, script property, the tags, the layer, each other
+/// changed field, and each component added or removed.
 pub(super) fn override_count(part: &PrefabPart) -> usize {
     part.transform_overrides.len()
         + part.tint_overrides.len()
@@ -51,6 +52,13 @@ pub(super) fn override_count(part: &PrefabPart) -> usize {
             .sum::<usize>()
         + usize::from(part.tag_override.is_some())
         + usize::from(part.layer_override.is_some())
+        + part
+            .field_overrides
+            .values()
+            .map(|paths| paths.len())
+            .sum::<usize>()
+        + part.added_components.len()
+        + part.removed_components.len()
 }
 
 /// A prefab file's display name: `Assets/Props/Lantern.prefab` is `Lantern`.

@@ -27,6 +27,46 @@ enable access or confirm **Start Listening**.
 Open **Model…** in the provider menu to use a model supported by that
 provider for this conversation. For example, enter `sonnet` for Claude
 Code. Apply an empty Model field to use the provider default.
+
+For a new game, try “Make an original poker-inspired card game.” Agent
+can offer a **Game brief** before editing. Choose **Polished vertical
+slice** for a playable first round, **Wider prototype** to try more
+mechanics, or **Full game** for a sequence of milestones. Open **Mechanics**
+or **Presentation** for alternatives. Edit the suggested rules, controls,
+visual direction and finish line directly. For example, specify how many
+cards you can discard and what happens after scoring.
+
+Choose **Start** or press Enter in an answer to send the agreed brief.
+Shift+Enter adds a line. Rot asks for access if needed. **Cancel** restores the original request. If you changed the scene
+while answering, cancel and send the request again to get a current brief.
+You can also ask for a specific edit such as “Move Marker up one unit”
+and go directly to that edit.
+
+### Follow an agreed goal
+
+Read the checks under each finish line before you choose **Start**.
+For example, a check can require one press of a Button action to change
+the Game Variable `presses` from 0 to 1. Agent can read the value with
+`behavior_runtime_variables` through `rot_tools`. Rot compares the two
+committed values and the acknowledged input from the same Play run.
+For appearance, feel or a milestone without runtime checks, try the result
+yourself and choose **Accept milestone** when you're satisfied.
+
+Choose the AI status in the toolbar or open **AI Connection** to see the
+brief, what passed, outstanding checks and a suggested next step.
+**Pause** and **Stop** end the current turn. Review any changes, add a
+decision if needed and choose **Resume** to continue. Leave Agent open.
+A promise can't complete a goal. Rot retries once without new evidence,
+then stops if the next attempt also makes no verified progress.
+A provider failure, a decision or an interruption also stops work.
+
+Rot keeps the goal privately on this computer, separately from saved
+conversations. Save the scene to keep changes to the goal. Reopening
+the scene never starts a provider. Verify earlier results again after
+reopening or changing the scene or assets.
+
+### Attach project context
+
 Select one or more objects in Hierarchy and enable **Attach selection**.
 Agent can include up to 16 visible, enabled objects from a group and
 shows when the selection exceeds that limit.
@@ -54,16 +94,20 @@ and line alongside your editable request. **Remove Lua Fault** clears the
 reference while keeping your draft. **Send** shares the selected fault
 with the provider and the normal project approval still applies. If the
 source changes, Agent asks you to remove the attachment or attach a current
-fault. Ask Agent to stage the correction, then choose **Review Lua
-Change** in Agent to compare the source before applying it.
+fault. To see a diff before applying a fix, enable **Review each Lua edit**
+in **AI Connection** before you ask Agent to change the file.
 
 Sending a prompt shares the asset's name, type and ID with the provider
 you chose. **Allow Once** gives the provider access to project reads and
 edits through Rot MCP.
 
 Type a request and press Enter or choose **Send**. Shift+Enter adds a line.
-When Rot asks for project access, choose **Allow Once** or **Deny**. Each
-turn uses the selected provider's existing sign-in and talks to the scene
+Choose **Allow Once** for the current connection or **Deny** to refuse.
+**Allow for Session** lets the selected provider in Agent reconnect to
+this project until you close Rot. Each turn gets a fresh connection.
+Open **AI Connection** and choose **Revoke** beside the project and
+provider to stop that provider and withdraw its pending reviews.
+External apps have separate permissions. Each turn uses the selected provider's existing sign-in and talks to the scene
 through Rot MCP. The panel passes recent messages to follow-up turns.
 On Linux and Windows, when you return to the same saved revision through
 Project Scenes or AI Connection, Agent restores that scene’s recent
@@ -303,7 +347,17 @@ movement setting in the module shared by two rooms.
 
 For a new behavior, ask the app to create a plain Lua asset in Assets or
 an existing subfolder, attach it to the object that should run it, and
-propose the code for review.
+write the behavior.
+
+Approved connections can change runtime Lua files directly by default.
+Rot checks syntax, the source and the project before writing. Stop Play
+first. The current file must still match what the app read. A successful
+reply means Assets imported the expected change.
+
+To check every diff first, enable **Review each Lua edit** in
+**Preferences → AI** or **AI Connection**. This setting applies to Agent
+and all approved external apps in every project. Visual Script proposals
+still require review.
 
 For a docked turn, choose **Review Lua Change** in Agent. For an external
 app, open **AI Connection → Review Lua Change**. Compare the removed and
@@ -317,7 +371,9 @@ Connected apps can find the module’s asset ID with `asset_inspect` and
 read its accepted source with `lua_script_source_inspect` through `rot_tools`.
 For the next source page, Windows apps send `asset_revision` from the first
 page as `expected_asset_revision` alongside the offset and source digest.
-`lua_script_source_propose` stages the diff using that inspection’s guards.
+`lua_script_source_propose` uses those same checks. The reply says
+`applied` with the imported source digest or `awaiting_review` with the
+proposal ID. If the outcome is unknown, inspect the source before retrying.
 Use `lua_script_create` with `plain` for a new behavior and
 `walk_controller` for the movement starter.
 
@@ -523,6 +579,12 @@ repeat: the first entry is layer 1, from 0.05 to 64, multiplying
 Below 1 the texture reads larger, for coarse rock beside fine grass.
 Missing entries are 1, null resets them all, and more entries than
 layers is refused. `material_inspect` returns one value per layer.
+`terrain_layer_normals` gives each layer a normal map (a `normal_linear`
+texture, or null for none) and `terrain_layer_normal_strength` its
+strength from 0 to 2, 1 when missing. Both follow the layers' order and
+are refused with more entries than layers. `material_inspect` lists them
+per layer once any layer has a map. Layers and their normal maps show in
+Surface HDR only.
 
 ## Edit a Screen Color Shader
 
@@ -544,7 +606,10 @@ and **File → Save** with the creator.
 Add a component of type `decal` to an object with `scene_components_edit`.
 Set `texture` to a Base Color texture asset ID, `size` to the box
 `[x, y, z]`, `color` to an RGBA tint, `fade` from 0 to 1 and
-`sorting_order` for overlaps. It projects down the object's local −Y onto
+`sorting_order` for overlaps. `normal_texture` (a `data_linear` texture)
+with `normal_strength` dents the surface under it, and `roughness` (low is
+wet and glossy) and `metallic` set how it is lit. It paints its own colour;
+it cannot read the surface's. It projects down the object's local −Y onto
 whatever opaque surfaces lie inside the box; rotate the object with
 `scene_transform` to aim it. An object with a decal cannot also have a
 mesh renderer, sprite renderer or water. `scene_components_inspect`
@@ -562,6 +627,25 @@ Light Probe. The editor renders the room from each probe and stores the
 result in the probe's `sh` field in one Undo step; it fails as stale if
 the scene changes during the bake. Unbaked probes have no `sh` and change
 nothing. `viewport_screenshot` shows the room's light on objects inside.
+
+A `light_probe_volume` component fills a box with a grid of probes: set
+`size`, `probes` ([x,y,z], 2 to 8 each, at most 256 in all), `intensity`
+and `blend_distance`. The same `scene_light_probe_bake` call bakes it,
+publishes an HDR under `Assets/BakedLighting` and sets its `baked`. The
+result's `volumes` list names each file and counts the probes left out
+because they sit inside solid Static scenery.
+
+## Bake lighting into static scenery
+
+Set `static` to true on the Mesh Renderers of scenery that never moves
+with `scene_components_edit`. Then call `scene_lighting_bake` with
+`expected_session_token` and `expected_revision` from `scene_inspect`. The
+editor traces sky light and one bounce at every vertex of those meshes,
+publishes the result as a content-addressed HDR under
+`Assets/BakedLighting` and stores it in the scene's `baked_lighting` in one
+Undo step. The result names the texture and counts the renderers and
+vertices. It fails as stale if the scene or project assets change during
+the bake. Bake Light Probes afterwards so they capture the baked room.
 
 ## Make a ragdoll
 
@@ -585,10 +669,13 @@ you do not need: each wheel takes `position` (the top of its spring in the
 object's space; the car faces `-Z`), and optionally `object` (a child
 object that shows the wheel), `radius`, `rest_length`, `stiffness` (N/m),
 `damping` (N·s/m), `grip`, `steers` and `drives`. The component takes
-`max_engine_force`, `max_brake_force` and `max_steer_degrees`. A wheel
-object cannot hold a `rigid_body` or a blocking `collider`.
-`scene_components_inspect` returns the fields. A script drives the car
-with `throttle`, `brake` and `steer` on `host.self:component("Vehicle")`;
+`max_engine_force`, `max_brake_force` and `max_steer_degrees`, and an
+optional `engine` (`{}` is the default engine and gearbox; the catalog
+lists its revs, `torque_curve`, `gears` and shift fields), which replaces
+`max_engine_force`. A wheel object cannot hold a `rigid_body` or a
+blocking `collider`. `scene_components_inspect` returns the fields. A
+script drives the car with `throttle`, `brake`, `steer` and `handbrake`
+on `host.self:component("Vehicle")` and reads `rpm` and `gear`;
 see [Drive a car with a Vehicle](physics.md#drive-a-car-with-a-vehicle).
 `behavior_runtime_step` and `behavior_runtime_inspect` show where it goes.
 

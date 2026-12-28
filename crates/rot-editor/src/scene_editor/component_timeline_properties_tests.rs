@@ -183,6 +183,7 @@ fn a_track_whose_component_is_gone_says_why() {
                 time: 0.0,
                 value: TimelineValue::Number(1.0),
                 ease: TimelineEase::Linear,
+                curve: None,
             }],
         }],
         ..Timeline::default()

@@ -1,10 +1,11 @@
-//! Inspector rows for Two Bone IK: Target, Pole, Weight and Match Rotation.
-//! The chain is the component's object and its two parents, so it has no row.
+//! Inspector rows for Two Bone IK: Target, Pole, Weight, Match Rotation and
+//! Stick to Ground with its reach, lift and hips. The chain is the
+//! component's object and its two parents, so it has no row.
 use super::{combo_focus::ComboFocus, component_field};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::ObjectNode;
-use rot_scene::two_bone_ik::TwoBoneIk;
+use rot_scene::two_bone_ik::{StickToGround, TwoBoneIk, MAX_REACH};
 
 /// The id of a picker item in the last frame, for keyboard tests.
 #[cfg(test)]
@@ -13,7 +14,7 @@ pub(super) fn test_item(ctx: &egui::Context, label: &str) -> Option<egui::Id> {
 }
 
 #[cfg(test)]
-fn remember_item(ui: &egui::Ui, label: &str, id: egui::Id) {
+pub(super) fn remember_item(ui: &egui::Ui, label: &str, id: egui::Id) {
     ui.data_mut(|data| data.insert_temp(egui::Id::unique("two-bone-ik-item").with(label), id));
 }
 
@@ -33,7 +34,8 @@ fn chain<'a>(owner: &'a str, objects: &'a [ObjectNode]) -> Vec<&'a str> {
     bones
 }
 
-fn object_field(
+/// An object picker row: None, then `choices` by name.
+pub(super) fn object_field(
     ui: &mut egui::Ui,
     label: Text,
     tip: Text,
@@ -83,6 +85,62 @@ fn object_field(
     });
 }
 
+/// Reach Up, Reach Down, Lifted Above and Hips, under Stick to Ground.
+fn ground_fields(
+    ui: &mut egui::Ui,
+    ground: &mut StickToGround,
+    bones: &[&str],
+    component_id: &str,
+    objects: &[ObjectNode],
+) {
+    ui.indent(("two-bone-ik-ground", component_id), |ui| {
+        for (label, tip, value) in [
+            (
+                Text::TwoBoneIkReachUp,
+                Text::TwoBoneIkReachUpTip,
+                &mut ground.reach_up,
+            ),
+            (
+                Text::TwoBoneIkReachDown,
+                Text::TwoBoneIkReachDownTip,
+                &mut ground.reach_down,
+            ),
+            (
+                Text::TwoBoneIkLiftedAbove,
+                Text::TwoBoneIkLiftedAboveTip,
+                &mut ground.lifted_above,
+            ),
+        ] {
+            ui_kit::property_row_with_label(ui, label.plain(), |ui, row| {
+                component_field::number_with_suffix(ui, value, label, 0.01, 0.0..=MAX_REACH, " m")
+                    .labelled_by(row)
+                    .on_hover_text(tip.plain());
+            });
+        }
+        // The hips are above the chain's upper bone.
+        let mut above = Vec::new();
+        let mut next = bones
+            .get(2)
+            .and_then(|upper| objects.iter().find(|object| object.id == *upper))
+            .and_then(|object| object.parent.as_deref());
+        while let Some(id) = next {
+            let Some(object) = objects.iter().find(|object| object.id == id) else {
+                break;
+            };
+            above.push(object);
+            next = object.parent.as_deref();
+        }
+        object_field(
+            ui,
+            Text::TwoBoneIkHips,
+            Text::TwoBoneIkHipsTip,
+            &format!("two-bone-ik-hips-{component_id}"),
+            &mut ground.hips,
+            &above,
+        );
+    });
+}
+
 /// Draw the rows. The draft changes in place; each change is one edit.
 pub(super) fn fields(
     ui: &mut egui::Ui,
@@ -126,6 +184,19 @@ pub(super) fn fields(
     }
     #[cfg(test)]
     component_field::remember_test_field(ui, Text::TwoBoneIkMatchRotation, tick.id);
+    let mut planted = ik.stick_to_ground.is_some();
+    let tick = ui
+        .checkbox(&mut planted, Text::TwoBoneIkStickToGround.plain())
+        .on_hover_text(Text::TwoBoneIkStickToGroundTip.plain());
+    if tick.changed() {
+        component_field::note(ui, Text::TwoBoneIkStickToGround);
+        ik.stick_to_ground = planted.then(StickToGround::default);
+    }
+    #[cfg(test)]
+    component_field::remember_test_field(ui, Text::TwoBoneIkStickToGround, tick.id);
+    if let Some(ground) = ik.stick_to_ground.as_mut() {
+        ground_fields(ui, ground, &bones, component_id, objects);
+    }
     if bones.len() < 3 {
         ui.colored_label(
             ui.visuals().warn_fg_color,

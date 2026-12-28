@@ -92,6 +92,12 @@ pub(super) struct ComponentEngineCache {
     type_fn: Function,
     assert_fn: Function,
     error_fn: Function,
+    pcall_fn: Function,
+    /// `on[1]` is true while a script profile capture runs: `host.profile`
+    /// reads it and does nothing else while it is false.
+    profile_on: Table,
+    /// Script file paths by source id, for the messages `pcall` returns.
+    pub(super) chunk_paths: Rc<RefCell<HashMap<String, String>>>,
     k_math: LuaString,
     k_table: LuaString,
     k_string: LuaString,
@@ -107,6 +113,7 @@ pub(super) struct ComponentEngineCache {
     k_type: LuaString,
     k_assert: LuaString,
     k_error: LuaString,
+    k_pcall: LuaString,
     empty_props: Table,
     host_tables: [Table; 4],
     pub(super) batch_runner: Function,
@@ -240,6 +247,10 @@ pub(super) fn read_only_table(lua: &Lua, template: &Table) -> mlua::Result<Table
 
 impl ComponentEngineCache {
     pub(super) fn new(lua: &Lua) -> mlua::Result<Self> {
+        Self::with_guard(lua, crate::lua_pcall::PcallGuard::default())
+    }
+
+    pub(super) fn with_guard(lua: &Lua, guard: crate::lua_pcall::PcallGuard) -> mlua::Result<Self> {
         let globals = lua.globals();
 
         let orig_math: Table = globals.raw_get("math")?;
@@ -294,6 +305,7 @@ impl ComponentEngineCache {
         let co_tpl = lua.create_table()?;
         let co_yield: Function = orig_co.raw_get("yield")?;
         let co_resume: Function = orig_co.raw_get("resume")?;
+        let co_resume = crate::lua_pcall::checked_resume(lua, co_resume, &guard)?;
         co_tpl.raw_set("yield", &co_yield)?;
         co_tpl.raw_set("resume", &co_resume)?;
         for name in ["status", "isyieldable", "running"] {
@@ -348,6 +360,8 @@ impl ComponentEngineCache {
             .call((co_yield, globals.raw_get::<Function>("type")?))?;
 
         let empty_props = read_only_table(lua, &lua.create_table()?)?;
+        let profile_on = lua.create_table()?;
+        let profile = read_only_table(lua, &crate::script_markers::namespace(lua, &profile_on)?)?;
         let host_tables = [
             build_host_table(
                 lua,
@@ -356,6 +370,7 @@ impl ComponentEngineCache {
                 &wait_fn,
                 &wait_frames_fn,
                 &wait_unscaled_fn,
+                &profile,
             )?,
             build_host_table(
                 lua,
@@ -364,6 +379,7 @@ impl ComponentEngineCache {
                 &wait_fn,
                 &wait_frames_fn,
                 &wait_unscaled_fn,
+                &profile,
             )?,
             build_host_table(
                 lua,
@@ -372,6 +388,7 @@ impl ComponentEngineCache {
                 &wait_fn,
                 &wait_frames_fn,
                 &wait_unscaled_fn,
+                &profile,
             )?,
             build_host_table(
                 lua,
@@ -380,6 +397,7 @@ impl ComponentEngineCache {
                 &wait_fn,
                 &wait_frames_fn,
                 &wait_unscaled_fn,
+                &profile,
             )?,
         ];
 
@@ -421,6 +439,9 @@ impl ComponentEngineCache {
             type_fn: globals.raw_get("type")?,
             assert_fn: globals.raw_get("assert")?,
             error_fn: globals.raw_get("error")?,
+            chunk_paths: guard.paths.clone(),
+            pcall_fn: crate::lua_pcall::create(lua, guard)?,
+            profile_on,
             k_math: lua.create_string("math")?,
             k_table: lua.create_string("table")?,
             k_string: lua.create_string("string")?,
@@ -436,6 +457,7 @@ impl ComponentEngineCache {
             k_type: lua.create_string("type")?,
             k_assert: lua.create_string("assert")?,
             k_error: lua.create_string("error")?,
+            k_pcall: lua.create_string("pcall")?,
             empty_props,
             host_tables,
             batch_runner,
@@ -443,12 +465,18 @@ impl ComponentEngineCache {
         })
     }
 
+    /// Whether `host.profile` times markers: on while a capture runs.
+    pub(super) fn set_profiling(&self, on: bool) {
+        // A write to an existing table slot fails only out of memory.
+        let _ = self.profile_on.raw_set(1, on);
+    }
+
     pub(super) fn seed_random(&self) -> mlua::Result<()> {
         self.random_seed.call((0_i64, 0_i64))
     }
 
     pub(super) fn new_environment(&self, lua: &Lua) -> mlua::Result<Table> {
-        let env = lua.create_table_with_capacity(0, 15)?;
+        let env = lua.create_table_with_capacity(0, 16)?;
         env.raw_set(&self.k_math, &self.math_ro)?;
         env.raw_set(&self.k_table, &self.table_ro)?;
         env.raw_set(&self.k_string, &self.string_ro)?;
@@ -462,6 +490,7 @@ impl ComponentEngineCache {
         env.raw_set(&self.k_type, &self.type_fn)?;
         env.raw_set(&self.k_assert, &self.assert_fn)?;
         env.raw_set(&self.k_error, &self.error_fn)?;
+        env.raw_set(&self.k_pcall, &self.pcall_fn)?;
         env.raw_set(&self.k_vec3, &self.vec3_ro)?;
         env.raw_set(&self.k_euler, &self.euler_ro)?;
         Ok(env)
@@ -501,8 +530,14 @@ fn build_host_table(
     wait_fn: &Function,
     wait_frames_fn: &Function,
     wait_unscaled_fn: &Function,
+    profile: &Table,
 ) -> mlua::Result<Table> {
     let host = lua.create_table()?;
+    host.raw_set("profile", profile)?;
+    host.raw_set(
+        "commands",
+        crate::component_runtime::component_commands::namespace(lua)?,
+    )?;
     host.raw_set(
         "button",
         lua.create_function(|lua, id: LuaString| {
@@ -924,6 +959,7 @@ fn build_host_table(
                 .bus_echo(name.to_str()?.as_ref())
         })?,
     )?;
+    bus_tuning::register(lua, &audio)?;
     audio.raw_set(
         "set_bus_low_pass",
         lua.create_function(|lua, (name, value): (LuaString, Value)| {
@@ -1116,6 +1152,7 @@ fn build_host_table(
             },
         )?,
     )?;
+    host.raw_set("overlap_all", lua.create_function(overlap::overlap_all)?)?;
     host.raw_set(
         "sweep",
         lua.create_function(
@@ -1346,10 +1383,11 @@ fn build_host_table(
     })?;
     let get_globals = lua.create_function(|lua, ()| current_callback(lua)?.scene.globals(lua))?;
     let get_arrived = lua.create_function(|lua, ()| crate::kept::arrived_kept(lua))?;
+    let get_carried = lua.create_function(|lua, ()| crate::carried::read(lua))?;
     let index_fn: Function = lua
         .load(
             r#"
-            local backing, get_self, get_globals, get_arrived = ...
+            local backing, get_self, get_globals, get_arrived, get_carried = ...
             return function(_, k)
                 if k == "self" then
                     return get_self()
@@ -1357,13 +1395,15 @@ fn build_host_table(
                     return get_globals()
                 elseif k == "arrived_kept" then
                     return get_arrived()
+                elseif k == "carried" then
+                    return get_carried()
                 end
                 return backing[k]
             end
             "#,
         )
         .set_name("=rot_component_host_index")
-        .call((host, get_self, get_globals, get_arrived))?;
+        .call((host, get_self, get_globals, get_arrived, get_carried))?;
     let meta = lua.create_table_with_capacity(0, 2)?;
     meta.raw_set("__index", index_fn)?;
     meta.raw_set(
@@ -1394,20 +1434,54 @@ pub(super) struct Module {
     on_trigger_exit: Option<Function>,
     on_animation_event: Option<Function>,
     on_net_message: Option<Function>,
+    on_particle_hit: Option<Function>,
+    on_late_update: Option<Function>,
+    /// `on_carry()`: this script's data for the next scene when it is kept.
+    on_carry: Option<Function>,
+    /// `on_load(transform, properties, data, host)`: what `on_save`
+    /// returned, handed back by `host.save.restore`.
+    on_load: Option<Function>,
     pub(super) host: Table,
     pub(super) props: Table,
+    /// What other scripts reach through `Script:call` and `Script.properties`.
+    pub(super) call: Rc<script_calls::CallTarget>,
     pub(super) defaults: Option<super::script_properties::Defaults>,
     pub(super) last_attempt: u64,
     pub(super) source_hash: String,
 }
 
+#[path = "lua_bus_tuning.rs"]
+mod bus_tuning;
+#[path = "lua_save_objects.rs"]
+pub(crate) mod save_objects;
+#[path = "lua_script_calls.rs"]
+mod script_calls;
+pub(super) use script_calls::ScriptCalls;
+
 impl Module {
+    pub(super) fn set_props(&mut self, props: Table) {
+        self.call.set_props(props.clone());
+        self.props = props;
+    }
+
+    pub(super) fn handles_late_update(&self) -> bool {
+        self.on_late_update.is_some()
+    }
+
     pub(super) fn handles_animation_event(&self) -> bool {
         self.on_animation_event.is_some()
     }
 
     pub(super) fn handles_net_message(&self) -> bool {
         self.on_net_message.is_some()
+    }
+
+    pub(super) fn handles_particle_hit(&self) -> bool {
+        self.on_particle_hit.is_some()
+    }
+
+    pub(super) fn carry_callback(&self) -> Option<&Function> {
+        self.on_carry.as_ref()
     }
 
     pub(super) fn handles_contact_event(&self, kind: ContactEventKind) -> bool {
@@ -1614,12 +1688,17 @@ impl BatchState {
                 })?,
         )?;
         proxy.set_metatable(Some(meta))?;
-        capture.start_batch(self.count);
+        capture.start_batch(self.count, owners.as_deref().unwrap_or_default());
         let result = self.run_with_state(engine, dt, &proxy);
         capture.finish_batch(
             result.is_err() || engine.failure.get().is_some(),
             owners.as_deref().unwrap_or_default(),
         );
+        if let Some(&slot) = self.slot_index_vec.first() {
+            if let Ok(snapshot) = current_callback(&engine.lua) {
+                snapshot.log_profile_warning(Some(slot));
+            }
+        }
         result
     }
 
@@ -1770,10 +1849,12 @@ pub(super) struct Modules {
     pub(super) lookup: Rc<ObjectLookup>,
     pub(super) events: Rc<RefCell<EventBus>>,
     pub(super) coroutines: Rc<RefCell<CoroutineScheduler>>,
+    pub(super) calls: Rc<ScriptCalls>,
     pub(super) pending_spawn_start: Vec<usize>,
 }
 
 impl Modules {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         engine: &Engine,
         instances: Vec<Option<Module>>,
@@ -1782,6 +1863,7 @@ impl Modules {
         lookup: Rc<ObjectLookup>,
         events: Rc<RefCell<EventBus>>,
         coroutines: Rc<RefCell<CoroutineScheduler>>,
+        calls: Rc<ScriptCalls>,
     ) -> Option<Rc<RefCell<Self>>> {
         instances.iter().any(Option::is_some).then(|| {
             let batch = BatchState::try_build(engine, &instances, slots)
@@ -1798,9 +1880,21 @@ impl Modules {
                 lookup,
                 events,
                 coroutines,
+                calls,
                 pending_spawn_start: Vec::new(),
             }))
         })
+    }
+
+    /// Mark the slots whose Lua ran outside their own callback in a tick
+    /// that failed, so the next step is refused until they are replaced.
+    pub(super) fn mark_ran(&mut self, ran: &[usize], attempt: u64) {
+        for &index in ran {
+            if let Some(Some(module)) = self.instances.get_mut(index) {
+                module.last_attempt = module.last_attempt.max(attempt);
+                self.max_attempt = self.max_attempt.max(attempt);
+            }
+        }
     }
 
     pub(super) fn validate(&self, engine: &Engine, tick: u64) -> Result<(), Diagnostic> {
@@ -1829,6 +1923,8 @@ pub(super) struct EventBus {
     total: usize,
     depth: usize,
     dispatched_this_tick: usize,
+    /// `host.commands` handlers, which go with their script as listeners do.
+    pub(super) commands: crate::component_runtime::component_commands::Registry,
 }
 
 impl EventBus {
@@ -1850,6 +1946,7 @@ impl EventBus {
 
     pub(super) fn merge_from(&mut self, trial: Self) {
         self.next_id = self.next_id.max(trial.next_id);
+        self.commands.merge_from(trial.commands);
         for (name, subs) in trial.subscriptions {
             self.total += subs.len();
             self.subscriptions.entry(name).or_default().extend(subs);
@@ -1907,6 +2004,7 @@ impl EventBus {
     }
 
     pub(super) fn prune_module(&mut self, module_index: usize) {
+        self.commands.prune_module(module_index);
         self.subscriptions.retain(|_, list| {
             let before = list.len();
             list.retain(|item| item.module_index != module_index);
@@ -1934,10 +2032,20 @@ impl SafePayload {
         depth: usize,
         budget: &mut usize,
     ) -> mlua::Result<Self> {
+        Self::from_lua_as(value, snapshot, depth, budget, "event payload")
+    }
+
+    /// Copy a value under the payload rules; `what` names it in errors.
+    fn from_lua_as(
+        value: &Value,
+        snapshot: &CallbackSnapshot,
+        depth: usize,
+        budget: &mut usize,
+        what: &str,
+    ) -> mlua::Result<Self> {
+        let fail = |problem: &str| mlua::Error::runtime(format!("{what} {problem}"));
         if depth > MAX_PAYLOAD_DEPTH {
-            return Err(mlua::Error::runtime(
-                "event payload nesting exceeds maximum depth (4)",
-            ));
+            return Err(fail("nesting exceeds maximum depth (4)"));
         }
         match value {
             Value::Nil => Ok(Self::Nil),
@@ -1945,53 +2053,47 @@ impl SafePayload {
             Value::Integer(i) => Ok(Self::Integer(*i)),
             Value::Number(n) => {
                 if !n.is_finite() {
-                    return Err(mlua::Error::runtime("event payload number must be finite"));
+                    return Err(fail("number must be finite"));
                 }
                 Ok(Self::Number(*n))
             }
             Value::String(s) => {
                 if s.as_bytes().len() > MAX_PAYLOAD_STRING_BYTES {
-                    return Err(mlua::Error::runtime(
-                        "event payload string exceeds 4096 bytes",
-                    ));
+                    return Err(fail("string exceeds 4096 bytes"));
                 }
                 let text = s.to_str()?.to_owned();
                 Ok(Self::String(text))
             }
             Value::UserData(ud) => {
-                let handle = ud.borrow::<ObjectHandle>().map_err(|_| {
-                    mlua::Error::runtime("event payload only accepts Object handles as userdata")
-                })?;
+                let handle = ud
+                    .borrow::<ObjectHandle>()
+                    .map_err(|_| fail("only accepts Object handles as userdata"))?;
                 if handle.index_in(snapshot).is_none() {
-                    return Err(mlua::Error::runtime(
-                        "event payload Object handle must belong to the current Play session",
+                    return Err(fail(
+                        "Object handle must belong to the current Play session",
                     ));
                 }
                 Ok(Self::Object(handle.id.clone()))
             }
             Value::Table(tbl) => {
                 if tbl.metatable().is_some() {
-                    return Err(mlua::Error::runtime(
-                        "event payload tables must not have metatables",
-                    ));
+                    return Err(fail("tables must not have metatables"));
                 }
                 let mut entries = Vec::new();
                 for pair in tbl.pairs::<Value, Value>() {
                     let (k, v) = pair?;
                     if *budget >= MAX_PAYLOAD_KEYS {
-                        return Err(mlua::Error::runtime(
-                            "event payload exceeds 64 keys across nested tables",
-                        ));
+                        return Err(fail("exceeds 64 keys across nested tables"));
                     }
                     *budget += 1;
-                    let sk = Self::from_lua(&k, snapshot, depth + 1, budget)?;
-                    let sv = Self::from_lua(&v, snapshot, depth + 1, budget)?;
+                    let sk = Self::from_lua_as(&k, snapshot, depth + 1, budget, what)?;
+                    let sv = Self::from_lua_as(&v, snapshot, depth + 1, budget, what)?;
                     entries.push((sk, sv));
                 }
                 Ok(Self::Table(entries))
             }
-            _ => Err(mlua::Error::runtime(
-                "event payload only supports nil, booleans, numbers, strings, plain tables, and Object handles",
+            _ => Err(fail(
+                "only supports nil, booleans, numbers, strings, plain tables, and Object handles",
             )),
         }
     }
@@ -2107,6 +2209,9 @@ pub(super) fn emit_event_lua(lua: &Lua, (name, payload): (LuaString, Value)) -> 
         let Some(sub_host) = hosts.get(module_index).and_then(|h| h.as_ref()) else {
             continue;
         };
+        if let Some(calls) = &snapshot.calls {
+            calls.note_ran(module_index);
+        }
         let _slot_guard = push_slot_override(&snapshot, module_index);
         let arg = payload.to_lua(lua, session)?;
         snapshot.profile(
@@ -2458,6 +2563,8 @@ pub(super) struct ObjectLookup {
     tags: HashMap<String, Vec<usize>>,
     parents: Vec<Option<usize>>,
     children: Vec<Vec<usize>>,
+    /// Measured Paths for `Path` handles, by component ID.
+    path_caches: RefCell<HashMap<String, Arc<rot_scene::path::PathCache>>>,
     raw_protections: Protections,
     protected: HashMap<usize, String>,
     lights: Vec<LightSlot>,
@@ -2491,6 +2598,7 @@ pub(super) struct ObjectLookup {
     joint_indices: HashMap<String, usize>,
     first_joint_indices: HashMap<usize, usize>,
     pub(super) slots: Arc<Vec<SlotMeta>>,
+    slot_indices: std::cell::OnceCell<HashMap<String, usize>>,
 }
 
 #[derive(Debug)]
@@ -2522,6 +2630,10 @@ struct LightSlot {
     authored_enabled: bool,
     authored_intensity: f32,
     authored_color: [f32; 3],
+    /// A point or spot light's range; none on a directional light.
+    authored_range: Option<f32>,
+    /// A spot light's outer half-angle.
+    authored_spot_angle: Option<f32>,
 }
 
 #[derive(Debug)]
@@ -2542,8 +2654,46 @@ struct CameraSlot {
     authored_fov: Option<f32>,
     authored_priority: i32,
     primary: bool,
+    /// A Transform view's clip planes (`far` infinite when the view has a
+    /// clip without one) and an orthographic view's size.
+    authored_lens: Option<AuthoredLens>,
     /// The Third Person Follow view, which `look_yaw` and `look_pitch` turn.
     follow: Option<Box<rot_scene::component_scene::ThirdPersonFollowView>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct AuthoredLens {
+    near: f32,
+    far: f32,
+    size: Option<f32>,
+}
+
+impl AuthoredLens {
+    fn of(view: &rot_scene::component_scene::CameraView) -> Option<Self> {
+        let rot_scene::component_scene::CameraView::Transform(lens) = view else {
+            return None;
+        };
+        let (near, far) = rot_scene::DEFAULT_CLIP;
+        Some(match lens {
+            TransformLens::Perspective(lens) => match lens.clip {
+                None => Self {
+                    near,
+                    far,
+                    size: None,
+                },
+                Some(clip) => Self {
+                    near: clip.near,
+                    far: clip.far.unwrap_or(f32::INFINITY),
+                    size: None,
+                },
+            },
+            TransformLens::Orthographic(lens) => Self {
+                near: lens.clip.near,
+                far: lens.clip.far,
+                size: Some(lens.vertical_size),
+            },
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -2651,7 +2801,10 @@ impl ObjectLookup {
                         ui_components.insert(component.id.clone());
                     }
                     Component::Light {
-                        color, intensity, ..
+                        color,
+                        intensity,
+                        kind,
+                        ..
                     } => {
                         first_light_indices.entry(index).or_insert(lights.len());
                         light_indices.insert(component.id.clone(), lights.len());
@@ -2661,6 +2814,17 @@ impl ObjectLookup {
                             authored_enabled: component.enabled,
                             authored_intensity: *intensity,
                             authored_color: *color,
+                            authored_range: match kind {
+                                rot_scene::LightKind::Directional { .. } => None,
+                                rot_scene::LightKind::Point { range, .. }
+                                | rot_scene::LightKind::Spot { range, .. } => Some(*range),
+                            },
+                            authored_spot_angle: match kind {
+                                rot_scene::LightKind::Spot { outer_degrees, .. } => {
+                                    Some(*outer_degrees)
+                                }
+                                _ => None,
+                            },
                         });
                     }
                     Component::MeshRenderer {
@@ -2703,6 +2867,7 @@ impl ObjectLookup {
                             authored_enabled: component.enabled,
                             authored_fov: fov,
                             authored_priority: *priority,
+                            authored_lens: AuthoredLens::of(view),
                             primary: rot_scene::camera_output::CameraOutput::is_primary(
                                 output.as_ref(),
                             ),
@@ -2855,6 +3020,7 @@ impl ObjectLookup {
             tags,
             parents: hierarchy.parents.clone(),
             children,
+            path_caches: RefCell::default(),
             raw_protections: protections,
             protected,
             lights,
@@ -2887,7 +3053,22 @@ impl ObjectLookup {
             joint_indices,
             first_joint_indices,
             slots,
+            slot_indices: std::cell::OnceCell::new(),
         }
+    }
+
+    /// The script slot of a Script component, built on first use.
+    pub(super) fn slot_index(&self, component_id: &str) -> Option<usize> {
+        self.slot_indices
+            .get_or_init(|| {
+                self.slots
+                    .iter()
+                    .enumerate()
+                    .map(|(index, slot)| (slot.component_id.clone(), index))
+                    .collect()
+            })
+            .get(component_id)
+            .copied()
     }
 
     pub(super) fn raw_protections(&self) -> Protections {
@@ -2996,11 +3177,16 @@ pub(super) struct CallbackWrites {
     pub(super) nav_area_commands: Vec<(String, crate::navigation::AreaCommand)>,
     pub(super) timeline_commands: Vec<(String, TimelineCommand)>,
     pub(super) joint_motors: Vec<(String, f32)>,
+    /// Force Volume changes scripts made, by component ID, in call order.
+    pub(super) force_volumes: Vec<(String, crate::physics::force_volume::VolumeCommand)>,
     pub(super) animator_writes: Vec<AnimatorWrite>,
     pub(super) audio: Vec<rot_scene::component_audio::AudioCommand>,
     pub(super) particles: Vec<crate::particles::Command>,
     pub(super) sprites: Vec<crate::sprite_animation::Command>,
     pub(super) two_bone_ik_weights: crate::two_bone_ik::Weights,
+    /// Targets scripts set and turns restores put back on Look At
+    /// components, by component ID.
+    pub(super) look_at: crate::look_at::Writes,
     /// Blackboard keys scripts set or cleared, in call order.
     pub(super) blackboard: Vec<crate::behavior_tree::BoardWrite>,
     /// Throttle, brake and steer scripts gave Vehicles, by component ID.
@@ -3014,8 +3200,11 @@ pub(super) struct CallbackWrites {
     /// one-way platforms, by component ID, with the seconds.
     pub(super) drops: BTreeMap<String, f64>,
     /// Tilemap cells scripts set this tick, by component ID, in order:
-    /// `(x, y, tile)`. At most `lua_tilemap::MAX_SCRIPT_TILES` in all.
-    pub(super) tiles: BTreeMap<String, Vec<(u32, u32, u16)>>,
+    /// `(layer, x, y, tile)`. At most `lua_tilemap::MAX_SCRIPT_TILES` in all.
+    pub(super) tiles: BTreeMap<String, Vec<(usize, u32, u32, u16)>>,
+    /// Target Group member changes scripts made, by component ID, in call
+    /// order; they count from the next tick.
+    pub(super) target_groups: Vec<(String, crate::target_group::GroupCommand)>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -3067,10 +3256,19 @@ pub(super) struct CallbackSnapshot {
     ribbon_states: Option<Arc<crate::particles::RibbonStates>>,
     sprite_states: Option<Arc<crate::sprite_animation::SpriteStates>>,
     two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
+    look_at: Arc<crate::look_at::Shared>,
     blackboards: Arc<crate::behavior_tree::Boards>,
-    events: Option<Rc<RefCell<EventBus>>>,
+    /// Target Groups' members as the tick began, by component ID.
+    target_groups: Arc<crate::target_group::GroupMembers>,
+    /// The blackboard of the tree whose Script Task or Script Check is
+    /// running, by component ID; that tree reads and sets it directly.
+    pub(super) tree_board: RefCell<Option<(String, Vec<Option<crate::behavior_tree::Value>>)>>,
+    pub(super) events: Option<Rc<RefCell<EventBus>>>,
     coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     host_per_slot: Option<Rc<Vec<Option<Table>>>>,
+    pub(super) calls: Option<Rc<ScriptCalls>>,
+    /// The batch cursor of the outermost `Script:call` from a batched update.
+    call_cursor: Cell<Option<usize>>,
     batch_state: Option<Table>,
     batch_slots: Option<Arc<Vec<usize>>>,
     chase_cameras: Option<Arc<[rot_scene::ChaseCameraSample]>>,
@@ -3126,6 +3324,36 @@ impl CallbackSnapshot {
         &self.lookup.slots[self.active_slot_index()]
     }
 
+    /// A message of the engine's own, such as a typed command's reply,
+    /// shown with this tick's script logs.
+    pub(super) fn push_host_log(&self, log: ScriptLog) {
+        let mut logs = self.logs.borrow_mut();
+        if logs.len() < MAX_LOGS_PER_TICK {
+            logs.push(log);
+            self.logs_dirty.set(true);
+        }
+    }
+
+    /// Show a waiting `host.profile` warning as the script at `slot`'s, or
+    /// the running script's. Only a profiled callback has one.
+    pub(super) fn log_profile_warning(&self, slot: Option<usize>) {
+        let Some(message) = self.capture.as_ref().and_then(|c| c.take_warning()) else {
+            return;
+        };
+        let meta = &self.lookup.slots[slot.unwrap_or_else(|| self.active_slot_index())];
+        let mut logs = self.logs.borrow_mut();
+        if logs.len() < MAX_LOGS_PER_TICK {
+            logs.push(ScriptLog {
+                binding_id: meta.component_id.clone(),
+                object_id: meta.owner_id.clone(),
+                level: ScriptLogLevel::Warning,
+                message,
+                location: None,
+            });
+            self.logs_dirty.set(true);
+        }
+    }
+
     pub(super) fn active_binding_id(&self) -> &str {
         &self.active_slot().component_id
     }
@@ -3148,6 +3376,20 @@ impl CallbackSnapshot {
         let color = ov.and_then(|o| o.color).unwrap_or(light.authored_color);
         let enabled = ov.and_then(|o| o.enabled).unwrap_or(light.authored_enabled);
         (intensity, color, enabled)
+    }
+
+    /// A Transform camera's clip plane or orthographic size after the last
+    /// tick: `None` on a view without it.
+    fn camera_lens(&self, index: usize, part: LensPart) -> Option<f32> {
+        let camera = &self.lookup.cameras[index];
+        let authored = camera.authored_lens?;
+        let staged = self.visual_overrides.camera_lenses.get(&camera.id);
+        let (authored, staged) = match part {
+            LensPart::Near => (Some(authored.near), staged.and_then(|lens| lens.near)),
+            LensPart::Far => (Some(authored.far), staged.and_then(|lens| lens.far)),
+            LensPart::Size => (authored.size, staged.and_then(|lens| lens.size)),
+        };
+        authored.map(|authored| staged.unwrap_or(authored))
     }
 
     fn mesh_state(&self, mesh: &MeshSlot) -> ([f32; 4], bool) {
@@ -3253,11 +3495,17 @@ pub(super) struct CallbackContext<'a> {
     pub(super) sprite_states: Option<Arc<crate::sprite_animation::SpriteStates>>,
     /// Committed weights scripts gave Two Bone IK components.
     pub(super) two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
+    /// Committed Look At targets scripts set and turns, by component ID.
+    pub(super) look_at: Arc<crate::look_at::Shared>,
     /// Committed Behavior Tree blackboards, by component ID.
     pub(super) blackboards: Arc<crate::behavior_tree::Boards>,
+    /// Target Groups' members as the tick began, by component ID.
+    pub(super) target_groups: Arc<crate::target_group::GroupMembers>,
     pub(super) events: Option<Rc<RefCell<EventBus>>>,
     pub(super) coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     pub(super) host_per_slot: Option<Rc<Vec<Option<Table>>>>,
+    /// Call targets by slot, for `Script:call`.
+    pub(super) calls: Option<Rc<ScriptCalls>>,
     pub(super) batch_state: Option<Table>,
     pub(super) batch_slots: Option<Arc<Vec<usize>>>,
     /// Committed follow camera samples, for `Camera.look_yaw` and `look_pitch`.
@@ -3296,10 +3544,15 @@ impl CurrentCallback {
             ribbon_states: ctx.ribbon_states,
             sprite_states: ctx.sprite_states,
             two_bone_ik_weights: ctx.two_bone_ik_weights,
+            look_at: ctx.look_at,
             blackboards: ctx.blackboards,
+            target_groups: ctx.target_groups,
+            tree_board: RefCell::default(),
             events: ctx.events,
             coroutines: ctx.coroutines,
             host_per_slot: ctx.host_per_slot,
+            calls: ctx.calls,
+            call_cursor: Cell::new(None),
             batch_state: ctx.batch_state,
             batch_slots: ctx.batch_slots,
             chase_cameras: ctx.chase_cameras,
@@ -3513,6 +3766,26 @@ impl CurrentCallback {
         }
     }
 
+    /// Stage every explicit transform write still pending, whichever
+    /// callback made it. True when there was one.
+    pub(super) fn flush_pending_transforms(
+        &self,
+        committed: &[Transform],
+        staged: &mut Option<Vec<Transform>>,
+    ) -> bool {
+        let snapshot = self.snapshot();
+        snapshot.transforms_dirty.set(false);
+        let transforms = std::mem::take(&mut snapshot.writes.borrow_mut().transforms);
+        let pending = !transforms.is_empty();
+        for (index, pose) in transforms {
+            let current = staged.as_deref().unwrap_or(committed);
+            if !same_transform(&current[index], &pose) {
+                staged.get_or_insert_with(|| committed.to_vec())[index] = pose;
+            }
+        }
+        pending
+    }
+
     pub(super) fn finish_writes(
         &self,
         committed: &[Transform],
@@ -3526,6 +3799,8 @@ impl CurrentCallback {
             return None;
         }
         let mut writes = snapshot.writes.take();
+        #[cfg(test)]
+        crate::visual_script_runtime_fields_tests::record(&writes);
         for (index, pose) in std::mem::take(&mut writes.transforms) {
             let current = staged.as_deref().unwrap_or(committed);
             if !same_transform(&current[index], &pose) {
@@ -3547,17 +3822,20 @@ impl CurrentCallback {
             || !writes.nav_area_commands.is_empty()
             || !writes.timeline_commands.is_empty()
             || !writes.joint_motors.is_empty()
+            || !writes.force_volumes.is_empty()
             || !writes.animator_writes.is_empty()
             || !writes.audio.is_empty()
             || !writes.particles.is_empty()
             || !writes.sprites.is_empty()
             || !writes.two_bone_ik_weights.is_empty()
+            || !writes.look_at.is_empty()
             || !writes.blackboard.is_empty()
             || !writes.body_types.is_empty()
             || !writes.vehicle_inputs.is_empty()
             || !writes.animators_enabled.is_empty()
             || !writes.drops.is_empty()
-            || !writes.tiles.is_empty();
+            || !writes.tiles.is_empty()
+            || !writes.target_groups.is_empty();
         has_other.then_some(writes)
     }
 
@@ -3624,6 +3902,40 @@ impl CurrentCallback {
             .expect("live callback snapshot")
     }
 
+    /// The blackboard writes and object toggles scripts made so far this
+    /// tick, for Behavior Trees staged while scripts can still run.
+    pub(super) fn tree_inputs(
+        &self,
+    ) -> (Vec<crate::behavior_tree::BoardWrite>, BTreeMap<usize, bool>) {
+        let snapshot = self.snapshot();
+        let writes = snapshot.writes.borrow();
+        (writes.blackboard.clone(), writes.object_enabled.clone())
+    }
+
+    /// Run a Script Task's or Script Check's function as its own script,
+    /// with the tree's blackboard in reach of `BehaviorTree:get` and `set`.
+    /// None when no started Script on the object offers the function.
+    pub(super) fn run_tree_function(
+        &self,
+        call: crate::behavior_tree::ScriptCall<'_>,
+    ) -> Option<mlua::Result<Value>> {
+        let snapshot = self.snapshot();
+        let found = match script_calls::tree_function(&snapshot, call.owner, call.function) {
+            Ok(Some(found)) => found,
+            Ok(None) => return None,
+            Err(error) => return Some(Err(error)),
+        };
+        *snapshot.tree_board.borrow_mut() =
+            Some((call.tree.to_owned(), std::mem::take(call.board)));
+        let args = call.task.then_some(Value::Number(call.seconds));
+        let result =
+            script_calls::call_tree_function(&self.0, &snapshot, &found, call.function, args);
+        if let Some((_, board)) = snapshot.tree_board.borrow_mut().take() {
+            *call.board = board;
+        }
+        Some(result)
+    }
+
     /// Stage writes made outside a script, before scripts run, so a script's
     /// own write in the same tick replaces them.
     pub(super) fn stage_writes(&self, stage: impl FnOnce(&mut CallbackWrites) -> bool) {
@@ -3632,6 +3944,27 @@ impl CurrentCallback {
             snapshot.writes_dirty.set(true);
         }
     }
+
+    /// Replace the local and world poses `Object` reads see, returning the
+    /// ones they replace.
+    pub(super) fn swap_poses(&self, poses: Poses) -> Poses {
+        let mut snapshot = self
+            .0
+            .app_data_mut::<CallbackSnapshot>()
+            .expect("live callback snapshot");
+        Poses {
+            local: std::mem::replace(&mut snapshot.transforms, poses.local),
+            world: std::mem::replace(&mut snapshot.world_matrices, poses.world),
+            rotations: std::mem::replace(&mut snapshot.world_rotations, poses.rotations),
+        }
+    }
+}
+
+/// The poses a callback snapshot reads objects from.
+pub(super) struct Poses {
+    pub(super) local: Arc<Vec<Transform>>,
+    pub(super) world: Arc<Vec<DMat4>>,
+    pub(super) rotations: Arc<Vec<DQuat>>,
 }
 
 impl Drop for CurrentCallback {
@@ -3825,15 +4158,7 @@ impl UserData for ObjectHandle {
                 }
                 return Err(mlua::Error::runtime(reason.as_str()));
             }
-            snapshot.writes_dirty.set(true);
-            snapshot.transforms_dirty.set(true);
-            let cursor = snapshot.current_cursor();
-            let mut writes = snapshot.writes.borrow_mut();
-            if snapshot.batch_state.is_some() && snapshot.batch_override_depth.get() == 0 {
-                writes.transform_log.push((cursor, index, transform));
-            } else {
-                writes.transforms.insert(index, transform);
-            }
+            snapshot.stage_object_transform(index, transform);
             Ok(())
         });
         methods.add_method("set_enabled", |lua, object, enabled: bool| {
@@ -4073,7 +4398,11 @@ impl UserData for ObjectHandle {
                     b"NavArea" => nav_area::component(lua, &snapshot, owner, id),
                     b"NavObstacle" => nav_area::obstacle(lua, &snapshot, owner, id),
                     b"Water" => water::component(lua, &snapshot, owner, id),
+                    b"ForceVolume" => force_volume::component(lua, &snapshot, owner, id),
+                    b"Path" => path::component(lua, &snapshot, owner, id),
+                    b"TargetGroup" => target_group::component(lua, &snapshot, owner, id),
                     b"TwoBoneIk" => two_bone_ik::component(lua, &snapshot, owner, id),
+                    b"LookAt" => look_at::component(lua, &snapshot, owner, id),
                     b"BehaviorTree" => behavior_tree::component(lua, &snapshot, owner, id),
                     b"Vehicle" => vehicle::component(lua, &snapshot, owner, id),
                     b"UiText" | b"UiImage" | b"UiButton" | b"UiSlider" | b"UiToggle"
@@ -4082,6 +4411,16 @@ impl UserData for ObjectHandle {
                     }
                     _ => Ok(None),
                 }
+            },
+        );
+        methods.add_method(
+            "script",
+            |lua, object, (name, id): (LuaString, Option<LuaString>)| {
+                let snapshot = current_callback(lua)?;
+                let Some(owner) = object.index_in(&snapshot) else {
+                    return Ok(None);
+                };
+                script_calls::find(lua, &snapshot, owner, &name, id.as_ref())
             },
         );
     }
@@ -4103,6 +4442,18 @@ mod tilemap;
 #[path = "lua_water.rs"]
 mod water;
 
+#[path = "lua_force_volume.rs"]
+pub(super) mod force_volume;
+
+#[path = "lua_path.rs"]
+pub(super) mod path;
+
+#[path = "lua_target_group.rs"]
+pub(super) mod target_group;
+
+#[path = "lua_overlap.rs"]
+mod overlap;
+
 #[path = "lua_material.rs"]
 mod material;
 
@@ -4111,6 +4462,9 @@ pub(super) mod nav_area;
 
 #[path = "lua_two_bone_ik.rs"]
 mod two_bone_ik;
+
+#[path = "lua_look_at.rs"]
+mod look_at;
 
 #[path = "lua_behavior_tree.rs"]
 mod behavior_tree;
@@ -4163,6 +4517,26 @@ impl UserData for LightHandle {
                 .index_in(&snapshot)
                 .map(|index| snapshot.light_state(&snapshot.lookup.lights[index]).2))
         });
+        fields.add_field_method_get("range", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.index_in(&snapshot).and_then(|index| {
+                let light = &snapshot.lookup.lights[index];
+                let ov = snapshot.visual_overrides.lights.get(&light.id);
+                light
+                    .authored_range
+                    .map(|range| ov.and_then(|o| o.range).unwrap_or(range))
+            }))
+        });
+        fields.add_field_method_get("spot_angle", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.index_in(&snapshot).and_then(|index| {
+                let light = &snapshot.lookup.lights[index];
+                let ov = snapshot.visual_overrides.lights.get(&light.id);
+                light
+                    .authored_spot_angle
+                    .map(|angle| ov.and_then(|o| o.spot_angle).unwrap_or(angle))
+            }))
+        });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -4202,6 +4576,58 @@ impl UserData for LightHandle {
                 .entry(handle.id.clone())
                 .or_default()
                 .color = Some(rgb);
+            Ok(())
+        });
+        methods.add_method("set_range", |lua, handle, range: f64| {
+            let snapshot = current_callback(lua)?;
+            let index = handle.index_in(&snapshot).ok_or_else(|| {
+                mlua::Error::runtime("set_range requires a Light from the current Play session")
+            })?;
+            if snapshot.lookup.lights[index].authored_range.is_none() {
+                return Err(mlua::Error::runtime(
+                    "set_range requires a point or spot Light",
+                ));
+            }
+            let (low, high) = rot_scene::LIGHT_RANGE;
+            if !(f64::from(low)..=f64::from(high)).contains(&range) {
+                return Err(mlua::Error::runtime(
+                    "light range must be between 0.1 and 10000",
+                ));
+            }
+            snapshot.writes_dirty.set(true);
+            snapshot
+                .writes
+                .borrow_mut()
+                .lights
+                .entry(handle.id.clone())
+                .or_default()
+                .range = Some(range as f32);
+            Ok(())
+        });
+        methods.add_method("set_spot_angle", |lua, handle, degrees: f64| {
+            let snapshot = current_callback(lua)?;
+            let index = handle.index_in(&snapshot).ok_or_else(|| {
+                mlua::Error::runtime(
+                    "set_spot_angle requires a Light from the current Play session",
+                )
+            })?;
+            if snapshot.lookup.lights[index].authored_spot_angle.is_none() {
+                return Err(mlua::Error::runtime("set_spot_angle requires a spot Light"));
+            }
+            let (low, high) = rot_scene::SPOT_ANGLE;
+            if !(f64::from(low)..=f64::from(high)).contains(&degrees) {
+                return Err(mlua::Error::runtime(
+                    "spot angle must be between 1 and 90 degrees",
+                ));
+            }
+            snapshot.writes_dirty.set(true);
+            snapshot
+                .writes
+                .borrow_mut()
+                .lights
+                .entry(handle.id.clone())
+                .or_default()
+                .spot_angle = Some(degrees as f32);
             Ok(())
         });
         methods.add_method("set_enabled", |lua, handle, enabled: bool| {
@@ -4392,6 +4818,32 @@ impl CameraHandle {
     }
 }
 
+/// A camera lens value scripts read and set.
+#[derive(Clone, Copy)]
+enum LensPart {
+    Near,
+    Far,
+    Size,
+}
+
+impl LensPart {
+    fn range(self) -> (f32, f32) {
+        match self {
+            Self::Near => rot_scene::NEAR_CLIP,
+            Self::Far => rot_scene::FAR_CLIP,
+            Self::Size => rot_scene::ORTHOGRAPHIC_SIZE,
+        }
+    }
+
+    fn slot(self, lens: &mut rot_scene::CameraLensOverride) -> &mut Option<f32> {
+        match self {
+            Self::Near => &mut lens.near,
+            Self::Far => &mut lens.far,
+            Self::Size => &mut lens.size,
+        }
+    }
+}
+
 impl UserData for CameraHandle {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_field_method_get("fov", |lua, handle| {
@@ -4418,6 +4870,18 @@ impl UserData for CameraHandle {
                 .index_in(&snapshot)
                 .map(|index| snapshot.lookup.cameras[index].authored_priority))
         });
+        for (name, part) in [
+            ("near_clip", LensPart::Near),
+            ("far_clip", LensPart::Far),
+            ("orthographic_size", LensPart::Size),
+        ] {
+            fields.add_field_method_get(name, move |lua, handle| {
+                let snapshot = current_callback(lua)?;
+                Ok(handle
+                    .index_in(&snapshot)
+                    .and_then(|index| snapshot.camera_lens(index, part)))
+            });
+        }
         fields.add_field_method_get("look_yaw", |lua, handle| {
             let snapshot = current_callback(lua)?;
             Ok(handle
@@ -4436,6 +4900,7 @@ impl UserData for CameraHandle {
         fields.add_field_method_set("look_pitch", |lua, handle, degrees: f64| {
             handle.stage_look(lua, "look_pitch", degrees, |write| &mut write.pitch)
         });
+        path::add_camera_fields(fields);
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -4488,6 +4953,39 @@ impl UserData for CameraHandle {
                 .insert(handle.id.clone(), enabled);
             Ok(())
         });
+        for (name, part) in [
+            ("set_near_clip", LensPart::Near),
+            ("set_far_clip", LensPart::Far),
+            ("set_orthographic_size", LensPart::Size),
+        ] {
+            methods.add_method(name, move |lua, handle, value: f64| {
+                let snapshot = current_callback(lua)?;
+                let index = handle.index_in(&snapshot).ok_or_else(|| {
+                    mlua::Error::runtime(format!(
+                        "{name} requires a Camera from the current Play session"
+                    ))
+                })?;
+                if snapshot.camera_lens(index, part).is_none() {
+                    return Err(mlua::Error::runtime(match part {
+                        LensPart::Size => {
+                            format!("{name} requires an orthographic Transform Camera")
+                        }
+                        _ => format!("{name} requires a Transform Camera"),
+                    }));
+                }
+                let (low, high) = part.range();
+                if !(f64::from(low)..=f64::from(high)).contains(&value) {
+                    return Err(mlua::Error::runtime(format!(
+                        "{name} takes a number from {low} to {high}"
+                    )));
+                }
+                snapshot.writes_dirty.set(true);
+                let mut writes = snapshot.writes.borrow_mut();
+                let lens = writes.cameras.lenses.entry(handle.id.clone()).or_default();
+                *part.slot(lens) = Some(value as f32);
+                Ok(())
+            });
+        }
         methods.add_method("set_priority", |lua, handle, value: Value| {
             let snapshot = current_callback(lua)?;
             let index = handle.index_in(&snapshot).ok_or_else(|| {
@@ -4518,6 +5016,7 @@ impl UserData for CameraHandle {
             Ok(())
         });
         camera_view::add_methods(methods);
+        path::add_camera_methods(methods);
     }
 }
 
@@ -5964,29 +6463,40 @@ fn shapecast_lua(
     check_physics_query_budget(snapshot)?;
     let origin = read_physics_vec3(origin, "shapecast origin")?;
     let direction = read_physics_vec3(direction, "shapecast direction")?;
+    let spec = read_query_shape(shape, "shapecast")?;
+    let (query, _) = parse_query_options(snapshot, options)?;
+    let Some(physics_rc) = snapshot.physics.as_ref() else {
+        return Ok(None);
+    };
+    let hit = physics_rc
+        .borrow()
+        .shapecast(spec, origin, direction, max_distance, query)
+        .map_err(mlua::Error::runtime)?;
+    hit.map(|h| hit_to_lua(lua, snapshot, h)).transpose()
+}
+
+/// A `{type = "sphere" | "box" | "capsule", ...}` query shape table, for
+/// the call `what` names in errors.
+fn read_query_shape(shape: &Table, what: &str) -> mlua::Result<CastShapeSpec> {
     let kind: LuaString = shape
         .raw_get("type")
-        .map_err(|_| mlua::Error::runtime("shapecast shape requires a 'type' field"))?;
-    let spec = match kind.to_str()?.as_ref() {
-        "sphere" => {
-            let r: f64 = shape.raw_get("radius")?;
-            CastShapeSpec::Sphere { radius: r }
-        }
+        .map_err(|_| mlua::Error::runtime(format!("{what} shape requires a 'type' field")))?;
+    let rotation = || match shape.raw_get::<Value>("rotation")? {
+        Value::Nil => Ok([0.0; 3]),
+        Value::Table(rot) => read_physics_vec3(&rot, "rotation"),
+        _ => Err(mlua::Error::runtime(format!(
+            "{what} rotation must be {{rx, ry, rz}}"
+        ))),
+    };
+    Ok(match kind.to_str()?.as_ref() {
+        "sphere" => CastShapeSpec::Sphere {
+            radius: shape.raw_get("radius")?,
+        },
         "box" => {
             let ext: Table = shape.raw_get("half_extents")?;
-            let half_extents = read_physics_vec3(&ext, "half_extents")?;
-            let rotation = match shape.raw_get::<Value>("rotation")? {
-                Value::Nil => [0.0; 3],
-                Value::Table(rot) => read_physics_vec3(&rot, "rotation")?,
-                _ => {
-                    return Err(mlua::Error::runtime(
-                        "shapecast rotation must be {rx, ry, rz}",
-                    ))
-                }
-            };
             CastShapeSpec::Box {
-                half_extents,
-                rotation,
+                half_extents: read_physics_vec3(&ext, "half_extents")?,
+                rotation: rotation()?,
             }
         }
         "capsule" => {
@@ -6007,23 +6517,15 @@ fn shapecast_lua(
             CastShapeSpec::Capsule {
                 radius: r,
                 half_height,
+                rotation: rotation()?,
             }
         }
         other => {
             return Err(mlua::Error::runtime(format!(
-                "unsupported shapecast shape type {other:?}"
+                "unsupported {what} shape type {other:?}"
             )));
         }
-    };
-    let (query, _) = parse_query_options(snapshot, options)?;
-    let Some(physics_rc) = snapshot.physics.as_ref() else {
-        return Ok(None);
-    };
-    let hit = physics_rc
-        .borrow()
-        .shapecast(spec, origin, direction, max_distance, query)
-        .map_err(mlua::Error::runtime)?;
-    hit.map(|h| hit_to_lua(lua, snapshot, h)).transpose()
+    })
 }
 
 fn read_unit_channel(value: Value, name: &str) -> mlua::Result<f32> {
@@ -6225,39 +6727,55 @@ pub(super) fn build_props_table(
     for (name, default) in defaults.map_or(properties, |defaults| &defaults.values) {
         let hint = hints.and_then(|hints| hints.get(name));
         let fitted = super::script_properties::fitted_property(properties.get(name), default, hint);
-        let value = fitted.as_deref().unwrap_or(default);
-        let value = match value {
-            PropertyValue::ObjectRef(Some(id)) => {
-                Value::UserData(lua.create_userdata(ObjectHandle {
-                    session: Rc::downgrade(session),
-                    id: id.clone(),
-                })?)
-            }
-            PropertyValue::PrefabRef(Some(asset)) => {
-                Value::UserData(lua.create_userdata(PrefabHandle {
-                    session: Rc::downgrade(session),
-                    asset: asset.clone(),
-                })?)
-            }
-            PropertyValue::SceneRef(Some(file)) => {
-                Value::UserData(lua.create_userdata(SceneHandle {
-                    session: Rc::downgrade(session),
-                    asset: rot_scene::component_scene::scene_part_key(file),
-                    file: file.clone(),
-                })?)
-            }
-            PropertyValue::SoundRef(sound) if sound.asset_id.is_none() => Value::Nil,
-            PropertyValue::ObjectList(entries)
-            | PropertyValue::AssetList(entries)
-            | PropertyValue::PrefabList(entries)
-            | PropertyValue::SceneList(entries) => {
-                Value::Table(reference_list_table(lua, value, entries, session)?)
-            }
-            _ => property_value(lua, value)?,
-        };
+        let value = script_value(lua, fitted.as_deref().unwrap_or(default), session)?;
         table.raw_set(name.as_str(), value)?;
     }
     Ok(table)
+}
+
+/// A property value as a script reads it: references as handles, and a
+/// group as a table of its fields read the same way.
+fn script_value(
+    lua: &Lua,
+    value: &PropertyValue,
+    session: &Rc<ObjectSession>,
+) -> mlua::Result<Value> {
+    Ok(match value {
+        PropertyValue::Group(fields) => {
+            let table = lua.create_table_with_capacity(0, fields.len())?;
+            for (name, field) in fields {
+                table.raw_set(name.as_str(), script_value(lua, field, session)?)?;
+            }
+            Value::Table(table)
+        }
+        PropertyValue::ObjectRef(Some(id)) => {
+            Value::UserData(lua.create_userdata(ObjectHandle {
+                session: Rc::downgrade(session),
+                id: id.clone(),
+            })?)
+        }
+        PropertyValue::PrefabRef(Some(asset)) => {
+            Value::UserData(lua.create_userdata(PrefabHandle {
+                session: Rc::downgrade(session),
+                asset: asset.clone(),
+            })?)
+        }
+        PropertyValue::SceneRef(Some(file)) => {
+            Value::UserData(lua.create_userdata(SceneHandle {
+                session: Rc::downgrade(session),
+                asset: rot_scene::component_scene::scene_part_key(file),
+                file: file.clone(),
+            })?)
+        }
+        PropertyValue::SoundRef(sound) if sound.asset_id.is_none() => Value::Nil,
+        PropertyValue::ObjectList(entries)
+        | PropertyValue::AssetList(entries)
+        | PropertyValue::PrefabList(entries)
+        | PropertyValue::SceneList(entries) => {
+            Value::Table(reference_list_table(lua, value, entries, session)?)
+        }
+        _ => property_value(lua, value)?,
+    })
 }
 
 /// A list of references as Lua sees it: an array with an Object, prefab or
@@ -6340,6 +6858,12 @@ impl Engine {
             let on_trigger_exit: Option<Function> = module.raw_get("on_trigger_exit")?;
             let on_animation_event: Option<Function> = module.raw_get("on_animation_event")?;
             let on_net_message: Option<Function> = module.raw_get("on_net_message")?;
+            let on_particle_hit: Option<Function> = module.raw_get("on_particle_hit")?;
+            let on_late_update: Option<Function> = module.raw_get("on_late_update")?;
+            let on_carry: Option<Function> = module.raw_get("on_carry")?;
+            let on_save: Option<Function> = module.raw_get("on_save")?;
+            let on_load: Option<Function> = module.raw_get("on_load")?;
+            let functions = script_calls::offered_functions(&self.lua, module)?;
             if start.is_none()
                 && on_enable.is_none()
                 && on_disable.is_none()
@@ -6354,6 +6878,12 @@ impl Engine {
                 && on_trigger_exit.is_none()
                 && on_animation_event.is_none()
                 && on_net_message.is_none()
+                && on_particle_hit.is_none()
+                && on_late_update.is_none()
+                && on_carry.is_none()
+                && on_save.is_none()
+                && on_load.is_none()
+                && functions.is_none()
             {
                 return Ok(None);
             }
@@ -6370,6 +6900,8 @@ impl Engine {
                 defaults.as_ref(),
                 session,
             )?;
+            let call =
+                script_calls::CallTarget::new(functions, host.clone(), props.clone(), on_save);
             Ok(Some(Module {
                 start,
                 on_enable,
@@ -6386,8 +6918,13 @@ impl Engine {
                 on_trigger_exit,
                 on_animation_event,
                 on_net_message,
+                on_particle_hit,
+                on_late_update,
+                on_carry,
+                on_load,
                 host,
                 props,
+                call,
                 defaults,
                 last_attempt: 0,
                 source_hash: String::new(),
@@ -6396,16 +6933,32 @@ impl Engine {
         parse().map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))
     }
 
+    /// Remember a script file's path by source id, so a message `pcall`
+    /// returns names the file rather than the source id.
+    pub(super) fn note_script_path(&self, id: &str, path: &str) {
+        let mut paths = self.component_cache.chunk_paths.borrow_mut();
+        if paths.get(id).is_none_or(|known| known != path) {
+            paths.insert(id.to_owned(), path.to_owned());
+        }
+    }
+
     pub(super) fn load_component_instance(
         &mut self,
         id: &str,
-        text: &str,
+        source: &BehaviorSource,
         properties: &BTreeMap<String, PropertyValue>,
         kinematic: bool,
         session: &Rc<ObjectSession>,
     ) -> Result<Option<Module>, Diagnostic> {
         self.binding_count.set(0);
-        let main = self.compile_lua(id, text)?;
+        if let Some(path) = source
+            .label
+            .as_deref()
+            .filter(|path| path.ends_with(".lua"))
+        {
+            self.note_script_path(id, path);
+        }
+        let main = self.compile_lua(id, &source.text)?;
         let environment = self
             .component_cache
             .new_environment(&self.lua)
@@ -6472,6 +7025,10 @@ impl Module {
                     Profile::Start,
                 )?);
             }
+        }
+        if matches!(event, Lifecycle::Enable) {
+            // Other scripts may call it once its first enable and start return.
+            self.call.mark_started();
         }
         Ok(output)
     }
@@ -6632,6 +7189,61 @@ impl Module {
             .map_err(|e| engine.error(e, Phase::Output, DiagnosticCode::InvalidOutput))
     }
 
+    /// `on_particle_hit(transform, properties, hit, host)`, where `hit` is
+    /// `{position, normal, object, object_id}`: the world point and surface
+    /// normal of the hit and the object hit, as a handle and an ID. Both
+    /// are `nil` when the object is gone.
+    pub(super) fn invoke_particle_hit(
+        &mut self,
+        engine: &Engine,
+        transform: &Transform,
+        contact: &crate::particles::Contact,
+        object: Option<&str>,
+        attempt: u64,
+    ) -> Result<Transform, Diagnostic> {
+        let callback = self
+            .on_particle_hit
+            .as_ref()
+            .expect("checked particle hit callback");
+        self.last_attempt = attempt;
+        engine.debug_phase(Phase::Update);
+        let invoke = || -> mlua::Result<Table> {
+            let lua = &engine.lua;
+            let pose = transform_table(lua, transform)?;
+            let table = lua.create_table_with_capacity(0, 4)?;
+            let vector = |value: glam::Vec3| lua.create_sequence_from(value.as_dvec3().to_array());
+            table.raw_set("position", vector(contact.point)?)?;
+            table.raw_set("normal", vector(contact.normal)?)?;
+            if let Some(object) = object {
+                let session = Rc::downgrade(&current_callback(lua)?.lookup.session);
+                let handle = lua.create_userdata(ObjectHandle {
+                    session,
+                    id: object.to_owned(),
+                })?;
+                table.raw_set("object", handle)?;
+                table.raw_set("object_id", object)?;
+            }
+            engine.profile_callback(
+                Profile::ParticleHit,
+                callback,
+                Some(&self.source_hash),
+                || callback.call::<()>((&pose, &self.props, &table, &self.host)),
+            )?;
+            Ok(pose)
+        };
+        let output =
+            invoke().map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))?;
+        if let Some(code) = engine.failure.get() {
+            return Err(Diagnostic::plain(
+                code,
+                Phase::Update,
+                "behavior instruction budget or cancellation triggered",
+            ));
+        }
+        read_transform(&output)
+            .map_err(|e| engine.error(e, Phase::Output, DiagnosticCode::InvalidOutput))
+    }
+
     pub(super) fn invoke_contact_event(
         &mut self,
         engine: &Engine,
@@ -6729,6 +7341,44 @@ impl Module {
             .profile_callback(Profile::Update, callback, Some(&self.source_hash), || {
                 callback.call::<()>((&scratch.table, &self.props, dt, &self.host))
             })
+            .map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))?;
+        if let Some(code) = engine.failure.get() {
+            return Err(Diagnostic::plain(
+                code,
+                Phase::Update,
+                "behavior instruction budget or cancellation triggered",
+            ));
+        }
+        scratch
+            .read_if_changed(transform)
+            .map_err(|e| engine.error(e, Phase::Output, DiagnosticCode::InvalidOutput))
+    }
+
+    /// `on_late_update(transform, properties, dt, host)`; the pose when the
+    /// callback changed its transform table.
+    pub(super) fn late_update(
+        &mut self,
+        engine: &Engine,
+        transform: &Transform,
+        dt: f64,
+        attempted_tick: u64,
+    ) -> Result<Option<Transform>, Diagnostic> {
+        let Some(callback) = &self.on_late_update else {
+            return Ok(None);
+        };
+        self.last_attempt = attempted_tick;
+        engine.debug_phase(Phase::Update);
+        let scratch = &engine.component_cache.transform_scratch;
+        scratch
+            .load(transform)
+            .map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))?;
+        engine
+            .profile_callback(
+                Profile::LateUpdate,
+                callback,
+                Some(&self.source_hash),
+                || callback.call::<()>((&scratch.table, &self.props, dt, &self.host)),
+            )
             .map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))?;
         if let Some(code) = engine.failure.get() {
             return Err(Diagnostic::plain(

@@ -5,6 +5,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+#[path = "game_ui_fit.rs"]
+pub mod fit;
+#[path = "game_ui_follow.rs"]
+pub mod follow;
+#[path = "game_ui_rich.rs"]
+pub mod rich;
+
 pub const MAX_UI_TEXT_BYTES: usize = 16 * 1024;
 /// Longest localization key, in bytes.
 pub const MAX_UI_KEY_BYTES: usize = 128;
@@ -25,7 +32,7 @@ impl Default for UiCanvas {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UiRect {
     pub anchor_min: [f32; 2],
@@ -37,6 +44,15 @@ pub struct UiRect {
     /// skips them.
     #[serde(skip_serializing_if = "is_one")]
     pub opacity: f32,
+    /// Its children and their descendants are drawn and take the pointer
+    /// only inside this rectangle, as a scrolling list's are inside its
+    /// viewport.
+    #[serde(skip_serializing_if = "is_false")]
+    pub clip_children: bool,
+    /// On a top-level element: each frame its anchor point is placed where
+    /// this object appears on screen. Its size and children are unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follow: Option<follow::UiFollow>,
 }
 
 fn is_one(value: &f32) -> bool {
@@ -51,7 +67,29 @@ impl Default for UiRect {
             offset_min: [-100.0, -30.0],
             offset_max: [100.0, 30.0],
             opacity: 1.0,
+            clip_children: false,
+            follow: None,
         }
+    }
+}
+
+/// The fields every Rect Transform has always had, then only the newer
+/// ones that are set, so a draw plan without them prints as it always did.
+impl std::fmt::Debug for UiRect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut out = f.debug_struct("UiRect");
+        out.field("anchor_min", &self.anchor_min)
+            .field("anchor_max", &self.anchor_max)
+            .field("offset_min", &self.offset_min)
+            .field("offset_max", &self.offset_max)
+            .field("opacity", &self.opacity);
+        if self.clip_children {
+            out.field("clip_children", &self.clip_children);
+        }
+        if let Some(follow) = &self.follow {
+            out.field("follow", follow);
+        }
+        out.finish()
     }
 }
 
@@ -67,7 +105,7 @@ impl UiRect {
             anchor_max: max,
             offset_min,
             offset_max,
-            opacity: 1.0,
+            ..Self::default()
         }
     }
 
@@ -288,7 +326,7 @@ pub enum UiAlignY {
     Bottom,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UiText {
     pub text: String,
@@ -305,6 +343,39 @@ pub struct UiText {
     /// rest of the list, then the built-in font.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub font: String,
+    /// Read the tags in [`rich`] from the text. Off, `<` is a character.
+    #[serde(skip_serializing_if = "is_false")]
+    pub rich_text: bool,
+    /// The Game Font that bold runs draw with; empty draws them with the
+    /// Text's own font.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub bold_font: String,
+    /// The Game Font that italic runs draw with; empty slants the Text's
+    /// own font.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub italic_font: String,
+    /// The Rect Transform's width follows the measured text plus padding.
+    #[serde(skip_serializing_if = "is_false")]
+    pub fit_width: bool,
+    /// The Rect Transform's height follows the measured text plus padding.
+    #[serde(skip_serializing_if = "is_false")]
+    pub fit_height: bool,
+    /// Space added on each side of a fitted axis, in reference units: left
+    /// and right, then top and bottom.
+    #[serde(skip_serializing_if = "no_padding")]
+    pub fit_padding: [f32; 2],
+    /// The parent's Rect Transform takes the fitted size too, so a button
+    /// fits its label. A parent with a Layout Group ignores it.
+    #[serde(skip_serializing_if = "is_false")]
+    pub fit_parent: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+fn no_padding(padding: &[f32; 2]) -> bool {
+    *padding == [0.0; 2]
 }
 
 impl Default for UiText {
@@ -318,7 +389,71 @@ impl Default for UiText {
             align_y: UiAlignY::Center,
             wrap: true,
             font: String::new(),
+            rich_text: false,
+            bold_font: String::new(),
+            italic_font: String::new(),
+            fit_width: false,
+            fit_height: false,
+            fit_padding: [0.0; 2],
+            fit_parent: false,
         }
+    }
+}
+
+/// The fields every Text has always had, then only the newer ones that are
+/// set, so a Text that uses none of them prints as it always did.
+impl std::fmt::Debug for UiText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut out = f.debug_struct("UiText");
+        out.field("text", &self.text)
+            .field("key", &self.key)
+            .field("font_size", &self.font_size)
+            .field("color", &self.color)
+            .field("align_x", &self.align_x)
+            .field("align_y", &self.align_y)
+            .field("wrap", &self.wrap)
+            .field("font", &self.font);
+        if self.rich_text {
+            out.field("rich_text", &self.rich_text);
+        }
+        if !self.bold_font.is_empty() {
+            out.field("bold_font", &self.bold_font);
+        }
+        if !self.italic_font.is_empty() {
+            out.field("italic_font", &self.italic_font);
+        }
+        if self.fits() {
+            out.field("fit_width", &self.fit_width)
+                .field("fit_height", &self.fit_height)
+                .field("fit_padding", &self.fit_padding)
+                .field("fit_parent", &self.fit_parent);
+        }
+        out.finish()
+    }
+}
+
+impl UiText {
+    /// Largest Fit Padding on a side, in reference units.
+    pub const MAX_FIT_PADDING: f32 = 1000.0;
+
+    /// Whether the Text sizes its Rect Transform on either axis.
+    pub fn fits(&self) -> bool {
+        self.fit_width || self.fit_height
+    }
+
+    pub fn is_valid(&self) -> bool {
+        valid_text(&self.text)
+            && self.key.len() <= MAX_UI_KEY_BYTES
+            && !self.key.contains('\0')
+            && valid_color(self.color)
+            && (1.0..=1024.0).contains(&self.font_size)
+            && valid_font(&self.font)
+            && valid_font(&self.bold_font)
+            && valid_font(&self.italic_font)
+            && self
+                .fit_padding
+                .iter()
+                .all(|side| (0.0..=Self::MAX_FIT_PADDING).contains(side))
     }
 }
 
@@ -849,6 +984,9 @@ pub struct UiSession {
     /// A script's last request to open (true) or close a Dropdown's list:
     /// the request's revision and the Dropdown's object.
     pub dropdown: Option<(u64, String, bool)>,
+    /// The game's fixed tick count, filled in by the host for the frame it
+    /// shows: an Input Field's caret blinks on it.
+    pub tick: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -928,28 +1066,27 @@ pub(crate) fn validate_ui(
                 0,
                 canvas_allowed && (1.0..=16384.0).contains(&value.reference_height),
             ),
-            Component::UiRect(value) => (
-                1,
-                (0.0..=1.0).contains(&value.opacity)
-                    && (0..2).all(|axis| {
-                        (0.0..=value.anchor_max[axis]).contains(&value.anchor_min[axis])
-                            && (0.0..=1.0).contains(&value.anchor_max[axis])
-                    })
-                    && value
-                        .offset_min
-                        .iter()
-                        .chain(&value.offset_max)
-                        .all(|v| (-1e6..=1e6).contains(v)),
-            ),
-            Component::UiText(value) => (
-                2,
-                valid_text(&value.text)
-                    && value.key.len() <= MAX_UI_KEY_BYTES
-                    && !value.key.contains('\0')
-                    && valid_color(value.color)
-                    && (1.0..=1024.0).contains(&value.font_size)
-                    && valid_font(&value.font),
-            ),
+            Component::UiRect(value) => {
+                if let Some(follow) = &value.follow {
+                    // A missing object is not refused: the element hides,
+                    // as it does when its object is destroyed in Play.
+                    follow.validate(&item.id)?;
+                }
+                (
+                    1,
+                    (0.0..=1.0).contains(&value.opacity)
+                        && (0..2).all(|axis| {
+                            (0.0..=value.anchor_max[axis]).contains(&value.anchor_min[axis])
+                                && (0.0..=1.0).contains(&value.anchor_max[axis])
+                        })
+                        && value
+                            .offset_min
+                            .iter()
+                            .chain(&value.offset_max)
+                            .all(|v| (-1e6..=1e6).contains(v)),
+                )
+            }
+            Component::UiText(value) => (2, value.is_valid()),
             Component::UiImage(value) => {
                 if let Some(id) = &value.texture {
                     validate_id(id)?;
@@ -1037,6 +1174,32 @@ pub(crate) fn validate_ui(
     Ok(())
 }
 
+/// Values with each text value escaped for a Rich Text; borrowed when none
+/// holds a `<` or `&`.
+fn escape_values(
+    values: &crate::localization::format::FormatValues,
+) -> std::borrow::Cow<'_, crate::localization::format::FormatValues> {
+    use crate::localization::format::FormatValue;
+    use std::borrow::Cow;
+    let needs =
+        |value: &FormatValue| matches!(value, FormatValue::Text(text) if text.contains(['<', '&']));
+    if !values.values().any(needs) {
+        return Cow::Borrowed(values);
+    }
+    Cow::Owned(
+        values
+            .iter()
+            .map(|(name, value)| {
+                let value = match value {
+                    FormatValue::Text(text) => FormatValue::Text(rich::escape(text).into_owned()),
+                    other => other.clone(),
+                };
+                (name.clone(), value)
+            })
+            .collect(),
+    )
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UiOverride {
     pub text: Option<Arc<str>>,
@@ -1063,6 +1226,13 @@ pub struct UiOverride {
     /// A Rect Transform's running timed changes. `Some` with none running
     /// clears them when merged.
     pub tweens: Option<UiTweens>,
+    /// A Text's Rich Text, from `set_rich_text`.
+    pub rich_text: Option<bool>,
+    /// A Rect Transform's Clip Children, from `set_clip_children`.
+    pub clip_children: Option<bool>,
+    /// A Rect Transform's Follow from `set_follow`; `Some(None)` after
+    /// `clear_follow`.
+    pub follow: Option<Option<follow::UiFollow>>,
 }
 
 #[derive(Clone, Debug)]
@@ -1124,8 +1294,18 @@ pub struct UiRow {
     pub button: Option<ButtonEntry>,
     /// Present when this row's children scroll inside it.
     pub scroll: Option<UiScroll>,
-    /// The nearest row above this one whose viewport clips it.
+    /// The nearest row above this one that clips it: a scrolling group,
+    /// whose viewport cuts it, or a Clip Children rect, whose rectangle
+    /// does. Read it through [`UiFrame::clip_parent`], which also counts a
+    /// script's Clip Children.
     pub clip: Option<usize>,
+}
+
+/// Whether a row cuts its children: it scrolls them, or its Clip Children
+/// is on, a script's choice (`script`) over the authored one.
+fn clips(row: &UiRow, script: Option<bool>) -> bool {
+    row.scroll.is_some()
+        || script.unwrap_or_else(|| row.rect.as_ref().is_some_and(|rect| rect.clip_children))
 }
 
 #[derive(Clone, Debug)]
@@ -1282,7 +1462,11 @@ impl UiDrawPlan {
                     if let Some((group, offset, _)) =
                         parent.and_then(|row: usize| layouts[row].as_mut())
                     {
+                        let clip_children = rect.clip_children;
                         (rect, *offset) = group.place(*offset, &rect);
+                        // The group places it; whether it cuts its own
+                        // children is still its own choice.
+                        rect.clip_children = clip_children;
                         layout_controlled = true;
                     }
                     layouts.push(layout.map(|group| (group, 0.0, layout_id)));
@@ -1311,7 +1495,8 @@ impl UiDrawPlan {
                 );
             }
             // Every child is placed: a scrolling group knows its content, and
-            // each row the nearest group that clips it. Parents come first.
+            // each row the nearest row that clips it, a scrolling group or a
+            // Clip Children rect. Parents come first.
             for row in 0..rows.len() {
                 if let Some((group, offset, component)) =
                     layouts[row].as_ref().filter(|(group, ..)| group.scroll)
@@ -1325,7 +1510,7 @@ impl UiDrawPlan {
                     });
                 }
                 rows[row].clip = rows[row].parent.and_then(|parent| {
-                    if rows[parent].scroll.is_some() {
+                    if clips(&rows[parent], None) {
                         Some(parent)
                     } else {
                         rows[parent].clip
@@ -1374,6 +1559,15 @@ impl UiFrame {
             if let Some(text) = self.strings.get(&value.key) {
                 return match entry.and_then(|entry| entry.values.as_deref()) {
                     Some(values) if !values.is_empty() => {
+                        // A value is data: on a Rich Text its brackets are
+                        // drawn, never read as tags.
+                        let escaped;
+                        let values = if self.rich_text(id, value) {
+                            escaped = escape_values(values);
+                            escaped.as_ref()
+                        } else {
+                            values
+                        };
                         crate::localization::format::format(text, values, &self.language).text
                     }
                     _ => Cow::Borrowed(text),
@@ -1381,6 +1575,14 @@ impl UiFrame {
             }
         }
         Cow::Borrowed(&value.text)
+    }
+
+    /// Whether a Text reads tags now: a script's choice, else its own.
+    pub fn rich_text(&self, id: &str, value: &UiText) -> bool {
+        self.overrides
+            .get(id)
+            .and_then(|entry| entry.rich_text)
+            .unwrap_or(value.rich_text)
     }
 
     /// A row's Rect Transform as it is now: a script's position and size
@@ -1407,6 +1609,58 @@ impl UiFrame {
             .and_then(|change| change.opacity)
             .or_else(|| row.rect.as_ref().map(|rect| rect.opacity))
             .unwrap_or(1.0)
+    }
+
+    /// Whether a row cuts its children to its own rectangle now: a
+    /// script's Clip Children, else the authored one. A scrolling group
+    /// cuts them to its viewport whatever this says.
+    pub fn clips_children(&self, row: &UiRow) -> bool {
+        self.overrides
+            .get(&row.rect_id)
+            .and_then(|change| change.clip_children)
+            .unwrap_or_else(|| row.rect.as_ref().is_some_and(|rect| rect.clip_children))
+    }
+
+    /// Each row's nearest clipping row above it, as [`UiRow::clip`], when a
+    /// script has changed a Clip Children in this layer; none when the
+    /// plan's own `clip` holds. Ask once per layer and read
+    /// [`Self::clip_parent`].
+    pub fn clip_parents(&self, layer: &UiLayer) -> Option<Vec<Option<usize>>> {
+        if !self
+            .overrides
+            .values()
+            .any(|change| change.clip_children.is_some())
+        {
+            return None;
+        }
+        let rows = &layer.rows;
+        let mut parents: Vec<Option<usize>> = Vec::with_capacity(rows.len());
+        for row in rows {
+            let clip = row.parent.and_then(|parent| {
+                let script = self
+                    .overrides
+                    .get(&rows[parent].rect_id)
+                    .and_then(|change| change.clip_children);
+                if clips(&rows[parent], script) {
+                    Some(parent)
+                } else {
+                    parents[parent]
+                }
+            });
+            parents.push(clip);
+        }
+        Some(parents)
+    }
+
+    /// The nearest row above row `index` of `layer` that clips it: a
+    /// scrolling group or a Clip Children rect. `parents` is what
+    /// [`Self::clip_parents`] gave for the layer.
+    pub fn clip_parent(
+        layer: &UiLayer,
+        parents: Option<&[Option<usize>]>,
+        index: usize,
+    ) -> Option<usize> {
+        parents.map_or(layer.rows[index].clip, |parents| parents[index])
     }
 
     pub fn interactable(&self, button: &ButtonEntry) -> bool {
@@ -1575,3 +1829,7 @@ mod tests;
 #[cfg(test)]
 #[path = "game_ui_nesting_tests.rs"]
 mod nesting_tests;
+
+#[cfg(test)]
+#[path = "game_ui_clip_tests.rs"]
+mod clip_tests;

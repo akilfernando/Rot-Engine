@@ -4,14 +4,20 @@
 //! `editor` table that reaches the scene only through an allowlist of the
 //! operations AI apps use, and the project's Assets folder only through
 //! `editor.write_asset` and `editor.read_asset`, whose paths and sizes the
-//! editor checks. Game scripts never get this table. The instruction budget
-//! is the only stop, because a script runs on the editor's UI thread.
+//! editor checks, and `copy_asset`, `move_asset`, `delete_asset` and
+//! `create_material`, which the editor stages until the run succeeds. Game
+//! scripts never get this table. The instruction budget is the only stop,
+//! because a script runs on the editor's UI thread.
+//!
+//! A gizmo handle's `gizmos.on_handle(editor, object, id, value)` runs the
+//! same way as `run`, with the same `editor` table (`run_editor_handle`).
 use std::cell::{Cell, RefCell};
 
 use mlua::{Function, MultiValue, Value};
 use rot_scene::PropertyValue;
 use serde_json::Value as Json;
 
+use crate::editor_gizmos::{object_table, EditorGizmoObject, EditorHandleValue};
 pub use crate::editor_script_shortcut::EditorScriptShortcut;
 use crate::lua_json::{to_json, to_lua, JsonLimits};
 use crate::script_properties::{declared, ordered, PropertyHints};
@@ -79,14 +85,68 @@ pub trait EditorScriptHost {
     /// `editor.read_asset(path)`: one UTF-8 text file under Assets, with
     /// what this run wrote to it.
     fn read_asset(&mut self, path: &str) -> Result<String, String>;
+    /// `editor.copy_asset(from, to)`: copy one file under Assets, with its
+    /// import settings under new ids, when the run succeeds.
+    fn copy_asset(&mut self, _from: &str, _to: &str) -> Result<(), String> {
+        Err(UNAVAILABLE.into())
+    }
+    /// `editor.move_asset(from, to)`: move one file and its import
+    /// settings, keeping its ids, when the run succeeds.
+    fn move_asset(&mut self, _from: &str, _to: &str) -> Result<(), String> {
+        Err(UNAVAILABLE.into())
+    }
+    /// `editor.delete_asset(path)`: move one file and its import settings
+    /// to the project's trash when the run succeeds.
+    fn delete_asset(&mut self, _path: &str) -> Result<(), String> {
+        Err(UNAVAILABLE.into())
+    }
+    /// `editor.create_material(path)`: write a new material file when the
+    /// run succeeds.
+    fn create_material(&mut self, _path: &str) -> Result<(), String> {
+        Err(UNAVAILABLE.into())
+    }
 }
+
+const UNAVAILABLE: &str = "this call is not available here";
 
 /// One line of a panel run's report. `object` is set by
 /// `editor.report_object`: clicking the line selects that object.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EditorScriptReportLine {
     pub object: Option<String>,
+    /// The line, a heading or a row's label. Empty for a separator.
     pub text: String,
+    pub kind: EditorScriptReportKind,
+}
+
+/// How the Script Panels pane lays out a report line.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum EditorScriptReportKind {
+    /// `editor.report` and `editor.report_object`.
+    #[default]
+    Text,
+    /// `editor.report_heading(text)`.
+    Heading,
+    /// `editor.report_row(label, value)`: `text` is the label.
+    Row { value: String },
+    /// `editor.report_separator()`.
+    Separator,
+    /// `editor.report_progress(label, fraction)`: `fraction` is 0 to 1.
+    Progress { fraction: f64 },
+}
+
+impl EditorScriptReportLine {
+    /// The line as one plain text line, for the Console.
+    pub fn plain(&self) -> String {
+        match &self.kind {
+            EditorScriptReportKind::Text | EditorScriptReportKind::Heading => self.text.clone(),
+            EditorScriptReportKind::Row { value } => format!("{}: {value}", self.text),
+            EditorScriptReportKind::Separator => "----".into(),
+            EditorScriptReportKind::Progress { fraction } => {
+                format!("{}: {:.0}%", self.text, fraction * 100.0)
+            }
+        }
+    }
 }
 
 fn limits() -> Limits {
@@ -125,8 +185,15 @@ pub struct EditorScriptDeclaration {
     /// `gizmos = { script = "door.lua", draw = function(draw, object) ... end }`:
     /// shapes in the Scene view for every object using that Script.
     pub gizmos: Option<EditorScriptGizmos>,
-    /// Whether the file has a `run` function. A file with only `gizmos`
-    /// is not a command.
+    /// `panel = { ..., draw = function(canvas, context) ... end }`: the
+    /// panel draws a box under its buttons.
+    pub panel_draw: Option<EditorScriptDrawing>,
+    /// `inspector = { script = "door.lua", draw = function(canvas, object,
+    /// properties) ... end }`: a box at the end of every matching Script
+    /// section. `inspector.buttons` may then be left out.
+    pub inspector_draw: Option<EditorScriptDrawing>,
+    /// Whether the file has a `run` function. A file with only `gizmos`,
+    /// or only an Inspector drawing, is not a command.
     pub runs: bool,
     /// What the file declares that was ignored, for one Console warning
     /// each. The script still loads.
@@ -165,6 +232,17 @@ impl EditorScriptDeclaration {
 pub struct EditorScriptGizmos {
     pub script: String,
     pub selected_only: bool,
+    /// `on_handle = function(editor, object, id, value) ... end`: the file
+    /// may draw handles.
+    pub on_handle: bool,
+}
+
+/// A `draw` function beside `panel` or `inspector`, and the height of the
+/// box it draws in. The function itself is read again at each pass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EditorScriptDrawing {
+    /// In points, from 16 to 240; 120 when the script gives none.
+    pub height: f32,
 }
 
 /// `panel = { buttons = { "Refresh" } }`: the buttons the pane shows.
@@ -209,13 +287,28 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
             unreachable!("declaration accepts only a table");
         };
         let gizmos = gizmos(module.raw_get::<Value>("gizmos")?)?;
+        let mut warnings = Vec::new();
+        let inspector_value = module.raw_get::<Value>("inspector")?;
+        let panel_value = module.raw_get::<Value>("panel")?;
+        let inspector_draw = drawing(&inspector_value, "inspector", &mut warnings)?;
+        let panel_draw = drawing(&panel_value, "panel", &mut warnings)?;
+        // An Inspector drawing without buttons runs nothing.
+        let draw_only = match &inspector_value {
+            Value::Table(table) => {
+                inspector_draw.is_some() && table.raw_get::<Value>("buttons")?.is_nil()
+            }
+            _ => false,
+        };
         if run.is_none() {
-            if gizmos.is_none() {
+            if gizmos.is_none() && !draw_only {
                 return Err(mlua::Error::runtime(
                     "an editor script needs run = function(editor) ... end, or gizmos",
                 ));
             }
             for field in ["inspector", "panel", "shortcut"] {
+                if field == "inspector" && draw_only {
+                    continue;
+                }
                 if !module.raw_get::<Value>(field)?.is_nil() {
                     return Err(mlua::Error::runtime(format!(
                         "{field} needs run = function(editor) ... end in the same script"
@@ -234,6 +327,13 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
                         "argument {name:?} is a curve; editor script arguments cannot be curves"
                     )));
                 }
+                if let Some(name) = declared.values.iter().find_map(|(name, value)| {
+                    matches!(value, PropertyValue::Group(_)).then_some(name)
+                }) {
+                    return Err(mlua::Error::runtime(format!(
+                        "argument {name:?} is a group; editor script arguments cannot be groups"
+                    )));
+                }
                 (
                     ordered(&engine.lua, source, "arguments", declared.values),
                     declared.hints,
@@ -250,7 +350,6 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
             Value::Boolean(menu) => menu,
             _ => return Err(mlua::Error::runtime("menu needs true or false")),
         };
-        let mut warnings = Vec::new();
         let shortcut = match module.raw_get::<Value>("shortcut")? {
             Value::Nil => None,
             Value::String(text) => match EditorScriptShortcut::parse(&text.to_string_lossy()) {
@@ -272,11 +371,13 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
             name,
             arguments,
             argument_hints,
-            inspector: inspector(module.raw_get::<Value>("inspector")?)?,
-            panel: panel(module.raw_get::<Value>("panel")?)?,
+            inspector: inspector(inspector_value, draw_only)?,
+            panel: panel(panel_value)?,
             menu,
             shortcut,
             gizmos,
+            panel_draw,
+            inspector_draw,
             runs: run.is_some(),
             warnings,
         })
@@ -301,7 +402,12 @@ pub fn run_editor_script(
     context: &EditorScriptContext,
     host: &mut dyn EditorScriptHost,
 ) -> Result<(), String> {
-    run(chunk, source, arguments, context, false, host)
+    let entry = Entry::Run {
+        arguments,
+        context,
+        panel: false,
+    };
+    run(chunk, source, entry, host)
 }
 
 /// Run a script from the Script Panels pane: `context.button` is the
@@ -318,24 +424,59 @@ pub fn run_editor_panel_script(
         object: None,
         button: Some(button.to_owned()),
     };
-    run(chunk, source, arguments, &context, true, host)
+    let entry = Entry::Run {
+        arguments,
+        context: &context,
+        panel: true,
+    };
+    run(chunk, source, entry, host)
+}
+
+/// Run a file's `gizmos.on_handle(editor, object, id, value)` after the
+/// creator released handle `id` of `object` at `value`. It has the same
+/// `editor` table, budgets and rollback as `run`.
+pub fn run_editor_handle(
+    chunk: &str,
+    source: &str,
+    object: &EditorGizmoObject,
+    id: &str,
+    value: &EditorHandleValue,
+    host: &mut dyn EditorScriptHost,
+) -> Result<(), String> {
+    run(chunk, source, Entry::Handle { object, id, value }, host)
+}
+
+/// Which function a run calls.
+enum Entry<'a> {
+    Run {
+        arguments: &'a [(String, PropertyValue)],
+        context: &'a EditorScriptContext,
+        panel: bool,
+    },
+    Handle {
+        object: &'a EditorGizmoObject,
+        id: &'a str,
+        value: &'a EditorHandleValue,
+    },
 }
 
 fn run(
     chunk: &str,
     source: &str,
-    arguments: &[(String, PropertyValue)],
-    context: &EditorScriptContext,
-    panel: bool,
+    entry: Entry,
     host: &mut dyn EditorScriptHost,
 ) -> Result<(), String> {
-    check_arguments(arguments)?;
+    let panel = matches!(entry, Entry::Run { panel: true, .. });
+    if let Entry::Run { arguments, .. } = &entry {
+        check_arguments(arguments)?;
+    }
     let mut engine = Engine::new(limits()).map_err(|error| error.message)?;
     engine.begin().map_err(|error| error.message)?;
     let main = engine
         .compile_lua(chunk, source)
         .map_err(|error| short(&error.message))?;
     let host = RefCell::new(host);
+    let host = &host;
     let lines = Cell::new(0usize);
     let reported = Cell::new(0usize);
     let calls = Cell::new(0usize);
@@ -355,9 +496,9 @@ fn run(
         host.borrow_mut().print(line);
         Ok(())
     };
-    let report = |object: Option<String>, text: Value| -> mlua::Result<()> {
+    let report = |line: EditorScriptReportLine| -> mlua::Result<()> {
         if !panel {
-            return print(&|| text.to_string());
+            return print(&|| Ok(line.plain()));
         }
         let count = reported.get() + 1;
         reported.set(count);
@@ -366,17 +507,27 @@ fn run(
         }
         let line = if count > MAX_REPORT_LINES {
             EditorScriptReportLine {
-                object: None,
                 text: format!("Report truncated after {MAX_REPORT_LINES} lines."),
+                ..Default::default()
             }
         } else {
-            EditorScriptReportLine {
-                object,
-                text: truncate(one_line(&text.to_string()?), MAX_REPORT_BYTES),
-            }
+            line
         };
         host.borrow_mut().report(line);
         Ok(())
+    };
+    let line_text = |text: &Value| -> mlua::Result<String> {
+        Ok(truncate(one_line(&text.to_string()?), MAX_REPORT_BYTES))
+    };
+    let text_line = |object: Option<String>, text: Value| -> mlua::Result<()> {
+        if !panel {
+            return print(&|| text.to_string());
+        }
+        report(EditorScriptReportLine {
+            object,
+            text: line_text(&text)?,
+            kind: EditorScriptReportKind::Text,
+        })
     };
     let result = lua.scope(|scope| {
         let environment = engine.component_cache.new_environment(lua)?;
@@ -393,13 +544,113 @@ fn run(
             })?,
         )?;
         main.set_environment(environment)?;
-        let (_, Some(run)) = declaration(main.call::<Value>(())?)? else {
-            return Err(mlua::Error::runtime(
-                "this script only draws gizmos; it has no run function",
-            ));
+        let module = main.call::<Value>(())?;
+        let (_, run) = declaration(module.clone())?;
+        let function = match &entry {
+            Entry::Run { .. } => run.ok_or_else(|| {
+                mlua::Error::runtime("this script only draws gizmos; it has no run function")
+            })?,
+            Entry::Handle { .. } => handle_function(&module)?,
         };
 
-        let editor = lua.create_table_with_capacity(0, 7)?;
+        let editor = lua.create_table_with_capacity(0, 15)?;
+        for (name, call) in [
+            ("copy_asset", FileCall::Copy),
+            ("move_asset", FileCall::Move),
+        ] {
+            editor.raw_set(
+                name,
+                scope.create_function(move |_, (from, to): (Value, Value)| {
+                    let (Value::String(from), Value::String(to)) = (&from, &to) else {
+                        return Err(mlua::Error::runtime(format!(
+                            "editor.{name} needs two paths, such as (\"Kits/crate.glb\", \"Archive/crate.glb\")"
+                        )));
+                    };
+                    let from = path_text(from, name)?;
+                    let to = path_text(to, name)?;
+                    let mut host = host.borrow_mut();
+                    match call {
+                        FileCall::Copy => host.copy_asset(&from, &to),
+                        _ => host.move_asset(&from, &to),
+                    }
+                    .map_err(|error| mlua::Error::runtime(format!("editor.{name}: {error}")))
+                })?,
+            )?;
+        }
+        for (name, call) in [
+            ("delete_asset", FileCall::Delete),
+            ("create_material", FileCall::Material),
+        ] {
+            editor.raw_set(
+                name,
+                scope.create_function(move |_, path: Value| {
+                    let Value::String(path) = &path else {
+                        return Err(mlua::Error::runtime(format!(
+                            "editor.{name} needs a path, such as \"Materials/Rust.material.json\""
+                        )));
+                    };
+                    let path = path_text(path, name)?;
+                    let mut host = host.borrow_mut();
+                    match call {
+                        FileCall::Delete => host.delete_asset(&path),
+                        _ => host.create_material(&path),
+                    }
+                    .map_err(|error| mlua::Error::runtime(format!("editor.{name}: {error}")))
+                })?,
+            )?;
+        }
+        editor.raw_set(
+            "report_heading",
+            scope.create_function(|_, text: Value| {
+                report(EditorScriptReportLine {
+                    text: line_text(&text)?,
+                    kind: EditorScriptReportKind::Heading,
+                    ..Default::default()
+                })
+            })?,
+        )?;
+        editor.raw_set(
+            "report_row",
+            scope.create_function(|_, (label, value): (Value, Value)| {
+                report(EditorScriptReportLine {
+                    text: line_text(&label)?,
+                    kind: EditorScriptReportKind::Row {
+                        value: line_text(&value)?,
+                    },
+                    ..Default::default()
+                })
+            })?,
+        )?;
+        editor.raw_set(
+            "report_separator",
+            scope.create_function(|_, ()| {
+                report(EditorScriptReportLine {
+                    kind: EditorScriptReportKind::Separator,
+                    ..Default::default()
+                })
+            })?,
+        )?;
+        editor.raw_set(
+            "report_progress",
+            scope.create_function(|_, (label, fraction): (Value, Value)| {
+                let fraction = match fraction {
+                    Value::Integer(value) => value as f64,
+                    Value::Number(value) if value.is_finite() => value,
+                    _ => {
+                        return Err(mlua::Error::runtime(
+                            "editor.report_progress needs a label and a number from 0 to 1",
+                        ))
+                    }
+                };
+                report(EditorScriptReportLine {
+                    text: line_text(&label)?,
+                    kind: EditorScriptReportKind::Progress {
+                        fraction: fraction.clamp(0.0, 1.0),
+                    },
+                    ..Default::default()
+                })
+            })?,
+        )?;
         editor.raw_set(
             "write_asset",
             scope.create_function(|_, (path, text, options): (Value, Value, Value)| {
@@ -433,7 +684,7 @@ fn run(
         )?;
         editor.raw_set(
             "report",
-            scope.create_function(|_, text: Value| report(None, text))?,
+            scope.create_function(|_, text: Value| text_line(None, text))?,
         )?;
         editor.raw_set(
             "report_object",
@@ -447,7 +698,7 @@ fn run(
                         "editor.report_object needs an object id and text",
                     ));
                 }
-                report(Some(id), text)
+                text_line(Some(id), text)
             })?,
         )?;
         editor.raw_set(
@@ -503,15 +754,32 @@ fn run(
                 }
             })?,
         )?;
-        let args = lua.create_table_with_capacity(0, arguments.len())?;
-        for (name, value) in arguments {
-            args.raw_set(name.as_str(), argument_value(lua, value)?)?;
+        match entry {
+            Entry::Run {
+                arguments,
+                context,
+                panel,
+            } => {
+                let args = lua.create_table_with_capacity(0, arguments.len())?;
+                for (name, value) in arguments {
+                    args.raw_set(name.as_str(), argument_value(lua, value)?)?;
+                }
+                let details = lua.create_table_with_capacity(0, 3)?;
+                details.raw_set("object", context.object.as_deref())?;
+                details.raw_set("button", context.button.as_deref())?;
+                details.raw_set("panel", panel)?;
+                function.call::<()>((editor, args, details))
+            }
+            Entry::Handle { object, id, value } => {
+                let value = match value {
+                    EditorHandleValue::Number(number) => Value::Number(*number),
+                    EditorHandleValue::Point(point) => {
+                        Value::Table(lua.create_sequence_from(*point)?)
+                    }
+                };
+                function.call::<()>((editor, object_table(lua, object)?, id, value))
+            }
         }
-        let details = lua.create_table_with_capacity(0, 3)?;
-        details.raw_set("object", context.object.as_deref())?;
-        details.raw_set("button", context.button.as_deref())?;
-        details.raw_set("panel", panel)?;
-        run.call::<()>((editor, args, details))
     });
     result.map_err(|error| {
         short(
@@ -520,6 +788,33 @@ fn run(
                 .message,
         )
     })
+}
+
+/// The file calls that take paths.
+#[derive(Clone, Copy)]
+enum FileCall {
+    Copy,
+    Move,
+    Delete,
+    Material,
+}
+
+/// A file's `gizmos.on_handle` function.
+fn handle_function(module: &Value) -> mlua::Result<Function> {
+    let gizmos = match module {
+        Value::Table(module) => module.raw_get::<Value>("gizmos")?,
+        _ => Value::Nil,
+    };
+    let handle = match gizmos {
+        Value::Table(gizmos) => gizmos.raw_get::<Value>("on_handle")?,
+        _ => Value::Nil,
+    };
+    match handle {
+        Value::Function(function) => Ok(function),
+        _ => Err(mlua::Error::runtime(
+            "this script no longer declares gizmos.on_handle",
+        )),
+    }
 }
 
 /// A path argument as text. The editor checks what it names.
@@ -565,7 +860,10 @@ fn check_arguments(arguments: &[(String, PropertyValue)]) -> Result<(), String> 
         rot_scene::validate_id(name)
             .and_then(|()| value.validate())
             .map_err(|error| format!("argument {}: {error}", printable(name)))?;
-        if matches!(value, PropertyValue::SensorRef(_) | PropertyValue::Curve(_)) {
+        if matches!(
+            value,
+            PropertyValue::SensorRef(_) | PropertyValue::Curve(_) | PropertyValue::Group(_)
+        ) {
             return Err(format!(
                 "argument {} has a type arguments cannot have",
                 printable(name)
@@ -590,9 +888,17 @@ pub(crate) fn argument_value(lua: &mlua::Lua, value: &PropertyValue) -> mlua::Re
         PropertyValue::NumberList(entries) => {
             Value::Table(lua.create_sequence_from(entries.iter().copied())?)
         }
-        // Run arguments refuse curves; gizmos read a Script's curve as Play does.
+        // Run arguments refuse curves and groups; gizmos read a Script's
+        // curve and group as Play does.
         PropertyValue::Curve(curve) => {
             Value::UserData(lua.create_userdata(crate::lua_curve::CurveHandle(curve.clone()))?)
+        }
+        PropertyValue::Group(fields) => {
+            let table = lua.create_table_with_capacity(0, fields.len())?;
+            for (name, field) in fields {
+                table.raw_set(name.as_str(), argument_value(lua, field)?)?;
+            }
+            Value::Table(table)
         }
         // As a single reference: each entry is its ID, or "" when empty.
         PropertyValue::ObjectList(entries)
@@ -611,8 +917,56 @@ pub(crate) fn argument_value(lua: &mlua::Lua, value: &PropertyValue) -> mlua::Re
     })
 }
 
-/// The optional `inspector` table: a script file name and 1 to 8 labels.
-fn inspector(value: Value) -> mlua::Result<Option<EditorScriptInspector>> {
+/// `draw = function(...) ... end` and `height = 80` in a `panel` or
+/// `inspector` table. A `draw` that is not a function, or a height outside
+/// 16 to 240, is a warning: the script still loads.
+fn drawing(
+    value: &Value,
+    place: &str,
+    warnings: &mut Vec<String>,
+) -> mlua::Result<Option<EditorScriptDrawing>> {
+    use crate::editor_canvas::{DEFAULT_CANVAS_HEIGHT, MAX_CANVAS_HEIGHT, MIN_CANVAS_HEIGHT};
+    let Value::Table(table) = value else {
+        return Ok(None);
+    };
+    match table.raw_get::<Value>("draw")? {
+        Value::Nil => return Ok(None),
+        Value::Function(_) => {}
+        _ => {
+            warnings.push(format!(
+                "{place}.draw needs a function such as function(canvas, ...) ... end; \
+                 nothing is drawn"
+            ));
+            return Ok(None);
+        }
+    }
+    let height = match table.raw_get::<Value>("height")? {
+        Value::Nil => DEFAULT_CANVAS_HEIGHT,
+        value => match crate::lua_debug_draw::number(&value).filter(|height| height.is_finite()) {
+            Some(height) => {
+                let fitted = (height as f32).clamp(MIN_CANVAS_HEIGHT, MAX_CANVAS_HEIGHT);
+                if fitted != height as f32 {
+                    warnings.push(format!(
+                        "{place}.height is {MIN_CANVAS_HEIGHT} to {MAX_CANVAS_HEIGHT} points; \
+                         {fitted} is used"
+                    ));
+                }
+                fitted
+            }
+            None => {
+                warnings.push(format!(
+                    "{place}.height needs a number of points; {DEFAULT_CANVAS_HEIGHT} is used"
+                ));
+                DEFAULT_CANVAS_HEIGHT
+            }
+        },
+    };
+    Ok(Some(EditorScriptDrawing { height }))
+}
+
+/// The optional `inspector` table: a script file name and 1 to 8 labels,
+/// which a table with a `draw` function may leave out.
+fn inspector(value: Value, draw_only: bool) -> mlua::Result<Option<EditorScriptInspector>> {
     let table =
         match value {
             Value::Nil => return Ok(None),
@@ -622,7 +976,11 @@ fn inspector(value: Value) -> mlua::Result<Option<EditorScriptInspector>> {
             )),
         };
     let script = script_name(&table, "inspector.script")?;
-    let buttons = button_list(table.raw_get::<Value>("buttons")?, "inspector.buttons")?;
+    let buttons = if draw_only {
+        Vec::new()
+    } else {
+        button_list(table.raw_get::<Value>("buttons")?, "inspector.buttons")?
+    };
     Ok(Some(EditorScriptInspector { script, buttons }))
 }
 
@@ -670,9 +1028,17 @@ fn gizmos(value: Value) -> mlua::Result<Option<EditorScriptGizmos>> {
             "gizmos.draw needs a function such as function(draw, object) ... end",
         ));
     }
+    let on_handle = match table.raw_get::<Value>("on_handle")? {
+        Value::Nil => false,
+        Value::Function(_) => true,
+        _ => return Err(mlua::Error::runtime(
+            "gizmos.on_handle needs a function such as function(editor, object, id, value) ... end",
+        )),
+    };
     Ok(Some(EditorScriptGizmos {
         script,
         selected_only,
+        on_handle,
     }))
 }
 

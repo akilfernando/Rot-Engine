@@ -323,6 +323,9 @@ fn marks_for_5000_objects_and_500_instances_cost_one_pass() {
                     script_overrides: Default::default(),
                     tag_override: None,
                     layer_override: None,
+                    field_overrides: Default::default(),
+                    added_components: Default::default(),
+                    removed_components: Default::default(),
                 },
             );
         }

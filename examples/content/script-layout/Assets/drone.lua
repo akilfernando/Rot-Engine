@@ -25,17 +25,19 @@ return {
     layout = {
         { group = "Motion" },
         { "mode", tip = "Walk on the ground or fly above it." },
-        { "speed", tip = "Metres per second." },
-        { "distance", tip = "Metres it travels before it turns back." },
+        { note = "Speeds are in metres per second and distances in metres." },
+        { row = {
+            { "speed", tip = "Metres per second." },
+            { "distance", tip = "Metres it travels before it turns back." },
+        } },
         { "pause", tip = "Seconds it waits at each end." },
         "face_travel",
         { group = "Flying", show_if = { mode = "fly" } },
         { "fly_height", tip = "Metres above where it starts." },
-        "bob_height",
-        { "bob_rate", tip = "How many times a second it bobs." },
+        { row = { "bob_height", { "bob_rate", tip = "How many times a second it bobs." } } },
         { group = "Debug", open = false },
         { "log_turns", tip = "Writes a line to the Console at each turn." },
-        { "label", tip = "The name the Console line uses." },
+        { "label", tip = "The name the Console line uses. Set in the scene file.", read_only = true },
     },
 
     on_update = function(transform, properties, dt, host)

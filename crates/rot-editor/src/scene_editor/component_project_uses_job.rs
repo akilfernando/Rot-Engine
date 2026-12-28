@@ -153,7 +153,8 @@ impl ComponentWorkspace {
             let file = self
                 .animation_clip_files
                 .get(id)
-                .or_else(|| self.timeline_files.get(id))?;
+                .or_else(|| self.timeline_files.get(id))
+                .or_else(|| self.physics_material_files.get(id))?;
             (&file.source, &file.hash)
         };
         Some(Asset {

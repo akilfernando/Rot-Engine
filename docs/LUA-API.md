@@ -26,6 +26,8 @@ return {
 
 The Script Inspector shows `distance` with a default of 20 world units.
 
+Approved AI apps can apply validated Lua changes while Play is stopped. To inspect a diff first, turn on [Review each Lua edit](guide/ai.md#review-a-lua-change) in AI Connection.
+
 ## Organizing a first playable
 
 Give each behavior a clear owner. For a third-person character, keep movement
@@ -60,7 +62,7 @@ on a Lua build where `global` is reserved. See the
 
 ## Script lifecycle
 
-Return a table with at least one callback. The runtime ignores callback return values. Use module locals for state that lasts between callbacks. Each attachment gets its own Lua instance, even when attachments use the same file. Successful source reload starts a fresh instance at the current pose. Failed loading or initialization keeps the working instance. A runtime error during a tick pauses Play at the previous committed frame.
+Return a table with at least one callback or a `functions` table of functions other scripts may call; see [Script](#script). The runtime ignores callback return values. Use module locals for state that lasts between callbacks. Each attachment gets its own Lua instance, even when attachments use the same file. Successful source reload starts a fresh instance at the current pose. Failed loading or initialization keeps the working instance. A runtime error during a tick pauses Play at the previous committed frame.
 
 | Callback | When it runs |
 | --- | --- |
@@ -74,10 +76,42 @@ Return a table with at least one callback. The runtime ignores callback return v
 | `on_animation_event(transform, properties, name, host, value)` | Runs on scripts on an Animator's object when playback crosses a named event marker, and on a Timeline's or Animation Player's object when it reaches one of its Events. `value` is the Timeline event's number or text, or `nil` for an event without one and for Animator events; a function taking four arguments still runs. |
 | `on_net_message(transform, properties, message, host)` | Runs on scripts on an object when another game sends it a message with `host.net.send_to`. `message` is `{name, from, data, object}`: the message name, the sender's peer ID, the payload and this object. Runs after `host.on` network events, before `on_update`. |
 | `on_update(transform, properties, dt, host)` | Runs each tick with a positive time scale. `dt` is the fixed step in seconds multiplied by time scale. |
+| `on_late_update(transform, properties, dt, host)` | Runs each tick with a positive time scale, after every script's `on_update` and the tick's coroutines, in the same script order. Object reads in it see the poses staged earlier in the tick, so a camera can follow what moved this tick. |
 | `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
 | `on_collision_exit(transform, properties, other, host)` | Runs when solid collider contact with `other` ends. |
 | `on_trigger_enter(transform, properties, other, host)` | Runs when a sensor overlap with `other` begins. |
 | `on_trigger_exit(transform, properties, other, host)` | Runs when a sensor overlap with `other` ends. |
+| `on_particle_hit(transform, properties, hit, host)` | Runs on scripts on a Particle System's object for each hit of one of its particles on a solid collider. `hit` is `{position, normal, object, object_id}`. See [Particle System](#particle-system). |
+| `on_save()` | Runs when `host.save.objects` saves this script's object; returns a table to save, or nil. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
+| `on_load(transform, properties, data, host)` | Runs at the start of the tick after `host.save.restore` with the table `on_save` returned. |
+
+`on_late_update` is Unity's `LateUpdate`. In it, `Object.transform`,
+`Object.world_transform` and `host.self` read the local poses that
+`on_update`, coroutines, event listeners and script calls staged earlier in
+the tick; later `on_late_update` writes are not seen until the next tick.
+Physics queries still read the tick-start world. An error in it fails the
+tick as an error in `on_update` does.
+
+### Catching an error
+
+`pcall(f, ...)` calls `f` with the arguments after it, like Unity's `try`
+and `catch`. It returns `true` and `f`'s results, or `false` and the
+message as text, led by the file and line: `Assets/Spawner.lua:12: no
+prefab`. It catches what a script raises: `error`, `assert`, a bad
+argument to a host function and a failed `Script:call`. The tick goes on.
+
+```lua
+local ok, message = pcall(door.call, door, "open", host.self.name)
+if not ok then host.warn(message) end
+```
+
+It never catches a limit. An instruction, time, memory or cancel breach
+still fails the tick however the call is wrapped, also inside a coroutine
+and through `coroutine.resume`. `pcall` undoes nothing: what the call
+changed before it failed, such as a pose, a spawn or a Game Variable,
+stays and commits with the tick. A `host.wait` or `coroutine.yield`
+inside `pcall` fails the tick. `pcall` nests up to 32 deep. The debugger
+does not stop at a caught error. There is no `xpcall`.
 
 Contact callbacks receive an Object handle and deliver the previous physics step's contact changes before `on_update`. The physics step records up to 4,096 contact events. `host` is read-only and its functions are available during callbacks, including event listeners and scheduled coroutines. Files returning a legacy `update` member use the older script lifecycle.
 
@@ -207,6 +241,38 @@ A curve holds its own copy of the keys, so a script may keep it in a
 module local. Editor script arguments cannot be curves; an editor script's
 gizmos read a Script's curve as Play does.
 
+### Groups
+
+A table with a `group` key declares named fields that belong together,
+like a `[Serializable]` class field in Unity or a struct property in
+Unreal:
+
+```lua
+properties = {
+    wave = { group = {
+        count = { 3, min = 1, max = 10 },
+        delay = 0.5,
+        enemy = "prefab",
+    } },
+},
+```
+
+A group has 1 to 16 fields. Each is declared as a property is, with its
+range, options, list or curve, but not another group. Lua reads
+`properties.wave.count`; each field reads as it would on its own, so
+`wave.enemy` is a prefab handle. The Inspector shows a foldout named after
+the group with its fields in the order the file writes them, each drawn
+as it would be on its own; each change is one Undo step.
+
+The scene file stores the group as one property of type `group`, whose
+value holds the saved fields. A field missing from the file takes its
+declared default. A saved field the script no longer declares is not
+read, and the next edit of the group drops it with a Console note. Until
+then the file keeps it. MCP lists the fields in the group's row under
+`fields` and sets one with the operation for its type and the name
+`wave.count`; `null` resets that field. There are no lists of groups.
+Editor script arguments cannot be groups.
+
 ### Inspector layout
 
 A `layout` list beside `properties` sets how the Inspector shows them,
@@ -218,14 +284,23 @@ layout = {
     { group = "Motion" },
     "speed",
     { "mode", tip = "How the walker travels." },
+    { note = "Speeds are in metres per second." },
     { group = "Flying", open = false, show_if = { mode = "fly" } },
-    "fly_height",
+    { row = { "fly_height", "bob_height" } },
+    { "label", read_only = true },
 },
 ```
 
 Rows are drawn in list order. A row is a property name, a table with the
 name first and a `tip`, or a group heading, which owns the rows after it up
-to the next heading. A heading folds; `open = false` starts it folded, and
+to the next heading. `read_only = true` beside the name shows the field
+greyed out: the Inspector does not change it, while Lua, MCP and the scene
+file still can. `{ label = "text" }` is a line of plain text and
+`{ note = "text" }` a wrapped line of dimmed text, each 1 to 256 bytes
+without control characters. `{ row = { "a", "b" } }` puts two or three
+properties side by side, each a name or a `{ "name", tip = ..., read_only
+= ... }` table; each field is still its own edit and **Undo** step. A
+label, a note or a `row` may carry `show_if`, as a property row can. A heading folds; `open = false` starts it folded, and
 folding it later is not saved. A tip is the property label's hover text.
 `show_if` holds one pair: a declared Boolean, text or number property and
 a value of the same kind. The row, or every row of the group, is drawn only
@@ -241,9 +316,9 @@ its own, and a group cannot hide the property its condition reads. A bad
 layout hides nothing: the Inspector shows every property in declaration
 order with one warning line naming the row, and MCP returns the same line
 as `script_layout_warning`. MCP property rows add `group`, `tooltip`,
-`show_if` and `shown` when the layout declares them.
+`show_if`, `shown` and `read_only` when the layout declares them.
 
-A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets, the [`vec3` and `euler`](#vector-and-rotation-maths) libraries and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert` and `error`.
+A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets, the [`vec3` and `euler`](#vector-and-rotation-maths) libraries and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert`, `error` and [`pcall`](#catching-an-error).
 
 ## Project modules and random numbers
 
@@ -461,6 +536,8 @@ fresh session.
 | `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
 | `host.wind` | Read-only namespace for the scene's Wind while the game runs. See [Wind](#wind). |
 | `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
+| `host.profile` | Read-only namespace for naming a stretch of script time in the Profiler. See [Profile markers](#profile-markers). |
+| `host.commands` | Read-only namespace for commands typed into the running game. See [Typed commands](#typed-commands). |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
 | `host.vars` | Read-only namespace for the project's Game Variables, shared with Visual Scripts. See [Game Variables](#game-variables). |
 | `host.set_time_scale(scale)` | Stages a finite, nonnegative value. A value of 1 is normal. A value of 0 freezes updates, physics and animation while Canvas input and unscaled waits still run. |
@@ -512,21 +589,53 @@ carry kept objects.
 | `host.release(object)` | Removes the mark. A child of a kept object goes with its parent; release the parent to leave both. |
 | `host.is_kept(object)` | Returns `true` when the object or one of its parents is marked. |
 | `host.arrived_kept` | `true` in a script whose object arrived kept in this scene, from `on_start` on. |
+| `on_carry()` | A script callback with no arguments. On a kept object, it runs at the end of the tick that asks for the load and returns a table of data for the next scene, or nil. |
+| `host.carried` | A copy of what this script's `on_carry` returned before the change, from `on_start` on. `nil` when nothing was carried. |
 
 At the change the objects are copied as they are at that tick: components,
 script property values, a kept root's pose in world space and a Rigid
 Body's velocity. The scripts, modules, materials, prefabs, meshes,
 textures, sounds and animation clips they use come too. An object that
-arrived kept stays kept for the next change until it is released. Sound
-does not continue across the change: a kept Audio Source stops with the
-old scene and, with **Play On Start**, plays its clip again from the
-beginning in the new one.
+arrived kept stays kept for the next change until it is released. A kept
+Audio Source plays on through the change without a gap: its place in the
+clip, picked variation, volume, pitch and a fade in progress carry over,
+**Play On Start** does not pick again, and `is_playing` and `volume` read
+the same in the new scene's `on_start`. Its voice follows the object's
+position, bus and the new scene's listener and reverb zones. Every other
+sound stops. A kept source whose clip the next scene has no sound for
+stops with a Console warning.
 
 Scripts on a kept object start again in the new scene: `on_start` runs,
 module locals start fresh, and coroutines and `host.on` subscriptions do
-not carry. Keep data in `host.globals` or Game Variables. Rot rebuilds the
-Lua state for each scene, so unlike Unity the running script instance is
-not kept.
+not carry. Rot rebuilds the Lua state for each scene, so unlike Unity the
+running script instance is not kept. A script carries its own values with
+`on_carry`, and data every script shares goes in `host.globals` or Game
+Variables:
+
+```lua
+local count = 0
+return {
+    on_start = function(transform, props, host)
+        if host.carried then count = host.carried.count end
+    end,
+    on_carry = function()
+        return { count = count, spot = { 1, 2, 3 } }
+    end,
+}
+```
+
+`on_carry` runs after the tick's other callbacks, with the same
+instruction limits, and only on scripts whose object is kept. It returns
+numbers, Booleans, text, vectors and tables of them, keyed by text or
+numbers. The data is copied: `host.carried` is a new table at each read,
+and changing it changes nothing else. Each script carries at most 4,096
+keys and values, 64 KiB of text and tables 16 deep. A function, Object
+handle or other userdata, a coroutine, a table that holds itself, a
+number that is not finite, a value past a limit or an error in `on_carry`
+refuses the load, naming the script, the object and the key, such as
+`key "wave.next" holds a function`. Host calls inside `on_carry` fail.
+Each change carries the data afresh: a script that has no `on_carry`, or
+returns nil, reads `host.carried` as nil in the next scene.
 
 A destination object with the ID of a kept object is not created, and
 neither are its children, so returning to the scene that first held a kept
@@ -557,6 +666,13 @@ mistake names the variable.
 An unknown name errors with `Game Variable "score" does not exist`. A
 callback pass that fails commits none of its sets.
 
+To check a committed value from an AI app, call `behavior_runtime_variables`
+through `rot_tools` with `variable`, the current scene guards and
+`expected_run_id`, `expected_tick` and `expected_commit_revision` from
+`behavior_runtime_inspect`. Use its `frame_run_id` for the run. Read
+before and after a completed step while paused. A busy or historical
+frame cannot verify a change.
+
 ### Save data
 
 Use `host.save` inside callbacks for progress and preferences that should
@@ -570,6 +686,8 @@ survive restarting the game.
 | `host.save.clear()` | Remove script data from the default slot while preserving engine settings. |
 | `host.save.slot(name)` | Select a named slot with the same four operations. Call them with a dot, for example `host.save.slot("profile-2").get("best_time")`. |
 | `host.save.slots()` | Return existing slot names in sorted order. |
+| `host.save.objects(key, objects)` | Stage the state of a list of objects, or of every object with a tag when `objects` is text, under `key`. Returns how many it saved. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
+| `host.save.restore(key)` | Put back the objects saved under `key`. Returns `false` when nothing is saved there. |
 
 Values can be booleans, finite numbers, UTF-8 strings, or plain nested
 tables. Each table uses either string keys or consecutive integer keys
@@ -581,6 +699,59 @@ A callback can read its staged changes immediately. Accepted changes are
 written at the end of the tick and on quit. The engine reserves
 `rot.settings` in the default slot for input binding overrides and mixer
 gains. Editor Play keeps its own save data under the project.
+
+### Saving the objects in a level
+
+`host.save.objects(key, objects)` and `host.save.restore(key)` work in the
+default slot, and `host.save.slot(name).objects` and `.restore` in a named
+one. The save is one value under `key`, staged and committed like
+`host.save.set`, so a tick that fails saves and restores nothing.
+
+| Signature | Behavior |
+| --- | --- |
+| `on_save()` | A script callback with no arguments that `host.save.objects` runs on each started script of a saved object. It returns a table of save values (as for `host.save.set`), or nil to save nothing for this script. |
+| `on_load(transform, properties, data, host)` | Runs at the start of the tick after a restore, after spawned scripts' `on_start` and before `on_update`, with a fresh copy of the table this script's `on_save` returned. |
+
+For each object a save holds its local position, rotation and scale, its
+enabled switch, a Dynamic Rigid Body's velocity and spin, each Force
+Volume's switch, Force and Drag, and each script's `on_save` table, keyed by the script's file name (`Crate`, then `Crate#2`
+for a second one on the object). It also holds the weight, target and
+current turn of each [Look At](#look-at) on the object or below it, so a
+saved character's head carries on turning from where it was. It reads the state at the start of the
+tick, as `Object.transform` does. An authored object is named by its ID. An
+authored object that is gone (or a destroyed handle in the list) is saved
+as destroyed. An object from `host.spawn` is saved by the prefab or
+template it came from, its parent and its pose, since its ID differs every
+run; its children come back as the prefab has them. A spawned object's
+child, a spawn under another spawned object, and an object from
+`host.net.spawn` are refused with an error naming the object.
+
+A restore checks the whole save first, then:
+
+- listed authored objects get their pose, switch, velocity and Force
+  Volume values, and their Look At components their weight, target and
+  turn;
+- a saved spawn that has gone is spawned again, with its switch and, on
+  the next tick, its velocity;
+- an object saved as destroyed is destroyed;
+- for a save by tag, spawns with the tag that the save does not hold are
+  removed;
+- each script with `on_load` gets its table on the next tick.
+
+It applies in the saved order, wakes the bodies it moves, and two runs
+of the same save and restore give the same result. A restored object
+whose parent was not saved takes its saved local pose under wherever the
+parent is now; joints and children carry on with the restored poses. An
+authored object destroyed since the save does not come back, and an
+object the level no longer has is skipped; each logs a Console warning
+that starts `host.save.restore:`. Objects added to the level since the
+save are left as they are.
+
+A call saves at most 10,000 objects and 4 MiB of JSON; more is an error
+that writes nothing. A save that is not an object list, is damaged, or
+was written by a newer version is refused with an error such as
+`host.save.restore: "level": it was saved by a newer version (2); this game reads 1`,
+and nothing changes. `host.save.objects` cannot run inside `on_save`.
 
 ### Networking
 
@@ -601,6 +772,9 @@ the host, which passes them on to everyone else or to the one peer named.
 | `host.net.status()` | Returns `"offline"`, `"hosting"`, `"joining"` or `"connected"`. |
 | `host.net.id()` | Returns this game's peer ID while hosting or connected, else `nil`. |
 | `host.net.peers()` | Returns the other peers' IDs as a sorted array. |
+| `host.net.play_player` | A number, not a function: which player of an editor Play with several players this game is. 1 in the editor and in an ordinary game, 2 to 4 in each extra player the editor starts. Read-only and fixed for the run. |
+| `host.net.play_players` | A number: how many players the editor's Play started, 1 to 4. 1 in an ordinary game. Read-only and fixed for the run. |
+| `host.net.server` | A Boolean, not a function: `true` in a game started with `rot-player --server`, which has no window, no GPU and no sound device and hosts from its first tick; `false` everywhere else. Read-only and fixed for the run. |
 | `host.net.ping([peer])` | Returns the round-trip time to a peer in milliseconds, the median of the last eight pings, or `nil` before the first answer. A host measures each client; a client measures only the host (peer 1), so another client's ping is `nil`. Without an argument: a client's ping to the host, or a host's mean over its clients. Updated about once a second. |
 | `host.net.stats()` | Returns `{role, peers, ping_ms, sent_per_second, received_per_second, dropped}`: `role` is `"host"`, `"client"` (joining or connected) or `"offline"`, `peers` counts the other games, `ping_ms` is `host.net.ping()`, the rates are bytes a second over the last second, and `dropped` counts the messages this game dropped in this session: object messages for an object it has not got with Net Sync or from `host.net.spawn`, and messages sent from a scene the session was leaving. |
 | `host.net.spawn(prefab, pose)` | Spawns a prefab from a Script property in every game and returns its Object, like `host.spawn` without a parent. In a session its ID is `rot-net-{peer}-{n}` in every game, and so are its children's and components' IDs. This game controls it: with **Net Sync** it sends its pose. Outside a session it is `host.spawn`. Up to 64 a tick, and 1,024 spawned objects alive in a session. |
@@ -689,12 +863,13 @@ with spawns and removals, apart from the script event limit.
 | `host.layer_mask(names)` | Returns a reusable 32-bit mask from a sequence of collision layer names. |
 | `host.raycast(origin, direction, max_distance [, options])` | Finds the closest enabled collider on a world-space ray, returning a hit or `nil`. |
 | `host.shapecast(shape, origin, direction, max_distance [, options])` | Sweeps a world-space shape and returns the closest hit or `nil`. Supported query shapes are sphere, box and capsule. |
+| `host.overlap_all(shape, position [, options])` | Lists every object with an enabled collider inside a world-space sphere, box or capsule. Returns an array of `{object, object_id, is_sensor}` in scene order, one entry per object. |
 | `host.sweep(probe, delta [, options])` | Sweeps an Object's enabled sphere against Box, Sphere, and Capsule blockers by a world-space displacement. Use `host.shapecast` for Mesh Colliders. Returns `{outcome, suggested_translation, fraction, target_id, point, normal, clearance}`. |
 | `host.overlap(probe, position, sensor [, options])` | Checks an enabled sphere Object against a different enabled sensor Object at the given world-space position. The sensor can use any Collider shape. Returns `{probe_id, sensor_id, position, overlapping, signed_distance}`. |
 | `host.move_and_slide(delta)` | Kinematic Sphere mode only. Moves by up to 100 units per axis and resolves up to four contacts. Call at most once per reset or tick and apply the exact `suggested_translation` to the callback's Transform while preserving rotation and scale. Returns `{outcome, suggested_translation, contacts}`. |
 | `host.sensor_crossing(name)` | Kinematic Sphere mode only. After movement, reads a named Sensor Reference for a stationary Box Sensor. Returns `{state, sensor_id, was_inside, is_inside}`. State is `entered`, `inside`, `exited` or `outside`. |
 
-For any of these four queries, pass `options.layers` as a sequence of exact,
+For any of these five queries, pass `options.layers` as a sequence of exact,
 case-sensitive names such as `{"Ground", "Enemy"}` or reuse the integer from
 `host.layer_mask({"Ground", "Enemy"})`. Queries without a mask consider every
 layer. An empty sequence or mask 0 excludes every layer. Unknown names raise an
@@ -702,9 +877,11 @@ error. These queries use layer membership independently of the Layer Collision
 Matrix. An overlap against an excluded sensor returns `overlapping = false`
 and leaves `signed_distance` unset.
 
-Raycasts and shapecasts share a 1,024-query budget per tick. Use finite three-number vectors, a direction longer than `0.000001` units and a finite positive `max_distance`. Rot normalizes the direction. A hit contains `object`, `object_id`, `distance` in world units, `point`, `normal` and `is_sensor`. Options are `include_sensors` (default `false`), `exclude_self` (default `true`), and `exclude` (Object or ID). An explicit exclusion that resolves overrides the self exclusion. Raycasts also accept `solid` (default `true`) to report a hit at distance zero when the origin is inside a collider.
+Raycasts, shapecasts and `host.overlap_all` share a 1,024-query budget per tick. Use finite three-number vectors, a direction longer than `0.000001` units and a finite positive `max_distance`. Rot normalizes the direction. A hit contains `object`, `object_id`, `distance` in world units, `point`, `normal` and `is_sensor`. Options are `include_sensors` (default `false`), `exclude_self` (default `true`), and `exclude` (Object or ID). An explicit exclusion that resolves overrides the self exclusion. Raycasts also accept `solid` (default `true`) to report a hit at distance zero when the origin is inside a collider.
 
-Shapecast tables use `type="sphere"` with `radius`, `type="box"` with `half_extents` and optional Euler `rotation` in radians, or `type="capsule"` with `radius` and either `half_height` (half the central segment length) or `height` (full height). Radius and half-extents are in `[0.001, 1000]`. The capsule half-height is in `[0, 1000]`. Given `height`, Rot uses `max(0, (height - 2 * radius) / 2)`.
+`host.overlap_all` takes the same options as a raycast apart from `solid`, counts as one query against the same 1,024 budget and returns an empty array when nothing is inside. It lists at most 256 objects; a shape with more inside raises an error, so use a smaller shape or a layer mask. An object with several colliders inside appears once; its `is_sensor` is `true` only when every one of them is a sensor. The order follows the Hierarchy, so it is the same on every run and in a built game.
+
+Shapecast tables use `type="sphere"` with `radius`, `type="box"` with `half_extents`, or `type="capsule"` with `radius` and either `half_height` (half the central segment length) or `height` (full height). Boxes and capsules take an optional Euler `rotation` in radians; a capsule's axis is its local Y. `host.overlap_all` uses the same tables. Radius and half-extents are in `[0.001, 1000]`. The capsule half-height is in `[0, 1000]`. Given `height`, Rot uses `max(0, (height - 2 * radius) / 2)`.
 
 Sweep, overlap, move and slide, and sensor crossing share 32 calls per reset or tick. Sweep and overlap use positions in `[-10000, 10000]` per axis. A sweep reports `clear`, `blocked`, `initial_overlap` or `precision_limited`. Fields describing a hit can be `nil`. Move and slide errors if it cannot produce a safe move.
 
@@ -780,6 +957,53 @@ During editor Play an AI app reads the shapes with
 the line pieces and the first 16 shapes of the current frame. It is absent
 after Stop.
 
+### Profile markers
+
+| Signature | Behavior |
+| --- | --- |
+| `host.profile.scope(name, fn, ...)` | Calls `fn(...)` inside a marker named `name` and returns what `fn` returns. If `fn` raises an error, the marker closes and the same error is raised again. |
+| `host.profile.begin(name)` | Opens a marker. Close it with `finish` in the same callback. |
+| `host.profile.finish()` | Closes the innermost open marker. Without one it does nothing. |
+
+The Profiler's **Scripts** tab shows each marker as a row under the
+callback that ran it, with its whole time, its calls and its longest call;
+a marker opened inside another shows under it. A marker still open when its
+callback ends is closed there, with one warning per Play. Names are cut to
+64 bytes. A Play session keeps 256 names; later ones count under **Other
+markers**, with one warning. Markers nest 16 deep; deeper ones run their
+function but are not timed, with one warning. A name that is not a string
+counts under **Other markers**.
+
+Markers never change the game. With the Profiler closed, or in a built game
+without its Profiler on, `scope` checks one flag and calls `fn` directly,
+and `begin` and `finish` return at once. Timing uses the Profiler's own
+clock; a script cannot read it.
+
+### Typed commands
+
+| Signature | Behavior |
+| --- | --- |
+| `host.commands.add(name, help, fn)` | Adds a command for the life of the scene. `fn(words, host)` gets the rest of the typed line split at spaces, as a list of strings. Adding a name again replaces the earlier command. |
+
+A name is 1 to 32 letters, digits, `_`, `.` or `-`, other than `help`; the
+help is one line of at most 120 bytes. A scene keeps 128 commands; more
+raise an error. Commands are typed in the editor Console's command line
+during Play, sent from the editor's Profiler to a Development Build, or
+carried in an MCP step's input frame as
+`{"$commands":{"type":"commands","lines":["range 4"]}}`. A line is at most
+256 bytes, and a tick takes 16 lines; later ones wait for the next tick.
+
+Each line runs at the start of the next tick, after `on_start` for new
+objects and before `on_update`, in the order it was typed. The words are
+plain strings: nothing in a line is run as Lua. `help` logs each command
+and its help, in name order. An unknown command, or one whose script is
+not active, logs a warning. A command is input for its tick, so a recorded
+session and a Play Check replay it at the same tick with the same result.
+A built game that is not a Development Build refuses every line with a
+warning and runs no handler, and its packaged Play Check fails if the
+recording has typed commands. In a networked game the command runs only in
+the game where it was typed.
+
 ## Handles
 
 Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:component` to get a component handle. The names in the signatures below stand for the handle you obtained. Handles can be stored in module locals during Play. A removed object or old session can make a handle stale. Reads typically return `nil` and methods requiring a live handle raise an error. Most getters read the tick-start snapshot. Writes stage changes for commit, and the physics and Animator getters described below can show staged values.
@@ -800,7 +1024,85 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Path`, `TargetGroup`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
+
+### Script
+
+`Object:script` gets another script on an object. Call the functions it
+offers and read its properties, like Unity's `GetComponent<Door>().Open()`.
+The [Script Calls sample](../examples/content/script-calls/README.md) has a
+lever that opens a door and a camera that follows in `on_late_update`.
+
+A script offers functions by returning them in `functions`. Each receives
+the script's own `properties` and `host`, then the caller's arguments:
+
+```lua
+-- Assets/Door.lua
+local open = false
+return {
+    functions = {
+        open = function(properties, host, by)
+            open = true
+            host.log("Opened by " .. by)
+        end,
+        is_open = function() return open end,
+    },
+}
+```
+
+```lua
+-- Assets/Lever.lua: point the door property at the door's object
+local door
+return {
+    properties = { door = "object" },
+    on_start = function(transform, properties, host)
+        door = properties.door:script("Door")
+    end,
+    on_trigger_enter = function(transform, properties, other, host)
+        if not door:call("is_open") then door:call("open", host.self.name) end
+    end,
+}
+```
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Script:call(name, ...)` | Runs the script's function `name` now and returns its results. It runs as that script: `host.self` is its object, its `Object:set_transform` writes apply in call order, and the profiler counts its time as a `Script:call` row for it. |
+| `Script.properties` | A read-only view of the script's current properties. A table reads as a copy; a function or coroutine reads as `nil`. Assigning to it raises an error. |
+| `Script.object` | The script's Object. |
+| `Script.enabled` | Whether the Script component is enabled. |
+
+Arguments and results are copied under the event payload rules in
+[Coroutines, events and logs](#coroutines-events-and-logs): an Object
+handle can be passed, but a function, a Script handle or a table with a
+metatable cannot, and changing a returned table does not change the other
+script. Calls and `host.emit` share the limit of eight nested levels. A
+call uses the caller's instruction budget, and Object reads in the called
+function see the same poses as the caller's.
+
+A handle finds its script by component ID each time it is used, so it keeps
+working after the script is reloaded. A call raises an error that names the
+script and its object when:
+
+- the object is inactive or the Script is disabled;
+- the script has not started yet: its `on_start` has not returned, and
+  scripts start in component ID order;
+- the script uses the legacy `update` or state API and offers no functions;
+- it offers no function with that name;
+- its object was destroyed, or the handle is from a scene that is no longer
+  loaded.
+
+Reading `properties` raises the error for a disabled, legacy or state
+script, a destroyed object or an old scene. It works on an inactive object
+and before the script's `on_start` has returned. Check `Script.enabled`
+and `Script.object.enabled` first when the other script may be off, or
+wrap the call in [`pcall`](#catching-an-error). An error inside a called
+function that nothing catches fails the tick like any other script error.
+The world rolls back and the called script counts as having run, so Play
+does not continue until it, the caller and any other script that ran are
+replaced or Play restarts. Calls stay inside one game and never
+go over the network. A breakpoint in the called script does not stop during
+a call.
 
 ### Light
 
@@ -812,6 +1114,10 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Light:set_intensity(value)` | Stages intensity in `[0, 16]`. |
 | `Light:set_color({r, g, b})` | Stages three RGB channels in `[0, 1]`. |
 | `Light:set_enabled(enabled)` | Stages the Boolean enabled flag. |
+| `Light.range` | A point or spot light's range, or `nil` on a directional light. |
+| `Light.spot_angle` | A spot light's outer half-angle in degrees, or `nil` on other lights. |
+| `Light:set_range(range)` | Stages a range in `[0.1, 10000]` on a point or spot light. |
+| `Light:set_spot_angle(degrees)` | Stages a spot light's outer half-angle in `[1, 90]`; its inner angle is held below it. |
 
 A Foliage group's object controls all its placements. Use
 `Object:set_enabled(enabled)` to show or hide the group during Play. Paint
@@ -848,6 +1154,8 @@ load return every renderer to its saved material.
 | `host.save.clear()` | Remove all script data from the default slot. |
 | `host.save.slot(name)` | Return a read-only table with the same four functions bound to the named slot. Use dot syntax. |
 | `host.save.slots()` | Return a sorted array of save slot names. |
+| `host.save.objects(key, objects)` | Stage the state of a list of objects, or of every object with a tag, under `key`. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
+| `host.save.restore(key)` | Put the objects saved under `key` back; `false` when nothing is saved there. |
 
 Keys and strings must be UTF-8. Save values can contain booleans, finite
 numbers, strings, and nested plain tables. Use string keys for records or
@@ -877,10 +1185,23 @@ survive scene loads and restarts. A new Play session clears the script pause.
 | `host.audio.bus_high_pass(name)` | Read the committed high-pass cutoff in hertz, or `nil` without a filter. |
 | `host.audio.set_bus_reverb(name, amount)` | Stage reverb on a bus: `amount` from 0 to 1 is the share of the bus that rings on, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. Inside an Audio Reverb Zone for the bus, the zone's amount replaces this one; across the zone's Blend Distance the reverb moves from the zone's amount back to this one. |
 | `host.audio.bus_reverb(name)` | Read the committed reverb amount: the bus's own, set in Project Settings or by `set_bus_reverb`, not what a zone gives it. |
-| `host.audio.set_bus_echo(name, amount)` | Stage an echo on a bus: `amount` from 0 to 1 is the share of the bus that is repeated a third of a second later, each repeat quieter, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. |
+| `host.audio.set_bus_echo(name, amount)` | Stage an echo on a bus: `amount` from 0 to 1 is the share of the bus that is repeated after its echo time (330 ms unless set), each repeat quieter, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. |
 | `host.audio.bus_echo(name)` | Read the committed echo amount. |
+| `host.audio.set_bus_reverb_size(name, size)` | Stage how long a bus's reverb rings: 0 is a small room, 1 a long hall, 0.5 the default. The change glides in, lasts for the session and is not saved. Master cannot have it. |
+| `host.audio.bus_reverb_size(name)` | Read the committed reverb Size. |
+| `host.audio.set_bus_reverb_damping(name, damping)` | Stage how quickly a bus's reverb tail loses its highs, 0 to 1 (0.1 by default). Master cannot have it. |
+| `host.audio.bus_reverb_damping(name)` | Read the committed reverb Damping. |
+| `host.audio.set_bus_echo_time(name, ms)` | Stage the time from a sound to its first repeat, and between repeats: 20 to 1000 milliseconds (330 by default). The repeats cross over to the new time in 50 ms without a click; repeats already in the echo come at the new time. Master cannot have it. |
+| `host.audio.bus_echo_time(name)` | Read the committed echo time in milliseconds. |
+| `host.audio.set_bus_echo_feedback(name, db)` | Stage how much quieter each repeat is than the one before: -40 to -1 dB (-7 by default). Master cannot have it. |
+| `host.audio.bus_echo_feedback(name)` | Read the committed echo feedback in decibels. |
+| `host.audio.set_bus_eq(name, fields)` | Stage a bus's three-band equaliser. `fields` is a table of any of `low_hz`, `low_db`, `mid_hz`, `mid_db`, `mid_octaves`, `high_hz` and `high_db`; fields left out keep their values, or the defaults (200, 0, 1000, 0, 1, 5000, 0) on a bus without one. Frequencies are 20 to 20000 Hz, gains -24 to 24 dB, the width 0.1 to 4 octaves. `nil` removes it. A band at 0 dB changes nothing. Master may have one. |
+| `host.audio.bus_eq(name)` | Read the committed equaliser as a table of those seven fields, or `nil` without one. |
+| `host.audio.set_bus_compressor(name, fields)` | Stage a bus's compressor. `fields` is a table of any of `threshold_db` (-60 to 0), `ratio` (1 to 20), `attack_ms` (0.1 to 500), `release_ms` (1 to 5000) and `makeup_db` (0 to 24); fields left out keep their values, or the defaults (-18, 4, 10, 150, 0). `nil` removes it. Master may have one. |
+| `host.audio.bus_compressor(name)` | Read the committed compressor as a table of those five fields, or `nil` without one. |
 | `host.audio.set_paused(paused)` | Stage a Boolean game-audio pause. The UI bus stays active during game pause. |
 | `host.audio.fade_bus(name, volume, seconds)` | Move a bus to a gain from 0 to 1 over 0 to 600 seconds, from the level it has reached. The target is saved, not a level on the way. A later `set_bus_volume` or `fade_bus` takes over from where the fade got to. The fade counts real time and waits while game audio is paused, except on Master and UI. |
+| `host.audio.set_snapshot(name, seconds)` | Fade every bus to its volume in the project's mixer snapshot `name` over 0 to 600 seconds, as one `fade_bus` a bus: the targets are saved, and a later `set_bus_volume` or `fade_bus` on one bus takes over that bus. A bus added after the snapshot was made keeps its volume; a bus it names that was removed is passed over. An unknown name is an error that lists the snapshot names. A bus's Duck is not part of a snapshot and scripts cannot read how far it holds a bus down. |
 | `host.audio.crossfade(from, to, seconds)` | Fade the Audio Source `from` out and stop it, and fade `to` in, over 0 to 600 seconds. `to` starts from silence if it is stopped, or from its level if it is playing. Both follow equal-power curves, so the total loudness stays level while they cross. `from` and `to` must be different sources. |
 
 Unknown bus names and invalid values raise a Lua error. Mixer changes commit
@@ -948,6 +1269,8 @@ save store keeps the choice across Reset only.
 | `host.locale.text(key)` | The current language's string for a key, else the fallback language's, or `nil`. It sees strings and a language staged earlier in the same callback. |
 | `host.locale.system()` | A list of the system's languages as it reported them, most preferred first, such as `{"pt_BR", "en"}`. Empty when the system reports none and in runs that do not read it. |
 | `host.locale.format(key, values)` | The current language's string for a key with its places filled from `values`, or `nil` when no language has the key. `values` maps names to strings or finite numbers; it may be left out. |
+| `host.locale.number(value, options)` | `value` written for the current language, such as `1,234.5` in English and `1 234,5` in French. `options` may be left out or set `style` to `"number"` (the default), `"percent"` or `"duration"`, and `decimals` to a fixed count of fraction digits from 0 to 9. See [Numbers](#numbers). |
+| `host.locale.escape(text)` | `text` with `<` and `&` written as `&lt;` and `&amp;`, so a Rich Text draws it as typed. |
 
 Changes commit only when the callback pass succeeds, and the Canvas shows
 them from the next drawn frame.
@@ -1007,6 +1330,58 @@ column name that is not a tag, uses `other`. Only whole numbers choose a
 form. A value that is not one, such as `1.5` or `"many"`, uses `other`
 and is reported like a missing value. A string from the fallback language
 uses the shown language's rules.
+
+#### Numbers
+
+A place can name a style: `{score, number}`, `{share, percent}` or
+`{left, duration}`. The value is then written for the shown language, and a
+plain `{score}` is still written as before, such as `1234.5`. `#` in a
+plural form stays plain too, so write `{count, number}` in the form to group
+it:
+
+```text
+key,en,fr
+coins,"{count, plural, one {{count, number} coin} other {{count, number} coins}}","{count, plural, one {{count, number} pièce} other {{count, number} pièces}}"
+```
+
+```lua
+host.log(host.locale.number(1234.5))                      -- 1,234.5 in English
+host.log(host.locale.number(0.25, { style = "percent" })) -- 25%
+host.log(host.locale.number(65, { style = "duration" }))  -- 1:05
+```
+
+- **number** groups thousands and shows up to 3 fraction digits, dropping
+  trailing zeros. **percent** multiplies by 100 and shows none.
+  `host.locale.number` can fix the count with `decimals`, 0 to 9, which
+  keeps trailing zeros: `number(2, { decimals = 2 })` is `2.00`.
+- **duration** writes seconds as `m:ss`, or `h:mm:ss` from an hour, counting
+  whole seconds toward zero: `65.9` is `1:05`.
+- Rounding is half away from zero on the shortest decimal form of the value,
+  so `0.125` to two places is `0.13` and `2.5` to none is `3`.
+- `NaN` prints `NaN`, infinities `∞` and `-∞`; minus zero prints `0`. Whole
+  numbers print exactly; a fraction beyond 2^53 prints its shortest digits
+  followed by zeros. The minus sign is `-` in every language.
+- The marks come from a table for the languages that have plural rules:
+  - `,` and `.`: English, Arabic (with Western digits), Chinese, Japanese,
+    Korean and Thai.
+  - `.` and `,`: German, Dutch, Italian, Indonesian, Vietnamese, Turkish,
+    Brazilian Portuguese, and Spanish, which writes four digits whole
+    (`1234`, `12.345`).
+  - A no-break space and `,`: French, Swedish, Finnish, Russian, Ukrainian,
+    Czech, Slovak, and Polish and `pt-PT`, which write four digits whole.
+    French uses a no-break space where its custom is a narrow one, which
+    the built-in font lacks.
+  - The percent sign follows a no-break space in French, German, Spanish,
+    Swedish, Finnish, Russian, Czech and Slovak, comes first in Turkish
+    (`%45`), and follows the number directly elsewhere.
+  - Any other language, and a column name that is not a tag, uses English.
+- A value that is not a number, such as `"many"`, is written as given and
+  reported once. A style that is not one of the three, such as
+  `{score, numbr}`, makes the string malformed: it shows as written and is
+  reported.
+
+Nothing asks the operating system, so a number reads the same on every
+machine. Dates and times of day are not supported.
 
 ### Graphics quality
 
@@ -1125,12 +1500,16 @@ in a built game.
 | `AudioSource.volume` | Current linear volume from 0 to 1. During a fade, the level the fade has reached. |
 | `AudioSource.pitch` | Current playback rate from 0.1 to 3. |
 | `AudioSource.looping` | Whether the source repeats. |
+| `AudioSource.doppler` | How much motion toward or away from the listener shifts the pitch, from 0 (off) to 5; 1 is true to life. |
+| `AudioSource.occlusion` | How much a collider between the source and the listener lowers and muffles it, from 0 (off) to 1. |
 | `AudioSource:play()` | Start the assigned clip, or resume a paused source. Calling Play on an already playing source restarts the clip. |
 | `AudioSource:stop()` | Stop and rewind the source. Volume, pitch and loop settings stay in effect. |
 | `AudioSource:pause()` | Pause the source at its current position. |
 | `AudioSource:set_volume(volume)` | Set linear volume from 0 to 1. |
 | `AudioSource:set_pitch(pitch)` | Set playback rate from 0.1 to 3. |
 | `AudioSource:set_looping(looping)` | Set whether the source repeats. |
+| `AudioSource:set_doppler(doppler)` | Set the Doppler from 0 to 5. The shift itself is worked out each tick for the sound output only; no script reads it. |
+| `AudioSource:set_occlusion(occlusion)` | Set the Occlusion from 0 to 1. Whether a wall is in the way is worked out for the sound output only; no script reads it. |
 | `AudioSource:play_one_shot(volume?)` | Play the assigned clip once alongside the source. The optional volume multiplier is 0 to 1 and defaults to 1. |
 | `AudioSource:fade_in(seconds)` | Start the source from silence, or resume it if paused, and raise it to its volume over 0 to 600 seconds. On a playing source the fade starts from the level it has reached. |
 | `AudioSource:fade_out(seconds)` | Lower the source to silence over 0 to 600 seconds, then stop and rewind it. Its volume is kept for the next play. |
@@ -1167,8 +1546,36 @@ The system's Max Particles and the scene-wide safety ceiling of 1,000,000
 live particles apply to both scripted and automatic emission. Emission
 time and particle ages use scaled simulation time. Explicit calls can
 emit during a paused UI callback. Particles a script emits fire the
-system's sub emitters like any others; scripts get no callback when a
-particle dies or hits.
+system's sub emitters like any others. Scripts get no callback when a
+particle dies.
+
+A script on the object of a Particle System with **Collide With World**
+on may define `on_particle_hit(transform, properties, hit, host)`. It runs
+once for each hit, before `on_update` of the tick after the hit, in a
+fixed order: systems by component ID, then particles in the order they
+were emitted, then the object's scripts in their order. `hit.position`
+is the world-space point the particle hit and `hit.normal` the surface
+normal there, each a 1-based sequence of three numbers. `hit.object` is
+an Object handle for what was hit and `hit.object_id` its ID; both are
+`nil` if that object is gone. A particle resting on a surface hits it
+every tick, so give the system some **Lifetime Loss** when only first
+contacts matter.
+
+```lua
+return {
+  on_particle_hit = function(transform, properties, hit, host)
+    if hit.object_id == "floor" then
+      host.log("splash at " .. hit.position[1] .. ", " .. hit.position[3])
+    end
+  end,
+}
+```
+
+A scene delivers at most 4,096 hits a tick across all systems. Further
+hits that tick are dropped and counted, and the Console warns once a Play.
+A system whose object has no `on_particle_hit` keeps no hits and costs
+nothing more. Editor Play and built games deliver the same hits in the
+same order.
 
 ### Line Renderer
 
@@ -1204,18 +1611,25 @@ commands a tick.
 ### Sprite Renderer
 
 Use `host.self:component("SpriteRenderer")`, or pass its component ID as the
-second argument. Frames count the sheet's cells from 0, left to right, then
-top to bottom. Changes take effect when the callback commits; the getters
-read the state at callback start.
+second argument. Frames count from 0: the frames cut in the Sprite Editor,
+or without any the sheet's cells, left to right, then top to bottom.
+Changes take effect when the callback commits; the getters read the state
+at callback start.
 
 | Signature | Behavior |
 | --- | --- |
-| `SpriteRenderer.frame` | The cell shown. |
-| `SpriteRenderer.is_playing` | True while its Animation is playing. |
-| `SpriteRenderer:set_frame(frame)` | Show a cell from 0 to Columns × Rows − 1. A playing Animation continues from it. |
-| `SpriteRenderer:play()` | Play the Animation. It resumes inside First Frame to Last Frame, or starts over from First Frame, including after a one-shot finished. Without an Animation it does nothing. |
-| `SpriteRenderer:stop()` | Stop on the current cell. |
-| `SpriteRenderer:set_flip(x, y)` | Mirror the sprite left to right and top to bottom, replacing Flip X and Flip Y. |
+| `SpriteRenderer.frame` | The frame shown. |
+| `SpriteRenderer.is_playing` | True while a clip or the Animation is playing. |
+| `SpriteRenderer.clip` | The name of the clip playing or last played, or `nil` for the Animation or none. |
+| `SpriteRenderer:set_frame(frame)` | Show a frame from 0 to the last one. A playing clip continues from that frame, or from its frame nearest to it. |
+| `SpriteRenderer:play([name])` | With a name, play that clip from its first frame; the clip already playing goes on. An unknown name is an error naming the clip and the object. Without a name, play the current clip, else the Animation: it resumes, or starts over when it shows another frame or a one-shot finished. With neither it does nothing. |
+| `SpriteRenderer:stop()` | Stop on the current frame. |
+| `SpriteRenderer:set_flip(x, y)` | Mirror the sprite left to right and top to bottom, replacing Flip X and Flip Y. A cut frame mirrors about its pivot. |
+
+Clips step on the fixed tick by whole frames and follow the time scale. A
+Loop clip starts over after its last frame, a Ping Pong clip runs back to
+its first frame without repeating either end, and a Once clip stops and
+holds its last frame. The Default Clip plays when Play starts.
 
 ### Tilemap
 
@@ -1231,11 +1645,15 @@ like moved objects, Play and a built game start again from the scene's
 cells. A script that wants them kept stores them with
 `host.save` and sets them again in `on_start`.
 
+Each call takes an optional layer name last. Without one it uses the map's
+first layer; a name the map does not have raises an error that lists its
+layers. Hidden layers can be read and set.
+
 | Signature | Behavior |
 | --- | --- |
-| `Tilemap:get_cell(x, y)` | The tile in a cell, including a change set earlier in this tick: 0 when empty or outside the map, otherwise n for the sheet's cell n − 1, counted left to right, then top to bottom. |
-| `Tilemap:set_cell(x, y, tile)` | Sets one cell to `tile`, from 0 (empty) to the sheet's Columns × Rows. `x`, `y` and `tile` are whole numbers. |
-| `Tilemap:set_cells(x0, y0, x1, y1, tile)` | Sets every cell of the rectangle with corners (x0, y0) and (x1, y1), both inside the map, to `tile`. |
+| `Tilemap:get_cell(x, y [, layer])` | The tile in a cell, including a change set earlier in this tick: 0 when empty or outside the map, otherwise n for the sheet's cell n − 1, counted left to right, then top to bottom. An animated tile reads as the tile painted, never the frame shown. |
+| `Tilemap:set_cell(x, y, tile [, layer])` | Sets one cell to `tile`, from 0 (empty) to the sheet's Columns × Rows. `x`, `y` and `tile` are whole numbers. |
+| `Tilemap:set_cells(x0, y0, x1, y1, tile [, layer])` | Sets every cell of the rectangle with corners (x0, y0) and (x1, y1), both inside the map, to `tile`. |
 
 ### Water
 
@@ -1265,22 +1683,43 @@ the second argument. The fields read the authored values.
 Use `host.find("coin-counter"):component("UiText")` or
 `host.find("health-bar"):component("UiImage")`. The optional second argument
 selects a component by ID. Setters stage values for the end of the tick.
-Text and fill getters read the last committed frame.
+Text, colour and fill getters read the last committed frame.
 
 | Signature | Behavior |
 | --- | --- |
 | `UiText.text` | The current UTF-8 text. |
+| `UiText.color` | The current RGBA colour, `{r, g, b, a}` each in 0 to 1, as of the last committed frame. |
 | `UiText:set_text(text)` | Stages up to 16 KiB of UTF-8 text. |
 | `UiText:set_values(values)` | Stages values for the places in the string of the Text's **Localization Key**, shown in each language the game switches to. `nil` shows the string as written. It replaces text from `set_text`, and `set_text` replaces it. A Text without a key raises an error. See [Values in strings](#values-in-strings). |
-| `UiText:set_color(color)` | Stages RGB or RGBA channels in 0 to 1. Omitted alpha keeps its current value. |
+| `UiText:set_color(color)` | Stages RGB or RGBA channels in 0 to 1. Omitted alpha keeps its current value. Runs with their own `<color>` tag keep it. |
+| `UiText.rich_text` | Whether the Text reads tags now: a script's choice, else its **Rich Text**, as of the last committed frame. |
+| `UiText:set_rich_text(on)` | Stages whether the Text reads tags such as `<b>` and `<color=red>`. Off, every `<` is a character. See [Styles in one Text](guide/ui.md#styles-in-one-text). |
 | `UiText:set_screen_position(x, y)` | Stages where the centre of the Text's object goes: pixel `x, y` of the Game content, measured as `host.mouse_position()` and `Camera:world_to_screen` are. The rectangle keeps its size, its children move with it, and it stays there for the rest of Play. Use it to pin a label over a moving object. |
 | `UiImage.fill` | The currently visible fraction from 0 to 1. |
+| `UiImage.color` | The current RGBA colour, `{r, g, b, a}` each in 0 to 1, as of the last committed frame. |
 | `UiImage:set_fill(fraction)` | Stages a visible fraction from 0 to 1 along the Image's fill direction. |
 | `UiImage:set_color(color)` | Stages RGB or RGBA channels in 0 to 1. Omitted alpha keeps its current value. |
 | `UiImage:set_screen_position(x, y)` | The same as `UiText:set_screen_position` for the Image's object. |
 
 Call `object:set_enabled(false)` to hide an object and its Canvas descendants.
 When Play ends, the authored values return.
+
+On a Rich Text, `set_text` reads tags in the whole text, so text a player
+typed, such as a name, can restyle the line. Give such text as a value
+instead: values from `set_values` are always drawn as typed, `<` and all.
+`host.locale.format` returns plain text and does not escape its values.
+Before passing its result to `set_text` on a Rich Text, make each typed
+value safe with `host.locale.escape`:
+
+```lua
+local name = host.locale.escape(player_name) -- "<b>Ada</b> & Bo" stays as typed
+label:set_text(host.locale.format("welcome", { name = name }))
+```
+
+A Text with **Fit Width** or **Fit Height** sizes its Rect Transform as it
+is drawn. The fitted size is not game state: `UiRect.size` reads the size
+the scene or a script gave, the same on every machine, and a fitted axis
+ignores `set_size` and `resize_to` while it fits.
 
 ### Canvas buttons and menus
 
@@ -1347,13 +1786,17 @@ ends, the authored value returns.
 
 Put an Input Field and Rect Transform on an object under a Canvas. Access
 it through `object:component("UiInputField")`. A player focuses it with the
-mouse, the arrow keys, Tab or a gamepad and types; Backspace removes the
-last character. Each change stores the text, runs the object's enabled
+mouse, the arrow keys, Tab or a gamepad and types. Inside it the caret
+moves, selects, copies, cuts and pastes as in any one-line text box; see
+[Let the player type](guide/ui.md#let-the-player-type). Each change from a
+key, a cut or a paste stores the text, runs the object's enabled
 scripts' `on_value_changed` callbacks and emits `ui_value_changed` with the
 field's Object. Enter runs `on_submit` and emits `ui_submit`. Each shares
-one commit and does not advance the simulation tick. While a field has
-focus, keys without Ctrl, Alt or Command are text and do not reach
-gameplay, and neither do Shift, Ctrl or Alt presses or keys held down.
+one commit and does not advance the simulation tick; moving the caret or
+the selection changes nothing a script sees. While a field has focus, keys
+without Ctrl, Alt or Command are text and do not reach gameplay, and
+neither do the caret and deleting keys with them, Ctrl+A, Shift, Ctrl or
+Alt presses or keys held down.
 The gamepad follows the same rule: South submits as Enter does, D-pad and
 left stick Up and Down move focus, Start opens the menu, and no other
 button press or stick reaches gameplay.
@@ -1367,8 +1810,10 @@ button press or stick reaches gameplay.
 | `UiInputField:set_interactable(enabled)` | Stages whether the field can be focused or typed in. Disabling it applies its Disabled Tint. |
 
 `host.ui.focus(object)` also accepts an Object with an Input Field. When
-Play ends, the authored text returns. The caret stays at the end of the
-text; selection, copy and paste and IME composition are not supported.
+Play ends, the authored text returns. A `set_text` while a player is
+typing puts the caret at the end of the new text and clears the
+selection, so typing goes on after it. IME composition is not
+supported.
 
 ### Scrolling Layout Groups
 
@@ -1439,12 +1884,32 @@ controls.
 | `UiRect:set_position(x, y)` | Stages the centre offset; each number is finite and within -1000000 to 1000000. |
 | `UiRect:set_size(width, height)` | Stages the size past the anchors, with the same range. |
 | `UiRect:set_opacity(opacity)` | Stages an opacity from 0 to 1. It stops a running fade. |
+| `UiRect.clip_children` | Whether it cuts its children to its rectangle. |
+| `UiRect:set_clip_children(clip)` | Stages Clip Children. A scrolling Layout Group clips its children either way. |
+| `UiRect:set_follow(object [, offset])` | Stages Follow: the element's anchor point sits where `object`, plus `offset` `{x, y, z}` in world units, appears on screen. |
+| `UiRect:clear_follow()` | Stops following, including the object chosen in the Inspector. |
+| `UiRect.x` | The `x` of `position`. |
+| `UiRect.y` | The `y` of `position`. |
+| `UiRect.width` | The `x` of `size`. |
+| `UiRect.height` | The `y` of `size`. |
+| `UiRect:set_x(x)` | Stages the position's `x`, keeping its `y`; within -1000000 to 1000000. It stops a running move. |
+| `UiRect:set_y(y)` | Stages the position's `y` the same way. |
+| `UiRect:set_width(width)` | Stages the size's `x`, keeping its `y`, with the same range. It stops a running resize. |
+| `UiRect:set_height(height)` | Stages the size's `y` the same way. |
 | `UiRect.moving` | Whether a `move_to` is running. |
 | `UiRect.resizing` | Whether a `resize_to` is running. |
 | `UiRect.fading` | Whether a `fade_to` is running. |
 | `UiRect:move_to(x, y, seconds [, ease])` | Moves the position from where it is now to `x, y` over `seconds` of game time. |
 | `UiRect:resize_to(width, height, seconds [, ease])` | Changes the size the same way. |
 | `UiRect:fade_to(opacity, seconds [, ease])` | Changes the opacity the same way. |
+
+`set_follow` takes effect on an element directly under a Canvas, and may
+name an object spawned in the same callback. It keeps the **Hide Behind
+Camera** choice made in the Inspector, which is on when Follow was not
+set. The element hides while its object is disabled and once it is
+destroyed. Following moves only what is drawn: `position` still reads and
+sets the offset from the followed point. To place an element with your
+own rules, use `Camera:world_to_screen`.
 
 `set_position` and `set_size` also stop a running change of that value.
 A timed change takes 0 to 3600 seconds; 0 sets the value at once. The
@@ -1471,6 +1936,14 @@ opacity and stops its fade.
 | `Camera:set_fov(degrees)` | Stages a vertical FOV in `[10, 120]` on a Transform Perspective camera. |
 | `Camera:set_enabled(enabled)` | Stages the Boolean enabled flag. |
 | `Camera:set_priority(priority)` | Stages a signed 32-bit whole-number priority for this Play session. A change in the active camera cuts. |
+| `Camera.near_clip` | A Transform view's near clip plane, or `nil` for other views. A perspective view without its own clip reads 0.1. |
+| `Camera.far_clip` | A Transform view's far clip plane, or `nil` for other views. A perspective view without its own clip reads 1000; one with a clip but no far plane reads `math.huge`. |
+| `Camera.orthographic_size` | A Transform Orthographic view's vertical size, or `nil` for other views. |
+| `Camera:set_near_clip(distance)` | Stages a near clip plane in `[0.01, 1000]` on a Transform camera. A far plane at or before it is held just beyond it. |
+| `Camera:set_far_clip(distance)` | Stages a far clip plane in `[0.1, 1000000]` on a Transform camera. |
+| `Camera:set_orthographic_size(size)` | Stages a vertical size in `[0.01, 10000]` on a Transform Orthographic camera. |
+| `Camera.path_position` | A camera on a Path: its Position along the path in world units, as set this Play (by this tick's call too) or authored. `nil` for a camera without a Path. |
+| `Camera:set_path_position(distance)` | Stages Position, a number from -1000000 to 1000000 world units from the path's first point, on a Transform camera with a Path. A camera without a target sits there from this tick; a closed path wraps it and an open one holds it to its ends. A camera with a target ignores it. A Timeline property track on `view.path.position` writes the same value. |
 | `Camera.look_yaw` | Third Person Follow only, otherwise `nil`. The committed Player Look turn from behind the target in degrees, within `(-180, 180]`; positive turns the view right. Assigning a finite number stages a new yaw and restarts the Recenter Delay. |
 | `Camera.look_pitch` | Third Person Follow only, otherwise `nil`. The committed view angle above horizontal in degrees; it starts at Elevation. Assigning a finite number stages a pitch held within Pitch Min and Pitch Max and restarts the Recenter Delay. |
 | `Camera:screen_ray(x, y)` | Returns `origin, direction`, two `{x, y, z}` tables: the world-space ray through pixel `x, y`, starting on the near plane, with `direction` of length 1. Pass it to `host.raycast` to find what is under a pixel: `camera:screen_ray(host.mouse_position())`. Returns `nil` when `x` is `nil` (no pointer), when the pixel is outside the camera's rectangle, or when no window shows the Game view. Other values raise an error. |
@@ -1495,9 +1968,17 @@ same space, measured from the active camera's corner, so its pixels can lie
 right of or below the active picture. A render texture camera answers in the
 texture's own pixels and needs no window. Render Scale does not change the
 answers. During a blend, `host.active_camera()` is the destination, and its
-answers are the destination's view, not the mixed picture on screen. Headless
+answers are the destination's view, not the mixed picture on screen. With a
+project **Pixel Size** the pixels are the game's own, not the screen's, and
+**Snap to Pixels** does not change the answers. Headless
 runs, Play Checks and supplied input have no Game view; the answers are
 `nil` there, except for render texture cameras.
+
+On a camera with **Fit Group**, a size from `set_orthographic_size` or a
+field of view from `set_fov`, or a Timeline track on either, replaces
+the fitted one for the Play session. A camera with **Confine To** is
+held inside its box after it is placed, so `screen_ray`,
+`world_to_screen` and the poses scripts read use the held position.
 
 Shake moves only the picture. The camera's object, its Transform, physics,
 the audio listener, `screen_ray`, `world_to_screen` and the poses scripts
@@ -1527,6 +2008,74 @@ viewport cameras shake; Orbit cameras and render texture cameras do not.
 | `RigidBody:drop_through([seconds])` | Lets the body fall through every one-way platform (a Collider with **One Way**, or a Tilemap's **One Way Tiles**) for `seconds`, above 0 and at most 5, 0.25 when omitted, from the next physics step. A later call replaces the time. |
 
 A frozen axis (Freeze Position or Freeze Rotation on the Rigid Body) ignores the matching part of a velocity set by `set_velocity` or `set_angular_velocity`, and of a force or impulse.
+
+### ForceVolume
+
+Use `host.find("fan"):component("ForceVolume")` to switch a Force Volume
+on and off or change its push during Play, like enabling a Unity area
+effector or changing its force. A change applies from this tick's physics
+step and lasts for the Play session. `host.save.objects` saves each volume's
+switch, Force and Drag with its object, and `host.save.restore` puts them
+back.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `ForceVolume.enabled` | Whether the volume pushes, including a change made earlier in this tick. Read only; use `set_enabled`. |
+| `ForceVolume.force` | `{x, y, z}` in the volume's own axes, including a change made earlier in this tick. Read only; use `set_force`. |
+| `ForceVolume.drag` | Per second, including a change made earlier in this tick. Read only; use `set_drag`. |
+| `ForceVolume.size` | Authored box `{x, y, z}` before the object's scale. |
+| `ForceVolume.force_is_acceleration` | Authored: `true` pushes every mass the same; `false` treats Force as newtons. |
+| `ForceVolume.falloff` | Authored `[0, 1]`. |
+| `ForceVolume:set_enabled(enabled)` | Turns the volume on or off. A sleeping body inside wakes when the volume starts pushing it. |
+| `ForceVolume:set_force(x, y, z)` | Sets Force. Each number from -1000000 to 1000000; raises an error naming the range otherwise. |
+| `ForceVolume:set_drag(drag)` | Sets Drag, a number from 0 to 1000; raises an error naming the range otherwise. |
+
+An Inspector edit to Force, Drag or the component's Enabled made in Play
+does not replace a value a script has already set in that session.
+
+### Path
+
+Use `host.find("rail"):component("Path")` to measure a path and place
+things along it, like Unity's spline evaluation. The points are the
+object's enabled child objects in Hierarchy order, at their world positions
+when the tick began. Distances are in world units from the first point, so
+equal steps of distance are equal steps along the line. A closed path wraps
+a distance round; an open one holds it to its ends.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Path.length` | Length in world units; 0 with fewer than two points. |
+| `Path.point_count` | How many enabled child objects it runs through. |
+| `Path.smooth` | Authored: `true` curves through every point, `false` runs straight between them. |
+| `Path.closed` | Authored: `true` joins the last point to the first. |
+| `Path:position_at(distance)` | The world position `{x, y, z}` at a distance along it, or `nil` with fewer than two points. A distance that is not a finite number raises an error. |
+| `Path:direction_at(distance)` | The unit direction `{x, y, z}` the path runs at a distance, or `nil` with fewer than two points. |
+| `Path:nearest_distance(point)` | The distance along the path of its place nearest a world point `{x, y, z}`, or `nil` with fewer than two points. |
+
+To move an object along a path, step a distance each tick and give the
+point to the object, for a root object with
+`local pose = mover.transform; pose.translation = rail:position_at(host.time() * speed); mover:set_transform(pose)`.
+A camera rides a path without a script: see the Camera's Path part in the
+[scene guide](guide/scene.md#move-a-camera-along-a-path).
+
+### TargetGroup
+
+Use `host.find("pair"):component("TargetGroup")` to change which objects a
+Target Group stands for during Play, like Unity's Cinemachine Target Group.
+Each fixed tick, after scripts and physics, the group's object moves to the
+weighted centre of its members that are in the scene, enabled and weigh
+more than 0; with none it stays where it was. A change counts from the next
+tick and lasts for the Play session; Reset and Stop go back to the authored
+list, and `host.save.objects` does not keep it.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `TargetGroup:add(object [, weight [, radius]])` | Adds an Object, or an object ID in this scene, with a weight from 0 to 100 (1 when omitted) and a radius from 0 to 10000 world units (1 when omitted). Adding a member again changes its weight and radius. The group's own object, a 17th member or another value raises an error. |
+| `TargetGroup:remove(object)` | Takes an Object, or an object ID, out of the group. Returns `true` when it was a member. |
+| `TargetGroup:members()` | A list of `{ id, weight, radius }`, in order, with this tick's changes. |
+
+The group's object is moved like any object, so scripts read its position
+with `Object.transform`. Do not move it yourself: the group places it again.
 
 ### Joint
 
@@ -1669,7 +2218,7 @@ A Timeline's Activation ranges switch objects in the same tick that shows the ti
 
 A Timeline's Animations entries start an Animator's state as `Animator:play(state, crossfade)` does, when playback passes their time, under the same rules as events. They are staged before scripts run, so in that tick a script reads the new `Animator.state`, and a script's own `Animator:play` is applied after and wins. Two entries for one Animator in one tick: the later wins. A disabled Animator, or a state name the Animator does not have, is skipped.
 
-A Timeline's Property Tracks write a keyed value each tick it plays, in the same tick that shows its time and before scripts run, where the matching setter writes: `Light:set_intensity` and `set_color`, `MeshRenderer:set_tint`, `Camera:set_fov`, `AudioSource:set_volume`, `set_pitch` and `set_looping`, `SpriteRenderer:set_frame`, and `UiText:set_color`, `UiImage:set_color` and `set_fill`. A script that calls the same setter in that tick wins for that tick; the track writes again on the next tick while it plays. A paused or finished timeline leaves the last value in place, `stop` shows the value at 0 s, and the end of Play returns the saved values.
+A Timeline's Property Tracks write a keyed value each tick it plays, in the same tick that shows its time and before scripts run, where the matching setter writes. Every number, whole number, toggle and colour a script can set is keyable: the list is the [Visual Script guide's field list](guide/visual-scripts.md), generated from the same table, with its text fields left out. A track writes only when its value differs from what the field shows. A script that calls the same setter in that tick wins for that tick; the track writes again on the next tick while it plays. A paused or finished timeline leaves the last value in place, `stop` shows the value at 0 s, and the end of Play returns the saved values.
 
 | Signature | Behavior and limits |
 | --- | --- |
@@ -1715,7 +2264,7 @@ State and parameter methods require an active Animator with an authored state ma
 | `Animator.is_transitioning` | Whether a crossfade is active. |
 | `Animator:state_weight(name)` | Current contribution of a named state. A crossfade gives the outgoing and incoming states complementary weights between `0` and `1`. An inactive state or Animator returns `0`. An unknown name on an active state machine raises an error. |
 | `Animator.speed` | Active playback speed. Assign a finite positive `f32` value to change it. |
-| `Animator.root_motion` | Whether [Root Motion](guide/animation.md#walk-with-root-motion) is on: the root bone's travel and turn move its target, through the target's Character Controller when it has one. Assign `false` to leave the travel on the bone and stop moving the target for this Play session, `true` to resume. Assigning `true` on an Animator without a Root Bone raises an error. Without Root Motion it reads `false`. Root motion moves the target before scripts run, so a `CharacterController:move` in the same tick starts from the moved position. |
+| `Animator.root_motion` | Whether [Root Motion](guide/animation.md#walk-with-root-motion) is on: the root bone's travel and turn (and rise, with Include Height) move its target, through the target's Character Controller when it has one. Assign `false` to leave the travel on the bone and stop moving the target for this Play session, `true` to resume. Assigning `true` on an Animator without a Root Bone raises an error. Without Root Motion it reads `false`. Root motion moves the target before scripts run, so a `CharacterController:move` in the same tick starts from the moved position. |
 | `Animator.enabled` | Whether the Animator poses its bones, including a switch staged earlier in this tick. Assign `false` to stop it after this tick's callbacks: its bones keep their last pose, scripts and physics may move them, and its state methods stop working. Assign `true` to start it again from its entry state. The switch lasts for the Play session. |
 | `Animator:get_bool(name)` | Reads a Bool parameter. |
 | `Animator:set_bool(name, value)` | Sets a Bool parameter. |
@@ -1744,6 +2293,21 @@ does nothing and scripts may move the bones.
 | `TwoBoneIk.weight` | How far the bones reach for the target: `0` keeps the animated pose, `1` reaches it. Reads include a weight set earlier in the same tick. Assign a number in `[0, 1]`; it lasts for the Play session. |
 | `TwoBoneIk.target` | The Object the end bone reaches for, or `nil` when none is set. Read only. |
 
+### Look At
+
+Use `host.find("head"):component("LookAt")` on the bone that carries
+[Look At](guide/animation.md#turn-a-head-toward-a-target). It turns the bone,
+and a share of the turn on its parent, toward the target after animation,
+root motion, scripts and Nav Agents and before Two Bone IK in each tick.
+Scripts cannot set the bone's transform while it is on, nor its parent's
+when the parent shares the turn; `Object:set_transform` on one raises an
+error. Move the target or change it instead.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `LookAt.weight` | How far the bone turns: `0` keeps the animated pose, `1` turns all the way. Reads include a weight set earlier in the same tick. Assign a number in `[0, 1]`; the bone moves to the new turn at its speed. It lasts for the Play session and `host.save.objects` keeps it. |
+| `LookAt.target` | The Object the bone turns toward, or `nil` when none is set. Assign an Object, an object ID or `nil`; not the bone itself, nor its parent when the parent shares the turn. With `nil` the bone turns back to the animated pose at its speed. It lasts for the Play session and `host.save.objects` keeps it. |
+
 ### BehaviorTree
 
 Use `host.self:component("BehaviorTree")` on an agent that carries a
@@ -1759,6 +2323,30 @@ type, raises an error naming the key.
 | `BehaviorTree:get(key)` | The key's value: a number, a Boolean, a string, an `{x, y, z}` table for a vector, an Object for an object key, or `nil` when unset. Reads include a value set earlier in the same tick. |
 | `BehaviorTree:set(key, value)` | Sets the key to a value of its declared type: a finite number, a Boolean, a string of at most 1024 bytes, three finite numbers `{x, y, z}`, or an Object from this Play session. `nil` clears it. |
 
+#### Script Task and Script Check
+
+A tree's **Script Task** and **Script Check** nodes call a function by
+name from the `functions` table of a Script on the tree's own object; the
+first started, enabled Script that offers it is used. The call runs as
+that script, after every script's `on_update` and late update in the
+tick, each time the tree reaches the node.
+
+| Node | Called as | Returns |
+| --- | --- | --- |
+| Script Task | `fn(properties, host, seconds)` | `"running"` to run again next tick, `"success"` or `"failure"`. `seconds` is how long the task has been running: `0` on its first call. |
+| Script Check | `fn(properties, host)` | `true` succeeds and `false` fails. A Sequence checks it again each tick, as it does its other checks. |
+
+Inside the call, `BehaviorTree:get` and `set` on the tree's own handle read
+and change the blackboard as the tree has it at that node; setting another
+tree's key raises an error. Each call has its own instruction budget, as a
+callback has, and shares the tick's budget and memory limit. A missing
+function, an error, running out of memory, the instruction budget, or a
+return value other than those above fails the node. It logs one warning
+naming the node's path, such as `Behavior Tree root.children[1]: aim
+stopped at the instruction limit.`, once for the Play session. Cancelling
+Play, or the whole tick's budget running out, fails the tick as a
+callback would.
+
 ### Vehicle
 
 Use `host.self:component("Vehicle")` on a car that carries a
@@ -1772,10 +2360,15 @@ that names the Vehicle.
 
 | Signature | Behavior and limits |
 | --- | --- |
-| `Vehicle.throttle` | Engine force as a share of Max Engine Force, in `[-1, 1]`; negative drives in reverse. Assign a finite number; it is clamped to the range. Reads include a value set earlier in the same tick. |
+| `Vehicle.throttle` | Engine force as a share of Max Engine Force, in `[-1, 1]`; negative drives in reverse. With an Engine it is a share of the torque curve at the current revs; throttle against the gear brakes, and with automatic shifting negative throttle near rest selects reverse and positive selects first. Assign a finite number; it is clamped to the range. Reads include a value set earlier in the same tick. |
 | `Vehicle.brake` | Brake force as a share of Max Brake Force, in `[0, 1]`. Assign a finite number; it is clamped. |
 | `Vehicle.steer` | Steering as a share of Max Steer, in `[-1, 1]`; positive turns right. Assign a finite number; it is clamped. |
 | `Vehicle.speed` | Signed speed along the car's forward in metres per second, as the last physics step left it; negative when reversing. Read only. |
+| `Vehicle.handbrake` | `true` locks the wheels that do not steer; they stop turning and take no engine force. Assign `true` or `false`; anything else raises an error. Starts `false`. |
+| `Vehicle.rpm` | Engine revs per minute, as the last physics step left them: the driving wheels' speed through the gear, held between Idle RPM and Max RPM. `0` without an Engine. Read only. |
+| `Vehicle.gear` | The current gear: `-1` reverse, `0` neutral, `1` first and up. Reads include a shift made earlier in the same tick. `0` without an Engine. Read only; use `Vehicle:shift`. |
+| `Vehicle.automatic` | `true` (the default) lets the Engine shift up at Shift Up RPM, down at Shift Down RPM and between reverse and first near rest. `false` holds the gear until `Vehicle:shift`. Assign `true` or `false`; anything else raises an error. |
+| `Vehicle:shift(gear)` | Changes to `gear`, a whole number from `-1` to the number of gears, at the tick's commit; the engine does not push for Shift Time. Raises an error for a gear that does not exist and for a Vehicle without an Engine. |
 | `Vehicle:wheel(index)` | Wheel `index`, from `1`, as the last physics step left it: a table with `grounded` (Boolean), `compression` (metres the spring is shorter than its rest length) and `ground` (the Object the wheel stands on, or `nil`). Returns `nil` for an index out of range. |
 
 ## Attach a file through MCP
@@ -1800,17 +2393,18 @@ Write the source as a `.lua` file under the project's `Assets/` folder. Use `ass
 
 ## Editor scripts
 
-A file in the project's `Editor/` folder returns `{ name = "...", run = function(editor, args, context) ... end }` (or `gizmos` in place of `run`) and appears in the editor's **Tools** menu. It is not part of the game and has no `host` table. The editor reads a script again after it is saved (**Reload Editor Scripts When Saved**); a version that does not load keeps the last one that did. `editor.call("scene_prefab", ...)` takes `action = "save"` (with an optional `source` under `Assets/`) and `action = "apply"`; applying to a prefab the run did not save needs `overwrite = true`. See [Add your own Tools commands](guide/editor-scripts.md).
+A file in the project's `Editor/` folder returns `{ name = "...", run = function(editor, args, context) ... end }` (or `gizmos` in place of `run`) and appears in the editor's **Tools** menu. It is not part of the game and has no `host` table; its other globals are a Script's, [`pcall`](#catching-an-error) included. The editor reads a script again after it is saved (**Reload Editor Scripts When Saved**); a version that does not load keeps the last one that did. `editor.call("scene_prefab", ...)` takes `action = "save"` (with an optional `source` under `Assets/`) and `action = "apply"`; applying to a prefab the run did not save needs `overwrite = true`. See [Add your own Tools commands](guide/editor-scripts.md).
 
 | Field | Behavior |
 | --- | --- |
 | `name` | The command's name in **Tools** and the palette. |
 | `arguments` | Optional. `{ count = 20, around = "object" }`: up to 16 fields, typed by their defaults as Script `properties` are. The command asks for them in a dialog and gets the entered values as `args`. A reference is an id, or `""` when empty. |
-| `inspector` | Optional. `{ script = "door.lua", buttons = { "Open", "Close" } }`: up to 8 buttons under the fields of every Script using that file. A click runs with the declared default `args`. |
+| `inspector` | Optional. `{ script = "door.lua", buttons = { "Open", "Close" } }`: up to 8 buttons under the fields of every Script using that file. A click runs with the declared default `args`. With `draw` it may have no buttons; see [Drawing in a panel or the Inspector](#drawing-in-a-panel-or-the-inspector). |
 | `panel` | Optional. `{ buttons = { "Refresh", "Select Them" } }`: 1 to 8 buttons in **Window → Script Panels**, under fields for `arguments`. A click runs with the values in those fields. See [Keep a tool open in a panel](guide/editor-scripts.md#keep-a-tool-open-in-a-panel). |
 | `menu` | Optional Boolean. A script with `panel` is listed in **Tools** only when `menu = true`. |
 | `shortcut` | Optional. `"Ctrl+Alt+G"`: keys that choose the command as **Tools** does, written as the Keyboard Shortcuts page writes them. Needs Ctrl or Alt, optionally Shift, and one key: a letter, digit, F1–F20, Space, Enter, Tab, Backspace, Delete, Insert, Home, End, PageUp, PageDown, `,` `.` `=` `;` `/` `\` `[` `]` or `` ` ``. A built-in shortcut on the same keys wins, then the first file by name. A bad value is ignored with a Console warning. See [Give a command a shortcut](guide/editor-scripts.md#give-a-command-a-shortcut). |
-| `gizmos` | Optional. `{ script = "door.lua", selected_only = false, draw = function(draw, object) ... end }`: draws in the Scene view while editing for every object (at most 256) with an enabled Script using that file. `object` has `id`, `name`, `selected`, world `position`, `rotation` and `scale`, and `properties` (the Script's values over its declared defaults). `draw.line`, `draw.ray`, `draw.box`, `draw.sphere` and `draw.text` take `host.debug`'s values and `color`; `duration` and `depth_test` are ignored. No `editor` table. Per file each pass: 1,000,000 instructions, 16 MiB, 16 printed lines; 1,024 shapes in all. An error turns the file's gizmos off until it changes. A file with `gizmos` needs no `run`, and is then not a command and may not declare `inspector`, `panel` or `shortcut`. See [Draw gizmos in the Scene view](guide/editor-scripts.md#draw-gizmos-in-the-scene-view). |
+| `gizmos` | Optional. `{ script = "door.lua", selected_only = false, draw = function(draw, object) ... end }`: draws in the Scene view while editing for every object (at most 256) with an enabled Script using that file. `object` has `id`, `name`, `selected`, world `position`, `rotation` and `scale`, and `properties` (the Script's values over its declared defaults). `draw.line`, `draw.ray`, `draw.box`, `draw.sphere` and `draw.text` take `host.debug`'s values and `color`; `duration` and `depth_test` are ignored. No `editor` table. Per file each pass: 1,000,000 instructions, 16 MiB, 16 printed lines; 1,024 shapes in all. An error turns the file's gizmos off until it changes. A file with `gizmos` needs no `run`, and is then not a command and may not declare `inspector`, `panel` or `shortcut`. `object.component` is the id of the Script using the file. `draw.handle_position(id, point)`, `draw.handle_slider(id, origin, axis, value)` and `draw.handle_radius(id, center, radius)` draw grips the creator drags (64 per pass in all); they need `on_handle`. See [Draw gizmos in the Scene view](guide/editor-scripts.md#draw-gizmos-in-the-scene-view). |
+| `gizmos.on_handle(editor, object, id, value)` | Optional. Runs when the creator releases a dragged handle, like `run`: it has the `editor` table and its changes are one Undo step named after the script. `value` is a number, or `{ x, y, z }` for `handle_position`. See [Drag handles](guide/editor-scripts.md#drag-handles). |
 | `run(editor, args, context)` | `context.object` is the object whose Inspector button was clicked and `context.button` the clicked label; both are `nil` for a Tools run. `context.panel` is `true` for a Script Panels button and `false` otherwise. |
 
 | Call | Behavior |
@@ -1822,11 +2416,35 @@ A file in the project's `Editor/` folder returns `{ name = "...", run = function
 | `editor.report_object(id, text)` | As `editor.report`, and clicking the line selects object `id`. |
 | `editor.write_asset(path, text, options)` | Writes UTF-8 `text` to `Assets/<path>` when the run ends: renamed into place from a hidden temporary file in the same folder. `path` uses `/`, has no `..`, `.`, empty, hidden or Windows-reserved segments, no symlinks, and ends in `.lua`, `.json`, `.csv`, `.txt`, `.md` or `.wgsl` (not `*.x.json`, which the editor writes). Replacing a file this run did not write needs `options = { overwrite = true }`. Bounds: 1 MiB per file, 256 files and 32 MiB per run, 200-byte paths, 16 folders deep. **Undo** does not change the file; a failed run removes what it made and restores what it replaced. |
 | `editor.read_asset(path)` | Returns the UTF-8 text of `Assets/<path>`, or what this run wrote there. Same path rules; 1 MiB per file and 1,024 reads per run. |
+| `editor.copy_asset(from, to)` | Copies `Assets/<from>` and its `.rotmeta` (with new ids) to `Assets/<to>` when the run ends. Any file type but `.rotmeta` and scenes; same type at both ends; the destination and its `.rotmeta` must not exist. Counts as one written file, and its bytes toward the run's 32 MiB. **Undo** does not change files. |
+| `editor.move_asset(from, to)` | Moves `Assets/<from>` and its `.rotmeta` to `Assets/<to>` when the run ends, keeping its ids. Refused for an asset the open scene uses while it has unsaved changes, and on Linux and Windows for a file a saved project file (not an `Editor/` script) names by path. |
+| `editor.delete_asset(path)` | Moves `Assets/<path>` and its `.rotmeta` into a new folder under the project's `.rot-trash` when the run ends. Refused as `move_asset` is for unsaved uses. |
+| `editor.create_material(path)` | Writes a starter material to `Assets/<path>`, which ends in `.material.json`, when the run ends. |
+| `editor.report_heading(text)` | As `editor.report`, drawn as a heading. |
+| `editor.report_row(label, value)` | As `editor.report`, drawn as a label and value row; prints `label: value` outside a panel. |
+| `editor.report_separator()` | As `editor.report`, drawn as a line across. |
+| `editor.report_progress(label, fraction)` | As `editor.report`, drawn as a bar filled to `fraction` (clamped to 0 to 1); prints `label: 50%` outside a panel. |
 | `print(...)` | Writes a line to the Console. |
+
+### Drawing in a panel or the Inspector
+
+`panel.draw = function(canvas, context) ... end` draws a box under a panel's buttons; `inspector.draw = function(canvas, object, properties) ... end` draws one at the end of each Script section using `inspector.script`. `height` beside `draw` sets the box's height, 16 to 240 points (120 by default); the width is the pane's. An `inspector` with `draw` needs no `buttons` and no `run`. A panel's `context` has `arguments`, `selection` (`{ id, name }` for each selected object, the active one first) and `report` (the last report's lines as `{ kind, text, value, object }`). An Inspector drawing's `object` has `id`, `name` and `component`, and `properties` holds the Script's values over its declared defaults, in Play as well. A drawing runs only while its box is shown, and again when what it reads changes. No `editor` table. Each pass: 1,000,000 instructions, 16 MiB, 16 printed lines and 1,024 shapes; an error or a stopped pass keeps the last drawing and shows why under it. See [Draw in a panel or the Inspector](guide/editor-scripts.md#draw-in-a-panel-or-the-inspector).
+
+x runs right and y down from the box's top left; a coordinate outside the box is moved to its edge. `options` is optional: `color` is `{ r, g, b [, a] }` from 0 to 1 or `"text"`, `"weak"`, `"accent"`, `"success"`, `"warning"` or `"error"`; `width` is a line or outline width, 0 to 8 (1 by default); `fill = true` fills a rectangle or circle. A bad value skips that shape, with one Console warning per pass.
+
+| Call | Behavior |
+| --- | --- |
+| `canvas.width` | The box's width in points. |
+| `canvas.height` | The box's height in points. |
+| `canvas.line(x1, y1, x2, y2, options)` | A line, in `"text"` colour by default. |
+| `canvas.rect(x, y, width, height, options)` | A rectangle outline, or a filled one in `"accent"` by default with `fill = true`. |
+| `canvas.circle(x, y, radius, options)` | A circle outline, or a filled one with `fill = true`. |
+| `canvas.text(x, y, text, options)` | One line of plain text, at most 256 bytes, centred vertically on `y`. `options.size` is 8 to 32 points (13 by default) and `options.align` is `"left"`, `"center"` or `"right"` of `x`. |
 
 ## Profiling callbacks
 
 The editor's [Profiler Scripts view](guide/play-and-build.md#find-a-slow-lua-callback)
-reports callback self time and calls for a captured Play tick. An event listener or
-scheduled coroutine resume has its own row. The enclosing callback's self time
+reports callback self time and calls for a captured Play tick. An event listener,
+scheduled coroutine resume or function run by `Script:call` has its own row,
+charged to the script that runs it. The enclosing callback's self time
 excludes the time spent in those nested rows.

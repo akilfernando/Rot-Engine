@@ -4,7 +4,7 @@ use rot_scene::component_scene::{ComponentScene, ScriptFile};
 use std::{fs, path::Path};
 
 #[test]
-fn visual_script_sample_opens_the_gate_and_turns_the_fan() {
+fn visual_script_sample_opens_the_gate_turns_the_fan_and_switches_the_lantern() {
     let example =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/visual-script");
     let temp = tempfile::tempdir().unwrap();
@@ -34,7 +34,7 @@ fn visual_script_sample_opens_the_gate_and_turns_the_fan() {
             (id.to_owned(), file)
         })
         .collect::<std::collections::BTreeMap<_, _>>();
-    assert_eq!(sources.len(), 2);
+    assert_eq!(sources.len(), 3);
     scene.bake_script_assets(sources).unwrap();
     let dt = rot_behavior::DEFAULT_FIXED_TICK;
     let app = PlayerApp::from_component_scene(
@@ -51,10 +51,13 @@ fn visual_script_sample_opens_the_gate_and_turns_the_fan() {
     let mut logs = Vec::new();
     // Just over the Gate's one-second delay.
     let ticks = (1.1 / dt.as_secs_f64()).ceil() as usize;
-    for _ in 0..ticks {
+    let step = |runtime: &mut rot_app::Runtime<PlayerApp>, logs: &mut Vec<String>| {
         runtime.step().unwrap();
         let game = runtime.app_mut().runtime.as_mut().unwrap();
         logs.extend(game.take_script_logs().into_iter().map(|log| log.message));
+    };
+    for _ in 0..ticks {
+        step(&mut runtime, &mut logs);
     }
     let game = runtime.app().runtime.as_ref().unwrap();
     let gate = runtime.app().object_translation("gate").unwrap();
@@ -70,4 +73,34 @@ fn visual_script_sample_opens_the_gate_and_turns_the_fan() {
     // Scene order: camera, sun, ground, gate, lamp, fan.
     let fan = game.component_transforms().unwrap()[5].rotation[1];
     assert!(fan.abs() > 0.1, "the fan turned {fan} rad");
+
+    // Lantern.vscript, after its 1.5 s delay: Set Component Property turns
+    // the Lantern's Light off and fills the Level slider, and Component
+    // Property reads both back on a later tick.
+    assert!(!logs.iter().any(|log| log == "false"), "{logs:?}");
+    let ticks = (0.6 / dt.as_secs_f64()).ceil() as usize;
+    for _ in 0..ticks {
+        step(&mut runtime, &mut logs);
+    }
+    let tail: Vec<&str> = logs
+        .iter()
+        .rev()
+        .take(2)
+        .rev()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(tail, ["false", "1"], "{logs:?}");
+    let game = runtime.app().runtime.as_ref().unwrap();
+    // A Light's enabled write switches the component in the scene; the
+    // slider's value is a UI override.
+    let updated = game.updated_component_scene().unwrap();
+    let light = updated
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .find(|component| component.id == "lantern-light")
+        .unwrap();
+    assert!(!light.enabled);
+    let overrides = game.visual_overrides_snapshot().unwrap();
+    assert_eq!(overrides.ui["level-slider"].value, Some(1.0));
 }

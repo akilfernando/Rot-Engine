@@ -16,6 +16,10 @@ use std::time::{Duration, Instant};
 mod offscreen;
 use offscreen::{GameCaptureSource, GameCaptureStamp};
 
+#[cfg(test)]
+#[path = "collider_polygon_tests.rs"]
+mod polygon_tests;
+
 type CaptureResult = Result<Value, (String, String)>;
 const CAPTURE_LIFETIME: Duration = Duration::from_secs(5);
 
@@ -75,6 +79,8 @@ fn runtime_identity(frame: Option<&Frame>) -> Option<(RunKey, u64, u64)> {
 pub(super) struct PaintedViewport {
     view: View,
     receipt: rot_render::FrameReceipt,
+    /// The native window the view was drawn in.
+    window: egui::ViewportId,
 }
 
 #[derive(Default)]
@@ -88,6 +94,9 @@ pub(super) struct ComponentCapture {
     input_active: bool,
     camera_pending: bool,
     request: Option<Request>,
+    /// The Game view was drawn in a window of its own: captures draw it
+    /// off screen, as for a Game view that is not showing.
+    game_in_own_window: bool,
 }
 
 #[derive(Default)]
@@ -244,6 +253,7 @@ impl ComponentWorkspace {
                 player_view,
             },
             receipt: viewport.receipt.clone(),
+            window: ui.ctx().viewport_id(),
         }
     }
 
@@ -258,11 +268,21 @@ impl ComponentWorkspace {
         self.capture.input_active = ctx.input(|input| input.pointer.any_down());
         scene = scene.filter(|painted| painted.receipt.view_key() == ViewKey::Scene);
         game = game.filter(|painted| painted.receipt.view_key() == ViewKey::Game);
+        // eframe cannot take a screenshot of a popped-out window.
+        let game_in_own_window = game
+            .as_ref()
+            .map_or(self.game_in_own_window(ctx), |painted| {
+                painted.window != ctx.viewport_id()
+            });
+        if game_in_own_window {
+            game = None;
+        }
+        self.capture.game_in_own_window = game_in_own_window;
         self.capture
             .update(ViewKey::Scene, scene.as_ref().map(|painted| painted.view));
         self.capture
             .update(ViewKey::Game, game.as_ref().map(|painted| painted.view));
-        let game_visible = self.live_views.contains(&ViewKey::Game);
+        let game_visible = self.live_views.contains(&ViewKey::Game) && !game_in_own_window;
         let visible_canvas = if game_visible && game.is_none() {
             self.game_view.canvas_capture_layout
         } else {
@@ -302,7 +322,14 @@ impl ComponentWorkspace {
             ctx.request_repaint_after(Duration::from_millis(16));
             return;
         }
-        let rejection = if !capture_commands::viewport_uncovered(ctx) {
+        let in_own_window = request.view_key == ViewKey::Scene
+            && scene
+                .as_ref()
+                .is_some_and(|painted| painted.window != ctx.viewport_id());
+        // A Scene view in its own window has no screenshot to crop.
+        let rejection = if in_own_window {
+            Some("viewport_in_own_window")
+        } else if !capture_commands::viewport_uncovered(ctx) {
             Some("viewport_occluded")
         } else if !capture_commands::readback_size_ok(ctx) {
             Some("capture_size_limit")
@@ -359,6 +386,12 @@ impl ComponentWorkspace {
             }
         };
         self.capture.request = Some(request);
+    }
+
+    /// Where the view was drawn last, for tests.
+    #[cfg(test)]
+    pub(super) fn test_view_rect(&self, key: ViewKey) -> Option<egui::Rect> {
+        self.capture.slot(key).view.map(|view| view.viewport_rect)
     }
 
     fn requested_view(
@@ -545,7 +578,8 @@ impl ComponentWorkspace {
                 )))
             }
             "viewport_frame" => {
-                if map.len() != 4
+                let saved_view = map.contains_key("saved_view");
+                if map.len() != if saved_view { 3 } else { 4 }
                     || !map.contains_key("expected_session_token")
                     || !map.contains_key("expected_revision")
                 {
@@ -556,6 +590,23 @@ impl ComponentWorkspace {
                 }
                 if number(&args["expected_revision"]) != Some(self.session.revision()) {
                     return Err(fail("stale_revision"));
+                }
+                if saved_view {
+                    let name = args["saved_view"]
+                        .as_str()
+                        .ok_or_else(|| fail("invalid_arguments"))?;
+                    self.check_view_idle().map_err(fail)?;
+                    let index = self
+                        .saved_view_index(name)
+                        .map_err(|message| ("no_saved_view".to_owned(), message))?;
+                    let camera = self
+                        .go_to_view(index)
+                        .map_err(|message| ("no_saved_view".to_owned(), message))?;
+                    self.capture.update(ViewKey::Scene, None);
+                    self.focused_view = ViewKey::Scene;
+                    self.capture.camera_pending = true;
+                    return Ok(json!({"saved_view":name,"target":camera.target,
+                        "distance":camera.distance,"orthographic":camera.orthographic}));
                 }
                 let id = args["object_id"]
                     .as_str()
@@ -793,6 +844,9 @@ impl ComponentWorkspace {
                 "draw_calls".into(),
                 json!({"scene":metrics.draw_calls,"shadow":metrics.shadow_draw_calls}),
             );
+        }
+        if key == ViewKey::Scene && self.views_refusal().is_none() {
+            fields.insert("saved_views".into(), json!(self.saved_view_names()));
         }
         if let Some(preview) = self
             .current_animation_preview()
@@ -1072,6 +1126,7 @@ mod tests {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         });
         scene.objects.push(ObjectNode {
@@ -1234,6 +1289,7 @@ mod tests {
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
                     one_way: None,
+                    material: None,
                 },
             });
         }

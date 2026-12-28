@@ -34,7 +34,8 @@ pub fn operation_timeout(operation: &str) -> Duration {
         "project_music_render_sound"
         | "project_music_export_midi"
         | "scene_reflection_probe_bake"
-        | "scene_light_probe_bake" => Duration::from_secs(30),
+        | "scene_light_probe_bake"
+        | "scene_lighting_bake" => Duration::from_secs(30),
         _ => DEADLINE,
     }
 }
@@ -567,6 +568,7 @@ mod timeout_tests {
             "project_music_export_midi",
             "scene_reflection_probe_bake",
             "scene_light_probe_bake",
+            "scene_lighting_bake",
         ] {
             assert_eq!(operation_timeout(operation), Duration::from_secs(30));
         }

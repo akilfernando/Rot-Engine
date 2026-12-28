@@ -1,0 +1,701 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "depth-preview",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Left Camera",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            -1.2,
+            2.2,
+            7.0
+          ],
+          "rotation": [
+            -0.2,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "type": "camera",
+            "enabled": true,
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 46.0
+            },
+            "output": {
+              "type": "viewport",
+              "rect": [
+                0.0,
+                0.0,
+                0.5,
+                1.0
+              ],
+              "primary": true,
+              "order": 0
+            }
+          }
+        ]
+      },
+      {
+        "id": "outline-camera",
+        "name": "Outline Camera",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            1.2,
+            2.2,
+            7.0
+          ],
+          "rotation": [
+            -0.2,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "outline-camera-camera",
+            "type": "camera",
+            "enabled": true,
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 46.0
+            },
+            "output": {
+              "type": "viewport",
+              "rect": [
+                0.5,
+                0.0,
+                0.5,
+                1.0
+              ],
+              "primary": false,
+              "order": 0
+            },
+            "post_processing": {
+              "own": {
+                "screen_color": "// Depth outline: compare the distance two pixels to each side. Where it\n// jumps, draw a line; elsewhere darken the scene and show height bands.\nfn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {\n    let step_x = vec2<f32>(0.003, 0.0);\n    let step_y = vec2<f32>(0.0, 0.004);\n    let centre = scene_depth(uv);\n    let jump = abs(scene_depth(uv - step_x) - centre)\n        + abs(scene_depth(uv + step_x) - centre)\n        + abs(scene_depth(uv - step_y) - centre)\n        + abs(scene_depth(uv + step_y) - centre);\n    let edge = smoothstep(0.04, 0.12, jump / max(centre, 0.5));\n    let height = scene_position(uv).y;\n    let band = smoothstep(0.92, 1.0, fract(height * 2.0)) * 0.35;\n    let base = rgb * 0.3 + vec3<f32>(0.0, band, band);\n    return mix(base, vec3<f32>(0.45, 0.95, 1.0), edge);\n}\n"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            -0.9,
+            -0.55,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "type": "light",
+            "enabled": true,
+            "color": [
+              1,
+              0.96,
+              0.88
+            ],
+            "intensity": 1.6,
+            "kind": {
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "standard",
+                "depth_bias_texels": 0.8,
+                "normal_bias_texels": 0.7
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            -0.25,
+            -9
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            12,
+            0.5,
+            26
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh_renderer",
+            "type": "mesh_renderer",
+            "enabled": true,
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.44,
+              0.46,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "crate",
+        "name": "Crate",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            -1.8,
+            0.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0.5,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-mesh_renderer",
+            "type": "mesh_renderer",
+            "enabled": true,
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.38,
+              0.2,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ball",
+        "name": "Ball",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0.6,
+            0.4
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.2,
+            1.2,
+            1.2
+          ]
+        },
+        "components": [
+          {
+            "id": "ball-mesh_renderer",
+            "type": "mesh_renderer",
+            "enabled": true,
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              0.2,
+              0.52,
+              0.78,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pillar",
+        "name": "Pillar",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            1.9,
+            0.9,
+            -0.3
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.7,
+            0.9,
+            0.7
+          ]
+        },
+        "components": [
+          {
+            "id": "pillar-mesh_renderer",
+            "type": "mesh_renderer",
+            "enabled": true,
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              0.55,
+              0.7,
+              0.35,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "far-pillar-1",
+        "name": "Far Pillar 1",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            -3.0,
+            1.5,
+            -5.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            1.5,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "far-pillar-1-mesh_renderer",
+            "type": "mesh_renderer",
+            "enabled": true,
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              0.55,
+              0.7,
+              0.35,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "far-pillar-2",
+        "name": "Far Pillar 2",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            2.6,
+            1.5,
+            -9.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            1.5,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "far-pillar-2-mesh_renderer",
+            "type": "mesh_renderer",
+            "enabled": true,
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              0.55,
+              0.7,
+              0.35,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "far-pillar-3",
+        "name": "Far Pillar 3",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            -2.2,
+            1.5,
+            -14.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            1.5,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "far-pillar-3-mesh_renderer",
+            "type": "mesh_renderer",
+            "enabled": true,
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              0.55,
+              0.7,
+              0.35,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "far-pillar-4",
+        "name": "Far Pillar 4",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            3.2,
+            1.5,
+            -19.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            1.5,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "far-pillar-4-mesh_renderer",
+            "type": "mesh_renderer",
+            "enabled": true,
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              0.55,
+              0.7,
+              0.35,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "overlay",
+        "name": "HUD Canvas",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "overlay-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true,
+            "reference_height": 720
+          }
+        ]
+      },
+      {
+        "id": "badge",
+        "name": "HUD Gold Badge",
+        "parent": "overlay",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "badge-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "offset_min": [
+              26,
+              30
+            ],
+            "offset_max": [
+              118,
+              103
+            ]
+          },
+          {
+            "id": "badge-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.91,
+              0.62,
+              0.15,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "switch",
+        "name": "Next View Button",
+        "parent": "overlay",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "switch-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -120,
+              -34
+            ],
+            "offset_max": [
+              120,
+              34
+            ]
+          },
+          {
+            "id": "switch-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.32,
+              0.32,
+              0.38,
+              1.0
+            ]
+          },
+          {
+            "id": "switch-ui_button",
+            "type": "ui_button",
+            "enabled": true
+          },
+          {
+            "id": "switch-script",
+            "type": "script",
+            "enabled": true,
+            "binding": {
+              "object_id": "switch",
+              "source_id": "switch-source",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "switch-label",
+        "name": "Next View Label",
+        "parent": "switch",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "switch-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "switch-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Next View",
+            "font_size": 25
+          }
+        ]
+      }
+    ],
+    "gameplay_camera": "camera-camera",
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0
+    },
+    "background": [
+      0.2,
+      0.27,
+      0.34
+    ],
+    "ambient": {
+      "color": [
+        0.85,
+        0.92,
+        1
+      ],
+      "intensity": 0.55
+    },
+    "screen_color": "// Distance fog: read how far away each pixel is and fade it toward the\n// haze colour from 6 m to 26 m. The sky reads the camera's far distance.\nfn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {\n    let distance = scene_depth(uv);\n    let haze = vec3<f32>(0.62, 0.68, 0.74);\n    let amount = smoothstep(6.0, 26.0, distance);\n    return mix(rgb, haze, amount * 0.9);\n}\n"
+  }
+}

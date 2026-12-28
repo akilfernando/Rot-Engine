@@ -13,6 +13,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "material_function_files.rs"]
+pub(super) mod material_function_files;
 #[cfg(all(unix, test))]
 #[path = "material_graph_texture_tests.rs"]
 mod material_graph_texture_tests;
@@ -119,8 +121,9 @@ pub(super) struct Draft {
     instance: Option<material_instances::InstanceDraft>,
 }
 
-/// A material's texture slots: its maps, terrain layers, then shader textures.
-const TEXTURE_SLOTS: usize = 6 + rot_scene::MAX_TERRAIN_LAYERS + rot_scene::MAX_SHADER_TEXTURES;
+/// A material's texture slots: its maps, terrain layers, shader textures,
+/// then the terrain layers' normal maps.
+const TEXTURE_SLOTS: usize = 6 + 2 * rot_scene::MAX_TERRAIN_LAYERS + rot_scene::MAX_SHADER_TEXTURES;
 
 fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); TEXTURE_SLOTS] {
     let layer = |index: usize| material.terrain_layers.get(index).map(String::as_str);
@@ -156,6 +159,9 @@ fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); TEXTURE_
         (layer(2), TextureRole::BaseColor),
         shader(0),
         shader(1),
+        (material.terrain_layer_normal(1), TextureRole::Normal),
+        (material.terrain_layer_normal(2), TextureRole::Normal),
+        (material.terrain_layer_normal(3), TextureRole::Normal),
     ]
 }
 
@@ -377,6 +383,7 @@ impl ComponentWorkspace {
         if self.session.revision() != revision {
             self.refresh();
         }
+        self.reconcile_material_functions();
     }
 
     fn resolve_material(&self, id: &str) -> Result<OpaqueMaterial, SceneError> {
@@ -1138,7 +1145,14 @@ impl ComponentWorkspace {
                             &draft.base_colors,
                             &draft.render_textures,
                         );
-                        material_terrain_layers::show(ui, &mut draft.value, &draft.base_colors);
+                        material_terrain_layers::show(
+                            ui,
+                            &mut draft.value,
+                            &material_terrain_layers::Choices {
+                                colour: &draft.base_colors,
+                                normal: &draft.normal_maps,
+                            },
+                        );
                         ui_kit::property_row_with_label(
                             ui,
                             Text::ComponentMaterialResponse.plain(),
@@ -1369,13 +1383,15 @@ impl ComponentWorkspace {
         mut draft: Draft,
         mut graph: graph_editor::Draft,
     ) {
+        let functions = self.material_function_choices();
         let modal = egui::Modal::new(egui::Id::unique("component_material_graph"))
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
-                // The preview shows the graph as it stands; one that does
-                // not compile yet keeps the last image.
+                // The preview shows the graph as it stands, with an open
+                // function as edited; one that does not compile yet keeps
+                // the last image.
                 let mut previewed = draft.value.clone();
-                let preview = previewed.set_material_graph(graph.graph.clone()).is_ok();
+                let preview = previewed.set_material_graph(graph.material_graph()).is_ok();
                 // The node preview's clock runs only with Animate Materials.
                 let time = self
                     .animate_materials
@@ -1385,6 +1401,7 @@ impl ComponentWorkspace {
                     ui,
                     draft.value.alpha_mode != rot_scene::AlphaMode::Opaque,
                     &inputs,
+                    &functions,
                     &mut |ui| {
                         self.material_preview(ui, if preview { &previewed } else { &draft.value })
                     },
@@ -1400,8 +1417,45 @@ impl ComponentWorkspace {
             modal.inner
         };
         match action {
+            // Cancel or Escape in a function returns to the material.
+            Some(graph_editor::Action::Cancel) if graph.function_mode().is_some() => {
+                draft.graph = Some(graph.close_function());
+                ctx.request_repaint();
+            }
             Some(graph_editor::Action::Cancel) => {
                 draft.error = None;
+                ctx.request_repaint();
+            }
+            Some(graph_editor::Action::EditFunction(index)) => {
+                draft.graph = Some(self.open_material_function(graph, index));
+                ctx.request_repaint();
+            }
+            Some(graph_editor::Action::Apply) if graph.function_mode().is_some() => {
+                let editing = draft
+                    .value
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| match &draft.intent {
+                        Intent::Edit(id) | Intent::EditAsset { id, .. } => id.clone(),
+                        _ => Text::MaterialGraphTitle.plain().to_owned(),
+                    });
+                match self.apply_material_function(&graph, &editing) {
+                    Ok(loaded) => {
+                        let asset = graph.function_mode().map(|mode| mode.asset.clone());
+                        let mut material = graph.close_function();
+                        if let Some(asset) = asset {
+                            material.refresh_function(&asset, &loaded);
+                            self.follow_material_function(&mut draft, &asset, &loaded);
+                        }
+                        material.error = None;
+                        draft.graph = Some(material);
+                        self.error = None;
+                    }
+                    Err(error) => {
+                        graph.error = Some(error);
+                        draft.graph = Some(graph);
+                    }
+                }
                 ctx.request_repaint();
             }
             Some(graph_editor::Action::Apply) => {
@@ -2152,7 +2206,7 @@ impl ComponentWorkspace {
             self.commit_material(
                 revision,
                 id,
-                material(&args["material"], prior.as_ref())?,
+                material(&args["material"], prior.as_ref(), &self.material_functions)?,
                 assignment.zip(exact.as_deref()),
                 None,
             )
@@ -2293,6 +2347,17 @@ impl ComponentWorkspace {
                 row["material"]["terrain_layer_tiling"] = json!((1..=value.terrain_layers.len())
                     .map(|layer| value.terrain_layer_scale(layer))
                     .collect::<Vec<_>>());
+                // One entry per layer once any layer has a normal map.
+                if value.terrain_layer_normals.iter().any(Option::is_some) {
+                    let layers = 1..=value.terrain_layers.len();
+                    row["material"]["terrain_layer_normals"] = json!(layers
+                        .clone()
+                        .map(|layer| value.terrain_layer_normal(layer))
+                        .collect::<Vec<_>>());
+                    row["material"]["terrain_layer_normal_strength"] = json!(layers
+                        .map(|layer| value.terrain_layer_normal_strength(layer))
+                        .collect::<Vec<_>>());
+                }
             }
             if let Some(graph) = &value.material_graph {
                 let authored = json!(graph.authored());
@@ -2405,6 +2470,7 @@ mod tests {
                         excluded_objects,
                     }),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }];
             scene.objects.push(object);
@@ -2448,6 +2514,68 @@ mod tests {
         editor.session.undo(1).unwrap();
         assert_eq!(editor.session.scene(), &scene);
         assert!(matches!(editor.session.undo(2), Err(SceneError::NoUndo)));
+    }
+
+    #[test]
+    fn a_layer_normal_map_and_its_strength_are_one_undo_step_each() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut scene = ComponentScene::read_json(
+            &include_bytes!("../../../../examples/content/unlit-materials/compare.scene.json")[..],
+        )
+        .unwrap();
+        scene.materials.get_mut("lit").unwrap().terrain_layers = vec!["grass".into()];
+        let mut assets = AssetStore::open(directory.path()).unwrap();
+        for (id, role) in [
+            ("grass", TextureRole::BaseColor),
+            ("ridge", TextureRole::Normal),
+        ] {
+            let source = format!("{id}.png");
+            let file = std::fs::File::create(directory.path().join(&source)).unwrap();
+            let mut encoder = png::Encoder::new(file, 2, 2);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[128; 16])
+                .unwrap();
+            assets.import_texture(id, &source, role).unwrap();
+        }
+        let path = directory.path().join("compare.scene.json");
+        let mut editor =
+            ComponentWorkspace::new(path, ComponentSession::new(scene.clone()).unwrap());
+        editor.assets = Some(assets);
+        editor.select(Some("lit".into()));
+        // Open the material editor, change the draft as its rows do, Apply.
+        let edit = |editor: &mut ComponentWorkspace, change: &dyn Fn(&mut OpaqueMaterial)| {
+            editor.begin_material(Request {
+                component: "lit-mesh_renderer".into(),
+                intent: Intent::Edit("lit".into()),
+            });
+            let mut draft = editor.material_draft.take().unwrap();
+            assert!(draft.normal_maps.contains_key("ridge"));
+            assert!(!draft.normal_maps.contains_key("grass"));
+            change(&mut draft.value);
+            editor.apply_material(&draft).unwrap();
+        };
+        edit(&mut editor, &|material| {
+            material_terrain_layers::set_normal(material, 0, Some("ridge".into()))
+        });
+        assert_eq!(editor.session.revision(), 1);
+        edit(&mut editor, &|material| {
+            material_terrain_layers::set_scale(&mut material.terrain_layer_normal_strength, 0, 0.4)
+        });
+        assert_eq!(editor.session.revision(), 2);
+        let lit = |editor: &ComponentWorkspace| editor.session.scene().materials["lit"].clone();
+        assert_eq!(lit(&editor).terrain_layer_normal(1), Some("ridge"));
+        assert_eq!(lit(&editor).terrain_layer_normal_strength(1), 0.4);
+
+        editor.session.undo(2).unwrap();
+        assert_eq!(lit(&editor).terrain_layer_normal(1), Some("ridge"));
+        assert_eq!(lit(&editor).terrain_layer_normal_strength(1), 1.0);
+        // Undo is itself a revision; each undo names the one it follows.
+        editor.session.undo(editor.session.revision()).unwrap();
+        assert_eq!(editor.session.scene(), &scene);
     }
 
     #[test]
@@ -2681,6 +2809,17 @@ mod tests {
                 "expected fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32])",
             ),
             (json!("fn surface("), "invalid_shader", "error"),
+            // The structured rules' refusals carry their place.
+            (
+                json!("fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {\n    var c = base;\n    while c.x < 1.0 { c.x += 0.1; }\n    return c;\n}"),
+                "invalid_shader",
+                "surface shader at 3:5: while is not allowed: use a for loop",
+            ),
+            (
+                json!("fn grow(x: f32) -> f32 { return grow(x); }\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base * grow(uv.x); }"),
+                "invalid_shader",
+                "surface shader at 1:4: recursion is not allowed: grow calls itself",
+            ),
             (json!(7), "invalid_arguments", "WGSL source text or null"),
         ] {
             let mut bad = base.clone();
@@ -2709,6 +2848,15 @@ mod tests {
             assert_eq!(read(&mut editor), expected);
         }
         assert_eq!(editor.session.scene(), &initial);
+
+        // A source with a helper, a loop and a branch is accepted as written.
+        let worn = include_str!("../../../../examples/content/material-shader/worn-paint.wgsl");
+        let mut shaded = base.clone();
+        shaded["surface_shader"] = json!(worn);
+        let args = request(&editor, shaded);
+        let reply = editor.ai_command("scene", "scene_material_set", &args);
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(read(&mut editor), json!(worn));
     }
 
     #[test]

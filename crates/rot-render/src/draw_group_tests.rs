@@ -273,3 +273,75 @@ fn used_materials_split_matching_geometry_by_binding_alpha_and_sidedness() {
         assert_eq!(instance.base_color, tinted);
     }
 }
+
+#[test]
+fn motion_vector_rows_follow_each_instance_to_its_key() {
+    use crate::post_velocity::Key;
+    let mut scene = Scene::empty("motion-rows");
+    let row = |id: &str, x: f32| {
+        let mut object = Object::cube(id, None);
+        object.transform.translation = [x, 0., 0.];
+        object
+    };
+    // Two rows of one object stand for two draw components on it.
+    scene.objects = vec![
+        row("crate", -3.),
+        row("crate", -2.),
+        row("glass", -1.),
+        row("hidden", 0.),
+        row("lamp", 1.),
+        row("far", 50.),
+    ];
+    scene.objects[2].material = Some("glass".into());
+    scene.materials.insert(
+        "glass".into(),
+        OpaqueMaterial {
+            alpha_mode: AlphaMode::Blend,
+            ..Default::default()
+        },
+    );
+    let excluded = ["hidden".to_owned()];
+    let (meshes, textures) = (BTreeMap::new(), BTreeMap::new());
+    let plain = DrawScene {
+        excluded_objects: &excluded,
+        ..(&scene).into()
+    };
+    let keyed = DrawScene {
+        motion_vectors: true,
+        ..plain
+    };
+    let without = prepare(&plain, &meshes, &textures, false);
+    let with = prepare(&keyed, &meshes, &textures, false);
+    // Keys change nothing that is drawn.
+    assert_same_groups(&without, &with);
+    assert!(without.velocity.is_none());
+    let rows = with.velocity.as_ref().unwrap();
+    // Each opaque row has a key, culled ones too, so a row coming into
+    // view knows where it was; blended and excluded rows have none.
+    assert_eq!(
+        rows.keys(),
+        [
+            Key::of("crate", 0),
+            Key::of("crate", 1),
+            Key::of("lamp", 0),
+            Key::of("far", 0),
+        ]
+    );
+    let instances: Vec<_> = with
+        .groups
+        .iter()
+        .flat_map(|group| &group.instances)
+        .collect();
+    let keys = rows.instance_keys();
+    assert_eq!(keys.len(), instances.len());
+    for (instance, key) in instances.iter().zip(keys) {
+        let expected = match instance.model[3][0] {
+            -3.0 => Some(Key::of("crate", 0)),
+            -2.0 => Some(Key::of("crate", 1)),
+            1.0 => Some(Key::of("lamp", 0)),
+            50.0 => Some(Key::of("far", 0)),
+            _ => None,
+        };
+        assert_eq!(key, expected, "instance at {:?}", instance.model[3]);
+    }
+}

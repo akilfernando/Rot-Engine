@@ -25,7 +25,9 @@ pub(super) fn list() -> Vec<Value> {
         "limit":{"type":"integer","minimum":1,"maximum":MAX_KEY_PAGE,
             "description":"Keys per page. Defaults to 64. Omit this and after_key when reading an exact key."},
             "key":key,
-            "language":language
+            "language":language,
+            "check":{"type":"integer","minimum":0,
+                "description":"Read the Check list from this row, with limit. 0 rereads changed Scenes in Build."}
         }),
         vec![],
     );
@@ -67,10 +69,13 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
             .is_some_and(|text| (allow_empty || !text.is_empty()) && text.len() <= max)
     };
     if name == INSPECT {
-        return exact_keys(map, &[], &["after_key", "limit", "key", "language"])
-            && map
-                .get("after_key")
-                .is_none_or(|value| bounded(value, MAX_UI_KEY_BYTES, false))
+        return exact_keys(
+            map,
+            &[],
+            &["after_key", "limit", "key", "language", "check"],
+        ) && map
+            .get("after_key")
+            .is_none_or(|value| bounded(value, MAX_UI_KEY_BYTES, false))
             && map
                 .get("key")
                 .is_none_or(|value| bounded(value, MAX_UI_KEY_BYTES, false))
@@ -81,6 +86,11 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                 value
                     .as_u64()
                     .is_some_and(|n| (1..=MAX_KEY_PAGE).contains(&n))
+            })
+            && map.get("check").is_none_or(|value| {
+                value.as_u64().is_some()
+                    && !map.contains_key("key")
+                    && !map.contains_key("after_key")
             })
             && (!map.contains_key("key")
                 || !map.contains_key("after_key") && !map.contains_key("limit"));
@@ -242,5 +252,20 @@ mod tests {
                 (EDIT.into(), change)
             ]
         );
+    }
+
+    #[test]
+    fn the_check_page_takes_an_offset_and_a_limit_and_no_key() {
+        assert!(valid(INSPECT, &json!({"check": 0})));
+        assert!(valid(INSPECT, &json!({"check": 128, "limit": 64})));
+        for bad in [
+            json!({"check": -1}),
+            json!({"check": "0"}),
+            json!({"check": 0, "key": "menu.play"}),
+            json!({"check": 0, "after_key": "menu.play"}),
+            json!({"check": 0, "limit": 65}),
+        ] {
+            assert!(!valid(INSPECT, &bad), "{bad}");
+        }
     }
 }

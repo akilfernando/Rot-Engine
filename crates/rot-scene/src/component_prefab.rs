@@ -11,6 +11,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
+#[path = "component_prefab_changes.rs"]
+mod changes;
+pub use changes::component_field;
+pub use changes::names_scene_ids;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrefabSource {
     scene: Arc<ComponentScene>,
@@ -61,6 +66,13 @@ pub enum PrefabProperty {
     /// One Script property: the Script's stable component ID from the scene
     /// instance, then the property name.
     Script(String, String),
+    /// One field of a component: its stable ID from the scene instance, then
+    /// the field's dotted name in the file, such as `kind.range`.
+    Field(String, String),
+    /// A component the instance added: its ID in the scene instance.
+    Added(String),
+    /// A prefab component the instance removed: the stable ID it would have.
+    Removed(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -82,6 +94,17 @@ pub struct PrefabPart {
     pub tag_override: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer_override: Option<crate::physics_settings::LayerAssignment>,
+    /// Changed fields of prefab components by source component ID: each
+    /// field's dotted name in the file. The values are the instance's own.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub field_overrides: BTreeMap<String, BTreeSet<String>>,
+    /// Components the instance added to this object, by their ID in the
+    /// instance. They follow the prefab's own components.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub added_components: BTreeSet<String>,
+    /// Prefab components the instance removed, by source component ID.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub removed_components: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -102,6 +125,8 @@ pub(super) struct Materialization {
     pub objects: Vec<ObjectNode>,
     pub materials: BTreeMap<String, OpaqueMaterial>,
     pub sources: BTreeMap<String, BehaviorSource>,
+    /// Changed fields the base no longer has, dropped: one message each.
+    pub dropped: Vec<String>,
 }
 
 fn instance_id(root: &str, kind: &str, source: &str) -> String {
@@ -198,6 +223,7 @@ impl PrefabInstance {
                 }
             }
         }
+        changed |= changes::record(part, &mut allowed, new)?;
         if allowed != *new {
             return Err(invalid(
                 "Edit the prefab source to change its structure or other properties.",
@@ -272,6 +298,34 @@ impl PrefabInstance {
                 }
                 PrefabProperty::Script(source.clone(), name.clone())
             }
+            PrefabProperty::Field(id, path) => {
+                let source = part
+                    .components
+                    .iter()
+                    .find_map(|(source, actual)| (actual == id).then_some(source))
+                    .ok_or_else(|| invalid("The prefab component is missing."))?;
+                let paths = part
+                    .field_overrides
+                    .get_mut(source)
+                    .ok_or_else(|| invalid("This prefab property has no override."))?;
+                if !paths.remove(path) {
+                    return Err(invalid("This prefab property has no override."));
+                }
+                if paths.is_empty() {
+                    part.field_overrides.remove(source);
+                }
+                PrefabProperty::Field(source.clone(), path.clone())
+            }
+            PrefabProperty::Added(id) if part.added_components.remove(id) => property.clone(),
+            PrefabProperty::Removed(id) => {
+                let source = part
+                    .components
+                    .iter()
+                    .find_map(|(source, actual)| (actual == id).then_some(source))
+                    .filter(|source| part.removed_components.remove(*source))
+                    .ok_or_else(|| invalid("This prefab property has no override."))?;
+                PrefabProperty::Removed(source.clone())
+            }
             _ => return Err(invalid("This prefab property has no override.")),
         };
         Ok((source.clone(), source_property))
@@ -334,9 +388,32 @@ pub(super) fn validate_instances(
                 .map(|component| component.id.as_str())
                 .collect();
             let mapped: HashSet<_> = part.components.values().map(String::as_str).collect();
+            // The object holds the prefab's components less the removed
+            // ones, and the added ones.
+            let expected: HashSet<_> = part
+                .components
+                .iter()
+                .filter(|(source, _)| !part.removed_components.contains(*source))
+                .map(|(_, id)| id.as_str())
+                .chain(part.added_components.iter().map(String::as_str))
+                .collect();
             if owners.insert(part.object.as_str(), root.as_str()).is_some()
-                || components != mapped
+                || components != expected
                 || mapped.len() != part.components.len()
+                || part
+                    .added_components
+                    .iter()
+                    .any(|id| mapped.contains(id.as_str()))
+                || part
+                    .removed_components
+                    .iter()
+                    .chain(part.field_overrides.keys())
+                    .any(|source| !part.components.contains_key(source))
+                || part.field_overrides.iter().any(|(source, paths)| {
+                    paths.is_empty()
+                        || part.removed_components.contains(source)
+                        || !paths.iter().all(|path| changes::valid_path(path))
+                })
                 || part
                     .tint_overrides
                     .iter()
@@ -595,6 +672,9 @@ impl PrefabSource {
                         script_overrides: BTreeMap::new(),
                         tag_override: None,
                         layer_override: None,
+                        field_overrides: BTreeMap::new(),
+                        added_components: BTreeSet::new(),
+                        removed_components: BTreeSet::new(),
                     },
                 );
             }
@@ -611,6 +691,9 @@ impl PrefabSource {
                     script_overrides: BTreeMap::new(),
                     tag_override: None,
                     layer_override: None,
+                    field_overrides: BTreeMap::new(),
+                    added_components: BTreeSet::new(),
+                    removed_components: BTreeSet::new(),
                 },
             );
         }
@@ -651,7 +734,9 @@ impl PrefabSource {
                     || !part.material_overrides.is_empty()
                     || !part.script_overrides.is_empty()
                     || part.tag_override.is_some()
-                    || part.layer_override.is_some())
+                    || part.layer_override.is_some()
+                    || !part.field_overrides.is_empty()
+                    || !part.added_components.is_empty())
         }) {
             return Err(invalid(
                 "A removed prefab part still has instance overrides.",
@@ -660,6 +745,7 @@ impl PrefabSource {
         instance
             .parts
             .retain(|id, _| object_ids.contains(id.as_str()));
+        let mut dropped = Vec::new();
         for object in &self.scene.objects {
             let part = instance
                 .parts
@@ -674,6 +760,9 @@ impl PrefabSource {
                     script_overrides: BTreeMap::new(),
                     tag_override: None,
                     layer_override: None,
+                    field_overrides: BTreeMap::new(),
+                    added_components: BTreeSet::new(),
+                    removed_components: BTreeSet::new(),
                 });
             let live: HashSet<_> = object
                 .components
@@ -708,6 +797,34 @@ impl PrefabSource {
                     "A removed or changed prefab Script still has property overrides.",
                 ));
             }
+            // A removed component the base deleted is forgotten; a changed
+            // field of one is dropped with a message.
+            part.removed_components
+                .retain(|id| live.contains(id.as_str()));
+            let deleted: Vec<String> = part
+                .field_overrides
+                .keys()
+                .filter(|id| !live.contains(id.as_str()))
+                .cloned()
+                .collect();
+            for source in deleted {
+                let kind = part
+                    .components
+                    .get(&source)
+                    .and_then(|id| {
+                        current
+                            .get(part.object.as_str())?
+                            .components
+                            .iter()
+                            .find(|c| &c.id == id)
+                    })
+                    .map_or("component", |component| {
+                        crate::timeline_property::component_type(&component.kind)
+                    });
+                for path in part.field_overrides.remove(&source).unwrap_or_default() {
+                    dropped.push(changes::dropped(&object.name, kind, &path));
+                }
+            }
             part.components.retain(|id, _| live.contains(id.as_str()));
             for component in &object.components {
                 part.components
@@ -733,15 +850,19 @@ impl PrefabSource {
                 .entry(id.clone())
                 .or_insert_with(|| instance_id(root, "source", id));
         }
-        // A Timeline names components on other objects of the prefab, so it
-        // maps through every part's component IDs at once.
+        // A Timeline or Camera Area names components on other objects of the
+        // prefab, so it maps through every part's component IDs at once.
         let component_ids: HashMap<&str, &str> = if self
             .scene
             .objects
             .iter()
             .flat_map(|object| &object.components)
-            .any(|component| matches!(component.kind, Component::Timeline(_)))
-        {
+            .any(|component| {
+                matches!(
+                    component.kind,
+                    Component::Timeline(_) | Component::CameraArea(_)
+                )
+            }) {
             instance
                 .parts
                 .values()
@@ -759,11 +880,17 @@ impl PrefabSource {
                 .ok_or_else(|| invalid(format!("Prefab reference {id} is outside its hierarchy.")))
         };
         let mut objects = Vec::with_capacity(self.scene.objects.len());
+        let mut lost_fields = Vec::new();
         for source in &self.scene.objects {
             let part = &instance.parts[&source.id];
             let old = current.get(part.object.as_str()).copied();
             let mut object = source.clone();
             object.id = part.object.clone();
+            if !part.removed_components.is_empty() {
+                object
+                    .components
+                    .retain(|component| !part.removed_components.contains(&component.id));
+            }
             if let Some(tags) = &part.tag_override {
                 object.tags.clone_from(tags);
             }
@@ -886,6 +1013,15 @@ impl PrefabSource {
                         if let Some(target) = view.look_at_target_mut() {
                             *target = scene_id(target)?;
                         }
+                        if let Some(target) = view.follow_2d_target_mut() {
+                            *target = scene_id(target)?;
+                        }
+                        for target in view.path_objects_mut() {
+                            *target = scene_id(target)?;
+                        }
+                        if let Some(target) = view.confine_object_mut() {
+                            *target = scene_id(target)?;
+                        }
                         if let Some(CameraOutput::Texture {
                             name,
                             excluded_objects,
@@ -923,13 +1059,50 @@ impl PrefabSource {
                         }
                     }
                     Component::TwoBoneIk(ik) => {
-                        for id in ik.target.iter_mut().chain(ik.pole.iter_mut()) {
+                        let hips = ik
+                            .stick_to_ground
+                            .as_mut()
+                            .and_then(|ground| ground.hips.as_mut());
+                        for id in ik.target.iter_mut().chain(ik.pole.iter_mut()).chain(hips) {
                             *id = scene_id(id)?;
+                        }
+                    }
+                    Component::LookAt(look) => {
+                        if let Some(id) = &mut look.target {
+                            *id = scene_id(id)?;
+                        }
+                    }
+                    // A followed object outside the prefab stays as named.
+                    Component::UiRect(rect) => {
+                        if let Some(follow) = &mut rect.follow {
+                            if let Ok(id) = scene_id(&follow.object) {
+                                follow.object = id;
+                            }
+                        }
+                    }
+                    Component::CameraArea(area) => {
+                        if let Some(id) = &mut area.target {
+                            *id = scene_id(id)?;
+                        }
+                        if let Some(id) = &mut area.camera {
+                            *id = component_ids
+                                .get(id.as_str())
+                                .map(|&mapped| mapped.to_owned())
+                                .ok_or_else(|| {
+                                    invalid(format!(
+                                        "Prefab reference {id} is outside its hierarchy."
+                                    ))
+                                })?;
                         }
                     }
                     Component::Vehicle(vehicle) => {
                         for id in crate::vehicle::wheel_objects_mut(vehicle) {
                             *id = scene_id(id)?;
+                        }
+                    }
+                    Component::TargetGroup(group) => {
+                        for member in &mut group.members {
+                            member.object = scene_id(&member.object)?;
                         }
                     }
                     Component::ParticleSystem(system) => {
@@ -954,8 +1127,49 @@ impl PrefabSource {
                     }
                     _ => {}
                 }
+                if let Some(paths) = part.field_overrides.get(&source_id) {
+                    let live = old.and_then(|object| {
+                        object
+                            .components
+                            .iter()
+                            .find(|item| item.id == component.id)
+                    });
+                    let lost = changes::apply_fields(component, live, paths)?;
+                    if !lost.is_empty() {
+                        let kind = crate::timeline_property::component_type(&component.kind);
+                        for path in &lost {
+                            dropped.push(changes::dropped(&source.name, kind, path));
+                        }
+                        lost_fields.push((source.id.clone(), source_id, lost));
+                    }
+                }
+            }
+            if !part.added_components.is_empty() {
+                let added = old.map_or_else(Vec::new, |old| {
+                    old.components
+                        .iter()
+                        .filter(|component| part.added_components.contains(&component.id))
+                        .cloned()
+                        .collect()
+                });
+                if added.len() != part.added_components.len() {
+                    return Err(invalid(format!(
+                        "A component added to {} is missing.",
+                        source.name
+                    )));
+                }
+                object.components.extend(added);
             }
             objects.push(object);
+        }
+        for (object, source, lost) in lost_fields {
+            let part = instance.parts.get_mut(&object).expect("materialized part");
+            if let Some(paths) = part.field_overrides.get_mut(&source) {
+                paths.retain(|path| !lost.contains(path));
+                if paths.is_empty() {
+                    part.field_overrides.remove(&source);
+                }
+            }
         }
         let materials = self
             .scene
@@ -984,6 +1198,7 @@ impl PrefabSource {
             objects,
             materials,
             sources,
+            dropped,
         })
     }
 
@@ -1116,6 +1331,36 @@ impl PrefabSource {
                     None => binding.properties.remove(&name),
                 };
             }
+            (PrefabProperty::Field(source, path), PrefabProperty::Field(id, _)) => {
+                let live = instance
+                    .components
+                    .iter()
+                    .find(|component| component.id == *id)
+                    .ok_or_else(|| invalid("The prefab component is missing."))?;
+                let target = object
+                    .components
+                    .iter_mut()
+                    .find(|component| component.id == source)
+                    .ok_or_else(|| invalid("The prefab component is missing."))?;
+                changes::copy_component_field(target, live, &path)?;
+            }
+            (PrefabProperty::Added(local), PrefabProperty::Added(id)) => {
+                let mut component = instance
+                    .components
+                    .iter()
+                    .find(|component| component.id == *id)
+                    .cloned()
+                    .ok_or_else(|| invalid("The added component is missing."))?;
+                component.id = local;
+                object.components.push(component);
+            }
+            (PrefabProperty::Removed(source), PrefabProperty::Removed(_)) => {
+                let count = object.components.len();
+                object.components.retain(|component| component.id != source);
+                if object.components.len() == count {
+                    return Err(invalid("The prefab component is missing."));
+                }
+            }
             _ => return Err(invalid("Incompatible prefab property.")),
         }
         Self::from_shared_document(edited.scene)
@@ -1232,12 +1477,15 @@ impl PrefabSource {
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
             timeline_sequences: BTreeMap::new(),
+            physics_materials: BTreeMap::new(),
             actions: BTreeMap::new(),
             hud: Default::default(),
             gameplay_camera: None,
             gravity: None,
             shadow_distance: None,
             wind: None,
+            baked_lighting: None,
+            lightmap_texels_per_metre: None,
         })
     }
 
@@ -1325,15 +1573,66 @@ impl PrefabSource {
                         component.id
                     )));
                 }
+                Component::Camera { view, .. }
+                    if view
+                        .follow_2d_target()
+                        .is_some_and(|target| !ids.contains(target)) =>
+                {
+                    return Err(SceneError::Invalid(format!(
+                        "Camera {} follows an object outside the prefab.",
+                        component.id
+                    )));
+                }
+                Component::Camera { view, .. }
+                    if view.path_objects().any(|target| !ids.contains(target)) =>
+                {
+                    return Err(SceneError::Invalid(format!(
+                        "Camera {} rides a Path or tracks an object outside the prefab.",
+                        component.id
+                    )));
+                }
+                Component::Camera { view, .. }
+                    if view
+                        .confine_object()
+                        .is_some_and(|target| !ids.contains(target)) =>
+                {
+                    return Err(SceneError::Invalid(format!(
+                        "Camera {} is confined to an object outside the prefab.",
+                        component.id
+                    )));
+                }
+                Component::TargetGroup(group)
+                    if group
+                        .members
+                        .iter()
+                        .any(|member| !ids.contains(member.object.as_str())) =>
+                {
+                    return Err(SceneError::Invalid(format!(
+                        "Target Group {} lists an object outside the prefab.",
+                        component.id
+                    )));
+                }
                 Component::TwoBoneIk(ik)
                     if ik
                         .target
                         .iter()
                         .chain(&ik.pole)
+                        .chain(ik.stick_to_ground.iter().flat_map(|ground| &ground.hips))
                         .any(|id| !ids.contains(id.as_str())) =>
                 {
                     return Err(invalid(format!(
                         "Two Bone IK {} reaches for an object outside the prefab.",
+                        component.id
+                    )));
+                }
+                Component::LookAt(look)
+                    if look
+                        .target
+                        .as_ref()
+                        .is_some_and(|id| !ids.contains(id.as_str())) =>
+                {
+                    return Err(invalid(format!(
+                        "Look At {} turns toward an object outside the prefab.",
                         component.id
                     )));
                 }
@@ -1403,6 +1702,22 @@ impl PrefabSource {
             .collect();
         for object in &scene.objects {
             for component in &object.components {
+                if let Component::CameraArea(area) = &component.kind {
+                    if area
+                        .target
+                        .as_ref()
+                        .is_some_and(|id| !ids.contains(id.as_str()))
+                        || area
+                            .camera
+                            .as_ref()
+                            .is_some_and(|id| !components.contains(id.as_str()))
+                    {
+                        return Err(invalid(format!(
+                            "Camera Area {} names a camera or target outside the prefab.",
+                            component.id
+                        )));
+                    }
+                }
                 let Component::Timeline(timeline) = &component.kind else {
                     continue;
                 };
@@ -1590,6 +1905,7 @@ mod tests {
             priority: 0,
             output: None,
             post_processing: Default::default(),
+            hidden_layers: 0,
         };
         let changed = PrefabSource::from_document(changed).unwrap();
         assert!(session

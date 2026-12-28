@@ -1,6 +1,9 @@
-use super::super::component_workspace::component_game_ui::{anchor_grid, apply_preset};
+use super::super::component_workspace::component_game_ui::{
+    anchor_grid, apply_preset, texture_field,
+};
 use super::{component_field, egui, ui_kit, Component, Field, Number, SceneError, Text};
-use rot_scene::game_ui::{UiAlignX, UiAlignY, UiFillDirection};
+use rot_assets::AssetStore;
+use rot_scene::game_ui::{UiAlignX, UiAlignY, UiFillDirection, UiImageDrawAs};
 
 pub(super) enum Fields {
     Button {
@@ -26,6 +29,9 @@ pub(super) enum Fields {
         color: Field<[f32; 4]>,
         fill: Number,
         direction: Field<UiFillDirection>,
+        texture: Box<Field<Option<String>>>,
+        draw_as: Field<UiImageDrawAs>,
+        fill_center: Field<bool>,
     },
 }
 
@@ -44,14 +50,14 @@ impl Fields {
             },
             Component::UiCanvas(canvas) => Self::Canvas {
                 sort: Field::new(canvas.sort_order),
-                height: Number::new(canvas.reference_height),
+                height: Number::new(canvas.reference_height).within(1.0..=16384.0),
             },
             Component::UiRect(rect) => Self::Rect {
                 anchors: Field::new([rect.anchor_min, rect.anchor_max]),
             },
             Component::UiText(text) => Self::Text {
                 content: Field::new(text.text.clone()),
-                size: Number::new(text.font_size),
+                size: Number::new(text.font_size).within(1.0..=1024.0),
                 color: Field::new(text.color),
                 horizontal: Field::new(text.align_x),
                 vertical: Field::new(text.align_y),
@@ -59,8 +65,11 @@ impl Fields {
             },
             Component::UiImage(image) => Self::Image {
                 color: Field::new(image.color),
-                fill: Number::new(image.fill),
+                fill: Number::new(image.fill).within(0.0..=1.0),
                 direction: Field::new(image.fill_direction),
+                texture: Box::new(Field::new(image.texture.clone())),
+                draw_as: Field::new(image.draw_as),
+                fill_center: Field::new(image.fill_center),
             },
             _ => return None,
         })
@@ -115,12 +124,18 @@ impl Fields {
                     color,
                     fill,
                     direction,
+                    texture,
+                    draw_as,
+                    fill_center,
                 },
                 Component::UiImage(image),
             ) => {
                 color.observe(&image.color);
                 fill.observe(image.fill);
                 direction.observe(&image.fill_direction);
+                texture.observe(&image.texture);
+                draw_as.observe(&image.draw_as);
+                fill_center.observe(&image.fill_center);
             }
             _ => {}
         }
@@ -153,11 +168,21 @@ impl Fields {
                 color,
                 fill,
                 direction,
-            } => color.edit.is_some() || fill.dirty() || direction.edit.is_some(),
+                texture,
+                draw_as,
+                fill_center,
+            } => {
+                color.edit.is_some()
+                    || fill.dirty()
+                    || direction.edit.is_some()
+                    || texture.edit.is_some()
+                    || draw_as.edit.is_some()
+                    || fill_center.edit.is_some()
+            }
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui) -> bool {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, assets: Option<&AssetStore>) -> bool {
         match self {
             Self::Button {
                 interactable,
@@ -274,7 +299,14 @@ impl Fields {
                 color,
                 fill,
                 direction,
+                texture,
+                draw_as,
+                fill_center,
             } => {
+                let mut chosen = texture.current().cloned().flatten();
+                if texture_field(ui, &mut chosen, assets, texture.current().is_none()) {
+                    texture.set(chosen);
+                }
                 show_color(ui, Text::UiColor, color);
                 let submit = number(ui, Text::UiFill, fill);
                 direction.combo(
@@ -297,6 +329,23 @@ impl Fields {
                         UiFillDirection::Down,
                     ],
                 );
+                draw_as.combo_hint(
+                    ui,
+                    Text::UiDrawAs,
+                    Text::UiDrawAsHint,
+                    |value| {
+                        match value {
+                            UiImageDrawAs::Simple => Text::UiDrawSimple,
+                            UiImageDrawAs::Sliced => Text::UiDrawSliced,
+                        }
+                        .plain()
+                        .to_owned()
+                    },
+                    [UiImageDrawAs::Simple, UiImageDrawAs::Sliced],
+                );
+                if draw_as.current() == Some(&UiImageDrawAs::Sliced) {
+                    fill_center.tick(ui, Text::UiFillCenter, Text::UiFillCenterHint);
+                }
                 submit
             }
         }
@@ -354,12 +403,18 @@ impl Fields {
                     color,
                     fill,
                     direction,
+                    texture,
+                    draw_as,
+                    fill_center,
                 },
                 Component::UiImage(image),
             ) => {
                 color.write(&mut image.color);
                 image.fill = fill.write(image.fill, Text::UiFill)?;
                 direction.write(&mut image.fill_direction);
+                texture.write(&mut image.texture);
+                draw_as.write(&mut image.draw_as);
+                fill_center.write(&mut image.fill_center);
             }
             _ => {}
         }

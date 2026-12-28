@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{editor_theme, strings::Text};
 use eframe::egui;
-use rot_assets::Mesh;
+use rot_assets::{Mesh, TextureFormat};
 use rot_scene::{
     component_scene::{Component, Geometry},
     Collider, ColliderShape,
@@ -27,7 +27,7 @@ impl FitKind {
             ColliderShape::Box { .. } => Some(Self::Box),
             ColliderShape::Sphere { .. } => Some(Self::Sphere),
             ColliderShape::Capsule { .. } => Some(Self::Capsule),
-            ColliderShape::Mesh { .. } => None,
+            ColliderShape::Mesh { .. } | ColliderShape::Polygon { .. } => None,
         }
     }
 
@@ -84,6 +84,15 @@ impl ComponentWorkspace {
         else {
             return;
         };
+        if matches!(shape, ColliderShape::Polygon { .. }) {
+            let revision = self.session.revision();
+            let owner = owner.id.clone();
+            match self.fit_polygon_to_sprite(revision, &owner, &collider) {
+                Ok(()) => self.error = None,
+                Err(message) => self.error = Some(message.plain().into()),
+            }
+            return;
+        }
         let Some(kind) = FitKind::from_shape(shape) else {
             return;
         };
@@ -264,10 +273,10 @@ impl ComponentWorkspace {
         let sprite_fit = (kind == FitKind::Box && renderer_id.is_none())
             .then(|| super::component_two_d::sprite_box(owner))
             .flatten();
-        let (renderer, center, fitted) = if let Some((sprite, half_extents)) = sprite_fit {
+        let (renderer, center, fitted) = if let Some((sprite, half_extents, center)) = sprite_fit {
             (
                 sprite,
-                [0.0; 3],
+                center,
                 FittedShape::Box {
                     half_extents,
                     minimum_axes: Vec::new(),
@@ -383,6 +392,7 @@ impl ComponentWorkspace {
             friction,
             bounciness,
             one_way,
+            material: None,
         };
         let next = self
             .session
@@ -397,6 +407,97 @@ impl ComponentWorkspace {
             fitted,
             changed: next != revision,
         })
+    }
+}
+
+impl ComponentWorkspace {
+    /// Replaces a Polygon Collider's points with the outline of the opaque
+    /// pixels in the current frame of the first Sprite Renderer on its
+    /// object, as one Undo step.
+    pub(super) fn fit_polygon_to_sprite(
+        &mut self,
+        revision: u64,
+        owner_id: &str,
+        collider_id: &str,
+    ) -> Result<(), Text> {
+        if revision != self.session.revision() {
+            return Err(Text::BoxFitRetry);
+        }
+        if self.runtime.in_play_mode()
+            || self.authored_edit_pending()
+            || self.ai_transition_pending()
+        {
+            return Err(Text::ColliderFinishEdit);
+        }
+        let owner = self
+            .session
+            .scene()
+            .objects
+            .iter()
+            .find(|owner| owner.id == owner_id)
+            .ok_or(Text::BoxFitRetry)?;
+        let sprite = owner
+            .components
+            .iter()
+            .find_map(|component| match &component.kind {
+                Component::SpriteRenderer(sprite) if component.enabled => Some(sprite),
+                _ => None,
+            })
+            .filter(|sprite| sprite.texture.is_some())
+            .ok_or(Text::PolygonFitNeedsSprite)?;
+        let texture = sprite
+            .texture
+            .as_deref()
+            .and_then(|id| self.assets.as_ref()?.texture(id))
+            .filter(|texture| {
+                matches!(
+                    texture.format,
+                    TextureFormat::Rgba8Srgb | TextureFormat::Rgba8Unorm
+                )
+            })
+            .ok_or(Text::PolygonFitNoPixels)?;
+        let mip = texture.mips.first().ok_or(Text::PolygonFitNoPixels)?;
+        let [tile_x, tile_y, left, top] = sprite
+            .uv_transform_flipped(sprite.frame, false, false)
+            .map(f64::from);
+        let image = rot_scene::collider_polygon::SpriteImage {
+            size: [mip.width, mip.height],
+            rgba: &mip.bytes,
+            frame: [left, top, tile_x, tile_y],
+            quad: sprite.quad(sprite.frame, false, false),
+            flip: [sprite.flip_x, sprite.flip_y],
+        };
+        let points =
+            rot_scene::collider_polygon::fit_to_sprite(&image).map_err(|error| match error {
+                rot_scene::collider_polygon::FitError::Empty => Text::PolygonFitEmpty,
+                rot_scene::collider_polygon::FitError::TooDetailed => Text::PolygonFitTooDetailed,
+            })?;
+        let mut object = owner.clone();
+        let Some(Component::Collider { offset, shape, .. }) = object
+            .components
+            .iter_mut()
+            .find(|component| component.id == collider_id)
+            .map(|component| &mut component.kind)
+        else {
+            return Err(Text::BoxFitRetry);
+        };
+        let ColliderShape::Polygon { depth, .. } = *shape else {
+            return Err(Text::BoxFitRetry);
+        };
+        // The outline is drawn around the object's origin, so the centre
+        // moves there in X and Y.
+        *offset = [0.0, 0.0, offset[2]];
+        *shape = ColliderShape::Polygon { points, depth };
+        let next = self
+            .session
+            .put_object(revision, object)
+            .map_err(|_| Text::BoxFitRetry)?;
+        if next != revision {
+            self.session
+                .label_edit(next, Text::PolygonFitToSprite.plain());
+            self.refresh();
+        }
+        Ok(())
     }
 }
 
@@ -710,6 +811,7 @@ mod tests {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         };
         let sphere = ComponentInstance {
@@ -722,6 +824,7 @@ mod tests {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         };
         scene.objects[0]
@@ -777,6 +880,7 @@ mod tests {
             friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
             bounciness: 0.0,
             one_way: None,
+            material: None,
         };
         assert_eq!(editor.session.scene(), &expected);
         args["expected_revision"] = json!("1");
@@ -837,6 +941,7 @@ mod tests {
             friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
             bounciness: 0.0,
             one_way: None,
+            material: None,
         };
         assert_eq!(after_sphere, expected_sphere);
 

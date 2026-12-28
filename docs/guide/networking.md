@@ -360,11 +360,120 @@ session carries on: the status, peer numbers and pings stay.
    up in both windows, and a third window that joins later shows it too.
 
 Set the sample script's **Start** property to `host`, `find` or `join` to
-begin without a key press, for example in a build that only hosts. You can
+begin without a key press, for example in a build that only hosts. `auto`
+hosts in player 1 and joins in every other player, as below. You can
 also press **Play** in the editor and join it from a built game.
+
+## Play with several players from the editor
+
+Like Unity's Multiplayer Play Mode or Unreal's Number of Players, the
+editor can start the other players for you:
+
+1. Choose **2 Players**, **3 Players** or **4 Players** in **Players**
+   beside **Play**. The choice is kept for each project in the editor's own
+   settings, not in the scene.
+2. Press **Play**. The editor runs the game in the Game view as player 1,
+   and one more game window opens for each other player, titled
+   **Player 2** and so on, already running the open scene.
+3. **Stop** closes the extra windows. So do a Play restart, a Play that
+   fails to start, and closing the editor. A window you close yourself is
+   just gone; Play goes on.
+
+A script tells the players apart with `host.net.play_player`: 1 in the
+editor and in an ordinary game, 2 to 4 in the extra windows.
+`host.net.play_players` is how many there are. Neither can be changed:
+
+```lua
+if host.net.play_player == 1 then
+    host.net.host(7777)
+else
+    host.net.join("127.0.0.1", 7777)
+end
+```
+
+The extra windows run the project's Scenes in Build, starting at the open
+scene, from the saved files: save first to include your changes, or the
+Console says they run the saved version. Play cooks them once into
+`.rot-cache/play-players/` inside the project with the build's own cook and
+reuses that while nothing changes, so a second Play starts at once. A cook
+error stops Play with the build's message in the Console.
+
+Extra players make no sound while **Mute Extra Players** is on, under
+**Players**; it is on by default. **Pause** and **Step** act on the
+editor's game only: the extra windows keep running, and a paused editor
+stays in the session. With **1 Player**, Play is exactly as before.
 Stopping Play, loading another scene with `host.load_scene` or closing
 the game ends that game's session; `host.net.load_scene` keeps it. Play
 Checks always run offline.
+
+## Test with a slow connection
+
+Like Unity's Network Simulator, **Connection** beside **Players** makes
+Play's network slow and uneven, so you see what a player on a poor line
+would see before any player does. It applies to the editor's game and to
+every extra player, and is kept for each project in the editor's own
+settings, not in the scene.
+
+| Connection | Delay | Jitter | Stalls |
+| --- | --- | --- | --- |
+| **Good** | none | none | none |
+| **Fair** | 40 ms | up to 10 ms | none |
+| **Slow** | 120 ms | up to 40 ms | 0.5% |
+| **Poor** | 250 ms | up to 150 ms | 3% |
+
+**Custom** sets the three numbers yourself: a **Delay** of 0 to 500 ms
+added to everything each game sends, a **Jitter** of 0 to 500 ms added at
+random on top, and **Stalls**, the chance from 0 to 10% that a send waits
+300 ms more, as a lost packet does before TCP sends it again. A stall
+holds everything sent after it too, and then it all arrives at once.
+Nothing arrives out of order and nothing is lost. Each game delays what
+it sends, so a ping between two games reads about twice the delay. The
+limits keep every wait under 1.3 seconds, so no setting makes a game look
+gone.
+
+A built game takes the same three numbers on its command line, as
+`--net-delay`, `--net-jitter` and `--net-stall`, and writes
+`[Net] Test conditions on: ...` to its log. Only a Development Build, or
+an extra player that the editor's Play starts, accepts them; any other
+build refuses them and does not start.
+
+## Run a server with no window
+
+`rot-player --server` hosts the game's start scene with no window, no GPU
+and no sound device, like a Unity dedicated server build or an Unreal
+dedicated server. It runs in real time until you stop it and works in
+any build:
+
+```sh
+rot-player --server                       # this computer, port 7777
+rot-player --server --port 7000 --address 0.0.0.0   # other computers too
+```
+
+It writes `[Server] Peer 2 joined.` and `[Server] Peer 2 left.` as games
+come and go, and the scripts' logs. To stop it, type `stop` and press
+Enter, or end its input; it says `[Server] Stopped after N ticks.`, and
+every game in the session hears that the host closed it. Ctrl+C ends it
+at once; the connections close with it. If the session ends, for example
+because a script calls `host.load_scene` or `host.net.leave`, the server
+stops with the reason. A server reads its input, so run it from a
+terminal or a script that keeps the input open.
+
+The server is still a player to scripts: it is the host, peer 1, from its
+first tick, and `host.net.status()` is `"hosting"`. A script tells it is
+running with no window with `host.net.server`, which is `true` only
+there, and skips what only a player at the screen needs:
+
+```lua
+if host.net.server then
+    host.log("waiting for players")
+elseif host.net.status() == "offline" then
+    host.net.join("127.0.0.1", 7777)
+end
+```
+
+A script need not call `host.net.host` on a server. If one does, the
+session starts again on the address and port it names, and games already
+in it are dropped.
 
 Messages travel over TCP and arrive in the order they were sent. There's
 no encryption, no NAT traversal for internet play and no prediction:

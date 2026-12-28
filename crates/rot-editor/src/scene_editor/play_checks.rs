@@ -1999,6 +1999,9 @@ fn edit_frame_action(
                 ActionValue::Pads(pads) => {
                     ui.label(pads.describe());
                 }
+                ActionValue::Commands { lines } => {
+                    ui.label(lines.join(" · "));
+                }
             }
             !Icon::Remove
                 .button(ui, true, None, Text::RemoveAction.plain(), "")
@@ -3221,6 +3224,7 @@ mod tests {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         });
         let assets = root.path().join("Assets");

@@ -172,6 +172,13 @@ impl Staging {
         Inventory::record(self, cancelled)
     }
 
+    /// The inventory of a folder that holds game data and no player: the
+    /// cook Play makes for its extra players, which run the player beside
+    /// the editor.
+    pub(crate) fn inventory_data(&self, cancelled: &AtomicBool) -> io::Result<Inventory> {
+        Inventory::record_data(self, cancelled)
+    }
+
     pub(crate) fn publish_ready(
         &mut self,
         destination: &Path,

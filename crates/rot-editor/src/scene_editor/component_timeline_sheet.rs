@@ -9,6 +9,7 @@ use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::ObjectNode;
 use rot_scene::timeline::Timeline;
+use rot_scene::timeline_cues::FadeDirection;
 use ui_kit::tokens::{FOCUS_RING, RADIUS_CONTROL, ROW_HEIGHT, SPACE_S, SPACE_XS, TEXT_SMALL};
 
 /// One tick of the fixed 60 Hz step: what the arrow keys move.
@@ -38,16 +39,27 @@ enum List {
     Audio,
     CameraCuts,
     Animations,
+    Clips,
+    Fades,
+    Effects,
+    Timelines,
 }
+
+/// The shortest a sound clip or an animation clip is trimmed to.
+const CLIP_LENGTH: f32 = 0.01;
 
 impl List {
     /// The lists in sheet order, below the tracks.
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 9] = [
         Self::Events,
         Self::Activations,
         Self::Audio,
         Self::CameraCuts,
         Self::Animations,
+        Self::Clips,
+        Self::Fades,
+        Self::Effects,
+        Self::Timelines,
     ];
 
     fn label(self) -> Text {
@@ -57,12 +69,47 @@ impl List {
             Self::Audio => Text::TimelineAudio,
             Self::CameraCuts => Text::TimelineCameraCuts,
             Self::Animations => Text::TimelineAnimations,
+            Self::Clips => Text::TimelineClips,
+            Self::Fades => Text::TimelineFades,
+            Self::Effects => Text::TimelineEffects,
+            Self::Timelines => Text::TimelineNested,
         }
     }
 
-    /// Whether an entry is a stretch of time rather than a moment.
-    fn ranged(self) -> bool {
-        matches!(self, Self::Activations)
+    /// Whether an entry is a stretch of time rather than a moment: an
+    /// activation, a clip, a fade, or a sound, an effect or a Timeline with
+    /// a length.
+    fn ranged(self, timeline: &Timeline, index: usize) -> bool {
+        match self {
+            Self::Activations | Self::Clips | Self::Fades => true,
+            Self::Audio => timeline.audio[index].length.is_some(),
+            Self::Effects => timeline.effects[index].end.is_some(),
+            Self::Timelines => timeline.timelines[index].end.is_some(),
+            Self::Events | Self::CameraCuts | Self::Animations => false,
+        }
+    }
+
+    /// The least length a ranged entry is trimmed to, and the earliest its
+    /// start may be trimmed back to: a clip cannot start before its sound or
+    /// animation does.
+    fn trim_limits(self, timeline: &Timeline, index: usize) -> (f32, f32) {
+        match self {
+            Self::Audio => {
+                let cue = &timeline.audio[index];
+                (CLIP_LENGTH, cue.time - cue.offset.unwrap_or(0.0))
+            }
+            Self::Clips => {
+                let clip = &timeline.clips[index];
+                (CLIP_LENGTH, clip.time - clip.offset / clip.speed)
+            }
+            Self::Events
+            | Self::Activations
+            | Self::CameraCuts
+            | Self::Animations
+            | Self::Fades
+            | Self::Effects
+            | Self::Timelines => (KEY_GAP, 0.0),
+        }
     }
 
     fn len(self, timeline: &Timeline) -> usize {
@@ -72,6 +119,10 @@ impl List {
             Self::Audio => timeline.audio.len(),
             Self::CameraCuts => timeline.camera_cuts.len(),
             Self::Animations => timeline.animations.len(),
+            Self::Clips => timeline.clips.len(),
+            Self::Fades => timeline.fades.len(),
+            Self::Effects => timeline.effects.len(),
+            Self::Timelines => timeline.timelines.len(),
         }
     }
 
@@ -84,9 +135,28 @@ impl List {
                 let range = &timeline.activations[index];
                 (range.start, range.end)
             }
-            Self::Audio => moment(timeline.audio[index].time),
+            Self::Audio => {
+                let cue = &timeline.audio[index];
+                (cue.time, cue.time + cue.length.unwrap_or(0.0))
+            }
             Self::CameraCuts => moment(timeline.camera_cuts[index].time),
             Self::Animations => moment(timeline.animations[index].time),
+            Self::Clips => {
+                let clip = &timeline.clips[index];
+                (clip.time, clip.time + clip.length)
+            }
+            Self::Fades => {
+                let fade = &timeline.fades[index];
+                (fade.start, fade.end)
+            }
+            Self::Effects => {
+                let effect = &timeline.effects[index];
+                (effect.start, effect.end.unwrap_or(effect.start))
+            }
+            Self::Timelines => {
+                let entry = &timeline.timelines[index];
+                (entry.start, entry.end.unwrap_or(entry.start))
+            }
         }
     }
 
@@ -97,9 +167,51 @@ impl List {
                 let range = &mut timeline.activations[index];
                 (range.start, range.end) = (start, end);
             }
-            Self::Audio => timeline.audio[index].time = start,
+            Self::Audio => {
+                let cue = &mut timeline.audio[index];
+                let Some(length) = cue.length else {
+                    cue.time = start;
+                    return;
+                };
+                let trimmed = trim(cue.time, length, (start, end), timeline.duration);
+                (cue.time, cue.length) = (start, Some(trimmed.length));
+                if trimmed.clip_in != 0.0 {
+                    let offset = (cue.offset.unwrap_or(0.0) + trimmed.clip_in).max(0.0);
+                    cue.offset = (offset > 0.0).then_some(offset);
+                }
+                // Fades shorten to fit: the fade out first, as a trimmed end
+                // cuts into it.
+                if let Some(fade) = cue.fade_out.as_mut() {
+                    *fade = fade.min(trimmed.length);
+                }
+                let room = trimmed.length - cue.fade_out.unwrap_or(0.0);
+                cue.fade_in = cue
+                    .fade_in
+                    .map(|fade| fade.min(room))
+                    .filter(|fade| *fade > 0.0);
+            }
             Self::CameraCuts => timeline.camera_cuts[index].time = start,
             Self::Animations => timeline.animations[index].time = start,
+            Self::Clips => {
+                let clip = &mut timeline.clips[index];
+                let trimmed = trim(clip.time, clip.length, (start, end), timeline.duration);
+                (clip.time, clip.length) = (start, trimmed.length);
+                clip.offset = (clip.offset + trimmed.clip_in * clip.speed).max(0.0);
+            }
+            Self::Fades => {
+                let fade = &mut timeline.fades[index];
+                (fade.start, fade.end) = (start, end);
+            }
+            Self::Effects => {
+                let latest = (timeline.duration - KEY_GAP).max(0.0);
+                let effect = &mut timeline.effects[index];
+                set_start_and_end(&mut effect.start, &mut effect.end, (start, end), latest);
+            }
+            Self::Timelines => {
+                let latest = (timeline.duration - KEY_GAP).max(0.0);
+                let entry = &mut timeline.timelines[index];
+                set_start_and_end(&mut entry.start, &mut entry.end, (start, end), latest);
+            }
         }
     }
 
@@ -110,6 +222,10 @@ impl List {
             Self::Audio => drop(timeline.audio.remove(index)),
             Self::CameraCuts => drop(timeline.camera_cuts.remove(index)),
             Self::Animations => drop(timeline.animations.remove(index)),
+            Self::Clips => drop(timeline.clips.remove(index)),
+            Self::Fades => drop(timeline.fades.remove(index)),
+            Self::Effects => drop(timeline.effects.remove(index)),
+            Self::Timelines => drop(timeline.timelines.remove(index)),
         }
     }
 
@@ -121,7 +237,67 @@ impl List {
             Self::Audio => holder(objects, &timeline.audio[index].source),
             Self::CameraCuts => holder(objects, &timeline.camera_cuts[index].camera),
             Self::Animations => &timeline.animations[index].state,
+            Self::Clips => holder(objects, &timeline.clips[index].animator),
+            Self::Fades => match timeline.fades[index].direction {
+                FadeDirection::Out => Text::TimelineFadeDirectionOut.plain(),
+                FadeDirection::In => Text::TimelineFadeDirectionIn.plain(),
+            },
+            Self::Effects => holder(objects, &timeline.effects[index].system),
+            Self::Timelines => holder(objects, &timeline.timelines[index].timeline),
         }
+    }
+}
+
+/// An effect's or a played Timeline's new span: one with an End takes
+/// both; one without moves its Start, which stays before the end.
+fn set_start_and_end(start: &mut f32, end: &mut Option<f32>, span: (f32, f32), latest: f32) {
+    match end {
+        Some(end) => (*start, *end) = span,
+        None => *start = span.0.min(latest),
+    }
+}
+
+/// A ranged entry's new length, and how far its start was trimmed into
+/// (or, when negative, out of) what it plays.
+struct Trimmed {
+    length: f32,
+    clip_in: f32,
+}
+
+/// An entry at `time` lasting `length` now spans `after`. Moving the start
+/// alone trims the entry: what it plays stays where it was in time, as in
+/// Unity's Timeline and Unreal's Sequencer. Moving both keeps the length.
+fn trim(time: f32, length: f32, after: (f32, f32), duration: f32) -> Trimmed {
+    let end = time + length;
+    let (mut length, clip_in) = if after.1 == end {
+        (after.1 - after.0, after.0 - time)
+    } else if after.0 == time {
+        (after.1 - after.0, 0.0)
+    } else {
+        (length, 0.0)
+    };
+    // The end stays within the duration despite rounding.
+    while after.0 + length > duration {
+        length = length.next_down();
+    }
+    Trimmed { length, clip_in }
+}
+
+/// `time` moved by whole steps of float rounding until `end - start` is at
+/// least `least`: a trimmed entry keeps its least length exactly.
+fn keep_apart(start: f32, end: f32, least: f32, move_start: bool) -> f32 {
+    let (mut start, mut end) = (start, end);
+    while end - start < least {
+        if move_start {
+            start = start.next_down();
+        } else {
+            end = end.next_up();
+        }
+    }
+    if move_start {
+        start
+    } else {
+        end
     }
 }
 
@@ -180,6 +356,43 @@ fn row_name(timeline: &Timeline, row: Row, objects: &[ObjectNode]) -> String {
         }
         Row::List(list) => list.label().plain().to_owned(),
     }
+}
+
+/// A property track's value at `time`, as the Timeline sets it, for the
+/// right of its row: a number, On or Off, or a colour in hex. Shown for
+/// every field, so one the views do not draw, such as a sound's volume,
+/// is seen while scrubbing.
+fn row_value(timeline: &Timeline, row: Row, objects: &[ObjectNode], time: f32) -> Option<String> {
+    use rot_scene::timeline_property::{self as property, TimelineValue};
+    let Row::Property(index) = row else {
+        return None;
+    };
+    let track = timeline.property_tracks.get(index)?;
+    let part = objects
+        .iter()
+        .find(|object| object.id == track.target)?
+        .components
+        .iter()
+        .find(|part| part.id == track.component)?;
+    let field = property::keyable(property::component_type(&part.kind), &track.field).ok()?;
+    let hex = |channels: &[f32]| {
+        channels.iter().fold(String::from("#"), |text, channel| {
+            format!(
+                "{text}{:02X}",
+                (channel.clamp(0.0, 1.0) * 255.0).round() as u8
+            )
+        })
+    };
+    Some(match track.sample(time, field)? {
+        TimelineValue::Toggle(true) => Text::TimelineValueOn.plain().to_owned(),
+        TimelineValue::Toggle(false) => Text::TimelineValueOff.plain().to_owned(),
+        TimelineValue::Number(number) if field.kind == property::FieldKind::Whole => {
+            format!("{number:.0}")
+        }
+        TimelineValue::Number(number) => format!("{number:.2}"),
+        TimelineValue::Rgb(rgb) => hex(&rgb),
+        TimelineValue::Rgba(rgba) => hex(&rgba),
+    })
 }
 
 fn mark_count(timeline: &Timeline, row: Row) -> usize {
@@ -443,7 +656,7 @@ fn mark_at(
 
 /// A key's time moved to `time`, kept in the timeline and strictly between
 /// its neighbours. A key with no room keeps `original`.
-fn clamp_key(
+pub(super) fn clamp_key(
     time: f32,
     previous: Option<f32>,
     next: Option<f32>,
@@ -501,15 +714,24 @@ fn moved(
             );
             (time, time)
         }
-        Row::List(list) if list.ranged() => match part {
-            Part::Whole => {
-                let length = end - start;
-                let moved = round(start + delta).clamp(0.0, (duration - length).max(0.0));
-                (moved, (moved + length).min(duration))
+        Row::List(list) if list.ranged(timeline, mark.index) => {
+            let (least, earliest) = list.trim_limits(timeline, mark.index);
+            match part {
+                Part::Whole => {
+                    let length = end - start;
+                    let moved = round(start + delta).clamp(0.0, (duration - length).max(0.0));
+                    (moved, (moved + length).min(duration))
+                }
+                Part::Start => {
+                    let latest = keep_apart(end - least, end, least, true);
+                    (round(start + delta).min(latest).max(earliest.max(0.0)), end)
+                }
+                Part::End => {
+                    let soonest = keep_apart(start, start + least, least, false);
+                    (start, round(end + delta).max(soonest).min(duration))
+                }
             }
-            Part::Start => (round(start + delta).min(end - KEY_GAP).max(0.0), end),
-            Part::End => (start, round(end + delta).max(start + KEY_GAP).min(duration)),
-        },
+        }
         Row::List(_) => {
             let time = round(start + delta).clamp(0.0, duration);
             (time, time)
@@ -1159,10 +1381,26 @@ fn paint(
         let middle = top + ROW_HEIGHT / 2.0;
         lane_painter.hline(lanes.x_range(), top + ROW_HEIGHT, thin);
         let name = row_name(timeline, row, objects);
+        // The value at the Playhead, at the right of the name.
+        let mut name_width = label_width - SPACE_S;
+        if let Some(value) = playhead.and_then(|time| row_value(timeline, row, objects, time)) {
+            let value = egui::WidgetText::from(value).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Truncate),
+                (label_width / 2.0).max(1.0),
+                egui::TextStyle::Small,
+            );
+            let at = egui::pos2(
+                rect.left() + label_width - SPACE_S - value.size().x,
+                middle - value.size().y / 2.0,
+            );
+            name_width -= value.size().x + SPACE_S;
+            lane_painter.galley(at, value, palette.secondary);
+        }
         let galley = egui::WidgetText::from(name).into_galley(
             ui,
             Some(egui::TextWrapMode::Truncate),
-            (label_width - SPACE_S).max(1.0),
+            name_width.max(1.0),
             egui::TextStyle::Body,
         );
         let at = egui::pos2(rect.left(), middle - galley.size().y / 2.0);
@@ -1197,9 +1435,20 @@ fn paint(
                 ));
             } else {
                 let right = axis.x(end);
+                // A clip bar is tall enough to carry its name.
+                let half = if matches!(
+                    row,
+                    Row::List(
+                        List::Audio | List::Clips | List::Fades | List::Effects | List::Timelines
+                    )
+                ) {
+                    ROW_HEIGHT * 0.35
+                } else {
+                    mark_size
+                };
                 let body = egui::Rect::from_min_max(
-                    egui::pos2(left, middle - mark_size),
-                    egui::pos2(right.max(left + 1.0), middle + mark_size),
+                    egui::pos2(left, middle - half),
+                    egui::pos2(right.max(left + 1.0), middle + half),
                 );
                 let edge = if chosen {
                     egui::Stroke::new(FOCUS_RING, palette.accent)
@@ -1213,6 +1462,33 @@ fn paint(
                     edge,
                     egui::StrokeKind::Inside,
                 );
+                // A sound or a clip bar names what it plays where it fits.
+                if let Row::List(
+                    list @ (List::Audio
+                    | List::Clips
+                    | List::Fades
+                    | List::Effects
+                    | List::Timelines),
+                ) = row
+                {
+                    let room = body.width() - 2.0 * SPACE_XS;
+                    if room >= 2.0 * TEXT_SMALL {
+                        let galley = egui::WidgetText::from(
+                            egui::RichText::new(list.name(timeline, index, objects))
+                                .size(TEXT_SMALL),
+                        )
+                        .into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Truncate),
+                            room,
+                            egui::TextStyle::Small,
+                        );
+                        let at = egui::pos2(body.left() + SPACE_XS, middle - galley.size().y / 2.0);
+                        mark_painter
+                            .with_clip_rect(body.intersect(mark_painter.clip_rect()))
+                            .galley(at, galley, palette.text);
+                    }
+                }
             }
         }
     }

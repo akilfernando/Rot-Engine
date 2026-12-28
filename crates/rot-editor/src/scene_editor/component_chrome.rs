@@ -64,6 +64,7 @@ impl ComponentWorkspace {
                         self.menu_action(ui, Action::Frame);
                     });
                     self.menu_action(ui, Action::FindObjects);
+                    self.menu_action(ui, Action::FindProperties);
                     ui.separator();
                     self.menu_action(ui, Action::Play);
                     self.menu_action(ui, Action::Pause);
@@ -75,6 +76,8 @@ impl ComponentWorkspace {
                         ui.add_enabled_ui(!blocked && stopped, |ui| {
                             self.menu_action(ui, Action::DebugContinue);
                             self.menu_action(ui, Action::DebugStep);
+                            self.menu_action(ui, Action::DebugStepInto);
+                            self.menu_action(ui, Action::DebugStepOut);
                             self.menu_action(ui, Action::DebugStop);
                         });
                     });
@@ -155,6 +158,20 @@ impl ComponentWorkspace {
                                 #[cfg(target_os = "linux")]
                                 if ui.button(Text::AssetNewAnimationClip.plain()).clicked() {
                                     self.asset_browser.open_new_animation_clip(
+                                        self.asset_browser.import_folder(),
+                                    );
+                                    ui.close();
+                                }
+                                #[cfg(target_os = "linux")]
+                                if ui.button(Text::AssetNewMaterialFunction.plain()).clicked() {
+                                    self.asset_browser.open_new_material_function(
+                                        self.asset_browser.import_folder(),
+                                    );
+                                    ui.close();
+                                }
+                                #[cfg(target_os = "linux")]
+                                if ui.button(Text::AssetNewPhysicsMaterial.plain()).clicked() {
+                                    self.asset_browser.open_new_physics_material(
                                         self.asset_browser.import_folder(),
                                     );
                                     ui.close();
@@ -265,13 +282,14 @@ impl ComponentWorkspace {
                         .response
                         .on_disabled_hover_text(refusal.map_or("", |reason| reason.plain()));
                     }
+                    let by_name = self.hierarchy_by_name();
                     let objects = &self.session.scene().objects;
                     if let Some(index) = objects
                         .iter()
                         .position(|object| self.selection.contains(&object.id))
                     {
                         if let Some(destination) =
-                            sibling_move_items(ui, objects, index, &self.selection)
+                            sibling_move_items(ui, objects, index, &self.selection, by_name)
                         {
                             let id = objects[index].id.clone();
                             self.move_in_hierarchy(Some(&id), destination);
@@ -319,8 +337,10 @@ impl ComponentWorkspace {
                     {
                         ui.separator();
                         ui.add_enabled_ui(!blocked, |ui| {
-                            self.menu_action(ui, Action::BakeLightProbes)
+                            self.menu_action(ui, Action::BakeLightProbes);
+                            self.menu_action(ui, Action::BakeLighting);
                         });
+                        self.lighting_bake_settings(ui, blocked);
                     }
                 });
                 editor_theme::text_menu(ui, Text::ComponentWindowMenu.plain(), |ui| {
@@ -330,6 +350,9 @@ impl ComponentWorkspace {
                     self.menu_action(ui, Action::PreviousPanel);
                     if self.maximize_menu_item(ui) {
                         self.command_from_ui(ui.ctx(), Action::MaximizePanel);
+                    }
+                    if self.pop_out_menu_item(ui, None) {
+                        self.command_from_ui(ui.ctx(), Action::PopOutPanel);
                     }
                     self.menu_action(ui, Action::FocusRuntime);
                     ui.separator();
@@ -520,6 +543,17 @@ impl ComponentWorkspace {
                         }
                     });
                 });
+                #[cfg(any(target_os = "linux", windows))]
+                let players = self.play_players_choice();
+                #[cfg(any(target_os = "linux", windows))]
+                self.runtime.set_play_players(players);
+                #[cfg(any(target_os = "linux", windows))]
+                let mute_extra = self.workspace.prefs.mute_extra_players;
+                #[cfg(any(target_os = "linux", windows))]
+                let conditions = self.play_connection_choice().conditions();
+                #[cfg(any(target_os = "linux", windows))]
+                self.runtime.set_net_conditions(conditions);
+                let ctx = ui.ctx().clone();
                 ui.scope_builder(part(playback_left, playback_right, "playback"), |ui| {
                     self.runtime.controls_for_source(
                         ui,
@@ -544,13 +578,49 @@ impl ComponentWorkspace {
                             self.music_composer.stop();
                             if operation == Operation::Play && entering_play {
                                 self.console.begin_play();
+                                // With Players above 1, Play (or its
+                                // restart) starts the other players afresh.
+                                #[cfg(any(target_os = "linux", windows))]
+                                if players > 1 {
+                                    super::component_play_players::start(
+                                        &mut self.extra_players,
+                                        &mut self.console,
+                                        players,
+                                        mute_extra,
+                                        conditions,
+                                        &self.session,
+                                        self.startup_project.as_ref().ok(),
+                                        &self.path,
+                                        self.assets.as_ref(),
+                                        &ctx,
+                                    );
+                                }
                             }
                         },
                     );
                 });
+                #[cfg(any(target_os = "linux", windows))]
+                {
+                    self.update_extra_players();
+                    let left = playback_right + SPACE_S;
+                    ui.scope_builder(part(left, left + 192.0, "players"), |ui| {
+                        self.play_players_control(ui);
+                    });
+                }
+                #[cfg(not(any(target_os = "linux", windows)))]
+                let _ = ctx;
                 let layout_width = 140.0;
                 let right = rect.right() - SPACE_S;
-                let left = right - layout_width - CONTROL_HEIGHT - SPACE_XS;
+                #[cfg(any(target_os = "linux", windows))]
+                let goal = self.agent_panel.goal.status();
+                #[cfg(not(any(target_os = "linux", windows)))]
+                let goal: Option<&str> = None;
+                let indicator_width = if goal.is_some() {
+                    4.5 * CONTROL_HEIGHT
+                } else {
+                    CONTROL_HEIGHT
+                };
+                let left = right - layout_width - indicator_width - SPACE_XS;
                 ui.scope_builder(part(left, right, "workspace_controls"), |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_XS;
                     ui.allocate_ui_with_layout(
@@ -572,6 +642,7 @@ impl ComponentWorkspace {
                                 ui,
                                 &self.workspace.shortcut_hint(Action::AiConnection),
                                 self.workspace.prefs.animate_rot_logo,
+                                goal,
                             )
                             .clicked()
                         {
@@ -594,9 +665,32 @@ impl ComponentWorkspace {
             .inner
     }
 
-    fn log_frame_messages(&mut self) {
+    pub(super) fn log_frame_messages(&mut self) {
         self.console.drain_engine_log();
-        for log in self.runtime.take_script_logs() {
+        for note in self.group_notes.take() {
+            self.console
+                .push(Level::Info, Text::ComponentScript.plain(), note);
+        }
+        let logs: Vec<_> = self.runtime.take_script_logs().collect();
+        self.held_logs.extend(logs.into_iter().map(|log| (log, 0)));
+        let playing = self.runtime.in_play_mode();
+        while let Some((log, waited)) = self.held_logs.front() {
+            // A log can arrive before the frame that shows a new object in a
+            // loaded scene or placed prefab; wait a little for its name.
+            const MAX_WAIT: u8 = 30;
+            if playing
+                && *waited < MAX_WAIT
+                && log.object_id.starts_with("prefab-")
+                && self.console_object_label(&log.object_id) == log.object_id
+            {
+                if let Some((_, waited)) = self.held_logs.front_mut() {
+                    *waited += 1;
+                }
+                break;
+            }
+            let Some((log, _)) = self.held_logs.pop_front() else {
+                break;
+            };
             let level = match log.level {
                 rot_behavior::ScriptLogLevel::Info => Level::Info,
                 rot_behavior::ScriptLogLevel::Warning => Level::Warning,
@@ -604,7 +698,16 @@ impl ComponentWorkspace {
             self.console.push_entry(crate::console::Entry {
                 level,
                 source: Text::ComponentScript.plain(),
-                text: format!("[{}] {}", log.object_id, log.message),
+                // The engine's own messages, such as a command's reply, have no object.
+                text: if log.object_id.is_empty() {
+                    log.message.clone()
+                } else {
+                    format!(
+                        "[{}] {}",
+                        self.console_object_label(&log.object_id),
+                        log.message
+                    )
+                },
                 location: log.location.as_ref().map(|(source, line)| {
                     self.console_location(source, *line, self.runtime.project_script_source(source))
                 }),
@@ -641,17 +744,22 @@ impl ComponentWorkspace {
         let fault = None;
         let mut message =
             std::borrow::Cow::Borrowed(diagnostic.map_or("", |error| error.message.as_str()));
-        if let Some((source, location)) =
-            diagnostic.and_then(|error| error.source_id.as_deref()).zip(
-                location
-                    .as_ref()
-                    .filter(|location| location.asset.is_some()),
-            )
+        if let Some((source, location)) = diagnostic
+            .and_then(|error| error.source_id.as_deref())
+            .zip(location.as_ref())
+            .filter(|(source, location)| location.asset.is_some() || location.path != *source)
         {
             let generated = format!("rot/{source}:{}:", location.line);
             if message.contains(&generated) {
                 message = std::borrow::Cow::Owned(message.replacen(
                     &generated,
+                    &format!("{}:{}:", location.path, location.line),
+                    1,
+                ));
+            } else if let Some(shortened) = shortened_chunk(&message, source, location.line) {
+                // Lua shortens a long chunk name to "...<its end>".
+                message = std::borrow::Cow::Owned(message.replacen(
+                    &shortened,
                     &format!("{}:{}:", location.path, location.line),
                     1,
                 ));
@@ -698,6 +806,21 @@ impl ComponentWorkspace {
             self.console
                 .observe(slot, source, level, message.unwrap_or_default());
         }
+        // Why a model that takes clips got no copies from a source.
+        let retarget = self
+            .assets
+            .as_ref()
+            .map(|store| {
+                store
+                    .models()
+                    .flat_map(|model| &model.retarget_problems)
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default();
+        self.console
+            .observe("retarget", "Assets", Level::Warning, &retarget);
         #[cfg(any(target_os = "linux", windows))]
         {
             self.console.observe(
@@ -923,16 +1046,29 @@ fn script_fault_origin<'a>(
     })
 }
 
+/// Which groups of the viewport's Tools menu can be chosen now.
+pub(super) struct ToolMenuEnabled {
+    pub tools: bool,
+    pub surface: bool,
+    pub sculpt: bool,
+    pub tiles: bool,
+    pub measure: bool,
+}
+
 pub(super) fn viewport_tool_menu(
     ui: &mut egui::Ui,
     workspace: &Workspace,
     tool: &mut Option<Action>,
-    enabled: bool,
-    surface_enabled: bool,
-    sculpt_enabled: bool,
-    tiles_enabled: bool,
+    enabled: ToolMenuEnabled,
 ) {
-    ui.menu_button(Text::ViewportTools.plain(), |ui| {
+    let ToolMenuEnabled {
+        tools: enabled,
+        surface: surface_enabled,
+        sculpt: sculpt_enabled,
+        tiles: tiles_enabled,
+        measure: measure_enabled,
+    } = enabled;
+    let menu = ui.menu_button(Text::ViewportTools.plain(), |ui| {
         for (_, action) in TOOL_ACTIONS {
             if action_menu_item(ui, workspace, action, enabled) {
                 *tool = Some(action);
@@ -953,7 +1089,109 @@ pub(super) fn viewport_tool_menu(
                 *tool = Some(action);
             }
         }
+        ui.separator();
+        let measure = ui
+            .add_enabled(
+                measure_enabled,
+                egui::Button::new(Action::Measure.label())
+                    .shortcut_text(workspace.shortcut_hint(Action::Measure)),
+            )
+            .on_hover_text(Text::MeasureHint.plain());
+        if measure.clicked() {
+            *tool = Some(Action::Measure);
+            ui.close();
+        }
     });
+    menu.response.on_hover_text(Text::ViewportToolsTip.plain());
+}
+
+/// View Presets → Saved Views: Save View…, the scene's saved views to go
+/// to (the first four show Go to View 1–4), Rename View and Remove View.
+pub(super) struct SavedViewsMenu {
+    pub names: Vec<String>,
+    /// Why no saved view can be used now.
+    pub refusal: Option<Text>,
+    pub save_refusal: Option<Text>,
+}
+
+impl SavedViewsMenu {
+    const GO_TO: [Action; 4] = [
+        Action::GoToView1,
+        Action::GoToView2,
+        Action::GoToView3,
+        Action::GoToView4,
+    ];
+
+    pub(super) fn show(
+        &self,
+        ui: &mut egui::Ui,
+        workspace: &Workspace,
+        request: &mut Option<scene_saved_views::ViewRequest>,
+    ) {
+        use scene_saved_views::ViewRequest;
+        ui.separator();
+        let menu = ui.menu_button(Text::SavedViews.plain(), |ui| {
+            let save = ui
+                .add_enabled(
+                    self.save_refusal.is_none(),
+                    egui::Button::new(Action::SaveView.label())
+                        .shortcut_text(workspace.shortcut_hint(Action::SaveView)),
+                )
+                .on_hover_text(Text::SaveViewHint.plain());
+            if let Some(reason) = self.save_refusal {
+                save.clone().on_disabled_hover_text(reason.plain());
+            }
+            if save.clicked() {
+                *request = Some(ViewRequest::Save);
+                ui.close();
+            }
+            ui.separator();
+            if self.names.is_empty() {
+                ui.add_enabled(false, egui::Button::new(Text::SavedViewsNone.plain()));
+                return;
+            }
+            let enabled = self.refusal.is_none();
+            for (index, name) in self.names.iter().enumerate() {
+                let keys = Self::GO_TO
+                    .get(index)
+                    .map(|&go_to| workspace.shortcut_hint(go_to))
+                    .unwrap_or_default();
+                let item = ui
+                    .add_enabled(enabled, egui::Button::new(name).shortcut_text(keys))
+                    .on_hover_text(Text::GoToSavedViewHint.plain());
+                if let Some(reason) = self.refusal {
+                    item.clone().on_disabled_hover_text(reason.plain());
+                }
+                if item.clicked() {
+                    *request = Some(ViewRequest::GoTo(index));
+                    ui.close();
+                }
+            }
+            ui.separator();
+            for (label, hint, rename) in [
+                (Text::RenameView, Text::RenameViewHint, true),
+                (Text::RemoveView, Text::RemoveViewHint, false),
+            ] {
+                ui.add_enabled_ui(enabled, |ui| {
+                    ui.menu_button(label.plain(), |ui| {
+                        for (index, name) in self.names.iter().enumerate() {
+                            if ui.button(name).clicked() {
+                                *request = Some(if rename {
+                                    ViewRequest::Rename(index)
+                                } else {
+                                    ViewRequest::Remove(index)
+                                });
+                                ui.close();
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text(hint.plain());
+                });
+            }
+        });
+        menu.response.on_hover_text(Text::SavedViewsHint.plain());
+    }
 }
 
 pub(super) fn viewport_shortcut(
@@ -1076,4 +1314,15 @@ mod tests {
             );
         }
     }
+}
+
+/// The "...<end of rot/{source}>:{line}:" Lua writes for a chunk name too
+/// long to show whole, when `message` holds one.
+fn shortened_chunk(message: &str, source: &str, line: u32) -> Option<String> {
+    let suffix = format!(":{line}:");
+    let end = message.find(&suffix)?;
+    let start = message[..end].rfind("...")?;
+    let tail = &message[start + 3..end];
+    (!tail.is_empty() && format!("rot/{source}").ends_with(tail))
+        .then(|| format!("{}{suffix}", &message[start..end]))
 }

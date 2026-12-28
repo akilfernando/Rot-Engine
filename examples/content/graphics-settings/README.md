@@ -22,3 +22,11 @@ on or off. The line under the row shows the window now. In editor Play
 the buttons only show the request on the Game view's toolbar. The script
 [window_menu.lua](Assets/window_menu.lua) uses `host.window`; the choice
 is saved and used at the next launch, and F11 still works.
+
+The **Anti-Aliasing** button at the bottom steps through the scene's
+anti-aliasing choices: MSAA 4x, MSAA 2x, FXAA, TAA and Off. Its label
+names the one the game draws with now. Watch the posts' edges: TAA
+smooths them over a few frames while the camera holds still. The script
+[anti_aliasing_menu.lua](Assets/anti_aliasing_menu.lua) uses
+`host.post.set`; the choice lasts until Play stops and is not saved. The
+samples in the first status line limit MSAA only.

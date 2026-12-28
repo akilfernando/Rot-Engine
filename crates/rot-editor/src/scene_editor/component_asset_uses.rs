@@ -134,7 +134,11 @@ impl TextureUses {
                 material.base_color_texture.as_deref() == Some(asset_id),
                 material.roughness_texture.as_deref() == Some(asset_id),
                 material.metallic_texture.as_deref() == Some(asset_id),
-                material.normal_texture.as_deref() == Some(asset_id),
+                material.normal_texture.as_deref() == Some(asset_id)
+                    || material
+                        .terrain_layer_normals
+                        .iter()
+                        .any(|map| map.as_deref() == Some(asset_id)),
                 material.emissive_texture.as_deref() == Some(asset_id),
                 material.occlusion_texture.as_deref() == Some(asset_id),
                 material

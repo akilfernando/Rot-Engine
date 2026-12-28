@@ -2,7 +2,9 @@
 use rot_assets::ResolvedSound;
 use rot_scene::{
     audio_mixer::{AudioMixerState, SFX_BUS, UI_BUS},
-    component_audio::{AudioCommand, AudioFrame, AudioPose, SourceAction, SourceFade, Variation},
+    component_audio::{
+        AudioCommand, AudioFrame, AudioMotion, AudioPose, SourceAction, SourceFade, Variation,
+    },
     SceneDrawFrame,
 };
 use std::{
@@ -11,7 +13,9 @@ use std::{
     time::Instant,
 };
 
+mod bus_effects;
 mod device;
+mod duck;
 mod gain;
 mod meter;
 mod mixer;
@@ -123,6 +127,8 @@ pub struct Output {
     monitor: BusMonitor,
     frame: Option<Arc<AudioFrame>>,
     listener: Option<AudioPose>,
+    /// The frame's shifts from motion, for a device opened later.
+    motion: Option<Arc<AudioMotion>>,
     values: BTreeMap<String, Values>,
     /// Plays held while their bus is paused, with what each picked and the
     /// fade in each starts with.
@@ -143,6 +149,35 @@ impl Output {
             monitor: std::mem::take(&mut self.monitor),
             ..Self::default()
         };
+    }
+
+    /// Start the next scene's run on this output, keeping the voices of
+    /// the Audio Sources in `kept` (those that arrived on kept objects; see
+    /// `rot_behavior::Runtime::kept_sounds`) where they are, and retiring
+    /// every other voice. The next scene's commit revisions count from the
+    /// start again. With nothing kept this is [`Output::reset_scoped`].
+    pub fn carry(&mut self, sounds: Sounds, guard: Option<PlaybackGuard>, kept: &BTreeSet<String>) {
+        if kept.is_empty() {
+            return self.reset_scoped(sounds, guard);
+        }
+        if let Some(device) = &mut self.device {
+            device.keep_sources(kept);
+        }
+        self.sounds = sounds;
+        self.guard = guard;
+        self.last_commit = None;
+        self.values.retain(|id, _| kept.contains(id));
+        self.pending_plays.retain(|id, _| kept.contains(id));
+    }
+
+    /// Each Audio Source voice the output holds: its position in seconds in
+    /// its clip, and whether it is paused. Empty with no device. An offline
+    /// output moves only as [`Output::render`] renders.
+    pub fn source_positions(&self) -> BTreeMap<String, (f64, bool)> {
+        self.device
+            .as_ref()
+            .map(Sink::source_positions)
+            .unwrap_or_default()
     }
 
     pub fn stop(&mut self) {
@@ -190,6 +225,23 @@ impl Output {
     /// them. Empty with no device; a bus with no voices is left out.
     pub fn peaks(&self) -> BTreeMap<String, f32> {
         self.device.as_ref().map(Sink::peaks).unwrap_or_default()
+    }
+
+    /// How far each compressor pulled its bus down since the last call, in
+    /// decibels, by bus ID: Master and each bus with a compressor and
+    /// voices. Reading resets them. Empty with no device.
+    pub fn reductions(&self) -> BTreeMap<String, f32> {
+        self.device
+            .as_ref()
+            .map(Sink::reductions)
+            .unwrap_or_default()
+    }
+
+    /// How far each Duck held its bus down since the last call, in
+    /// decibels, by bus ID: each bus with a Duck and voices. Reading resets
+    /// them. Empty with no device. Only the Audio Mixer pane reads it.
+    pub fn ducks(&self) -> BTreeMap<String, f32> {
+        self.device.as_ref().map(Sink::ducks).unwrap_or_default()
     }
 
     /// An output that renders into memory at [`OFFLINE_SAMPLE_RATE`] and
@@ -277,8 +329,10 @@ impl Output {
                 .retain(|id, _| next.is_some_and(|frame| frame.emitters.contains_key(id)));
             self.frame = next.cloned();
         }
+        self.motion = frame.audio_motion().cloned();
         if let Some(device) = &mut self.device {
             device.frame(next, self.listener);
+            device.set_motion(self.motion.as_ref());
         }
     }
 
@@ -347,6 +401,7 @@ impl Output {
                     },
                     variation: Variation::NONE,
                     silent: false,
+                    start_position: 0.0,
                 },
             );
         }
@@ -364,7 +419,11 @@ impl Output {
             // Scripts' requests; rot-behavior lowers them to `Fade`.
             SourceAction::FadeIn { .. }
             | SourceAction::FadeOut { .. }
-            | SourceAction::FadeTo { .. } => {}
+            | SourceAction::FadeTo { .. }
+            | SourceAction::PlayAt { .. } => {}
+            // The runtime keeps it; the shift arrives with each frame's
+            // `AudioMotion`.
+            SourceAction::SetDoppler(_) | SourceAction::SetOcclusion(_) => {}
             SourceAction::Stop => {
                 self.pending_plays.remove(id);
                 if let Some(device) = &mut self.device {
@@ -472,6 +531,7 @@ impl Output {
                 values,
                 variation,
                 silent: fade.is_some(),
+                start_position: fade.map_or(0.0, |fade| f64::from(fade.position)),
             },
         );
         if let (Some(fade), Some(device)) = (fade, &mut self.device) {
@@ -502,6 +562,7 @@ impl Output {
             }
             device.set_monitor(&self.monitor);
             device.frame(self.frame.as_ref(), self.listener);
+            device.set_motion(self.motion.as_ref());
             self.device = Some(device);
         }
         self.status = self
@@ -684,6 +745,7 @@ mod audition {
                 },
                 variation: rot_scene::component_audio::Variation::NONE,
                 silent: false,
+                start_position: 0.0,
             },
         ) != OutputStatus::Ready
         {

@@ -75,7 +75,7 @@ impl Edit<'_> {
 
 impl ComponentWorkspace {
     pub(super) fn local_transform_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("Local Transform", |ui| {
+        let menu = ui.menu_button("Local Transform", |ui| {
             let editable = !self.runtime.in_play_mode()
                 && !self.authored_edit_pending()
                 && !self.ai_transition_pending();
@@ -140,6 +140,7 @@ impl ComponentWorkspace {
                 ui.close();
             }
         });
+        menu.response.on_hover_text(Text::LocalTransformTip.plain());
     }
 
     pub(super) fn paste_local_transform(
@@ -244,6 +245,7 @@ impl ComponentWorkspace {
         self.session
             .put_objects(revision, edits)
             .map_err(|error| ("invalid_transform", error.to_string()))?;
+        self.finish_record(revision);
         self.refresh();
         Ok(count)
     }

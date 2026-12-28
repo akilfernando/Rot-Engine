@@ -105,7 +105,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("start_playback", &[T::AnimatorStartPlayback, T::AnimatorButton]),
             f("playback_speed", &[T::AnimatorPlaybackSpeed]),
             w("state_machine", &[T::AnimatorStateMachine, T::AnimatorEntryState, T::AnimatorParameters, T::AnimatorLayers, T::AnimatorStates, T::AnimatorTransitions], "a state machine is added with Add State Machine"),
-            f("root_motion", &[T::AnimatorRootMotion, T::AnimatorRootNode, T::AnimatorRootTarget]),
+            f("root_motion", &[T::AnimatorRootMotion, T::AnimatorRootNode, T::AnimatorRootTarget, T::AnimatorRootHeight]),
         ],
     },
     Entry {
@@ -132,6 +132,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("clips", &[T::AudioClips]),
             f("pitch_variation", &[T::AudioPitchVariation]),
             f("volume_variation", &[T::AudioVolumeVariation]),
+            f("doppler", &[T::AudioDoppler]),
+            f("occlusion", &[T::AudioOcclusion]),
+            f("occlusion_layers", &[T::AudioBlockingLayers]),
         ],
     },
     Entry {
@@ -164,8 +167,23 @@ pub(crate) const ENTRIES: &[Entry] = &[
         fields: &[
             f("priority", &[T::CameraPriority]),
             f("output", &[T::CameraOutput, T::CameraOutputPrimary, T::CameraOutputOrder, T::CameraOutputExcludeObject]),
-            f("view", &[T::CameraMode, T::CameraProjection, T::CameraVerticalFov, T::CameraNearClip, T::CameraFarClip, T::CameraVerticalSize, T::CameraTarget, T::CameraPivotHeight, T::CameraArmDistance, T::CameraElevation, T::CameraProbeRadius, T::CameraRecoverySpeed, T::CameraPlayerLook, T::CameraLookAt, T::CameraLookAtOffset, T::CameraLookAtDamping]),
+            f("view", &[T::CameraMode, T::CameraProjection, T::CameraVerticalFov, T::CameraNearClip, T::CameraFarClip, T::CameraVerticalSize, T::CameraTarget, T::CameraPivotHeight, T::CameraArmDistance, T::CameraElevation, T::CameraProbeRadius, T::CameraRecoverySpeed, T::CameraPlayerLook, T::CameraLookAt, T::CameraLookAtOffset, T::CameraLookAtDamping, T::CameraFollowTarget, T::CameraFollowOffset, T::CameraDeadZone, T::CameraFollowDamping, T::CameraLookAhead, T::CameraFollowBounds, T::CameraBoundsMin, T::CameraBoundsMax, T::CameraFitGroup, T::CameraFitMin, T::CameraFitMax, T::CameraFitMargin, T::CameraFitDamping, T::CameraConfineTo, T::CameraConfineSize, T::CameraPath, T::CameraPathPosition, T::CameraPathTarget, T::CameraPathOffset, T::CameraPathDamping]),
             f("post_processing", &[T::ScenePost, T::CameraPostScene, T::CameraPostOff, T::CameraPostOwn, T::PostVolumeOverride]),
+            f("hidden_layers", &[T::CameraCullingLayers]),
+        ],
+    },
+    Entry {
+        key: "camera_area",
+        headers: &[],
+        purpose: "Shows its camera in Play while a target object, or any object with a tag, is inside its box.",
+        fields: &[
+            f("size", &[T::ComponentSize]),
+            f("camera", &[T::CameraAreaCamera]),
+            f("target", &[T::CameraAreaTarget]),
+            w("tag", &[T::AiTargetTag], "Target is Object with Tag"),
+            f("priority", &[T::CameraPriority]),
+            f("blend_in", &[T::CameraAreaBlendIn]),
+            f("blend_out", &[T::CameraAreaBlendOut]),
         ],
     },
     Entry {
@@ -189,10 +207,11 @@ pub(crate) const ENTRIES: &[Entry] = &[
         fields: &[
             f("role", &[T::ComponentColliderRole, T::ComponentBlocker, T::ComponentSensor]),
             f("offset", &[T::ComponentCenter]),
-            f("shape", &[T::ComponentColliderShape, T::ComponentSize, T::ComponentRadius, T::ComponentHeight, T::ColliderConvex]),
+            f("shape", &[T::ComponentColliderShape, T::ComponentSize, T::ComponentRadius, T::ComponentHeight, T::ColliderConvex, T::ColliderPolygon, T::ColliderPoints, T::ColliderDepth]),
             f("friction", &[T::ColliderFriction]),
             f("bounciness", &[T::ColliderBounciness]),
             f("one_way", &[T::ColliderOneWay, T::ColliderOneWayOff, T::UiUp, T::UiDown, T::UiLeft, T::UiRight]),
+            f("material", &[T::ColliderMaterial, T::ColliderMaterialNone]),
         ],
     },
     Entry {
@@ -206,6 +225,10 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("fade", &[T::DecalFade]),
             f("sorting_layer", &[T::SortingLayer]),
             f("sorting_order", &[T::SpriteSortingOrder]),
+            f("normal_texture", &[T::DecalNormalMap]),
+            w("normal_strength", &[T::DecalNormalStrength], "Normal Map is set"),
+            f("roughness", &[T::Roughness]),
+            f("metallic", &[T::Metallic]),
         ],
     },
     Entry {
@@ -246,6 +269,18 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("placements", &[T::FoliagePlacementCount]),
             f("draw_distance", &[T::FoliageDrawDistance]),
             f("wind_response", &[T::FoliageWindResponse]),
+        ],
+    },
+    Entry {
+        key: "force_volume",
+        headers: &[],
+        purpose: "Pushes every Dynamic Rigid Body whose centre is inside its box: wind, a fan, an updraft or thick air.",
+        fields: &[
+            f("size", &[T::ComponentSize]),
+            f("force", &[T::ForceVolumeForce]),
+            f("force_is_acceleration", &[T::ForceVolumeAcceleration]),
+            f("falloff", &[T::ForceVolumeFalloff]),
+            f("drag", &[T::ForceVolumeDrag]),
         ],
     },
     Entry {
@@ -291,6 +326,32 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("blend_distance", &[T::ReflectionProbeBlend]),
             f("intensity", &[T::ReflectionProbeIntensity]),
             f("sh", &[T::LightProbeState, T::ReflectionProbeBake]),
+        ],
+    },
+    Entry {
+        key: "light_probe_volume",
+        headers: &[],
+        purpose: "Stores baked diffuse light at a grid of probes in a box and blends it across objects inside.",
+        fields: &[
+            f("size", &[T::ComponentSize]),
+            f("probes", &[T::LightProbeVolumeProbes]),
+            f("intensity", &[T::ReflectionProbeIntensity]),
+            f("blend_distance", &[T::ReflectionProbeBlend]),
+            f("baked", &[T::LightProbeState, T::ReflectionProbeBake, T::LightProbeVolumeInside, T::LightProbeVolumeMissing]),
+        ],
+    },
+    Entry {
+        key: "look_at",
+        headers: &[],
+        purpose: "Turns a bone, such as a head, toward a target object in Play, within limits.",
+        fields: &[
+            f("target", &[T::LookAtTarget]),
+            f("forward_axis", &[T::LookAtForwardAxis]),
+            f("weight", &[T::LookAtWeight]),
+            f("left_right_limit", &[T::LookAtLeftRight]),
+            f("up_down_limit", &[T::LookAtUpDown]),
+            f("speed", &[T::LookAtSpeed]),
+            f("parent_share", &[T::LookAtParentShare]),
         ],
     },
     Entry {
@@ -385,6 +446,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             w("shape", &[T::ParticleShape, T::ParticleAngle, T::ComponentRadius, T::ComponentSize], "the Shape section is open"),
             w("color_over_lifetime", &[T::ParticleColorKey, T::ParticleTime], COLOR_LIFE),
             w("size_over_lifetime", &[T::ParticleStart, T::ParticleEnd], SIZE_LIFE),
+            w("size_curve", &[T::ParticleSizeCurve, T::ParticleSizeMultiplier, T::ScriptCurvePreset, T::ScriptCurveTime, T::ScriptCurveValue, T::ScriptCurveEase], SIZE_LIFE),
             w("texture", &[T::UiTexture], RENDERER),
             w("blend", &[T::ParticleBlend, T::ParticleAlpha, T::ParticleAdditive], RENDERER),
             w("collision", &[T::ParticleCollisionEnabled, T::ParticleBounce, T::ParticleLifetimeLoss, T::ParticleRadiusScale], "the Collision section is open"),
@@ -398,6 +460,15 @@ pub(crate) const ENTRIES: &[Entry] = &[
             w("trail", &[T::ParticleTrails, T::ParticleTrailTime, T::ParticleTrailWidth, T::ParticleTrailFade], RENDERER),
             w("noise", &[T::ParticleNoiseEnabled, T::ParticleNoiseStrength, T::ParticleNoiseFrequency, T::ParticleNoiseScroll], "the Noise section is open"),
             w("sub_emitters", &[T::ParticleAddSubEmitter, T::ParticleSubTrigger, T::ParticleSubDeath, T::ParticleCollision, T::ParticleSubTarget, T::ParticleCount], "the Sub Emitters section is open"),
+        ],
+    },
+    Entry {
+        key: "path",
+        headers: &[],
+        purpose: "A line through its enabled child objects, in Hierarchy order, that a camera can ride.",
+        fields: &[
+            f("smooth", &[T::PathSmooth]),
+            f("closed", &[T::PathClosed]),
         ],
     },
     Entry {
@@ -462,19 +533,32 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry {
         key: "sprite_renderer",
         headers: &[],
-        purpose: "Draws a flat, unlit picture, or one cell of a sprite sheet, in the object's XY plane.",
+        purpose: "Draws a flat, unlit picture, or one frame of a sprite sheet, in the object's XY plane, and plays its named clips.",
         fields: &[
             f("texture", &[T::UiTexture]),
             f("color", &[T::UiColor]),
-            f("size", &[T::UiWidth, T::UiHeight]),
+            w("size", &[T::UiWidth, T::UiHeight], "no frames are cut"),
             f("flip_x", &[T::SpriteFlipX]),
             f("flip_y", &[T::SpriteFlipY]),
-            f("columns", &[T::SpriteColumns]),
-            f("rows", &[T::SpriteRows]),
+            w("columns", &[T::SpriteColumns], "no frames are cut"),
+            w("rows", &[T::SpriteRows], "no frames are cut"),
             f("frame", &[T::SpriteFrame]),
             f("sorting_layer", &[T::SortingLayer]),
             f("sorting_order", &[T::SpriteSortingOrder]),
             f("animation", &[T::SpriteAnimation, T::SpriteFps, T::SpriteFirstFrame, T::SpriteLastFrame, T::SpriteLoop, T::SpritePlayOnStart]),
+            e("sheet_size", &[], "Set by Apply Frames in the Sprite Editor from the sheet's pixel size."),
+            e("frames", &[], "Cut in the Sprite Editor, opened with Edit Frames…: Slice Grid, Auto Slice, dragged rectangles and Pivot."),
+            w("pixels_per_unit", &[T::SpritePixelsPerUnit], "frames are cut"),
+            f("clips", &[T::SpriteClips, T::SpriteClipName, T::SpriteClipFrames, T::SpriteClipFps, T::SpriteClipMode, T::SpriteClipAdd, T::SpriteClipRemove]),
+            w("default_clip", &[T::SpriteDefaultClip], "the sprite has a clip"),
+        ],
+    },
+    Entry {
+        key: "target_group",
+        headers: &[],
+        purpose: "Stands for several objects: in Play its object moves to their weighted centre, for a camera to name.",
+        fields: &[
+            f("members", &[T::TargetGroupAdd, T::TargetGroupObject, T::TargetGroupWeight, T::TargetGroupRadius, T::TargetGroupRemove]),
         ],
     },
     Entry {
@@ -490,6 +574,17 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("height", &[T::UiHeight]),
             e("cells", &[], "Painted with Paint Tiles and Erase Tiles from the Tile Palette."),
             f("collision", &[T::TilemapCollision]),
+            f(
+                "layers",
+                &[
+                    T::TilemapLayers,
+                    T::TilemapLayerName,
+                    T::TilemapLayerOrder,
+                    T::TilemapCollision,
+                    T::TilemapLayerAdd,
+                    T::TilemapLayerRemove,
+                ],
+            ),
             w("one_way_tiles", &[T::TilemapOneWayTiles], "Collision is on"),
             f(
                 "rule_tiles",
@@ -497,6 +592,16 @@ pub(crate) const ENTRIES: &[Entry] = &[
                     T::TilemapRuleTiles,
                     T::TilemapRuleTileName,
                     T::TilemapRuleTileTop,
+                ],
+            ),
+            f(
+                "animated_tiles",
+                &[
+                    T::TilemapAnimatedTiles,
+                    T::TilemapAnimatedFrames,
+                    T::TilemapAnimatedFps,
+                    T::TilemapAnimatedAdd,
+                    T::TilemapAnimatedAddFrame,
                 ],
             ),
             f("sorting_layer", &[T::SortingLayer]),
@@ -507,7 +612,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry {
         key: "timeline",
         headers: &[],
-        purpose: "Plays keyed motion, events, sounds, camera cuts and Animator states over time, with no script.",
+        purpose: "Plays keyed motion, events, sounds, camera cuts, Animator states, model clips, screen fades, particle effects and other Timelines over time, with no script.",
         fields: &[
             f("duration", &[T::TimelineDuration]),
             f("speed", &[T::NavSpeed]),
@@ -516,10 +621,14 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("tracks", &[T::TimelineAddTrack, T::TimelineTrackTarget, T::TimelineKeyTime, T::TimelineEase]),
             f("events", &[T::TimelineEvents, T::TimelineAddEvent, T::TimelineEventName, T::TimelineEventTime, T::TimelineEventValue]),
             f("activations", &[T::TimelineActivations, T::TimelineActivationTarget, T::TimelineActivationStart, T::TimelineActivationEnd]),
-            f("audio", &[T::TimelineAudio, T::TimelineAudioSource, T::TimelineCueTime, T::TimelineAudioVolume]),
+            f("audio", &[T::TimelineAudio, T::TimelineAudioSource, T::TimelineCueTime, T::TimelineAudioVolume, T::TimelineAudioTrim, T::TimelineClipLength, T::TimelineClipIn, T::TimelineFadeIn, T::TimelineFadeOut]),
             f("camera_cuts", &[T::TimelineCameraCuts, T::TimelineCutCamera, T::TimelineCueTime, T::TimelineCutBlend]),
             f("animations", &[T::TimelineAnimations, T::TimelineAnimationAnimator, T::TimelineAnimationState, T::TimelineCueTime, T::TimelineAnimationCrossfade]),
+            f("clips", &[T::TimelineClips, T::TimelineAnimationAnimator, T::TimelineClipClip, T::TimelineCueTime, T::TimelineClipLength, T::TimelineClipIn, T::TimelineClipSpeed]),
             f("property_tracks", &[T::TimelinePropertyTracks, T::TimelinePropertyComponent, T::TimelinePropertyField, T::TimelineAddPropertyTrack]),
+            f("fades", &[T::TimelineFades, T::TimelineAddFade, T::TimelineFadeDirection, T::TimelineActivationStart, T::TimelineActivationEnd, T::TimelineFadeColor, T::TimelineEase]),
+            f("effects", &[T::TimelineEffects, T::TimelineAddEffect, T::TimelineEffectSystem, T::TimelineActivationStart, T::TimelineSetEnd, T::TimelineActivationEnd]),
+            f("timelines", &[T::TimelineNested, T::TimelineAddNested, T::TimelineNestedTimeline, T::TimelineActivationStart, T::TimelineSetEnd, T::TimelineActivationEnd]),
             w("sequence", &[T::TimelineFile, T::TimelineSaveAsFile], "playing a Timeline file"),
             w("bindings", &[T::TimelineSlots], "playing a Timeline file"),
         ],
@@ -533,6 +642,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("pole", &[T::TwoBoneIkPole]),
             f("weight", &[T::TwoBoneIkWeight]),
             f("match_rotation", &[T::TwoBoneIkMatchRotation]),
+            f("stick_to_ground", &[T::TwoBoneIkStickToGround, T::TwoBoneIkReachUp, T::TwoBoneIkReachDown, T::TwoBoneIkLiftedAbove, T::TwoBoneIkHips]),
         ],
     },
     Entry {
@@ -622,6 +732,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("offset_min", &[T::UiPosX, T::UiPosY, T::UiWidth, T::UiHeight, T::UiLeft, T::UiBottom]),
             f("offset_max", &[T::UiPosX, T::UiPosY, T::UiWidth, T::UiHeight, T::UiRight, T::UiTop]),
             f("opacity", &[T::UiOpacity]),
+            f("clip_children", &[T::UiClipChildren]),
+            f("follow", &[T::UiFollow]),
         ],
     },
     Entry {
@@ -653,6 +765,13 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("align_y", &[T::UiVerticalAlignment, T::UiTop, T::UiCenter, T::UiBottom]),
             f("wrap", &[T::UiWrap]),
             f("font", &[T::UiFont, T::UiFontDefault]),
+            f("rich_text", &[T::UiRich]),
+            w("bold_font", &[T::UiBoldFont, T::UiFontDefault], "Rich Text is on"),
+            w("italic_font", &[T::UiItalicFont, T::UiFontDefault], "Rich Text is on"),
+            f("fit_width", &[T::UiFitWidth]),
+            f("fit_height", &[T::UiFitHeight]),
+            w("fit_padding", &[T::UiFitPaddingX, T::UiFitPaddingY], "Fit Width or Fit Height is on"),
+            w("fit_parent", &[T::UiFitParent], "Fit Width or Fit Height is on"),
         ],
     },
     Entry {
@@ -676,6 +795,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("max_brake_force", &[T::VehicleBrakeForce]),
             f("max_steer_degrees", &[T::VehicleSteer]),
             f("wheels", &[T::VehicleAddWheel, T::VehicleWheelObject, T::VehicleWheelPosition, T::VehicleWheelRadius, T::VehicleWheelRestLength, T::VehicleWheelStiffness, T::VehicleWheelDamping, T::VehicleWheelGrip, T::VehicleWheelSteers, T::VehicleWheelDrives]),
+            f("engine", &[T::VehicleEngine, T::VehicleIdleRpm, T::VehicleMaxRpm, T::VehicleTorqueCurve, T::VehicleAddGear, T::VehicleRemoveGear, T::VehicleReverseRatio, T::VehicleFinalDrive, T::VehicleShiftUpRpm, T::VehicleShiftDownRpm, T::VehicleShiftTime]),
         ],
     },
     Entry {
@@ -714,10 +834,12 @@ pub(crate) fn samples() -> Vec<Component> {
         A::SpriteRenderer,
         A::Tilemap,
         A::Water,
+        A::ForceVolume,
         A::Decal,
         A::LineRenderer,
         A::TrailRenderer,
         A::TwoBoneIk,
+        A::LookAt,
         A::Vehicle,
         A::UiCanvas,
         A::UiRect,
@@ -749,9 +871,13 @@ pub(crate) fn samples() -> Vec<Component> {
         A::DirectionalLight,
         A::ReflectionProbe,
         A::LightProbe,
+        A::LightProbeVolume,
         A::AudioReverbZone,
         A::PostProcessVolume,
+        A::CameraArea,
         A::AnimationPlayer,
+        A::Path,
+        A::TargetGroup,
     ]
     .into_iter()
     .map(|add| add.instance("sample".into()).kind)
@@ -953,52 +1079,25 @@ fn component_reference_matches_the_catalog() {
     );
 }
 
-/// Headings as GitHub numbers them: a repeated heading gains `-1`, `-2`.
-pub(crate) fn page_anchors(page: &str) -> Vec<String> {
-    let mut anchors: Vec<String> = Vec::new();
-    let mut bases: Vec<String> = Vec::new();
-    let mut fenced = false;
-    for line in page.lines() {
-        if line.starts_with("```") {
-            fenced = !fenced;
-        }
-        let Some(title) = line.strip_prefix('#').filter(|_| !fenced) else {
-            continue;
-        };
-        let base = anchor(title.trim_start_matches('#'));
-        let repeats = bases.iter().filter(|seen| **seen == base).count();
-        bases.push(base.clone());
-        anchors.push(if repeats == 0 {
-            base
-        } else {
-            format!("{base}-{repeats}")
-        });
-    }
-    anchors
-}
-
 #[test]
 fn component_reference_open_help_reaches_every_heading() {
-    assert_eq!(anchor("Two Bone IK"), "two-bone-ik");
-    assert_eq!(anchor("AI Controller"), "ai-controller");
-    assert_eq!(anchor("Color over Lifetime (2D)"), "color-over-lifetime-2d");
     let page = std::fs::read_to_string(page_path()).expect("generated reference");
-    let anchors = page_anchors(&page);
+    let anchors = rot_support::docs::heading_anchors(&page);
     let mut unique = anchors.clone();
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), anchors.len(), "no heading repeats");
+    let corpus = rot_support::docs::corpus();
+    let embedded = rot_support::docs::page_index(REFERENCE_PATH).expect("an embedded page");
     for sample in samples() {
-        let url = url(&sample);
-        let (page_url, fragment) = url.split_once('#').unwrap();
-        assert_eq!(page_url, REFERENCE_URL);
+        let fragment = anchor(&sample);
         assert!(
-            anchors.iter().any(|anchor| anchor == fragment),
+            anchors.contains(&fragment),
             "{} opens #{fragment}, which {PAGE} lacks",
             type_key(&sample)
         );
+        assert!(corpus.find(embedded, &fragment).is_some(), "{fragment}");
     }
-    assert!(REFERENCE_URL.starts_with("https://"));
     assert!(Text::ComponentOpenHelp.plain().chars().count() <= 80);
 }
 
@@ -1052,10 +1151,16 @@ const SAMPLE_OBJECTS: &[(&str, &str)] = &[
     ("Ledge", "platformer-2d/platformer.scene.json"),
     ("Switch", "platformer-2d/platformer.scene.json"),
     ("Gate", "platformer-2d/platformer.scene.json"),
+    ("Ramp", "platformer-2d/platformer.scene.json"),
     ("Backdrop", "platformer-2d/platformer.scene.json"),
+    ("Back Room", "platformer-2d/platformer.scene.json"),
+    ("Room Camera", "platformer-2d/platformer.scene.json"),
     ("Director", "timeline/lift-and-door.scene.json"),
     ("Walker", "harbor-bell/harbor-bell.scene.json"),
     ("Boathouse", "harbor-bell/harbor-bell.scene.json"),
+    ("Motorboat", "harbor-bell/harbor-bell.scene.json"),
+    ("Radio", "harbor-bell/harbor-bell.scene.json"),
+    ("Sea Wall", "harbor-bell/harbor-bell.scene.json"),
 ];
 
 /// The sample scene that holds an object with this name, if the label is one.

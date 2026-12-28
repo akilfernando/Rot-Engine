@@ -17,6 +17,29 @@ over a metre outside, so the footsteps ring while the Walker is indoors.
 The five new sounds are rendered by the Music Composer from the scores in
 [Music](Music).
 
+**Motorboat** crosses the harbour at 15 m/s behind the pier
+([Boat.lua](Assets/Boat.lua)) and starts again from the far side. Its
+engine ([Motor](Assets/Motor.wav)) has a **Doppler** of 2, so it sounds
+higher as it comes toward the Walker and lower as it goes away; the jump
+back to the start makes no chirp. **Radio** plays
+[Radio](Assets/Radio.wav) from beyond **Sea Wall** with an **Occlusion** of
+1: quiet and dull while the wall is between it and the Walker, and clear
+once the Walker passes the end of the wall on its way to the boathouse.
+
+In **Edit → Project Settings → Audio**, **Music** has an EQ that lowers its
+lows by 4 dB below 200 Hz and lifts its highs by 3 dB above 5000 Hz, and
+**Master** has a compressor (threshold -20 dB, ratio 3, 2 dB makeup) that
+keeps the bell, the music and the footsteps together from jumping in
+loudness. **Window → Audio Mixer** shows the compressor's reduction under
+Master's fader during Play.
+
+The bell plays on the **Voice** bus, and **Music** ducks under Voice by
+9 dB, so the pier music dips while the bell rings and comes back over 0.8
+seconds. Press **B** to ring the bell again. [Mix.lua](Assets/Mix.lua)
+switches the mixer between the **Calm** and **Lively** snapshots over a
+second and a half when you press **M**; the Audio Mixer lists both under
+**Snapshots**.
+
 Open **Window → Music Composer**, choose **Harbor**, and play the arrangement
 to hear A4, then C5 and E5, then A4 again. The [editable score](Music/Harbor.rotsong)
 uses two one-bar patterns at 120 BPM. Editing the A pattern changes both

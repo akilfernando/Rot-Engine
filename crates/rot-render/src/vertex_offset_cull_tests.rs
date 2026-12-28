@@ -104,3 +104,35 @@ fn a_draw_whose_material_moves_vertices_stays_visible_within_a_metre_of_the_frus
     assert_eq!(drawn(&scene(-2.4, SWAY)), (true, 0));
     assert_eq!(drawn(&scene(-2.4, PLAIN)), (false, 1));
 }
+
+/// A 4 by 4 water surface `y` above the origin, its waves `height` tall.
+fn pond(y: f32, height: f32) -> ComponentScene {
+    let mut scene = scene(0.0, PLAIN);
+    scene.materials.clear();
+    let object = &mut scene.objects[0];
+    object.transform.translation = [0.0, y, 0.0];
+    object.components = vec![ComponentInstance {
+        id: "pond-water".into(),
+        enabled: true,
+        kind: Component::Water(rot_scene::water::Water {
+            size: [4.0, 4.0],
+            wave_height: height,
+            ..rot_scene::water::Water::default()
+        }),
+    }];
+    scene
+}
+
+#[test]
+fn water_stays_visible_while_its_waves_can_reach_the_frustum() {
+    // The view's top edge is at y = 1, and the surface lies edge-on to it.
+    // A crest reaches up to the Wave Height above the rest level.
+    assert_eq!(drawn(&pond(0.5, 0.0)), (true, 0), "inside: drawn");
+    assert_eq!(drawn(&pond(1.3, 0.0)), (false, 1), "calm: culled as before");
+    assert_eq!(drawn(&pond(1.3, 0.5)), (true, 0), "a crest can reach in");
+    assert_eq!(drawn(&pond(1.3, 0.2)), (false, 1), "too low to reach");
+    // Taller than the metre a creator's shader may move a vertex.
+    assert_eq!(drawn(&pond(3.5, 3.0)), (true, 0), "a tall swell");
+    assert_eq!(drawn(&pond(-3.5, 3.0)), (true, 0), "and its troughs");
+    assert_eq!(drawn(&pond(-4.5, 3.0)), (false, 1));
+}

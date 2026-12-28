@@ -261,6 +261,177 @@
             "source_kind": "asset"
           }
         ]
+      },
+      {
+        "id": "lantern",
+        "name": "Lantern",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.5,
+            1.5,
+            1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "lantern-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.8,
+              0.5
+            ],
+            "intensity": 3.0,
+            "kind": {
+              "type": "point",
+              "range": 6.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "panel",
+        "name": "Panel",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "panel-canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "sort_order": 0,
+            "reference_height": 1080.0
+          }
+        ]
+      },
+      {
+        "id": "level",
+        "name": "Level",
+        "enabled": true,
+        "parent": "panel",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "level-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.0
+            ],
+            "anchor_max": [
+              0.5,
+              0.0
+            ],
+            "offset_min": [
+              -160.0,
+              60.0
+            ],
+            "offset_max": [
+              160.0,
+              84.0
+            ]
+          },
+          {
+            "id": "level-track",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.2,
+              0.24,
+              0.28,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "level-slider",
+            "enabled": true,
+            "type": "ui_slider",
+            "interactable": true,
+            "min_value": 0.0,
+            "max_value": 1.0,
+            "value": 0.0,
+            "whole_numbers": false,
+            "direction": "right",
+            "fill_color": [
+              1.0,
+              0.8,
+              0.5,
+              1.0
+            ],
+            "handle_color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "id": "level-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "level",
+              "source_id": "asset-3c9d1e7a5b2f4c6d8e0a1b2c",
+              "enabled": true,
+              "properties": {
+                "lantern": {
+                  "type": "object_ref",
+                  "value": "lantern"
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ]
       }
     ],
     "background": [

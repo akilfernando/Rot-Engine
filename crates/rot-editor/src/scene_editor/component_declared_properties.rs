@@ -13,6 +13,12 @@ use crate::{editor_theme, strings::Text, ui_kit};
 
 use rot_behavior::{fitted_property, PropertyHint, ScriptProperties};
 
+#[path = "script_layout_rows.rs"]
+mod script_layout_rows;
+#[cfg(test)]
+#[path = "script_layout_rows_tests.rs"]
+mod script_layout_rows_tests;
+
 pub(in crate::scene_editor) type Metadata =
     Arc<Result<Option<ScriptProperties>, rot_behavior::Diagnostic>>;
 
@@ -53,9 +59,17 @@ impl ComponentWorkspace {
     }
 
     pub(in crate::scene_editor) fn selected_script_metadata(&self) -> BTreeMap<String, Metadata> {
-        self.draft
+        self.script_metadata(self.draft.as_ref())
+    }
+
+    /// What each of `object`'s asset Scripts declares, by asset id.
+    pub(in crate::scene_editor) fn script_metadata(
+        &self,
+        object: Option<&rot_scene::component_scene::ObjectNode>,
+    ) -> BTreeMap<String, Metadata> {
+        object
             .iter()
-            .flat_map(|draft| &draft.components)
+            .flat_map(|object| &object.components)
             .filter_map(|component| {
                 let Component::Script {
                     binding,
@@ -70,6 +84,30 @@ impl ComponentWorkspace {
                     self.property_metadata(&binding.source_id)?,
                 ))
             })
+            .collect()
+    }
+
+    /// Declarations of the scripts the inspected objects run, for a
+    /// multi-object Inspector.
+    pub(in crate::scene_editor) fn multi_script_metadata(&self) -> BTreeMap<String, Metadata> {
+        let inspected = self.inspected();
+        self.session
+            .scene()
+            .objects
+            .iter()
+            .filter(|object| inspected.contains(&object.id))
+            .flat_map(|object| &object.components)
+            .filter_map(|component| match &component.kind {
+                Component::Script {
+                    binding,
+                    source_kind: Some(ScriptSourceKind::Asset),
+                    ..
+                } => Some(binding.source_id.as_str()),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .filter_map(|id| Some((id.to_owned(), self.property_metadata(id)?)))
             .collect()
     }
 
@@ -132,7 +170,9 @@ impl ReferenceKind {
         }
     }
 
-    fn from_value(value: &PropertyValue) -> Option<(Self, Option<&str>)> {
+    pub(in crate::scene_editor) fn from_value(
+        value: &PropertyValue,
+    ) -> Option<(Self, Option<&str>)> {
         match value {
             PropertyValue::ObjectRef(id) => Some((Self::Object, id.as_deref())),
             PropertyValue::AssetRef(id) => Some((Self::Asset, id.as_deref())),
@@ -345,6 +385,9 @@ pub(in crate::scene_editor) struct Edits {
     pub(in crate::scene_editor) changed: bool,
     pub(in crate::scene_editor) reveal: Option<Reveal>,
     pub(in crate::scene_editor) sound: Option<String>,
+    /// Saved group fields the script no longer declares, as `group.field`,
+    /// left out when the group was written.
+    pub(in crate::scene_editor) dropped: Vec<String>,
 }
 
 /// The declared fields of the Script component `component`, in the order
@@ -362,6 +405,7 @@ pub(in crate::scene_editor) fn controls(
         changed: false,
         reveal: None,
         sound: None,
+        dropped: Vec::new(),
     };
     ui.add_enabled_ui(allow_edits, |ui| {
         if let Some(declared) = declared {
@@ -369,41 +413,33 @@ pub(in crate::scene_editor) fn controls(
             if let Some(warning) = &declared.layout_warning {
                 ui_kit::status_warning(ui, warning).on_hover_text(warning);
             }
-            let rows = declared.rows();
-            let mut rows = rows.as_slice();
-            while let Some(&(field, row)) = rows.first() {
-                let group = row.and_then(|row| row.group);
-                let (Some(group), Some(layout)) = (group, declared.layout.as_ref()) else {
-                    rows = &rows[1..];
-                    if row.is_none_or(|row| declared.shown(row, properties)) {
-                        declared_row(ui, declared, field, row, properties, references, &mut edits);
+            match declared.layout.as_ref() {
+                Some(layout) => script_layout_rows::show(
+                    ui,
+                    component,
+                    declared,
+                    layout,
+                    properties,
+                    &mut |ui: &mut egui::Ui,
+                          field: usize,
+                          row: &rot_behavior::LayoutRow,
+                          properties: &mut BTreeMap<String, PropertyValue>| {
+                        declared_row(
+                            ui,
+                            declared,
+                            field,
+                            Some(row),
+                            properties,
+                            references,
+                            &mut edits,
+                        );
+                    },
+                ),
+                None => {
+                    for field in 0..fields.len() {
+                        declared_row(ui, declared, field, None, properties, references, &mut edits);
                     }
-                    continue;
-                };
-                // A heading owns the rows up to the next heading.
-                let owned = rows
-                    .iter()
-                    .take_while(|(_, row)| row.is_some_and(|row| row.group == Some(group)))
-                    .count();
-                let (members, rest) = rows.split_at(owned);
-                rows = rest;
-                // The group's condition is each member's condition.
-                if row.is_some_and(|row| !declared.shown(row, properties)) {
-                    continue;
                 }
-                let heading = &layout.groups[group];
-                egui::CollapsingHeader::new(egui::RichText::new(&heading.heading).strong())
-                    .id_salt(("script-layout-group", component, &heading.heading))
-                    .default_open(heading.open)
-                    .show(ui, |ui| {
-                        for &(field, row) in members {
-                            if row.is_none_or(|row| declared.shown(row, properties)) {
-                                declared_row(
-                                    ui, declared, field, row, properties, references, &mut edits,
-                                );
-                            }
-                        }
-                    });
             }
             let unused: Vec<_> = properties
                 .iter()
@@ -477,12 +513,19 @@ fn declared_row(
         .map_or_else(|| default.clone(), std::borrow::Cow::into_owned);
     let mut edited = value.clone();
     let tip = row.and_then(|row| row.tip.as_deref());
+    // `read_only = true` in the layout: shown, never edited here.
+    let editable = !declared.read_only(field_index);
     ui.push_id(("declared-property", name), |ui| {
-        ui_kit::with_row_tip(ui, tip, |ui| {
-            field(ui, name, &mut edited, hint, references, edits);
+        ui.add_enabled_ui(editable, |ui| {
+            ui_kit::with_row_tip(ui, tip, |ui| {
+                field(ui, name, &mut edited, hint, references, edits);
+            });
         });
     });
-    if edited != value {
+    if edited != value && editable {
+        edits
+            .dropped
+            .extend(dropped_fields(name, properties.get(name), default));
         if &edited == default {
             properties.remove(name);
         } else {
@@ -490,6 +533,59 @@ fn declared_row(
         }
         edits.changed = true;
     }
+}
+
+/// The saved fields of group `name` its declaration no longer has, as
+/// `name.field`: writing the group leaves them out.
+pub(in crate::scene_editor) fn dropped_fields(
+    name: &str,
+    saved: Option<&PropertyValue>,
+    default: &PropertyValue,
+) -> Vec<String> {
+    match (saved, default) {
+        (Some(PropertyValue::Group(saved)), PropertyValue::Group(declared)) => saved
+            .keys()
+            .filter(|field| !declared.contains_key(*field))
+            .map(|field| format!("{name}.{field}"))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A group: a foldout with each field drawn as it is on its own, in the
+/// order the script declares them.
+fn group_field(
+    ui: &mut egui::Ui,
+    name: &str,
+    fields: &mut BTreeMap<String, PropertyValue>,
+    order: &[String],
+    hints: &BTreeMap<String, PropertyHint>,
+    references: &References<'_>,
+    edits: &mut Edits,
+) {
+    let header = egui::CollapsingHeader::new(name)
+        .id_salt(("script-group", name))
+        .default_open(true)
+        .show(ui, |ui| {
+            for field_name in order {
+                let Some(value) = fields.get_mut(field_name) else {
+                    continue;
+                };
+                ui.push_id(("group-field", field_name), |ui| {
+                    field(
+                        ui,
+                        field_name,
+                        value,
+                        hints.get(field_name),
+                        references,
+                        edits,
+                    );
+                });
+            }
+        });
+    header
+        .header_response
+        .on_hover_text(Text::ScriptGroupTip.plain().replace("{name}", name));
 }
 
 fn unused_value(value: &PropertyValue) -> String {
@@ -509,6 +605,11 @@ fn unused_value(value: &PropertyValue) -> String {
             .keys
             .iter()
             .map(|key| format!("({}, {})", key.time, key.value))
+            .collect::<Vec<_>>()
+            .join(", "),
+        PropertyValue::Group(fields) => fields
+            .iter()
+            .map(|(name, value)| format!("{name}: {}", unused_value(value)))
             .collect::<Vec<_>>()
             .join(", "),
         PropertyValue::ObjectList(entries)
@@ -549,6 +650,9 @@ pub(in crate::scene_editor) fn field(
             ui_kit::property_row_with_label(ui, name, |ui, label| {
                 choice_field(ui, name, text, options).labelled_by(label);
             });
+        }
+        (PropertyValue::Group(fields), Some(PropertyHint::Group { order, hints })) => {
+            group_field(ui, name, fields, order, hints, references, edits);
         }
         (value, _) => plain_field(ui, name, value, references, edits),
     }
@@ -708,7 +812,8 @@ fn plain_field(
                 edits.sound = Some(name.to_owned());
             }
         }
-        PropertyValue::SensorRef(_) => {}
+        // A group draws through its declaration's hint in `field`.
+        PropertyValue::SensorRef(_) | PropertyValue::Group(_) => {}
         PropertyValue::TextList(entries) => list_field(ui, name, entries),
         PropertyValue::NumberList(entries) => number_list_field(ui, name, entries),
         PropertyValue::Curve(curve) => super::script_curve_field::curve_field(ui, name, curve),
@@ -801,7 +906,7 @@ fn reference_list_field(
                 entry.as_deref(),
                 references,
                 false,
-                false,
+                (false, false),
             );
             if let Some(id) = chosen {
                 *entry = id;
@@ -895,8 +1000,29 @@ pub(in crate::scene_editor) fn reference_field(
         current,
         references,
         allow_edit_sound,
-        true,
+        (true, false),
     )
+}
+
+/// A reference field for several objects: `current` is `None` while their
+/// targets differ, which the field shows as Mixed. Returns the pick.
+pub(in crate::scene_editor) fn shared_reference_field(
+    ui: &mut egui::Ui,
+    (name, label): (&str, egui::Id),
+    kind: ReferenceKind,
+    current: Option<Option<&str>>,
+    references: &References<'_>,
+) -> Option<Option<String>> {
+    let (chosen, _, _) = reference_field_with(
+        ui,
+        (name, label),
+        kind,
+        current.flatten(),
+        references,
+        false,
+        (true, current.is_none()),
+    );
+    chosen
 }
 
 /// A reference field; a list row leaves out the kind icon, which its
@@ -909,16 +1035,20 @@ fn reference_field_with(
     current: Option<&str>,
     references: &References<'_>,
     allow_edit_sound: bool,
-    icon: bool,
+    (icon, mixed): (bool, bool),
 ) -> (Option<Option<String>>, Option<Reveal>, bool) {
     let display = current.and_then(|id| references.label(kind, id));
     let missing = current
         .filter(|_| display.is_none())
         .map(|id| format!("{} ({id})", Text::AssetMissing.plain()));
-    let title = display
-        .map(|name| leaf(kind, name))
-        .or(missing.as_deref())
-        .unwrap_or_else(|| kind.empty().plain());
+    let title = if mixed {
+        Text::ComponentMixed.plain()
+    } else {
+        display
+            .map(|name| leaf(kind, name))
+            .or(missing.as_deref())
+            .unwrap_or_else(|| kind.empty().plain())
+    };
     if icon {
         let icon_size = ui_kit::tokens::ICON;
         let (rect, _) =
@@ -971,7 +1101,7 @@ fn reference_field_with(
         .selected_text("")
         .show_ui(ui, |ui| {
             if ui
-                .selectable_label(current.is_none(), kind.empty().plain())
+                .selectable_label(!mixed && current.is_none(), kind.empty().plain())
                 .clicked()
             {
                 chosen = Some(None);
@@ -1063,14 +1193,16 @@ fn drop_reference(
 }
 
 pub(in crate::scene_editor) fn tags(ui: &mut egui::Ui, object: &mut ObjectNode) {
-    ui_kit::property_row(ui, Text::ObjectTags.plain(), |ui| {
+    ui_kit::property_row_with_label(ui, Text::ObjectTags.plain(), |ui, label| {
         let mut added = String::new();
         let width = ui.available_width();
         component_field::text(ui, &mut added, |edit| {
             edit.hint_text(Text::ObjectAddTag.plain())
                 .char_limit(128)
                 .desired_width(width)
-        });
+        })
+        .labelled_by(label)
+        .on_hover_text(Text::ObjectTagsTip.plain());
         let added = added.trim();
         if !added.is_empty() && !object.tags.iter().any(|tag| tag == added) {
             object.tags.push(added.to_owned());
@@ -1248,6 +1380,7 @@ mod tests {
                         changed: false,
                         reveal: None,
                         sound: None,
+                        dropped: Vec::new(),
                     };
                     let audio = Default::default();
                     let references = References {
@@ -1361,6 +1494,7 @@ mod tests {
                         changed: false,
                         reveal: None,
                         sound: None,
+                        dropped: Vec::new(),
                     };
                     field(ui, "stops", value, None, &references, &mut edits);
                 },
@@ -1479,6 +1613,7 @@ mod tests {
                         changed: false,
                         reveal: None,
                         sound: None,
+                        dropped: Vec::new(),
                     };
                     field(ui, "stops", &mut value, None, &references, &mut edits);
                     assert!(!edits.changed);

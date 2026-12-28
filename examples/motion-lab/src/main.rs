@@ -600,6 +600,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
                     .initial_camera
                     .map(|camera| camera.camera_state())
                     .transpose()?,
+                capture_folder: None,
             },
         )
     }
@@ -725,6 +726,7 @@ fn execute_generic(options: Options) -> Result<(), String> {
                 max_frames: options.frames,
                 start_running: false,
                 initial_camera: None,
+                capture_folder: None,
             },
         )
     }

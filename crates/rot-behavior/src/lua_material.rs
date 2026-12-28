@@ -121,16 +121,13 @@ fn parameter_names(material: &OpaqueMaterial) -> impl Iterator<Item = &str> {
 }
 
 /// How many numbers a shader parameter holds: 1 for a graph's Float
-/// parameters, and for a surface shader the size its `surface` function
+/// parameters, 3 for its Color parameters, and for a surface shader the size its `surface` function
 /// declares (`f32` or `vecN<f32>`). None when the material has no such
 /// parameter.
 fn parameter_lanes(material: &OpaqueMaterial, name: &str) -> Option<usize> {
     if let Some(graph) = &material.material_graph {
-        if graph
-            .scalar_parameters()
-            .any(|(parameter, _)| parameter == name)
-        {
-            return Some(1);
+        if let Some((_, parameter)) = graph.parameters().find(|(parameter, _)| *parameter == name) {
+            return Some(parameter.lanes());
         }
     }
     if !material.shader_parameters.contains_key(name) {
@@ -332,9 +329,9 @@ fn read_value(lua: &Lua, material: &OpaqueMaterial, name: &str) -> mlua::Result<
                 .or_else(|| {
                     material.material_graph.as_ref().and_then(|graph| {
                         graph
-                            .scalar_parameters()
+                            .parameters()
                             .find(|(parameter, _)| *parameter == name)
-                            .map(|(_, value)| [value, 0.0, 0.0, 0.0])
+                            .map(|(_, parameter)| parameter.default)
                     })
                 })
                 .unwrap_or_default();

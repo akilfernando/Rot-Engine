@@ -326,14 +326,13 @@ fn a_variant_draft_changes_values_only_and_names_its_base() {
     let library = project();
     let mut draft = ComponentSession::prefab_draft(file(&library, "red-guard"));
     draft.set_variant_base_name("Guard");
-    let expected = "A Prefab Variant can change values only. Open Guard to add or remove objects or components.";
-    // A new component on a part.
+    let expected = "A Prefab Variant cannot add or remove child objects. Open Guard for that.";
+    // A new component on a part is a change the variant records (P5B-231).
     let mut root = named(draft.scene(), "Red Guard").clone();
     let mut extra = root.components[0].clone();
     extra.id = "another".into();
     root.components.push(extra);
-    let error = draft.put_object(0, root).unwrap_err().to_string();
-    assert!(error.contains(expected), "{error}");
+    draft.detached_copy().put_object(0, root).unwrap();
     // A new child object.
     let mut child = named(draft.scene(), "right").clone();
     child.id = "added".into();

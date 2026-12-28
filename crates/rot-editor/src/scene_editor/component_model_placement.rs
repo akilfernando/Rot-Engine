@@ -92,9 +92,11 @@ impl ComponentWorkspace {
                 .unwrap_or(asset)
         });
         let mut objects = Vec::with_capacity(model.nodes.len() + 1);
+        // A model's own first clip, else its first retargeted copy.
         let animation = model
-            .clips
-            .values()
+            .own_clips()
+            .chain(model.clips.iter())
+            .map(|(_, clip)| clip)
             .next()
             .map(|clip| {
                 if store.clip(&clip.id).is_none() {
@@ -291,6 +293,7 @@ impl ComponentWorkspace {
                         priority: 0,
                         output: None,
                         post_processing: Default::default(),
+                        hidden_layers: 0,
                     },
                 });
             }

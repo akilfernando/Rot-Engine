@@ -51,7 +51,9 @@ pub(super) fn affected_objects<'a>(
             | SceneChange::Material { .. }
             | SceneChange::Source { .. }
             | SceneChange::ShadowDistance(_)
-            | SceneChange::Wind(_) => {}
+            | SceneChange::Wind(_)
+            | SceneChange::BakedLighting(_)
+            | SceneChange::LightmapTexelsPerMetre(_) => {}
         }
     }
     let additional = seen.len() - ids.len();

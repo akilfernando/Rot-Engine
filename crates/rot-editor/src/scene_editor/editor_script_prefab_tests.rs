@@ -211,8 +211,8 @@ fn applying_to_a_prefab_the_run_did_not_save_needs_overwrite() {
 /// leaves the CSV as it was.
 #[test]
 fn the_sample_save_kit_saves_a_prefab_and_a_csv() {
-    let sample = include_str!("../../../../examples/rot-yard/Editor/save_kit.lua");
-    let (_folder, root, mut editor) = project(&[("save_kit.lua", sample)]);
+    let sample = super::tests::sample_script("save_kit.lua");
+    let (_folder, root, mut editor) = project(&[("save_kit.lua", &sample)]);
     let objects = editor.session.scene().objects.clone();
     editor.selection = [objects[0].id.clone(), objects[1].id.clone()]
         .into_iter()

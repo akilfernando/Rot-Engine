@@ -1,0 +1,75 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "marker",
+    "objects": [
+      {
+        "id": "marker",
+        "name": "Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [],
+        "tags": [
+          "level"
+        ]
+      },
+      {
+        "id": "marker-disc",
+        "name": "Disc",
+        "enabled": true,
+        "parent": "marker",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.6,
+            0.1,
+            0.6
+          ]
+        },
+        "components": [
+          {
+            "id": "marker-disc-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.95,
+              0.8,
+              0.2,
+              1
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

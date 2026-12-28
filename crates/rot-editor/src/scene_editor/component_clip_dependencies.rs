@@ -12,9 +12,15 @@ pub(super) fn validate(clip: &ObjectClip) -> Result<(), String> {
         .iter()
         .map(|object| object.id.as_str())
         .collect();
+    let components: HashSet<_> = clip
+        .objects()
+        .iter()
+        .flat_map(|object| &object.components)
+        .map(|component| component.id.as_str())
+        .collect();
     for object in clip.objects() {
         for component in &object.components {
-            if let Some(dependency) = unsupported(&component.kind, &ids) {
+            if let Some(dependency) = unsupported(&component.kind, &ids, &components) {
                 let summary = Text::ObjectPasteBlocked
                     .plain()
                     .replace("{name}", &object.name);
@@ -25,7 +31,11 @@ pub(super) fn validate(clip: &ObjectClip) -> Result<(), String> {
     Ok(())
 }
 
-fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
+fn unsupported(
+    component: &Component,
+    ids: &HashSet<&str>,
+    components: &HashSet<&str>,
+) -> Option<String> {
     let outside = |id: &str, field: Text| {
         (!ids.contains(id)).then(|| {
             Text::ObjectPasteExternalReference
@@ -103,6 +113,18 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
                     view.look_at_target()
                         .and_then(|id| outside(id, Text::CameraLookAt))
                 })
+                .or_else(|| {
+                    view.follow_2d_target()
+                        .and_then(|id| outside(id, Text::CameraFollowTarget))
+                })
+                .or_else(|| {
+                    view.path_objects()
+                        .find_map(|id| outside(id, Text::CameraPath))
+                })
+                .or_else(|| {
+                    view.confine_object()
+                        .and_then(|id| outside(id, Text::CameraConfineTo))
+                })
         }
         Component::Animator { .. } => Some(remove(Text::ComponentAnimator)),
         Component::Script { .. } => Some(remove(Text::ComponentScript)),
@@ -131,7 +153,26 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
             (&ik.pole, Text::TwoBoneIkPole),
         ]
         .into_iter()
+        .chain(
+            ik.stick_to_ground
+                .iter()
+                .map(|ground| (&ground.hips, Text::TwoBoneIkHips)),
+        )
         .find_map(|(id, field)| id.as_deref().and_then(|id| outside(id, field))),
+        Component::LookAt(look) => look
+            .target
+            .as_deref()
+            .and_then(|id| outside(id, Text::LookAtTarget)),
+        Component::CameraArea(area) => area
+            .target
+            .as_deref()
+            .and_then(|id| outside(id, Text::CameraAreaTarget))
+            .or_else(|| {
+                area.camera
+                    .as_deref()
+                    .filter(|id| !components.contains(id))
+                    .map(|id| clear(id, Text::CameraAreaCamera))
+            }),
         Component::Vehicle(vehicle) => vehicle.wheels.iter().find_map(|wheel| {
             wheel
                 .object
@@ -142,7 +183,10 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         | Component::KeepAcrossScenes
         | Component::AudioReverbZone(_)
         | Component::PostProcessVolume(_)
+        | Component::ForceVolume(_)
         | Component::AnimationPlayer(_)
+        | Component::Path(_)
+        | Component::TargetGroup(_)
         | Component::UiCanvas(_)
         | Component::UiRect(_)
         | Component::UiText(_)
@@ -163,6 +207,7 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         | Component::TrailRenderer(_)
         | Component::Timeline(_)
         | Component::LightProbe(_)
+        | Component::LightProbeVolume(_)
         | Component::UiLayout(_)
         | Component::UiDropdown(_)
         | Component::Light { .. }

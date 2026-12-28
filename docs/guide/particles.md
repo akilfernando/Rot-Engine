@@ -11,8 +11,15 @@ rain and similar effects.
    sparks while it is selected.
 3. In its **Particle System**, open **Main**, **Emission** and **Shape** to
    see how fast, how many and in which cone the sparks leave.
-4. Open **Collision**. **Collide With World** is on, so in Play the sparks
-   bounce on **Floor** with the **Bounce** and **Lifetime Loss** shown.
+4. Open **Size over Lifetime**. **Size Curve** is on, so each drop swells
+   just after it leaves and shrinks as it falls. Click the **Size
+   Multiplier** strip to open the curve editor.
+5. Open **Collision**. **Collide With World** is on, so the drops bounce
+   on **Floor** with the **Bounce** and **Lifetime Loss** shown, in Play
+   and in the Scene preview.
+6. Press **Play**. The `floor-hits.lua` script on **Fountain** counts the
+   drops that hit **Floor** in `on_particle_hit` and shows the count in
+   the top left.
 
 ## Look at the brazier
 
@@ -55,7 +62,12 @@ Python standard library.
    follows the object's axes in Local space and the world's in World.
 2. In **Emission**, set a rate or add timed bursts. Choose a cone, sphere
    or box in **Shape**. Use **Color over Lifetime** and **Size over Lifetime**
-   to fade particles or change their size.
+   to fade particles or change their size. For more than a start and end
+   size, turn on **Size Curve** and shape the **Size Multiplier** curve:
+   time runs from 0 at a particle's birth to 1 at the end of its life, and
+   the value multiplies **Start Size**. Drag a key, double-click to add one,
+   or pick a **Preset**. While the curve is on, the start and end sizes
+   are not used. The curve sets the size particles collide with too.
 3. In **Renderer**, choose Alpha or Additive blending and an optional
    Base Color texture. With the default texture setting, particles render
    as soft billboards.
@@ -75,14 +87,18 @@ Python standard library.
      when its particle dies. In Local space trails move with the object;
      in World space they stay where the particle was.
 4. To make particles land on the level, open **Collision** and turn on
-   **Collide With World**. In Play they hit solid colliders: **Bounce** is
+   **Collide With World**. They hit solid colliders: **Bounce** is
    the share of speed kept after a hit, and **Lifetime Loss** the share of
    a particle's life each hit costs, so 1 ends it on contact. **Radius
    Scale** is the share of a particle's drawn size that collides: at 1 its
    edge rests on the surface, at 0 its centre does. Triggers do
-   not stop particles, and the Scene preview does not collide. The
+   not stop particles. The Scene preview collides as Play does, with the
+   scene's colliders where the scene places them; it builds them again
+   when a collider or a transform changes. To react to hits in a script,
+   define `on_particle_hit` in a script on the system's object; see the
+   [Particle System API](../LUA-API.md#particle-system). The
    [fountain sample](../../examples/content/particle-collision/fountain.scene.json)
-   bounces sparks on a floor.
+   bounces drops on a floor and counts them.
 5. To make particles wander, open **Noise** and turn on **Use Noise**.
    Particles drift through a smooth, swirling field on top of their own
    motion: **Strength** is about how fast it pushes them, in units per
@@ -94,7 +110,7 @@ Python standard library.
    and choose **Add Sub Emitter**. **Target** is an object; its first
    enabled Particle System emits **Count** particles from its own shape,
    placed where the particle died (**Trigger** **Death**) or hit a
-   collider (**Trigger** **Collision**, in Play only). Nothing carries
+   collider (**Trigger** **Collision**). Nothing carries
    over from the particle: the target's settings decide speed, color and
    size, so turn off its **Play on Start** and set its rate to 0 to have it
    emit only then. A system has up to four sub emitters. A system cannot
@@ -161,10 +177,16 @@ landing_dust:emit(14)
 
 ## Limits
 
-- Particles collide only in Play. The Scene preview passes through
-  surfaces, and triggers do not stop particles.
-- There is no sphere cast for collision and no callback when a particle
-  hits or dies.
+- Triggers do not stop particles. The Scene preview's colliders stay
+  where the scene places them, so bodies that move in Play do not move
+  in the preview.
+- Collision casts a ray along each particle's step; there is no sphere
+  cast, so a particle that grows while resting sinks into the surface.
+- A scene delivers at most 4,096 `on_particle_hit` calls a tick; the
+  Console says once when more were dropped. There is no callback when a
+  particle dies.
+- **Size Curve** shapes size only; speed, rotation, colour and noise have
+  no curves, and there is no random value between two curves.
 - Sub emitters fire on death and collision, not on birth, and pass no
   velocity, color or size on. In a scene, at most 4,096 deaths and hits
   a tick fire them; the Console says once when more were left out.

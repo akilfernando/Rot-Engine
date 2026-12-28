@@ -9,7 +9,7 @@ use rot_scene::{BehaviorBinding, BindingTarget};
 use crate::physics::tests::{base_scene, box_object};
 use crate::{Engine, Limits, Runtime};
 
-fn scene_with(text: &str) -> ComponentScene {
+pub(crate) fn scene_with(text: &str) -> ComponentScene {
     let mut scene = base_scene();
     let mut object = box_object("dj", [0.0; 3], [0.5; 3], None);
     object

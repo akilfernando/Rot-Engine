@@ -110,7 +110,8 @@ finished image. They apply to Surface HDR scenes in the Lit view.
 - **Chromatic Aberration** draws red and blue apart towards the edges of
   the view, from 0 to 1. The centre is unchanged.
 
-The image is finished in this order: depth of field, then
+The image is finished in this order: [TAA](#anti-aliasing) when it is
+chosen; depth of field, then
 [motion blur](#motion-blur); chromatic aberration as the scene
 image is read; ambient occlusion, bloom and exposure; **Temperature**,
 **Tint**, **Contrast** and **Saturation**; the tonemapper; **Vignette**;
@@ -140,7 +141,8 @@ seconds; the HUD text keeps its colour.
 ## Motion blur
 
 **Motion Blur** under **Post-Processing** blurs the Game view along the
-camera's motion when it turns or moves fast.
+camera's motion when it turns or moves fast, and along an object's own
+motion when it moves.
 
 - **Motion Blur** is the strength, from 0 to 1. At 1 each pixel is blurred
   over the distance it moved on screen in one 1/60 s tick of game time; at
@@ -157,11 +159,22 @@ Preview, the material preview and render textures stay sharp, and so does
 a game that is paused, by the editor or by its own Game UI, or stepped a
 frame at a time.
 
-Only the camera's motion blurs. Each pixel is traced back through its depth
-to where the camera saw it on the previous tick, so an object moving past a
-still camera stays sharp. An object the camera follows, such as a player
-character, smears while the camera turns, even though it stays in the same
-place on screen.
+An object that moved since the previous tick blurs along its own path on
+screen, so a car passing a still camera blurs and a player character the
+camera follows stays sharp. A skinned character also blurs by its bones,
+so a swinging arm blurs while the body stands still. Everything else blurs
+with the camera: each pixel is traced back through its depth to where the
+camera saw it on the previous tick.
+
+These blur only with the camera: transparent objects, particles, sprites,
+water, Foliage swaying in the wind and materials whose shader moves
+vertices. A moving object blurs within its own outline: its edges fade
+into what is behind it, but the blur does not spread past them.
+
+An object has nothing to blur against on the tick it appears: when it is
+spawned, enabled again, or moved more than 10 m in one tick, as by a
+teleport. It is sharp for that frame and blurs from the next. Moves of up
+to 10 m a tick, 600 m a second, count as motion.
 
 The blur follows game time, not the frame rate: the same tick always draws
 the same blur, and a frame drawn two ticks after the last blurs by the
@@ -177,7 +190,11 @@ motion of one. The blur starts again, with one sharp frame, when:
 A jump of the same camera, such as a teleport, is not detected and blurs
 across the jump for one frame.
 
-Motion blur runs after depth of field and before exposure and bloom. It is
+Motion blur runs after depth of field and before exposure and bloom. The
+Frame Debugger shows the objects that moved in a **Velocity** pass after
+the scene: red for motion across the screen, green for motion up or down,
+and black where the camera's motion is used. The pass is drawn only on a
+frame where something moved. It is
 set like any other post-processing value: in **Edit → Scene Display**, in a
 Post Process Volume's or a camera's **Own** rows (a volume blends
 **Motion Blur** by weight and switches **Motion Blur Quality** at half
@@ -189,7 +206,73 @@ weight), and from a script with
 Open [Turn](../../examples/content/graded-look/turn.scene.json) in the
 graded look sample and enter Play. The camera swings from side to side
 across the hall; the pillars blur as it passes the middle and are sharp
-again as it stops at each end.
+again as it stops at each end. In
+[Moving](../../examples/content/graded-look/moving.scene.json) the camera
+holds still and a block slides across the hall: the block blurs as it
+passes the middle, and the pillars stay sharp.
+
+## Anti-aliasing
+
+**Anti-Aliasing** under **Post-Processing** smooths the stepped edges of
+slanted and thin shapes.
+
+- **MSAA 4×**, the default, and **MSAA 2×** take 4 or 2 samples of each
+  pixel's edges. A quality level's anti-aliasing samples limit them; see
+  [quality levels](play-and-build.md#package-the-game-on-linux-or-windows).
+- **FXAA** smooths edges in one pass over the finished image. It is the
+  cheapest, and it softens fine detail.
+- **TAA** takes one sample of each pixel, moves the camera by a different
+  fraction of a pixel each frame and blends each frame with the ones
+  before it.
+- **Off** takes one sample with no smoothing.
+
+When the camera and the scene hold still, as in Edit mode or a paused
+game, TAA averages 8 frames, each moved within the pixel, and then holds
+that image: the view stops redrawing, and a redraw shows the same pixels.
+Still edges then come close to MSAA 4×. While the camera moves or game
+time passes, each new frame makes up about a tenth of the blend. The frames before it are traced back
+through each pixel's depth to where the camera saw them, and kept within
+the colours around the pixel so they do not smear. On the first frame of
+each tick, the pixels of an object that moved, and those just outside its
+edge, are traced back along the object's own path instead, so it leaves
+no trail behind it. This covers the same objects as motion blur does, and
+an object that was spawned, enabled again or moved more than 10 m in one
+tick is traced through depth for that frame.
+
+TAA starts again, with one frame without anti-aliasing, when:
+
+- the view draws another camera;
+- another scene is loaded;
+- game time goes back, as on **Reset**;
+- more than 0.1 s of game time passes between two frames;
+- the camera's projection or the view's size changes;
+- the view is new.
+
+TAA draws in the Game view, in each split-screen view and in a built game,
+for Surface HDR scenes in the Lit view. The Scene view, Camera Preview, the
+material preview, render textures and a `viewport_screenshot` of the Game
+view drawn offscreen (`offscreen_game`) draw FXAA in its place, so they
+look the same every time. A screenshot of the Game view on screen shows
+the image it displays. The Frame Debugger names the pass **Temporal AA**;
+it runs before depth of field.
+
+What TAA does not do yet:
+
+- Transparent objects, particles, sprites, water, Foliage swaying in the
+  wind and materials whose shader moves vertices are traced through depth
+  alone, so they can leave a faint trail or soften while they move.
+- Details thinner than half a pixel can fade or flicker while the camera
+  moves, and moving edges are a little softer than still ones.
+- It is one choice for the whole scene: quality levels and cameras cannot
+  choose it, and it cannot be combined with MSAA.
+
+Set it like the other choices: in **Edit → Scene Display**, from a script
+with `host.post.set({ anti_aliasing = "taa" })`, or from an AI app with
+`anti_aliasing` `taa` in `post_process` through `scene_display_set`. Post
+Process Volumes and a camera's **Own** rows do not change anti-aliasing.
+The [graphics settings sample](../../examples/content/graphics-settings/README.md)
+has an **Anti-Aliasing** button that steps through all five choices in
+Play.
 
 ## Post Process Volumes
 
@@ -210,6 +293,13 @@ the Scene view.
 - Below these is one row for each post-processing value, with the Scene
   Display labels. Tick a row's **Override** checkbox to set that value
   inside the volume. Values left unticked keep the scene's own.
+- **Screen Color Shader**, below the rows, gives the volume a shader of
+  its own, written and applied as in Scene Display. While the camera is
+  inside the box, or anywhere for a Global volume, it replaces the scene's
+  shader. Inside several volumes with one, the highest **Priority** wins
+  (a local volume over a Global one at the same Priority). The shader
+  switches at the box's edge: it does not blend or fade with **Blend
+  Distance** or **Weight**, though a Weight of 0 turns it off.
 
 Numbers blend by distance and Weight. An effect a volume turns on, such as
 **Bloom**, fades in from no strength; one it turns off fades out. The
@@ -226,7 +316,8 @@ the scene's settings and over values a script set with `host.post.set`.
 AI apps add a volume with `scene_components_edit` as type
 `post_process_volume`, with `overrides` shaped like `post_process`, for
 example `{"grading": {"saturation": 0.2}}`; a name or value that is not
-allowed is refused by name.
+allowed is refused by name. `overrides` may also hold `screen_color`, the
+volume's WGSL source, checked as `scene_display_set` checks the scene's.
 
 Open the [post volumes sample](../../examples/content/post-volumes/courtyard.scene.json)
 as a project and enter Play. The camera walks from a sunlit courtyard into
@@ -245,14 +336,18 @@ split screen, or a cutscene camera.
 - **Own** shows the same rows as a Post Process Volume. Tick a row's
   **Override** checkbox to set that value for this camera. Unticked values
   still follow the scene and the volumes the camera stands in.
+- Under **Own**, **Screen Color Shader** gives the camera a shader of its
+  own in place of the scene's and any volume's. Without one, the camera
+  draws the scene's shader, or that of the volume it is in. **Off** draws
+  no shader.
 
 Each view is finished in this order: the scene's settings, then values a
 script set, then the volumes at the camera, then the camera's own ticked
 values at full strength. **Anti-Aliasing** and the **Lookup Table** image
 are set for the whole scene. A render texture camera does not draw
-**Lookup Strength**, **Film Grain**, **Chromatic Aberration** or
-**Motion Blur**; the
-Inspector names any of these you tick on such a camera.
+**Lookup Strength**, **Film Grain**, **Chromatic Aberration**,
+**Motion Blur** or a Screen Color Shader; the
+Inspector names any of these you set on such a camera.
 
 The choice applies in the Game view, each split-screen view, each render
 texture, Camera Preview (for the selected camera), Play and a built game.
@@ -262,7 +357,7 @@ the camera ticks also holds against `host.post.set` fades.
 
 AI apps set `post_processing` on a `camera` through `scene_components_edit`:
 `"off"`, or `{"own": {"grading": {"saturation": 0}}}` shaped like a
-volume's `overrides`. An anti-aliasing or lookup texture value is refused
+volume's `overrides`, with the camera's own shader in `own.screen_color`. An anti-aliasing or lookup texture value is refused
 by name. A `replace` that leaves `post_processing` out keeps it; send
 `"scene"` to go back.
 
@@ -281,7 +376,31 @@ Open **Edit → Scene Display → Screen Color Shader**. The WGSL function
 receives the tonemapped RGB color and screen UV coordinates. It returns
 the RGB color for that pixel. The editor starts with an identity function
 you can edit. Source is limited to 8 KiB and one straight-line
-`screen_color` function with `let` statements and a `return`.
+`screen_color` function with `let` statements and a `return`. Branches,
+loops and helper functions are for material shaders only.
+
+Add a third argument, `time: f32`, to read the seconds of game time. In
+Edit, time holds still unless **Animate Materials** is ticked in the
+Scene view. Call `scene_color(uv)` to read the tonemapped scene at another
+point, for a blur or an outline. A point past the edge reads the edge
+pixel. A shader may call `scene_color` at most 16 times.
+
+Call `scene_depth(uv)` for the distance in metres from the camera to
+what is drawn at a point, along the camera's view direction, and
+`scene_position(uv)` for its world position. Use them for distance fog,
+an outline where the distance jumps, or bands across the ground. The sky
+reads the camera's far distance: **Far Clip**, or 100,000 m for a camera
+with no far limit. Both work with anti-aliasing, at any render scale,
+with an orthographic camera and on Legacy SDR. `scene_color`,
+`scene_depth` and `scene_position` may be called 16 times in all; a
+shader that reads depth and calls them more is refused at the
+seventeenth call. Only a shader that reads depth makes the view keep its
+depth for it, so other shaders cost what they did before.
+
+A camera or a Post Process Volume can have a shader of its own: see
+[Post Process Volumes](#post-process-volumes) and
+[A camera's own post-processing](#a-cameras-own-post-processing). A
+render texture draws no Screen Color Shader.
 
 Choose **Compile and Apply** or press Ctrl+Enter in the source field.
 Enter inserts a new line and Tab moves to the next control. A compiler
@@ -295,6 +414,18 @@ as a project to see a cool and warm split across an empty backdrop. Use
 **Next View** in the sample game to switch to the scene with the default
 color. The gold HUD badge keeps its color in both. The WGSL
 source also appears in [screen-color.wgsl](../../examples/content/screen-color.wgsl).
+Open `outline.scene.json` in the same project for an outline: the shader
+reads `scene_color` two pixels to each side, draws a line where the
+brightness changes, and pulses it with `time`. Tick **Animate Materials**
+to see it pulse in the Scene view; the Game view pulses in Play.
+
+Open `depth.scene.json` in the same project for depth. The Game view is
+split in two. The left camera draws the scene's shader, which fades the
+far pillars into haze with `scene_depth`. The right camera, **Outline
+Camera**, has a shader of its own under **Post-Processing → Own → Screen
+Color Shader**. It darkens the scene, draws a cyan line where the
+distance jumps and marks height bands with `scene_position`. The Scene
+view in Edit draws the scene's shader only.
 
 ## Reflect a room with a Reflection Probe
 
@@ -354,6 +485,92 @@ Workshop](../../examples/content/beacon-workshop/README.md) the cart loses
 the blue sky fill and picks up the kiln’s amber glow as it rolls through
 the doorway. AI apps bake with `scene_light_probe_bake`.
 
+## Fill a room with a Light Probe Volume
+
+One Light Probe gives everything inside its radius the same light. A Light
+Probe Volume stores light at a grid of probes in a box, so an object moving
+through the room brightens near a glowing window and dims in a far corner.
+
+1. Put an empty object over the room and choose **Add Component → Light
+   Probe Volume**. Set **Size** to cover the room; the object's transform
+   places, turns and scales the box.
+2. Set **Probes** along X, Y and Z: 2 to 8 each, at most 256 in all. The
+   probes sit on the box's corners and are evenly spaced between them.
+3. **Blend Distance** is how far outside the box its light fades out.
+   **Intensity** scales the baked light.
+4. In Edit mode, choose **Bake from Scene**, or **Tools → Bake All Light
+   Probes**. The bake shows its progress and **Cancel**, and is one Undo
+   step.
+
+An unbaked volume lights nothing, and **Lighting** says *Not baked*. The
+bake writes one file under `Assets/BakedLighting`; keep it in the project.
+Build includes it. If the file is missing or damaged, the Inspector says so
+and the volume lights nothing until you bake again. A probe inside solid
+Static scenery is skipped, not baked black; **Lighting** counts them, and
+the probes around it light that part of the box. When the scenery, a light
+or the box changes, the Scene view shows *Light probes: Out of date*.
+
+Each object takes the blend of the 8 probes around the centre of its
+bounds, by its distance from each along each axis. Outside the box it fades
+to single Light Probes or the sky over the blend distance. Inside a single
+Light Probe's radius that probe's light wins, so you can still mark a small
+spot. A large object takes one blend for its whole surface. In Beacon
+Workshop the cart warms by the furnace window and dims again as it reaches
+the east wall.
+
+## Bake lighting
+
+Static scenery can store its soft light: how much sky reaches each part of
+a surface and the light that bounces once off nearby surfaces. Corners and
+undersides darken, a shelf casts a soft shadow on the wall under it, and a
+wall lit red tints the floor beside it.
+
+1. Tick **Static** on the Mesh Renderer of every wall, floor and fixture
+   that never moves.
+2. Open **Tools** and set **Texels per Metre** under **Bake Lighting**: how
+   many lightmap texels cover each metre of scenery (8 unless you change
+   it, from 1 to 64). The line under it shows the bake's size in texels.
+   More texels give sharper shadow edges and take longer to bake.
+3. In Edit mode, choose **Tools → Bake Lighting**. The Scene view shows the
+   progress and **Cancel Bake**. The result is one Undo step; Undo keeps
+   the baked file, and built games ship it.
+
+**What is baked.** Sky light and one bounce of the scene's lights and
+glowing surfaces on Static Mesh Renderers with metallic and roughness
+materials. On those objects it replaces the sky's and the Light Probes'
+soft light. **What stays real-time.** Direct light, shadows and
+reflections on everything, and all of the light on moving objects, skinned
+meshes, foliage, terrain and the farther levels of a mesh with levels of
+detail. The scene's even **Ambient light** colour is not baked and still
+adds to everything; a scene without a sky bakes only the bounce.
+
+**Flat faces bake per texel; round ones per vertex.** Each flat face of a
+mesh (a cube's sides, a wall, a floor, a stair tread) gets its own patch of
+the lightmap, so its light changes across the face. A rounded surface
+whose triangles share vertices, such as a sphere or a cylinder's side,
+keeps the light at its vertices and blends it across each triangle. The
+Console says how many renderers baked per vertex only. A single face
+longer than 2,048 texels at the setting also bakes per vertex; lower
+**Texels per Metre** or split the piece.
+
+**Size limit.** One bake holds at most 4,194,304 lightmap texels. A larger
+bake is refused with its size; lower **Texels per Metre**.
+
+Screen-space ambient occlusion still darkens the image on top of the bake.
+
+When a Static object, its mesh or material, a light, the sky or **Texels
+per Metre** changes, the Scene view shows *Baked lighting: Out of date* and
+keeps drawing the old bake until you bake again. An object whose mesh now
+has a different number of vertices goes back to real-time light, and the
+Console says so. A bake made before lightmaps draws per vertex until you
+bake again.
+
+Bake Light Probes after lighting. A probe captures the room as it draws, so
+it sees the baked light on the scenery, and moving objects then match it.
+AI apps bake with `scene_lighting_bake`; its result reports
+`texels_per_metre`, `lightmap_texels` and `per_vertex_renderers`. The
+setting is the scene file's `lightmap_texels_per_metre`.
+
 ## Make a moving stripe with a material graph
 
 Open **Edit Material…**, expand **Surface Shader**, and choose **Edit Graph…**.
@@ -370,6 +587,12 @@ results and pass the sum through **Fract**. Connect that value to **Step**
 with an edge of 0.5. Connect Step to the **Weight** of **Mix**, and connect
 charcoal and amber **Color** nodes to Mix’s **A** and **B**. Connect Mix
 to **Output**. **Apply Graph** updates the material in one Undo step.
+
+A **Color** node also has a **Parameter Name**. With a name, the colour
+shows under **Shader Parameters** as a colour picker, and a Material
+Instance can override it by that name. A graph exposes at most four Float
+and Color parameters in all; each takes one slot, in the order of their
+names. Clear the name to make the colour a constant again.
 Escape cancels the graph draft. If Apply finds a missing or circular wire,
 check the node and input named in the message.
 
@@ -381,7 +604,8 @@ parameter values. Graphs render in Surface HDR.
 
 ### Pulse and fade
 
-**Add Node…** groups nodes under **Sources**, **Maths** and **Texture**.
+**Add Node…** groups nodes under **Sources**, **Maths**, **Noise**,
+**Normals** and **Texture**.
 For a glow that pulses once a second, connect **Time** to **Sine**. Sine
 counts in turns, so 1 is a full cycle, and it runs from −1 to 1. Multiply
 the result by a **Float** of 0.5 and add 0.5 to get 0 to 1, then use it
@@ -405,6 +629,16 @@ to **Output** **Emission**. For a dissolve, set **Alpha Mode** to
 **Opacity**. The **Add Node…** list scrolls when it is taller than the
 window.
 
+For a pattern without a texture, add **Gradient Noise** or **Voronoi**
+from **Noise**. Gradient Noise is smooth hills and hollows from 0 to 1.
+Voronoi is the distance to the nearest of points scattered one to each
+cell, 0 at a point and at most 1, so it draws rounded cells. Their **U**
+and **V** inputs read **Mesh UV** until connected, and **Scale** sets how
+many features fit across one unit of U or V: 8 fits about eight across the
+mesh. To scroll the pattern, **Add** **Time** to **UV U** and connect the
+sum to **U**. Both run in **Vertex Offset**, and Node Preview shows the
+values the shader draws.
+
 To scroll a texture, add **Sample Texture**. In its settings, **Slot**
 chooses the material's **Texture A** or **Texture B**. **Channel**
 chooses **RGB** for a Color, or **R**, **G**, **B** or **A** for one Float.
@@ -417,9 +651,15 @@ parameters shows a picker and a **Linear data** tick for each slot the
 graph samples. An empty slot reads white. A material with terrain layers
 cannot sample a texture, because the layers use the same slots.
 
-**Output** has six inputs. **Color** is the base colour and must be
+**Output** has seven inputs. **Color** is the base colour and must be
 connected. **Emission** takes a Color of light added on top of the lit
-surface; **Roughness**, **Metallic** and **Opacity** take Floats. An input
+surface; **Roughness**, **Metallic** and **Opacity** take Floats. **Normal**
+takes a Color read as a normal map texel is: red tilts toward +U, green
+toward the top of a texture on the surface (where V is 0) and blue is
+straight out, each 0 to 1 with 0.5 for no tilt, so (0.5, 0.5, 1) leaves
+the surface as it is. It tilts the normal on top of
+the material's **Normal** map, using the mesh's tangents; on a mesh without
+them it has no effect. **Base Color** cannot feed it. An input
 left on **Material value** keeps what the material's own settings give.
 Opacity fades the surface when **Alpha Mode** is **Blend** and cuts holes
 below **Alpha Cutoff** when it is **Mask**, in the surface and its shadow;
@@ -431,7 +671,36 @@ glow over the lit belt. Emission, Roughness and Metallic have no effect on
 an **Unlit** material. **Vertex Offset** takes a Color read as X, Y and Z:
 the metres each vertex moves in world space, each held within 1 m, with
 its shadow. Its nodes run for each vertex, so **Base Color**, **Sample
-Texture** and **Fresnel** cannot feed it; **Apply Graph** names the node.
+Texture**, **Fresnel** and **Normal From Height** cannot feed it; **Apply
+Graph** names the node.
+
+### Ripples and bumps
+
+**Normal From Height**, under **Normals**, lights a flat surface as if it
+had ripples, dents or bumps, without changing its shape, outline or
+shadow. Connect a Float to its **Height** and the node to **Output**
+**Normal**. It reads Height again a small step along +U and along +V and
+tilts the normal by how quickly Height rises, away from the rise.
+**Strength** scales the tilt; while it is unconnected the node uses
+**Default Strength**, 1. A negative Strength turns bumps into dents. A
+Height that reads **UV U**, **UV V** or a node on **Mesh UV** rises per
+unit of UV, and one that reads **World X**, **Y** or **Z** rises per
+metre along the surface. **Time**, **Fresnel** and fixed values are read
+once, so they move the height without tilting it.
+
+For ripples on water, **Multiply** **Time** by a slow speed, **Add**
+**World X**, and connect the sum to the **U** of a **Gradient Noise** with
+**World Z** on its **V**. Use the noise as the Height with **Scale** 7
+and a Strength of about 0.08. For cobbles, pass a **Voronoi** through
+**Smoothstep** and **One Minus** so that each cell is a raised stone, and
+use the same Smoothstep as the **Weight** of a **Mix** from a stone colour
+to a mortar colour. A high Strength on a steep slope tilts the normal away
+from the light and shows dark spots; lower the Strength or the Scale. The
+puddle and the cobbled patch in Belt Crossing are built this way.
+
+Normal From Height cannot be used in **Vertex Offset**, and its Height
+cannot use another Normal From Height; **Apply Graph** names the node.
+The mesh needs tangents, as for **Output** **Normal**.
 
 ### See a node's output
 
@@ -467,6 +736,61 @@ and any texture slot notes, or an `error` naming the node and input that
 stop it. Compare the scene session and revision across pages before making
 a guarded edit.
 
+### Reuse nodes with a function
+
+A Material Function file holds a group of nodes with named inputs and one
+output, so several materials can use the same chain. In **Assets**, choose
+**Create → Material Function…**, or right-click a folder and choose
+**Material Function…**. Name it; the file is `<name>.matfn.json`.
+
+In a material graph, **Add Node…** lists the project's functions under
+**Functions**. The card takes the file's name and has one input per named
+input; connect them like any other input. Select the card and choose
+**Edit Function…** to open the file in the same canvas. Under **Inputs**,
+add, rename and remove inputs and set each to Float or Color. **Add
+Node…** offers a **Function Input** node for each one; it reads what the
+material connects. Set **Output Type**, and **Output Source** to the node
+the function returns. Node Preview reads each input as 0 here. A function
+cannot hold **Output** or a Float or Color with a **Parameter Name**.
+
+A function can place another function file, up to three levels deep
+counting the one a material places. A file cannot reach itself; the
+message names each file on the way round. The 128-node and 8 KiB limits
+count every level, and a refusal names the function that adds the most.
+Editing an inner function updates the materials that reach it through
+other functions.
+
+**Apply Function** writes the file and updates every material in the
+scene that uses it, in one Undo step. **Cancel** returns to the material
+without writing. Apply stops when the file changed on disk after it was
+opened, when a material connects an input you renamed or removed (the
+message names the material), or when a material would no longer compile.
+Undo restores the file and the materials.
+
+In Belt Crossing, the crates' **Stripe Mask** function places **Belt
+Scroll** and steps its phase into bands. Their graph, `Crate Paint`, names
+its **Color** `paint`; the `Red Crate` and `Teal Crate` instances set it.
+
+Each Function node keeps a copy of the file, so the material renders,
+plays and builds without the project. When a scene opens, a copy that
+differs from the file takes the file's version. If the file is missing,
+the material keeps its copy and the Console shows one warning that names
+the materials. An error inside a function names the Function node and its
+input, and the 128-node limit counts the function's nodes.
+
+In Belt Crossing, both belts use `Assets/Belt Scroll.matfn.json`: the
+scrolling phase, with a **Speed** input that each belt connects to its own
+`speed` parameter. Select the **Belt Scroll** card in either belt's graph,
+choose **Edit Function…**, and change the **Float** of 4 to 6. After
+**Apply Function**, the westbound belt shows six stripes and the eastbound
+belt six arrows. **Find Uses** on the file lists the scene.
+
+For MCP, discover `project_material_function_inspect`,
+`project_material_function_create` and `project_material_function_edit`
+with `rot_tools`. Edit takes `expected_digest` from inspect and is one
+Undo step. In `scene_material_set`, a `function` node names the file's ID
+and maps each input name to a node; the editor fills in its copy.
+
 ## Give a material its own shader
 
 A material can carry a small WGSL function that computes its base color:
@@ -492,7 +816,15 @@ stripes, checks, gradients or a grid in world space.
    `normal` with the arguments of `surface`. Its `base` is the shading
    normal in world space, after the normal map; return the normal to light
    with, of any length. It makes ripples, grooves and bumps without a
-   texture, and Unlit materials ignore it. The
+   texture, and Unlit materials ignore it. `tangent_to_world(base, v)`
+   turns `v`, a tangent-space vector such as a decoded normal map texel
+   (x toward +U, y toward the top of the texture, z out), into world
+   space around `base` with the
+   mesh's tangent, as the Normal map is applied; on a mesh without
+   tangents it returns `base`. `surface_point(world, offset)` returns the
+   point `offset` metres along the surface from `world`, x toward +U and
+   y toward +V, to read a height there and compare; without tangents, and
+   in shadows, it returns `world`. The
    [ripples sample](../../examples/content/material-shader/ripples.wgsl)
    is ready to paste.
 7. To move or bend the material's picture, call `base_texture(uv)` with
@@ -550,7 +882,8 @@ stripes, checks, gradients or a grid in world space.
     returns the opaque surface seen through the pixel `offset` whole pixels
     from `world` (+x right, +y down), `object_position(world)` turns a
     world point into the mesh's own space, and `texture_a_grad(uv, dx, dy)`
-    reads `texture_a` with the UV's change per pixel given. Decals are
+    reads `texture_a` with the UV's change per pixel given;
+    `texture_b_grad(uv, dx, dy)` does the same for `texture_b`. Decals are
     built this way.
 14. To shade by the angle you see a surface from, call
     `view_direction(world)`. It returns the unit vector from that point
@@ -573,12 +906,22 @@ stripes, checks, gradients or a grid in world space.
     vertex in the mesh's own space and `world` is its place in the scene
     before it moves; it returns how far to move it, in metres in world
     space. Each axis is held within 1 m either way. It may read `time` and
-    the shader's parameters but call no engine function, because it runs
-    for each vertex rather than each pixel. The moved shape casts the moved
-    shadow. The selection outline, click picking and colliders keep the
+    the shader's parameters and call the noise below but no other engine
+    function, because it runs for each vertex rather than each pixel. The
+    moved shape casts the moved shadow. The selection outline, click picking and colliders keep the
     rest shape, and lighting uses the rest normal. The
     [sway sample](../../examples/content/material-shader/sway.wgsl) is
     ready to paste.
+17. For noise without a texture, call `gradient_noise(p)` or
+    `cell_noise(p)` with a `vec2<f32>` point, such as `uv * 8.0` or
+    `world.xz`. Each returns an `f32` from 0 to 1 with features about one
+    unit across, so multiply the point to make them smaller.
+    `gradient_noise` is smooth hills and hollows, 0.5 at every whole-number
+    point. `cell_noise` is the distance to the nearest of points scattered
+    one to each unit square, at most 1: dark spots in rounded cells, like
+    cobbles or cells. Both give the same value for the same point every
+    frame, and hold a point more than a million units out at that
+    distance. Every function may call them, `vertex_offset` too.
 
 In a shadow the light takes the camera's place: `view_direction` points
 to the light and `fresnel` uses the mesh's normal. A Mask `alpha` that
@@ -586,10 +929,34 @@ uses neither cuts the same holes in the shadow as on screen. One that
 uses them cuts its shadow as the light sees it, so those holes can
 differ from the ones the camera sees.
 
-The rules are those of the screen color shader: one straight-line
-`surface` function of `let` statements and a `return`, at most 8 KiB.
-It may call the functions above and nothing else; `vertex_offset`
-calls none. It shows with the **Surface HDR** display; Legacy SDR draws
+A function is ordinary WGSL within these rules:
+
+- `let`, and a `var` of `f32`, `bool` or one of their vectors that is
+  assigned again, with `=`, `+=` and the other compound assignments, or
+  one component at a time (`c.x = 0.5;`).
+- `if`, `else if` and `else`. A `return` may come early, but every path
+  must return a value.
+- A `for` loop that counts an integer it declares, from a constant to a
+  constant by a constant step: `for (var i = 0; i < 8; i++)`. It runs at
+  most 64 turns, loops nest at most two deep, and `break` and `continue`
+  work. Only the loop's own step may change the count; use `f32(i)` to
+  compute with it. `while`, `loop` and `switch` are refused.
+- Up to eight helper functions of your own beside the hooks, such as
+  `fn band(x: f32, width: f32) -> f32`. They take and return `f32`,
+  `bool` or vectors of them, may call each other and the functions above,
+  and must be called from a hook. A helper cannot call itself, directly
+  or through another helper, and cannot take a hook's name.
+- One budget covers the whole source: each operation counts once for
+  every loop turn around it, through helper calls, up to 4,096 for a
+  pixel. A source past it is refused with its figure and the limit. A
+  loop of 64 turns around a few lines of arithmetic fits; two nested
+  loops of 64 turns do not.
+- Source is limited to 8 KiB and 1,024 expressions a function. Functions
+  call the functions above and their helpers, and nothing else;
+  `vertex_offset`, and any helper it calls, call only the noise.
+
+The editor shows a refusal under the source field with its line and
+column. The material shader shows with the **Surface HDR** display; Legacy SDR draws
 the plain material. A new function compiles in the background: for a
 moment the material shows without it, then switches.
 
@@ -609,12 +976,16 @@ glows blue at its edges with
 [rim.wgsl](../../examples/content/material-shader/rim.wgsl): raise its
 `sharpness` for a thinner rim. The flag on its pole at the back sways
 in Play with [sway.wgsl](../../examples/content/material-shader/sway.wgsl),
-and its shadow on the floor sways with it.
+and its shadow on the floor sways with it. The crate on the right shows
+rust through worn paint with
+[worn-paint.wgsl](../../examples/content/material-shader/worn-paint.wgsl):
+a helper sums four layers of noise in a `for` loop, and an `if` picks
+rust or paint by the result. Raise its `wear` for more rust.
 
 ## Add water
 
-**Object → 3D Object → Water** adds a 20 by 20 water surface: a flat
-sheet with moving ripples, lit by the sun, reflecting the sky and see-through.
+**Object → 3D Object → Water** adds a 20 by 20 water surface whose waves
+rise and fall, lit by the sun, reflecting the sky and see-through.
 
 1. Move the object to the water level, for example into a hollow in your
    terrain. The surface lies in the object's XZ plane; ground above it
@@ -628,7 +999,9 @@ sheet with moving ripples, lit by the sun, reflecting the sky and see-through.
    ground below shows; **Smoothness** how sharp the sun's glint and the
    sky's reflection are.
 3. **Wave Height**, **Wave Length**, **Wave Speed** and **Direction** shape
-   three waves that cross at angles. Wave Height 0 is calm water.
+   three waves that cross at angles. The surface itself rises and falls
+   with them, so the shoreline and anything standing in the water show
+   the swell. Wave Height 0 is calm, flat water.
 4. The waves move with the seconds of Play. To see them move in the Scene
    view, tick **Animate Materials** in the view's **View Presets** menu.
    They show with the **Surface HDR** display; Legacy SDR draws flat water.
@@ -641,20 +1014,24 @@ sheet with moving ripples, lit by the sun, reflecting the sky and see-through.
 6. **Buoyancy** floats Dynamic Rigid Bodies whose centre is over the
    surface, with no script: drop a crate in and it bobs on the waves. At
    1 any body floats half submerged, whatever its Mass; higher values
-   float it higher, and below 0.5 it sinks slowly. **Drag** slows the
-   speed and spin of bodies in the water so they settle. Water you add in
-   the editor starts at Buoyancy 1; 0 turns floating off. The terrain
-   sample's crate floats this way.
+   float it higher, and below 0.5 it sinks slowly. A body floats on nine
+   points spread over its colliders, so a raft or a plank tilts with the
+   waves under it, and one that is tipped rights itself; one that lands
+   upside down floats that way. **Drag** slows the speed and spin of
+   bodies in the water so they settle. Water you add in the editor starts
+   at Buoyancy 1; 0 turns floating off, and raising it during Play lifts
+   bodies at once. The terrain sample's crate and raft float this way.
 7. To move an object on the waves yourself, give it a script that sets
    its height from `Water:height_at(x, z)` each tick; it follows the same
    waves the surface draws. The
    [buoy](../../examples/content/terrain/Assets/buoy.lua) in the terrain
    sample's pond does this.
 
-The surface is flat: the waves are in its shading, so objects do not
-part it, and it does not reflect other objects. A floating body is lifted
-at its centre, so it rises and falls with the waves but does not tilt
-with them.
+The surface is a grid with four cells across its shortest wave, at most
+128 by 128 cells whatever its size, so on a very large surface the
+shortest waves show only in its shading. Objects do not part it, and it
+does not reflect other objects. Buoyancy treats each body as the box
+around its colliders: a ball floats like a cube of its size.
 
 ## Project a decal
 
@@ -677,14 +1054,27 @@ it. It needs no geometry of its own.
    far side, and how gently it fades on surfaces turned away from the
    projection; a wall parallel to it shows nothing.
 4. Where decals overlap, the higher **Sorting Order** draws on top.
+5. **Normal Map** makes the surface under the decal look dented, such as
+   a crack, a tyre track or a bullet hole. Pick a normal map imported as
+   **Linear data**; the Inspector says so when the picked texture is
+   another kind. It is projected as the Texture is, its top toward −Z.
+   **Normal Strength** sets how far it bends the surface; 0 is flat. The
+   bend fades with the decal's alpha.
+6. **Roughness** sets how glossy the decal is lit: low for a wet patch
+   that catches the light, high (0.9, the default) for matte paint or a
+   scorch mark. **Metallic** lights it as metal.
 
-A decal is lit and shadowed at the surface under it, as a rough matte
-layer facing the way that surface faces; it has no normal or roughness
-map of its own. It shows with the **Surface HDR** display; Legacy SDR
-draws no decals. It does not show on blended surfaces such as water.
-Open the
+A decal is lit and shadowed at the surface under it. A decal paints its
+own colour over the surface: it cannot read the surface's colour,
+roughness or normal map, so a puddle is a dark, glossy decal rather than
+the floor made wet. Without a Texture it paints its **Color** alone, so
+a normal-map-only dent shows in the Color you give it. It shows with the
+**Surface HDR** display; Legacy SDR draws no decals. It does not show on
+blended surfaces such as water. Open the
 [decals sample](../../examples/content/decals/decals.scene.json) for
-arrows up a ramp and a scorch mark across a crate.
+arrows up a ramp and a scorch mark across a crate, and its
+[crack and puddle](../../examples/content/decals/crack-and-puddle.scene.json)
+scene for a dented crack and a wet patch.
 
 ## Make variants of a material
 
@@ -801,11 +1191,21 @@ meshes: see [Generate LODs for a model](assets.md#generate-lods-for-a-model).
 
 ## Compare occlusion culling
 
-In the built-in **Lit** view, large opaque cubes can hide meshes behind
-them. The renderer checks the current view and keeps drawing geometry
-when coverage is uncertain. In dense views, meshes with more geometry
-take priority in these tests. Picking and shadow casting still use the
-scene geometry. To compare a view with culling disabled, launch the
-editor or player with `ROT_DISABLE_OCCLUSION=1`.
+In the built-in **Lit** view, large opaque objects hide meshes behind
+them. There is nothing to set up: a cube, or any other mesh of up to 256
+triangles, such as an imported wall, floor or roof piece, can hide what
+is behind it while it covers enough of the view. Each frame the eight
+largest are used. A mesh with a cutout or blended material, a skinned
+mesh and a material that moves vertices never hide anything, and only
+the faces a mesh draws count: a one-sided wall seen from behind hides
+nothing. A mesh with more than 256 triangles in the level of detail it
+is drawn with does not hide things while that level is drawn.
+
+The renderer checks the current view and keeps drawing geometry when
+coverage is uncertain. Separate pieces hide less along the joins
+between them than one mesh would. In dense views, meshes with more
+geometry take priority in these tests. Picking and shadow casting still
+use the scene geometry. To compare a view with culling disabled, launch
+the editor or player with `ROT_DISABLE_OCCLUSION=1`.
 
 Next, [write a script](scripting.md).

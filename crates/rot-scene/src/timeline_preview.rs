@@ -7,12 +7,107 @@ use serde::Serialize;
 
 use crate::camera_output::CameraOutput;
 use crate::component_scene::{Component, ComponentScene, ObjectHierarchy, TransformCameraPose};
-use crate::timeline::{Timeline, TimelineTrack, MAX_TIMELINE_DURATION, MAX_TIMELINE_SPEED};
-use crate::timeline_property::{self, ResolvedProperty, TimelinePropertyTrack};
-use crate::{
-    raise_camera_priorities, CameraBlend, ComponentDrawPlan, RuntimeVisualOverrides,
-    SceneDrawFrame, SceneError, Transform,
+use crate::timeline::{
+    clip_at, Timeline, TimelineClip, TimelineTrack, MAX_TIMELINE_DURATION, MAX_TIMELINE_SPEED,
 };
+use crate::timeline_property::{self, ResolvedProperty, TimelinePropertyTrack, TimelineValue};
+use crate::{
+    hold_in_place, raise_camera_priorities, CameraBlend, Clip, ComponentDrawPlan, RootClip,
+    RuntimeVisualOverrides, SceneDrawFrame, SceneError, Transform,
+};
+use rot_assets::runtime_fields::WriteLands;
+
+/// A Timeline clip a preview poses, as Play shows it: its entry, the
+/// decoded clip, each channel's object and, for an Animator with Root
+/// Motion, the root bone held in place. Travel is Play's alone.
+#[derive(Clone, Debug)]
+pub struct PreviewClip {
+    /// Index of the entry in the Timeline's clips.
+    pub index: usize,
+    pub clip: Arc<Clip>,
+    /// Channel and the index of the transform it drives.
+    pub channels: Vec<(usize, usize)>,
+    pub root: Option<(RootClip, usize)>,
+}
+
+impl PreviewClip {
+    /// The clips of `timeline` that can pose: the Animator it names is in
+    /// `scene`, `load` finds its clip, and `place` finds a transform for
+    /// every node the clip drives. `authored` is a placed transform's saved
+    /// value, for the root bone of an Animator with Root Motion.
+    pub fn resolve_all(
+        scene: &ComponentScene,
+        timeline: &Timeline,
+        load: &dyn Fn(&str) -> Option<Arc<Clip>>,
+        place: &dyn Fn(&str) -> Option<usize>,
+        authored: &dyn Fn(usize) -> Transform,
+    ) -> Vec<Self> {
+        timeline
+            .clips
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| {
+                let (binding, root_motion) = scene
+                    .objects
+                    .iter()
+                    .flat_map(|object| &object.components)
+                    .find(|component| component.id == entry.animator)
+                    .and_then(|component| match &component.kind {
+                        Component::Animator {
+                            binding,
+                            root_motion,
+                            ..
+                        } => Some((binding, root_motion)),
+                        _ => None,
+                    })?;
+                let clip = load(&entry.clip)?;
+                let channels = clip
+                    .tracks()
+                    .iter()
+                    .enumerate()
+                    .map(|(channel, track)| {
+                        Some((channel, place(binding.targets.get(&track.node)?)?))
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                let root = root_motion.as_ref().and_then(|root| {
+                    let at = place(binding.targets.get(&root.node)?)?;
+                    Some((RootClip::resolve(&clip, &root.node, &authored(at)), at))
+                });
+                Some(Self {
+                    index,
+                    clip,
+                    channels,
+                    root,
+                })
+            })
+            .collect()
+    }
+}
+
+/// Pose `locals` with the clip each Animator shows at Timeline `time`:
+/// among `entries` playing then, the one that started last. A shown clip
+/// that could not be resolved poses nothing, as in Play.
+pub fn pose_clips(
+    entries: &[TimelineClip],
+    clips: &[PreviewClip],
+    time: f64,
+    locals: &mut [Transform],
+) -> Result<(), SceneError> {
+    for preview in clips {
+        let entry = &entries[preview.index];
+        if !clip_at(entries, &entry.animator, time).is_some_and(|shown| std::ptr::eq(shown, entry))
+        {
+            continue;
+        }
+        preview
+            .clip
+            .apply_indexed(&preview.channels, true, entry.clip_time(time), locals)?;
+        if let Some((root, at)) = &preview.root {
+            hold_in_place(&mut locals[*at], root.start());
+        }
+    }
+    Ok(())
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct TimelineShot {
@@ -48,6 +143,14 @@ pub struct TimelinePreview {
     transforms: Transforms,
     /// Property tracks that find their field, drawn as Play's overrides.
     properties: Vec<(TimelinePropertyTrack, ResolvedProperty)>,
+    /// Keyed camera Enabled and Priority values the draw plan was built
+    /// with: owner, component, field and value.
+    keyed_cameras: Vec<(usize, usize, String, TimelineValue)>,
+    /// The Timeline's clips, and those of them that pose.
+    clip_entries: Vec<TimelineClip>,
+    clips: Vec<PreviewClip>,
+    /// The Timeline's fades, drawn over the Game view's picture.
+    fades: Vec<crate::timeline_cues::TimelineFade>,
 }
 
 struct Transforms {
@@ -77,6 +180,7 @@ impl Transforms {
         hierarchy: &ObjectHierarchy,
         tracks: &[(usize, TimelineTrack)],
         clocks: &[TrackClock],
+        (entries, clips): (&[TimelineClip], &[PreviewClip]),
         time: f64,
     ) -> Result<(), SceneError> {
         self.local.clone_from(&self.authored);
@@ -88,6 +192,8 @@ impl Transforms {
                 self.local[*index] = pose;
             }
         }
+        // Clips pose their Animators' bones after the tracks, as Play does.
+        pose_clips(entries, clips, time, &mut self.local)?;
         scene.resolve_world_matrices_and_rotations_into(
             hierarchy,
             &self.local,
@@ -285,6 +391,10 @@ impl TimelinePreview {
             plan: None,
             transforms: Transforms::new(scene),
             properties: timeline_property::resolve_all(scene, timeline),
+            keyed_cameras: Vec::new(),
+            clip_entries: timeline.clips.clone(),
+            clips: Vec::new(),
+            fades: timeline.fades.clone(),
         };
         let plan = ComponentDrawPlan::new(
             scene,
@@ -296,6 +406,29 @@ impl TimelinePreview {
         )?;
         preview.prepare_marks(timeline, &plan)?;
         Ok(preview)
+    }
+
+    /// Pose the Timeline's clips too, with the clips `load` decodes: a
+    /// model's clips come from the project's assets, not the scene.
+    pub fn load_clips(&mut self, load: &dyn Fn(&str) -> Option<Arc<Clip>>) {
+        let timeline = Timeline {
+            clips: self.clip_entries.clone(),
+            ..Timeline::default()
+        };
+        let authored = &self.transforms.authored;
+        self.clips = PreviewClip::resolve_all(
+            &self.scene,
+            &timeline,
+            load,
+            &|id| self.indices.get(id).copied(),
+            &|index| authored[index].clone(),
+        );
+    }
+
+    /// The objects' local transforms at the time last sampled, in scene
+    /// order.
+    pub fn locals(&self) -> &[Transform] {
+        &self.transforms.local
     }
 
     /// Evaluate an arbitrary requested sequence time. Landing on the authored
@@ -325,10 +458,12 @@ impl TimelinePreview {
             blend,
             ..
         } = &self.marks[index];
+        let keyed_cameras = self.keyed(seconds as f32, WriteLands::CameraState);
         if self
             .plan
             .as_ref()
             .is_none_or(|(previous, _)| *previous != index)
+            || keyed_cameras != self.keyed_cameras
         {
             set_enabled(
                 &mut self.scene,
@@ -337,6 +472,13 @@ impl TimelinePreview {
                 enabled,
             );
             set_priorities(&mut self.scene, &self.authored_priorities, priorities);
+            // A keyed camera Enabled or Priority changes which camera is
+            // drawn, as Play's camera writes do.
+            for (owner, component, field, value) in &keyed_cameras {
+                let part = &mut self.scene.objects[*owner].components[*component];
+                timeline_property::write_field(part, field, value)?;
+            }
+            self.keyed_cameras = keyed_cameras;
             let plan = ComponentDrawPlan::new(
                 &self.scene,
                 &self.hierarchy,
@@ -346,8 +488,14 @@ impl TimelinePreview {
             )?;
             self.plan = Some((index, plan));
         }
-        self.transforms
-            .resolve(&self.scene, &self.hierarchy, &self.tracks, tracks, seconds)?;
+        self.transforms.resolve(
+            &self.scene,
+            &self.hierarchy,
+            &self.tracks,
+            tracks,
+            (&self.clip_entries, &self.clips),
+            seconds,
+        )?;
         let plan = &self.plan.as_ref().expect("Timeline preview draw plan").1;
         let mut frame = if self.properties.is_empty() {
             plan.build_frame(
@@ -370,6 +518,8 @@ impl TimelinePreview {
                 &overrides,
             )?
         };
+        self.show_sprite_frames(&mut frame, seconds as f32);
+        frame.set_screen_fade(crate::timeline_cues::fade_at(&self.fades, seconds));
         let mut shot = TimelineShot {
             seconds,
             active_camera_id: frame
@@ -393,6 +543,62 @@ impl TimelinePreview {
             }
         }
         Ok(TimelinePreviewSample { frame, shot })
+    }
+
+    /// The keyed values at a time of the tracks whose writes land in
+    /// `lands`, for objects that are on: owner, component, field and value.
+    fn keyed(&self, time: f32, lands: WriteLands) -> Vec<(usize, usize, String, TimelineValue)> {
+        self.properties
+            .iter()
+            .filter(|(track, found)| {
+                timeline_property::entry(found.component_type, &track.field)
+                    .is_some_and(|entry| entry.lands == lands)
+                    && self
+                        .hierarchy
+                        .effectively_enabled
+                        .get(found.owner)
+                        .copied()
+                        .unwrap_or(true)
+            })
+            .filter_map(|(track, found)| {
+                let value = track.sample(time, found.field)?;
+                Some((found.owner, found.component, track.field.clone(), value))
+            })
+            .collect()
+    }
+
+    /// Draw each keyed sprite frame as Play's sprite table does.
+    fn show_sprite_frames(&self, frame: &mut SceneDrawFrame, time: f32) {
+        let keyed = self.keyed(time, WriteLands::SpriteCommand);
+        if keyed.is_empty() {
+            return;
+        }
+        let mut table = frame
+            .sprites()
+            .map(|table| (**table).clone())
+            .unwrap_or_default();
+        for (owner, component, _, value) in keyed {
+            let part = &self.scene.objects[owner].components[component];
+            let (Component::SpriteRenderer(sprite), TimelineValue::Number(shown)) =
+                (&part.kind, value)
+            else {
+                continue;
+            };
+            let shown = shown.max(0.0) as u32;
+            if shown == sprite.frame {
+                continue;
+            }
+            let (flip_x, flip_y) = (sprite.flip_x, sprite.flip_y);
+            table.0.insert(
+                crate::sprite::SpriteRenderer::material_id(&part.id),
+                crate::sprite::SpriteDraw {
+                    uv_transform: Some(sprite.uv_transform_flipped(shown, flip_x, flip_y)),
+                    quad: sprite.quad_change(shown, flip_x, flip_y),
+                    sorting_order: sprite.sort_key(&Default::default()),
+                },
+            );
+        }
+        frame.set_sprites((!table.0.is_empty()).then(|| Arc::new(table)));
     }
 
     fn prepare_marks(
@@ -516,11 +722,15 @@ impl TimelinePreview {
                     let sample = self.clock.preceding(at);
                     let mark =
                         &self.marks[self.marks.partition_point(|mark| mark.at <= sample) - 1];
+                    // A blend's starting pose is taken before clips are
+                    // known: a camera on a clip's bone blends from its
+                    // track pose.
                     self.transforms.resolve(
                         &self.scene,
                         &self.hierarchy,
                         &self.tracks,
                         &mark.tracks,
+                        (&[], &[]),
                         sample,
                     )?;
                     let from = self.source_pose(plan, &previous.source)?;

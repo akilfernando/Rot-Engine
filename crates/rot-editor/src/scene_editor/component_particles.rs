@@ -40,7 +40,7 @@ property_list! {
     Size => start_size, Color => start_color, Gravity => gravity_modifier, Drag => drag, Force => force,
     Space => simulation_space, Rate => emission_rate, Bursts => bursts,
     Shape => shape, ColorLifetime => color_over_lifetime, SizeLifetime => size_over_lifetime,
-    Texture => texture, Blend => blend, Collision => collision,
+    SizeCurve => size_curve, Texture => texture, Blend => blend, Collision => collision,
     StartRotation => start_rotation, Spin => spin, SpinDirection => random_spin_direction,
     SheetColumns => sheet_columns, SheetRows => sheet_rows, Frames => sheet_mode,
     FrameRate => sheet_frame_rate, Trail => trail,
@@ -52,10 +52,76 @@ impl Property {
     }
 }
 
+/// Noise and Sub Emitter values a multi-object edit sets one by one, so
+/// each system keeps the ones not edited.
+#[derive(Clone, Copy)]
+enum Part {
+    NoiseOn,
+    Strength,
+    Frequency,
+    Scroll,
+    /// Sub Emitter `n`'s Trigger, then its Count.
+    Trigger(usize),
+    Count(usize),
+}
+
+impl Part {
+    fn bit(self) -> u32 {
+        1 << match self {
+            Self::NoiseOn => 0,
+            Self::Strength => 1,
+            Self::Frequency => 2,
+            Self::Scroll => 3,
+            Self::Trigger(index) => 4 + 2 * index,
+            Self::Count(index) => 5 + 2 * index,
+        }
+    }
+}
+
+const NOISE_VALUES: u32 = 0b1110;
+
+fn part_difference(left: &ParticleSystem, right: &ParticleSystem) -> u32 {
+    let mut parts = 0;
+    match (&left.noise, &right.noise) {
+        (Some(left), Some(right)) => {
+            for (part, differs) in [
+                (Part::Strength, left.strength != right.strength),
+                (Part::Frequency, left.frequency != right.frequency),
+                (Part::Scroll, left.scroll_speed != right.scroll_speed),
+            ] {
+                if differs {
+                    parts |= part.bit();
+                }
+            }
+        }
+        (None, None) => {}
+        _ => parts |= Part::NoiseOn.bit() | NOISE_VALUES,
+    }
+    for (index, (left, right)) in left
+        .sub_emitters
+        .iter()
+        .zip(&right.sub_emitters)
+        .enumerate()
+    {
+        if left.trigger != right.trigger {
+            parts |= Part::Trigger(index).bit();
+        }
+        if left.count != right.count {
+            parts |= Part::Count(index).bit();
+        }
+    }
+    parts
+}
+
 pub(in crate::scene_editor) struct MultiFields {
     values: ParticleSystem,
     mixed: u32,
     edits: u32,
+    /// Noise and Sub Emitter parts that differ, and those edited.
+    parts_mixed: u32,
+    parts_edited: u32,
+    /// Sub Emitters are shared only while every system has as many.
+    same_sub_emitters: bool,
 }
 
 impl MultiFields {
@@ -64,18 +130,24 @@ impl MultiFields {
             values: value.clone(),
             mixed: 0,
             edits: 0,
+            parts_mixed: 0,
+            parts_edited: 0,
+            same_sub_emitters: true,
         }
     }
 
     pub(in crate::scene_editor) fn observe(&mut self, other: &ParticleSystem) {
         self.mixed |= difference(&self.values, other);
+        self.parts_mixed |= part_difference(&self.values, other);
+        self.same_sub_emitters &= self.values.sub_emitters.len() == other.sub_emitters.len();
     }
 
     pub(in crate::scene_editor) fn dirty(&self) -> bool {
-        self.edits != 0
+        self.edits != 0 || self.parts_edited != 0
     }
 
-    /// Noise and Sub Emitters are left out across several systems.
+    /// Noise values and each Sub Emitter's Trigger and Count are shared one
+    /// by one; a Sub Emitter's target object stays per system.
     pub(in crate::scene_editor) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -83,11 +155,87 @@ impl MultiFields {
     ) -> bool {
         let changed = draw_fields(ui, &mut self.values, self.mixed & !self.edits, assets, None);
         self.edits |= changed;
-        changed != 0
+        let mixed = self.parts_mixed & !self.parts_edited;
+        let mut parts = 0;
+        ui_kit::section(ui, Text::ParticleNoise.plain(), false, |ui| {
+            parts |= noise(ui, &mut self.values, mixed);
+        });
+        ui_kit::section(ui, Text::ParticleSubEmitters.plain(), false, |ui| {
+            if self.same_sub_emitters {
+                parts |= shared_sub_emitters(ui, &mut self.values.sub_emitters, mixed);
+            } else {
+                ui.label(egui::RichText::new(Text::ScriptEditOneAtATime.plain()).weak())
+                    .on_hover_text(Text::ParticleSubEmittersDiffer.plain());
+            }
+        });
+        // Noise turned on in a mixed selection keeps each system's values.
+        if parts & Part::NoiseOn.bit() != 0 {
+            self.parts_mixed &= !NOISE_VALUES;
+        }
+        self.parts_edited |= parts;
+        changed != 0 || parts != 0
+    }
+
+    /// Set Noise Strength as typing it in the shared field does.
+    #[cfg(test)]
+    pub(in crate::scene_editor) fn edit_noise_strength(&mut self, strength: f32) {
+        assert!(
+            self.parts_mixed & Part::Strength.bit() != 0,
+            "mixed strength"
+        );
+        if let Some(noise) = &mut self.values.noise {
+            noise.strength = strength;
+        }
+        self.parts_edited |= Part::Strength.bit();
+    }
+
+    /// Choose a Sub Emitter's Trigger as the shared dropdown does.
+    #[cfg(test)]
+    pub(in crate::scene_editor) fn edit_sub_trigger(
+        &mut self,
+        index: usize,
+        trigger: SubEmitterTrigger,
+    ) {
+        assert!(self.same_sub_emitters);
+        self.values.sub_emitters[index].trigger = trigger;
+        self.parts_edited |= Part::Trigger(index).bit();
     }
 
     pub(in crate::scene_editor) fn write(&self, value: &mut ParticleSystem) {
         apply(&self.values, self.edits, value);
+        let edited = |part: Part| self.parts_edited & part.bit() != 0;
+        if edited(Part::NoiseOn) {
+            value.noise = match (&self.values.noise, value.noise) {
+                (None, _) => None,
+                (Some(_), Some(own)) => Some(own),
+                (Some(shared), None) => Some(*shared),
+            };
+        }
+        if let (Some(shared), Some(own)) = (&self.values.noise, &mut value.noise) {
+            if edited(Part::Strength) {
+                own.strength = shared.strength;
+            }
+            if edited(Part::Frequency) {
+                own.frequency = shared.frequency;
+            }
+            if edited(Part::Scroll) {
+                own.scroll_speed = shared.scroll_speed;
+            }
+        }
+        for (index, (shared, own)) in self
+            .values
+            .sub_emitters
+            .iter()
+            .zip(&mut value.sub_emitters)
+            .enumerate()
+        {
+            if edited(Part::Trigger(index)) {
+                own.trigger = shared.trigger;
+            }
+            if edited(Part::Count(index)) {
+                own.count = shared.count;
+            }
+        }
     }
 }
 
@@ -339,19 +487,7 @@ fn draw_fields(
         );
     });
     ui_kit::section(ui, Text::ParticleSizeLifetime.plain(), false, |ui| {
-        record(
-            SizeLifetime,
-            shared_value(ui, Text::ParticleSizeLifetime, mixed(SizeLifetime), |ui| {
-                pair(
-                    ui,
-                    Text::ComponentSize,
-                    &mut value.size_over_lifetime,
-                    false,
-                    0.0..=LIMIT,
-                    "",
-                )
-            }),
-        );
+        size_over_lifetime(ui, value, &mixed, &mut record);
     });
     ui_kit::section(ui, Text::ParticleRenderer.plain(), false, |ui| {
         record(
@@ -401,7 +537,7 @@ fn draw_fields(
     });
     if let Some(owner) = owner {
         ui_kit::section(ui, Text::ParticleNoise.plain(), false, |ui| {
-            noise(ui, value)
+            noise(ui, value, 0);
         });
         ui_kit::section(ui, Text::ParticleSubEmitters.plain(), false, |ui| {
             sub_emitters(ui, &mut value.sub_emitters, owner)
@@ -411,16 +547,28 @@ fn draw_fields(
 }
 
 /// The Noise switch and, while on, its strength, frequency and scroll speed.
-fn noise(ui: &mut egui::Ui, value: &mut ParticleSystem) {
+/// `mixed` holds the [`Part`]s that differ across systems; returns those
+/// changed.
+fn noise(ui: &mut egui::Ui, value: &mut ParticleSystem, mixed: u32) -> u32 {
+    let mut changed = 0;
     let mut on = value.noise.is_some();
-    if checkbox(ui, Text::ParticleNoiseEnabled, &mut on, false) {
+    if hinted(ui, Text::ParticleNoiseHint, |ui| {
+        checkbox(
+            ui,
+            Text::ParticleNoiseEnabled,
+            &mut on,
+            mixed & Part::NoiseOn.bit() != 0,
+        )
+    }) {
         value.noise = on.then(ParticleNoise::default);
+        changed |= Part::NoiseOn.bit();
     }
     let Some(noise) = &mut value.noise else {
-        return;
+        return changed;
     };
-    for (label, hint, field, limits, suffix) in [
+    for (part, label, hint, field, limits, suffix) in [
         (
+            Part::Strength,
             Text::ParticleNoiseStrength,
             Text::ParticleNoiseStrengthHint,
             &mut noise.strength,
@@ -428,6 +576,7 @@ fn noise(ui: &mut egui::Ui, value: &mut ParticleSystem) {
             " /s",
         ),
         (
+            Part::Frequency,
             Text::ParticleNoiseFrequency,
             Text::ParticleNoiseFrequencyHint,
             &mut noise.frequency,
@@ -435,6 +584,7 @@ fn noise(ui: &mut egui::Ui, value: &mut ParticleSystem) {
             "",
         ),
         (
+            Part::Scroll,
             Text::ParticleNoiseScroll,
             Text::ParticleNoiseScrollHint,
             &mut noise.scroll_speed,
@@ -442,10 +592,57 @@ fn noise(ui: &mut egui::Ui, value: &mut ParticleSystem) {
             " /s",
         ),
     ] {
-        hinted(ui, hint, |ui| {
-            number(ui, label, field, 0.01, limits, false, suffix)
+        let mixed = mixed & part.bit() != 0;
+        if hinted(ui, hint, |ui| {
+            number(ui, label, field, 0.01, limits, mixed, suffix)
+        }) {
+            changed |= part.bit();
+        }
+    }
+    changed
+}
+
+/// Each Sub Emitter's Trigger and Count across systems with as many; the
+/// target object stays per system.
+fn shared_sub_emitters(ui: &mut egui::Ui, values: &mut [SubEmitter], mixed: u32) -> u32 {
+    let mut changed = 0;
+    for (index, sub) in values.iter_mut().enumerate() {
+        ui.push_id(("shared-sub-emitter", index), |ui| {
+            if hinted(ui, Text::ParticleSubTriggerHint, |ui| {
+                choice(
+                    ui,
+                    Text::ParticleSubTrigger,
+                    &mut sub.trigger,
+                    mixed & Part::Trigger(index).bit() != 0,
+                    &[
+                        (SubEmitterTrigger::Death, Text::ParticleSubDeath),
+                        (SubEmitterTrigger::Collision, Text::ParticleCollision),
+                    ],
+                )
+            }) {
+                changed |= Part::Trigger(index).bit();
+            }
+            let mut count = sub.count as i32;
+            if hinted(ui, Text::ParticleCountHint, |ui| {
+                number(
+                    ui,
+                    Text::ParticleCount,
+                    &mut count,
+                    1.0,
+                    1..=LIMIT as i32,
+                    mixed & Part::Count(index).bit() != 0,
+                    "",
+                )
+            }) {
+                sub.count = count as u32;
+                changed |= Part::Count(index).bit();
+            }
         });
     }
+    if values.is_empty() {
+        ui.label(egui::RichText::new(Text::ParticleSubNone.plain()).weak());
+    }
+    changed
 }
 
 /// One row group per sub emitter: Trigger, Target and Count, then Add.
@@ -563,9 +760,85 @@ fn target_field(ui: &mut egui::Ui, salt: &str, value: &mut String, choices: &[&O
     });
 }
 
+/// Start and end sizes, the Size Curve switch and, while it is on, the
+/// curve, which replaces the start and end sizes.
+fn size_over_lifetime(
+    ui: &mut egui::Ui,
+    value: &mut ParticleSystem,
+    mixed: &impl Fn(Property) -> bool,
+    record: &mut impl FnMut(Property, bool),
+) {
+    use super::script_curve_field::{curve_field_within, CurveLimits};
+    let curving = value.size_curve.is_some() && !mixed(Property::SizeCurve);
+    let pair_row = ui.add_enabled_ui(!curving, |ui| {
+        shared_value(
+            ui,
+            Text::ParticleSizeLifetime,
+            mixed(Property::SizeLifetime),
+            |ui| {
+                pair(
+                    ui,
+                    Text::ComponentSize,
+                    &mut value.size_over_lifetime,
+                    false,
+                    0.0..=LIMIT,
+                    "",
+                )
+            },
+        )
+    });
+    pair_row
+        .response
+        .on_disabled_hover_text(Text::ParticleSizeCurveOverrides.plain());
+    record(Property::SizeLifetime, pair_row.inner);
+    let mut on = value.size_curve.is_some();
+    if hinted(ui, Text::ParticleSizeCurveHint, |ui| {
+        checkbox(
+            ui,
+            Text::ParticleSizeCurve,
+            &mut on,
+            mixed(Property::SizeCurve),
+        )
+    }) {
+        // A new curve starts as the start and end sizes, so the effect
+        // looks the same until the curve is shaped.
+        let [start, end] = value.size_over_lifetime.map(f64::from);
+        value.size_curve = on.then(|| rot_scene::Curve {
+            keys: vec![
+                rot_scene::CurveKey::new(0.0, start, rot_scene::CurveEase::Linear),
+                rot_scene::CurveKey::new(1.0, end, rot_scene::CurveEase::Linear),
+            ],
+        });
+        record(Property::SizeCurve, true);
+    }
+    if mixed(Property::SizeCurve) {
+        return;
+    }
+    let Some(curve) = &mut value.size_curve else {
+        return;
+    };
+    ui.label(egui::RichText::new(Text::ParticleSizeCurveOverrides.plain()).weak());
+    let before = curve.clone();
+    curve_field_within(
+        ui,
+        Text::ParticleSizeMultiplier.plain(),
+        curve,
+        CurveLimits {
+            time: (0.0, 1.0),
+            value: (0.0, f64::from(LIMIT)),
+        },
+        Text::ParticleSizeMultiplierTip,
+    );
+    if *curve != before {
+        component_field::note(ui, Text::ParticleSizeCurve);
+        record(Property::SizeCurve, true);
+    }
+}
+
 /// Shows `hint` when the pointer rests anywhere on the rows `add` draws.
+/// `add` with `hint` as the tip of its row label and of the whole row.
 fn hinted<R>(ui: &mut egui::Ui, hint: Text, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    let shown = ui.scope(add);
+    let shown = ui.scope(|ui| ui_kit::with_row_tip(ui, Some(hint.plain()), add));
     shown.response.on_hover_text(hint.plain());
     shown.inner
 }
@@ -696,9 +969,12 @@ fn trail(
 
 fn checkbox(ui: &mut egui::Ui, label: Text, value: &mut bool, mixed: bool) -> bool {
     let changed = ui_kit::property_row_with_label(ui, label.plain(), |ui, row| {
-        ui.add(egui::Checkbox::without_text(value).indeterminate(mixed))
-            .labelled_by(row)
-            .changed()
+        let response = ui
+            .add(egui::Checkbox::without_text(value).indeterminate(mixed))
+            .labelled_by(row);
+        #[cfg(test)]
+        component_field::remember_test_field(ui, label, response.id);
+        response.changed()
     });
     if changed {
         component_field::note(ui, label);
@@ -1065,6 +1341,84 @@ fn color_keys(ui: &mut egui::Ui, keys: &mut Vec<ColorKey>) -> bool {
 #[derive(Default)]
 pub(super) struct ScenePreview {
     current: Option<Preview>,
+    /// The scene's colliders, built while a previewed system collides.
+    colliders: Option<Colliders>,
+    /// How many times colliders were built, and how long the last build took.
+    builds: (usize, std::time::Duration),
+    #[cfg(test)]
+    last: Option<std::sync::Arc<rot_scene::particles::ParticleFrame>>,
+}
+
+/// Colliders built for a scene revision. An edit that leaves every
+/// collider and transform as it was keeps them.
+struct Colliders {
+    key: (u64, u64),
+    signature: u64,
+    built: Option<rot_behavior::PreviewColliders>,
+}
+
+/// A hash of everything colliders are built from: each object's place in
+/// the hierarchy, transform and enabled state, and its components other
+/// than Particle Systems and Scripts, with the asset revision for meshes.
+fn collider_signature(scene: &rot_scene::component_scene::ComponentScene, assets: u64) -> u64 {
+    use rot_scene::component_scene::Component;
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    assets.hash(&mut hasher);
+    for object in &scene.objects {
+        (&object.id, object.enabled, &object.parent, object.layer).hash(&mut hasher);
+        for value in [
+            object.transform.translation,
+            object.transform.rotation,
+            object.transform.scale,
+        ] {
+            value.map(f32::to_bits).hash(&mut hasher);
+        }
+        for component in &object.components {
+            if matches!(
+                component.kind,
+                Component::ParticleSystem(_) | Component::Script { .. }
+            ) {
+                continue;
+            }
+            serde_json::to_vec(component)
+                .unwrap_or_default()
+                .hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+impl Colliders {
+    /// The colliders for `scene` at `key`, built again only when what they
+    /// are built from changed. A scene that cannot be built collides with
+    /// nothing. Returns how long a build took.
+    fn refresh(
+        slot: &mut Option<Self>,
+        scene: &rot_scene::component_scene::ComponentScene,
+        key: (u64, u64),
+        meshes: &rot_app::MeshMap,
+    ) -> Option<std::time::Duration> {
+        if slot.as_ref().is_some_and(|colliders| colliders.key == key) {
+            return None;
+        }
+        let signature = collider_signature(scene, key.1);
+        if let Some(colliders) = slot.as_mut().filter(|c| c.signature == signature) {
+            colliders.key = key;
+            return None;
+        }
+        let started = std::time::Instant::now();
+        *slot = Some(Self {
+            key,
+            signature,
+            built: rot_behavior::PreviewColliders::build(
+                scene,
+                &std::sync::Arc::new(meshes.clone()),
+            )
+            .ok(),
+        });
+        Some(started.elapsed())
+    }
 }
 
 struct Preview {
@@ -1080,15 +1434,35 @@ impl ScenePreview {
         self.current = None;
     }
 
+    /// How many times colliders were built, and the last build's time.
+    #[cfg(test)]
+    pub(super) fn collider_builds(&self) -> (usize, std::time::Duration) {
+        self.builds
+    }
+
+    /// The previewed particles' positions, after the last frame.
+    #[cfg(test)]
+    pub(super) fn positions(&self) -> Vec<[f32; 3]> {
+        self.last
+            .iter()
+            .flat_map(|frame| frame.particles.iter().map(|particle| particle.position))
+            .collect()
+    }
+
     /// Previews the selected object's systems and the systems their sub
     /// emitters target. `worlds` holds every object's world pose and
     /// `active` says whether an object is enabled with its parents.
+    /// Colliding systems hit the scene's solid colliders, built from
+    /// `scene` and `meshes` and kept until `key` (the session and asset
+    /// revisions) changes what they are built from.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(
         &mut self,
         ui: &mut egui::Ui,
         surface: &mut rot_render::ViewportSurface,
         scene: &rot_scene::component_scene::ComponentScene,
+        key: (u64, u64),
+        meshes: &rot_app::MeshMap,
         selected: Option<usize>,
         worlds: &[glam::DMat4],
         active: impl Fn(usize) -> bool,
@@ -1118,7 +1492,21 @@ impl ScenePreview {
                     }
                 });
         }
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|current| current.runtime.collides())
+        {
+            if let Some(took) = Colliders::refresh(&mut self.colliders, scene, key, meshes) {
+                self.builds = (self.builds.0 + 1, took);
+            }
+        }
+        let colliders = self
+            .colliders
+            .as_ref()
+            .and_then(|colliders| colliders.built.as_ref());
         let current = self.current.as_mut()?;
+        let colliders = colliders.filter(|_| current.runtime.collides());
         let mut poses = Vec::with_capacity(current.runtime.objects().len());
         for &object in current.runtime.objects() {
             poses.push(*worlds.get(object)?);
@@ -1167,14 +1555,18 @@ impl ScenePreview {
             .pointer_hover_pos()
             .is_some_and(|pointer| shown.response.rect.contains(pointer));
         const STEP: f64 = 1.0 / 60.0;
-        let mut frame = current.runtime.advance_objects(&poses, gravity, 0.0);
+        let mut frame = current
+            .runtime
+            .advance_objects(&poses, gravity, 0.0, colliders);
         if current.playing && current.runtime.active() {
             current.accumulator += now
                 .duration_since(current.last)
                 .as_secs_f64()
                 .min(4.0 * STEP);
             while current.accumulator >= STEP {
-                frame = current.runtime.advance_objects(&poses, gravity, STEP);
+                frame = current
+                    .runtime
+                    .advance_objects(&poses, gravity, STEP, colliders);
                 current.accumulator -= STEP;
             }
             if current.runtime.active() {
@@ -1183,6 +1575,10 @@ impl ScenePreview {
             }
         }
         current.last = now;
+        #[cfg(test)]
+        {
+            self.last = frame.clone();
+        }
         frame
     }
 }
@@ -1245,7 +1641,7 @@ mod tests {
         assert_eq!(second.spin, [-30.0, 30.0]);
         assert_eq!([second.sheet_columns, second.sheet_rows], [2, 2]);
         assert_eq!(second.trail, None);
-        // All 28 fields fit the edit mask.
+        // All 29 fields fit the edit mask.
         assert!((Property::Trail as u32) < 32);
     }
 }

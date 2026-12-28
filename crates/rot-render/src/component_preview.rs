@@ -44,17 +44,26 @@ pub struct ComponentPreview {
     foliage_rows: rot_scene::foliage::FoliageRows,
     /// Cast Shadows other than On, as in the Play draw plan.
     shadow_rows: rot_scene::ShadowCastRows,
+    /// Static Mesh Renderers and their baked lighting, as in the Play draw plan.
+    static_rows: rot_scene::StaticRows,
     skin: Option<Box<PreviewSkin>>,
     /// Sorted owner indices parallel to the enabled, bound probe descriptors.
     probe_owners: Vec<usize>,
     /// Sorted owner indices parallel to the baked, enabled Light Probes.
     light_probe_owners: Vec<usize>,
+    /// Baked, enabled Light Probe Volumes and their sorted owner indices.
+    light_probe_volumes: Vec<rot_scene::ResolvedLightProbeVolume>,
+    light_probe_volume_owners: Vec<usize>,
     /// Enabled Post Process Volumes, resolved for the Scene view's camera
     /// when it draws; none in a scene without one.
     post_volumes: Option<Box<PreviewVolumes>>,
     /// Cameras whose Post-processing is not Scene, for the camera feeds the
     /// Scene view shows; the Scene view's own camera never takes one.
     camera_looks: Option<Arc<[rot_scene::camera_post::CameraLook]>>,
+    /// Cameras that hide a layer, for the camera feeds the Scene view shows.
+    camera_culling: Option<Arc<[rot_scene::camera_culling::CameraCulling]>>,
+    /// Objects' layers with the project's settings, while a camera hides one.
+    object_layers: Option<Arc<rot_scene::camera_culling::ObjectLayers>>,
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
     /// Sorting Orders other than 0, as in the Play draw plan.
@@ -287,6 +296,7 @@ impl ComponentPreview {
         self.skin.is_some()
             || !self.probe_owners.is_empty()
             || !self.light_probe_owners.is_empty()
+            || !self.light_probe_volume_owners.is_empty()
             || self.post_volumes.is_some()
     }
 
@@ -321,6 +331,16 @@ impl ComponentPreview {
     }
 
     fn move_owner_volumes(&mut self, owner: usize, mut place: impl FnMut(&mut DMat4)) {
+        let first = self
+            .light_probe_volume_owners
+            .partition_point(|&index| index < owner);
+        for (slot, _) in self.light_probe_volume_owners[first..]
+            .iter()
+            .enumerate()
+            .take_while(|(_, &index)| index == owner)
+        {
+            place(&mut self.light_probe_volumes[first + slot].world);
+        }
         let Some(volumes) = self.post_volumes.as_deref_mut() else {
             return;
         };
@@ -404,17 +424,35 @@ impl ComponentPreview {
         )
     }
 
-    fn draw_scene(&self) -> DrawScene<'_> {
+    /// Resolve objects' layers with the project's settings so the camera
+    /// feeds this view shows leave out the layers their cameras hide. The
+    /// Scene view's own camera draws every layer.
+    pub fn with_object_layers(
+        mut self,
+        component_scene: &ComponentScene,
+        settings: &rot_scene::physics_settings::PhysicsSettings,
+    ) -> Self {
+        self.object_layers = self
+            .camera_culling
+            .is_some()
+            .then(|| rot_scene::camera_culling::object_layers(component_scene, settings, None))
+            .flatten();
+        self
+    }
+
+    pub(crate) fn draw_scene(&self) -> DrawScene<'_> {
         DrawScene {
             scene: &self.scene,
             reflection_probes: &self.scene.reflection_probes,
             light_probes: &self.scene.light_probes,
+            light_probe_volumes: &self.light_probe_volumes,
             prepared: None,
             particles: None,
             sprites: self.sprites.as_deref(),
             matrices: Some(&self.matrices),
             lod_rows: (!self.lod_rows.is_empty()).then_some(&self.lod_rows),
             shadow_rows: (!self.shadow_rows.is_empty()).then_some(&self.shadow_rows),
+            static_rows: Some(&self.static_rows).filter(|rows| rows.has_baked()),
             foliage: self.foliage_rows.as_slice(),
             generated: &self.generated,
             skin_matrices: self.skin.as_deref().map_or(&[][..], |s| &s.skin_matrices),
@@ -439,7 +477,23 @@ impl ComponentPreview {
             camera_post: None,
             camera_key: 0,
             debug_shapes: None,
+            motion_vectors: false,
+            camera_culling: self.camera_culling.as_deref().unwrap_or_default(),
+            object_layers: self.object_layers.as_deref(),
+            hidden_layers: 0,
+            snaps_to_pixels: false,
         }
+    }
+
+    /// The Screen Color Shaders this preview's cameras and Post Process
+    /// Volumes name, each once.
+    pub fn screen_colors(&self) -> Vec<std::sync::Arc<str>> {
+        crate::screen_color::named_screen_colors(
+            self.camera_looks.as_deref().unwrap_or_default(),
+            self.post_volumes
+                .as_deref()
+                .map_or(&[], |volumes| volumes.frames.as_slice()),
+        )
     }
 
     /// Fit only the requested visible objects, including each mesh component's
@@ -509,6 +563,25 @@ pub fn framed_camera_in_frame<'a>(
         aspect,
         current,
         None,
+    )
+}
+
+/// The nearest visible surface under `position` in a running frame, as
+/// the Scene view draws it in Play (the editor's Measure tool).
+pub fn surface_at_in_frame(
+    frame: &rot_scene::SceneDrawFrame,
+    meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+    matrices: CameraMatrices,
+    rect: egui::Rect,
+    position: egui::Pos2,
+) -> Option<super::SurfaceHit> {
+    let (view_projection, coordinates) = sample(matrices, rect, position)?;
+    super::surface_pick::surface_pick(
+        DrawScene::from_frame(frame),
+        meshes,
+        view_projection,
+        coordinates,
+        |_| false,
     )
 }
 
@@ -674,6 +747,18 @@ impl ComponentPreview {
         )
     }
 
+    /// The sprite table with one sprite drawn as `draw`, as the Scene
+    /// view's preview shows it.
+    pub fn sprites_with(
+        &self,
+        material: String,
+        draw: rot_scene::sprite::SpriteDraw,
+    ) -> rot_scene::sprite::SpriteFrame {
+        let mut table = self.sprites.as_deref().cloned().unwrap_or_default();
+        table.0.insert(material, draw);
+        table
+    }
+
     pub fn render(
         &self,
         ui: &mut egui::Ui,
@@ -684,11 +769,17 @@ impl ComponentPreview {
         mut surface: ViewportSurface,
     ) -> ViewportInteraction {
         let particles = surface.preview_particles.take();
+        let sprites = surface
+            .preview_sprite
+            .take()
+            .map(|(material, draw)| self.sprites_with(material, draw));
+        let draw = self.draw_scene();
         super::render_draw_scene(
             ui,
             DrawScene {
                 particles: particles.as_ref(),
-                ..self.draw_scene()
+                sprites: sprites.as_ref().or(draw.sprites),
+                ..draw
             },
             selected,
             meshes,
@@ -867,10 +958,14 @@ pub fn project_editor_keeping_lights(
     let mut vertex_rows = Vec::new();
     let mut lod_rows = Vec::new();
     let mut shadow_rows = Vec::new();
+    let mut static_rows =
+        rot_scene::StaticRowsBuilder::new(component_scene.baked_lighting.as_ref());
     let mut draw_skins = Vec::new();
     let mut skin_bindings = Vec::new();
     let mut probe_owners = Vec::new();
     let mut light_probe_owners = Vec::new();
+    let mut light_probe_volumes = Vec::new();
+    let mut light_probe_volume_owners = Vec::new();
     let mut post_volumes = Vec::new();
     let mut post_volume_owners = Vec::new();
     let object_indices: BTreeMap<&str, usize> = component_scene
@@ -933,6 +1028,7 @@ pub fn project_editor_keeping_lights(
                         Component::Light { .. }
                             | Component::ReflectionProbe(_)
                             | Component::LightProbe(_)
+                            | Component::LightProbeVolume(_)
                     ))
         }) {
             match &component.kind {
@@ -947,8 +1043,7 @@ pub fn project_editor_keeping_lights(
                     material,
                     lod_levels,
                     cast_shadows,
-                    // Static does not change how a renderer draws.
-                    is_static: _,
+                    is_static,
                 } => {
                     let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
                     draw.transform = object.transform.clone();
@@ -957,6 +1052,10 @@ pub fn project_editor_keeping_lights(
                         scene.objects.len(),
                         *cast_shadows,
                     );
+                    // Static scenery draws with the scene's baked lighting.
+                    if *is_static {
+                        static_rows.set(scene.objects.len(), &component.id);
+                    }
                     matrices.push(draw_matrix(world[index], &object.id)?);
                     locals.push(None);
                     vertex_rows.push(true);
@@ -1017,28 +1116,44 @@ pub fn project_editor_keeping_lights(
                         scene.light_probes.push(descriptor);
                     }
                 }
-                Component::Tilemap(tilemap) => {
-                    let Some((draw, mesh)) = tilemap.draw(object, &component.id) else {
-                        continue;
-                    };
-                    let id = draw.mesh.clone().expect("a tilemap draw names its mesh");
-                    matrices.push(draw_matrix(world[index], &object.id)?);
-                    locals.push(None);
-                    vertex_rows.push(false);
-                    draw_skins.push(None);
-                    scene.materials.insert(id.clone(), tilemap.material());
-                    scene.objects.push(draw);
-                    generated.insert(id, mesh);
-                    tilemaps.push((component.id.as_str(), tilemap.sort_key(layers)));
+                Component::LightProbeVolume(volume) => {
+                    if let Some(descriptor) = volume.resolve(&component.id, world[index]) {
+                        light_probe_volume_owners.push(index);
+                        light_probe_volumes.push(descriptor);
+                    }
                 }
-                // Water is the built-in Plane at its size with its own lit,
-                // blended material, as in the Play draw plan.
+                Component::Tilemap(tilemap) => {
+                    for tile in tilemap.draws(object, &component.id, layers) {
+                        let id = tile
+                            .object
+                            .mesh
+                            .clone()
+                            .expect("a tilemap draw names its mesh");
+                        matrices.push(draw_matrix(world[index], &object.id)?);
+                        locals.push(None);
+                        vertex_rows.push(false);
+                        draw_skins.push(None);
+                        scene.materials.insert(id.clone(), tilemap.material());
+                        scene.objects.push(tile.object);
+                        generated.insert(id.clone(), tile.mesh);
+                        tilemaps.push((id, tile.sort_key));
+                    }
+                }
+                // Water is a grid at its size, or the built-in Plane at Wave
+                // Height 0, with its own lit, blended material, as in the
+                // Play draw plan.
                 Component::Water(water) => {
+                    let mesh = water.surface_mesh();
                     let mut draw = Object::procedural(
                         object.id.clone(),
                         Some(object.name.clone()),
-                        Some(rot_scene::Primitive::Plane),
+                        mesh.is_none().then_some(rot_scene::Primitive::Plane),
                     );
+                    if let Some(mesh) = mesh {
+                        let id = rot_scene::water::Water::material_id(&component.id);
+                        draw.mesh = Some(id.clone());
+                        generated.insert(id, mesh);
+                    }
                     draw.transform = object.transform.clone();
                     let local = water.plane_matrix();
                     matrices.push(draw_matrix(world[index] * local, &object.id)?);
@@ -1112,12 +1227,17 @@ pub fn project_editor_keeping_lights(
                 | Component::CharacterController { .. }
                 | Component::Animator { .. }
                 | Component::TwoBoneIk(_)
+                | Component::LookAt(_)
                 | Component::Vehicle(_)
                 | Component::Skin { .. }
                 | Component::AudioSource(_)
                 | Component::AudioListener
                 | Component::KeepAcrossScenes
                 | Component::AudioReverbZone(_)
+                | Component::CameraArea(_)
+                | Component::ForceVolume(_)
+                | Component::Path(_)
+                | Component::TargetGroup(_)
                 | Component::ParticleSystem(_)
                 | Component::LineRenderer(_)
                 | Component::TrailRenderer(_)
@@ -1201,9 +1321,12 @@ pub fn project_editor_keeping_lights(
             lod_rows: rot_scene::MeshLodRows::new(lod_rows),
             foliage_rows: rot_scene::foliage::FoliageRows::new(foliage_rows),
             shadow_rows: rot_scene::ShadowCastRows::new(shadow_rows),
+            static_rows: static_rows.finish(),
             skin,
             probe_owners,
             light_probe_owners,
+            light_probe_volumes,
+            light_probe_volume_owners,
             post_volumes: (!post_volume_owners.is_empty()).then(|| {
                 Box::new(PreviewVolumes {
                     frames: post_volumes,
@@ -1211,6 +1334,8 @@ pub fn project_editor_keeping_lights(
                 })
             }),
             camera_looks: rot_scene::camera_post::camera_looks(component_scene),
+            camera_culling: rot_scene::camera_culling::camera_culling(component_scene),
+            object_layers: None,
             unpickable,
             light_budget_exceeded,
             sprites: rot_scene::sprite::SpriteFrame::with_material_orders(
@@ -1349,6 +1474,7 @@ mod tests {
                     output: None,
                     view: CameraView::transform_perspective(45.),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }],
         });
@@ -1601,6 +1727,7 @@ mod tests {
             scene: preview.scene(),
             reflection_probes: &[],
             light_probes: &[],
+            light_probe_volumes: &[],
             prepared: None,
             particles: None,
             sprites: None,
@@ -1609,6 +1736,7 @@ mod tests {
             skin_ranges: &[],
             lod_rows: None,
             shadow_rows: None,
+            static_rows: None,
             foliage: &[],
             generated: &rot_scene::tilemap::GeneratedMeshes::NONE,
             unpickable: None,
@@ -1624,6 +1752,11 @@ mod tests {
             camera_post: None,
             camera_key: 0,
             debug_shapes: None,
+            motion_vectors: false,
+            camera_culling: &[],
+            object_layers: None,
+            hidden_layers: 0,
+            snaps_to_pixels: false,
         };
         let meshes = BTreeMap::new();
         let camera = super::super::Camera::fit_objects(draw.objects(), &meshes, 1.0).unwrap();
@@ -1833,3 +1966,7 @@ mod vertex_offset_cull_tests;
 #[cfg(test)]
 #[path = "modular_kit_tests.rs"]
 mod modular_kit_tests;
+
+#[cfg(test)]
+#[path = "sprite_pick_tests.rs"]
+mod sprite_pick_tests;

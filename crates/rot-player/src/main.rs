@@ -11,6 +11,7 @@ use rot_scene::input::{ActionFrame, ActionMap};
 use rot_support::strict_json;
 
 mod packaged_play_check;
+mod server;
 
 const HELP: &str = "Rot Engine Player — run packaged v23 creations
 
@@ -30,6 +31,22 @@ Usage: rot-player [OPTIONS]
                         (a Development Build starts this way without the flag)
   --debug-draw          Draw the lines and shapes scripts draw with host.debug;
                         ROT_DEBUG_DRAW=1 does the same. Off by default
+  --play-player N       With --play-players M: this game is player N of M (1-4)
+  --play-players M      of an editor Play; scripts read host.net.play_player.
+                        With --headless the run also networks, ticks in real
+                        time and reports net_owners
+  --mute                Play no sound
+  --server              Host the start scene with no window, GPU or sound, in
+                        real time until stopped: type stop, or end the input
+  --port N              The port --server hosts on (default 7777)
+  --address ADDRESS     Where --server listens (default 127.0.0.1, this
+                        computer only; 0.0.0.0 for other computers too)
+  --net-delay MS        Delay what this game sends, 0–500
+  --net-jitter MS       Add a random delay up to this, 0–500
+  --net-stall PERCENT   The chance each send stalls 300 ms, 0–10. These three
+                        test a slow connection: a Development Build or a
+                        player of editor Play only
+  --title-suffix TEXT   Add \" - TEXT\" to the window title
   -h, --help            Show help
 
 Creation mode reads app.json and resources relative to its directory, uses the
@@ -54,6 +71,46 @@ struct Options {
     commands: Option<PathBuf>,
     hud_activations: Option<PathBuf>,
     debug_draw: bool,
+    /// `--play-player N --play-players M`: player N of M of an editor Play.
+    play: Option<(u8, u8)>,
+    mute: bool,
+    title_suffix: Option<String>,
+    server: bool,
+    port: Option<u16>,
+    address: Option<String>,
+    /// `--net-delay`, `--net-jitter` and `--net-stall`, as given.
+    net_delay: Option<u32>,
+    net_jitter: Option<u32>,
+    net_stall: Option<f32>,
+}
+
+impl Options {
+    fn net_conditions(&self) -> Option<Result<rot_app::NetConditions, String>> {
+        if self.net_delay.is_none() && self.net_jitter.is_none() && self.net_stall.is_none() {
+            return None;
+        }
+        Some(rot_app::NetConditions::new(
+            self.net_delay.unwrap_or(0),
+            self.net_jitter.unwrap_or(0),
+            self.net_stall.unwrap_or(0.0),
+        ))
+    }
+}
+
+/// Why a game that is not a Development Build refuses the test conditions.
+const NOT_DEVELOPMENT: &str =
+    "--net-delay, --net-jitter and --net-stall need a Development Build of this game.";
+
+/// The most players an editor Play starts, the editor included.
+const MAX_PLAY_PLAYERS: u8 = 4;
+const MAX_TITLE_SUFFIX_BYTES: usize = 64;
+
+fn play_number(flag: &str, value: &str) -> Result<u8, String> {
+    value
+        .parse::<u8>()
+        .ok()
+        .filter(|n| (1..=MAX_PLAY_PLAYERS).contains(n))
+        .ok_or_else(|| format!("{flag} needs 1–{MAX_PLAY_PLAYERS}."))
 }
 
 fn parse() -> Result<Option<Options>, String> {
@@ -63,6 +120,7 @@ fn parse() -> Result<Option<Options>, String> {
 fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>, String> {
     let mut options = Options::default();
     let mut args = args.into_iter();
+    let (mut play_player, mut play_players) = (None, None);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => return Ok(None),
@@ -70,6 +128,66 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
             "--development" => options.development = true,
             "--play-check" => options.play_check = true,
             "--debug-draw" => options.debug_draw = true,
+            "--mute" => options.mute = true,
+            "--server" => options.server = true,
+            "--port" | "--address" | "--net-delay" | "--net-jitter" | "--net-stall" => {
+                let value = args
+                    .next()
+                    .ok_or_else(|| format!("{arg} requires a value. See --help."))?;
+                let repeated = match arg.as_str() {
+                    "--port" => options
+                        .port
+                        .replace(value.parse().map_err(|_| "--port needs 0–65535.")?)
+                        .is_some(),
+                    "--address" => options.address.replace(value).is_some(),
+                    "--net-delay" | "--net-jitter" => {
+                        let millis = value
+                            .parse()
+                            .map_err(|_| format!("{arg} needs a whole number of milliseconds."))?;
+                        let slot = if arg == "--net-delay" {
+                            &mut options.net_delay
+                        } else {
+                            &mut options.net_jitter
+                        };
+                        slot.replace(millis).is_some()
+                    }
+                    _ => options
+                        .net_stall
+                        .replace(
+                            value
+                                .parse()
+                                .map_err(|_| "--net-stall needs a per cent, 0–10.")?,
+                        )
+                        .is_some(),
+                };
+                if repeated {
+                    return Err(format!("Use one {arg}."));
+                }
+            }
+            "--play-player" | "--play-players" | "--title-suffix" => {
+                let value = args
+                    .next()
+                    .ok_or_else(|| format!("{arg} requires a value. See --help."))?;
+                let slot = match arg.as_str() {
+                    "--play-player" => &mut play_player,
+                    "--play-players" => &mut play_players,
+                    _ => {
+                        if value.is_empty()
+                            || value.len() > MAX_TITLE_SUFFIX_BYTES
+                            || value.chars().any(char::is_control)
+                        {
+                            return Err(format!(
+                                "--title-suffix needs 1–{MAX_TITLE_SUFFIX_BYTES} bytes of text on one line."
+                            ));
+                        }
+                        options.title_suffix = Some(value);
+                        continue;
+                    }
+                };
+                if slot.replace(play_number(&arg, &value)?).is_some() {
+                    return Err(format!("Use one {arg}."));
+                }
+            }
             "--ticks" | "--frames" | "--creation" | "--input-frames" | "--commands"
             | "--hud-activations" => {
                 let value = args
@@ -112,10 +230,23 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
             _ => return Err(format!("Unknown option {arg:?}. See --help.")),
         }
     }
+    options.play = match (play_player, play_players) {
+        (None, None) => None,
+        (Some(player), Some(players)) if player <= players => Some((player, players)),
+        (Some(_), Some(_)) => {
+            return Err("--play-player cannot be more than --play-players.".into())
+        }
+        _ => return Err("Use --play-player and --play-players together.".into()),
+    };
     if options.play_check
         && (options.headless
             || options.development
             || options.debug_draw
+            || options.play.is_some()
+            || options.mute
+            || options.title_suffix.is_some()
+            || options.server
+            || options.net_conditions().is_some()
             || options.frames.is_some()
             || options.ticks.is_some()
             || options.input_frames.is_some()
@@ -129,6 +260,34 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
     }
     if options.headless && options.development {
         return Err("--development requires a native window.".into());
+    }
+    if options.server
+        && (options.headless
+            || options.development
+            || options.play.is_some()
+            || options.title_suffix.is_some()
+            || options.ticks.is_some()
+            || options.frames.is_some()
+            || options.input_frames.is_some()
+            || options.commands.is_some()
+            || options.hud_activations.is_some())
+    {
+        return Err(
+            "--server runs until stopped, with no window; use it without --headless, --ticks, --frames, --development, --play-player, --title-suffix or input files."
+                .into(),
+        );
+    }
+    if !options.server && (options.port.is_some() || options.address.is_some()) {
+        return Err("--port and --address require --server.".into());
+    }
+    if let Some(conditions) = options.net_conditions() {
+        conditions?;
+        if options.headless && options.play.is_none() {
+            return Err(
+                "--net-delay, --net-jitter and --net-stall need a game that networks: a native window, --server or --play-player."
+                    .into(),
+            );
+        }
     }
     if options.ticks.is_some_and(|n| n > 10_000)
         || options.frames.is_some_and(|n| !(1..=10_000).contains(&n))
@@ -278,6 +437,7 @@ fn headless_runtime(
     path: Option<&Path>,
     commands_path: Option<&Path>,
     hud_activations_path: Option<&Path>,
+    real_time: bool,
 ) -> Result<HeadlessRun, String> {
     let frames = if app.has_scene_routes() {
         read_action_frames(path, ticks)?
@@ -308,7 +468,14 @@ fn headless_runtime(
     // A game that quits, or pauses in its Game UI and waits for the player,
     // takes no further input: the replay ends there and still reports.
     let mut ended = "ticks";
-    for _ in 0..ticks {
+    // An extra player of editor Play keeps time with the editor's game, so
+    // its session's pings and joins see real seconds.
+    let started = std::time::Instant::now();
+    for tick in 0..ticks {
+        if real_time {
+            let due = started + dt.saturating_mul(u32::try_from(tick).unwrap_or(u32::MAX));
+            std::thread::sleep(due.saturating_duration_since(std::time::Instant::now()));
+        }
         if runtime.app().quit_requested() {
             ended = "quit";
             break;
@@ -409,8 +576,17 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let root = ResourceRoot::new(parent)?;
-    let manifest = CreationManifest::load(&root)?;
-    let player_icon = if options.headless {
+    let mut manifest = CreationManifest::load(&root)?;
+    if let Some(suffix) = &options.title_suffix {
+        let title = manifest.player.effective_title(&manifest.title);
+        manifest.player.title = Some(format!("{title} - {suffix}"));
+    }
+    // Player 2 and later of an editor Play share the game's folders with
+    // player 1's built copy; like editor Play, they write no log.
+    let extra_player = options.play.is_some_and(|(player, _)| player > 1);
+    // A server, like a headless run, has no window.
+    let windowless = options.headless || options.server;
+    let player_icon = if windowless {
         None
     } else {
         manifest
@@ -435,14 +611,27 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         tick_duration,
     )?;
     app.set_debug_draw(debug_draw_requested(&options));
+    app.allow_commands(development_mode(&options, &manifest));
+    if let Some((player, players)) = options.play {
+        app.set_play_players(player, players);
+    }
+    if options.mute {
+        app.set_audio_muted(true);
+    }
     let game_name = manifest.save_game_name();
-    if !options.headless {
+    // The Profiler's Save Capture writes beside the log.
+    let mut capture_folder = None;
+    if !windowless && !extra_player {
         let path = start_log(
             &manifest,
             descriptor,
             &game_name,
             debug_draw_requested(&options),
         );
+        capture_folder = path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
         app.set_log_path(path.map(|path| path.display().to_string()));
     }
     let store = rot_support::platform::dirs::data_dir()
@@ -481,7 +670,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         }
         // A headless run is a check or a replay: it starts in the project's
         // default language whatever the machine's language is.
-        let system = if options.headless {
+        let system = if windowless {
             std::sync::Arc::default()
         } else {
             rot_support::platform::locale::system_languages()
@@ -504,10 +693,36 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     if let Some(route) = transition {
         app.set_start_transition(root, route);
     }
-    if !options.headless {
+    // A headless run stays offline unless it is a player of editor Play.
+    let networked = !options.headless || options.play.is_some() || options.server;
+    if networked {
         // Every copy of a game, and editor Play of its project, shares the
         // name searches match on.
         app.enable_network(rot_app::Discovery::for_game(&game_name));
+    }
+    if let Some(conditions) = options.net_conditions().transpose()? {
+        // A testing aid: a shipped game refuses it, unless it is one of the
+        // extra players the editor's Play starts (`--play-player`).
+        if !manifest.development && options.play.is_none() {
+            return Err(NOT_DEVELOPMENT.into());
+        }
+        let player = options.play.map_or(1, |(player, _)| player);
+        app.set_net_conditions(conditions.with_seed(player.into()));
+        let line = format!("[Net] Test conditions on: {}", conditions.describe());
+        eprintln!("{line}");
+        log_file::line(Level::Warning, &line);
+    }
+    if options.server {
+        app.set_server();
+        return server::run(
+            app,
+            tick_duration,
+            options
+                .address
+                .as_deref()
+                .unwrap_or(server::DEFAULT_ADDRESS),
+            options.port.unwrap_or(server::DEFAULT_PORT),
+        );
     }
     if options.headless {
         app.route_script_logs_to_stderr();
@@ -530,6 +745,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             options.input_frames.as_deref(),
             options.commands.as_deref(),
             options.hud_activations.as_deref(),
+            options.play.is_some(),
         )?;
         let app = runtime.app();
         let mut output = serde_json::json!({
@@ -558,6 +774,14 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         });
         if let Some(world_matrices) = app.world_matrices_json() {
             output["world_matrices"] = world_matrices;
+        }
+        if options.play.is_some() {
+            output["net_owners"] = serde_json::json!(app.net_owners().map(|owners| {
+                owners
+                    .into_iter()
+                    .map(|(id, (peer, mine))| (id, serde_json::json!({"peer": peer, "mine": mine})))
+                    .collect::<serde_json::Map<_, _>>()
+            }));
         }
         if routed {
             output["transition_phase"] = serde_json::json!(if app.switched_scene() {
@@ -593,6 +817,9 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
                 "quality": manifest.player.effective_quality(),
                 "render_scale": manifest.player.resolved_quality().render_scale,
             });
+            if let Some(size) = manifest.player.pixel_size {
+                output["player_window"]["pixel_size"] = serde_json::json!(size);
+            }
         }
         println!(
             "{}",
@@ -617,6 +844,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
                     .initial_camera
                     .map(|camera| camera.camera_state())
                     .transpose()?,
+                capture_folder,
             },
             development,
             player_icon,
@@ -837,6 +1065,122 @@ mod tests {
         ] {
             assert!(options(&invalid).is_err(), "accepted invalid {invalid:?}");
         }
+    }
+
+    // P5B-242: the flags editor Play passes to each extra player.
+    #[test]
+    fn play_player_flags_come_together_and_keep_other_flags_meaning() {
+        let extra = options(&[
+            "--play-player",
+            "2",
+            "--play-players",
+            "3",
+            "--mute",
+            "--title-suffix",
+            "Player 2",
+        ])
+        .unwrap()
+        .unwrap();
+        assert_eq!(extra.play, Some((2, 3)));
+        assert!(extra.mute);
+        assert_eq!(extra.title_suffix.as_deref(), Some("Player 2"));
+        assert!(!extra.headless);
+        let headless = options(&[
+            "--headless",
+            "--ticks",
+            "600",
+            "--play-player",
+            "2",
+            "--play-players",
+            "2",
+        ])
+        .unwrap()
+        .unwrap();
+        assert!(headless.headless && headless.play == Some((2, 2)));
+        let plain = options(&[]).unwrap().unwrap();
+        assert!(plain.play.is_none() && !plain.mute && plain.title_suffix.is_none());
+        for invalid in [
+            vec!["--play-player", "2"],
+            vec!["--play-players", "2"],
+            vec!["--play-player", "3", "--play-players", "2"],
+            vec!["--play-player", "0", "--play-players", "2"],
+            vec!["--play-player", "1", "--play-players", "5"],
+            vec!["--play-player", "x", "--play-players", "2"],
+            vec![
+                "--play-player",
+                "1",
+                "--play-player",
+                "1",
+                "--play-players",
+                "2",
+            ],
+            vec!["--title-suffix", ""],
+            vec!["--title-suffix", "a\nb"],
+            vec!["--play-check", "--mute"],
+            vec!["--play-check", "--play-player", "1", "--play-players", "1"],
+        ] {
+            assert!(options(&invalid).is_err(), "accepted invalid {invalid:?}");
+        }
+        assert!(options(&["--title-suffix", &"x".repeat(65)]).is_err());
+    }
+
+    // P5B-251: --server runs until stopped, so it takes no --ticks and has
+    // no tick limit; the test conditions take checked numbers and need a
+    // game that networks.
+    #[test]
+    fn server_and_network_condition_flags_are_checked() {
+        let server = options(&["--server", "--port", "0"]).unwrap().unwrap();
+        assert!(server.server && server.port == Some(0) && !server.headless);
+        assert!(server.ticks.is_none());
+        for invalid in [
+            vec!["--server", "--ticks", "20000"],
+            vec!["--server", "--ticks", "5"],
+            vec!["--server", "--headless"],
+            vec!["--server", "--frames", "5"],
+            vec!["--server", "--development"],
+            vec!["--server", "--play-player", "1", "--play-players", "2"],
+            vec!["--server", "--play-check"],
+            vec!["--port", "7777"],
+            vec!["--address", "127.0.0.1"],
+            vec!["--server", "--port", "70000"],
+            vec!["--server", "--port", "1", "--port", "2"],
+            vec!["--net-delay", "501"],
+            vec!["--net-jitter", "-1"],
+            vec!["--net-stall", "10.5"],
+            vec!["--net-stall", "x"],
+            vec!["--net-delay", "10", "--net-delay", "20"],
+            vec!["--headless", "--net-delay", "10"],
+            vec!["--play-check", "--net-delay", "10"],
+        ] {
+            assert!(options(&invalid).is_err(), "accepted invalid {invalid:?}");
+        }
+        let message = options(&["--server", "--ticks", "20000"]).err().unwrap();
+        assert!(message.contains("runs until stopped"), "{message}");
+        let slow = options(&["--server", "--net-delay", "120", "--net-stall", "0.5"])
+            .unwrap()
+            .unwrap();
+        let conditions = slow.net_conditions().unwrap().unwrap();
+        assert_eq!(
+            (
+                conditions.delay_ms,
+                conditions.jitter_ms,
+                conditions.stall_percent
+            ),
+            (120, 0, 0.5)
+        );
+        assert!(options(&[]).unwrap().unwrap().net_conditions().is_none());
+        let player = options(&[
+            "--headless",
+            "--play-player",
+            "2",
+            "--play-players",
+            "2",
+            "--net-jitter",
+            "30",
+        ])
+        .unwrap()
+        .unwrap();
+        assert!(player.net_conditions().is_some());
     }
 
     #[test]

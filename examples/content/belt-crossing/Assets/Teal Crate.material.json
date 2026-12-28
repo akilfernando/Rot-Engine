@@ -1,0 +1,18 @@
+{
+  "format": "rot-material",
+  "format_version": 1,
+  "material": {
+    "name": "Teal Crate",
+    "parent": "material-belt-crossing-crate-paint",
+    "overrides": {
+      "shader_parameters": {
+        "paint": [
+          0.08,
+          0.48,
+          0.52,
+          0.0
+        ]
+      }
+    }
+  }
+}

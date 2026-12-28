@@ -6,6 +6,7 @@ use rot_scene::animation_clip::{clip_ids, AnimationClip};
 use rot_scene::component_scene::{
     Component, ComponentScene, PrefabLibrary, PrefabSource, RuntimePrefab, ScriptFile,
 };
+use rot_scene::physics_material::{physics_material_ids, PhysicsMaterial};
 use rot_scene::timeline_sequence::{sequence_ids, TimelineSequence};
 use rot_scene::PropertyValue;
 
@@ -31,6 +32,10 @@ pub(super) struct ScriptPrefabs {
     /// Timeline files the same scenes play, by asset ID, with each file's
     /// hash, read as clips are.
     sequences: BTreeMap<String, (String, TimelineSequence)>,
+    /// Physics Material files the same scenes' Colliders name, by asset ID,
+    /// with each file's hash. A missing or unreadable file is left out, and
+    /// Play stops with an error naming it.
+    physics_materials: BTreeMap<String, (String, PhysicsMaterial)>,
 }
 
 impl ScriptPrefabs {
@@ -65,6 +70,7 @@ impl ScriptPrefabs {
         };
         let mut ids: BTreeSet<String> = BTreeSet::new();
         let mut sequences: BTreeSet<String> = BTreeSet::new();
+        let mut physics: BTreeSet<String> = BTreeSet::new();
         let scenes = std::iter::once(scene)
             .chain(self.sources.values().map(|(_, source)| source.scene()))
             .chain(self.scenes.values().map(|(_, part)| part));
@@ -72,6 +78,11 @@ impl ScriptPrefabs {
             ids.extend(clip_ids(&document.objects).into_iter().map(str::to_owned));
             sequences.extend(
                 sequence_ids(&document.objects)
+                    .into_iter()
+                    .map(str::to_owned),
+            );
+            physics.extend(
+                physics_material_ids(&document.objects)
                     .into_iter()
                     .map(str::to_owned),
             );
@@ -92,6 +103,15 @@ impl ScriptPrefabs {
             {
                 if let Ok(sequence) = TimelineSequence::read_json(&file.bytes) {
                     self.sequences.insert(file.id, (file.hash, sequence));
+                }
+            }
+        }
+        if !physics.is_empty() {
+            let (files, _) = store.read_project_physics_materials();
+            for file in files.into_iter().filter(|file| physics.contains(&file.id)) {
+                if let Ok(material) = PhysicsMaterial::read_json(&file.bytes) {
+                    self.physics_materials
+                        .insert(file.id, (file.hash, material));
                 }
             }
         }
@@ -195,6 +215,7 @@ impl ScriptPrefabs {
             warnings,
             clips: BTreeMap::new(),
             sequences: BTreeMap::new(),
+            physics_materials: BTreeMap::new(),
         })
     }
 
@@ -203,6 +224,7 @@ impl ScriptPrefabs {
             && self.scenes.is_empty()
             && self.clips.is_empty()
             && self.sequences.is_empty()
+            && self.physics_materials.is_empty()
     }
 
     /// Put the captured clips into a runtime copy of a scene. Prefabs and
@@ -217,6 +239,11 @@ impl ScriptPrefabs {
             self.sequences
                 .iter()
                 .map(|(id, (_, sequence))| (id.clone(), sequence.clone())),
+        );
+        scene.physics_materials.extend(
+            self.physics_materials
+                .iter()
+                .map(|(id, (_, material))| (id.clone(), *material)),
         );
     }
 
@@ -244,8 +271,8 @@ impl ScriptPrefabs {
         Ok(())
     }
 
-    /// Prefab, Animation Clip and Timeline files as (asset ID, content
-    /// hash).
+    /// Prefab, Animation Clip, Timeline and Physics Material files as
+    /// (asset ID, content hash).
     pub(super) fn identities(&self) -> impl Iterator<Item = (&str, &str)> {
         self.files()
             .map(|file| (file.id.as_str(), file.hash.as_str()))
@@ -256,6 +283,11 @@ impl ScriptPrefabs {
             )
             .chain(
                 self.sequences
+                    .iter()
+                    .map(|(id, (hash, _))| (id.as_str(), hash.as_str())),
+            )
+            .chain(
+                self.physics_materials
                     .iter()
                     .map(|(id, (hash, _))| (id.as_str(), hash.as_str())),
             )
