@@ -963,3 +963,13 @@ Profiling and debugging,left out,"Only runs with a logs folder offer the link, s
 Profiling and debugging,not verified,"Attach to Running Game cost: 2.386 ms a frame alone and 2.398 ms with a reader (debug build, headless test app, 600 frames, load 6); not a release build or a real sample",P5B-240,small,open
 Profiling and debugging,left out,"The attached Profiler's Save Capture writes into the game's logs folder with no save dialog (the helper's choice)",P5B-240,small,open
 Build and platforms,not verified,"rot-app now enables rot-support's ipc feature, so rot-player links the Windows ipc dependencies; the Windows build was checked only by hosted CI",P5B-240,small,open
+Shaders,not verified,"Nobody has written a material shader with a branch, a loop and a helper by hand in the editor; only tests, MCP and injected ui_drive input ran",P5B-237,user,open
+Shaders,left out,"The Screen Color Shader keeps straight-line functions; vars, branches, loops and helpers are for material shaders only",P5B-237,small,open
+Shaders,left out,Material Graph nodes for branches and loops,P5B-237,package,open
+Shaders,flaw,"The shader cost budget counts each expression, store and call as one; a texture read or noise call counts the same as an add",P5B-237,small,open
+Shaders,not verified,"The 4,096 cost limit was measured on the Intel adapter only, in a debug build under load (average 6 to 13); no release or NVIDIA figure",P5B-237,small,open
+Shaders,flaw,"const is refused inside a shader function, so a loop bound is named with let; integers only count for loops",P5B-237,small,open
+Shaders,flaw,"Recursion through two helpers is reported at the first helper Naga visits, which may not be the one the message names",P5B-237,small,open
+Shaders,not verified,"Material shader cost on Intel Iris Xe at 1080p under load: scene pass 0.98 ms plain and 3.0 12.4 46.5 187 ms at cost 1.5k 6.2k 24.7k 98.8k; the 4,096 limit is about 7.6 ms",P5B-237,small,open
+Shaders,not verified,"The new shader statements were never translated to HLSL: Windows CI draws through Vulkan (SwiftShader); no editor screenshot was taken for P5B-237",P5B-237,small,open
+Shaders,flaw,"while loop switch and const are refused by scanning the source for the word because Naga lowers them to the same IR as for; the loop bound itself is proved on the IR",P5B-237,small,open

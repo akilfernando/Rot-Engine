@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 112 open rows of size `user` in
+This covers all 113 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (97 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (98 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 306 minutes of checks plus
+  grouped so each project is opened once. About 311 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 112 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -464,6 +464,12 @@ menu, Space closes it.
 - Do: **Step 1 uses your MCP app.** 1. Approve the app for this project as in A7 and ask: "Using only the Rot tools, give Plain Crate a rim light as in step 15 of 'Give a material its own shader' in docs/guide/look.md." Look at the crate, then Ctrl+Z. 2. Select **Plain Crate**, choose **Edit Material…** and open **Surface Shader**. Below the existing function, type by hand: `fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, rim: vec3<f32>) -> vec3<f32> {`, then `return base + rim * fresnel(world, 3.0);` and `}`. Press Ctrl+Enter and pick a bright colour for `rim` under **Shader Parameters**. 3. On **Rim Ball**'s material, type `8` in `sharpness`. On **Dissolving Crate**'s, type `0.7` in `amount`. 4. **Play** for 10 s, **Stop**, then **File → Build…** to `~/rot-hands-on/builds/material-shader` and run its `application`.
 - Works: The app's edit gives the crate a glowing edge and one Ctrl+Z removes it. Your typed shader compiles and the crate's edges glow in your colour. `sharpness` 8 thins the ball's rim. `amount` 0.7 burns more holes, and the holes show in the crate's shadow. In Play and in the build the crate burns and heals, and the ball's rim glows.
 - Fault: The app cannot set the shader, typing triggers shortcuts, a correct shader shows an error, the holes have no matching shadow, or the build draws plain materials.
+
+### M2. Shaders — Nobody has written a material shader with a branch, a loop and a helper by hand in the editor (5 min)
+- Open: the same copy, copied again from main after P5B-237 (it gained **Worn Crate**), with an editor installed from that main.
+- Do: 1. Select **Worn Crate**, choose **Edit Material…** and open **Surface Shader**. Read the source: it has an `if`, a `for` loop and a helper function. 2. Change the material's `wear` value and watch the crate. 3. In the source, change the loop's bound to `100` and read the message under the field. Put it back. 4. Replace `for` with a `while` loop and read the message. Press Ctrl+Z until the source is as it was. 5. Add a small helper of your own, call it from `surface`, and apply.
+- Works: The crate shows patches of rust and paint, and `wear` moves the edge between them. A loop past 64 turns and a `while` are each refused with a line and column and a message that says what is allowed. Your own helper compiles and changes the crate.
+- Fault: A correct shader shows an error, a refusal gives no place or an unclear reason, the editor stalls while you type, or the crate draws plain. Say also whether the rules (counted `for` loops only, no `const` inside a function, at most 8 helpers) got in your way.
 
 ## N. Belt Crossing copy (`~/rot-hands-on/belt-crossing`, open `loading-bay.scene.json`)
 
