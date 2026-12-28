@@ -95,7 +95,7 @@ fn optional(name: &str) -> &'static [&'static str] {
 fn input_frame_schema() -> Value {
     json!({"type":"object","maxProperties":rot_scene::input::MAX_ACTIONS,
         "propertyNames":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[$A-Za-z0-9_.-]+$"},
-        "properties":{"$keys":{},"$pads":{}},
+        "properties":{"$keys":{},"$pads":{},"$commands":{}},
         "additionalProperties":{"oneOf":[
             super::object_schema(json!({"type":{"const":"button"},"held":{"type":"boolean"},"pressed":{"type":"boolean"},"released":{"type":"boolean"}}), vec!["type","held","pressed","released"]),
             super::object_schema(json!({"type":{"const":"axis1d"},"value":{"type":"number","description":"Keyboard-only axes use -1, 0 or 1. Gamepad axes accept fractional values between -1 and 1. Mouse axes accept fractional deltas."}}), vec!["type","value"]),
@@ -129,19 +129,42 @@ fn valid_pads(value: &Value) -> bool {
     )
 }
 
+/// The `$commands` entry: typed lines for scripts' `host.commands`, run
+/// at the start of the tick this step takes.
+fn valid_commands(value: &Value) -> bool {
+    use rot_scene::input::{command_line_problem, ActionValue, MAX_COMMAND_LINES};
+    match serde_json::from_value::<ActionValue>(value.clone()) {
+        Ok(ActionValue::Commands { lines }) => {
+            lines.len() <= MAX_COMMAND_LINES
+                && lines
+                    .iter()
+                    .all(|line| command_line_problem(line).is_none())
+        }
+        _ => false,
+    }
+}
+
+fn special(id: &str) -> bool {
+    [
+        rot_scene::input::RAW_KEYS_ID,
+        rot_scene::input::PADS_ID,
+        rot_scene::input::COMMANDS_ID,
+    ]
+    .contains(&id)
+}
+
 fn valid_input_frame(value: &Value) -> bool {
     value.as_object().is_some_and(|frame| {
         let raw = frame.get(rot_scene::input::RAW_KEYS_ID);
         let pads = frame.get(rot_scene::input::PADS_ID);
-        frame.len() - usize::from(raw.is_some()) - usize::from(pads.is_some())
-            <= rot_scene::input::MAX_ACTIONS
+        let commands = frame.get(rot_scene::input::COMMANDS_ID);
+        frame.keys().filter(|id| !special(id)).count() <= rot_scene::input::MAX_ACTIONS
             && raw.is_none_or(valid_raw_keys)
             && pads.is_none_or(valid_pads)
+            && commands.is_none_or(valid_commands)
             && frame
                 .iter()
-                .filter(|(id, _)| {
-                    *id != rot_scene::input::RAW_KEYS_ID && *id != rot_scene::input::PADS_ID
-                })
+                .filter(|(id, _)| !special(id))
                 .all(|(id, value)| {
                     !id.is_empty()
                         && id.len() <= 128
@@ -200,6 +223,18 @@ pub(super) fn step_hint(args: &Map<String, Value>) -> Option<String> {
             r#"Gamepad slots use {"$pads":{"type":"pads","2":{"connected":true,"actions":{"jump":{"type":"button","held":true,"pressed":true,"released":false}}}}}."#,
             " Slots are 1 to 4. See topic:editor_context."
         ).into());
+    }
+    if frame
+        .get("$commands")
+        .is_some_and(|lines| !valid_commands(lines))
+    {
+        return Some(
+            concat!(
+                r#"Typed commands use {"$commands":{"type":"commands","lines":["help"]}}: "#,
+                "up to 16 lines of at most 256 bytes. Replies show in the editor Console."
+            )
+            .into(),
+        );
     }
     if frame.get("$keys").is_some_and(|raw| !valid_raw_keys(raw)) {
         return Some(concat!(
@@ -648,6 +683,33 @@ mod tests {
             assert!(!valid("behavior_runtime_step", &args), "{args}");
             assert!(super::step_hint(args.as_object().unwrap())
                 .is_some_and(|hint| hint.contains("$pads")));
+        }
+    }
+
+    #[test]
+    fn a_supplied_step_may_carry_typed_commands() {
+        let mut args = json!({"expected_session_token":"session","expected_revision":"3",
+            "expected_run_id":"1:2:3","expected_tick":"4","expected_map_identity":"ab".repeat(32),
+            "expected_input_epoch":"1"});
+        for frame in [
+            json!({"$commands":{"type":"commands","lines":["help","speed 6"]}}),
+            json!({"$commands":{"type":"commands","lines":[]},"$keys":{"type":"keys"}}),
+        ] {
+            args["input_frame"] = frame;
+            assert!(valid("behavior_runtime_step", &args), "{args}");
+            assert_eq!(super::step_hint(args.as_object().unwrap()), None);
+        }
+        for frame in [
+            json!({"$commands":{"type":"commands","lines":["two\nlines"]}}),
+            json!({"$commands":{"type":"commands","lines":["x".repeat(257)]}}),
+            json!({"$commands":{"type":"commands","lines":vec!["a"; 17]}}),
+            json!({"$commands":{"type":"commands","lines":"help"}}),
+            json!({"$commands":{"type":"keys"}}),
+        ] {
+            args["input_frame"] = frame;
+            assert!(!valid("behavior_runtime_step", &args), "{args}");
+            assert!(super::step_hint(args.as_object().unwrap())
+                .is_some_and(|hint| hint.contains("$commands")));
         }
     }
 

@@ -566,13 +566,13 @@ impl Profiler {
         if let Some(error) = &self.open_error {
             ui.label(error.as_str());
         }
-        if let Some(opened) = &self.opened {
+        if let Some(opened) = &mut self.opened {
             let tip = match &opened.live {
                 Some(_) => Text::ProfileRunningTip.plain(),
                 None => "A saved capture; read-only",
             };
             ui.weak(opened.title.as_str()).on_hover_text(tip);
-            if let Some(live) = &opened.live {
+            if let Some(live) = &mut opened.live {
                 live.status_ui(ui);
             }
         }

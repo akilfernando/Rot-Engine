@@ -411,6 +411,16 @@ pub trait Application: 'static {
     /// The Development Build's Profiler is on: time the tick's systems and
     /// Lua callbacks. Off, the tick runs untimed.
     fn set_script_timing(&mut self, _on: bool) {}
+    /// A line typed for the game's `host.commands`, from the Profiler
+    /// link; it runs at the start of the next tick. Only a Development
+    /// Build takes one.
+    fn type_command(&mut self, _line: String) -> Result<(), String> {
+        Err("This game does not take typed commands.".into())
+    }
+    /// What the ticks that ran typed commands logged since the last call.
+    fn take_command_output(&mut self) -> Vec<String> {
+        Vec::new()
+    }
     /// Each tick's report since the last call, with its tick number, while
     /// timing is on.
     fn take_script_reports(&mut self) -> Option<Vec<(u64, rot_behavior::script_profile::Report)>> {

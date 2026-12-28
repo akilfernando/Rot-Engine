@@ -842,11 +842,16 @@ impl ComponentWorkspace {
                 });
             }
             Pane::Console => {
+                self.console.set_play(self.runtime.in_play_mode());
                 egui::Frame::new()
                     .inner_margin(margin)
                     .show(ui, |ui| match self.console.ui(ui) {
                         Some(crate::console::Request::OpenSource(location)) => {
                             self.open_console_source(location);
+                        }
+                        Some(crate::console::Request::RunCommand(line)) => {
+                            let result = self.runtime.type_command(&line);
+                            self.console.command_sent(&line, result);
                         }
                         #[cfg(any(target_os = "linux", windows))]
                         Some(crate::console::Request::DraftInAgent(fault)) if !env.blocked => {

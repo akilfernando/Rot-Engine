@@ -535,6 +535,10 @@ fn build_host_table(
     let host = lua.create_table()?;
     host.raw_set("profile", profile)?;
     host.raw_set(
+        "commands",
+        crate::component_runtime::component_commands::namespace(lua)?,
+    )?;
+    host.raw_set(
         "button",
         lua.create_function(|lua, id: LuaString| {
             action_button(lua, &current_callback(lua)?.input, &id)
@@ -1919,6 +1923,8 @@ pub(super) struct EventBus {
     total: usize,
     depth: usize,
     dispatched_this_tick: usize,
+    /// `host.commands` handlers, which go with their script as listeners do.
+    pub(super) commands: crate::component_runtime::component_commands::Registry,
 }
 
 impl EventBus {
@@ -1940,6 +1946,7 @@ impl EventBus {
 
     pub(super) fn merge_from(&mut self, trial: Self) {
         self.next_id = self.next_id.max(trial.next_id);
+        self.commands.merge_from(trial.commands);
         for (name, subs) in trial.subscriptions {
             self.total += subs.len();
             self.subscriptions.entry(name).or_default().extend(subs);
@@ -1997,6 +2004,7 @@ impl EventBus {
     }
 
     pub(super) fn prune_module(&mut self, module_index: usize) {
+        self.commands.prune_module(module_index);
         self.subscriptions.retain(|_, list| {
             let before = list.len();
             list.retain(|item| item.module_index != module_index);
@@ -3241,10 +3249,10 @@ pub(super) struct CallbackSnapshot {
     /// The blackboard of the tree whose Script Task or Script Check is
     /// running, by component ID; that tree reads and sets it directly.
     pub(super) tree_board: RefCell<Option<(String, Vec<Option<crate::behavior_tree::Value>>)>>,
-    events: Option<Rc<RefCell<EventBus>>>,
+    pub(super) events: Option<Rc<RefCell<EventBus>>>,
     coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     host_per_slot: Option<Rc<Vec<Option<Table>>>>,
-    calls: Option<Rc<ScriptCalls>>,
+    pub(super) calls: Option<Rc<ScriptCalls>>,
     /// The batch cursor of the outermost `Script:call` from a batched update.
     call_cursor: Cell<Option<usize>>,
     batch_state: Option<Table>,
@@ -3300,6 +3308,16 @@ impl CallbackSnapshot {
 
     fn active_slot(&self) -> &SlotMeta {
         &self.lookup.slots[self.active_slot_index()]
+    }
+
+    /// A message of the engine's own, such as a typed command's reply,
+    /// shown with this tick's script logs.
+    pub(super) fn push_host_log(&self, log: ScriptLog) {
+        let mut logs = self.logs.borrow_mut();
+        if logs.len() < MAX_LOGS_PER_TICK {
+            logs.push(log);
+            self.logs_dirty.set(true);
+        }
     }
 
     /// Show a waiting `host.profile` warning as the script at `slot`'s, or

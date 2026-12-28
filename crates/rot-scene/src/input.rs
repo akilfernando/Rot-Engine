@@ -9,6 +9,8 @@ mod gamepad;
 pub use gamepad::*;
 mod pads;
 pub use pads::*;
+mod commands;
+pub use commands::*;
 mod rebinding;
 pub use rebinding::*;
 mod project_actions;
@@ -17,6 +19,8 @@ pub use project_actions::*;
 mod action_options_tests;
 #[cfg(test)]
 mod axis2d_tests;
+#[cfg(test)]
+mod commands_tests;
 #[cfg(test)]
 mod control_set_tests;
 #[cfg(test)]
@@ -555,6 +559,10 @@ pub enum ActionValue {
     Keys(KeyStates),
     /// Each gamepad slot, only under [`PADS_ID`] in a frame.
     Pads(Box<PadStates>),
+    /// Typed command lines, only under [`COMMANDS_ID`] in a frame.
+    Commands {
+        lines: Vec<String>,
+    },
 }
 
 impl ActionValue {
@@ -566,13 +574,14 @@ impl ActionValue {
             Self::Axis2d { x, y } => *x == 0.0 && *y == 0.0,
             Self::Keys(keys) => keys.is_empty(),
             Self::Pads(pads) => pads.is_empty(),
+            Self::Commands { lines } => lines.is_empty(),
         }
     }
 }
 
 /// Whether a frame entry ID is one of the special `$` entries.
 fn is_special_entry(id: &str) -> bool {
-    id == RAW_KEYS_ID || id == PADS_ID
+    id == RAW_KEYS_ID || id == PADS_ID || id == COMMANDS_ID
 }
 
 /// The frame entry that carries raw key states. `$` cannot start an action
@@ -751,6 +760,15 @@ impl ActionFrame {
                 }
                 continue;
             }
+            if id == COMMANDS_ID {
+                let ActionValue::Commands { lines } = value else {
+                    return Err(SceneError::Invalid(format!(
+                        "input frame entry '{COMMANDS_ID}' must hold command lines"
+                    )));
+                };
+                commands::validate(lines)?;
+                continue;
+            }
             if id == PADS_ID {
                 let ActionValue::Pads(pads) = value else {
                     return Err(SceneError::Invalid(format!(
@@ -826,6 +844,10 @@ impl ActionFrame {
                 }
                 _ => PadStates::default(),
             },
+            commands: match self.0.get(COMMANDS_ID) {
+                Some(ActionValue::Commands { lines }) => lines.clone(),
+                _ => Vec::new(),
+            },
             pad_readings: Default::default(),
             mouse_position: None,
             mouse_motion: [0.0; 3],
@@ -859,6 +881,8 @@ pub struct ValidatedActionFrame {
     /// Each gamepad slot's values that are not neutral, recorded under
     /// [`PADS_ID`] when any slot holds a pad.
     pads: PadStates,
+    /// Typed command lines, recorded under [`COMMANDS_ID`] when any.
+    commands: Vec<String>,
     /// Derived by the runtime per slot, so never serialized.
     pad_readings: Box<[PadReadings; MAX_GAMEPADS]>,
     mouse_position: Option<MousePosition>,
@@ -879,9 +903,18 @@ impl Serialize for ValidatedActionFrame {
         use serde::ser::SerializeMap;
         let raw = !self.raw_keys.is_empty();
         let pads = !self.pads.is_empty();
+        let commands = !self.commands.is_empty();
         let mut map = serializer.serialize_map(Some(
-            self.values.len() + usize::from(raw) + usize::from(pads),
+            self.values.len() + usize::from(raw) + usize::from(pads) + usize::from(commands),
         ))?;
+        if commands {
+            map.serialize_entry(
+                COMMANDS_ID,
+                &ActionValue::Commands {
+                    lines: self.commands.clone(),
+                },
+            )?;
+        }
         if pads {
             map.serialize_entry(PADS_ID, &pads::PadsEntry(&self.pads))?;
         }
@@ -899,6 +932,7 @@ impl PartialEq for ValidatedActionFrame {
     fn eq(&self, other: &Self) -> bool {
         self.values == other.values
             && self.pads == other.pads
+            && self.commands == other.commands
             && self.mouse_position == other.mouse_position
             && self.gamepad_connected == other.gamepad_connected
             && self.game_screen == other.game_screen
@@ -920,7 +954,20 @@ impl ValidatedActionFrame {
         if !self.pads.is_empty() {
             values.insert(PADS_ID.into(), ActionValue::Pads(Box::new(self.pads)));
         }
+        if !self.commands.is_empty() {
+            values.insert(
+                COMMANDS_ID.into(),
+                ActionValue::Commands {
+                    lines: self.commands,
+                },
+            );
+        }
         ActionFrame(values)
+    }
+
+    /// The command lines typed for this tick, in the order they arrived.
+    pub fn commands(&self) -> &[String] {
+        &self.commands
     }
 
     /// Read one action as at rest this tick, as a control set that is off does.
@@ -1525,6 +1572,7 @@ impl KeyEventAccumulator {
             values,
             raw_keys,
             pads,
+            commands: Vec::new(),
             pad_readings: Default::default(),
             mouse_position: self.position,
             mouse_motion: [x, y, scroll],

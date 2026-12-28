@@ -869,6 +869,9 @@ pub struct Engine {
     debug_draw: bool,
     /// The Play session's once-only `host.debug` warnings.
     debug_warned: Rc<debug_draw::Warned>,
+    /// Whether typed commands run: on in the editor, off in a built game
+    /// that is not a Development Build.
+    commands_enabled: bool,
 }
 #[derive(Debug)]
 struct ResolvedAnimation {
@@ -909,6 +912,13 @@ impl Engine {
         // Two writes to an existing table fail only when Lua is out of
         // memory, and the next Reset reports that.
         let _ = lua_net::set_play_players(&self.lua, play);
+    }
+
+    /// Whether typed commands (`host.commands`) run. On by default; a built
+    /// game turns it off unless it is a Development Build, and then each
+    /// typed line is refused with a message and no handler runs.
+    pub fn set_commands_enabled(&mut self, enabled: bool) {
+        self.commands_enabled = enabled;
     }
 
     pub fn debug_draw(&self) -> bool {
@@ -1049,6 +1059,7 @@ impl Engine {
             closing_play: Rc::default(),
             debug_draw: true,
             debug_warned: Rc::default(),
+            commands_enabled: true,
         };
         engine.install_hook(false)?;
         Ok(engine)
@@ -2481,7 +2492,7 @@ pub(crate) fn action_button_in(
         Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis2d, not a button; read it with host.axis2d"
         ))),
-        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_)) => {
+        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_) | ActionValue::Commands { .. }) => {
             Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
         }
     }
@@ -2537,7 +2548,7 @@ pub(crate) fn action_axis2d_in(
         Some(ActionValue::Axis1d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis1d, not an axis2d; read it with host.axis"
         ))),
-        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_)) => {
+        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_) | ActionValue::Commands { .. }) => {
             Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
         }
     }
@@ -2564,7 +2575,7 @@ pub(crate) fn action_axis_in(
         Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis2d, not an axis1d; read it with host.axis2d"
         ))),
-        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_)) => {
+        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_) | ActionValue::Commands { .. }) => {
             Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
         }
     }
@@ -2685,6 +2696,8 @@ mod audio_filter_tests;
 mod audio_tuning_tests;
 #[cfg(test)]
 mod carried_tests;
+#[cfg(test)]
+mod component_command_tests;
 #[cfg(test)]
 mod debug_step_tests;
 #[cfg(test)]
