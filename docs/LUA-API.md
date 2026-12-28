@@ -995,7 +995,8 @@ and its help, in name order. An unknown command, or one whose script is
 not active, logs a warning. A command is input for its tick, so a recorded
 session and a Play Check replay it at the same tick with the same result.
 A built game that is not a Development Build refuses every line with a
-warning and runs no handler. In a networked game the command runs only in
+warning and runs no handler, and its packaged Play Check fails if the
+recording has typed commands. In a networked game the command runs only in
 the game where it was typed.
 
 ## Handles

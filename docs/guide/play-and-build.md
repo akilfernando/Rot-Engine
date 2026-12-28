@@ -317,7 +317,9 @@ older build without commands shows no command line. The link carries only
 the line's text, and the game splits it into words for the script; nothing
 is run as Lua. A build that is not a Development Build has no link, so it
 takes no commands; a line that reaches it some other way, such as in a
-replayed input file, is refused with a warning and runs nothing.
+replayed input file, is refused with a warning and runs nothing. A
+packaged Play Check whose recording has typed commands fails in such a
+build with a message that it needs a Development Build.
 
 ### See what is using memory
 

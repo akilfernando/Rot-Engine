@@ -154,6 +154,7 @@ fn a_recorded_run_replays_its_commands_at_the_same_tick_with_the_same_result() {
 #[test]
 fn help_in_a_scene_without_scripts_says_none_are_added() {
     let mut engine = Engine::new(Limits::default()).unwrap();
+    engine.set_commands_enabled(true);
     let mut scene = scene();
     scene.objects[0].components.clear();
     let mut runtime = engine.reset_component(&scene, 0).unwrap();
@@ -166,5 +167,18 @@ fn help_in_a_scene_without_scripts_says_none_are_added() {
             "No commands are added. Scripts add them with host.commands.add.",
             "Unknown command \"speed\". Type help to list commands.",
         ]
+    );
+}
+
+#[test]
+fn a_new_engine_takes_no_commands_until_its_host_turns_them_on() {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene(), 0).unwrap();
+    engine
+        .step_with_input(&mut runtime, &typed(&["speed 6"]))
+        .unwrap();
+    assert_eq!(
+        messages(runtime.script_logs()),
+        ["Commands run only in a Development Build; \"speed\" was not run."]
     );
 }

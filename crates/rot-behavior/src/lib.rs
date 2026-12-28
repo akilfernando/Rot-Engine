@@ -869,8 +869,8 @@ pub struct Engine {
     debug_draw: bool,
     /// The Play session's once-only `host.debug` warnings.
     debug_warned: Rc<debug_draw::Warned>,
-    /// Whether typed commands run: on in the editor, off in a built game
-    /// that is not a Development Build.
+    /// Whether typed commands run. Off unless the host turns it on: the
+    /// editor's Play, a Development Build and a Play Check do.
     commands_enabled: bool,
 }
 #[derive(Debug)]
@@ -914,9 +914,9 @@ impl Engine {
         let _ = lua_net::set_play_players(&self.lua, play);
     }
 
-    /// Whether typed commands (`host.commands`) run. On by default; a built
-    /// game turns it off unless it is a Development Build, and then each
-    /// typed line is refused with a message and no handler runs.
+    /// Whether typed commands (`host.commands`) run. Off by default, and
+    /// then each typed line is refused with a message and no handler runs.
+    /// The editor's Play, a Development Build and a Play Check turn it on.
     pub fn set_commands_enabled(&mut self, enabled: bool) {
         self.commands_enabled = enabled;
     }
@@ -1059,7 +1059,7 @@ impl Engine {
             closing_play: Rc::default(),
             debug_draw: true,
             debug_warned: Rc::default(),
-            commands_enabled: true,
+            commands_enabled: false,
         };
         engine.install_hook(false)?;
         Ok(engine)

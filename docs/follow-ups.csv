@@ -1021,6 +1021,5 @@ Lighting and shadows,not verified,"A per-texel bake drawn in a built game: the b
 Lighting and shadows,not verified,"P5B-247 closed the P5B-202 by-eye row without a person looking; the helper replaced it with its own row for the per-texel bake",P5B-247,small,open
 Profiling and debugging,not verified,Nobody has typed a command into a running game by hand or read a marker row in the Profiler to judge whether either is useful,P5B-254,user,open
 Profiling and debugging,left out,"A typed command runs only in the game where it was typed; in a networked session other players see only what Net Sync sends of its result",P5B-254,small,open
-Profiling and debugging,left out,"A packaged --play-check runs recorded commands even in a normal build; only the live paths refuse them there",P5B-254,small,open
 Profiling and debugging,left out,"An agent sees a typed command's effect in behavior_runtime_inspect but cannot read its reply text over MCP",P5B-254,small,open
 Profiling and debugging,left out,"Only help is built in; engine settings are not commands, and a built game's own window has no command line",P5B-254,package,open

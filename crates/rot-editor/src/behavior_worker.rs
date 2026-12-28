@@ -2129,6 +2129,8 @@ fn prepare_reset_engine(
     let mut engine = match Engine::with_cancellation(limits.clone(), shared.cancel.clone()) {
         Ok(mut engine) => {
             engine.set_play_players(1, shared.play_players.load(Ordering::Relaxed));
+            // The editor's Play takes typed commands from its Console and MCP.
+            engine.set_commands_enabled(true);
             engine
         }
         Err(diagnostic) => {
