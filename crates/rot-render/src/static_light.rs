@@ -173,9 +173,12 @@ fn coords(map: &Lightmap) -> Option<Coords> {
     Some(Coords { words })
 }
 
+/// A mesh's address with the bits of a lightmap's density, width and height.
+type CoordKey = (usize, [u32; 5]);
+
 /// Lightmap layouts already made, kept while their meshes are alive.
 #[derive(Default)]
-struct CoordCache(HashMap<(usize, [u32; 5]), (MeshRef, Option<Arc<Coords>>)>);
+struct CoordCache(HashMap<CoordKey, (MeshRef, Option<Arc<Coords>>)>);
 
 impl CoordCache {
     fn get(&mut self, map: &Lightmap) -> Option<Arc<Coords>> {

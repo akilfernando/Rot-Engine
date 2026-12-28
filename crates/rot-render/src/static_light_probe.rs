@@ -549,3 +549,160 @@ fn baked_lightmap_gpu_probe() {
         "the annex keeps its shader and the bake: {annex}, floor red {open}"
     );
 }
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// The GPU time of one Game view frame of `preview`, once it is measured.
+fn gpu_frame_us(
+    harness: &Harness,
+    preview: &component_preview::ComponentPreview,
+    meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+    textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+) -> Option<f64> {
+    maintain_assets(&harness.render, &harness.context).unwrap();
+    let profile = profiler::Receipt::default();
+    harness.composite(false, |ui| {
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            let mut navigation = NavigationOptions {
+                view_key: ViewKey::Game,
+                show_controls: false,
+                player_view: true,
+                profiler: Some(profile.clone()),
+                ..Default::default()
+            };
+            let surface = allocate_viewport(ui, preview.scene(), &[], &mut navigation);
+            preview.render(ui, &[], meshes, textures, &mut navigation, surface);
+        });
+    });
+    harness
+        .render
+        .device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .unwrap();
+    match profile.sample().gpu {
+        profiler::Gpu::MeasuredUs(us) => Some(us),
+        _ => None,
+    }
+}
+
+/// Bake time, file size and Game view GPU frame cost of Beacon Workshop at
+/// its Texels per Metre, against its per-vertex bake and no bake:
+/// `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json cargo test
+/// --release -p rot-render --lib -- --ignored --nocapture
+/// beacon_workshop_lightmap_cost`.
+#[test]
+#[ignore = "release timing of the Beacon Workshop lightmap bake and its frame cost"]
+fn beacon_workshop_lightmap_cost() {
+    let load = || {
+        std::fs::read_to_string("/proc/loadavg")
+            .map(|text| {
+                text.split_whitespace()
+                    .take(3)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_else(|_| "unavailable".into())
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let example = root.join("examples/content/beacon-workshop");
+    let scratch = root.join("target/tmp");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let project = tempfile::Builder::new()
+        .prefix("lightmap-cost-")
+        .tempdir_in(scratch)
+        .unwrap();
+    copy_dir(&example.join("Assets"), &project.path().join("Assets"));
+    let (assets, _) = rot_assets::AssetStore::open_project(project.path()).unwrap();
+    let (meshes, mut textures) = (assets.mesh_snapshots(), assets.texture_snapshots());
+    let mut scene =
+        ComponentScene::read_project_scene(&example.join("workshop.scene.json")).unwrap();
+    let threads = bake_lighting::default_threads();
+    eprintln!("load before the bake: {}", load());
+    let start = std::time::Instant::now();
+    let frame = ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default()).unwrap();
+    let collected = bake_inputs::collect(
+        &frame,
+        &meshes,
+        &textures,
+        &|_| false,
+        &mut bake_inputs::MeshDigests::default(),
+        scene.texels_per_metre(),
+    );
+    let lightmaps = collected.lightmaps();
+    let baked = collected
+        .bake(
+            lightmaps,
+            threads,
+            &AtomicBool::new(false),
+            &AtomicUsize::new(0),
+        )
+        .unwrap();
+    eprintln!(
+        "Beacon Workshop at {} texels per metre: {} renderers ({} per vertex only), {} vertices, \
+         {} lightmap texels, {} threads, {:.2} s, HDR {} bytes; load {}",
+        baked.texels_per_metre,
+        baked.renderers.len(),
+        baked.per_vertex,
+        baked.vertices,
+        baked.texels,
+        threads,
+        start.elapsed().as_secs_f64(),
+        baked.hdr.len(),
+        load()
+    );
+    let texture = rot_assets::decode_texture_source(
+        rot_assets::TextureSourceFormat::Hdr,
+        &baked.hdr,
+        rot_assets::TextureRole::BaseColor,
+    )
+    .unwrap();
+    textures.insert("cost-light".into(), Arc::new(texture));
+    let lightmapped = BakedLighting {
+        texture: "cost-light".into(),
+        inputs: baked.inputs.clone(),
+        layout: lightmap_layout::LAYOUT_VERSION,
+        renderers: baked.renderers.clone(),
+    };
+    let mut per_vertex = lightmapped.clone();
+    per_vertex.layout = 0;
+    let harness = Harness::new([1280, 720], 1);
+    let info = harness.render.adapter.get_info();
+    for (name, bake) in [
+        ("no bake", None),
+        ("per-vertex", Some(per_vertex)),
+        ("lightmap", Some(lightmapped)),
+    ] {
+        scene.baked_lighting = bake;
+        let preview = component_preview::project(&scene).unwrap();
+        for _ in 0..12 {
+            gpu_frame_us(&harness, &preview, &meshes, &textures);
+        }
+        let mut times: Vec<f64> = (0..60)
+            .filter_map(|_| gpu_frame_us(&harness, &preview, &meshes, &textures))
+            .collect();
+        times.sort_by(f64::total_cmp);
+        if times.is_empty() {
+            eprintln!("{name}: this adapter reports no GPU time");
+            continue;
+        }
+        eprintln!(
+            "{name}: median GPU frame {:.3} ms over {} frames at 1280x720 on {} ({:?}); load {}",
+            times[times.len() / 2] / 1000.0,
+            times.len(),
+            info.name,
+            info.driver,
+            load()
+        );
+    }
+}

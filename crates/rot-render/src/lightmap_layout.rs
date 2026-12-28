@@ -145,6 +145,37 @@ fn across(normal: Vec3) -> Vec3 {
     )
 }
 
+/// Place the charts in `order` along rows at most `row_width` wide (a wider
+/// chart has a row of its own); the rectangles and the size they fill.
+fn shelves(sizes: &[[u32; 2]], order: &[usize], row_width: u32) -> (Vec<Rect>, u32, u32) {
+    let empty = Rect {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+    };
+    let mut rects = vec![empty; sizes.len()];
+    let (mut x, mut y, mut row_height, mut width) = (0u32, 0u32, 0u32, 0u32);
+    for &index in order {
+        let [chart_width, chart_height] = sizes[index];
+        if x > 0 && x + chart_width > row_width {
+            y += row_height;
+            x = 0;
+            row_height = 0;
+        }
+        rects[index] = Rect {
+            x,
+            y,
+            width: chart_width,
+            height: chart_height,
+        };
+        x += chart_width;
+        width = width.max(x);
+        row_height = row_height.max(chart_height);
+    }
+    (rects, width, y + row_height)
+}
+
 /// Lay out `mesh` at `density` texels along each of its axes.
 pub fn layout(mesh: &Mesh, density: [f32; 3]) -> Result<Layout, Fallback> {
     let count = mesh.vertices.len();
@@ -300,35 +331,13 @@ pub fn layout(mesh: &Mesh, density: [f32; 3]) -> Result<Layout, Fallback> {
         .map(|flat| u64::from(flat.width) * u64::from(flat.height))
         .sum();
     let widest = flats.iter().map(|flat| flat.width).max().unwrap_or(1);
-    let row_width = widest.max((area as f64).sqrt().ceil() as u32);
-    let mut rects = vec![
-        Rect {
-            x: 0,
-            y: 0,
-            width: 0,
-            height: 0
-        };
-        flats.len()
-    ];
-    let (mut x, mut y, mut row_height, mut width) = (0u32, 0u32, 0u32, 0u32);
-    for index in order {
-        let flat = &flats[index];
-        if x > 0 && x + flat.width > row_width {
-            y += row_height;
-            x = 0;
-            row_height = 0;
-        }
-        rects[index] = Rect {
-            x,
-            y,
-            width: flat.width,
-            height: flat.height,
-        };
-        x += flat.width;
-        width = width.max(x);
-        row_height = row_height.max(flat.height);
+    let square = widest.max((area as f64).sqrt().ceil() as u32);
+    // Rows as wide as the square first; too tall, rows the widest allowed.
+    let sizes: Vec<[u32; 2]> = flats.iter().map(|flat| [flat.width, flat.height]).collect();
+    let (mut rects, mut width, mut height) = shelves(&sizes, &order, square);
+    if height > MAX_SIDE && square < MAX_SIDE {
+        (rects, width, height) = shelves(&sizes, &order, MAX_SIDE);
     }
-    let height = y + row_height;
     if width > MAX_SIDE || height > MAX_SIDE {
         return Err(Fallback::TooLarge);
     }

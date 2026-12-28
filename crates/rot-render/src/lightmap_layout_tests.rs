@@ -139,3 +139,19 @@ fn lightmap_layout_falls_back_for_round_or_oversized_meshes() {
     broken.indices[0] = 99;
     assert_eq!(layout(&broken, [1.0; 3]), Err(Fallback::Invalid));
 }
+
+#[test]
+fn lightmap_layout_packs_large_faces_side_by_side_before_falling_back() {
+    // A 15 metre slab at 64 texels per metre: two 964 texel faces.
+    let cube = builtin_cube();
+    let density = density(glam::Mat4::from_scale(Vec3::new(15.0, 1.0, 15.0)), 64.0);
+    let layout = layout(cube, density).unwrap();
+    check(cube, &layout);
+    assert!(layout.width <= MAX_SIDE && layout.height <= MAX_SIDE);
+    assert!(
+        layout.width >= 2 * 964,
+        "{}x{}",
+        layout.width,
+        layout.height
+    );
+}
