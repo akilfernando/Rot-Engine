@@ -540,9 +540,10 @@ fn a_copy_of_the_physics_mid_push_steps_on_to_the_same_state() {
 /// 16 volumes over 1,000 falling bodies: the whole fixed step, against the
 /// same falling bodies with no volume, and the volume forces alone. Every
 /// body gets the same push, so none touch and both runs keep all 1,000
-/// awake. Run in release with `--ignored --nocapture`.
+/// awake, and the push is straight up so none drifts out of its volume.
+/// Run with `--ignored --nocapture`; the figures depend on the profile.
 #[test]
-#[ignore = "release benchmark"]
+#[ignore = "benchmark"]
 fn bench_16_volumes_over_1000_bodies() {
     use std::time::Instant;
     let bodies = || {
@@ -581,7 +582,7 @@ fn bench_16_volumes_over_1000_bodies() {
             ForceVolume {
                 size: [4.0, 2000.0, 4.0],
                 drag: 0.5,
-                ..push([0.5, 2.0, -0.5], 4.0)
+                ..push([0.0, 2.0, 0.0], 4.0)
             },
         ));
     }

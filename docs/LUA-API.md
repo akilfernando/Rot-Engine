@@ -711,8 +711,8 @@ one. The save is one value under `key`, staged and committed like
 | `on_load(transform, properties, data, host)` | Runs at the start of the tick after a restore, after spawned scripts' `on_start` and before `on_update`, with a fresh copy of the table this script's `on_save` returned. |
 
 For each object a save holds its local position, rotation and scale, its
-enabled switch, a Dynamic Rigid Body's velocity and spin, and each script's
-`on_save` table, keyed by the script's file name (`Crate`, then `Crate#2`
+enabled switch, a Dynamic Rigid Body's velocity and spin, each Force
+Volume's switch, Force and Drag, and each script's `on_save` table, keyed by the script's file name (`Crate`, then `Crate#2`
 for a second one on the object). It reads the state at the start of the
 tick, as `Object.transform` does. An authored object is named by its ID. An
 authored object that is gone (or a destroyed handle in the list) is saved
@@ -724,7 +724,8 @@ child, a spawn under another spawned object, and an object from
 
 A restore checks the whole save first, then:
 
-- listed authored objects get their pose, switch and velocity;
+- listed authored objects get their pose, switch, velocity and Force
+  Volume values;
 - a saved spawn that has gone is spawned again, with its switch and, on
   the next tick, its velocity;
 - an object saved as destroyed is destroyed;

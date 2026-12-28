@@ -35,6 +35,8 @@ mod commands;
 mod debug_draw_sample_tests;
 #[cfg(test)]
 mod decal_sample_tests;
+#[cfg(test)]
+mod force_volume_sample_tests;
 mod hud_controls;
 #[cfg(test)]
 mod input_modes_sample_tests;
