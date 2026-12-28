@@ -4,7 +4,7 @@ use crate::{
     strings::Text,
 };
 use eframe::egui;
-use rot_behavior::script_profile::{Owner, Row};
+use rot_behavior::script_profile::{MarkerRow, Owner, Report, Row};
 use rot_scene::component_scene::{Component, ComponentScene};
 use std::sync::Arc;
 
@@ -85,6 +85,18 @@ impl Capture {
                                     + owner.owner.object_id.as_ref().map_or(0, String::len)
                             })
                             .sum::<usize>()
+                })
+                .sum::<usize>()
+            + profile
+                .report
+                .markers
+                .iter()
+                .map(|marker| {
+                    std::mem::size_of::<MarkerRow>()
+                        + marker.source_id.len()
+                        + marker.origin.as_ref().map_or(0, String::len)
+                        + marker.event.as_ref().map_or(0, String::len)
+                        + marker.name.len()
                 })
                 .sum::<usize>();
         Self {
@@ -196,6 +208,64 @@ fn callback(row: &Row) -> String {
         format!("{} ({event})", row.callback.name())
     } else {
         row.callback.name().to_owned()
+    }
+}
+
+/// The `host.profile` markers `row`'s callback ran, each under the marker
+/// it ran inside: name, longest call, whole time and calls.
+fn marker_rows(ui: &mut egui::Ui, report: &Report, row: &Row, widths: &[f32; 4], height: f32) {
+    let ours = |marker: &MarkerRow| {
+        marker.source_id == row.source_id
+            && marker.callback == row.callback
+            && marker.event == row.event
+    };
+    for marker in report.markers.iter().filter(|marker| ours(marker)) {
+        let mut depth = 1;
+        let mut parent = marker.parent;
+        while let Some(index) = parent {
+            depth += 1;
+            parent = report.markers.get(index).and_then(|m| m.parent);
+        }
+        let ms = |time: std::time::Duration| format!("{:.3}", time.as_secs_f64() * 1000.0);
+        let tip = format!(
+            "{} · {}: {} ms · {} ms",
+            Text::ProfileMarkerTip.plain(),
+            marker.name,
+            ms(marker.totals.time),
+            ms(marker.worst)
+        );
+        ui.horizontal(|ui| {
+            let indent = 14.0 * depth as f32;
+            ui.add_space(indent);
+            // Left-aligned, so the indent shows the nesting.
+            ui.allocate_ui_with_layout(
+                egui::vec2(
+                    (widths[0] - indent - ui.spacing().item_spacing.x).max(0.0),
+                    height,
+                ),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.add(egui::Label::new(egui::RichText::new(&marker.name).weak()).truncate())
+                        .on_hover_text(&tip);
+                },
+            );
+            let tokens = [
+                format!(
+                    "{} {} ms",
+                    Text::ProfileMarkerLongest.plain(),
+                    ms(marker.worst)
+                ),
+                ms(marker.totals.time),
+                marker.totals.calls.to_string(),
+            ];
+            for (width, text) in widths[1..].iter().zip(tokens) {
+                ui.add_sized(
+                    [*width, height],
+                    egui::Label::new(egui::RichText::new(text).weak()).truncate(),
+                )
+                .on_hover_text(&tip);
+            }
+        });
     }
 }
 
@@ -446,6 +516,7 @@ impl View {
                                 .on_hover_text(text);
                             }
                         });
+                        marker_rows(ui, &profile.report, row, &widths, ROW_HEIGHT);
                     }
                     if profile.report.other.calls != 0 {
                         ui.weak(format!(
@@ -548,7 +619,7 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rot_behavior::script_profile::{Callback, Report, Totals};
+    use rot_behavior::script_profile::{Callback, Totals};
 
     #[test]
     fn script_profile_top_row_fits_the_default_dock() {
@@ -617,5 +688,104 @@ mod tests {
                 if text.galley.text() == "Profile-Script-0"
                     && shape.clip_rect.contains_rect(text.visual_bounding_rect()))
         }));
+    }
+
+    #[test]
+    fn marker_rows_show_under_the_callback_that_ran_them() {
+        let totals = |ms: u64, calls| Totals {
+            time: std::time::Duration::from_millis(ms),
+            calls,
+            failed: 0,
+        };
+        let row = |id: &str, ms| Row {
+            source_id: id.into(),
+            origin: None,
+            source_hash: None,
+            line: None,
+            callback: Callback::Update,
+            event: None,
+            totals: totals(ms, 1),
+            owners: Vec::new(),
+            other_owners: Totals::default(),
+        };
+        let marker = |id: &str, name: &str, parent| MarkerRow {
+            source_id: id.into(),
+            origin: None,
+            callback: Callback::Update,
+            event: None,
+            name: name.into(),
+            parent,
+            totals: totals(2, 3),
+            worst: std::time::Duration::from_millis(1),
+        };
+        let profile = Arc::new(PlayProfile {
+            epoch: 1,
+            key: Default::default(),
+            visit: None,
+            scene_id: None,
+            tick: 3,
+            previous_tick: 2,
+            revision: 3,
+            operation: ProfileOperation::Stop,
+            aborted: false,
+            report: Report {
+                rows: vec![row("Fast.lua", 1), row("Slow.lua", 9)],
+                markers: vec![
+                    marker("Slow.lua", "Load Chunks", None),
+                    marker("Slow.lua", "Decode", Some(0)),
+                    marker("Fast.lua", "Aim", None),
+                ],
+                ..Report::default()
+            },
+        });
+        let frame = super::super::ScriptFrame {
+            id: 3,
+            play: None,
+            extra: Some(Arc::new(Capture::new(profile, |_| None))),
+            reused_play: false,
+            skipped_ticks: 0,
+            script_bytes: 0,
+            script_evicted: false,
+        };
+        let mut view = View::default();
+        let ctx = egui::Context::default();
+        let mut texts = Vec::new();
+        for _ in 0..2 {
+            texts.clear();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1264.0, 400.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    view.show(ui, &frame, None);
+                },
+            );
+            output.textures_delta.clear();
+            for shape in output.shapes {
+                if let egui::Shape::Text(text) = shape.shape {
+                    texts.push((text.galley.text().to_owned(), text.pos));
+                }
+            }
+        }
+        let at = |label: &str| {
+            texts
+                .iter()
+                .find(|(text, _)| text == label)
+                .map(|(_, pos)| *pos)
+                .unwrap_or_else(|| panic!("{label} is drawn: {texts:?}"))
+        };
+        let (slow, load, decode) = (at("Slow.lua"), at("Load Chunks"), at("Decode"));
+        let (fast, aim) = (at("Fast.lua"), at("Aim"));
+        // Each marker sits below its own callback's row, indented under it,
+        // and a nested one further in.
+        assert!(slow.y < load.y && load.y < decode.y && decode.y < fast.y && fast.y < aim.y);
+        // Names start at their indent: nested further in, siblings level.
+        assert!(load.x < decode.x && (load.x - aim.x).abs() < 0.5);
+        assert!(texts.iter().any(|(text, _)| text == "3"), "calls");
+        assert!(texts.iter().any(|(text, _)| text == "Longest 1.000 ms"));
     }
 }

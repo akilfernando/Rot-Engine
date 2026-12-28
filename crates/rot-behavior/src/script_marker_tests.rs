@@ -253,3 +253,56 @@ fn markers_leave_the_game_as_it_would_be_without_them() {
         assert_eq!(marked, expected, "profiled: {profile}");
     }
 }
+
+/// The median tick of 10,000 `host.profile.scope` calls, beside the same
+/// loop calling the function directly, with the Profiler closed and open.
+/// A figure, not a check: it prints and asserts nothing about time.
+#[test]
+#[ignore = "timing; run with --ignored --nocapture and give the load average"]
+fn measure_ten_thousand_marker_calls_with_the_profiler_closed_and_open() {
+    const LOOP: &str = r#"
+        local count = 0
+        local function work() count = count + 1 end
+        return { on_update = function(_, _, _, host)
+            for _ = 1, 10000 do %CALL% end
+        end }
+    "#;
+    let median = |call: &str, profile: bool| {
+        let mut engine = engine();
+        let script = LOOP.replace("%CALL%", call);
+        let mut runtime = engine.reset_component(&scene(&script), 0).unwrap();
+        let mut times: Vec<_> = (0..41)
+            .map(|_| {
+                if profile {
+                    engine.begin_script_profile();
+                }
+                let start = std::time::Instant::now();
+                engine.step(&mut runtime).unwrap();
+                let time = start.elapsed();
+                if profile {
+                    engine.finish_script_profile();
+                }
+                time
+            })
+            .skip(1)
+            .collect();
+        times.sort();
+        times[times.len() / 2]
+    };
+    for (label, call, profile) in [
+        ("direct call, Profiler closed", "work()", false),
+        (
+            "scope, Profiler closed",
+            "host.profile.scope(\"work\", work)",
+            false,
+        ),
+        ("direct call, Profiler open", "work()", true),
+        (
+            "scope, Profiler open",
+            "host.profile.scope(\"work\", work)",
+            true,
+        ),
+    ] {
+        println!("{label}: {:?} per tick", median(call, profile));
+    }
+}

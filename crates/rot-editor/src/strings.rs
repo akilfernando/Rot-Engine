@@ -2752,6 +2752,8 @@ editor_text! {
     ProfileOther => "Other Callbacks",
     ProfileDetailLimited => "Callback Detail Limit Reached",
     ProfileOtherOwners => "Other Objects",
+    ProfileMarkerTip => "A host.profile marker: whole time inside it and its calls",
+    ProfileMarkerLongest => "Longest",
     ProfileOpenSource => "Open Source",
     ProfileOpenSourceTip => "Open the Script Used in This Frame",
     ProfileSelectOwner => "Select Object",
