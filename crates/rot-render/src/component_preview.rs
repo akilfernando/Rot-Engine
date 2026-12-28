@@ -481,6 +481,7 @@ impl ComponentPreview {
             camera_culling: self.camera_culling.as_deref().unwrap_or_default(),
             object_layers: self.object_layers.as_deref(),
             hidden_layers: 0,
+            snaps_to_pixels: false,
         }
     }
 
@@ -1735,6 +1736,7 @@ mod tests {
             camera_culling: &[],
             object_layers: None,
             hidden_layers: 0,
+            snaps_to_pixels: false,
         };
         let meshes = BTreeMap::new();
         let camera = super::super::Camera::fit_objects(draw.objects(), &meshes, 1.0).unwrap();

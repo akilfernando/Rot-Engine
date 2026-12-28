@@ -157,6 +157,28 @@ pub(super) fn render_game_draw_frame_to(
     let mut primary_matrices = (Mat4::IDENTITY, Mat4::IDENTITY, Mat4::IDENTITY);
     // Where each view's debug labels go, and its camera.
     let mut label_views = Vec::new();
+    // Snap to Pixels uses the pixels each region is drawn at: a fixed
+    // resolution's, as the presentation draws it, or the screen's.
+    let drawn_ppp = navigation
+        .fixed_resolution
+        .filter(|_| rect.is_positive())
+        .map_or(dpi, |[width, _]| width as f32 / rect.width());
+    let drawn = |points: egui::Vec2| {
+        let pixels = (points * drawn_ppp).round();
+        (pixels.x >= 1.0 && pixels.y >= 1.0).then_some([pixels.x as u32, pixels.y as u32])
+    };
+    let snaps = |id: &str| {
+        rot_scene::camera_screen::snaps_to_pixels(
+            frame
+                .hierarchy()
+                .map_or(&[], |hierarchy| hierarchy.pixel_snap()),
+            Some(id),
+        )
+    };
+    let snap = |pose: TransformCameraPose, id: &str, points: egui::Vec2| match drawn(points) {
+        Some(pixels) if snaps(id) => rot_scene::camera_screen::snap_to_pixels(pose, pixels),
+        _ => pose,
+    };
 
     if let Some(content) = player_content {
         let orbit = || {
@@ -166,11 +188,14 @@ pub(super) fn render_game_draw_frame_to(
             )
         };
         let aspect = content.aspect_ratio();
+        let active = frame
+            .active_camera()
+            .map_or("", |camera| camera.component_id.as_str());
         let resolved = if let Some(camera) = camera {
             transform_camera_matrices(
                 TransformCameraPose {
                     aspect_ratio: None,
-                    ..camera
+                    ..snap(camera, active, content.size())
                 },
                 aspect,
             )
@@ -219,7 +244,13 @@ pub(super) fn render_game_draw_frame_to(
         let pose = frame.shaken_pose(&output.component_id, output.pose);
         let content = pixels.letterbox(pose.aspect_ratio);
         let [width, height] = content.size();
-        let Some(matrices) = transform_camera_matrices(pose, width as f32 / height as f32) else {
+        let drawn_pose = snap(
+            pose,
+            &output.component_id,
+            content.points(origin, dpi).size(),
+        );
+        let Some(matrices) = transform_camera_matrices(drawn_pose, width as f32 / height as f32)
+        else {
             continue;
         };
         label_views.push((content.points(origin, dpi), matrices.1 * matrices.0));

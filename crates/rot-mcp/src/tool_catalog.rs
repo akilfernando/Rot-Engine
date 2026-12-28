@@ -1013,8 +1013,14 @@ mod tests {
             "expected_revision":"1",
             "expected_player_fingerprint":"a".repeat(64),
             "profile":{"initial_size":{"width":800,"height":620},"quality":"medium","render_scale":0.5,
-                "quality_levels":{"low":{"anti_aliasing":1,"render_scale":0.6,"shadow_resolution":256,"lod_bias":0.5}}}
+                "quality_levels":{"low":{"anti_aliasing":1,"render_scale":0.6,"shadow_resolution":256,"lod_bias":0.5}},
+                "pixel_size":{"width":320,"height":180}}
         });
+        assert_eq!(
+            describe["result"]["inputSchema"]["properties"]["profile"]["properties"]["pixel_size"]
+                ["properties"]["width"]["minimum"],
+            16
+        );
         for (key, malformed) in [
             ("expected_session_token", Value::Null),
             ("expected_player_fingerprint", Value::Null),
@@ -1033,6 +1039,10 @@ mod tests {
                 json!({"quality_levels":{"low":{"shadow_resolution":300}}}),
             ),
             ("profile", json!({"quality_levels":{"high":{"lod_bias":9}}})),
+            ("profile", json!({"pixel_size":{"width":8,"height":180}})),
+            ("profile", json!({"pixel_size":{"width":320,"height":2161}})),
+            ("profile", json!({"pixel_size":{"width":320}})),
+            ("profile", json!({"pixel_size":[320,180]})),
         ] {
             let mut invalid = valid.clone();
             invalid[key] = malformed;

@@ -1079,3 +1079,19 @@ Cameras,not verified,"P5B-255 cost (about 214 us a tick for one camera on a 64-p
 2D,flaw,"Picking a frame in the Tile Palette also arms Paint Tiles, as any palette click does",P5B-256,small,open
 2D,not verified,"Animated tile cost figures are debug builds under load 16 to 30 on the Intel GPU; no release or quiet figure",P5B-256,small,open
 2D,not verified,"Two networked games show the same tile frame only as far as their game times agree; frame selection adds nothing to the net session and was not run over a network",P5B-256,small,open
+Audio,not verified,"Nobody has listened to Harbor Bell's passing Motorboat or the Radio behind the Sea Wall; only offline renders were measured",P5B-258,user,open
+Audio,flaw,"Raising Occlusion from 0 while a source plays has no effect until its next play, as its voice was built without a filter",P5B-258,small,open
+Audio,flaw,"The occlusion cutoff glides linearly in hertz, so muffling lands late in its 0.15 s and clearing early",P5B-258,small,open
+Audio,left out,Blocking Layers cannot be read or set from Lua; only the Inspector and MCP set them,P5B-258,small,open
+Audio,flaw,"A source's clip position counts at its authored rate, so a Doppler shift drifts it a little from what the voice plays",P5B-258,small,open
+Audio,not verified,"Play Check results with Doppler and Occlusion on were not compared; only the per-tick state hash was",P5B-258,small,open
+Audio,not verified,"P5B-258 figures (a drop of 12 dB and a 500 Hz cutoff at full Occlusion; 100 ms pitch glide; 32 rays a tick) are a helper's choice, not tuned by ear",P5B-258,small,open
+2D,not verified,"Nobody has resized a Pixel Size game window by hand, on a scaled display, or watched a Snap to Pixels camera scroll the platformer",P5B-257,user,open
+2D,not verified,Pixel Size and Snap to Pixels on Windows are covered only by hosted CI builds; no Windows window or GPU drew them,P5B-257,small,open
+2D,left out,"TAA with a Pixel Size blends across frames at the game's pixels and can soften moving pixel art; nothing warns or turns it off",P5B-257,small,open
+2D,left out,"Snap to Pixels rounds only the camera; sprites and objects at fractional positions are not snapped, and there is no per-sprite pixel snap",P5B-257,small,open
+2D,left out,"Game UI draws at the screen's resolution over a Pixel Size picture; there is no option to draw the Canvas in game pixels",P5B-257,small,open
+2D,left out,"A window smaller than the Pixel Size shows the picture scaled down and blended; no setting picks crop or a fixed 1x instead",P5B-257,small,open
+2D,not verified,"Pixel Size and Snap to Pixels with split-screen cameras or render texture cameras are not tested; only a single game camera is",P5B-257,small,open
+2D,flaw,"The platformer's runner-sheet.png keeps smooth texture filtering, so at Pixel Size the runner's edges blend inside game pixels; its texture filter could be Pixel",P5B-257,small,open
+2D,not verified,"P5B-257 choices (a small window shows the picture scaled down and blended; the Canvas draws at window resolution) are a helper's, not a creator's",P5B-257,small,open

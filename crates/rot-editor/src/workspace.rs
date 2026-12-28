@@ -767,6 +767,8 @@ pub(super) enum GameAspect {
     #[serde(rename = "4:3")]
     Ratio4x3,
     Project,
+    /// The project's Pixel Size, shown in whole-number steps.
+    PixelSize,
 }
 
 /// The smallest and largest edge of a fixed Game view resolution, in pixels.

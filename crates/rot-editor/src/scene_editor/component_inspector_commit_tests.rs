@@ -3366,6 +3366,9 @@ mod force_volume;
 #[path = "camera_culling_tests.rs"]
 mod camera_culling;
 
+#[path = "audio_motion_inspector_tests.rs"]
+mod audio_motion_inspector;
+
 #[path = "camera_follow_2d_tests.rs"]
 mod camera_follow_2d;
 
@@ -3806,3 +3809,6 @@ fn showing_line_and_trail_cards_changes_nothing() {
 
 #[path = "component_vehicle_tests.rs"]
 mod vehicle_engine;
+
+#[path = "pixel_size_editor_tests.rs"]
+mod pixel_size_editor;

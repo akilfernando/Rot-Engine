@@ -1446,12 +1446,16 @@ in a built game.
 | `AudioSource.volume` | Current linear volume from 0 to 1. During a fade, the level the fade has reached. |
 | `AudioSource.pitch` | Current playback rate from 0.1 to 3. |
 | `AudioSource.looping` | Whether the source repeats. |
+| `AudioSource.doppler` | How much motion toward or away from the listener shifts the pitch, from 0 (off) to 5; 1 is true to life. |
+| `AudioSource.occlusion` | How much a collider between the source and the listener lowers and muffles it, from 0 (off) to 1. |
 | `AudioSource:play()` | Start the assigned clip, or resume a paused source. Calling Play on an already playing source restarts the clip. |
 | `AudioSource:stop()` | Stop and rewind the source. Volume, pitch and loop settings stay in effect. |
 | `AudioSource:pause()` | Pause the source at its current position. |
 | `AudioSource:set_volume(volume)` | Set linear volume from 0 to 1. |
 | `AudioSource:set_pitch(pitch)` | Set playback rate from 0.1 to 3. |
 | `AudioSource:set_looping(looping)` | Set whether the source repeats. |
+| `AudioSource:set_doppler(doppler)` | Set the Doppler from 0 to 5. The shift itself is worked out each tick for the sound output only; no script reads it. |
+| `AudioSource:set_occlusion(occlusion)` | Set the Occlusion from 0 to 1. Whether a wall is in the way is worked out for the sound output only; no script reads it. |
 | `AudioSource:play_one_shot(volume?)` | Play the assigned clip once alongside the source. The optional volume multiplier is 0 to 1 and defaults to 1. |
 | `AudioSource:fade_in(seconds)` | Start the source from silence, or resume it if paused, and raise it to its volume over 0 to 600 seconds. On a playing source the fade starts from the level it has reached. |
 | `AudioSource:fade_out(seconds)` | Lower the source to silence over 0 to 600 seconds, then stop and rewind it. Its volume is kept for the next play. |
@@ -1892,7 +1896,9 @@ same space, measured from the active camera's corner, so its pixels can lie
 right of or below the active picture. A render texture camera answers in the
 texture's own pixels and needs no window. Render Scale does not change the
 answers. During a blend, `host.active_camera()` is the destination, and its
-answers are the destination's view, not the mixed picture on screen. Headless
+answers are the destination's view, not the mixed picture on screen. With a
+project **Pixel Size** the pixels are the game's own, not the screen's, and
+**Snap to Pixels** does not change the answers. Headless
 runs, Play Checks and supplied input have no Game view; the answers are
 `nil` there, except for render texture cameras.
 

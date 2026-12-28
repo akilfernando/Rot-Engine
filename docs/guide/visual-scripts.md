@@ -192,7 +192,7 @@ any value and shows it as text, as **Log** does. **Target** works as for
 | --- | --- |
 | Light | Color (0..1), Enabled, Intensity (0..16), Range (0.1..10000), Spot Angle (1..90) |
 | Mesh Renderer | Enabled, Tint (0..1) |
-| Audio Source | Loop, Pitch (0.1..3), Volume (0..1) |
+| Audio Source | Doppler (0..5), Loop, Occlusion (0..1), Pitch (0.1..3), Volume (0..1) |
 | Image | Color (0..1), Fill (0..1) |
 | Text | Color (0..1), Rich Text, Text |
 | Camera | Enabled, Priority (whole number), Field of View (10..120), Near Clip (0.01..1000), Far Clip (0.1..1000000), Orthographic Size (0.01..10000), Path Position (-1000000..1000000) |

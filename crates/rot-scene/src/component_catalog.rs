@@ -303,7 +303,10 @@ pub fn catalog() -> Value {
             "rolloff": optional("enum", "logarithmic", "logarithmic or linear"),
             "clips": optional("array", json!([]), "More ready sound asset IDs, at most 256, no repeats; needs clip. Each play picks one of them or clip, never the same twice in a row. Use expected_asset_revision to assign."),
             "pitch_variation": optional("number", 0, "0..1. Each play multiplies pitch by a random factor from 1 - this to 1 + this, kept within 0.1..3."),
-            "volume_variation": optional("number", 0, "0..1. Each play multiplies volume by a random factor from 1 - this to 1.")
+            "volume_variation": optional("number", 0, "0..1. Each play multiplies volume by a random factor from 1 - this to 1."),
+            "doppler": optional("number", 0, "0..5. Pitch rises as the source and listener close and falls as they part; 1 is true to life. Scales the spatial share only."),
+            "occlusion": optional("number", 0, "0..1. A solid collider on occlusion_layers between the listener and this source lowers it by up to 12 dB and cuts its high tones, easing over 0.15 s. Spatial share only; sensors, the source's own object and the listener's do not block."),
+            "occlusion_layers": optional("integer", 4294967295u32, "Collision layers that block it, bit n for layer n (0..31), as in project_physics. Every layer when omitted.")
         },
         "ui_button": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. Controls pointer and focus eligibility."),
@@ -750,6 +753,11 @@ pub fn catalog() -> Value {
         "offset": optional("number", 0, "-10000..10000 world units along the path ahead of the nearest place, with a target."),
         "damping": optional("number", 0, "0..10 seconds to cover 95% of the way to a moving target's place, the short way round a closed path; 0 keeps up at once.")
     });
+    catalog["camera"]["view"]["snap_to_pixels"] = optional(
+        "boolean",
+        false,
+        "transform_orthographic only. Draws from the nearest whole pixel of the project's pixel_size (else the view's pixels) so pixel art moves in whole steps. The camera's position, follow and screen conversions are unchanged.",
+    );
     catalog["camera"]["post_processing"] = optional(
         "string or object",
         "scene",
@@ -955,6 +963,9 @@ mod tests {
                 clips: vec!["step".into()],
                 pitch_variation: 0.1,
                 volume_variation: 0.2,
+                doppler: 1.5,
+                occlusion: 0.6,
+                occlusion_layers: 1 << 2,
             }),
             Component::ParticleSystem(crate::particles::ParticleSystem {
                 sub_emitters: vec![crate::particles::SubEmitter {
