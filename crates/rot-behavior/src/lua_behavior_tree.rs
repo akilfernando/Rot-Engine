@@ -110,6 +110,18 @@ impl UserData for BehaviorTreeHandle {
             let snapshot = current_callback(lua)?;
             let tree = handle.read(&snapshot)?;
             let (key, kind) = handle.key(tree, &name.to_str()?, "get")?;
+            // Inside the tree's own Script Task or Script Check: the board
+            // as the tree's walk has it.
+            let walking = match &*snapshot.tree_board.borrow() {
+                Some((id, board)) if *id == handle.id => Some(board[key].clone()),
+                _ => None,
+            };
+            if let Some(value) = walking {
+                return match value {
+                    Some(value) => to_lua(lua, &snapshot, &value),
+                    None => Ok(Value::Nil),
+                };
+            }
             let written = snapshot
                 .writes
                 .borrow()
@@ -138,6 +150,15 @@ impl UserData for BehaviorTreeHandle {
             let name = name.to_str()?;
             let (key, kind) = handle.key(tree, &name, "set")?;
             let value = from_lua(&snapshot, &name, kind, value)?;
+            if let Some((id, board)) = &mut *snapshot.tree_board.borrow_mut() {
+                if *id != handle.id {
+                    return Err(mlua::Error::runtime(
+                        "BehaviorTree:set: a Script Task or Script Check sets only its own tree",
+                    ));
+                }
+                board[key] = value;
+                return Ok(());
+            }
             snapshot.writes.borrow_mut().blackboard.push(BoardWrite {
                 component: handle.id.clone(),
                 key,

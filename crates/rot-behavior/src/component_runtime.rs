@@ -792,6 +792,8 @@ mod component_net_messages;
 mod component_object_loads;
 #[path = "component_particle_hits.rs"]
 mod component_particle_hits;
+#[path = "component_tree_scripts.rs"]
+mod component_tree_scripts;
 use component_lifecycle::run_lifecycle_changes;
 
 fn topology_diagnostic(authoring: &Authoring, binding_id: &str, reason: &str) -> Diagnostic {
@@ -5555,6 +5557,38 @@ impl Engine {
             }
             result?;
         }
+        // Trees with Script Tasks or Script Checks stage now, while their
+        // functions can run; other scenes stage after the writes, as before.
+        let mut flushed_for_trees = false;
+        let early_ai = match callback.as_ref() {
+            Some(cb) if simulate && world.ai.has_script_nodes() => {
+                let span = self.system_span(System::Ai);
+                flushed_for_trees =
+                    cb.flush_pending_transforms(&world.local_transforms, &mut staged_transforms);
+                let (board_writes, toggles) = cb.tree_inputs();
+                let abort = RefCell::new(None);
+                let run =
+                    |call: crate::behavior_tree::ScriptCall<'_>| self.tree_script(cb, call, &abort);
+                let stage = component_tree_scripts::stage_ai(
+                    world,
+                    time,
+                    next,
+                    staged_transforms.as_deref(),
+                    component_tree_scripts::controller_enabled(world, Some(&toggles)),
+                    &board_writes,
+                    Some(&run),
+                );
+                drop(span);
+                if let Some(error) = abort.into_inner() {
+                    if let Some(modules) = modules.as_deref_mut() {
+                        modules.max_attempt = modules.max_attempt.max(next);
+                    }
+                    return Err(error);
+                }
+                Some(stage)
+            }
+            _ => None,
+        };
         let (
             writes,
             topology,
@@ -5566,7 +5600,7 @@ impl Engine {
             rumble,
             scene_writes,
         ) = if let Some(cb) = callback {
-            let has_external_xform = cb.has_pending_transforms();
+            let has_external_xform = flushed_for_trees || cb.has_pending_transforms();
             let writes = cb.finish_writes(&world.local_transforms, &mut staged_transforms);
             let topology = cb.take_topology();
             let logs = cb.take_logs();
@@ -5608,49 +5642,24 @@ impl Engine {
                 .copied()
                 .unwrap_or(world.hierarchy.effectively_enabled[owner])
         };
-        let object_toggles = writes
-            .as_ref()
-            .map(|writes| &writes.object_enabled)
-            .filter(|toggles| !world.ai.is_empty() && !toggles.is_empty());
-        let controller_enabled = |owner| {
-            let Some(toggles) = object_toggles else {
-                return object_enabled(owner);
-            };
-            std::iter::successors(Some(owner), |&row| world.hierarchy.parents[row]).all(|row| {
-                toggles
-                    .get(&row)
-                    .copied()
-                    .unwrap_or(world.scene.objects[row].enabled)
-            })
-        };
+        let controller_enabled = component_tree_scripts::controller_enabled(
+            world,
+            writes.as_ref().map(|writes| &writes.object_enabled),
+        );
         let span = self.system_span(System::Ai);
-        let staged_ai = if simulate && !world.ai.is_empty() {
-            let position = |owner: usize| {
-                let Some(local) = staged_transforms.as_deref() else {
-                    return world.world_matrices[owner].w_axis.truncate();
-                };
-                let mut point = DVec3::from_array(local[owner].translation.map(f64::from));
-                let mut parent = world.hierarchy.parents[owner];
-                while let Some(row) = parent {
-                    point = local[row].affine_matrix().transform_point3(point);
-                    parent = world.hierarchy.parents[row];
-                }
-                point
-            };
-            let physics = world.physics.as_ref().map(|physics| physics.borrow());
-            world.ai.stage(
-                &world.nav,
+        let staged_ai = if let Some(stage) = early_ai {
+            stage
+        } else if simulate && !world.ai.is_empty() {
+            component_tree_scripts::stage_ai(
+                world,
                 time,
-                NonZeroU64::new(next).expect("simulation ticks start at one"),
-                controller_enabled,
-                position,
-                super::ai_controller::TreeInputs {
-                    physics: physics.as_deref(),
-                    parents: &world.hierarchy.parents,
-                    writes: writes
-                        .as_ref()
-                        .map_or(&[], |writes| writes.blackboard.as_slice()),
-                },
+                next,
+                staged_transforms.as_deref(),
+                &controller_enabled,
+                writes
+                    .as_ref()
+                    .map_or(&[], |writes| writes.blackboard.as_slice()),
+                None,
             )
         } else {
             AiStage::default()
@@ -5685,9 +5694,10 @@ impl Engine {
                     .as_ref()
                     .map_or(&[], |writes| writes.nav_area_commands.as_slice()),
                 &mut staged_transforms,
-                controller_enabled,
+                &controller_enabled,
             )
         };
+        drop(controller_enabled);
         drop(span);
         let span = self.system_span(System::NetSync);
         // Net Sync poses objects owned elsewhere, over scripts and Nav Agents.
@@ -6050,6 +6060,8 @@ impl Engine {
             nav_warning = world_mut.nav.warning.take();
         }
         world_mut.nav.adopt(nav_queries.take_baked());
+        let mut tree_logs =
+            component_tree_scripts::tree_logs(&world_mut.scene, staged_ai.tree_logs());
         world_mut.ai.commit(staged_ai);
         if let Some(staged) = staged_ik {
             world_mut.two_bone_ik.commit(staged);
@@ -6461,6 +6473,7 @@ impl Engine {
             runtime.state = next_state;
         }
         runtime.script_logs = script_logs;
+        runtime.script_logs.append(&mut tree_logs);
         runtime.script_logs.append(&mut particle_logs);
         if !net_warnings.is_empty() {
             let warnings = runtime.scene_flow.net.new_warnings(&net_warnings);

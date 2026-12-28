@@ -343,6 +343,18 @@
             "max_slope_degrees": 45.0
           },
           {
+            "id": "guard-rounds",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "guard",
+              "source_id": "guard-patrol-rounds-lua",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          },
+          {
             "id": "guard-tree",
             "enabled": true,
             "type": "behavior_tree",
@@ -350,6 +362,11 @@
               {
                 "name": "target",
                 "type": "object"
+              },
+              {
+                "name": "rounds",
+                "type": "number",
+                "value": 0.0
               }
             ],
             "root": {
@@ -388,6 +405,10 @@
                     {
                       "type": "wait",
                       "seconds": 1.0
+                    },
+                    {
+                      "type": "script_task",
+                      "function": "count_round"
                     }
                   ]
                 }

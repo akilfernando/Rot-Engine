@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 114 open rows of size `user` in
+This covers all 115 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (99 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (100 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 316 minutes of checks plus
+  grouped so each project is opened once. About 322 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 114 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -735,6 +735,16 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/modular-kit ~
 - Do: 1. In the Scene view, fly slowly through the rooms and around the outside of the walls, looking through each doorway and past each wall end as you go. 2. Stop with a wall edge in the middle of the view and move sideways a little at a time. 3. Press **Play** and walk the same route in the Game view. 4. Close the editor, start it again from a terminal with `ROT_DISABLE_OCCLUSION=1` set, and repeat one pass.
 - Works: Nothing that should be in view is ever missing: no object pops in late at a doorway, at a wall's edge, or where two wall pieces meet. The second run, with occlusion off, looks the same as the first.
 - Fault: An object, or part of the level, is missing for a moment and appears as you move; say where you stood and what was missing. A difference between the two runs is a fault even if it is brief.
+
+## AE. Guard Patrol copy (`~/rot-hands-on/guard-patrol`, open `guard-patrol-tree.scene.json`)
+
+In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/guard-patrol ~/rot-hands-on/`.
+
+### AE1. Navigation and AI — Nobody has dragged nodes by hand in the behaviour tree graph or written a Script Task by hand (6 min)
+- Open: the copy. Needs an editor installed from main after P5B-246.
+- Do: 1. Select **Guard** and click **Edit Graph…** on its Behavior Tree card, then **Frame All**. 2. Drag from the pin under the right-hand **Sequence** to empty space and choose **Wait**. 3. Drag the new box onto the left-hand **Sequence**, then press Ctrl+Z twice. 4. Add a **Script Task** the same way, type `count_round` in **Function**, then select it and press Delete. 5. Press **Play** and watch the graph and the **rounds** value in the Inspector for 25 seconds.
+- Works: Each drag does what you meant, and the Inspector's list shows the same tree. Each Ctrl+Z takes back one edit. In Play the running box is lit with the path to it marked, it moves as the guard patrols and chases, and **rounds** reaches 1 after about 20 seconds.
+- Fault: A box lands somewhere you did not drop it, a drag is hard to start or finish, the graph and the list disagree, the lit box lags behind what the guard is doing, or boxes are too small to read at the default zoom.
 
 ## Decisions and things only you can supply
 

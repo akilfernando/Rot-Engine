@@ -8,7 +8,7 @@ use rot_scene::ai_controller::{AiAction, AiCondition, AiController};
 use rot_scene::component_scene::{Component, ComponentScene, ObjectHierarchy};
 use rot_scene::navigation::NavAgent;
 
-use super::behavior_tree::{BoardWrite, TreeRuntime, TreeStage, TreeTick};
+use super::behavior_tree::{BoardWrite, ScriptRunner, TreeLog, TreeRuntime, TreeStage, TreeTick};
 use super::navigation::{ControllerCommand, NavAgentSlot, NavCommand, NavRuntime, NavStatus};
 use super::physics::PhysicsState;
 
@@ -86,9 +86,16 @@ pub(super) struct TreeInputs<'a> {
     pub(super) physics: Option<&'a PhysicsState>,
     pub(super) parents: &'a [Option<usize>],
     pub(super) writes: &'a [BoardWrite],
+    /// Runs Script Task and Script Check functions.
+    pub(super) scripts: Option<ScriptRunner<'a>>,
 }
 
 impl AiRuntime {
+    /// Whether a Behavior Tree has a Script Task or Script Check.
+    pub(super) fn has_script_nodes(&self) -> bool {
+        self.trees.has_script_nodes()
+    }
+
     pub(super) fn new(scene: &ComponentScene, agents: &[NavAgentSlot]) -> Self {
         let mut next = Self {
             trees: TreeRuntime::new(scene, agents),
@@ -291,6 +298,7 @@ impl AiRuntime {
                     physics: inputs.physics,
                     parents: inputs.parents,
                     writes: inputs.writes,
+                    scripts: inputs.scripts,
                 },
                 &mut stage.commands,
             );
@@ -393,6 +401,11 @@ impl AiRuntime {
 }
 
 impl AiStage {
+    /// Script node failures to log when this stage commits.
+    pub(super) fn tree_logs(&self) -> &[TreeLog] {
+        &self.trees.logs
+    }
+
     fn enter(
         &mut self,
         index: usize,

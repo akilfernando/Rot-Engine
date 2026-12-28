@@ -3215,6 +3215,9 @@ pub(super) struct CallbackSnapshot {
     sprite_states: Option<Arc<crate::sprite_animation::SpriteStates>>,
     two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
     blackboards: Arc<crate::behavior_tree::Boards>,
+    /// The blackboard of the tree whose Script Task or Script Check is
+    /// running, by component ID; that tree reads and sets it directly.
+    pub(super) tree_board: RefCell<Option<(String, Vec<Option<crate::behavior_tree::Value>>)>>,
     events: Option<Rc<RefCell<EventBus>>>,
     coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     host_per_slot: Option<Rc<Vec<Option<Table>>>>,
@@ -3463,6 +3466,7 @@ impl CurrentCallback {
             sprite_states: ctx.sprite_states,
             two_bone_ik_weights: ctx.two_bone_ik_weights,
             blackboards: ctx.blackboards,
+            tree_board: RefCell::default(),
             events: ctx.events,
             coroutines: ctx.coroutines,
             host_per_slot: ctx.host_per_slot,
@@ -3812,6 +3816,40 @@ impl CurrentCallback {
         self.0
             .app_data_ref::<CallbackSnapshot>()
             .expect("live callback snapshot")
+    }
+
+    /// The blackboard writes and object toggles scripts made so far this
+    /// tick, for Behavior Trees staged while scripts can still run.
+    pub(super) fn tree_inputs(
+        &self,
+    ) -> (Vec<crate::behavior_tree::BoardWrite>, BTreeMap<usize, bool>) {
+        let snapshot = self.snapshot();
+        let writes = snapshot.writes.borrow();
+        (writes.blackboard.clone(), writes.object_enabled.clone())
+    }
+
+    /// Run a Script Task's or Script Check's function as its own script,
+    /// with the tree's blackboard in reach of `BehaviorTree:get` and `set`.
+    /// None when no started Script on the object offers the function.
+    pub(super) fn run_tree_function(
+        &self,
+        call: crate::behavior_tree::ScriptCall<'_>,
+    ) -> Option<mlua::Result<Value>> {
+        let snapshot = self.snapshot();
+        let found = match script_calls::tree_function(&snapshot, call.owner, call.function) {
+            Ok(Some(found)) => found,
+            Ok(None) => return None,
+            Err(error) => return Some(Err(error)),
+        };
+        *snapshot.tree_board.borrow_mut() =
+            Some((call.tree.to_owned(), std::mem::take(call.board)));
+        let args = call.task.then_some(Value::Number(call.seconds));
+        let result =
+            script_calls::call_tree_function(&self.0, &snapshot, &found, call.function, args);
+        if let Some((_, board)) = snapshot.tree_board.borrow_mut().take() {
+            *call.board = board;
+        }
+        Some(result)
     }
 
     /// Stage writes made outside a script, before scripts run, so a script's

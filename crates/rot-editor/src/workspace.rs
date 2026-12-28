@@ -142,6 +142,7 @@ pub(super) enum Action {
     ToggleScriptPanels,
     ToggleAudioMixer,
     ToggleAnimator,
+    ToggleBehaviorTree,
     #[cfg(any(target_os = "linux", windows))]
     ToggleAgent,
     #[cfg(any(target_os = "linux", windows))]
@@ -206,7 +207,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 146 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 147 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -310,6 +311,7 @@ impl Action {
         Self::ToggleScriptPanels,
         Self::ToggleAudioMixer,
         Self::ToggleAnimator,
+        Self::ToggleBehaviorTree,
         #[cfg(any(target_os = "linux", windows))]
         Self::ToggleAgent,
         #[cfg(any(target_os = "linux", windows))]
@@ -466,6 +468,7 @@ impl Action {
             Self::ToggleScriptPanels => Text::ScriptPanelsTitle.plain(),
             Self::ToggleAudioMixer => Text::AudioMixerTitle.plain(),
             Self::ToggleAnimator => Text::AnimatorPaneTitle.plain(),
+            Self::ToggleBehaviorTree => Text::BehaviorTree.plain(),
             #[cfg(any(target_os = "linux", windows))]
             Self::ToggleAgent => Text::AgentPanelTitle.plain(),
             #[cfg(any(target_os = "linux", windows))]
@@ -622,6 +625,7 @@ impl Action {
             Self::ToggleScriptPanels => "Toggle Script Panels",
             Self::ToggleAudioMixer => "Toggle Audio Mixer",
             Self::ToggleAnimator => "Toggle Animator",
+            Self::ToggleBehaviorTree => "Toggle Behavior Tree",
             #[cfg(any(target_os = "linux", windows))]
             Self::ToggleAgent => "Toggle Agent",
             #[cfg(any(target_os = "linux", windows))]
@@ -1091,6 +1095,7 @@ impl Default for Preferences {
                         Action::ToggleScriptPanels,
                         Action::ToggleAudioMixer,
                         Action::ToggleAnimator,
+                        Action::ToggleBehaviorTree,
                         #[cfg(any(target_os = "linux", windows))]
                         Action::ToggleAgent,
                         #[cfg(any(target_os = "linux", windows))]
