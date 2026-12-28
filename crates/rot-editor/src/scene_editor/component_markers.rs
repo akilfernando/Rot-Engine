@@ -14,7 +14,7 @@ use rot_scene::{
 use transform_gizmo_egui::math::DVec3;
 
 #[path = "ai_overlay.rs"]
-pub(super) mod ai_overlay;
+pub(in crate::scene_editor::component_workspace) mod ai_overlay;
 
 const RADIUS: f32 = 11.0;
 

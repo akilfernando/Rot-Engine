@@ -524,6 +524,11 @@ the node runs until the next tick with room for the whole search.
 [`host.nav.sample`](../LUA-API.md#path-queries) gives a script the same
 places to score its own way.
 
+In Play, select the agent to see its Can See cones and the places Find Spot
+last looked at, each with its score: the larger ring is the one it stored,
+and a faint ring without a score failed a rule. The Scene view always draws
+them, and the Game view while its **Debug Draw** is on.
+
 A Move To that loses to a higher branch stops the agent on that tick,
 unless the new branch sends it somewhere else in the same tick. Like an AI
 Controller, a moving target's path is refreshed when it shifts at least

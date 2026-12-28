@@ -99,9 +99,11 @@ The editor's Play and the shipped player run the same runtime.
   runs inside `AiRuntime` (one Nav Agent command list, staged and committed
   with the AI Controllers) after scripts, so a blackboard value Lua sets
   (`lua_behavior_tree.rs`) is read in the same tick. Can See's cone and ray
-  are in `behavior_tree_sight.rs`. The Inspector card is
-  `scene_editor/component_behavior_tree.rs`; `ai_overlay.rs` outlines what a
-  selected agent sees.
+  are in `behavior_tree_sight.rs`. `hearing.rs` holds the noises
+  `host.ai.noise` makes until the trees run; `behavior_tree_spots.rs` scores
+  the points `navigation_sample.rs` gives, from the tick's navigation query
+  budget. The Inspector card is `scene_editor/component_behavior_tree.rs`;
+  `ai_overlay.rs` draws what a selected agent sees and the spots it scored.
 - **Networking:** `rot-behavior/src/net.rs` keeps the session state, the
   inbox and the committed outbox; `lua_net.rs` is `host.net` and delivers
   events before `on_update`. The engine opens no socket.

@@ -2192,6 +2192,22 @@ impl ComponentWorkspace {
                     "running":state.and_then(|state| state.running.as_deref()),
                     "blackboard":blackboard,
                 });
+                let spots: Vec<_> = state
+                    .map_or(&[][..], |state| state.spots.as_slice())
+                    .iter()
+                    .map(|(node, report)| {
+                        let passed = report.candidates.iter().filter(|c| c.score.is_some());
+                        let best = report.best.map(|best| {
+                            let best = report.candidates[best];
+                            json!({"position":best.position,"score":best.score})
+                        });
+                        json!({"node":node,"points":report.candidates.len(),
+                            "passed":passed.count(),"best":best})
+                    })
+                    .collect();
+                if !spots.is_empty() {
+                    response["play"]["spots"] = json!(spots);
+                }
             }
             if matches!(
                 &component.kind,

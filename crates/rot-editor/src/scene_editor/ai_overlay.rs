@@ -1,8 +1,18 @@
-//! What a Behavior Tree sees, for the Scene view: each Can See node's
-//! reach about its agent.
+//! What a Behavior Tree senses, for the views: each Can See node's reach
+//! about its agent and, in Play, the places Find Spot last looked at.
+use std::borrow::Cow;
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use super::Outline;
+use crate::behavior_worker::Frame;
+use crate::ui_kit::palette::Palette;
 use glam::{DMat4, DVec3};
+use rot_behavior::SpotReport;
 use rot_scene::behavior_tree::{BehaviorTree, BtNode, FULL_ANGLE};
+use rot_scene::component_scene::Component;
+use rot_scene::debug_draw::{DebugShape, DebugShapeKind};
+use rot_scene::SceneDrawFrame;
 
 /// One Can See node's distance, angle and eye height.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -10,6 +20,108 @@ pub(super) struct Sight {
     distance: f64,
     angle: f64,
     eye_height: f64,
+}
+
+/// The Play frame with what the selected agents see and the spots they last
+/// looked at added as debug shapes, as `host.debug` draws; otherwise the
+/// frame as it is.
+pub(in crate::scene_editor::component_workspace) fn with_agents<'a>(
+    draw: Cow<'a, SceneDrawFrame>,
+    frame: Option<&Frame>,
+    selection: &HashSet<String>,
+    palette: &Palette,
+) -> Cow<'a, SceneDrawFrame> {
+    let mut added = Vec::new();
+    if let Some((frame, scene, worlds)) =
+        frame.filter(|_| !selection.is_empty()).and_then(|frame| {
+            let scene = frame.component_scene.as_ref()?;
+            Some((frame, scene, frame.component_world_matrices.as_ref()?))
+        })
+    {
+        for (object, world) in scene.objects.iter().zip(worlds.iter()) {
+            if !selection.contains(&object.id) {
+                continue;
+            }
+            for component in object.components.iter().filter(|part| part.enabled) {
+                let Component::BehaviorTree(tree) = &component.kind else {
+                    continue;
+                };
+                sight_shapes(palette, tree, *world, &mut added);
+                for (_, report) in frame
+                    .behavior_tree_state(&component.id)
+                    .map_or(&[][..], |state| state.spots.as_slice())
+                {
+                    spot_shapes(palette, report, &mut added);
+                }
+            }
+        }
+    }
+    if added.is_empty() {
+        return draw;
+    }
+    let mut owned = draw.into_owned();
+    let mut shapes = owned
+        .debug_shapes()
+        .map(|shapes| (**shapes).clone())
+        .unwrap_or_default();
+    shapes.shapes.append(&mut added);
+    owned.set_debug_shapes(Some(Arc::new(shapes)));
+    Cow::Owned(owned)
+}
+
+fn shape(kind: DebugShapeKind, color: eframe::egui::Color32) -> DebugShape {
+    DebugShape {
+        kind,
+        color: color.to_normalized_gamma_f32(),
+        depth_test: false,
+    }
+}
+
+fn sight_shapes(palette: &Palette, tree: &BehaviorTree, world: DMat4, out: &mut Vec<DebugShape>) {
+    for outline in sights(tree) {
+        let Outline::Sight(sight) = outline else {
+            continue;
+        };
+        out.extend(sight.lines(world).into_iter().map(|(from, to)| {
+            shape(
+                DebugShapeKind::Line {
+                    from: from.as_vec3().to_array(),
+                    to: to.as_vec3().to_array(),
+                },
+                palette.accent,
+            )
+        }));
+    }
+}
+
+/// A ring at each place with its score over it; the stored one is larger,
+/// and places that failed a rule are faint and have no score.
+fn spot_shapes(palette: &Palette, report: &SpotReport, out: &mut Vec<DebugShape>) {
+    for (index, candidate) in report.candidates.iter().enumerate() {
+        let [x, y, z] = candidate.position.map(|axis| axis as f32);
+        let best = report.best == Some(index);
+        let color = match candidate.score {
+            _ if best => palette.success,
+            Some(_) => palette.text,
+            None => palette.text.gamma_multiply(0.35),
+        };
+        out.push(shape(
+            DebugShapeKind::Sphere {
+                center: [x, y + 0.05, z],
+                radius: if best { 0.3 } else { 0.08 },
+            },
+            color,
+        ));
+        if let Some(score) = candidate.score {
+            out.push(shape(
+                DebugShapeKind::Text {
+                    position: [x, y + if best { 0.65 } else { 0.35 }, z],
+                    text: format!("{score:.2}").into(),
+                },
+                color,
+            ));
+        }
+    }
 }
 
 /// The tree's Can See nodes, one outline for each different setting.
@@ -111,6 +223,35 @@ mod tests {
                 assert!(out.y.abs() < 1e-9 && out.x >= 4.0 * 0.5_f64.sqrt() - 1e-9);
             }
         }
+    }
+
+    #[test]
+    fn spots_are_drawn_with_their_scores_and_the_stored_one_larger() {
+        let palette = &crate::ui_kit::palette::DARK;
+        let candidate = |x, score| rot_behavior::SpotCandidate {
+            position: [x, 0.0, 0.0],
+            score,
+        };
+        let report = SpotReport {
+            candidates: vec![
+                candidate(0.0, Some(0.25)),
+                candidate(1.0, None),
+                candidate(2.0, Some(1.5)),
+            ],
+            best: Some(2),
+        };
+        let mut drawn = Vec::new();
+        spot_shapes(palette, &report, &mut drawn);
+        let described: Vec<_> = drawn
+            .iter()
+            .map(|shape| match &shape.kind {
+                DebugShapeKind::Sphere { center, radius } => format!("{} {radius}", center[0]),
+                DebugShapeKind::Text { position, text } => format!("{} {text}", position[0]),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(described, ["0 0.08", "0 0.25", "1 0.08", "2 0.3", "2 1.50"]);
+        assert_eq!(drawn[3].color, palette.success.to_normalized_gamma_f32());
     }
 
     #[test]
