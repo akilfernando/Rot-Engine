@@ -11,6 +11,10 @@ use std::sync::{Arc, Mutex};
 mod rules;
 pub use rules::RuleTile;
 
+#[path = "tilemap_animated.rs"]
+mod animated;
+pub use animated::AnimatedTile;
+
 /// Paints cells of a sheet texture on a grid in the object's XY plane.
 /// Cell (0, 0)'s bottom-left corner is the object's origin; rows count up.
 ///
@@ -41,6 +45,8 @@ pub struct Tilemap {
     /// Named 4 × 4 blocks of the sheet whose cells pick their tile from
     /// their neighbours as they are painted.
     pub rule_tiles: Vec<RuleTile>,
+    /// Tiles that show other sheet tiles in turn wherever they are painted.
+    pub animated_tiles: Vec<AnimatedTile>,
     /// Higher draws over lower, before distance is considered.
     pub sorting_order: i32,
     /// The project Sorting Layer by ID; layers draw before Sorting Order.
@@ -127,6 +133,8 @@ struct TilemapFile {
     one_way_tiles: Vec<u16>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     rule_tiles: Vec<RuleTile>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    animated_tiles: Vec<AnimatedTile>,
     #[serde(skip_serializing_if = "is_zero_order")]
     sorting_order: i32,
     #[serde(skip_serializing_if = "crate::sorting_layers::is_default_layer")]
@@ -162,6 +170,7 @@ impl From<Tilemap> for TilemapFile {
             layers,
             one_way_tiles: map.one_way_tiles,
             rule_tiles: map.rule_tiles,
+            animated_tiles: map.animated_tiles,
             sorting_order: map.sorting_order,
             sorting_layer: map.sorting_layer,
             color: map.color,
@@ -197,6 +206,7 @@ impl TryFrom<TilemapFile> for Tilemap {
             layers,
             one_way_tiles: file.one_way_tiles,
             rule_tiles: file.rule_tiles,
+            animated_tiles: file.animated_tiles,
             sorting_order: file.sorting_order,
             sorting_layer: file.sorting_layer,
             color: file.color,
@@ -216,6 +226,7 @@ impl Default for Tilemap {
             layers: vec![TileLayer::new(TileLayer::FIRST_NAME)],
             one_way_tiles: Vec::new(),
             rule_tiles: Vec::new(),
+            animated_tiles: Vec::new(),
             sorting_order: 0,
             sorting_layer: 0,
             color: [1.0; 4],
@@ -450,6 +461,9 @@ impl Tilemap {
         }
         if !self.rule_tiles_valid() {
             return Err(invalid("rule_tiles"));
+        }
+        if !self.animated_tiles_valid() {
+            return Err(invalid("animated_tiles"));
         }
         if !Self::SORTING_ORDER.contains(&self.sorting_order) {
             return Err(invalid("sorting_order"));
