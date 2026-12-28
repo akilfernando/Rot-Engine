@@ -426,6 +426,42 @@ fn rule_hint(name: &str, arguments: &Value) -> Option<String> {
     }
 }
 
+/// The arguments only scene_prefab change, and apply with a prefab_id, take.
+const PREFAB_LEVEL_ARGUMENTS: [&str; 5] = [
+    "object_ids",
+    "preview",
+    "prefab_id",
+    "field",
+    "script_property",
+];
+
+/// The arguments scene_prefab apply takes with a prefab_id, by property.
+fn prefab_level_fields(property: Option<&str>) -> Option<&'static [&'static str]> {
+    Some(match property? {
+        "position" | "rotation" | "scale" | "tags" | "layer" => {
+            &["object_id", "property", "prefab_id"]
+        }
+        "tint" | "static" | "material" | "added" | "removed" => {
+            &["object_id", "property", "component_id", "prefab_id"]
+        }
+        "field" => &[
+            "object_id",
+            "property",
+            "component_id",
+            "field",
+            "prefab_id",
+        ],
+        "script" => &[
+            "object_id",
+            "property",
+            "component_id",
+            "script_property",
+            "prefab_id",
+        ],
+        _ => return None,
+    })
+}
+
 fn prefab_hint(args: &serde_json::Map<String, Value>) -> Option<String> {
     let action = args.get("action")?.as_str()?;
     let (required, optional): (&[&str], &[&str]) = match action {
@@ -449,6 +485,14 @@ fn prefab_hint(args: &serde_json::Map<String, Value>) -> Option<String> {
         "save" => (&["object_id"], &["source"]),
         "place" => (&["asset_id", "object_id"], &["parent_id", "transform"]),
         "unpack" => (&["asset_id", "object_id", "expected_source_hash"], &[]),
+        "change" => (&["asset_id", "object_ids"], &["preview"]),
+        "apply" if args.contains_key("prefab_id") => {
+            let required = prefab_level_fields(args.get("property").and_then(Value::as_str));
+            (
+                required.unwrap_or(&["object_id", "property", "prefab_id"]),
+                &[],
+            )
+        }
         "apply" | "revert" => match args.get("property").and_then(Value::as_str) {
             Some("material") => (
                 &[
@@ -1264,6 +1308,23 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     && bounded("asset_id", 128)
                     && has_source_hash()
             }
+            "change" => {
+                keys(&["object_ids", "asset_id"], &["preview"])
+                    && bounded("asset_id", 128)
+                    && args.get("preview").is_none_or(Value::is_boolean)
+                    && args["object_ids"].as_array().is_some_and(|ids| {
+                        (1..=256).contains(&ids.len())
+                            && ids.iter().all(|id| {
+                                id.as_str()
+                                    .is_some_and(|id| !id.is_empty() && id.len() <= 128)
+                            })
+                    })
+            }
+            "apply" if args.contains_key("prefab_id") => {
+                prefab_level_fields(args["property"].as_str()).is_some_and(|fields| {
+                    keys(fields, &[]) && fields.iter().all(|field| bounded(field, 256))
+                })
+            }
             "apply" | "revert" => {
                 if !bounded("object_id", 128) {
                     return false;
@@ -1499,7 +1560,7 @@ fn tools() -> Value {
         ("asset_import", "Import a project-relative OBJ, PNG, JPEG, TGA, HDR, WAV, OGG, MP3, FLAC, Lua or GLB. OBJ defaults to flat normals; textures default to Base Color. Import a new ID for another role. Import persists the asset; use scene_model_place for GLB placement."),
         ("asset_refresh", "Reimport one asset, retaining last-good content on failure. For sound, set Load Type, Compression or Precision together in one Undo. GLB refresh preserves named structure, transforms, materials and placed scene copies."),
         ("scene_model_place", "Place a registered static GLB model as ordinary editable scene hierarchy/material copies under a creator-owned root. Requires inspected session, scene and asset revisions plus clean human drafts. Optional name labels the root. One atomic unsaved Undo entry; does not reimport or save. Reimport updates shared resources, not local scene values."),
-        ("scene_prefab", "Open, save or close Prefab Mode. Create, place, apply, revert or unpack a prefab from the scene, or make a Prefab Variant."),
+        ("scene_prefab", "Open, save or close Prefab Mode. Create, place, change, apply, revert or unpack a prefab from the scene, or make a Prefab Variant."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
         ("terrain_create", "Make a .terrain height file and import it as a mesh. With image, the file goes beside that project image and bright pixels are high ground; without one it is a flat Assets/Terrain.terrain (then Terrain 2, ...) of 129 by 129 samples, its ground a quarter of the way up so lower has room. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
         ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke. The .terrain file is rewritten and reimported, so every object showing the mesh follows. Each call is one step in the shared Undo history, named Sculpt Terrain or Paint Terrain; scene_undo puts the file back and refuses if it changed on disk since. Returns asset_id, source, asset_revision and the new revision."),
@@ -1662,13 +1723,18 @@ fn tools() -> Value {
         if name == "scene_model_place" { properties.insert("name".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"Optional display name for the creator-owned placement root."})); }
         if name == "scene_prefab" {
             let id = json!({"type":"string","minLength":1,"maxLength":128});
-            properties.insert("action".into(), json!({"enum":["open","save_stage","close","save","place","apply","revert","unpack","variant"],"description":"Open from a prefab asset or linked object. variant makes a Prefab Variant of asset_id, optionally named. Edit with ordinary scene object and component tools. save_stage uses only the active document guards. The editor keeps the prefab source hash from open. save creates a prefab from a scene object. In Prefab Mode, place puts a linked prefab inside the open prefab, and revert and unpack work on it; apply and save are refused."}));
+            properties.insert("action".into(), json!({"enum":["open","save_stage","close","save","place","apply","revert","unpack","variant","change"],"description":"Open from a prefab asset or linked object. change gives the instances object_ids the prefab asset_id: they keep their place and matching changes, and the reply lists what was dropped. variant makes a Prefab Variant of asset_id, optionally named. Edit with ordinary scene object and component tools. save_stage uses only the active document guards. The editor keeps the prefab source hash from open. save creates a prefab from a scene object. In Prefab Mode, place puts a linked prefab inside the open prefab, and revert and unpack work on it; apply and save are refused."}));
             properties.insert("object_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"For open, supply a linked object ID or asset_id. Use the instance root for unpack, a new ID for place, or the target object for save, apply and revert."}));
-            properties.insert("asset_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"Use a prefab asset ID for open, place, unpack or variant."}));
+            properties.insert("asset_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"Use a prefab asset ID for open, place, unpack, variant or change."}));
             properties.insert("name".into(), json!({"type":"string","minLength":1,"maxLength":120}));
             properties.insert("disposition".into(), json!({"enum":["save","discard"],"description":"Required when closing a dirty draft. Omit to close a clean draft."}));
             properties.insert("source".into(), json!({"type":"string","maxLength":256,"description":"Optional new Assets/*.prefab path for save."}));
-            properties.insert("property".into(), json!({"enum":["position","rotation","scale","tint","static","material"]}));
+            properties.insert("object_ids".into(), json!({"type":"array","items":id,"minItems":1,"maxItems":256,"description":"Instance roots for change, one Undo step."}));
+            properties.insert("preview".into(), json!({"type":"boolean","description":"For change: reply with what would be dropped and change nothing."}));
+            properties.insert("prefab_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"For apply: the prefab that takes the value, the instance's own or one of the override's apply_to entries in scene_components_inspect. Its copies and the prefabs that hold it follow. Outer prefabs' own values for it are cleared."}));
+            properties.insert("field".into(), json!({"type":"string","maxLength":256,"description":"With prefab_id and property field."}));
+            properties.insert("script_property".into(), json!({"type":"string","maxLength":128,"description":"With prefab_id and property script."}));
+            properties.insert("property".into(), json!({"enum":["position","rotation","scale","tint","static","material","tags","layer","script","field","added","removed"],"description":"Those after material need apply with prefab_id."}));
             properties.insert("component_id".into(), id);
             properties.insert("expected_source_hash".into(), json!({"type":"string","pattern":"^[0-9a-f]{64}$","description":"Read prefab_instance for unpack or prefab_material for material Apply/Revert."}));
             hierarchy_tools::creation_properties(&mut properties);
@@ -1882,6 +1948,16 @@ fn listed(bound_to_editor: bool) -> Value {
             schema.as_object_mut().expect("tool schema").remove("allOf");
             // The role names grow with the engine; describe lists them.
             schema["properties"]["texture_role"] = json!({"type":"string"});
+        }
+        if name == "scene_prefab" {
+            // Arguments of change and of apply with a prefab_id, and the
+            // property names, are in the full schema.
+            if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+                for key in PREFAB_LEVEL_ARGUMENTS {
+                    properties.remove(key);
+                }
+                properties.insert("property".into(), json!({"type":"string"}));
+            }
         }
         if name == "asset_refresh" {
             schema.as_object_mut().expect("tool schema").remove("not");
@@ -3962,6 +4038,81 @@ mod tests {
         variant.as_object_mut().unwrap().remove("object_id");
         variant.as_object_mut().unwrap().remove("asset_id");
         assert!(!valid_arguments("scene_prefab", &variant));
+    }
+
+    #[test]
+    fn prefab_change_and_apply_to_a_prefab_take_their_own_arguments() {
+        let base = json!({"expected_session_token":"scene","expected_revision":"0"});
+        let request = |more: Value| {
+            let mut request = base.clone();
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            valid_arguments("scene_prefab", &request)
+        };
+        let change = json!({"action":"change","object_ids":["a","b"],"asset_id":"barrel"});
+        assert!(request(change.clone()));
+        for (key, value, valid) in [
+            ("preview", json!(true), true),
+            ("preview", json!("yes"), false),
+            ("object_ids", json!([]), false),
+            ("object_ids", json!([""]), false),
+            ("object_id", json!("a"), false),
+        ] {
+            let mut change = change.clone();
+            change[key] = value;
+            assert_eq!(request(change), valid, "{key}");
+        }
+        for (property, extra, valid) in [
+            ("position", json!({}), true),
+            ("position", json!({"component_id":"mesh"}), false),
+            ("tags", json!({}), true),
+            ("tint", json!({"component_id":"mesh"}), true),
+            ("tint", json!({}), false),
+            (
+                "field",
+                json!({"component_id":"light","field":"kind.range"}),
+                true,
+            ),
+            ("field", json!({"component_id":"light"}), false),
+            (
+                "script",
+                json!({"component_id":"door","script_property":"speed"}),
+                true,
+            ),
+            ("name", json!({}), false),
+        ] {
+            let mut apply = json!({"action":"apply","object_id":"flame","prefab_id":"lantern",
+                "property":property});
+            apply
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            assert_eq!(request(apply.clone()), valid, "{apply}");
+            apply.as_object_mut().unwrap().remove("prefab_id");
+            assert!(!request(apply) || matches!(property, "position" | "tint"));
+        }
+        // The list names the action; describe has its arguments.
+        let list = listed(false);
+        let short = list["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "scene_prefab")
+            .unwrap();
+        let full = tool_definition("scene_prefab").unwrap();
+        for tool in [short, full] {
+            let actions = tool["inputSchema"]["properties"]["action"]["enum"].as_array();
+            assert!(actions.unwrap().contains(&json!("change")));
+        }
+        for key in PREFAB_LEVEL_ARGUMENTS {
+            assert!(short["inputSchema"]["properties"].get(key).is_none());
+            assert!(full["inputSchema"]["properties"][key].is_object(), "{key}");
+        }
+        let missing = json!({"action":"change","asset_id":"barrel"});
+        assert!(rule_hint("scene_prefab", &missing)
+            .is_some_and(|hint| hint.contains("missing `object_ids`")));
     }
 
     #[test]

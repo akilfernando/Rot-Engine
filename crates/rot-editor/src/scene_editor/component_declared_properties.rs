@@ -906,7 +906,7 @@ fn reference_list_field(
                 entry.as_deref(),
                 references,
                 false,
-                (false, false),
+                (false, false, true),
             );
             if let Some(id) = chosen {
                 *entry = id;
@@ -1000,7 +1000,7 @@ pub(in crate::scene_editor) fn reference_field(
         current,
         references,
         allow_edit_sound,
-        (true, false),
+        (true, false, true),
     )
 }
 
@@ -1020,9 +1020,31 @@ pub(in crate::scene_editor) fn shared_reference_field(
         current.flatten(),
         references,
         false,
-        (true, current.is_none()),
+        (true, current.is_none(), true),
     );
     chosen
+}
+
+/// A reference that is always set, so the picker has no empty choice.
+/// `current` is `None` while several objects differ. Returns the pick and
+/// what to reveal.
+pub(in crate::scene_editor) fn required_reference_field(
+    ui: &mut egui::Ui,
+    (name, label): (&str, egui::Id),
+    kind: ReferenceKind,
+    current: Option<&str>,
+    references: &References<'_>,
+) -> (Option<String>, Option<Reveal>) {
+    let (chosen, reveal, _) = reference_field_with(
+        ui,
+        (name, label),
+        kind,
+        current,
+        references,
+        false,
+        (true, current.is_none(), false),
+    );
+    (chosen.flatten(), reveal)
 }
 
 /// A reference field; a list row leaves out the kind icon, which its
@@ -1035,7 +1057,7 @@ fn reference_field_with(
     current: Option<&str>,
     references: &References<'_>,
     allow_edit_sound: bool,
-    (icon, mixed): (bool, bool),
+    (icon, mixed, can_be_empty): (bool, bool, bool),
 ) -> (Option<Option<String>>, Option<Reveal>, bool) {
     let display = current.and_then(|id| references.label(kind, id));
     let missing = current
@@ -1100,9 +1122,10 @@ fn reference_field_with(
         .width(picker_width)
         .selected_text("")
         .show_ui(ui, |ui| {
-            if ui
-                .selectable_label(!mixed && current.is_none(), kind.empty().plain())
-                .clicked()
+            if can_be_empty
+                && ui
+                    .selectable_label(!mixed && current.is_none(), kind.empty().plain())
+                    .clicked()
             {
                 chosen = Some(None);
                 ui.close();

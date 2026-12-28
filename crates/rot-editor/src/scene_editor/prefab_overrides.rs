@@ -2,8 +2,9 @@
 //! instance keeps apart from its prefab, by object and field, with Apply and
 //! Revert per row and for all. Each row goes through
 //! `change_prefab_override`, the path the per-field controls use, so their
-//! rules hold: Apply is unavailable in Prefab Mode, for an object from an
-//! inner prefab and for an object reference. Apply All and Revert All join
+//! rules hold: Apply is unavailable in Prefab Mode and for an object
+//! reference. A value that several prefabs could own has an Apply menu
+//! naming each instead (`prefab_levels.rs`). Apply All and Revert All join
 //! their steps into one Undo step; Apply All first shows which saved files
 //! use the prefab.
 //!
@@ -17,8 +18,8 @@ use super::ComponentWorkspace;
 use crate::{editor_theme, strings::Text, ui_kit as kit};
 use eframe::egui;
 use rot_scene::component_scene::{
-    component_field, names_scene_ids, Component, ComponentScene, HistoryOrigin, PrefabFields,
-    PrefabInstance, PrefabProperty, PrefabSource,
+    component_field, names_scene_ids, Component, ComponentScene, HistoryOrigin, PrefabApplyLevel,
+    PrefabFields, PrefabInstance, PrefabProperty, PrefabSource,
 };
 use rot_scene::SceneError;
 use std::collections::HashMap;
@@ -41,12 +42,16 @@ pub(super) struct Row {
     /// `Scale`, for hover text.
     pub(super) field: String,
     pub(super) property: PrefabProperty,
-    /// Why Apply is unavailable for this row, if it is.
+    /// Why the plain Apply is unavailable for this row, if it is.
     pub(super) apply_blocked: Option<String>,
+    /// The prefabs that could own the value, inner first.
+    pub(super) apply_to: Vec<PrefabApplyLevel>,
 }
 
 enum Act {
     Row(usize, bool),
+    /// Apply a row to the prefab with this asset ID.
+    To(usize, String),
     ApplyAll,
     RevertAll,
 }
@@ -63,13 +68,12 @@ pub(super) struct ApplyAll {
 }
 
 /// What the cached rows were built for: revision, instance root, Prefab
-/// Mode and the prefab file's length.
-type RowsKey = (u64, String, bool, usize);
+/// Mode, the prefab file's length and the accepted prefab files.
+type RowsKey = (u64, String, bool, usize, u64);
 
 #[derive(Default)]
 pub(super) struct State {
-    /// Rows for (revision, root, Prefab Mode, prefab file length), rebuilt
-    /// when any of them changes rather than every frame.
+    /// Rows rebuilt when their key changes rather than every frame.
     rows: Option<(RowsKey, Vec<Row>)>,
     pub(super) apply_all: Option<ApplyAll>,
 }
@@ -94,7 +98,7 @@ fn field(property: &PrefabProperty) -> String {
 }
 
 /// `kind.range` reads `Range`; `shape.half_extents` reads `Half Extents`.
-fn field_name(path: &str) -> String {
+pub(super) fn field_name(path: &str) -> String {
     let last = path.rsplit('.').next().unwrap_or(path);
     last.split('_')
         .filter(|word| !word.is_empty())
@@ -194,6 +198,7 @@ pub(super) fn rows(
                 field,
                 property,
                 apply_blocked: inner.clone().or(blocked),
+                apply_to: Vec::new(),
             });
         };
         let mut push = |property: PrefabProperty, blocked: Option<String>| {
@@ -375,6 +380,17 @@ impl ComponentWorkspace {
                 if let Some(reason) = row.apply_blocked.as_ref().or(in_stage.as_ref()) {
                     item["apply_unavailable"] = json!(reason);
                 }
+                // A prefab_id for apply, inner first, where there is a choice.
+                if in_stage.is_none() && super::prefab_levels::has_menu(row) {
+                    item["apply_to"] = row
+                        .apply_to
+                        .iter()
+                        .map(|level| {
+                            let name = self.prefab_display_name(&level.asset);
+                            json!({"prefab_id": level.asset, "name": name})
+                        })
+                        .collect();
+                }
                 item
             })
             .collect();
@@ -399,7 +415,8 @@ impl ComponentWorkspace {
                 *asset = super::prefab_marks::display_name(&file.source).to_owned();
             }
         }
-        let base = self.prefab_library().resolve(&link.asset).ok();
+        let library = self.prefab_library();
+        let base = library.resolve(&link.asset).ok();
         let base = base.as_ref().map(|base| base.source.scene());
         let mut rows = rows(self.session.scene(), link, &inner, base);
         // Apply never reaches through a Prefab Variant to its base.
@@ -412,7 +429,23 @@ impl ComponentWorkspace {
                 row.apply_blocked = Some(blocked.clone());
             }
         }
+        let levels = self.session.prefab_apply_levels_of(
+            &library,
+            rows.iter().map(|row| (row.object.as_str(), &row.property)),
+        );
+        for (row, levels) in rows.iter_mut().zip(levels) {
+            row.apply_to = levels;
+        }
         rows
+    }
+
+    /// The rows of the inspected object's instance.
+    pub(super) fn selected_override_rows(&mut self) -> Vec<Row> {
+        self.draft
+            .as_ref()
+            .and_then(|object| self.instance_of(&object.id))
+            .map(|(root, _)| self.cached_override_rows(&root))
+            .unwrap_or_default()
     }
 
     fn cached_override_rows(&mut self, root: &str) -> Vec<Row> {
@@ -428,6 +461,7 @@ impl ComponentWorkspace {
             root.to_owned(),
             self.prefab_stage.is_some(),
             file,
+            self.prefab_generation,
         );
         if let Some((cached, rows)) = &self.prefab_overrides.rows {
             if cached == &key {
@@ -645,8 +679,22 @@ impl ComponentWorkspace {
                 for (index, row) in rows.iter().enumerate() {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(&row.label);
-                        let blocked = apply_block(row);
-                        let apply = ui
+                        let mut blocked = apply_block(row);
+                        if super::prefab_levels::has_menu(row) {
+                            if !missing && !in_stage {
+                                blocked = None;
+                            }
+                            let chosen = self.apply_menu(
+                                ui,
+                                Text::PrefabOverrideApply.plain(),
+                                row,
+                                blocked.as_deref(),
+                                can_edit,
+                            );
+                            if let Some(asset) = chosen {
+                                action = Some(Act::To(index, asset));
+                            }
+                        } else if ui
                             .add_enabled(
                                 can_edit && blocked.is_none(),
                                 egui::Button::new(Text::PrefabOverrideApply.plain()),
@@ -656,8 +704,9 @@ impl ComponentWorkspace {
                                     .plain()
                                     .replace("{field}", &row.field),
                             )
-                            .on_disabled_hover_text(blocked.unwrap_or_default());
-                        if apply.clicked() {
+                            .on_disabled_hover_text(blocked.unwrap_or_default())
+                            .clicked()
+                        {
                             action = Some(Act::Row(index, true));
                         }
                         let revert = ui
@@ -715,6 +764,11 @@ impl ComponentWorkspace {
                     Text::PrefabRevert
                 };
                 self.report_prefab_result(label, result);
+            }
+            Some(Act::To(index, asset)) => {
+                let row = &rows[index];
+                let result = self.apply_override_to(&row.object, &row.property, &asset);
+                self.report_prefab_result(Text::PrefabApply, result);
             }
             Some(Act::ApplyAll) => self.begin_apply_all_overrides(ui.ctx(), &root),
             Some(Act::RevertAll) => {

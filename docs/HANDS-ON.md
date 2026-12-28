@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 142 open rows of size `user` in
+This covers all 143 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (124 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (125 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 432 minutes of checks plus
+  grouped so each project is opened once. About 437 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 142 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, I5, K6, O2, O3, O4, T2, U3, W2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, I5, K6, O2, O3, O4, P4, T2, U3, W2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -667,6 +667,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/nested-prefabs ~/ro
 - Do: 1. Read **Overrides**. 2. Type `5` in the Point Light's **Range** and read the first row. 3. Click **Revert** on the *Particle System · Added* row, then press Ctrl+Z once. 4. Click **Revert** on the *Mesh Renderer · Removed* row, then Ctrl+Z once. 5. With **Fire** selected choose **Create** in the Hierarchy and try to add a child object. 6. Choose **Back to Scene** without saving. Select a **Market Stall**'s part in the scene, add any component from the **Component** menu and read **Overrides**.
 - Works: The list reads *Fire · Point Light Range 3 → 8*, *Fire · Particle System · Added* and *Fire · Mesh Renderer · Removed*. After step 2 the first row ends in *→ 5*. Each Revert removes its row and the component goes or returns; one Ctrl+Z undoes each. The child object is refused with a message saying a Prefab Variant cannot add or remove child objects. On the placed stall the new component shows as an *Added* row.
 - Fault: A row is missing or shows the wrong values, a Revert needs more than one Ctrl+Z, the child object is added, or the placed stall refuses the component.
+
+### P4. Prefabs — Nobody has changed an instance's prefab, or applied a value to a chosen prefab, by hand; checks were tests and injected events (5 min)
+- Open: the copy above; take a fresh copy if you have changed yours. Needs an editor installed from main after P5B-270.
+- Do: 1. Expand the lone **Lantern**, select its **Flame** and type a new **Scale**. Select that **Lantern** again. 2. On its **Prefab** row open the arrow and pick **Assets/Brazier.prefab**. Read the dialog, then click **Change Prefab**. Press Ctrl+Z once. 3. Under **Blue Stall** expand **Lantern**, select **Flame** and type a new Scale. Click **Apply Scale** and read the menu, then choose **Market Stall**. Look at the other stalls. Press Ctrl+Z once.
+- Works: The dialog says Lantern becomes Brazier and that the Flame's Scale is dropped. The brazier stands where the lantern stood, and one Undo brings the lantern back with your Scale. The menu offers Lantern, Market Stall and Blue Stall with how many prefabs and copies each reaches. Choosing Market Stall changes the flame in every stall but not in the lone Lantern, and one Undo restores them all.
+- Fault: Something lost that the dialog did not name, an instance that moves or turns, a stall that does not follow, or an Undo that takes more than one step or leaves a file changed.
 
 ## Q. Graphics Settings copy (`~/rot-hands-on/graphics-settings`, open `settings.scene.json`)
 
