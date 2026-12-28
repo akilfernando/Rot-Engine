@@ -314,7 +314,7 @@ fn pop_out_is_off_for_scene_game_and_agent() {
         editor.command(Action::ToggleAgent);
         settle_windows(&mut rig, &mut editor, &windows);
     }
-    let mut kept = vec![Pane::Scene, Pane::Game];
+    let mut kept = vec![Pane::Game];
     #[cfg(any(target_os = "linux", windows))]
     kept.push(Pane::Agent);
     for pane in kept {
@@ -808,7 +808,7 @@ fn damaged_popped_entries_give_one_warning_and_their_panes_dock() {
     let mut value = read_layout(&rig);
     value["popped"] = serde_json::json!([
         {"pane": "Inspector", "size": [400.0, 300.0]},
-        {"pane": "Scene", "size": [400.0, 300.0]},
+        {"pane": "Nowhere", "size": [400.0, 300.0]},
         {"pane": "Console", "size": "large"},
         {"pane": "Hierarchy", "size": [400.0, 300.0], "position": [1.0]},
         {"pane": "Inspector", "size": [400.0, 300.0]},
@@ -949,4 +949,301 @@ fn switching_layouts_leaves_a_pane_hidden_in_the_other_layout_hidden() {
         .insert(viewport_id(Pane::Timeline));
     settle_windows(&mut rig, &mut editor, &windows);
     assert!(tile_visible(&editor, Pane::Timeline));
+}
+
+// --- P5B-248: the Scene view in its own window -------------------------
+
+/// A one-unit cube at the origin and a wide floor below it.
+fn cube_and_floor() -> ComponentScene {
+    use rot_scene::component_scene::{Component, ComponentInstance, Geometry, ObjectNode};
+    let object = |id: &str, translation: [f32; 3], scale: [f32; 3]| ObjectNode {
+        tags: Vec::new(),
+        layer: 0,
+        layer_generation: 0,
+        id: id.into(),
+        name: id.into(),
+        enabled: true,
+        parent: None,
+        transform: rot_scene::Transform {
+            translation,
+            scale,
+            ..rot_scene::Transform::default()
+        },
+        components: vec![ComponentInstance {
+            id: format!("{id}-mesh"),
+            enabled: true,
+            kind: Component::MeshRenderer {
+                geometry: Geometry::Cube,
+                tint: [1.0; 4],
+                material: None,
+                lod_levels: Vec::new(),
+                cast_shadows: Default::default(),
+                is_static: false,
+            },
+        }],
+    };
+    let mut scene =
+        ComponentScene::from_legacy(&rot_scene::Session::new(rot_scene::Scene::demo()).unwrap())
+            .unwrap();
+    scene.objects = vec![
+        object("cube", [0.0; 3], [1.0; 3]),
+        object("floor", [0.0, -1.0, 0.0], [20.0, 0.2, 20.0]),
+    ];
+    scene
+}
+
+/// Looking straight down at the origin.
+const OVERHEAD: rot_render::CameraState = rot_render::CameraState {
+    target: [0.0, 0.0, 0.0],
+    yaw: 0.0,
+    pitch: 1.5,
+    distance: 7.0,
+    orthographic: false,
+};
+
+/// The Scene view popped out from its tab menu, its window focused and
+/// the main window not, looking down at `scene`.
+fn popped_scene(
+    rig: &mut Rig,
+    scene: ComponentScene,
+) -> (ComponentWorkspace, Rc<RefCell<Windows>>) {
+    let mut editor = rig.editor_with(scene);
+    let windows = install(&rig.ctx);
+    settle_windows(rig, &mut editor, &windows);
+    let (_, rect, disabled) = tab_menu_item(rig, &mut editor, &windows, Pane::Scene, "Pop Out");
+    assert!(!disabled, "Scene can pop out");
+    click(rig, &mut editor, &windows, rect.center());
+    settle_windows(rig, &mut editor, &windows);
+    assert!(editor.popped.contains(Pane::Scene));
+    assert!(!tile_visible(&editor, Pane::Scene), "hidden in the dock");
+    windows
+        .borrow_mut()
+        .focused
+        .insert(viewport_id(Pane::Scene));
+    editor.navigation.camera = Some(OVERHEAD);
+    unfocused(rig, &mut editor, &windows, 3);
+    assert_eq!(editor.navigation.camera, Some(OVERHEAD), "camera held");
+    (editor, windows)
+}
+
+/// The popped-out Scene view's rectangle in its window, from the view the
+/// window drew.
+fn scene_rect(editor: &ComponentWorkspace) -> egui::Rect {
+    let rect = editor
+        .test_view_rect(rot_render::ViewKey::Scene)
+        .expect("the Scene view drew in its window");
+    assert!(
+        egui::Rect::from_min_size(egui::Pos2::ZERO, WINDOW).contains_rect(rect),
+        "inside the window: {rect:?}"
+    );
+    rect
+}
+
+/// Where `world` shows in the Scene view at `rect` under `OVERHEAD`.
+fn on_screen(rect: egui::Rect, world: [f32; 3]) -> egui::Pos2 {
+    let (view, projection) = OVERHEAD.matrices(rect.width() / rect.height()).unwrap();
+    let clip = glam::Mat4::from_cols_array_2d(&projection)
+        * glam::Mat4::from_cols_array_2d(&view)
+        * glam::Vec4::new(world[0], world[1], world[2], 1.0);
+    let ndc = clip.truncate() / clip.w;
+    egui::pos2(
+        rect.center().x + ndc.x * rect.width() / 2.0,
+        rect.center().y - ndc.y * rect.height() / 2.0,
+    )
+}
+
+fn send(
+    rig: &mut Rig,
+    editor: &mut ComponentWorkspace,
+    windows: &Rc<RefCell<Windows>>,
+    events: Vec<egui::Event>,
+) {
+    windows
+        .borrow_mut()
+        .events
+        .insert(viewport_id(Pane::Scene), events);
+    unfocused(rig, editor, windows, 1);
+}
+
+#[test]
+fn a_click_in_the_popped_out_scene_view_picks_the_object_under_the_pointer() {
+    let mut rig = Rig::new();
+    let (mut editor, windows) = popped_scene(&mut rig, cube_and_floor());
+    let rect = scene_rect(&editor);
+    let matrices = OVERHEAD.matrices(rect.width() / rect.height()).unwrap();
+    for (world, id) in [([0.0, 0.0, 0.0], "cube"), ([1.3, -0.9, 0.3], "floor")] {
+        let point = on_screen(rect, world);
+        assert!(rect.contains(point), "{point:?} in {rect:?}");
+        let picked =
+            editor
+                .preview
+                .as_ref()
+                .unwrap()
+                .pick_at(&editor.meshes, matrices, rect, point);
+        assert_eq!(picked.as_deref(), Some(id), "{point:?}");
+        editor.select(None);
+        send(
+            &mut rig,
+            &mut editor,
+            &windows,
+            vec![egui::Event::PointerMoved(point)],
+        );
+        send(&mut rig, &mut editor, &windows, vec![button(point, true)]);
+        send(&mut rig, &mut editor, &windows, vec![button(point, false)]);
+        unfocused(&mut rig, &mut editor, &windows, 1);
+        assert_eq!(
+            editor.selection,
+            HashSet::from([id.to_owned()]),
+            "{point:?}"
+        );
+    }
+    // The click made the Scene view the focused one.
+    assert_eq!(editor.focused_view, rot_render::ViewKey::Scene);
+}
+
+#[test]
+fn a_gizmo_drag_in_the_popped_out_scene_view_is_one_undo_step() {
+    let mut rig = Rig::new();
+    let (mut editor, windows) = popped_scene(&mut rig, cube_and_floor());
+    editor.select(Some("cube".into()));
+    editor.command(Action::Move);
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    let rect = scene_rect(&editor);
+    let before = editor.session.scene().clone();
+    let (history, _) = editor.session.history_position();
+    // The Move gizmo's X arrow, a little way out from the cube's centre.
+    let center = on_screen(rect, [0.0; 3]);
+    let along = (on_screen(rect, [1.0, 0.0, 0.0]) - center).normalized();
+    let grip = center + along * 45.0;
+    send(
+        &mut rig,
+        &mut editor,
+        &windows,
+        vec![egui::Event::PointerMoved(grip)],
+    );
+    send(&mut rig, &mut editor, &windows, vec![button(grip, true)]);
+    for step in 1..=6 {
+        let at = grip + along * (8.0 * step as f32);
+        send(
+            &mut rig,
+            &mut editor,
+            &windows,
+            vec![egui::Event::PointerMoved(at)],
+        );
+        assert!(
+            editor.viewport_edit_active(),
+            "the drag holds at step {step}"
+        );
+    }
+    let end = grip + along * 48.0;
+    send(&mut rig, &mut editor, &windows, vec![button(end, false)]);
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    let moved = editor.session.scene().objects[0].transform.translation;
+    assert!(moved[0] > 0.1, "moved along X: {moved:?}");
+    assert_eq!(moved[1], 0.0);
+    assert_eq!(
+        editor.session.history_position().0,
+        history + 1,
+        "one Undo step"
+    );
+    editor.command(Action::Undo);
+    assert_eq!(editor.session.scene(), &before);
+}
+
+#[test]
+fn an_assets_drag_released_over_the_popped_out_scene_view_places_the_asset() {
+    let mut rig = Rig::new();
+    std::fs::create_dir_all(rig.dir.path().join("Assets")).unwrap();
+    std::fs::write(
+        rig.dir.path().join("Assets/Crate.obj"),
+        "v -0.5 0 -0.5\nv 0.5 0 -0.5\nv 0 0 0.5\nv 0 1 0\nf 1 2 3\nf 1 2 4\nf 2 3 4\nf 3 1 4\n",
+    )
+    .unwrap();
+    let (mut editor, windows) = popped_scene(&mut rig, cube_and_floor());
+    let (store, diagnostics) = rot_assets::AssetStore::open_project(rig.dir.path()).unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let id = store.infos().next().unwrap().id.clone();
+    let drag = AssetDrag::for_test(&id, &store, false);
+    editor.meshes = store.mesh_snapshots();
+    editor.assets = Some(store);
+    editor.refresh();
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    let rect = scene_rect(&editor);
+    let count = editor.session.scene().objects.len();
+
+    // The drag starts in the main window, where the system keeps the
+    // pointer until the release, outside that window.
+    egui::DragAndDrop::set_payload(&rig.ctx, drag);
+    let outside = egui::pos2(1500.0, 300.0);
+    pass(
+        &mut rig,
+        &mut editor,
+        &windows,
+        true,
+        vec![egui::Event::PointerMoved(outside), button(outside, false)],
+    );
+    assert_eq!(editor.session.scene().objects.len(), count, "not yet");
+    assert!(
+        editor.popped.held_drop.is_some(),
+        "held for the Scene window"
+    );
+    // The pointer then shows up over the Scene view in its window.
+    let at = on_screen(rect, [2.0, -1.0, 2.0]);
+    send(
+        &mut rig,
+        &mut editor,
+        &windows,
+        vec![egui::Event::PointerMoved(at)],
+    );
+    unfocused(&mut rig, &mut editor, &windows, 1);
+    assert_eq!(editor.session.scene().objects.len(), count + 1, "placed");
+    // Only once.
+    send(
+        &mut rig,
+        &mut editor,
+        &windows,
+        vec![egui::Event::PointerMoved(at + egui::vec2(5.0, 0.0))],
+    );
+    assert_eq!(editor.session.scene().objects.len(), count + 1);
+}
+
+#[test]
+fn a_shortcut_goes_to_the_window_that_has_focus() {
+    let mut rig = Rig::new();
+    let (mut editor, windows) = popped_scene(&mut rig, cube_and_floor());
+    editor.select(Some("cube".into()));
+    // E in the Scene view's window picks Rotate.
+    send(
+        &mut rig,
+        &mut editor,
+        &windows,
+        key(egui::Key::E, egui::Modifiers::NONE),
+    );
+    unfocused(&mut rig, &mut editor, &windows, 1);
+    assert!(editor.transform_tool.enabled);
+    assert!(matches!(editor.transform_tool.tool, Tool::Rotate));
+    // Delete there deletes the selection, once.
+    let count = editor.session.scene().objects.len();
+    send(
+        &mut rig,
+        &mut editor,
+        &windows,
+        key(egui::Key::Delete, egui::Modifiers::NONE),
+    );
+    unfocused(&mut rig, &mut editor, &windows, 1);
+    assert_eq!(editor.session.scene().objects.len(), count - 1);
+    // Back in the main window, its own keys still work there.
+    windows
+        .borrow_mut()
+        .focused
+        .remove(&viewport_id(Pane::Scene));
+    pass(
+        &mut rig,
+        &mut editor,
+        &windows,
+        true,
+        key(egui::Key::R, egui::Modifiers::NONE),
+    );
+    pass(&mut rig, &mut editor, &windows, true, vec![]);
+    assert!(matches!(editor.transform_tool.tool, Tool::Scale));
 }

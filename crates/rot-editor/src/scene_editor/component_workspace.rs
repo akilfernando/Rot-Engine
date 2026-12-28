@@ -5330,9 +5330,11 @@ impl ComponentWorkspace {
         #[cfg(not(any(unix, windows)))]
         let painted = (!moving).then_some(());
         if !blocked && !moving {
-            if let Some(asset) =
-                AssetDrag::released(ui, &interaction.response).filter(|_| frame.is_none())
-            {
+            // A drop held for a popped-out Scene view lands where the
+            // pointer comes into it.
+            let dropped = AssetDrag::released(ui, &interaction.response)
+                .or_else(|| self.take_held_asset_drop(ui, &interaction.response));
+            if let Some(asset) = dropped.filter(|_| frame.is_none()) {
                 let (pointer, ctrl) = ui.input(|input| {
                     (
                         input.pointer.interact_pos().or(input.pointer.hover_pos()),
@@ -5997,7 +5999,10 @@ impl ComponentWorkspace {
     ) -> Option<OpenedScene> {
         let ctx = ui.ctx().clone();
         rot_app::rot_set_clipboard_key_routing(&ctx, false);
-        if ctx.input(|input| !input.focused || input.pointer.any_pressed()) {
+        // A popped-out Scene view keeps it while its window has focus.
+        let scene_window_focused = self.popped.window_focused(Pane::Scene);
+        if ctx.input(|input| !input.focused && !scene_window_focused || input.pointer.any_pressed())
+        {
             self.scene_clipboard_focus = false;
         }
         self.warn_missing_sky_panorama();
@@ -6137,7 +6142,9 @@ impl ComponentWorkspace {
         self.asset_import_frame(&ctx, blocked);
         let asset_dialog = self.asset_browser.file_dialog_open();
         let unfocused = ctx.input(|input| !input.focused);
-        let interrupted = blocked || asset_dialog || native_close_requested || unfocused;
+        // A drag in a popped-out Scene view goes on while its window has focus.
+        let interrupted =
+            blocked || asset_dialog || native_close_requested || unfocused && !scene_window_focused;
         // A scrub in a popped-out Inspector goes on while its window has focus.
         let scrub_interrupted = blocked
             || asset_dialog
@@ -6441,8 +6448,19 @@ impl ComponentWorkspace {
             self.manual_property_menu_focus = None;
             ctx.memory_mut(|memory| memory.request_focus(trigger));
         }
-        let viewport = self.dock_ui(ui, env, draw_viewport, ai);
-        self.popped_panes_ui(&ctx, env);
+        self.hold_asset_drop_released_outside(&ctx);
+        #[cfg_attr(not(any(unix, windows)), allow(unused_mut))]
+        let mut viewport = self.dock_ui(ui, env, draw_viewport, ai);
+        self.popped_panes_ui(&ctx, env, draw_viewport, ai);
+        // A view drawn in its own window is captured from there.
+        for (docked, popped) in viewport
+            .iter_mut()
+            .zip(std::mem::take(&mut self.painted_viewports))
+        {
+            if popped.is_some() {
+                *docked = popped;
+            }
+        }
         if let Some(selection) = self.selection_after_property.take() {
             self.apply_panel_selection(&ctx, selection);
         }

@@ -79,6 +79,8 @@ fn runtime_identity(frame: Option<&Frame>) -> Option<(RunKey, u64, u64)> {
 pub(super) struct PaintedViewport {
     view: View,
     receipt: rot_render::FrameReceipt,
+    /// The native window the view was drawn in.
+    window: egui::ViewportId,
 }
 
 #[derive(Default)]
@@ -248,6 +250,7 @@ impl ComponentWorkspace {
                 player_view,
             },
             receipt: viewport.receipt.clone(),
+            window: ui.ctx().viewport_id(),
         }
     }
 
@@ -306,7 +309,19 @@ impl ComponentWorkspace {
             ctx.request_repaint_after(Duration::from_millis(16));
             return;
         }
-        let rejection = if !capture_commands::viewport_uncovered(ctx) {
+        let in_own_window = |painted: &Option<PaintedViewport>| {
+            painted
+                .as_ref()
+                .is_some_and(|painted| painted.window != ctx.viewport_id())
+        };
+        let in_own_window = match request.view_key {
+            ViewKey::Scene => in_own_window(&scene),
+            _ => in_own_window(&game),
+        };
+        // eframe cannot take a screenshot of a popped-out window.
+        let rejection = if in_own_window {
+            Some("viewport_in_own_window")
+        } else if !capture_commands::viewport_uncovered(ctx) {
             Some("viewport_occluded")
         } else if !capture_commands::readback_size_ok(ctx) {
             Some("capture_size_limit")
@@ -363,6 +378,12 @@ impl ComponentWorkspace {
             }
         };
         self.capture.request = Some(request);
+    }
+
+    /// Where the view was drawn last, for tests.
+    #[cfg(test)]
+    pub(super) fn test_view_rect(&self, key: ViewKey) -> Option<egui::Rect> {
+        self.capture.slot(key).view.map(|view| view.viewport_rect)
     }
 
     fn requested_view(
