@@ -1139,3 +1139,9 @@ Timeline and cinematics,not verified,"Save and load mid-fade and mid-child were 
 Timeline and cinematics,not verified,"The Fades, Effects and Timelines sheet rows were not seen in a screenshot: injected wheel events did not scroll the pane's sheet",P5B-263,small,done
 Timeline and cinematics,left out,"A seek while a Timeline is paused starts no effect; it starts when playback goes on",P5B-263,small,open
 Assets and import,not verified,"The Windows CI check that moves a prefab back to Assets once timed out waiting for the folder list to open (PR #291); cause not found, and its labels were not saved",P5B-262,small,open
+Scripting,not verified,"Nobody has added or removed a component in a running game by hand, in the editor or in a built game",P5B-268,user,open
+Scripting,left out,"A mesh or texture named only by an ""asset"" script property is not loaded or packaged; add_component refuses it by name",P5B-268,small,open
+Scripting,left out,"Scripts, Animators, Skins, Joints, UI, Cameras, Water and the other kinds cannot be added or removed in Play; a prefab brings them",P5B-268,package,open
+Scripting,flaw,"A Collider added under a parent spawned in the same tick is sized only at the commit; a bad scale there stops Play and pcall cannot catch it",P5B-268,small,open
+Scripting,left out,"Saves do not record added or removed components: a script saves what it needs and adds them again in on_load",P5B-268,small,open
+Physics,flaw,"A spawn, destroy or enabled change rebuilds physics and every touching pair gives on_collision_enter again; only add and remove carry pairs over",P5B-268,small,open

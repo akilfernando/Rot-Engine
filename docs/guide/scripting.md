@@ -109,6 +109,64 @@ To move a camera after everything else has moved in a tick, use
 `on_update`, and reading another object's pose in it gives where that
 object moved this tick, so the camera does not trail one tick behind.
 
+## Give an object a component while the game runs
+
+A script can add a Light when a torch catches fire, or a Rigid Body when a
+crate breaks loose, and take it away again. Attach this script to an object
+and press **Play**. The light comes and goes every second.
+
+```lua
+-- Assets/Beacon.lua
+local light
+local seconds = 0
+return {
+    on_update = function(transform, properties, dt, host)
+        seconds = seconds + dt
+        if seconds < 1 then return end
+        seconds = 0
+        if light then
+            light:remove()
+            light = nil
+        else
+            light = host.self:add_component("Light", {
+                color = { 1, 0.6, 0.2 },
+                intensity = 5,
+                kind = { type = "point", range = 8 },
+            })
+        end
+    end,
+}
+```
+
+Select the object in **Hierarchy** during Play. The **Inspector** shows
+**Point Light · Runtime** while the light is there. You cannot edit it,
+**Apply to Scene** leaves it out, and **Stop** takes it away.
+
+The handle works from the next tick. After `remove` it raises an error, so
+set your variable to `nil` as the script does. `Object:remove_component`
+also removes a component the object was saved with.
+
+You can add a Light, Mesh Renderer, Sprite Renderer, Trail Renderer, Line
+Renderer, Particle System, Audio Source, Collider, Rigid Body, Force Volume,
+Decal, Look At or Navigation Obstacle. For a Script, an Animator, UI or
+anything else, make a prefab that has it and call `host.spawn`.
+
+A save does not record these changes. Return what matters from `on_save` and
+add the component again in `on_load`:
+
+```lua
+on_save = function() return { burning = light ~= nil } end,
+on_load = function(transform, properties, data, host)
+    if data.burning and not light then
+        light = host.self:add_component("Light", { intensity = 5 })
+    end
+end,
+```
+
+In a networked game the change is made only in the game whose script ran.
+[Add and remove components](../LUA-API.md#add-and-remove-components) lists
+the fields, the limits and how to name a mesh, material or sound.
+
 ## Move between waypoints with vectors and lists
 
 Open `examples/content/waypoints/patrol.scene.json` and press **Play**. The
