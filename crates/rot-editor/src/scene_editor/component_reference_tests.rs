@@ -554,6 +554,14 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "target_group",
+        headers: &[],
+        purpose: "Stands for several objects: in Play its object moves to their weighted centre, for a camera to name.",
+        fields: &[
+            f("members", &[T::TargetGroupAdd, T::TargetGroupObject, T::TargetGroupWeight, T::TargetGroupRadius, T::TargetGroupRemove]),
+        ],
+    },
+    Entry {
         key: "tilemap",
         headers: &[],
         purpose: "Draws a grid of tiles from a tile sheet, painted in the Scene view, with optional collision.",
@@ -864,6 +872,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::CameraArea,
         A::AnimationPlayer,
         A::Path,
+        A::TargetGroup,
     ]
     .into_iter()
     .map(|add| add.instance("sample".into()).kind)

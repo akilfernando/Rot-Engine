@@ -123,7 +123,7 @@ pub(crate) struct ComponentWorld {
     pub(crate) authored_transforms: Arc<Vec<Transform>>,
     pose_scratch: RefCell<BlendedPoseScratch>,
     pub(crate) colliders: Arc<Vec<ComponentColliderSlot>>,
-    collision_meshes: super::CollisionMeshes,
+    pub(super) collision_meshes: super::CollisionMeshes,
     pub(crate) physics: Option<Rc<RefCell<PhysicsState>>>,
     pub(crate) layer_overrides: Option<Arc<LayerOverrides>>,
     pub(crate) draw_plan: Arc<ComponentDrawPlan>,
@@ -148,6 +148,8 @@ pub(crate) struct ComponentWorld {
     pub(super) camera_area: super::runtime_camera_area::AreaState,
     /// Cameras whose Path is missing or too short, warned about once.
     pub(super) path_warnings: super::runtime_path_camera::PathWarnings,
+    /// Target Groups' members for this Play and where they were this tick.
+    pub(super) target_groups: super::target_group::TargetGroups,
 }
 
 impl Runtime {
@@ -340,6 +342,7 @@ impl RebuiltPopulation {
         );
         world.scene = self.scene;
         world.timeline.sync(&world.scene);
+        world.target_groups.sync(&world.scene);
         world.hierarchy = self.hierarchy;
         world.object_indices = self.object_indices;
         if let Some(layers) = &mut world.layer_overrides {
@@ -492,7 +495,7 @@ impl ComponentWorld {
         }
     }
 
-    fn resolve_staged_transforms(
+    pub(super) fn resolve_staged_transforms(
         &self,
         scene: &ComponentScene,
         hierarchy: &ObjectHierarchy,
@@ -1800,6 +1803,7 @@ impl Engine {
         let mut collider_materials = Vec::new();
         let mut script_prop_updates: Vec<ScriptPropUpdate> = Vec::new();
         let mut animator_updates: Vec<(String, bool, f64)> = Vec::new();
+        let mut group_edits: Vec<(String, Vec<rot_scene::target_group::GroupMember>)> = Vec::new();
         let mut staged_animator_states: Option<Vec<RuntimeAnimatorState>> = None;
         let mut staged_animations: Option<Vec<ResolvedComponentAnimation>> = None;
 
@@ -2159,6 +2163,9 @@ impl Engine {
                     | Component::ForceVolume(_)
                     | Component::Path(_)
                     | Component::Decal(_) => {}
+                    Component::TargetGroup(group) => {
+                        group_edits.push((updated.id.clone(), group.members.clone()));
+                    }
                 }
                 *existing = updated.clone();
             }
@@ -2658,6 +2665,12 @@ impl Engine {
                 ));
             }
         }
+        // An edited group takes its new list; a member moved by hand
+        // carries its group with it.
+        for (id, members) in &group_edits {
+            world_mut.target_groups.edited(id, members);
+        }
+        world_mut.place_target_groups(&mut runtime.draw_frame)?;
         // A live edit keeps the holding area; the next tick tests again.
         world_mut
             .update_camera_area(&mut runtime.draw_frame, false)
@@ -2931,6 +2944,7 @@ impl Engine {
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                 look_at: Arc::clone(world.two_bone_ik.looks()),
                 blackboards: Arc::clone(world.ai.trees.boards()),
+                target_groups: Arc::clone(world.target_groups.members()),
                 nav: Arc::clone(&world.nav.states),
                 nav_queries: crate::navigation::NavQueries::for_world(world),
                 timelines: Arc::clone(&world.timeline.states),
@@ -3769,6 +3783,7 @@ impl Engine {
                         two_bone_ik_weights: Arc::default(),
                         look_at: Arc::default(),
                         blackboards: Arc::default(),
+                        target_groups: Arc::default(),
                         nav: Arc::default(),
                         nav_queries: crate::navigation::NavQueries::not_ready(),
                         timelines: Arc::default(),
@@ -4110,6 +4125,7 @@ impl Engine {
                 culling: Default::default(),
                 camera_area: Default::default(),
                 path_warnings: Default::default(),
+                target_groups: Default::default(),
             }),
         };
         {
@@ -4119,6 +4135,10 @@ impl Engine {
                 .expect("Reset constructed component world");
             world.timeline = TimelineRuntime::new(&world.scene);
             world.net_sync = NetSyncRuntime::new(&world.scene);
+            world.target_groups = super::target_group::TargetGroups::new(&world.scene);
+            if let Some(writes) = reset_writes.as_ref() {
+                world.target_groups.commit(&writes.target_groups);
+            }
             if !world.two_bone_ik.is_empty() {
                 let mut staged = None;
                 let physics = world.physics.as_ref().map(|physics| physics.borrow());
@@ -4243,6 +4263,8 @@ impl Engine {
                 frame: None,
                 writes: reset_writes.as_ref().map(|writes| &writes.cameras.looks),
             };
+            // Groups stand at their members' centre before anything reads them.
+            world.place_target_groups(&mut runtime.draw_frame)?;
             // The first test after a load or Reset shows the area's camera
             // at once.
             world
@@ -4606,6 +4628,7 @@ impl Engine {
                 }
             }
             drop(span);
+            world_mut.place_target_groups(&mut runtime.draw_frame)?;
             let area_switch = world_mut
                 .update_camera_area(&mut runtime.draw_frame, true)
                 .map_err(invalid_commit)?;
@@ -5049,6 +5072,7 @@ impl Engine {
                     two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                     look_at: Arc::clone(world.two_bone_ik.looks()),
                     blackboards: Arc::clone(world.ai.trees.boards()),
+                    target_groups: Arc::clone(world.target_groups.members()),
                     nav: Arc::clone(&world.nav.states),
                     nav_queries: Rc::clone(&nav_queries),
                     timelines: Arc::clone(&world.timeline.states),
@@ -6415,6 +6439,15 @@ impl Engine {
         if let Some(draw) = staged_draw {
             runtime.draw_frame = draw;
         }
+        // Groups move after everything that moves their members, and before
+        // anything that reads where a target is.
+        let span = self.system_span(System::Transforms);
+        world_mut.place_target_groups(&mut runtime.draw_frame)?;
+        // Members scripts added or removed count from the next tick.
+        if let Some(writes) = writes.as_ref() {
+            world_mut.target_groups.commit(&writes.target_groups);
+        }
+        drop(span);
         // Areas test the positions this tick committed; their switch wins
         // over a script's, which applies beneath a holding area.
         let area_switch = world_mut

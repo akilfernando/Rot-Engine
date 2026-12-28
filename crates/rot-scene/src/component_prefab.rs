@@ -1089,6 +1089,11 @@ impl PrefabSource {
                             *id = scene_id(id)?;
                         }
                     }
+                    Component::TargetGroup(group) => {
+                        for member in &mut group.members {
+                            member.object = scene_id(&member.object)?;
+                        }
+                    }
                     Component::ParticleSystem(system) => {
                         for sub in &mut system.sub_emitters {
                             sub.target = scene_id(&sub.target)?;
@@ -1572,6 +1577,17 @@ impl PrefabSource {
                 {
                     return Err(SceneError::Invalid(format!(
                         "Camera {} rides a Path or tracks an object outside the prefab.",
+                        component.id
+                    )));
+                }
+                Component::TargetGroup(group)
+                    if group
+                        .members
+                        .iter()
+                        .any(|member| !ids.contains(member.object.as_str())) =>
+                {
+                    return Err(SceneError::Invalid(format!(
+                        "Target Group {} lists an object outside the prefab.",
                         component.id
                     )));
                 }

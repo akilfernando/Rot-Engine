@@ -1644,6 +1644,11 @@ impl ComponentSession {
                             )
                             .for_each(remap),
                         Component::LookAt(look) => look.target.iter_mut().for_each(remap),
+                        // A copied group lists the copied members.
+                        Component::TargetGroup(group) => group
+                            .members
+                            .iter_mut()
+                            .for_each(|member| remap(&mut member.object)),
                         // A copied area shows the copied camera when both
                         // were copied together.
                         Component::CameraArea(area) => {

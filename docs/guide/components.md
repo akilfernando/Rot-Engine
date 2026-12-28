@@ -586,6 +586,14 @@ Draws a flat, unlit picture, or one frame of a sprite sheet, in the object's XY 
 | Clips, Name, Clip Frames, Clip Frames per Second, Mode, Add Clip, Remove Clip | `clips` | array | Up to 256 {name:1..64 bytes, unique, frames:[frame,...] 1..4096 in play order, fps?:0.1..240 default 12, mode?:loop\|ping_pong\|once default loop}. Lua play(name) plays one; once holds its last frame. | `[]` |
 | Default Clip (when the sprite has a clip) | `default_clip` | string or null | A clip name that plays when Play starts, before any animation | None |
 
+## Target Group
+
+Stands for several objects: in Play its object moves to their weighted centre, for a camera to name. Inspector header: **Target Group**. Catalog type: `target_group`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Add Member, Object, Weight, Radius, Remove Member | `members` | array | At most 16 of {object: object ID, weight?: 0..100 default 1, radius?: 0..10000 world units default 1}, no object twice and not the group's own object. Each fixed tick in Play the group's object moves to the weighted centre of the members that are in the scene, enabled and weigh more than 0; with none it stays where it was. Name the group's object as a camera's target. The object must have no parent and no rigid_body, collider or character_controller. Its moved position is not saved into the scene. Lua TargetGroup:add, :remove and :members change the list for the Play session. | `[]` |
+
 ## Text
 
 Draws text in a Game UI, optionally replaced by a translation in Play. Inspector header: **Text**. Catalog type: `ui_text`.

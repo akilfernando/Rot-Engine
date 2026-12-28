@@ -354,6 +354,7 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::ForceVolume(_) => "force_volume",
         Component::AnimationPlayer(_) => "animation_player",
         Component::Path(_) => "path",
+        Component::TargetGroup(_) => "target_group",
         Component::Camera { .. } => "camera",
         Component::Animator { .. } => "animator",
         Component::Script { .. } => "script",

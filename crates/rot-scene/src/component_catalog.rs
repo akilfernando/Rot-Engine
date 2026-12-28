@@ -39,6 +39,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "script",
     "skin",
     "sprite_renderer",
+    "target_group",
     "tilemap",
     "timeline",
     "trail_renderer",
@@ -216,6 +217,14 @@ fn path_entry() -> Value {
     json!({
         "smooth": optional("boolean", path.smooth, "true: a curve through every point. false: straight lines between them. The points are not a field: they are the object's enabled direct children in Hierarchy order, at their world positions, at most 1000; move, add, duplicate, delete or reorder them as objects. Fewer than two points draws nothing and a camera on it holds still."),
         "closed": optional("boolean", path.closed, "true: the last point joins the first.")
+    })
+}
+
+/// The Target Group. Kept apart so the catalog's other entries stay as
+/// they were.
+fn target_group_entry() -> Value {
+    json!({
+        "members": optional("array", json!([]), "At most 16 of {object: object ID, weight?: 0..100 default 1, radius?: 0..10000 world units default 1}, no object twice and not the group's own object. Each fixed tick in Play the group's object moves to the weighted centre of the members that are in the scene, enabled and weigh more than 0; with none it stays where it was. Name the group's object as a camera's target. The object must have no parent and no rigid_body, collider or character_controller. Its moved position is not saved into the scene. Lua TargetGroup:add, :remove and :members change the list for the Play session.")
     })
 }
 
@@ -786,6 +795,7 @@ pub fn catalog() -> Value {
     catalog["camera_area"] = camera_area_entry();
     catalog["force_volume"] = force_volume_entry();
     catalog["path"] = path_entry();
+    catalog["target_group"] = target_group_entry();
     catalog["nav_obstacle"] = nav_obstacle_entry();
     catalog["animation_player"] = animation_player_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
@@ -900,6 +910,7 @@ mod tests {
             Component::ForceVolume(_) => "force_volume",
             Component::AnimationPlayer(_) => "animation_player",
             Component::Path(_) => "path",
+            Component::TargetGroup(_) => "target_group",
         };
         ComponentInstance {
             id: id.into(),
@@ -1218,6 +1229,13 @@ mod tests {
             Component::Path(crate::path::Path {
                 smooth: false,
                 closed: true,
+            }),
+            Component::TargetGroup(crate::target_group::TargetGroup {
+                members: vec![crate::target_group::GroupMember {
+                    object: "runner".into(),
+                    weight: 2.0,
+                    radius: 0.5,
+                }],
             }),
             Component::PostProcessVolume(crate::post_volume::PostProcessVolume {
                 global: true,

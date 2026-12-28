@@ -1755,6 +1755,7 @@ impl ComponentDrawPlan {
                     | Component::CameraArea(_)
                     | Component::ForceVolume(_)
                     | Component::Path(_)
+                    | Component::TargetGroup(_)
                     | Component::Script { .. } => {}
                 }
             }

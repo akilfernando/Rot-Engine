@@ -250,6 +250,7 @@ impl ObjectSession {
                     Component::TwoBoneIk(_) => "TwoBoneIk",
                     Component::LookAt(_) => "LookAt",
                     Component::CameraArea(_) => "CameraArea",
+                    Component::TargetGroup(_) => "TargetGroup",
                     Component::Vehicle(_) => "Vehicle",
                     Component::CharacterController { .. } => "CharacterController",
                     Component::MeshRenderer { .. }
@@ -698,6 +699,8 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                     | Component::Water(_)
                     | Component::ForceVolume(_)
                 | Component::Path(_)
+                // The runtime list leaves out a destroyed member by itself.
+                | Component::TargetGroup(_)
                 | Component::Decal(_)
                 | Component::CharacterController { .. } => {}
             }

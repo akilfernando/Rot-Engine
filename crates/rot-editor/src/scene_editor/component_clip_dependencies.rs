@@ -182,6 +182,7 @@ fn unsupported(
         | Component::ForceVolume(_)
         | Component::AnimationPlayer(_)
         | Component::Path(_)
+        | Component::TargetGroup(_)
         | Component::UiCanvas(_)
         | Component::UiRect(_)
         | Component::UiText(_)

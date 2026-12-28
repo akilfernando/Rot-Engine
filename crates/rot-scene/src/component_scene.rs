@@ -914,6 +914,9 @@ impl ComponentScene {
                     Component::Path(_) => {
                         crate::path::validate_owner(owner, &object.components, &hierarchy.parents)?
                     }
+                    Component::TargetGroup(_) => {
+                        crate::target_group::validate_owner(owner, object, &hierarchy.parents)?
+                    }
                     Component::ParticleSystem(system) => system.validate(&component.id)?,
                     Component::SpriteRenderer(sprite) => sprite.validate(&component.id)?,
                     Component::NavLink(link) => link.validate(&component.id)?,
@@ -2762,6 +2765,7 @@ pub enum Component {
     ForceVolume(crate::force_volume::ForceVolume),
     AnimationPlayer(crate::animation_clip::AnimationPlayer),
     Path(crate::path::Path),
+    TargetGroup(crate::target_group::TargetGroup),
 
     Camera {
         view: CameraView,

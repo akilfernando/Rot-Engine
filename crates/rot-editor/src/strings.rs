@@ -4809,6 +4809,21 @@ editor_text! {
     CameraPathOffsetHint => "Distance along the path ahead of the place nearest the target.",
     CameraPathDamping => "Path Damping",
     CameraPathDampingHint => "Seconds to cover most of the way when the target moves. 0 keeps up.",
+    // Target Group (P5B-262)
+    TargetGroupComponent => "Target Group",
+    TargetGroupMemberTitle => "Member {number}",
+    TargetGroupObject => "Object",
+    TargetGroupObjectTip => "An object the group stands for.",
+    TargetGroupWeight => "Weight",
+    TargetGroupWeightTip => "How hard this member pulls the centre toward itself. 0 leaves it out.",
+    TargetGroupRadius => "Radius",
+    TargetGroupRadiusTip => "Room around this member that a camera fitting the group keeps in view.",
+    TargetGroupRemove => "Remove Member",
+    TargetGroupRemoveTip => "Take this object out of the group.",
+    TargetGroupAdd => "Add Member",
+    TargetGroupAddTip => "Add the next object not yet in the group. Pick another in its row.",
+    TargetGroupFull => "A group has at most 16 members, and only other objects.",
+    TargetGroupPlayOnly => "In Play this object moves to its members' weighted centre.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.
