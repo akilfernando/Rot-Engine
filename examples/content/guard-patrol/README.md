@@ -24,7 +24,13 @@ and waits again. At about seven seconds the visitor steps out south of
 the wall and the guard chases it. At ten seconds the visitor goes behind
 the wall; the guard loses sight of it and goes back to its posts.
 
+The patrol branch ends with a **Script Task** that calls `count_round` in
+[Rounds.lua](Assets/Rounds.lua), which adds one to the **rounds** key
+each time the guard has visited both posts.
+
 Select **Guard** and **Play Values** to watch **Running Node** and the
-**target** key. The scene's saved Play Check,
+**target** and **rounds** keys. Choose **Edit Graph…** on the Behavior
+Tree card to see the tree as a graph; in Play the running node is lit.
+The scene's saved Play Check,
 [guard-patrol-tree.scene.play-check.json](guard-patrol-tree.scene.play-check.json),
 checks where the guard is after twelve seconds.

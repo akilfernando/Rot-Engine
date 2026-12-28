@@ -982,3 +982,12 @@ Rendering at scale,not verified,"Swaying Foliage is now never hidden by occlusio
 Rendering at scale,not verified,"The P5B-243 wall-piece benchmark ran on Intel Iris Xe under load (load average 15 to 18); not repeated quiet or on the NVIDIA GPU",P5B-243,small,open
 Rendering at scale,left out,"The P5B-243 brief asked for the coarsest level of detail to be stamped; the helper stamps the drawn level because a coarser one can stick out past it",P5B-243,small,open
 Rendering at scale,not verified,"Mesh occluders keep corner positions and neighbours for each mesh of at most 256 triangles: 16,788 bytes for 19 sample OBJs; not measured on a large project",P5B-243,small,open
+Assets and import,not verified,"sound_undo_checks_which_settings_another_import_occupies failed in Windows CI with a file lock error (os error 33) on PR #271's first run; that change does not touch its path; cause not found",P5B-230,small,open
+Navigation and AI,not verified,Nobody has dragged nodes by hand in the behaviour tree graph or written a Script Task by hand; injected-input tests and ui_drive screenshots only,P5B-246,user,open
+Navigation and AI,left out,"A Script Task or Script Check can set only its own tree's blackboard during the call; setting another tree's key raises an error",P5B-246,small,open
+Navigation and AI,left out,"The Function field is typed by hand; it does not list the functions the object's Scripts offer, and a typo shows only as a Console warning in Play",P5B-246,small,open
+Navigation and AI,left out,"A Script Task pre-empted by a higher branch is not told it stopped; the function is simply not called again",P5B-246,small,open
+Navigation and AI,flaw,"Object toggles a Script Task makes during the tree pass reach Nav Agents at the commit, not in the same AI pass",P5B-246,small,open
+Navigation and AI,not verified,"The guard-patrol-tree sample test now bakes the sample script before its Play Check and its scene and resources hashes changed; the guard position did not",P5B-246,small,open
+Navigation and AI,left out,"The behaviour tree graph is its own pane with one selected node and no selectable links; it is read-only in Play (helper choices in P5B-246)",P5B-246,small,open
+Navigation and AI,not verified,"Script Task and Script Check nodes ran in tests and headless through the player Runtime; not in a packaged build and not on Windows beyond CI",P5B-246,small,open

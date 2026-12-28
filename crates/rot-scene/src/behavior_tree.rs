@@ -179,6 +179,29 @@ pub enum BtNode {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value: Option<BlackboardValue>,
     },
+    /// Calls a function a Script on the same object offers, each tick the
+    /// node runs. It returns "running", "success" or "failure".
+    ScriptTask {
+        function: String,
+    },
+    /// Calls a function a Script on the same object offers; true succeeds
+    /// and false fails.
+    ScriptCheck {
+        function: String,
+    },
+}
+
+/// The longest function name a Script Task or Script Check can name, as a
+/// Script's `functions` table allows.
+pub const MAX_FUNCTION_BYTES: usize = 128;
+
+/// Whether `name` can name a Script Task's or Script Check's function: a
+/// Lua name of 1 to 128 ASCII letters, digits and '_'.
+pub fn valid_function_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_FUNCTION_BYTES
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 impl BtNode {
@@ -200,7 +223,10 @@ impl BtNode {
     pub fn is_condition(&self) -> bool {
         matches!(
             self,
-            Self::TargetWithin { .. } | Self::CanSee { .. } | Self::BlackboardIsSet { .. }
+            Self::TargetWithin { .. }
+                | Self::CanSee { .. }
+                | Self::BlackboardIsSet { .. }
+                | Self::ScriptCheck { .. }
         )
     }
 
@@ -372,6 +398,15 @@ fn check_node(
                 value
                     .fits(kind)
                     .map_err(|reason| (path.to_owned(), format!("Key {name}: {reason}")))?;
+            }
+        }
+        BtNode::ScriptTask { function } | BtNode::ScriptCheck { function } => {
+            if !valid_function_name(function) {
+                return fail(
+                    "Function names use 1 to 128 ASCII letters, digits or '_', \
+                     not starting with a digit."
+                        .to_owned(),
+                );
             }
         }
     }

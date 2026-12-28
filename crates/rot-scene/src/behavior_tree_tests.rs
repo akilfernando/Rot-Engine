@@ -192,3 +192,56 @@ fn behavior_tree_scene_round_trips() {
         text.contains("\"type\":\"behavior_tree\"") || text.contains("\"type\": \"behavior_tree\"")
     );
 }
+
+#[test]
+fn behavior_tree_script_nodes_round_trip_and_refuse_bad_function_names() {
+    let tree = tree_from(json!({
+        "root": {"type": "sequence", "children": [
+            {"type": "script_check", "function": "has_ammo"},
+            {"type": "script_task", "function": "look_around"}
+        ]}
+    }));
+    tree.validate().unwrap();
+    assert!(tree
+        .root
+        .at_path("root.children[0]")
+        .unwrap()
+        .is_condition());
+    assert!(!tree
+        .root
+        .at_path("root.children[1]")
+        .unwrap()
+        .is_condition());
+    assert_eq!(
+        serde_json::to_value(&tree.root).unwrap()["children"][1],
+        json!({"type": "script_task", "function": "look_around"})
+    );
+    // An unknown field is refused as on every other node.
+    let unknown = json!({"root": {"type": "script_task", "function": "a", "args": 1}});
+    assert!(serde_json::from_value::<BehaviorTree>(unknown).is_err());
+    let missing = json!({"root": {"type": "script_check"}});
+    assert!(serde_json::from_value::<BehaviorTree>(missing).is_err());
+    let long = "a".repeat(129);
+    for bad in ["", "1st", "look around", "look-around", long.as_str()] {
+        let message = refusal(json!({
+            "root": {"type": "selector", "children": [
+                {"type": "wait", "seconds": 1.0},
+                {"type": "script_task", "function": bad}
+            ]}
+        }));
+        assert!(
+            message.contains("root.children[1]") && message.contains("Function names"),
+            "{bad:?}: {message}"
+        );
+    }
+    assert!(valid_function_name(&"a".repeat(128)));
+    assert!(valid_function_name("_look_2"));
+}
+
+#[test]
+fn behavior_tree_without_script_nodes_writes_the_same_bytes() {
+    // The guard tree has no script nodes; it writes what it read.
+    let tree = tree_from(guard_tree());
+    assert!(!serde_json::to_string(&tree).unwrap().contains("script"));
+    assert_eq!(serde_json::to_value(&tree).unwrap(), guard_tree());
+}

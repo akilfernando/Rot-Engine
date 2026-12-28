@@ -433,6 +433,8 @@ Each tick the tree runs from the root:
 | **Move To** | Walks to the object or position in an Object or Vector **Key**, as Move To Tag. |
 | **Wait** | Runs for the **Seconds** of scaled game time, then succeeds. |
 | **Set Blackboard** | Sets the **Key** to the **Value**, or clears it with **Clear Key**, and succeeds. |
+| **Script Check** | Calls the **Function** a Script on the same object offers; `true` succeeds and `false` fails. |
+| **Script Task** | Calls the **Function** each tick it runs; it returns `"running"`, `"success"` or `"failure"`. |
 
 A Move To that loses to a higher branch stops the agent on that tick,
 unless the new branch sends it somewhere else in the same tick. Like an AI
@@ -445,9 +447,39 @@ A script reads and writes the blackboard through
 `get(key)` and `set(key, value)`. Scripts run before the tree, so the
 tree reads a value a script set in the same tick.
 
+For a task or check of your own, add a Script to the agent that offers a
+function in its `functions` table, then add a **Script Task** or **Script
+Check** and type the function's name in **Function**. A task is called
+with `(properties, host, seconds)`, where `seconds` is how long it has been
+running; a check with `(properties, host)`. A missing function, an error,
+a function that runs past the instruction budget, or any other answer
+fails the node and logs one warning naming its path. See
+[Script Task and Script Check](../LUA-API.md#script-task-and-script-check).
+
+### Edit the tree as a graph
+
+Choose **Edit Graph…** on the Behavior Tree card, or **Window → Behavior
+Tree**, to see the selected object's tree as boxes: the root at the top
+and each node's children below it, left to right in list order. Each box
+shows the node's kind and a short summary. Select a box to edit its
+fields beside the graph. The graph and the list edit the same tree, and
+each change is one Undo step.
+
+- Drag from the pin under a Selector or Sequence to empty space and pick
+  a node to add it as the last child.
+- Drag a box onto a Selector or Sequence to move it there with its
+  children, or left or right past a sibling to reorder it.
+- Press **Delete** to remove the selected node and its children. The root
+  stays.
+
+Boxes are placed from the tree each time, so the graph saves nothing of
+its own. In Play the running node's box is lit and the path to it from
+the root marked; the graph cannot be edited until Play stops.
+
 Open [Guard Patrol Tree](../../examples/content/guard-patrol/guard-patrol-tree.scene.json)
 to watch a guard patrol two posts, chase a visitor it can see and go back
-to its posts when the wall hides it.
+to its posts when the wall hides it. Its last patrol node is a Script
+Task that counts the rounds in the **rounds** key.
 
 ## Control which layers collide
 

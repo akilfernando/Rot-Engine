@@ -101,6 +101,36 @@ fn play_with(folder: &str, scene: &str, configure: impl FnOnce(&mut PlayerApp)) 
     run
 }
 
+/// A sample scene with its Lua assets baked in.
+fn baked_scene(example: &Path, scene: &str) -> ComponentScene {
+    let mut scene = ComponentScene::read_project_scene(&example.join(scene)).unwrap();
+    // A copy of Assets, so opening the store writes nothing beside the sample.
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&tmp).unwrap();
+    let temp = tempfile::Builder::new()
+        .prefix("reference-sample-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    copy_dir(&example.join("Assets"), &temp.path().join("Assets"));
+    let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let sources = scene
+        .script_asset_ids()
+        .into_iter()
+        .map(|id| {
+            let (info, text) = assets.verify_script(id).unwrap();
+            let file = ScriptFile {
+                asset_id: id.to_owned(),
+                path: info.source.clone(),
+                text: text.to_string(),
+            };
+            (id.to_owned(), file)
+        })
+        .collect();
+    scene.bake_script_assets(sources).unwrap();
+    scene
+}
+
 /// The project's collision and Sorting Layers, as a build carries them.
 fn project_physics(example: &Path) -> Option<rot_scene::physics_settings::PhysicsSettings> {
     project_settings(example)?.physics
@@ -359,10 +389,8 @@ fn guard_patrol_tree_sample_chases_what_it_sees_and_loses_it_behind_the_wall() {
         &fs::read(example.join("guard-patrol-tree.scene.play-check.json")).unwrap(),
     )
     .unwrap();
-    let scene = ComponentScene::read_json(
-        fs::File::open(example.join("guard-patrol-tree.scene.json")).unwrap(),
-    )
-    .unwrap();
+    // With its Assets script baked in, as a build has it.
+    let scene = baked_scene(&example, "guard-patrol-tree.scene.json");
     let report = rot_behavior::play_check::run_component(
         &scene,
         &case,
@@ -375,6 +403,41 @@ fn guard_patrol_tree_sample_chases_what_it_sees_and_loses_it_behind_the_wall() {
         rot_behavior::play_check::Status::Passed,
         "{report:?}"
     );
+}
+
+#[test]
+fn guard_patrol_tree_sample_counts_its_patrol_rounds_in_a_script_task() {
+    // README: the Script Task after the second Wait adds one to rounds
+    // each time the guard finishes a patrol of both posts.
+    let mut run = play("guard-patrol", "guard-patrol-tree.scene.json");
+    let rounds = |run: &Run| {
+        game(run).behavior_tree_states()["guard-tree"]
+            .blackboard
+            .iter()
+            .find(|(name, _, _)| name == "rounds")
+            .and_then(|(_, _, value)| value.clone())
+    };
+    let zero = Some(rot_scene::behavior_tree::BlackboardValue::Number(0.0));
+    assert_eq!(rounds(&run), zero);
+    let mut counted = None;
+    for tick in 0..ticks(24.0) {
+        run.step().unwrap();
+        assert!(
+            game(&run).script_logs().is_empty(),
+            "{:?}",
+            game(&run).script_logs()
+        );
+        if counted.is_none() && rounds(&run) != zero {
+            counted = Some(tick);
+        }
+    }
+    // The chase at seven seconds breaks the first round; the guard
+    // finishes one once it is back on patrol.
+    assert!(counted.is_some(), "no round counted");
+    let Some(rot_scene::behavior_tree::BlackboardValue::Number(count)) = rounds(&run) else {
+        panic!("rounds is not a number");
+    };
+    assert!(count >= 1.0 && count.fract() == 0.0, "{count}");
 }
 
 #[test]
