@@ -1370,6 +1370,7 @@ fn build_host_table(
     host.raw_set("wind", crate::lua_wind::namespace(lua)?)?;
     host.raw_set("debug", crate::lua_debug_draw::namespace(lua)?)?;
     host.raw_set("nav", crate::lua_nav::namespace(lua)?)?;
+    host.raw_set("ai", crate::lua_ai::namespace(lua)?)?;
     host.raw_set("vars", crate::game_vars::namespace(lua)?)?;
     host.raw_set("log_path", crate::lua_debug_draw::log_path(lua)?)?;
 
@@ -3189,6 +3190,8 @@ pub(super) struct CallbackWrites {
     pub(super) look_at: crate::look_at::Writes,
     /// Blackboard keys scripts set or cleared, in call order.
     pub(super) blackboard: Vec<crate::behavior_tree::BoardWrite>,
+    /// Noises scripts made, in call order.
+    pub(super) noises: Vec<crate::hearing::Noise>,
     /// Throttle, brake and steer scripts gave Vehicles, by component ID.
     pub(super) vehicle_inputs: BTreeMap<String, crate::physics::vehicle::VehicleInputWrite>,
     /// Rigid Body types scripts switched, by component ID; applied with one
@@ -3258,6 +3261,7 @@ pub(super) struct CallbackSnapshot {
     two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
     look_at: Arc<crate::look_at::Shared>,
     blackboards: Arc<crate::behavior_tree::Boards>,
+    pub(super) noise_room: crate::hearing::NoiseRoom,
     /// Target Groups' members as the tick began, by component ID.
     target_groups: Arc<crate::target_group::GroupMembers>,
     /// The blackboard of the tree whose Script Task or Script Check is
@@ -3352,6 +3356,17 @@ impl CallbackSnapshot {
             });
             self.logs_dirty.set(true);
         }
+    }
+
+    /// Stage a noise for the trees; false when the tick has no room for it.
+    pub(super) fn stage_noise(&self, noise: crate::hearing::Noise) -> bool {
+        let mut writes = self.writes.borrow_mut();
+        if !self.noise_room.fits(writes.noises.len()) {
+            return false;
+        }
+        writes.noises.push(noise);
+        self.writes_dirty.set(true);
+        true
     }
 
     pub(super) fn active_binding_id(&self) -> &str {
@@ -3499,6 +3514,8 @@ pub(super) struct CallbackContext<'a> {
     pub(super) look_at: Arc<crate::look_at::Shared>,
     /// Committed Behavior Tree blackboards, by component ID.
     pub(super) blackboards: Arc<crate::behavior_tree::Boards>,
+    /// How many more noises the tick takes.
+    pub(super) noise_room: crate::hearing::NoiseRoom,
     /// Target Groups' members as the tick began, by component ID.
     pub(super) target_groups: Arc<crate::target_group::GroupMembers>,
     pub(super) events: Option<Rc<RefCell<EventBus>>>,
@@ -3546,6 +3563,7 @@ impl CurrentCallback {
             two_bone_ik_weights: ctx.two_bone_ik_weights,
             look_at: ctx.look_at,
             blackboards: ctx.blackboards,
+            noise_room: ctx.noise_room,
             target_groups: ctx.target_groups,
             tree_board: RefCell::default(),
             events: ctx.events,
@@ -3830,6 +3848,7 @@ impl CurrentCallback {
             || !writes.two_bone_ik_weights.is_empty()
             || !writes.look_at.is_empty()
             || !writes.blackboard.is_empty()
+            || !writes.noises.is_empty()
             || !writes.body_types.is_empty()
             || !writes.vehicle_inputs.is_empty()
             || !writes.animators_enabled.is_empty()
@@ -3902,14 +3921,22 @@ impl CurrentCallback {
             .expect("live callback snapshot")
     }
 
-    /// The blackboard writes and object toggles scripts made so far this
-    /// tick, for Behavior Trees staged while scripts can still run.
+    /// The blackboard writes, noises and object toggles scripts made so far
+    /// this tick, for Behavior Trees staged while scripts can still run.
     pub(super) fn tree_inputs(
         &self,
-    ) -> (Vec<crate::behavior_tree::BoardWrite>, BTreeMap<usize, bool>) {
+    ) -> (
+        Vec<crate::behavior_tree::BoardWrite>,
+        Vec<crate::hearing::Noise>,
+        BTreeMap<usize, bool>,
+    ) {
         let snapshot = self.snapshot();
         let writes = snapshot.writes.borrow();
-        (writes.blackboard.clone(), writes.object_enabled.clone())
+        (
+            writes.blackboard.clone(),
+            writes.noises.clone(),
+            writes.object_enabled.clone(),
+        )
     }
 
     /// Run a Script Task's or Script Check's function as its own script,

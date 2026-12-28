@@ -288,3 +288,43 @@ fn can_see_settings_round_trip_and_are_checked() {
     bad["blocking_layers"] = json!(-1);
     assert!(serde_json::from_value::<BtNode>(bad).is_err());
 }
+
+#[test]
+fn heard_noise_round_trips_and_is_checked() {
+    let tree = |node: serde_json::Value| -> BehaviorTree {
+        serde_json::from_value(serde_json::json!({
+            "blackboard": [{"name": "at", "type": "vector"}, {"name": "who", "type": "object"}],
+            "root": node
+        }))
+        .unwrap()
+    };
+    let plain = tree(serde_json::json!({"type": "heard_noise"}));
+    assert_eq!(
+        serde_json::to_value(&plain.root).unwrap(),
+        serde_json::json!({"type": "heard_noise", "memory": 5.0})
+    );
+    let full = serde_json::json!({"type": "heard_noise", "tag": "glass", "memory": 0.0,
+        "store": "at"});
+    let parsed = tree(full.clone());
+    parsed.validate().unwrap();
+    assert_eq!(serde_json::to_value(&parsed.root).unwrap(), full);
+    assert!(parsed.root.is_condition());
+    for (field, value, reason) in [
+        (
+            "tag",
+            serde_json::json!(" glass"),
+            "Tags use 1 to 128 bytes",
+        ),
+        ("memory", serde_json::json!(-1.0), "nonnegative"),
+        ("store", serde_json::json!("who"), "use a vector key"),
+        ("store", serde_json::json!("gone"), "not declared"),
+    ] {
+        let mut node = full.clone();
+        node[field] = value;
+        let error = tree(node).validate().unwrap_err().to_string();
+        assert!(
+            error.contains("root: ") && error.contains(reason),
+            "{error}"
+        );
+    }
+}

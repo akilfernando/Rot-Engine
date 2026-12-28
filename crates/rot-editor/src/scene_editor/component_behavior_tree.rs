@@ -9,8 +9,8 @@ use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::{
     behavior_tree::{
-        BehaviorTree, BlackboardEntry, BlackboardType, BlackboardValue, BtNode, FULL_ANGLE,
-        MAX_DEPTH, MAX_HEIGHT_OFFSET, MAX_KEYS, MAX_NODES,
+        BehaviorTree, BlackboardEntry, BlackboardType, BlackboardValue, BtNode, DEFAULT_MEMORY,
+        FULL_ANGLE, MAX_DEPTH, MAX_HEIGHT_OFFSET, MAX_KEYS, MAX_NODES,
     },
     component_scene::ObjectNode,
     physics_settings::PhysicsSettings,
@@ -95,7 +95,9 @@ fn uses(node: &BtNode, key: &str) -> bool {
     let mut used = false;
     node.walk("root", 1, &mut |node, _, _| {
         used |= match node {
-            BtNode::CanSee { store, .. } => store.as_deref() == Some(key),
+            BtNode::CanSee { store, .. } | BtNode::HeardNoise { store, .. } => {
+                store.as_deref() == Some(key)
+            }
             BtNode::BlackboardIsSet { key: name }
             | BtNode::MoveTo { key: name }
             | BtNode::SetBlackboard { key: name, .. } => name == key,
@@ -108,6 +110,9 @@ fn uses(node: &BtNode, key: &str) -> bool {
 fn rename(node: &mut BtNode, from: &str, to: &str) {
     match node {
         BtNode::CanSee {
+            store: Some(name), ..
+        }
+        | BtNode::HeardNoise {
             store: Some(name), ..
         }
         | BtNode::BlackboardIsSet { key: name }
@@ -213,6 +218,7 @@ pub(in crate::scene_editor) fn node_label(node: &BtNode) -> Text {
         BtNode::Sequence { .. } => Text::BtSequence,
         BtNode::TargetWithin { .. } => Text::AiTargetWithin,
         BtNode::CanSee { .. } => Text::BtCanSee,
+        BtNode::HeardNoise { .. } => Text::BtHeardNoise,
         BtNode::BlackboardIsSet { .. } => Text::BtBlackboardIsSet,
         BtNode::MoveToTag { .. } => Text::BtMoveToTag,
         BtNode::MoveTo { .. } => Text::AiMoveTo,
@@ -231,6 +237,7 @@ pub(in crate::scene_editor) fn node_options(context: &Context<'_>) -> Vec<Text> 
         Text::BtSequence,
         Text::AiTargetWithin,
         Text::BtCanSee,
+        Text::BtHeardNoise,
     ];
     if !context.keys.is_empty() {
         options.push(Text::BtBlackboardIsSet);
@@ -280,6 +287,14 @@ fn replacement(choice: Text, old: &mut BtNode, context: &Context<'_>) -> BtNode 
             target_height: 0.0,
             blocking_layers: u32::MAX,
             store: None,
+        },
+        Text::BtHeardNoise => BtNode::HeardNoise {
+            tag: None,
+            memory: DEFAULT_MEMORY,
+            store: context
+                .keys_of(&[BlackboardType::Vector])
+                .first()
+                .map(|key| (*key).to_owned()),
         },
         Text::BtBlackboardIsSet => BtNode::BlackboardIsSet { key: key(&[]) },
         Text::BtMoveToTag => BtNode::MoveToTag { tag: tag() },
@@ -400,6 +415,40 @@ fn setting(
     });
 }
 
+/// The key a condition puts what it found in, or None.
+fn store_picker(ui: &mut egui::Ui, store: &mut Option<String>, keys: &[&str]) {
+    let none = Text::BtNoStore.plain();
+    let selected = store.as_deref().unwrap_or(none);
+    if let Some(chosen) = picker(
+        ui,
+        Text::BtStoreIn,
+        selected,
+        std::iter::once((None, none)).chain(keys.iter().map(|name| (Some(*name), *name))),
+    ) {
+        *store = chosen.map(str::to_owned);
+    }
+}
+
+/// The tag a noise must have; empty for any noise.
+fn noise_tag(ui: &mut egui::Ui, tag: &mut Option<String>) {
+    let property = Text::BtNoiseTag;
+    ui_kit::property_row_with_label(ui, property.plain(), |ui, label| {
+        let mut text = tag.clone().unwrap_or_default();
+        let width = visible_field_width(ui);
+        let response = component_field::text(ui, &mut text, |edit| edit.desired_width(width))
+            .labelled_by(label)
+            .on_hover_text(Text::BtNoiseTagTip.plain());
+        crate::editor_theme::paint_focus_ring(ui, &response);
+        #[cfg(test)]
+        component_field::remember_test_field(ui, property, response.id);
+        let typed = (!text.is_empty()).then_some(text);
+        if typed != *tag {
+            *tag = typed;
+            component_field::note(ui, property);
+        }
+    });
+}
+
 fn node_fields(ui: &mut egui::Ui, node: &mut BtNode, context: &Context<'_>) {
     match node {
         BtNode::Selector { .. } | BtNode::Sequence { .. } => {}
@@ -440,18 +489,18 @@ fn node_fields(ui: &mut egui::Ui, node: &mut BtNode, context: &Context<'_>) {
                 context.layers,
                 Text::BtBlockingLayersTip,
             );
-            let objects = context.keys_of(&[BlackboardType::Object]);
-            let none = Text::BtNoStore.plain();
-            let selected = store.as_deref().unwrap_or(none);
-            if let Some(chosen) = picker(
+            store_picker(ui, store, &context.keys_of(&[BlackboardType::Object]));
+        }
+        BtNode::HeardNoise { tag, memory, store } => {
+            noise_tag(ui, tag);
+            setting(
                 ui,
-                Text::BtStoreIn,
-                selected,
-                std::iter::once((None, none))
-                    .chain(objects.iter().map(|name| (Some(*name), *name))),
-            ) {
-                *store = chosen.map(str::to_owned);
-            }
+                Text::BtMemory,
+                Text::BtMemoryTip,
+                memory,
+                0.0..=f64::MAX,
+            );
+            store_picker(ui, store, &context.keys_of(&[BlackboardType::Vector]));
         }
         BtNode::BlackboardIsSet { key } => key_picker(ui, Text::BtKey, key, &context.keys_of(&[])),
         BtNode::MoveToTag { tag } => tag_picker(ui, tag, context.tags),

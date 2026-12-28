@@ -463,6 +463,7 @@ Each tick the tree runs from the root:
 | **Sequence** | Runs its children in order and stops at the first that does not succeed. On the next tick it carries on with the child that was running, and checks the conditions above it again. |
 | **Target Within** | Succeeds when the nearest object with the **Target Tag** is within the **Distance**. |
 | **Can See** | As Target Within, and one ray from the agent to that object hits nothing else first. The agent's own colliders and those of the object and its children do not block it. **Angle**, **Eye Height**, **Target Height** and **Blocking Layers** narrow it; see below. **Store In** puts the object in an Object key. |
+| **Heard Noise** | Succeeds when a noise a script made reached the agent this tick or within the last **Memory** seconds. With a **Noise Tag** it hears only noises made with that tag. **Store In** puts where the noise was in a Vector key. |
 | **Blackboard Is Set** | Succeeds when the **Key** has a value. An Object key whose object is inactive counts as unset. |
 | **Move To Tag** | Walks to the nearest object with the tag. It runs until the agent arrives, then succeeds; it fails when there is no such object or no path. |
 | **Move To** | Walks to the object or position in an Object or Vector **Key**, as Move To Tag. |
@@ -483,6 +484,17 @@ target behind a low wall is seen, and with **Target Height** at 0 it is
 hidden. Clear a layer under **Blocking Layers** to see through its
 colliders. While the agent is selected the Scene view outlines what each
 Can See covers, at eye height.
+
+**Heard Noise** listens for noises scripts make with
+[`host.ai.noise(position, radius[, tag])`](../LUA-API.md#noises-for-behavior-trees),
+such as a thrown stone landing or a footstep. An Audio Source does not make
+one by itself: call `host.ai.noise` where you play the sound if agents
+should hear it. A noise reaches every agent within its radius in a straight
+line, through walls. When several arrive in one tick the agent takes the
+nearest, and a noise in a later tick replaces the one it remembers. Follow
+Heard Noise with a **Move To** on the same Vector key to send the agent to
+look, and make **Memory** long enough for the walk: when it runs out the
+condition fails and the agent goes back to what it was doing.
 
 A Move To that loses to a higher branch stops the agent on that tick,
 unless the new branch sends it somewhere else in the same tick. Like an AI

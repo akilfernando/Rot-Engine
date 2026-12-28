@@ -206,6 +206,7 @@ impl Engine {
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                 look_at: Arc::clone(world.two_bone_ik.looks()),
                 blackboards: Arc::clone(world.ai.trees.boards()),
+                noise_room: world.ai.trees.noise_room(),
                 target_groups: Arc::clone(world.target_groups.members()),
                 nav: Arc::clone(&world.nav.states),
                 nav_queries: crate::navigation::NavQueries::for_world(world),

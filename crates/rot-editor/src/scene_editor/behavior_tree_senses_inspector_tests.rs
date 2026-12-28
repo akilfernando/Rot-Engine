@@ -108,3 +108,35 @@ fn can_see_fields_are_each_one_undo_step() {
         assert!(!file.contains(field), "defaults write nothing: {file}");
     }
 }
+
+#[test]
+fn heard_noise_fields_are_each_one_undo_step() {
+    let mut rig = rig(json!({
+        "blackboard": [{"name": "at", "type": "vector"}],
+        "root": {"type": "heard_noise", "store": "at"}
+    }));
+    let mut steps = Vec::new();
+    for (field, value) in [(Text::BtNoiseTag, "glass"), (Text::BtMemory, "2.5")] {
+        steps.push(root(&rig));
+        rig.type_in(field, value);
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+        assert_eq!(edits(&rig), steps.len());
+        assert_eq!(rig.editor.session.history_label(true), Some(field.plain()));
+    }
+    assert_eq!(
+        serde_json::to_value(root(&rig)).unwrap(),
+        json!({"type": "heard_noise", "tag": "glass", "memory": 2.5, "store": "at"})
+    );
+    // An empty tag hears any noise again.
+    steps.push(root(&rig));
+    rig.type_in(Text::BtNoiseTag, "");
+    rig.key(egui::Key::Backspace);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(
+        serde_json::to_value(root(&rig)).unwrap(),
+        json!({"type": "heard_noise", "memory": 2.5, "store": "at"})
+    );
+    saves_and_undoes(&mut rig, &steps);
+}

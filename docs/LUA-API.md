@@ -534,6 +534,7 @@ fresh session.
 | `host.quality` | Read-only namespace for the player's graphics quality. See [Graphics quality](#graphics-quality). |
 | `host.window` | Read-only namespace for the game window's mode, size and vertical sync. See [Window and resolution](#window-and-resolution). |
 | `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
+| `host.ai` | Read-only namespace for making noises Behavior Trees hear. See [Noises for Behavior Trees](#noises-for-behavior-trees). |
 | `host.wind` | Read-only namespace for the scene's Wind while the game runs. See [Wind](#wind). |
 | `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
 | `host.profile` | Read-only namespace for naming a stretch of script time in the Profiler. See [Profile markers](#profile-markers). |
@@ -2334,6 +2335,26 @@ naming the node's path, such as `Behavior Tree root.children[1]: aim
 stopped at the instruction limit.`, once for the Play session. Cancelling
 Play, or the whole tick's budget running out, fails the tick as a
 callback would.
+
+#### Noises for Behavior Trees
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `host.ai.noise(position, radius[, tag])` | Makes a noise at an `{x, y, z}` world position. Every Behavior Tree whose agent's position is within `radius` (0 to 1,000,000) in a straight line hears it with its **Heard Noise** nodes; walls do not stop it. `tag` is a string of 1 to 128 bytes without surrounding spaces, for nodes that listen for one kind of noise. Bad arguments raise an error naming the argument. |
+
+A noise lasts one tick. Trees run after scripts, so every tree hears it in
+the tick that makes it, wherever its object is in the scene. A noise made
+once the trees are running, in a Script Task or Script Check, or while no
+game time passes, in `on_start` or from a menu at time scale 0, is heard by
+every tree in the next tick that advances the game. An agent also hears the
+noises its own scripts make; give those a tag and listen for another.
+
+A tick takes at most 256 noises; further calls make none and show one
+warning per scene. Noises change the game: the same ticks replay the same.
+Reset, a scene load and Stop drop them, and nothing about them is saved
+except what a tree stored in its blackboard. In a networked session a noise
+is heard only in the running game whose script made it. Playing a sound
+does not make a noise.
 
 ### Vehicle
 

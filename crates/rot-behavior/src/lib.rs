@@ -124,6 +124,8 @@ mod lua_modules;
 mod lua_pcall;
 mod lua_source;
 pub use lua_source::lua_source_tokens;
+mod hearing;
+mod lua_ai;
 mod lua_nav;
 mod lua_net;
 mod lua_post;

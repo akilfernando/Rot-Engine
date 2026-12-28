@@ -147,6 +147,19 @@ fn is_full_angle(angle: &f64) -> bool {
     *angle == FULL_ANGLE
 }
 
+/// Seconds a Heard Noise node remembers a noise for when none is given.
+pub const DEFAULT_MEMORY: f64 = 5.0;
+
+fn default_memory() -> f64 {
+    DEFAULT_MEMORY
+}
+
+/// Whether `tag` can be an object's tag, or a noise's: 1 to 128 bytes
+/// without surrounding spaces or control characters.
+pub fn valid_tag(tag: &str) -> bool {
+    validate_name(Some(tag)).is_ok()
+}
+
 fn is_zero(value: &f64) -> bool {
     *value == 0.0
 }
@@ -196,6 +209,19 @@ pub enum BtNode {
         #[serde(default = "all_layers", skip_serializing_if = "is_all_layers")]
         blocking_layers: u32,
         /// An object key that receives the object seen.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        store: Option<String>,
+    },
+    /// Succeeds when a noise a script made with `host.ai.noise` reached the
+    /// agent this tick or within the last `memory` seconds.
+    HeardNoise {
+        /// Only noises with this tag; any noise when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tag: Option<String>,
+        /// Seconds of game time a noise is remembered; 0 is its tick alone.
+        #[serde(default = "default_memory")]
+        memory: f64,
+        /// A vector key that receives the noise's position.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         store: Option<String>,
     },
@@ -264,6 +290,7 @@ impl BtNode {
             self,
             Self::TargetWithin { .. }
                 | Self::CanSee { .. }
+                | Self::HeardNoise { .. }
                 | Self::BlackboardIsSet { .. }
                 | Self::ScriptCheck { .. }
         )
@@ -433,6 +460,19 @@ fn check_node(
             }
             if let Some(store) = store {
                 key(store, &[BlackboardType::Object])?;
+            }
+        }
+        BtNode::HeardNoise {
+            tag: name,
+            memory,
+            store,
+        } => {
+            if let Some(name) = name {
+                tag(name)?;
+            }
+            amount(*memory)?;
+            if let Some(store) = store {
+                key(store, &[BlackboardType::Vector])?;
             }
         }
         BtNode::BlackboardIsSet { key: name } => {

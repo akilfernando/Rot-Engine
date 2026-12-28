@@ -9,6 +9,7 @@
 //! Cancelling, or the whole tick's budget running out, still fails the tick.
 use super::*;
 use crate::behavior_tree::{BoardWrite, ScriptAnswer, ScriptCall, ScriptRunner, TreeLog};
+use crate::hearing::Noise;
 
 /// Whether an object's AI runs: its own and its parents' enabled flags as
 /// scripts toggled them this tick, or as they stand.
@@ -42,7 +43,7 @@ pub(super) fn stage_ai(
     next: u64,
     staged: Option<&[Transform]>,
     enabled: impl Fn(usize) -> bool,
-    board_writes: &[BoardWrite],
+    (board_writes, noises): (&[BoardWrite], &[Noise]),
     scripts: Option<ScriptRunner<'_>>,
 ) -> AiStage {
     let position = |owner: usize| {
@@ -78,6 +79,7 @@ pub(super) fn stage_ai(
             parents: &world.hierarchy.parents,
             forward: &forward,
             writes: board_writes,
+            noises,
             scripts,
         },
     )

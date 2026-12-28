@@ -183,6 +183,18 @@ pub(in crate::scene_editor) fn summary(node: &BtNode) -> String {
                 .map_or_else(String::new, |key| format!(" → {key}"));
             format!("{}{cone}{stored}", within(tag, *distance))
         }
+        BtNode::HeardNoise { tag, memory, store } => {
+            let noise = tag.as_deref().unwrap_or(Text::BtGraphAnyNoise.plain());
+            let stored = store
+                .as_ref()
+                .map_or_else(String::new, |key| format!(" → {key}"));
+            format!(
+                "{noise}, {}{stored}",
+                Text::BtGraphSeconds
+                    .plain()
+                    .replace("{seconds}", &number(*memory))
+            )
+        }
         BtNode::BlackboardIsSet { key } | BtNode::MoveTo { key } => key.clone(),
         BtNode::MoveToTag { tag } => tag.clone(),
         BtNode::Wait { seconds } => Text::BtGraphSeconds

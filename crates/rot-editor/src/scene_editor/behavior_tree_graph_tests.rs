@@ -748,6 +748,12 @@ fn sense_nodes_say_what_they_do_in_one_line() {
                 "angle": 90.0, "eye_height": 1.5, "store": "target"}),
             "visitor within 8, 90° → target",
         ),
+        (serde_json::json!({"type": "heard_noise"}), "any noise, 5 s"),
+        (
+            serde_json::json!({"type": "heard_noise", "tag": "glass", "memory": 2.5,
+                "store": "heard"}),
+            "glass, 2.5 s → heard",
+        ),
     ] {
         let node: BtNode = serde_json::from_value(node).unwrap();
         assert_eq!(summary(&node), expected);
