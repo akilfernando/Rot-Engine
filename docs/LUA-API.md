@@ -1269,6 +1269,8 @@ save store keeps the choice across Reset only.
 | `host.locale.text(key)` | The current language's string for a key, else the fallback language's, or `nil`. It sees strings and a language staged earlier in the same callback. |
 | `host.locale.system()` | A list of the system's languages as it reported them, most preferred first, such as `{"pt_BR", "en"}`. Empty when the system reports none and in runs that do not read it. |
 | `host.locale.format(key, values)` | The current language's string for a key with its places filled from `values`, or `nil` when no language has the key. `values` maps names to strings or finite numbers; it may be left out. |
+| `host.locale.number(value, options)` | `value` written for the current language, such as `1,234.5` in English and `1 234,5` in French. `options` may be left out or set `style` to `"number"` (the default), `"percent"` or `"duration"`, and `decimals` to a fixed count of fraction digits from 0 to 9. See [Numbers](#numbers). |
+| `host.locale.escape(text)` | `text` with `<` and `&` written as `&lt;` and `&amp;`, so a Rich Text draws it as typed. |
 
 Changes commit only when the callback pass succeeds, and the Canvas shows
 them from the next drawn frame.
@@ -1328,6 +1330,58 @@ column name that is not a tag, uses `other`. Only whole numbers choose a
 form. A value that is not one, such as `1.5` or `"many"`, uses `other`
 and is reported like a missing value. A string from the fallback language
 uses the shown language's rules.
+
+#### Numbers
+
+A place can name a style: `{score, number}`, `{share, percent}` or
+`{left, duration}`. The value is then written for the shown language, and a
+plain `{score}` is still written as before, such as `1234.5`. `#` in a
+plural form stays plain too, so write `{count, number}` in the form to group
+it:
+
+```text
+key,en,fr
+coins,"{count, plural, one {{count, number} coin} other {{count, number} coins}}","{count, plural, one {{count, number} pièce} other {{count, number} pièces}}"
+```
+
+```lua
+host.log(host.locale.number(1234.5))                      -- 1,234.5 in English
+host.log(host.locale.number(0.25, { style = "percent" })) -- 25%
+host.log(host.locale.number(65, { style = "duration" }))  -- 1:05
+```
+
+- **number** groups thousands and shows up to 3 fraction digits, dropping
+  trailing zeros. **percent** multiplies by 100 and shows none.
+  `host.locale.number` can fix the count with `decimals`, 0 to 9, which
+  keeps trailing zeros: `number(2, { decimals = 2 })` is `2.00`.
+- **duration** writes seconds as `m:ss`, or `h:mm:ss` from an hour, counting
+  whole seconds toward zero: `65.9` is `1:05`.
+- Rounding is half away from zero on the shortest decimal form of the value,
+  so `0.125` to two places is `0.13` and `2.5` to none is `3`.
+- `NaN` prints `NaN`, infinities `∞` and `-∞`; minus zero prints `0`. Whole
+  numbers print exactly; a fraction beyond 2^53 prints its shortest digits
+  followed by zeros. The minus sign is `-` in every language.
+- The marks come from a table for the languages that have plural rules:
+  - `,` and `.`: English, Arabic (with Western digits), Chinese, Japanese,
+    Korean and Thai.
+  - `.` and `,`: German, Dutch, Italian, Indonesian, Vietnamese, Turkish,
+    Brazilian Portuguese, and Spanish, which writes four digits whole
+    (`1234`, `12.345`).
+  - A no-break space and `,`: French, Swedish, Finnish, Russian, Ukrainian,
+    Czech, Slovak, and Polish and `pt-PT`, which write four digits whole.
+    French uses a no-break space where its custom is a narrow one, which
+    the built-in font lacks.
+  - The percent sign follows a no-break space in French, German, Spanish,
+    Swedish, Finnish, Russian, Czech and Slovak, comes first in Turkish
+    (`%45`), and follows the number directly elsewhere.
+  - Any other language, and a column name that is not a tag, uses English.
+- A value that is not a number, such as `"many"`, is written as given and
+  reported once. A style that is not one of the three, such as
+  `{score, numbr}`, makes the string malformed: it shows as written and is
+  reported.
+
+Nothing asks the operating system, so a number reads the same on every
+machine. Dates and times of day are not supported.
 
 ### Graphics quality
 
@@ -1653,8 +1707,14 @@ When Play ends, the authored values return.
 On a Rich Text, `set_text` reads tags in the whole text, so text a player
 typed, such as a name, can restyle the line. Give such text as a value
 instead: values from `set_values` are always drawn as typed, `<` and all.
-`host.locale.format` returns plain text and does not escape its values, so
-pass its result to `set_text` only on a Text with Rich Text off.
+`host.locale.format` returns plain text and does not escape its values.
+Before passing its result to `set_text` on a Rich Text, make each typed
+value safe with `host.locale.escape`:
+
+```lua
+local name = host.locale.escape(player_name) -- "<b>Ada</b> & Bo" stays as typed
+label:set_text(host.locale.format("welcome", { name = name }))
+```
 
 A Text with **Fit Width** or **Fit Height** sizes its Rect Transform as it
 is drawn. The fitted size is not game state: `UiRect.size` reads the size

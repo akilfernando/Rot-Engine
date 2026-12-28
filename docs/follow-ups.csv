@@ -1054,7 +1054,7 @@ Animation,flaw,A save keeps Look At weight but still not Two Bone IK weight,P5B-
 Animation,flaw,"The look-and-stand sample has no clip: the runner model has only Run and Wave and Wave lifts a leg, so nobody has seen Stick to Ground under a playing walk",P5B-252,small,open
 Animation,not verified,"P5B-252 defaults (Look At 70 and 40 degree limits at 240 degrees a second; Stick to Ground reach 0.5 m) are a helper's choice, not tuned by eye",P5B-252,small,open
 Game UI,not verified,"Nobody has typed Rich Text tags by hand or judged a fitted button and a styled line by eye; checks so far are tests and injected events",P5B-253,user,open
-Game UI,left out,"host.locale.format does not escape its values; set_text with its result on a Rich Text reads tags a value carries. set_values escapes them",P5B-253,small,open
+Game UI,left out,"host.locale.format does not escape its values; set_text with its result on a Rich Text reads tags a value carries. set_values escapes them",P5B-253,small,done
 Game UI,left out,"Bold without a Bold Font draws in the regular font: egui cannot thicken a face. Italic without a face is the regular font slanted",P5B-253,small,open
 Game UI,flaw,The Rich Text warning names the Text's component ID rather than its object's name; the painter has no object names,P5B-253,small,open
 Game UI,left out,"Edit Canvas still offers resize handles on a fitted axis; the drag saves a size the fit then overrides",P5B-253,small,open
@@ -1100,3 +1100,10 @@ Scene view,flaw,"An older editor that rewrites scene-views/<hash>.json keeps hid
 Scene view,left out,"Measure offers no vertex snap during Play; points sit on the running game's surfaces only",P5B-259,small,open
 Scene view,left out,"The camera is written on scene switch, close and quit, and on the first frame after the view has been still a second; an idle editor that then crashes keeps the older camera",P5B-259,small,open
 Scene view,flaw,"Measure places no point on the back of a one-sided surface, so the outside of a room's walls cannot be measured; found on rot-yard",P5B-259,small,open
+Localization,not verified,"Nobody looked at a menu in Test: Long Text, read the formatted numbers as a native reader or used the Check list by hand; the number marks are a helper's table needing a native check",P5B-261,user,open
+Localization,flaw,"French, Swedish and others group with a no-break space where custom uses a narrow one (U+202F), which the built-in font lacks",P5B-261,small,open
+Localization,left out,"Numbers use Western digits and an ASCII minus in every language (Arabic included); a duration uses : everywhere, though Finnish writes a period",P5B-261,small,open
+Localization,left out,"A template place cannot fix decimals ({x, number} shows up to 3); dates, times of day, currencies and calendars are not written",P5B-261,package,open
+Localization,left out,The Check list does not read prefab files or strings typed in Lua; Test: Long Text lengthens only table strings,P5B-261,small,open
+Localization,flaw,"The Check list reads the open scene on the frame when it changes, unlike the build scan; a scene of thousands of Texts may hitch once per edit",P5B-261,small,open
+Localization,left out,"Test: Long Text uses only accents the built-in font draws, but does not fall back to plain letters for a Game Font that lacks them; those show boxes",P5B-261,small,open

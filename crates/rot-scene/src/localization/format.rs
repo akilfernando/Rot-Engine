@@ -2,10 +2,14 @@
 //! `{count} coins for {name}`, and a script supplies the values. A plural
 //! place picks a form by the language's plural category of a whole number:
 //! `{count, plural, =0 {No coins} one {# coin} other {# coins}}`, where `#`
-//! is the number. `\{`, `\}`, `\#` and `\\` write the character itself.
+//! is the number. A place with a style writes a number for the language:
+//! `{score, number}`, `{share, percent}` or `{left, duration}` (see
+//! [`super::number`]); a plain place writes it as Rust's `{}` does.
+//! `\{`, `\}`, `\#` and `\\` write the character itself.
 //! Strings are creator and translator input: a malformed string is shown as
 //! written with one problem, a place with no value is shown as written, and
 //! the result is bounded.
+use super::number::{self, Style};
 use super::plural::{self, PluralCategory};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -37,6 +41,24 @@ impl FormatValue {
             }
             Self::Number(value) => {
                 let _ = write!(out, "{value}");
+            }
+        }
+    }
+
+    /// The value as a number to write in a style, if it is one. Text is
+    /// read as a whole number, else as a finite decimal.
+    fn number(&self) -> Option<number::Value> {
+        match self {
+            Self::Integer(value) => Some(number::Value::Integer(*value)),
+            Self::Number(value) => Some(number::Value::Float(*value)),
+            Self::Text(text) => {
+                let text = text.trim();
+                text.parse().map(number::Value::Integer).ok().or_else(|| {
+                    text.parse::<f64>()
+                        .ok()
+                        .filter(|value| value.is_finite())
+                        .map(number::Value::Float)
+                })
             }
         }
     }
@@ -127,15 +149,20 @@ pub fn format<'a>(template: &'a str, values: &FormatValues, language: &str) -> F
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Selector {
+pub(super) enum Selector {
     Exact(i64),
     Category(PluralCategory),
 }
 
 #[derive(Debug, PartialEq)]
-enum Part<'a> {
+pub(super) enum Part<'a> {
     Text(Cow<'a, str>),
     Value(&'a str),
+    /// `{name, number}` and the other styles.
+    Styled {
+        name: &'a str,
+        style: Style,
+    },
     /// `#` inside a plural form.
     Number,
     Plural {
@@ -186,6 +213,23 @@ impl Output<'_> {
                         self.problem(format!("no value for {{{name}}}"));
                     }
                 },
+                Part::Styled { name, style } => match values.get(*name) {
+                    Some(value) => match value.number() {
+                        Some(number) => {
+                            self.push(&number::write(number, *style, None, self.language));
+                        }
+                        None => {
+                            let mut text = String::new();
+                            value.write(&mut text);
+                            self.push(&text);
+                            self.problem(format!("{{{name}}} is not a number"));
+                        }
+                    },
+                    None => {
+                        self.push(&format!("{{{name}}}"));
+                        self.problem(format!("no value for {{{name}}}"));
+                    }
+                },
                 Part::Plural { name, forms } => {
                     let value = values.get(*name);
                     let whole = value.and_then(FormatValue::whole);
@@ -231,13 +275,13 @@ impl Output<'_> {
     }
 }
 
-struct Parser<'a> {
+pub(super) struct Parser<'a> {
     source: &'a str,
     position: usize,
 }
 
 impl<'a> Parser<'a> {
-    fn new(source: &'a str) -> Self {
+    pub(super) fn new(source: &'a str) -> Self {
         Self {
             source,
             position: 0,
@@ -270,7 +314,7 @@ impl<'a> Parser<'a> {
 
     /// Text and places up to the end, or, inside a plural form (`depth` above
     /// 0), up to the form's closing `}`, which is left for the caller.
-    fn message(&mut self, depth: usize) -> Result<Vec<Part<'a>>, String> {
+    pub(super) fn message(&mut self, depth: usize) -> Result<Vec<Part<'a>>, String> {
         let mut parts = Vec::new();
         let mut text = String::new();
         let mut start = self.position;
@@ -338,7 +382,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `{name}` or `{name, plural, forms}`.
+    /// `{name}`, `{name, style}` or `{name, plural, forms}`.
     fn place(&mut self, depth: usize) -> Result<Part<'a>, String> {
         self.bump();
         self.skip_spaces();
@@ -352,7 +396,22 @@ impl<'a> Parser<'a> {
         self.skip_spaces();
         match self.bump() {
             Some('}') => Ok(Part::Value(name)),
-            Some(',') => self.plural(name, depth),
+            Some(',') => {
+                let after = self.position;
+                self.skip_spaces();
+                let word = self.word(|c| c.is_ascii_alphabetic());
+                self.skip_spaces();
+                if !word.is_empty() && word != "plural" && self.peek() == Some('}') {
+                    self.bump();
+                    return Style::parse(word)
+                        .map(|style| Part::Styled { name, style })
+                        .ok_or_else(|| {
+                            format!("{word} is not a style; use number, percent or duration")
+                        });
+                }
+                self.position = after;
+                self.plural(name, depth)
+            }
             None => Err("a { is not closed".into()),
             Some(_) => Err(format!("{{{name} must be closed with }}")),
         }

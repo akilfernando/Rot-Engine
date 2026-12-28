@@ -13,7 +13,9 @@ Open `menu.scene.json` from the
 Its table is [strings.csv](../../examples/content/localization/strings.csv),
 with English, French and Japanese columns. A Toggle switches the menu
 between English and French with `host.locale.set` (see
-`Assets/languages.lua`), and two Texts fill in a name and a coin count.
+`Assets/languages.lua`), and two Texts fill in a name and a coin count. The
+count is a styled place, so English shows `1,250 coins` and French
+`1 250 pièces`.
 
 ## Give a Text a key
 
@@ -105,6 +107,46 @@ shows as written, such as `Bienvenue, {name}`, as a Text with no values
 shows it in Play. The Inspector still shows and edits the authored text.
 `project_localization_inspect` reports the choice as `preview_language`.
 
+### Find text that would not fit
+
+**Test: Long Text** at the end of the Language menu shows every string of
+the fallback language (else the starting language with no system language)
+about 40% longer, accented and in brackets: `Play` becomes `[Pĺåý~~]`.
+Brackets that are cut off, or a `~` hidden past an edge, show a Text too
+small for a longer translation; a Text with no brackets has no key.
+
+- Places, plural forms, `#`, Rich Text tags and escapes stay as they are,
+  and each plural form is lengthened, so Play fills values as usual:
+  `[1,250 ćöîńš~~~]`. A string the formatter rejects shows as written.
+- Play starts in the base language, and `host.locale.language()` returns
+  it, such as `en`.
+- Nothing is written: the table, the project, the play save and a build are
+  unchanged. `project_localization_inspect` reports `preview_long_text`.
+- The accented letters are ones the built-in font draws. A Game Font that
+  lacks them shows boxes; the plain letters are kept for `b f m p q v x`.
+
+## Check for untranslated text
+
+The **Check** button on the Localization page lists what still needs work,
+in place of the table:
+
+- **No key**: a Text or Dropdown option with words and no Localization Key.
+  Text with no letters, such as a score's `0`, is left out.
+- **Missing key**: a key a Text uses that the table has no row for.
+- **Untranslated**: a key with an empty cell in a language.
+
+The list covers the open scene as it is now, unsaved edits included. **Check
+Scenes in Build** also reads every other scene in **Scenes in Build** from
+disk, one at a time, with a count while it reads. It does not open the
+scenes, change them or import anything. A scene that cannot be read is one
+row saying so. A Text inside a placed prefab is listed once for each
+placement, under the scene it is placed in; prefab files are not read.
+
+Choose a row to select its object, or for **Untranslated** to show the key
+in the table with that language's cell ready to type. A row in another scene
+opens that scene and selects the object, through the usual question about
+unsaved changes. Text that a script writes is not checked.
+
 ## Switch language from a script
 
 ```lua
@@ -140,6 +182,28 @@ Text or `host.locale.format(key, { name = "Ada" })`. A cell such as
 the shown language needs for the number. A place left without a value shows
 as written, and the Console names the key once.
 
+## Write numbers for the language
+
+A place can name a style, and the number is written the way the shown
+language writes it:
+
+| Place | English | French | German |
+| --- | --- | --- | --- |
+| `{score, number}` with 1234.5 | `1,234.5` | `1 234,5` | `1.234,5` |
+| `{share, percent}` with 0.25 | `25%` | `25 %` | `25 %` |
+| `{left, duration}` with 65 | `1:05` | `1:05` | `1:05` |
+
+A plain `{score}` and `#` are written as before, such as `1234.5`; inside a
+plural form write `{count, number}` to group the count. A number shows up to
+three decimals and a percent none. In a script,
+`host.locale.number(value, { style = "percent", decimals = 1 })` writes the
+same outside a string. The rules, rounding and the table of languages are in
+the [Lua API](../LUA-API.md#numbers). Nothing is asked of the operating
+system, so a number reads the same on every machine.
+
+To put a player's typed text into `set_text` on a Text with **Rich Text** on,
+pass it through `host.locale.escape` first so a `<` in it stays a character.
+
 ## Show Japanese, Chinese, Korean and other scripts
 
 The built-in font has Latin, Greek and Cyrillic letters. For Japanese,
@@ -161,7 +225,10 @@ the same Undo history as your own edits:
   fallback language, the Game view's `preview_language` (`null` for
   Project Start), and the keys a page at a time. Give `key` for one
   key's translations, or `key` and `language` for one cell. It returns the
-  guards the edit command needs.
+  guards the edit command needs. Give `check` (a row number, `0` first)
+  with `limit` to read the Check list a page at a time; `next_check` is the
+  next page's row, and `0` reads Scenes in Build again when a file changed.
+  `scenes_read`, `scenes_total` and `complete` show progress.
 - `project_localization_edit` adds a language, adds a key, sets a
   translation or clears one. Pass the session, revision and table identity
   that inspect returned, so an edit made in the editor meanwhile is not
@@ -176,15 +243,16 @@ The default language, fallback language and font list are set through
 - The Scene view always shows a Text's authored text; only the Game view
   previews a language. The preview cannot be changed during Play or set
   through MCP, and it shows no values for places or plural forms.
+- Test: Long Text lengthens strings from the table only; a Text with no key
+  and text a script writes stay as they are.
 - Windows reports no system languages, so a Windows game starts in the
   default language. macOS reads the same variables as Linux and was not run.
-- Right-to-left text and shaping, and number and date formats, are not
-  supported.
+- Right-to-left text and shaping are not supported. Numbers use Western
+  digits and `-` in every language, a duration uses `:`, and there are no
+  dates, times of day, currencies or calendars.
 - Fonts are one list for the whole game, not one per language. With Game
   Fonts listed, Latin text also draws in the first listed font.
 - Images and sounds cannot be swapped per language.
-- Nothing gathers the text that needs translating or fills layouts with
-  generated long strings (pseudo-localization).
 - The whole-number plural rules for 22 languages were checked against
   [Unicode CLDR 49](https://www.unicode.org/cldr/charts/49/supplemental/language_plural_rules.html).
   Vietnamese uses `one` for 0 and 1. The Portuguese rule for 0 depends on

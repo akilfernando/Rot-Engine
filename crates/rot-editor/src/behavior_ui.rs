@@ -2229,6 +2229,9 @@ pub(super) struct RuntimeUi {
     net_conditions: Option<rot_app::NetConditions>,
     /// The Game view's Language preview, given to each new Play.
     preview_language: Option<String>,
+    /// The Game view's Test: Long Text, given to each new Play: the base
+    /// language's strings lengthened, read when Play starts.
+    preview_long_text: bool,
     /// The Audio Mixer pane's Mute and Solo, given to each new worker.
     bus_monitor: rot_app::audio::BusMonitor,
     transition_source: Option<String>,
@@ -2903,8 +2906,9 @@ impl RuntimeUi {
 
     /// The Game view's Language preview: the next Play starts in this column
     /// over the saved choice. `None` is the project's normal start.
-    pub(super) fn set_preview_language(&mut self, language: Option<String>) {
+    pub(super) fn set_preview_language(&mut self, language: Option<String>, long_text: bool) {
         self.preview_language = language;
+        self.preview_long_text = long_text;
     }
 
     pub(super) fn bus_monitor(&self) -> &rot_app::audio::BusMonitor {
@@ -3147,12 +3151,31 @@ impl RuntimeUi {
                                 None
                             }
                         };
+                        let mut preview_language = self.preview_language.clone();
+                        let strings = match strings {
+                            // Test: Long Text: a lengthened copy of the base
+                            // column, which Play starts in. Nothing is saved.
+                            Some(table) if self.preview_long_text => {
+                                use rot_scene::localization::pseudo;
+                                let settings = observation
+                                    .player_window()
+                                    .map(|player| player.localization.clone())
+                                    .unwrap_or_default();
+                                preview_language =
+                                    pseudo::base_language(&settings, &table.languages);
+                                Some(Arc::new(match &preview_language {
+                                    Some(base) => pseudo::lengthen_column(&table, base),
+                                    None => (*table).clone(),
+                                }))
+                            }
+                            strings => strings,
+                        };
                         path.file_name().and_then(|name| name.to_str()).map(|name| {
                             crate::behavior_worker::PlayScenes {
                                 project: project.clone(),
                                 saves,
                                 strings,
-                                preview_language: self.preview_language.clone(),
+                                preview_language,
                                 entries,
                                 observation,
                                 initial_file: name.to_owned(),

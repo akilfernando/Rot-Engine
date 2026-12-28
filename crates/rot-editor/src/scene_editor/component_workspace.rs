@@ -748,6 +748,7 @@ pub(super) struct ComponentWorkspace {
     /// Project Settings → Game Variables, and the Visual Script menus.
     game_variables: component_game_variables::GameVariablesPage,
     localization_settings: Option<component_localization::LocalizationSettings>,
+    localization_check: component_localization::LocalizationCheck,
     physics_settings: rot_scene::physics_settings::PhysicsSettings,
     physics_debug: component_collider::physics_debug_overlay::Overlay,
     physics_removal: Option<component_physics_settings::LayerRemoval>,
@@ -1201,6 +1202,7 @@ impl ComponentWorkspace {
             audio_settings,
             game_variables,
             localization_settings: None,
+            localization_check: Default::default(),
             physics_settings,
             physics_debug: Default::default(),
             physics_removal: None,

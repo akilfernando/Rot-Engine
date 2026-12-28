@@ -195,3 +195,18 @@ fn a_formatted_value_is_drawn_as_typed_never_read_as_tags() {
     assert_eq!(frame(Some(false)).text("greeting", &text), expected);
     assert!(frame(Some(true)).rich_text("greeting", &plain));
 }
+
+#[test]
+fn markup_len_finds_tags_and_escapes_the_parser_reads() {
+    assert_eq!(markup_len("<b>bold"), Some(3));
+    assert_eq!(markup_len("</COLOR> after"), Some(8));
+    assert_eq!(markup_len("<color=#ffa500>x"), Some(15));
+    assert_eq!(markup_len("<size=150%>"), Some(11));
+    assert_eq!(markup_len("&lt; and"), Some(4));
+    assert_eq!(markup_len("&AMP;"), Some(5));
+    // A place can split a tag: the rest of the piece is the tag.
+    assert_eq!(markup_len("<color="), Some(7));
+    for not_markup in ["<bold>", "< b>", "<>", "&nbsp;", "a<b>", "", "<"] {
+        assert_eq!(markup_len(not_markup), None, "{not_markup}");
+    }
+}

@@ -2,9 +2,10 @@
 -- This script only follows the toggle: it shows the saved language at start and
 -- switches language when the player ticks it. The choice is remembered.
 -- It also gives values to two strings: a name, and a count whose plural form
--- each language chooses. The count starts at 2 and goes up each time the
--- toggle changes.
-local coins = 2
+-- each language chooses. The count starts at 1250 and goes up each time the
+-- toggle changes. strings.csv writes it as {count, number}, so each language
+-- groups its digits: 1,250 in English and 1 250 in French.
+local coins = 1250
 
 local function show_values(host)
     host.find("welcome"):component("UiText"):set_values({ name = "Ada" })
