@@ -211,6 +211,7 @@ any value and shows it as text, as **Log** does. **Target** works as for
 | Animation Player | Speed (0..100) |
 | Animator | Enabled |
 | Two Bone IK | Weight (0..1) |
+| Look At | Weight (0..1) |
 
 <!-- end runtime fields -->
 
