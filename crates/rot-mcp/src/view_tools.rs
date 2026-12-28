@@ -13,6 +13,7 @@ fn fields(name: &str) -> Option<&'static [&'static str]> {
             "expected_revision",
             "object_id",
             "direction",
+            "saved_view",
         ]),
         _ => None,
     }
@@ -30,6 +31,7 @@ pub fn list() -> Vec<Value> {
                 "expected_revision" => json!({"type":"string","pattern":"^(0|[1-9][0-9]*)$","maxLength":20}),
                 "object_id" => json!({"type":"string","minLength":1,"maxLength":128}),
                 "direction" => json!({"enum":["front","side","top"]}),
+                "saved_view" => json!({"type":"string","maxLength":40}),
                 _ => unreachable!(),
             };
             properties.insert((*field).into(), schema);
@@ -37,8 +39,16 @@ pub fn list() -> Vec<Value> {
         if name == "viewport_inspect" {
             properties.insert("view".into(), view_schema());
         }
-        json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":fields(name).unwrap(),"additionalProperties":false},"annotations":{"readOnlyHint":name=="viewport_inspect","openWorldHint":false}})
+        json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required(name),"additionalProperties":false},"annotations":{"readOnlyHint":name=="viewport_inspect","openWorldHint":false}})
     }).collect()
+}
+
+/// A frame names an object and a direction, or a saved view.
+fn required(name: &str) -> &'static [&'static str] {
+    match name {
+        "viewport_frame" => &["expected_session_token", "expected_revision"],
+        _ => &[],
+    }
 }
 
 pub fn valid(name: &str, args: &Value) -> bool {
@@ -51,13 +61,19 @@ pub fn valid(name: &str, args: &Value) -> bool {
     if name == "viewport_inspect" {
         return super::exact_keys(map, fields, &["view"]) && valid_view(args);
     }
-    if !super::exact_keys(map, fields, &[]) {
-        return false;
-    }
-    args["expected_session_token"]
+    let guards = args["expected_session_token"]
         .as_str()
         .is_some_and(|s| !s.is_empty() && s.len() <= 256)
-        && super::canonical_u64(&args["expected_revision"])
+        && super::canonical_u64(&args["expected_revision"]);
+    if map.contains_key("saved_view") {
+        return guards
+            && super::exact_keys(map, &fields[..2], &["saved_view"])
+            && args["saved_view"]
+                .as_str()
+                .is_some_and(|name| !name.trim().is_empty() && name.chars().count() <= 40);
+    }
+    guards
+        && super::exact_keys(map, &fields[..4], &[])
         && args["object_id"]
             .as_str()
             .is_some_and(|id| !id.is_empty() && id.len() <= 128)
@@ -103,6 +119,23 @@ mod tests {
             invalid[field] = bad;
             assert!(!valid("viewport_frame", &invalid));
         }
+        let view = json!({
+            "expected_session_token":"s",
+            "expected_revision":"0",
+            "saved_view":"Front door"
+        });
+        assert!(valid("viewport_frame", &view));
+        let mut both = view.clone();
+        both["object_id"] = json!("cube");
+        assert!(!valid("viewport_frame", &both));
+        for bad in [json!(" "), json!("x".repeat(41)), json!(3)] {
+            let mut invalid = view.clone();
+            invalid["saved_view"] = bad;
+            assert!(!valid("viewport_frame", &invalid));
+        }
+        let mut half = args.clone();
+        half.as_object_mut().unwrap().remove("direction");
+        assert!(!valid("viewport_frame", &half));
         for legacy in ["viewport_camera", "viewport_player_view", "scene_select"] {
             assert!(!supported(legacy));
             assert!(!valid(legacy, &json!({})));

@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 130 open rows of size `user` in
+This covers all 131 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (112 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (113 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 381 minutes of checks plus
+  grouped so each project is opened once. About 385 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 130 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, D6, D7, E6, E7, G13, G14, O2, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, C7, D6, D7, E6, E7, G13, G14, O2, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -174,6 +174,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Make a Development Build of the project and start it. 2. In the game, click **Profiler** beside **Stats**. 3. In the editor choose **Window → Profiler**, then **Attach to Running Game**, and pick the row naming the game and its process. 4. Watch for a few seconds, then move about in the game. 5. Choose **Save Capture**, then **Detach**. 6. Attach again, then close the game.
 - Works: The game is listed once. Frames, GPU passes, systems and Lua rows arrive as the game runs and follow what you do in it; the tab names the game and offers **Detach**. The game does not slow or stutter while attached. After the game closes the tab keeps its frames and says the game ended.
 - Fault: The game is not listed or is listed after it has closed, no frames arrive, the tab reports dropped frames straight after attaching, the game stutters while attached, or closing the game clears the tab. Say also whether you could find the saved capture: it is written to the game's logs folder with no dialog.
+
+### C7. Scene view — Nobody has saved and gone back to a Scene view, or measured a distance, by hand; only tests and injected events have (4 min)
+- Open: the copy. Needs an editor installed from main after P5B-259.
+- Do: 1. Orbit and zoom the Scene view somewhere distinctive, open `gallery.scene.json` from the Assets pane, then come back to `lift.scene.json`. 2. Choose **View Presets → Saved Views → Save View…**, name it and press Enter. Move the view away, then press **Shift+F1**. 3. Save a second view, then use **Rename View** and **Remove View** on the first. Quit the editor, open the project again and look at the Saved Views list. 4. In the Scene view's **Tools** menu choose **Measure**. Click two points on the floor or a crate and read the label. Press **Shift+V** and click near two corners. Press **7** for the top view and click two points on empty ground. Press **Escape**.
+- Works: Coming back to a scene, and after a restart, the view is where you left it. A saved view returns the camera to the same place and direction. The saved views survive a restart, and the scene is never marked changed. Measure shows a line, the distance and the X, Y and Z offsets; the numbers match the grid and the objects' sizes; with vertex snap the points sit on corners. Nothing is selected, moved or added by measuring.
+- Fault: A view that comes back somewhere else or resets, a saved view lost, the scene marked changed, a measured point floating off the surface, a distance that does not match the grid, a click in Measure that selects or drags an object, or orbit and pan not working while measuring.
 
 ## D. Harbor Bell copy (`~/rot-hands-on/harbor-bell`, open `harbor-bell.scene.json`)
 

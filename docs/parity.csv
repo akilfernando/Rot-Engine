@@ -77,9 +77,9 @@ Scene view,Show or hide icons and gizmos by type,Gizmos menu,Show flags,common,d
 Scene view,Drag a model or prefab from the assets into the view,Drag and drop,Drag and drop,common,done,"Lands on the surface under the pointer, else the ground, else at the pivot depth (P5B-153)"
 Scene view,Move the selected object or camera to the current view,Align With View,Snap Object to View,common,done,"Move to View, Align with View and Set Game Camera from View (P5B-153)"
 Scene view,Hide everything except the selection,Isolation view,Hide Unselected,common,done,Isolate Selection (Shift+H) with a notice and Exit Isolation; lights keep lighting (P5B-153)
-Scene view,Save and recall view positions,,Bookmarks (Ctrl+number),advanced,none,P5B-259 planned
+Scene view,Save and recall view positions,,Bookmarks (Ctrl+number),advanced,done,Each scene remembers its camera; up to 10 named Saved Views with Shift+F1 to F4 (P5B-259)
 Scene view,Show several viewports at once,Multiple Scene views,Viewport layouts,advanced,none,
-Scene view,Measure a distance in the view,,Measure (middle-drag),advanced,none,P5B-259 planned
+Scene view,Measure a distance in the view,,Measure (middle-drag),advanced,done,Tools → Measure reads the distance and offsets between two clicked points (P5B-259)
 Game view and Play,Start and stop the game inside the editor,Play Mode,Play In Editor,common,done,
 Game view and Play,Pause and advance one frame,Pause and Step,Pause and Frame Skip,common,done,guide play-and-build.md
 Game view and Play,Preview the game camera without playing,Game view,Camera preview,common,done,

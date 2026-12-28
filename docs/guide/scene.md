@@ -169,6 +169,40 @@ the running game has it in the current frame. Objects removed by the game
 are skipped, and objects the game creates do not appear in the Hierarchy,
 so they cannot be selected.
 
+### Come back to a view
+
+Each scene remembers its Scene view camera. Close the scene, switch to
+another or quit, and the scene opens again where you left it. The editor
+also writes the camera when it next draws once the view has been still for
+a second. A scene you have never opened starts with the default view.
+
+To keep a view by name, choose **View Presets → Saved Views → Save View…**,
+type a name and press **Enter**. A scene keeps up to ten saved views. Choose
+a name under **Saved Views** to go back to it at once, or use **Rename View**
+and **Remove View** there. **Shift+F1** to **Shift+F4** go to the first four
+saved views, in the Scene view and during Play. Change these keys under
+**Help → Keyboard Shortcuts**. Saving, renaming and going to a view are not
+Undo steps and do not mark the scene changed. Saved views are not offered
+while you edit a prefab in isolation.
+
+### Measure a distance
+
+Choose **Measure** in the viewport's **Tools** menu, then click two points.
+The Scene view draws a line between them and shows the distance with its X,
+Y and Z parts. A point sits on the surface under the pointer. Press
+**Shift+V** (**Snap Vertex to Vertex**) while measuring to snap points to
+the nearest corner instead, and press it again to turn that off. A third
+click starts a new measurement.
+
+The measurement stays until you press **Escape** or choose another tool.
+Measuring never selects, moves or changes anything, and you can still orbit,
+pan and zoom.
+
+In **Orthographic**, a click where there is no surface uses the point on the
+plane facing you through the view's center. In perspective, such a click
+places no point. During Play, Measure reads the running game's surfaces;
+vertex snapping is not offered then.
+
 ## Isolate the selection
 
 Select one or more objects and choose **View Presets → Isolate Selection**,
