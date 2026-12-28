@@ -250,38 +250,13 @@ impl ComponentWorkspace {
         args: &Value,
         lease: RequestLease,
     ) {
+        if op == "asset_texture_settings" && asset_commands::changes_several(args) {
+            self.dispatch_asset_batch(token, args, lease);
+            return;
+        }
         let result = (|| {
             let map = asset_commands::asset_arguments(op, args)?;
-            if args["expected_session_token"].as_str() != Some(token) {
-                return Err((
-                    "stale_session".into(),
-                    "Inspect the open scene again.".into(),
-                ));
-            }
-            let revision =
-                asset_commands::decimal(&args["expected_revision"], "expected_revision")?;
-            let asset_revision = asset_commands::decimal(
-                &args["expected_asset_revision"],
-                "expected_asset_revision",
-            )?;
-            if revision != self.session.revision() {
-                return Err((
-                    "stale_revision".into(),
-                    "Inspect the current scene revision again.".into(),
-                ));
-            }
-            let store = self.assets.as_ref().ok_or_else(|| {
-                (
-                    "assets_unavailable".to_owned(),
-                    "Wait for the project assets to load.".to_owned(),
-                )
-            })?;
-            if asset_revision != store.revision() {
-                return Err((
-                    "stale_asset_revision".into(),
-                    "Inspect the project assets again.".into(),
-                ));
-            }
+            let store = self.guarded_store(token, args)?;
             let mutation = asset_commands::asset_mutation(store, op, args, map)?;
             self.prepare_asset_write(mutation, lease.deadline())
         })();
@@ -307,6 +282,44 @@ impl ComponentWorkspace {
                 lease.respond(response);
             }
         }
+    }
+
+    /// The project assets, when a request's guards name the open scene, its
+    /// revision and the asset revision.
+    #[cfg(target_os = "linux")]
+    pub(super) fn guarded_store(
+        &self,
+        token: &str,
+        args: &Value,
+    ) -> Result<&rot_assets::AssetStore, (String, String)> {
+        if args["expected_session_token"].as_str() != Some(token) {
+            return Err((
+                "stale_session".into(),
+                "Inspect the open scene again.".into(),
+            ));
+        }
+        let revision = asset_commands::decimal(&args["expected_revision"], "expected_revision")?;
+        let asset_revision =
+            asset_commands::decimal(&args["expected_asset_revision"], "expected_asset_revision")?;
+        if revision != self.session.revision() {
+            return Err((
+                "stale_revision".into(),
+                "Inspect the current scene revision again.".into(),
+            ));
+        }
+        let store = self.assets.as_ref().ok_or_else(|| {
+            (
+                "assets_unavailable".to_owned(),
+                "Wait for the project assets to load.".to_owned(),
+            )
+        })?;
+        if asset_revision != store.revision() {
+            return Err((
+                "stale_asset_revision".into(),
+                "Inspect the project assets again.".into(),
+            ));
+        }
+        Ok(store)
     }
 
     /// The `.terrain` source behind a mesh asset.

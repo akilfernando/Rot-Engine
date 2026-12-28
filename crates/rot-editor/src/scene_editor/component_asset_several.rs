@@ -53,7 +53,8 @@ fn choice<'a, T: Copy + Eq>(
 
 impl ComponentWorkspace {
     pub(super) fn several_assets_inspector(&mut self, ui: &mut egui::Ui, blocked: bool) {
-        let kinds = self.asset_browser.selected_kinds();
+        let ids = self.asset_browser.selected_ids();
+        let kinds = self.asset_browser.kinds_of(&ids);
         let total: usize = kinds.iter().map(|(_, count)| count).sum();
         ui.strong(
             Text::AssetsSelected
@@ -65,10 +66,10 @@ impl ComponentWorkspace {
         }
         #[cfg(any(target_os = "linux", windows))]
         {
-            self.asset_label_controls(ui, blocked);
+            self.labels_of_assets(ui, &ids, blocked);
             match kinds.as_slice() {
-                [("Texture", _)] => self.several_textures(ui, blocked),
-                [("Sound", _)] => self.several_sounds(ui, blocked),
+                [("Texture", _)] => self.several_textures(ui, &ids, blocked),
+                [("Sound", _)] => self.several_sounds(ui, &ids, blocked),
                 // Rot has no other setting several assets can share.
                 _ => {}
             }
@@ -92,20 +93,19 @@ impl ComponentWorkspace {
             && !self.asset_import_busy()
     }
 
-    /// The selected assets' IDs, files and values, or `None` when one of
-    /// them has no import to change.
+    /// The value of each asset in `ids`, or `None` when one of them has no
+    /// import to change.
     #[cfg(any(target_os = "linux", windows))]
     fn several_values<T>(
         &self,
+        ids: &[String],
         kind: rot_assets::AssetKind,
         value: impl Fn(&rot_assets::AssetInfo) -> T,
-    ) -> Option<Vec<(String, String, T)>> {
+    ) -> Option<Vec<T>> {
         let store = self.assets.as_ref()?;
-        self.asset_browser
-            .selected_ids()
-            .into_iter()
+        ids.iter()
             .map(|id| {
-                let info = store.asset_info(&id).filter(|info| {
+                let info = store.asset_info(id).filter(|info| {
                     info.kind == kind
                         && info.source.starts_with("Assets/")
                         && self
@@ -113,43 +113,50 @@ impl ComponentWorkspace {
                             .registered_status(&info.id, &info.source)
                             .is_some_and(|status| *status == rot_assets::AssetStatus::Ready)
                 })?;
-                Some((id, info.source.clone(), value(info)))
+                Some(value(info))
             })
             .collect()
     }
 
+    /// Change each asset in `ids`, whose value now is the one in `values`.
     #[cfg(any(target_os = "linux", windows))]
     fn change_several<T: Copy>(
         &mut self,
-        assets: Vec<(String, String, T)>,
+        ids: &[String],
+        values: Vec<T>,
         value: fn(T) -> ImportValue,
         change: impl Fn(&mut T),
     ) {
-        let edits = assets
-            .into_iter()
-            .map(|(id, source, before)| {
+        let Some(store) = &self.assets else {
+            return;
+        };
+        let edits = ids
+            .iter()
+            .zip(values)
+            .filter_map(|(id, before)| {
                 let mut after = before;
                 change(&mut after);
-                ImportEdit {
-                    id,
-                    source,
+                Some(ImportEdit {
+                    id: id.clone(),
+                    source: store.asset_info(id)?.source.clone(),
                     before: value(before),
                     after: value(after),
-                }
+                })
             })
             .collect();
         self.queue_import_edits(Text::AssetImportSettings, edits);
     }
 
     #[cfg(any(target_os = "linux", windows))]
-    fn several_textures(&mut self, ui: &mut egui::Ui, blocked: bool) {
-        let assets =
-            self.several_values(rot_assets::AssetKind::Texture, |info| info.texture_settings);
+    fn several_textures(&mut self, ui: &mut egui::Ui, ids: &[String], blocked: bool) {
+        let assets = self.several_values(ids, rot_assets::AssetKind::Texture, |info| {
+            info.texture_settings
+        });
         let editable = self.several_editable(ui, blocked, assets.is_some());
         let Some(assets) = assets else {
             return;
         };
-        let values = || assets.iter().map(|(_, _, settings)| settings);
+        let values = || assets.iter();
         let mut change: Option<Change<TextureImportSettings>> = None;
         ui.add_enabled_ui(editable, |ui| {
             egui::Grid::new("several-texture-settings")
@@ -198,6 +205,7 @@ impl ComponentWorkspace {
         });
         if let Some(change) = change {
             self.change_several(
+                ids,
                 assets,
                 |settings| ImportValue::Texture(settings.normalized()),
                 change,
@@ -206,14 +214,15 @@ impl ComponentWorkspace {
     }
 
     #[cfg(any(target_os = "linux", windows))]
-    fn several_sounds(&mut self, ui: &mut egui::Ui, blocked: bool) {
-        let assets =
-            self.several_values(rot_assets::AssetKind::Sound, |info| info.sound_settings());
+    fn several_sounds(&mut self, ui: &mut egui::Ui, ids: &[String], blocked: bool) {
+        let assets = self.several_values(ids, rot_assets::AssetKind::Sound, |info| {
+            info.sound_settings()
+        });
         let editable = self.several_editable(ui, blocked, assets.is_some());
         let Some(assets) = assets else {
             return;
         };
-        let values = || assets.iter().map(|(_, _, settings)| settings);
+        let values = || assets.iter();
         let mut change: Option<Change<SoundImportSettings>> = None;
         ui.add_enabled_ui(editable, |ui| {
             egui::Grid::new("several-sound-settings")
@@ -277,7 +286,7 @@ impl ComponentWorkspace {
                 });
         });
         if let Some(change) = change {
-            self.change_several(assets, ImportValue::Sound, change);
+            self.change_several(ids, assets, ImportValue::Sound, change);
         }
     }
 }

@@ -1158,3 +1158,9 @@ Save data,left out,"The edit check's key uses the project folder's name, as proj
 Save data,left out,"Play Checks and recorded checks run without save files, so they cannot test on_upgrade, edited or on_save_edited",P5B-266,package,open
 Save data,left out,"A game or editor killed by the system can lose saves still queued for the writer thread, normally only the last tick's",P5B-266,small,open
 Save data,left out,"Games built before Save Version treat a newer format save as damaged: they open an old .json.bak or start empty and set the file aside",P5B-266,small,open
+Assets and import,not verified,Nobody has labelled assets or changed the settings of several at once by hand; the tests and screenshots use injected events,P5B-271,user,open
+Assets and import,left out,"With several assets selected, Delete, Move, Duplicate, drag and place act on none and say to select one; each needs its own all-or-none form",P5B-271,package,open
+Assets and import,flaw,"Each file in a bulk settings change writes the whole asset catalog; in a project of 5,000 assets 200 textures took 59 s in a debug build on a busy laptop",P5B-271,small,open
+Assets and import,left out,"An editor or computer that stops during a bulk change leaves some files new and some old with no Undo step; nothing at the next start says so",P5B-271,small,open
+Assets and import,left out,"Labels are compared after lower-casing only: two spellings of one accented letter in different Unicode forms count as two labels",P5B-271,small,open
+Assets and import,not verified,Labels and bulk changes were never run on Windows: hosted CI builds the editor code there but its new tests are for Linux only,P5B-271,user,open

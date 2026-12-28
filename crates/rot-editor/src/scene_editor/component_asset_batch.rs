@@ -12,6 +12,7 @@ use rot_scene::component_scene::{ProjectFileEdit, ProjectPlayerEdit};
 use rot_scene::SceneError;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
@@ -104,6 +105,8 @@ pub(super) struct PendingImports {
     result: Receiver<ImportEditsResult>,
     finished: Option<ImportEditsResult>,
     edits: Vec<ImportEdit>,
+    /// Files the batch writes, which its progress counts.
+    files: usize,
     purpose: Purpose,
     reply: Option<Reply>,
 }
@@ -122,11 +125,15 @@ impl PendingImports {
                 "{done}",
                 &self.progress.done.load(Ordering::Acquire).to_string(),
             )
-            .replace("{total}", &self.edits.len().to_string())
+            .replace("{total}", &self.files.to_string())
     }
 }
 
 type Failure = (String, String);
+
+fn distinct<'a>(values: impl Iterator<Item = &'a str>) -> usize {
+    values.collect::<BTreeSet<_>>().len()
+}
 
 fn failed(code: &str, message: &str) -> Failure {
     (code.to_owned(), message.to_owned())
@@ -143,6 +150,77 @@ impl ComponentWorkspace {
         match self.start_import_edits(Purpose::Edit(label), edits) {
             Ok(()) => self.asset_import_error = None,
             Err((_, message)) => self.asset_import_error = Some(message),
+        }
+    }
+
+    /// Start a batch for an AI request, which is answered when it is done.
+    #[cfg(target_os = "linux")]
+    pub(super) fn queue_import_edits_for(
+        &mut self,
+        token: &str,
+        label: Text,
+        edits: Vec<ImportEdit>,
+        lease: crate::bridge::RequestLease,
+    ) {
+        if let Err(failure) = self.check_import_edits(&edits) {
+            lease.respond(self.ai_response(token, Err(failure)));
+            return;
+        }
+        let app = lease.client_display_name();
+        let Ok(commit) = lease.try_commit() else {
+            return;
+        };
+        if edits.iter().all(|edit| edit.before == edit.after) {
+            commit.complete(self.ai_response(token, Ok(self.batch_reply(0))));
+            return;
+        }
+        match self.start_import_edits(Purpose::Edit(label), edits) {
+            Ok(()) => {
+                if let Some(pending) = &mut self.asset_batch {
+                    pending.reply = Some(Reply {
+                        token: token.to_owned(),
+                        commit,
+                        app,
+                    });
+                }
+            }
+            Err(failure) => commit.complete(self.ai_response(token, Err(failure))),
+        }
+    }
+
+    /// `asset_texture_settings` for several assets, sounds or labels.
+    #[cfg(target_os = "linux")]
+    pub(super) fn dispatch_asset_batch(
+        &mut self,
+        token: &str,
+        args: &Value,
+        lease: crate::bridge::RequestLease,
+    ) {
+        let browser = &self.asset_browser;
+        let edits = self.guarded_store(token, args).and_then(|store| {
+            crate::scene_editor::asset_commands::import_edits(store, args, |id| {
+                browser
+                    .can_label(&[id.to_owned()])
+                    .then(|| browser.row_source_for(id))
+                    .flatten()
+                    .map(|source| (source, browser.labels_of(id).to_vec()))
+            })
+        });
+        match edits {
+            Ok(edits) => {
+                let labels = edits
+                    .iter()
+                    .all(|edit| matches!(edit.after, ImportValue::Labels(_)));
+                let label = if labels {
+                    Text::AssetLabels
+                } else {
+                    Text::AssetImportSettings
+                };
+                self.queue_import_edits_for(token, label, edits, lease);
+            }
+            Err(failure) => {
+                lease.respond(self.ai_response(token, Err(failure)));
+            }
         }
     }
 
@@ -213,6 +291,7 @@ impl ComponentWorkspace {
             progress,
             result,
             finished: None,
+            files: distinct(edits.iter().map(|edit| edit.source.as_str())),
             edits,
             purpose,
             reply: None,
@@ -277,7 +356,8 @@ impl ComponentWorkspace {
             }
             Err(failure) => Err(failure.message),
         };
-        let changed = pending.edits.len();
+        // One asset can have both its labels and its settings changed.
+        let changed = distinct(pending.edits.iter().map(|edit| edit.id.as_str()));
         match pending.reply.take() {
             Some(reply) => {
                 let answer = outcome

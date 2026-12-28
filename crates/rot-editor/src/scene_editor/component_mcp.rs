@@ -1736,7 +1736,18 @@ impl ComponentWorkspace {
         self.assets.as_ref().ok_or_else(assets_unavailable)
     }
 
+    /// An asset's labels, left out when it has none.
+    fn add_labels(&self, row: &mut Value) {
+        let labels = row["id"]
+            .as_str()
+            .map_or(&[][..], |id| self.asset_browser.labels_of(id));
+        if !labels.is_empty() {
+            row["labels"] = json!(labels);
+        }
+    }
+
     fn add_source_vcs(&self, row: &mut Value) {
+        self.add_labels(row);
         if let Some(vcs) = self.version_control.status().and_then(|status| {
             row["source"]
                 .as_str()
@@ -1852,7 +1863,9 @@ impl ComponentWorkspace {
                 let hash = resolved[file.id.as_str()]
                     .as_ref()
                     .map_or(&file.hash, |resolved| &resolved.hash);
-                json!({"id":file.id,"source":file.source,"hash":hash})
+                let mut row = json!({"id":file.id,"source":file.source,"hash":hash});
+                self.add_labels(&mut row);
+                row
             })
             .collect::<Vec<_>>());
         result["prefab_count"] = json!(self.prefab_files.len());
@@ -1867,7 +1880,12 @@ impl ComponentWorkspace {
             .values()
             .skip(material_offset)
             .take(16)
-            .map(|file| asset_inspection::material_row(file, self.material_resolved.get(&file.id)))
+            .map(|file| {
+                let resolved = self.material_resolved.get(&file.id);
+                let mut row = asset_inspection::material_row(file, resolved);
+                self.add_labels(&mut row);
+                row
+            })
             .collect::<Vec<_>>());
         result["material_count"] = json!(self.material_files.len());
         result["material_next_offset"] = json!((material_offset + 16 < self.material_files.len())

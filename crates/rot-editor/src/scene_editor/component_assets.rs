@@ -1144,11 +1144,11 @@ impl Browser {
             .collect()
     }
 
-    /// The kinds of the selected assets, and how many there are of each.
-    pub(super) fn selected_kinds(&self) -> Vec<(&'static str, usize)> {
+    /// The kinds of the assets in `ids`, and how many there are of each.
+    pub(super) fn kinds_of(&self, ids: &[String]) -> Vec<(&'static str, usize)> {
         let mut kinds = BTreeMap::new();
-        for id in self.selected_ids() {
-            if let Some(&index) = self.by_id.get(&id) {
+        for id in ids {
+            if let Some(&index) = self.by_id.get(id) {
                 *kinds.entry(self.rows[index].kind).or_insert(0) += 1;
             }
         }

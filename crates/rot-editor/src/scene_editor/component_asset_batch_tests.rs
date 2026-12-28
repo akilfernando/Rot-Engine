@@ -882,19 +882,6 @@ fn an_edit_made_during_an_undo_leaves_history_and_files_in_step() {
 #[test]
 #[ignore = "timing; run with --ignored --nocapture"]
 fn benchmark_a_bulk_change_and_a_pane_of_five_thousand_assets() {
-    let small = (0..4800).map(|index| (format!("small{index:04}"), (index % 256) as u8, 4));
-    let walls = (0..200).map(|index| (format!("wall{index:03}"), 9, 512));
-    let files: Vec<_> = small
-        .chain(walls)
-        .map(|(name, shade, edge)| (format!("Assets/{name}.png"), png(shade, edge)))
-        .collect();
-    let files: Vec<_> = files
-        .iter()
-        .map(|(source, bytes)| (source.as_str(), bytes.clone()))
-        .collect();
-    let open = Instant::now();
-    let mut rig = Rig::patient(&files, Duration::from_secs(1800));
-    eprintln!("5,000 assets imported in {:?}", open.elapsed());
     let median = |rig: &mut Rig, pane: Pane| {
         for _ in 0..10 {
             rig.frame(pane, Vec::new());
@@ -909,6 +896,27 @@ fn benchmark_a_bulk_change_and_a_pane_of_five_thousand_assets() {
         times.sort();
         (times[50], times[95])
     };
+    // The same panes with 20 assets, to tell what the number of them adds.
+    let mut few = Rig::textures(20);
+    few.select_all();
+    eprintln!(
+        "20 assets, all selected: Assets {:?}, Inspector {:?}",
+        median(&mut few, Pane::Assets),
+        median(&mut few, Pane::Details),
+    );
+    let small = (0..4800).map(|index| (format!("small{index:04}"), (index % 256) as u8, 4));
+    let walls = (0..200).map(|index| (format!("wall{index:03}"), 9, 512));
+    let files: Vec<_> = small
+        .chain(walls)
+        .map(|(name, shade, edge)| (format!("Assets/{name}.png"), png(shade, edge)))
+        .collect();
+    let files: Vec<_> = files
+        .iter()
+        .map(|(source, bytes)| (source.as_str(), bytes.clone()))
+        .collect();
+    let open = Instant::now();
+    let mut rig = Rig::patient(&files, Duration::from_secs(1800));
+    eprintln!("5,000 assets imported in {:?}", open.elapsed());
     let none = median(&mut rig, Pane::Assets);
     let mut labels: Vec<_> = rig
         .editor
@@ -955,4 +963,130 @@ fn benchmark_a_bulk_change_and_a_pane_of_five_thousand_assets() {
          meanwhile {slowest:?}, undone in {:?}",
         undo.elapsed()
     );
+}
+
+/// One `asset_texture_settings` request, answered.
+#[cfg(target_os = "linux")]
+fn texture_settings_call(rig: &mut Rig, change: serde_json::Value) -> serde_json::Value {
+    let mut args = serde_json::json!({
+        "expected_session_token": "test-token",
+        "expected_revision": rig.editor.session.revision().to_string(),
+        "expected_asset_revision": rig.editor.assets.as_ref().unwrap().revision().to_string(),
+    });
+    args.as_object_mut()
+        .unwrap()
+        .extend(change.as_object().unwrap().clone());
+    let (lease, mut reply, _authority) =
+        crate::bridge::owned_test_lease(Instant::now() + Duration::from_secs(60));
+    rig.editor
+        .dispatch_asset_write("test-token", "asset_texture_settings", &args, lease);
+    let limit = Instant::now() + WAIT;
+    loop {
+        rig.poll();
+        if let Some(result) = reply() {
+            return result;
+        }
+        assert!(Instant::now() < limit, "waiting for a reply");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn an_app_changes_several_assets_and_reads_their_labels() {
+    use serde_json::json;
+    let mut rig = Rig::new(&[
+        ("Assets/a.png", png(1, 4)),
+        ("Assets/b.png", png(2, 4)),
+        ("Assets/run.lua", b"return nil".to_vec()),
+        (
+            "Assets/Rust.material.json",
+            br#"{"format":"rot-material","format_version":1,"material":{"name":"Rust","tint":[0.7,0.2,0.1]}}"#
+                .to_vec(),
+        ),
+    ]);
+    let (a, b) = (rig.id("Assets/a.png"), rig.id("Assets/b.png"));
+    let (script, material) = (
+        rig.id("Assets/run.lua"),
+        rig.id("Assets/Rust.material.json"),
+    );
+    let before = rig.sidecars();
+    let done = texture_settings_call(
+        &mut rig,
+        json!({"asset_ids": [a, b], "max_size": 32, "add_labels": ["wall"]}),
+    );
+    assert_eq!(done["ok"], true, "{done}");
+    assert_eq!(done["result"]["changed"], 2, "{done}");
+    assert_eq!(rig.labels("Assets/a.png"), ["wall"]);
+    assert_eq!(rig.max_sizes()["Assets/b.png"], Some(32));
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+
+    // A label edit leaves the asset revision alone, and takes any kind.
+    let revision = rig.editor.assets.as_ref().unwrap().revision().to_string();
+    let done = texture_settings_call(
+        &mut rig,
+        json!({"asset_ids": [script, material], "labels": ["Enemy", "a"]}),
+    );
+    assert_eq!(done["result"]["asset_revision"], revision, "{done}");
+    let done = texture_settings_call(
+        &mut rig,
+        json!({"asset_id": script, "remove_labels": ["enemy"]}),
+    );
+    assert_eq!(done["result"]["changed"], 1, "{done}");
+    // Nothing to change: no step.
+    let steps = rig.editor.session.history_position();
+    let done = texture_settings_call(&mut rig, json!({"asset_id": script, "labels": ["a"]}));
+    assert_eq!(done["result"]["changed"], 0, "{done}");
+    assert_eq!(rig.editor.session.history_position(), steps);
+
+    let page = rig
+        .editor
+        .ai_command("test-token", "asset_inspect", &json!({}));
+    let row = |list: &str, id: &str| {
+        page["result"][list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(row("assets", &a)["labels"], json!(["wall"]));
+    assert_eq!(row("assets", &script)["labels"], json!(["a"]));
+    assert_eq!(row("materials", &material)["labels"], json!(["a", "Enemy"]));
+
+    // One that cannot take the change refuses all of them.
+    let held = rig.sidecars();
+    for (change, code) in [
+        (
+            json!({"asset_ids": [a, script], "max_size": 64}),
+            "invalid_arguments",
+        ),
+        (
+            json!({"asset_ids": [a, "asset-none"], "max_size": 64}),
+            "asset_not_found",
+        ),
+        (
+            json!({"asset_ids": [a, a], "max_size": 64}),
+            "invalid_arguments",
+        ),
+        (json!({"asset_ids": [a, b]}), "invalid_arguments"),
+        (
+            json!({"asset_ids": [a, b], "labels": ["say \"hi\""]}),
+            "invalid_arguments",
+        ),
+    ] {
+        let refused = texture_settings_call(&mut rig, change);
+        assert_eq!(refused["error"]["code"], code, "{refused}");
+    }
+    assert_eq!(rig.sidecars(), held);
+
+    while rig.editor.session.history_position().0 > 0 {
+        rig.undo(true);
+    }
+    assert_eq!(rig.sidecars(), before);
+    let page = rig
+        .editor
+        .ai_command("test-token", "asset_inspect", &json!({}));
+    assert!(!page.to_string().contains("\"labels\""), "{page}");
 }

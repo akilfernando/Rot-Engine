@@ -155,12 +155,15 @@ const SUGGESTIONS: usize = 6;
 impl super::ComponentWorkspace {
     /// The labels of the selected assets, with controls to add and remove.
     pub(super) fn asset_label_controls(&mut self, ui: &mut egui::Ui, blocked: bool) {
-        use rot_assets::MAX_LABEL_BYTES;
         let ids = self.asset_browser.selected_ids();
-        if ids.is_empty() {
-            return;
+        if !ids.is_empty() {
+            self.labels_of_assets(ui, &ids, blocked);
         }
-        let labelled = self.asset_browser.can_label(&ids);
+    }
+
+    pub(super) fn labels_of_assets(&mut self, ui: &mut egui::Ui, ids: &[String], blocked: bool) {
+        use rot_assets::MAX_LABEL_BYTES;
+        let labelled = self.asset_browser.can_label(ids);
         let busy = blocked
             || !labelled
             || self.prefab_stage.is_some()
@@ -170,7 +173,7 @@ impl super::ComponentWorkspace {
         let shared = shared_labels(ids.iter().map(|id| self.asset_browser.labels_of(id)));
         if self.asset_browser.label_draft.assets != ids {
             self.asset_browser.label_draft = LabelDraft {
-                assets: ids.clone(),
+                assets: ids.to_vec(),
                 ..Default::default()
             };
         }
@@ -277,7 +280,7 @@ impl super::ComponentWorkspace {
             }
         });
         if let Some(change) = change {
-            self.change_labels(&ids, &change);
+            self.change_labels(ids, &change);
         }
         if let Some(error) = &self.asset_browser.label_draft.error {
             ui.colored_label(crate::editor_theme::colors(ui).error, error);
