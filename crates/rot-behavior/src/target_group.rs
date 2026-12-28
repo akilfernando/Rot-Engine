@@ -223,3 +223,7 @@ impl ComponentWorld {
 #[cfg(test)]
 #[path = "target_group_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "group_and_box_sample_tests.rs"]
+mod sample_tests;

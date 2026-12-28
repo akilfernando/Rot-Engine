@@ -363,6 +363,84 @@ objects. It puts a camera on it by replacing the Camera with its
 complete `view`, adding `path: {object, position, target, offset,
 damping}`.
 
+## Frame several objects with one camera
+
+A **Target Group** stands for several objects, like Unity's Cinemachine
+Target Group, for a couch co-op or fighting game where one camera shows
+every player. Add a **Target Group** component to an empty object at the
+top of the Hierarchy (it cannot have a parent, a Rigid Body, a Collider
+or a Character Controller, since it moves its object), then press **Add
+Member** for each object it stands for, up to 16, and pick the object in
+each member's row. **Weight** is how hard a member pulls the centre
+toward itself; 0 leaves it out. **Radius** is the room around a member
+that a camera fitting the group keeps in view. **Remove Member** takes
+one out. Each change is one Undo step.
+
+In **Play**, each fixed tick after scripts and physics, the group's
+object moves to the weighted centre of its members that are in the
+scene and enabled. A member that is destroyed, disabled or weighs 0 is
+left out; with none left the object stays where it was. The move is not
+saved into the scene and does not mark it changed; Stop puts the object
+back. Name the group's object as any camera's target: a Look At, a 2D
+follow, a Path target, Third Person Follow or an orbit's anchor follows
+the centre as it would follow one object.
+
+To widen and narrow the view so every member stays in it, turn on **Fit
+Group** under a 2D follow, which changes the orthographic size, or under
+**Look At** on a perspective camera, which changes the field of view.
+**Fit Min** and **Fit Max** are the smallest and largest view it uses;
+**Fit Margin** is the world units kept clear beyond each member's
+radius; **Fit Damping** is how many seconds the view takes to cover
+most of a change. A 2D follow with **Level Bounds** never fits a view
+larger than the bounds, so it stays inside them; at an edge a member
+may leave the view before the view leaves the level, and a **Fit Min**
+larger than the bounds wins, centring the view on them. A view without
+its own aspect ratio is fitted for a 16:9 window. A size or field of
+view a script or a Timeline sets wins over the fit for the Play
+session. With **Snap to Pixels** or a project **Pixel Size**, pixel art
+shimmers while the size changes, since the drawn pixel changes size;
+give a pixel-art camera a fixed size or a high **Fit Damping**.
+
+Scripts change the members during Play:
+`host.find("pair"):component("TargetGroup")` has `add(object, weight,
+radius)`, `remove(object)` and `members()`; a change counts from the
+next tick. See the [Lua reference](../LUA-API.md#targetgroup).
+
+## Keep a camera inside a box
+
+**Confine To** holds a camera's position inside a box, like Unity's
+Cinemachine Confiner: it stops at the walls of a room while its target
+walks on. It works on every **Camera Mode**. Pick the object the box
+belongs to, often an empty object placed in the room, and set **Confine
+Size**, the box's width, height and depth; the box is centred on that
+object and turns and scales with it. While the camera is selected the
+Scene view draws the box, and a 2D follow's **Level Bounds** as a
+rectangle at its target's depth.
+
+In **Play** the position is held inside the box each tick after
+everything else that moves the camera: its parent, 2D follow, Path,
+Look At, the Third Person Follow arm and its collision probe, an orbit,
+and shake. At a face the camera slides along it and comes back with its
+target. A camera that looks at something, a Look At target, an orbit's
+anchor or the Third Person Follow pivot, turns to keep looking at it
+from where it is held; others keep their turn. While stopped, **Game**
+and **Camera Preview** show the camera where it would be without the
+box. A blend between two cameras eases between their held views; two
+cameras held in different boxes can pass outside both while it eases.
+Deleting the box's object while a camera names it is refused.
+
+A connected AI app sets both with `scene_components_edit`: add a
+component `type: "target_group"` with `members: [{object, weight,
+radius}]`, and replace a Camera with its complete `view`, adding
+`fit: {min, max, margin, damping}` under `follow` or `look_at`, and
+`confine: {object, size}`.
+
+The `examples/content/camera-tools` sample's `group-and-box.scene.json`
+shows both: two characters walk apart and together, a third joins the
+group from its script for a while, the main camera widens to keep them
+in view and stops at the back of the arena box, and the top view in the
+corner changes its size to fit them.
+
 ## Click the world and pin labels to objects
 
 Scripts convert between pixels of **Game** and the world through a

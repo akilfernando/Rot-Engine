@@ -1902,6 +1902,12 @@ project **Pixel Size** the pixels are the game's own, not the screen's, and
 runs, Play Checks and supplied input have no Game view; the answers are
 `nil` there, except for render texture cameras.
 
+On a camera with **Fit Group**, a size from `set_orthographic_size` or a
+field of view from `set_fov`, or a Timeline track on either, replaces
+the fitted one for the Play session. A camera with **Confine To** is
+held inside its box after it is placed, so `screen_ray`,
+`world_to_screen` and the poses scripts read use the held position.
+
 Shake moves only the picture. The camera's object, its Transform, physics,
 the audio listener, `screen_ray`, `world_to_screen` and the poses scripts
 read keep the steady view, so clicks and labels land where the camera

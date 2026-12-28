@@ -737,7 +737,7 @@ Cameras,flaw,"Deleting a layer clears its Culling Layers tick only from cameras 
 Cameras,flaw,"host.active_camera() reports the camera beneath a Camera Area that holds its target, not the one shown; Lua cannot read which area holds (the helper's choice)",P5B-206,small,open
 Cameras,left out,"Spawn templates holding a Camera Area are refused, as Cameras are; areas placed in the editor, prefab instances included, work",P5B-206,small,open
 Cameras,flaw,"A Camera Area tests only its target's origin, not its collider or bounds; a large object counts as inside when its origin is (the helper's choice)",P5B-206,small,open
-Cameras,left out,"2D follow bounds are typed in the Inspector and not drawn in the Scene view; there are no handles for them or for the Camera Area box",P5B-206,small,open
+Cameras,left out,"2D follow bounds are typed in the Inspector and not drawn in the Scene view; there are no handles for them or for the Camera Area box",P5B-206,small,done
 Cameras,flaw,"2D follow damps on the unscaled tick, as Third Person Follow and Look At do, so a slower time scale does not slow the camera (the helper's choice)",P5B-206,small,open
 Cameras,not verified,"Camera Area blends and 2D follow have not been watched by a person in a running game; tests checked poses, active cameras and blend lengths tick by tick",P5B-206,user,open
 Timeline and cinematics,left out,"A Timeline switched off or removed mid sound clip leaves the clip's voice playing to its own end; only pause, stop and seek reach it",P5B-210,small,open
@@ -1095,3 +1095,10 @@ Audio,not verified,"P5B-258 figures (a drop of 12 dB and a 500 Hz cutoff at full
 2D,not verified,"Pixel Size and Snap to Pixels with split-screen cameras or render texture cameras are not tested; only a single game camera is",P5B-257,small,open
 2D,flaw,"The platformer's runner-sheet.png keeps smooth texture filtering, so at Pixel Size the runner's edges blend inside game pixels; its texture filter could be Pixel",P5B-257,small,open
 2D,not verified,"P5B-257 choices (a small window shows the picture scaled down and blended; the Canvas draws at window resolution) are a helper's, not a creator's",P5B-257,small,open
+Cameras,not verified,"Nobody has watched a camera frame a moving group or stop at a box by hand; checks are tests and captures",P5B-262,user,open
+Cameras,left out,"host.save.objects keeps a Target Group object's pose but not members a script added or removed; a restore goes on with the current list",P5B-262,small,open
+Cameras,flaw,"Fit Group with Snap to Pixels or a Pixel Size shimmers while the size changes, as the drawn pixel changes size",P5B-262,small,open
+Cameras,flaw,"A blend between two cameras confined to different boxes eases in a straight line and can pass outside both boxes",P5B-262,small,open
+Cameras,left out,"Confine To and Target Groups act only in Play; the stopped Game view and Camera Preview show the camera unheld and the group object where it was put",P5B-262,small,open
+Cameras,left out,"Confine To has no Scene view handles for the box, and cannot use a Box Collider or any other shape",P5B-262,small,open
+Cameras,left out,"Fit Group does not change the Third Person Follow arm length or an orbit's distance; only a 2D follow's size and a Look At's field of view",P5B-262,small,open
