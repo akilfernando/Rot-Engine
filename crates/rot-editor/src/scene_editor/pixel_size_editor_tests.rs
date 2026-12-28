@@ -217,3 +217,55 @@ fn snap_to_pixels_shows_for_orthographic_cameras_and_is_one_undo_step() {
     rig.editor.command(Action::Undo);
     assert_eq!(rig.editor.session.scene(), &before);
 }
+
+#[test]
+fn mcp_sets_both_through_the_existing_project_and_component_edits() {
+    use serde_json::json;
+    let mut rig = camera_rig(true);
+    let inspect = rig.editor.ai_command("scene", "scene_inspect", &json!({}))["result"].clone();
+    let edit = |rig: &mut Rig, profile| {
+        rig.editor.ai_command(
+            "scene",
+            "project_player_edit",
+            &json!({
+                "expected_session_token":"scene",
+                "expected_revision":rig.editor.session.revision().to_string(),
+                "expected_player_fingerprint":inspect["project_player"]["fingerprint"],
+                "profile":profile,
+            }),
+        )
+    };
+    let refused = edit(&mut rig, json!({"pixel_size":{"width":8,"height":180}}));
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert_eq!(pixel_size(&rig), None);
+    let reply = edit(&mut rig, json!({"pixel_size":{"width":320,"height":180}}));
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(
+        pixel_size(&rig),
+        Some(PlayerWindowSize {
+            width: 320,
+            height: 180
+        })
+    );
+    let read = rig.editor.ai_command("scene", "scene_inspect", &json!({}))["result"].clone();
+    assert_eq!(
+        read["project_player"]["profile"]["pixel_size"],
+        json!({"width":320,"height":180})
+    );
+
+    let object = rig.editor.session.scene().objects[0].id.clone();
+    let mut camera =
+        serde_json::to_value(&rig.editor.session.scene().objects[0].components[0]).unwrap();
+    camera["view"]["snap_to_pixels"] = json!(true);
+    let reply = rig.editor.ai_command(
+        "scene",
+        "scene_components_edit",
+        &json!({
+            "expected_session_token":"scene",
+            "expected_revision":rig.editor.session.revision().to_string(),
+            "edits":[{"operation":"replace","object_id":object,"component":camera}]
+        }),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert!(snaps(&rig));
+}

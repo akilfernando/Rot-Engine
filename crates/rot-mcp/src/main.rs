@@ -657,6 +657,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     "render_scale",
                     "quality_levels",
                     "localization",
+                    "pixel_size",
                 ],
             )
             && profile.get("localization").is_none_or(|value| {
@@ -691,6 +692,16 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     && size["height"]
                         .as_u64()
                         .is_some_and(|height| (540..=2160).contains(&height))
+            })
+            && profile.get("pixel_size").is_none_or(|size| {
+                size.as_object()
+                    .is_some_and(|shape| exact_keys(shape, &["width", "height"], &[]))
+                    && size["width"]
+                        .as_u64()
+                        .is_some_and(|width| (16..=3840).contains(&width))
+                    && size["height"]
+                        .as_u64()
+                        .is_some_and(|height| (16..=2160).contains(&height))
             });
     }
     if name == "project_audio_edit" {
@@ -1525,6 +1536,15 @@ fn tools() -> Value {
             );
             quality_levels["description"] =
                 json!("Edits to each level; omitted values keep the level's defaults.");
+            let mut pixel_size = object_schema(
+                json!({
+                    "width":{"type":"integer","minimum":16,"maximum":3840},
+                    "height":{"type":"integer","minimum":16,"maximum":2160}
+                }),
+                vec!["width", "height"],
+            );
+            pixel_size["description"] =
+                json!("Draw the game at exactly this size, shown in whole-number steps.");
             properties.insert("profile".into(), object_schema(json!({
                 "title":{"type":"string","minLength":1,"maxLength":128},
                 "product_version":{"type":"string","minLength":1,"maxLength":64},
@@ -1537,7 +1557,8 @@ fn tools() -> Value {
                 "initial_size":object_schema(json!({
                     "width":{"type":"integer","minimum":800,"maximum":3840},
                     "height":{"type":"integer","minimum":540,"maximum":2160}
-                }), vec!["width","height"])
+                }), vec!["width","height"]),
+                "pixel_size":pixel_size
             }), vec![]));
             required.extend(["expected_player_fingerprint", "profile"]);
         }

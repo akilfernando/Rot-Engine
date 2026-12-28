@@ -732,6 +732,11 @@ pub fn catalog() -> Value {
         Value::Null,
         "transform_orthographic only; not with look_at. 2D follow: {target: object ID, offset?: [right, up] within ±10000, dead_zone?: [width, height] 0..10000, damping?: [right, up] 0..10 seconds, look_ahead?: 0..10 seconds, bounds?: {min:[x,y], max:[x,y]} within ±10000, min below max}, all defaulting to 0 or none. Each fixed tick in Play the camera slides along its own right and up axes, keeping its depth and turn, so that target + offset + look_ahead times the target's velocity stays inside the dead zone around the view's centre; damping covers 95% of the remaining move in that many seconds. bounds keep the whole view inside using vertical_size and aspect_ratio; without aspect_ratio (Viewport Adaptive) they keep only the centre inside. Stopped, the view is centred on the target at once. A destroyed target leaves the view where it was. Omit or null for none.",
     );
+    catalog["camera"]["view"]["snap_to_pixels"] = optional(
+        "boolean",
+        false,
+        "transform_orthographic only. Draws from the nearest whole pixel of the project's pixel_size (else the view's pixels) so pixel art moves in whole steps. The camera's position, follow and screen conversions are unchanged.",
+    );
     catalog["camera"]["post_processing"] = optional(
         "string or object",
         "scene",
