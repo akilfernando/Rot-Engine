@@ -24,6 +24,7 @@ fn cpu(id: u64) -> CpuFrame {
             calls: 1,
         }],
         other_scripts: (0.0, 0),
+        markers: Vec::new(),
     }
 }
 
@@ -293,4 +294,37 @@ fn profile_link_refuses_a_version_it_does_not_know() {
     frames["frames_version"] = json!(profile_capture::VERSION + 1);
     assert!(read_hello(&frames).is_err());
     assert!(read_hello(&json!({"format": "other"})).is_err());
+}
+
+#[test]
+fn a_reader_types_a_command_the_game_takes_and_reads_its_reply() {
+    let root = tempfile::tempdir().unwrap();
+    let link = Link::open(&logs(&root), "Sample", None).unwrap();
+    let mut reader = Reader::connect(&only(&root)).unwrap();
+    assert!(reader.takes_commands());
+    assert_eq!(reader.command("give_key 2").unwrap(), Ok(()));
+    assert!(reader.command("two\nlines").unwrap().is_err());
+    assert!(reader.command("").unwrap().is_err());
+    let mut taken = Vec::new();
+    assert!(wait_for(WAIT, || {
+        taken.extend(link.take_commands());
+        !taken.is_empty()
+    }));
+    assert_eq!(taken, ["give_key 2"]);
+    // The queue is bounded: past it, lines are refused until the game takes them.
+    for _ in 0..crate::profile_link::MAX_COMMANDS {
+        assert_eq!(reader.command("wait").unwrap(), Ok(()));
+    }
+    assert!(reader.command("wait").unwrap().is_err());
+    assert_eq!(
+        link.take_commands().len(),
+        crate::profile_link::MAX_COMMANDS
+    );
+    link.post_messages(vec!["Gave 2 keys".into()]);
+    let mut messages = Vec::new();
+    assert!(wait_for(WAIT, || {
+        messages.extend(reader.ask().expect("the game answers").messages);
+        !messages.is_empty()
+    }));
+    assert_eq!(messages, ["Gave 2 keys"]);
 }

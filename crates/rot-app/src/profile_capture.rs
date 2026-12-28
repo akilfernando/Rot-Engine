@@ -2,9 +2,9 @@
 //! becomes the systems and Lua callbacks the Profiler draws, and a
 //! Development Build saves its recorded frames as JSON the editor opens.
 
-use rot_behavior::script_profile::{Report, Row};
+use rot_behavior::script_profile::{MarkerRow as ReportMarker, Report, Row};
 use rot_render::profiler::{
-    AssetBytes, CpuFrame, Frame, Gpu, GpuPass, PassTimes, Sample, ScriptRow, Span, Tick,
+    AssetBytes, CpuFrame, Frame, Gpu, GpuPass, MarkerRow, PassTimes, Sample, ScriptRow, Span, Tick,
 };
 use serde_json::{json, Map, Value};
 use std::{
@@ -18,6 +18,8 @@ pub const FORMAT: &str = "rot-profile-capture";
 pub const VERSION: u64 = 1;
 /// Callback rows a frame keeps; the rest are summed.
 const SCRIPT_ROWS: usize = 12;
+/// Marker rows a frame keeps; later ones are left out.
+const MARKER_ROWS: usize = 64;
 
 fn us(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1.0e6
@@ -34,9 +36,82 @@ pub fn script_label(row: &Row) -> &str {
 }
 
 fn callback_label(row: &Row) -> String {
-    match &row.event {
-        Some(event) => format!("{} ({event})", row.callback.name()),
-        None => row.callback.name().to_owned(),
+    event_label(row.callback.name(), row.event.as_deref())
+}
+
+fn event_label(callback: &str, event: Option<&str>) -> String {
+    match event {
+        Some(event) => format!("{callback} ({event})"),
+        None => callback.to_owned(),
+    }
+}
+
+/// The script a marker row belongs to, named as its callback's row is.
+fn marker_script(report: &Report, labels: &[String], marker: &ReportMarker) -> String {
+    let row = report
+        .rows
+        .iter()
+        .position(|row| row.source_id == marker.source_id);
+    if let Some(label) = row.and_then(|index| labels.get(index)) {
+        return label.clone();
+    }
+    marker
+        .origin
+        .as_deref()
+        .and_then(|origin| origin.strip_prefix('@'))
+        .map_or(marker.source_id.as_str(), |path| {
+            path.strip_prefix("rot/").unwrap_or(path)
+        })
+        .to_owned()
+}
+
+/// Add a report's marker rows to `markers`, merging rows with the same
+/// script, callback, name and parent.
+fn merge_markers(markers: &mut Vec<MarkerRow>, report: &Report, labels: &[String]) {
+    let mut placed: Vec<Option<usize>> = Vec::with_capacity(report.markers.len());
+    for marker in &report.markers {
+        let parent = match marker.parent {
+            Some(parent) => match placed.get(parent).copied().flatten() {
+                Some(index) => Some(index),
+                None => {
+                    placed.push(None);
+                    continue;
+                }
+            },
+            None => None,
+        };
+        let script = marker_script(report, labels, marker);
+        let callback = event_label(marker.callback.name(), marker.event.as_deref());
+        let us_total = us(marker.totals.time);
+        let found = markers.iter().position(|seen| {
+            seen.parent == parent
+                && seen.name == marker.name
+                && seen.script == script
+                && seen.callback == callback
+        });
+        let index = match found {
+            Some(index) => {
+                let seen = &mut markers[index];
+                seen.total_us += us_total;
+                seen.calls += marker.totals.calls;
+                seen.max_us = seen.max_us.max(us(marker.worst));
+                Some(index)
+            }
+            None if markers.len() < MARKER_ROWS => {
+                markers.push(MarkerRow {
+                    script,
+                    callback,
+                    name: marker.name.clone(),
+                    parent,
+                    total_us: us_total,
+                    calls: marker.totals.calls,
+                    max_us: us(marker.worst),
+                });
+                Some(markers.len() - 1)
+            }
+            None => None,
+        };
+        placed.push(index);
     }
 }
 
@@ -79,6 +154,7 @@ pub fn cpu_frame_labelled<'a>(
                     .collect(),
             }
         }));
+        merge_markers(&mut cpu.markers, report, labels);
         for (index, row) in report.rows.iter().enumerate() {
             let script = labels
                 .get(index)
@@ -206,6 +282,18 @@ pub fn frame_value(frame: &Frame) -> Value {
             .collect();
         value["other_scripts"] =
             json!({"self_us": cpu.other_scripts.0, "calls": cpu.other_scripts.1});
+        // A reader that does not know markers ignores this field.
+        if !cpu.markers.is_empty() {
+            value["markers"] = cpu
+                .markers
+                .iter()
+                .map(|marker| {
+                    json!({"script": marker.script, "callback": marker.callback,
+                        "name": marker.name, "parent": marker.parent,
+                        "us": marker.total_us, "calls": marker.calls, "max_us": marker.max_us})
+                })
+                .collect();
+        }
     }
     value
 }
@@ -334,6 +422,27 @@ pub fn read_frame(value: &Value) -> Result<Frame, String> {
                 calls: opt_u64(row, "calls")?.unwrap_or(0),
             });
         }
+        for marker in array(value, "markers")? {
+            let text = |name| {
+                field(marker, name)?
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| format!("{name} is not text"))
+            };
+            let parent = opt_u64(marker, "parent")?.map(|index| index as usize);
+            if parent.is_some_and(|parent| parent >= cpu.markers.len()) {
+                return Err("a marker's parent does not come before it".into());
+            }
+            cpu.markers.push(MarkerRow {
+                script: text("script")?,
+                callback: text("callback")?,
+                name: text("name")?,
+                parent,
+                total_us: f64_of(marker, "us")?,
+                calls: opt_u64(marker, "calls")?.unwrap_or(0),
+                max_us: opt_f64(marker, "max_us")?.unwrap_or(0.0),
+            });
+        }
         if let Some(other) = value.get("other_scripts") {
             cpu.other_scripts = (
                 f64_of(other, "self_us")?,
@@ -429,6 +538,7 @@ pub fn inspect_detail(frame: &Frame) -> Map<String, Value> {
         "ticks",
         "scripts",
         "other_scripts",
+        "markers",
     ] {
         if let Some(field) = value.get(name) {
             detail.insert(name.to_owned(), field.clone());
@@ -568,5 +678,75 @@ mod tests {
         let again = save(folder.path(), &capture).unwrap();
         assert_ne!(again, path);
         assert!(from_json(&json!({"format": "other"})).is_err());
+    }
+
+    fn marked() -> Report {
+        use rot_behavior::script_profile::MarkerRow as Marker;
+        let marker = |name: &str, parent, ms: u64, calls| Marker {
+            source_id: "Assets/door.lua".into(),
+            origin: Some("@Assets/door.lua".into()),
+            callback: Callback::Update,
+            event: None,
+            name: name.into(),
+            parent,
+            totals: Totals {
+                time: Duration::from_millis(ms),
+                calls,
+                failed: 0,
+            },
+            worst: Duration::from_millis(ms / calls.max(1)),
+        };
+        Report {
+            markers: vec![marker("load", None, 2, 1), marker("chunk", Some(0), 1, 4)],
+            ..report()
+        }
+    }
+
+    #[test]
+    fn a_capture_with_markers_saves_and_opens_them_under_their_callback() {
+        let mut frame = frame(20);
+        frame.cpu = cpu_frame([(Some(20), &marked()), (Some(21), &marked())]).map(Arc::new);
+        let cpu = frame.cpu.as_deref().unwrap();
+        // Two ticks' rows merge by script, callback, name and parent.
+        assert_eq!(cpu.markers.len(), 2);
+        assert_eq!((cpu.markers[1].calls, cpu.markers[1].parent), (8, Some(0)));
+        assert_eq!(cpu.markers[0].total_us, 4000.0);
+        let tree: Vec<_> = cpu
+            .markers_of("Assets/door.lua", "on_update")
+            .map(|(depth, marker)| (depth, marker.name.as_str()))
+            .collect();
+        assert_eq!(tree, [(0, "load"), (1, "chunk")]);
+        let folder = tempfile::tempdir().unwrap();
+        let capture = Capture {
+            game: "Sample".into(),
+            adapter: None,
+            frames: vec![frame],
+        };
+        let read = open(&save(folder.path(), &capture).unwrap()).unwrap();
+        same(&capture.frames[0], &read.frames[0]);
+        assert_eq!(to_json(&capture)["version"], json!(1));
+    }
+
+    #[test]
+    fn a_version_1_capture_without_markers_still_opens() {
+        // A frame as a capture saved before markers existed.
+        let old = json!({"format": FORMAT, "version": 1, "game": "Old", "adapter": null,
+            "frames": [{"id": "3", "cpu_ms": 2.0, "interval_ms": 16.0, "lua_ms": 0.5,
+                "prepare_us": null, "asset_bytes": null, "gpu": "unsupported",
+                "gpu_span_us": null, "gpu_passes": [], "resident_bytes": null,
+                "resident_age_us": null,
+                "ticks": [{"tick": "3", "total_us": 900.0,
+                    "systems": [{"system": "Scripts", "start_us": 0.0, "us": 500.0}]}],
+                "scripts": [{"script": "Assets/door.lua", "callback": "on_update",
+                    "self_us": 400.0, "calls": 2}],
+                "other_scripts": {"self_us": 0.0, "calls": 0}}]});
+        let read = from_json(&old).unwrap();
+        let cpu = read.frames[0].cpu.as_deref().unwrap();
+        assert_eq!(cpu.scripts[0].calls, 2);
+        assert!(cpu.markers.is_empty());
+        let bad = json!({"format": FORMAT, "version": 1, "frames": [{"id": "1", "gpu": "busy",
+            "scripts": [], "markers": [{"script": "a", "callback": "b", "name": "c",
+                "parent": 0, "us": 1.0}]}]});
+        assert!(from_json(&bad).is_err(), "a parent must come first");
     }
 }

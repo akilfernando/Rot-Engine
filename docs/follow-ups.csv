@@ -1060,3 +1060,9 @@ Game UI,flaw,The Rich Text warning names the Text's component ID rather than its
 Game UI,left out,"Edit Canvas still offers resize handles on a fitted axis; the drag saves a size the fit then overrides",P5B-253,small,open
 Game UI,left out,UiRect.size and get_size read the authored or script size; a script cannot read a Text's fitted size,P5B-253,small,open
 Game UI,not verified,"P5B-253 Rich Text tag names and the Unity colour names are a helper's choice; no creator was asked which syntax they expect",P5B-253,small,open
+Profiling and debugging,not verified,Nobody has typed a command into a running game by hand or read a marker row in the Profiler to judge whether either is useful,P5B-254,user,open
+Profiling and debugging,left out,"A typed command runs only in the game where it was typed; in a networked session other players see only what Net Sync sends of its result",P5B-254,small,open
+Profiling and debugging,left out,"An agent sees a typed command's effect in behavior_runtime_inspect but cannot read its reply text over MCP",P5B-254,small,open
+Profiling and debugging,left out,"Only help is built in; engine settings are not commands, and a built game's own window has no command line",P5B-254,package,open
+Profiling and debugging,not verified,"P5B-254 marker cost is from a debug build under load (about 4 us a call with the Profiler open and 0.4 us closed); no release figure",P5B-254,small,open
+Profiling and debugging,not verified,"An older editor ignoring the new markers list in a capture was reasoned from the reader and not run against an old build",P5B-254,small,open

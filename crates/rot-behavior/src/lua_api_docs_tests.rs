@@ -63,6 +63,8 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
                             | "post"
                             | "wind"
                             | "debug"
+                            | "profile"
+                            | "commands"
                             | "nav"
                             | "vars"
                     ) {

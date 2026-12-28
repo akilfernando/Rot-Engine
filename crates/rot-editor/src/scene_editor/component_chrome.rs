@@ -696,11 +696,16 @@ impl ComponentWorkspace {
             self.console.push_entry(crate::console::Entry {
                 level,
                 source: Text::ComponentScript.plain(),
-                text: format!(
-                    "[{}] {}",
-                    self.console_object_label(&log.object_id),
-                    log.message
-                ),
+                // The engine's own messages, such as a command's reply, have no object.
+                text: if log.object_id.is_empty() {
+                    log.message.clone()
+                } else {
+                    format!(
+                        "[{}] {}",
+                        self.console_object_label(&log.object_id),
+                        log.message
+                    )
+                },
                 location: log.location.as_ref().map(|(source, line)| {
                     self.console_location(source, *line, self.runtime.project_script_source(source))
                 }),

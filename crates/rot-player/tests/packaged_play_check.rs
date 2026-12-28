@@ -196,3 +196,168 @@ fn cooked_play_check_replays_and_keeps_lua_saves_isolated() {
         .unwrap()
         .contains("startup scene"));
 }
+
+/// A packaged check whose recording types a command: a Development Build
+/// replays it, a normal build refuses the check with one message and runs
+/// no handler, and a recording without commands runs the same in both.
+#[test]
+fn a_packaged_check_with_typed_commands_runs_only_in_a_development_build() {
+    let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    fs::create_dir_all(tmp).unwrap();
+    let directory = tempfile::tempdir_in(tmp).unwrap();
+    let workspace = directory.path().canonicalize().unwrap();
+    let package = workspace.join("application");
+    fs::create_dir_all(package.join("resources")).unwrap();
+    let data = workspace.join("data");
+
+    let scene = ComponentScene::from_legacy(&Session::new(Scene::empty("check")).unwrap()).unwrap();
+    let mut scene = serde_json::to_value(scene).unwrap();
+    scene["script_files"] = json!({"entry": {
+        "asset_id": "entry", "path": "Assets/entry.lua",
+        "text": r#"local x = 0
+        return {
+            on_start = function(_, _, h)
+                h.commands.add("move", "Move the actor", function(words)
+                    x = tonumber(words[1]) or 0
+                end)
+            end,
+            on_update = function(t) t.translation[1] = x end
+        }"#
+    }});
+    scene["objects"] = json!([{
+        "id": "actor", "name": "Actor", "enabled": true, "transform": Transform::default(),
+        "components": [
+            {"id": "actor-script", "enabled": true, "type": "script", "binding": {
+                "object_id": "actor", "source_id": "entry", "enabled": true, "properties": {}
+            }},
+            {"id": "latch-source", "enabled": false, "type": "audio_source", "clip": "latch"}
+        ]
+    }]);
+    let scene: ComponentScene = serde_json::from_value(scene).unwrap();
+    let cooked = cooked_scene::encode(
+        &scene,
+        cooked_scene::Identity {
+            source: [0; 32],
+            settings: [1; 32],
+            dependencies: [2; 32],
+        },
+    )
+    .unwrap();
+    fs::write(package.join("scene.rotscene"), &cooked).unwrap();
+    // Packages carry the sounds their scene names, as the other check does.
+    fs::write(
+        package.join("resources/latch.wav"),
+        include_bytes!("../../../examples/rot-yard/Assets/Gate Latch.wav"),
+    )
+    .unwrap();
+    let identity = CheckIdentity::for_saved_scene(
+        "00".repeat(32),
+        &scene.actions,
+        "22".repeat(32),
+        16_666_667,
+    )
+    .unwrap();
+    let case = |typed: bool, x: f64| {
+        let mut frames: Vec<rot_scene::input::ActionFrame> = vec![Default::default(); 3];
+        if typed {
+            frames[1].0.insert(
+                rot_scene::input::COMMANDS_ID.into(),
+                rot_scene::input::ActionValue::Commands {
+                    lines: vec!["move 5".into()],
+                },
+            );
+        }
+        PlayCheck {
+            format: play_check::FORMAT.into(),
+            version: play_check::VERSION,
+            name: "Typed move".into(),
+            identity: identity.clone(),
+            frames,
+            expectations: vec![Expectation {
+                select: Selection::Translation {
+                    object_id: "actor".into(),
+                },
+                comparison: Comparison::Equals {
+                    expected: rot_scene::StateValue::Vec3([x, 0., 0.]),
+                    tolerance: None,
+                },
+            }],
+            scene_load: None,
+        }
+    };
+    // Stamp the case as a Development Build does, then write the descriptor
+    // as the build under test has it: a normal build is the same package
+    // without the development flag.
+    let stage = |development: bool, case: &PlayCheck| {
+        let descriptor = |development: bool| {
+            json!({
+                "format": "rot-application", "version": 6, "title": "check",
+                "game_name": "Typed Check", "scene": "scene.rotscene", "development": development,
+                "tick_nanos": 16_666_667, "meshes": {}, "texture_roles": {},
+                "sounds": {"latch": "resources/latch.wav"}
+            })
+        };
+        fs::write(package.join(DESCRIPTOR_NAME), descriptor(true).to_string()).unwrap();
+        let root = ResourceRoot::new(&package).unwrap();
+        let manifest = CreationManifest::load(&root).unwrap();
+        let bytes = case.encode().unwrap();
+        let stamp = encode_stamp(&root, &manifest, &bytes, &AtomicBool::new(false)).unwrap();
+        fs::write(package.join(PACKAGED_PATH), bytes).unwrap();
+        fs::write(package.join(STAMP_PATH), stamp).unwrap();
+        fs::write(
+            package.join(DESCRIPTOR_NAME),
+            descriptor(development).to_string(),
+        )
+        .unwrap();
+    };
+    let run = |expected_code| {
+        let run = Command::new(env!("CARGO_BIN_EXE_rot-player"))
+            .args(["--play-check", "--creation"])
+            .arg(package.join(DESCRIPTOR_NAME))
+            .current_dir(&workspace)
+            .env("XDG_DATA_HOME", &data)
+            .env("APPDATA", &data)
+            .output()
+            .unwrap();
+        assert_eq!(
+            run.status.code(),
+            Some(expected_code),
+            "stdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        serde_json::from_slice::<Value>(&run.stdout).unwrap()
+    };
+
+    // A Development Build replays the typed line at its tick.
+    stage(true, &case(true, 5.0));
+    let replayed = run(0);
+    assert_eq!(replayed["status"], "passed", "{replayed}");
+    assert_eq!(
+        replayed["results"][0]["actual"],
+        json!({"type":"vec3","value":[5.,0.,0.]})
+    );
+
+    // A normal build refuses the whole check with one message: nothing runs.
+    stage(false, &case(true, 5.0));
+    let refused = run(2);
+    assert_eq!(refused["status"], "invalid_case", "{refused}");
+    assert_eq!(
+        refused["diagnostic"],
+        "The packaged Play Check's recording has typed commands; they run only in a Development Build. Rebuild as a Development Build or record the check without commands."
+    );
+    assert!(refused.get("results").is_none(), "{refused}");
+
+    // A recording without commands is untouched: it passes in a
+    // Development Build, and a normal build refuses it as it always has,
+    // for not being a Development Build, not for commands.
+    stage(true, &case(false, 0.0));
+    let plain = run(0);
+    assert_eq!(plain["status"], "passed", "{plain}");
+    assert_eq!(plain["completed_tick"], 3);
+    stage(false, &case(false, 0.0));
+    let normal = run(2);
+    let diagnostic = normal["diagnostic"].as_str().unwrap_or_default();
+    assert!(diagnostic.contains("Development Build"), "{normal}");
+    assert!(!diagnostic.contains("typed commands"), "{normal}");
+}

@@ -519,8 +519,8 @@ Profiling and debugging,Profile a built game,Profiler attached to a player,Insig
 Profiling and debugging,Show performance stats in a built game,Development Build,stat fps,common,done,Stats toggle in development builds (rot-app host.rs)
 Profiling and debugging,Read a built game's log afterwards,Player.log,Saved/Logs,common,done,"logs/player.log in the game's data folder, 1 MiB, one older file kept (P5B-143)"
 Profiling and debugging,Save a capture and open it later,Save and Load profile data,Trace files (.utrace),advanced,done,Save Capture and Open Capture for a built game; memory snapshots too; not the editor's own Play frames
-Profiling and debugging,Add named timing markers in script,ProfilerMarker,TRACE_CPUPROFILER_EVENT_SCOPE,advanced,none,
-Profiling and debugging,Type commands into a running game,,Console commands,advanced,none,
+Profiling and debugging,Add named timing markers in script,ProfilerMarker,TRACE_CPUPROFILER_EVENT_SCOPE,advanced,done,host.profile.scope names a stretch of script time shown in the Profiler and captures (P5B-254)
+Profiling and debugging,Type commands into a running game,,Console commands,advanced,done,host.commands.add and a Console command line in Play and Development Builds (P5B-254); only help is built in
 Profiling and debugging,Attach a script debugger to a built game,Script Debugging in player,Attach to process,advanced,none,
 AI workflow,Connect an AI assistant to the open editor,Unity AI Assistant,Remote Control API,common,done,ai.md: Connect and approve an app; rot-mcp over stdio
 AI workflow,Approve which AI apps may edit the project,,,common,done,"Allow Once, Allow Always, Deny and Pause AI Edits (ai.md)"

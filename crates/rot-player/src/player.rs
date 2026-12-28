@@ -205,6 +205,9 @@ pub struct PlayerApp {
     script_timing: bool,
     /// Each tick's report since the host last took them, by game tick.
     script_reports: Vec<(u64, rot_behavior::script_profile::Report)>,
+    /// Typed commands: allowed only in a Development Build, queued for the
+    /// next ticks, and what the ticks that ran them logged.
+    commands: TypedCommands,
     /// The log file `host.log_path()` returns.
     log_path: Option<String>,
     /// `host.net.play_player` and `host.net.play_players`: (1, 1) unless
@@ -310,6 +313,7 @@ impl PlayerApp {
             debug_draw: false,
             script_timing: false,
             script_reports: Vec::new(),
+            commands: TypedCommands::default(),
             log_path: None,
             play_players: (1, 1),
             server: None,
@@ -359,6 +363,15 @@ impl PlayerApp {
         self.debug_draw = enabled;
         if let Some(engine) = &mut self.engine {
             engine.set_debug_draw(enabled);
+        }
+    }
+
+    /// Take typed commands (`host.commands`), as a Development Build does.
+    /// Off, every line is refused and no handler runs.
+    pub fn allow_commands(&mut self, allowed: bool) {
+        self.commands.allowed = allowed;
+        if let Some(engine) = &mut self.engine {
+            engine.set_commands_enabled(allowed);
         }
     }
 
@@ -1005,6 +1018,7 @@ impl PlayerApp {
                                 ActionValue::Axis2d { x, y } => format!("X {x:.3} · Y {y:.3}"),
                                 ActionValue::Keys(keys) => keys.describe(),
                                 ActionValue::Pads(pads) => pads.describe(),
+                                ActionValue::Commands { lines } => lines.join(" · "),
                             };
                             ui.label(text);
                         }
@@ -1138,6 +1152,50 @@ impl PlayerApp {
             }
             (Some(script), None, _) => format!("Script error in {script}: {}", error.message),
             (None, ..) => format!("Error: {}", error.message),
+        }
+    }
+}
+
+/// Lines typed into a Development Build over its Profiler link.
+#[derive(Default)]
+struct TypedCommands {
+    allowed: bool,
+    queued: std::collections::VecDeque<String>,
+    /// What the ticks that ran typed lines logged, for the link to send back.
+    output: Vec<String>,
+}
+
+/// Lines one game keeps waiting for ticks; more are refused.
+const MAX_QUEUED_COMMANDS: usize = 64;
+/// Reply lines kept for the link between frames.
+const MAX_COMMAND_OUTPUT: usize = 64;
+
+impl TypedCommands {
+    fn queue(&mut self, line: String) -> Result<(), String> {
+        if !self.allowed {
+            return Err("Commands run only in a Development Build.".into());
+        }
+        if let Some(problem) = rot_scene::input::command_line_problem(&line) {
+            return Err(problem.into());
+        }
+        if self.queued.len() >= MAX_QUEUED_COMMANDS {
+            return Err("Too many commands are waiting; try again.".into());
+        }
+        self.queued.push_back(line);
+        Ok(())
+    }
+
+    /// The lines the next tick runs, oldest first.
+    fn take_tick(&mut self) -> Vec<String> {
+        let count = self.queued.len().min(rot_scene::input::MAX_COMMAND_LINES);
+        self.queued.drain(..count).collect()
+    }
+
+    fn note_output(&mut self, logs: &[rot_behavior::ScriptLog]) {
+        for log in logs {
+            if self.output.len() < MAX_COMMAND_OUTPUT {
+                self.output.push(log.message.clone());
+            }
         }
     }
 }
@@ -1290,6 +1348,14 @@ impl Application for PlayerApp {
         self.script_reports.clear();
     }
 
+    fn type_command(&mut self, line: String) -> Result<(), String> {
+        self.commands.queue(line)
+    }
+
+    fn take_command_output(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.commands.output)
+    }
+
     fn take_script_reports(&mut self) -> Option<Vec<(u64, rot_behavior::script_profile::Report)>> {
         self.script_timing
             .then(|| std::mem::take(&mut self.script_reports))
@@ -1354,6 +1420,7 @@ impl Application for PlayerApp {
             });
             let mut engine = self.report(result)?;
             engine.set_debug_draw(self.debug_draw);
+            engine.set_commands_enabled(self.commands.allowed);
             engine.set_log_path(self.log_path.clone());
             engine.set_play_players(self.play_players.0, self.play_players.1);
             engine.set_net_server(self.server.is_some());
@@ -1832,6 +1899,15 @@ impl Application for PlayerApp {
         if let Some(runtime) = &mut self.runtime {
             runtime.merge_hud_action(&mut input);
         }
+        let typed = self.commands.take_tick();
+        if !typed.is_empty() {
+            input.0.insert(
+                rot_scene::input::COMMANDS_ID.into(),
+                ActionValue::Commands {
+                    lines: typed.clone(),
+                },
+            );
+        }
         if std::mem::take(&mut self.ui_start) || self.start_transition.as_ref().is_some_and(|(_, route)| {
             self.prepared.scene().id == route.source_scene_id && matches!(input.0.get(&route.action_id), Some(ActionValue::Button(state)) if state.pressed)
         }) {
@@ -1878,6 +1954,9 @@ impl Application for PlayerApp {
             self.rumble = Some(command);
         }
         emit_script_logs(runtime, self.script_logs_to_stderr);
+        if !typed.is_empty() {
+            self.commands.note_output(runtime.script_logs());
+        }
         self.content.set_behavior_draw_frame(runtime.draw_frame());
         self.validate_save_boundary()?;
         self.diagnostic = None;

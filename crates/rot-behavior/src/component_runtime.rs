@@ -786,6 +786,8 @@ mod component_ui;
 
 #[path = "component_animation_events.rs"]
 mod component_animation_events;
+#[path = "component_commands.rs"]
+pub(crate) mod component_commands;
 #[path = "component_net_messages.rs"]
 mod component_net_messages;
 #[path = "component_object_loads.rs"]
@@ -3336,6 +3338,7 @@ impl Engine {
         if !session.is_scene_change() {
             // A new Play session, not a scene change: warn afresh.
             self.debug_warned = Rc::default();
+            self.script_profile.new_session();
         }
         let mut scene_flow = super::scene_flow::SceneFlow::new(session);
         scene_flow.seed_kept(scene);
@@ -4426,6 +4429,7 @@ impl Engine {
             // Cleared first, so a particle warning from this tick reaches
             // the Console.
             runtime.script_logs.clear();
+            runtime.script_logs = component_commands::unheard(&validated, self.commands_enabled);
             world_mut.publish_object_layers(
                 &mut runtime.draw_frame,
                 runtime.scene_flow.physics_settings(),
@@ -4483,7 +4487,7 @@ impl Engine {
             runtime.scene_flow.net.consume_unheard();
             runtime.audio_batch = None;
             runtime.query_observations.clear();
-            runtime.script_logs.clear();
+            runtime.script_logs = component_commands::unheard(&validated, self.commands_enabled);
             let world_mut = runtime
                 .component_world
                 .as_mut()
@@ -5042,6 +5046,22 @@ impl Engine {
                 )?;
             }
         }
+        // Typed commands run first, in the order they arrived.
+        let mut had_command_writes = false;
+        if let (true, Some(modules), Some(callback)) =
+            (advance, modules.as_deref_mut(), callback.as_ref())
+        {
+            if !callback.snapshot().input.commands().is_empty() {
+                had_command_writes = component_commands::dispatch(
+                    self,
+                    world,
+                    modules,
+                    callback,
+                    next,
+                    &mut staged_transforms,
+                )?;
+            }
+        }
         let contact_events = if simulate && !world.scripts.is_empty() {
             world
                 .physics
@@ -5109,7 +5129,7 @@ impl Engine {
                 )?;
             }
         }
-        had_net_message_writes |= had_load_writes;
+        had_net_message_writes |= had_load_writes | had_command_writes;
         if let (Some(event), Some(modules), Some(callback)) =
             (ui_event, modules.as_deref_mut(), callback.as_ref())
         {
@@ -5667,7 +5687,7 @@ impl Engine {
                     staged
                 },
                 TopologyEdits::default(),
-                Vec::new(),
+                component_commands::unheard(&validated, self.commands_enabled),
                 false,
                 Default::default(),
                 None,

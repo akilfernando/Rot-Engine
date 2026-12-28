@@ -309,6 +309,18 @@ time is read back. If the editor falls behind by more than 300 frames, the
 game drops the oldest rather than wait, and the pane shows how many were
 dropped. A game on another machine cannot be attached.
 
+A Development Build also takes typed commands from the pane: under the
+status, type a command a script added with `host.commands.add` and press
+Enter. The line runs at the start of the game's next tick, and what that
+tick logged appears below the line. `help` lists the game's commands. An
+older build without commands shows no command line. The link carries only
+the line's text, and the game splits it into words for the script; nothing
+is run as Lua. A build that is not a Development Build has no link, so it
+takes no commands; a line that reaches it some other way, such as in a
+replayed input file, is refused with a warning and runs nothing. A
+packaged Play Check whose recording has typed commands fails in such a
+build with a message that it needs a Development Build.
+
 ### See what is using memory
 
 Open the Profiler's **Memory** tab and click **Take Snapshot**. The table
@@ -377,6 +389,52 @@ dispatch overhead, host calls and any time spent stopped in the debugger.
 A raw Lua coroutine called inside a callback contributes to that callback.
 The Profiler caps detailed callback and owner rows, and accounts for their
 remaining time and calls in **Other Callbacks** and **Other Owners**.
+
+### Name a stretch of script time
+
+When a callback is slow, wrap the part you suspect in a marker:
+
+```lua
+host.profile.scope("Outline box contents", function()
+    for _, found in ipairs(inside) do
+        -- ...
+    end
+end)
+```
+
+Each marker shows in **Scripts** as an indented row under the callback that
+ran it, with its whole time inside, the number of calls and the longest
+single call. A marker inside another shows under it. Hover a row for the
+figures. The callback's **Self Time (ms)** is unchanged: a marker only
+names part of it. A Development Build's capture keeps the marker rows of
+each frame, and **Attach to Running Game** shows them as they arrive.
+
+Markers measure and never change the game: a Play Check, a replay and a
+networked game reach the same state with and without them. With the
+Profiler closed, `scope` checks one flag and calls the function: 10,000
+calls in one tick took 5.3 ms against 1.4 ms for the same loop calling the
+function directly, about 0.4 µs a call. With the Profiler open they took
+42.9 ms, about 4 µs a call. Those are figures from a debug build of the
+engine at a load average of 8; a built game is faster. A built game
+without its Profiler on pays the same flag check.
+
+### Type a command into the game
+
+A script can add commands for the scene's life with `host.commands.add`.
+During Play, the editor's **Console** shows a command line under its
+messages. Type a command and press Enter: it runs at the start of the next
+tick, and the script's replies show in the Console. **Up** and **Down**
+recall earlier lines. `help` lists every command and its help text. The
+command line takes typing only while it has focus, so the game and the
+editor's shortcuts do not see the keys. A Development Build takes the same
+commands from the editor's Profiler; see
+[Watch a running build from the editor](#watch-a-running-build-from-the-editor).
+
+A command is input for its tick: a recorded Play session keeps each line at
+its tick, and a Play Check made from it runs the command again at the same
+tick. An unknown command, or a command for a script that is not active,
+shows a warning. In a networked game a command runs only in the game where
+it was typed; the others see what Net Sync sends of its result.
 
 ## Inspect render events
 

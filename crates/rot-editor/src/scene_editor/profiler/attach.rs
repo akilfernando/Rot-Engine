@@ -4,6 +4,9 @@
 //! A thread of its own reads the game; the pane takes what arrived each
 //! time it draws. A pane that is not drawn stops asking, and the game then
 //! drops its oldest frames rather than waiting.
+//!
+//! A game that takes typed commands gets a command line under the status:
+//! the thread sends each line, and the game's replies arrive with frames.
 
 use crate::strings::Text;
 use eframe::egui;
@@ -24,6 +27,8 @@ use std::{
 const IDLE: Duration = Duration::from_millis(50);
 /// How often an attached pane redraws to show new frames.
 pub(super) const REDRAW: Duration = Duration::from_millis(100);
+/// Command replies the pane keeps on screen.
+const REPLIES: usize = 6;
 
 /// The Attach to Running Game menu.
 #[derive(Default)]
@@ -89,6 +94,8 @@ impl Menu {
 
 enum Event {
     Frames(Batch),
+    /// The game's replies to typed lines, or why one was not sent.
+    Messages(Vec<String>),
     Ended,
 }
 
@@ -111,6 +118,10 @@ pub(super) struct Live {
     note: Option<String>,
     receiver: Option<mpsc::Receiver<Event>>,
     stop: Arc<AtomicBool>,
+    /// Where typed lines go, when the game takes them.
+    commands: Option<mpsc::Sender<String>>,
+    command: String,
+    replies: VecDeque<String>,
 }
 
 impl Live {
@@ -120,16 +131,35 @@ impl Live {
         let hello = reader.hello().clone();
         // A full channel holds the reader back; the game then drops frames.
         let (sender, receiver) = mpsc::sync_channel(16);
+        let (commands, typed) = mpsc::channel::<String>();
+        let takes_commands = reader.takes_commands();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         thread::Builder::new()
             .name("rot-profiler-attach".into())
             .spawn(move || {
                 while !stopped.load(Ordering::Acquire) {
-                    let Ok(batch) = reader.ask() else {
+                    for line in typed.try_iter() {
+                        let refused = match reader.command(&line) {
+                            Ok(Ok(())) => continue,
+                            Ok(Err(problem)) => format!("{line}: {problem}"),
+                            Err(_) => {
+                                let _ = sender.send(Event::Ended);
+                                return;
+                            }
+                        };
+                        if sender.send(Event::Messages(vec![refused])).is_err() {
+                            return;
+                        }
+                    }
+                    let Ok(mut batch) = reader.ask() else {
                         let _ = sender.send(Event::Ended);
                         return;
                     };
+                    let messages = std::mem::take(&mut batch.messages);
+                    if !messages.is_empty() && sender.send(Event::Messages(messages)).is_err() {
+                        return;
+                    }
                     let more = batch.more;
                     let news = !batch.frames.is_empty() || batch.dropped != 0;
                     if news && sender.send(Event::Frames(batch)).is_err() {
@@ -153,6 +183,9 @@ impl Live {
             note: None,
             receiver: Some(receiver),
             stop,
+            commands: takes_commands.then_some(commands),
+            command: String::new(),
+            replies: VecDeque::new(),
         })
     }
 
@@ -192,6 +225,14 @@ impl Live {
                         recorder.frames.push_back(frame);
                     }
                 }
+                Ok(Event::Messages(lines)) => {
+                    for line in lines {
+                        if self.replies.len() == REPLIES {
+                            self.replies.pop_front();
+                        }
+                        self.replies.push_back(line);
+                    }
+                }
                 Ok(Event::Ended) | Err(mpsc::TryRecvError::Disconnected) => {
                     self.end(State::Ended);
                     break;
@@ -219,6 +260,51 @@ impl Live {
         }
         self.stop.store(true, Ordering::Release);
         self.receiver = None;
+        self.commands = None;
+    }
+
+    /// Send `line` to the game's `host.commands`; it runs at the game's
+    /// next tick. False when the game does not take commands.
+    pub(super) fn type_command(&mut self, line: &str) -> bool {
+        let line = line.trim();
+        !line.is_empty()
+            && self
+                .commands
+                .as_ref()
+                .is_some_and(|commands| commands.send(line.to_owned()).is_ok())
+    }
+
+    /// The command line, while attached to a game that takes commands.
+    fn command_ui(&mut self, ui: &mut egui::Ui) {
+        if self.commands.is_none() {
+            return;
+        }
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut self.command)
+                .hint_text(Text::ConsoleCommandHint.plain())
+                .font(egui::TextStyle::Monospace)
+                .desired_width(f32::INFINITY),
+        );
+        crate::ui_kit::name_control(
+            &response,
+            egui::Role::TextInput,
+            Text::ConsoleCommand.plain(),
+            Some(&self.command),
+        );
+        let response = response.on_hover_text(Text::ProfileCommandTip.plain());
+        if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+            let line = std::mem::take(&mut self.command);
+            if self.type_command(&line) {
+                self.replies.push_back(format!("> {}", line.trim()));
+                if self.replies.len() > REPLIES {
+                    self.replies.pop_front();
+                }
+            }
+            response.request_focus();
+        }
+        for reply in &self.replies {
+            ui.add(egui::Label::new(egui::RichText::new(reply).monospace().weak()).truncate());
+        }
     }
 
     /// Detach and Save Capture, beside Close Capture.
@@ -260,8 +346,8 @@ impl Live {
         });
     }
 
-    /// Whether frames still arrive, and the last save.
-    pub(super) fn status_ui(&self, ui: &mut egui::Ui) {
+    /// Whether frames still arrive, the last save and the command line.
+    pub(super) fn status_ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(match self.state {
                 State::Attached => Text::ProfileAttached.plain(),
@@ -280,6 +366,7 @@ impl Live {
         if let Some(note) = &self.note {
             ui.add(egui::Label::new(note.as_str()).truncate());
         }
+        self.command_ui(ui);
     }
 }
 
