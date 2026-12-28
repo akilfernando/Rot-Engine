@@ -48,6 +48,7 @@ mod khronos_probe;
 pub mod light_probe_volume;
 mod light_probes;
 mod lighting_gpu;
+pub mod lightmap_layout;
 mod local_reflections;
 #[cfg(test)]
 mod matched_sdr;
@@ -281,42 +282,92 @@ fn surface_shader_variant(variant: LocalVariant) -> &'static str {
 }
 
 /// The surface shader with baked indirect light: the vertex stage reads each
-/// vertex's baked value, and it replaces the sky's and the Light Probes'
-/// diffuse light. The plain shader stays byte-identical to the trunk's.
+/// vertex's baked value or lightmap coordinate, the fragment stage blends
+/// the four nearest lightmap texels, and the result replaces the sky's and
+/// the Light Probes' diffuse light. The plain shader stays byte-identical to
+/// the trunk's.
 fn with_baked_lighting(mut shader: String) -> String {
     for (anchor, replacement) in [
         (
             "@group(2) @binding(12) var<storage, read> light_probe_rows: array<vec4<f32>>;\n",
             "@group(2) @binding(12) var<storage, read> light_probe_rows: array<vec4<f32>>;\n\
-             // Baked lighting: row 0 is 1 when the view draws a bake, then one row\n\
-             // per instance, the texel of its first vertex or 0xffffffff. The\n\
-             // values are RGBA16F texels, one per baked vertex.\n\
+             // Baked lighting: row 0 is 1 when the view draws a bake, then two rows\n\
+             // per instance: the texel of its first vertex and the row of its\n\
+             // lightmap, each or 0xffffffff. A lightmap's rows are its first texel,\n\
+             // its width and height in 16 bits each, then each vertex's coordinate\n\
+             // as two f32 words, or 0xffffffff. The values are RGBA16F texels: one\n\
+             // per baked vertex, then the lightmaps row by row.\n\
              @group(2) @binding(13) var<storage, read> baked_rows: array<u32>;\n\
              @group(2) @binding(14) var<storage, read> baked_values: array<vec2<u32>>;\n",
         ),
         (
             "    @location(10) @interpolate(flat) instance: u32,\n};\n",
             "    @location(10) @interpolate(flat) instance: u32,\n\
-             \x20   // Baked indirect light in rgb; w is 1 where it replaces the sky's.\n\
-             \x20   @location(11) baked: vec4<f32>,\n};\n",
+             \x20   // Baked indirect light in rgb; w is 1 where it replaces the sky's,\n\
+             \x20   // and 2 where the lightmap does.\n\
+             \x20   @location(11) baked: vec4<f32>,\n\
+             \x20   // The lightmap coordinate in texels, kept inside the triangle.\n\
+             \x20   @location(12) @interpolate(perspective, centroid) lightmap: vec2<f32>,\n\
+             \x20   // The lightmap's first texel, and its width and height.\n\
+             \x20   @location(13) @interpolate(flat) lightmap_rect: vec2<u32>,\n};\n",
         ),
         (
             "@vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32) -> Output {\n\
              \x20   return emit_vertex(v, instance_index, true);\n}\n",
-            "fn baked_vertex(instance_index: u32, vertex_index: u32) -> vec4<f32> {\n\
+            "struct BakedVertex {\n\
+             \x20   baked: vec4<f32>,\n\
+             \x20   lightmap: vec2<f32>,\n\
+             \x20   rect: vec2<u32>,\n\
+             }\n\
+             fn baked_vertex(instance_index: u32, vertex_index: u32) -> BakedVertex {\n\
+             \x20   var out = BakedVertex(vec4<f32>(0.0), vec2<f32>(0.0), vec2<u32>(0u));\n\
              \x20   if baked_rows[0] == 0u {\n\
-             \x20       return vec4<f32>(0.0);\n\
+             \x20       return out;\n\
              \x20   }\n\
-             \x20   let start = baked_rows[instance_index + 1u];\n\
+             \x20   let start = baked_rows[1u + 2u * instance_index];\n\
              \x20   if start == 0xffffffffu {\n\
-             \x20       return vec4<f32>(0.0);\n\
+             \x20       return out;\n\
+             \x20   }\n\
+             \x20   let map = baked_rows[2u + 2u * instance_index];\n\
+             \x20   if map != 0xffffffffu {\n\
+             \x20       let at = map + 2u + 2u * vertex_index;\n\
+             \x20       let x = baked_rows[at];\n\
+             \x20       if x != 0xffffffffu {\n\
+             \x20           out.baked = vec4<f32>(0.0, 0.0, 0.0, 2.0);\n\
+             \x20           out.lightmap = vec2<f32>(bitcast<f32>(x), bitcast<f32>(baked_rows[at + 1u]));\n\
+             \x20           out.rect = vec2<u32>(baked_rows[map], baked_rows[map + 1u]);\n\
+             \x20           return out;\n\
+             \x20       }\n\
              \x20   }\n\
              \x20   let texel = baked_values[start + vertex_index];\n\
-             \x20   return vec4<f32>(unpack2x16float(texel.x), unpack2x16float(texel.y).x, 1.0);\n\
+             \x20   out.baked = vec4<f32>(unpack2x16float(texel.x), unpack2x16float(texel.y).x, 1.0);\n\
+             \x20   return out;\n\
+             }\n\
+             fn baked_texel(index: u32) -> vec3<f32> {\n\
+             \x20   let texel = baked_values[index];\n\
+             \x20   return vec3<f32>(unpack2x16float(texel.x), unpack2x16float(texel.y).x);\n\
+             }\n\
+             // The four lightmap texels nearest `at`, blended by distance.\n\
+             fn baked_lightmap(at: vec2<f32>, rect: vec2<u32>) -> vec3<f32> {\n\
+             \x20   let size = vec2<i32>(i32(rect.y & 0xffffu), i32(rect.y >> 16u));\n\
+             \x20   let t = at - vec2<f32>(0.5);\n\
+             \x20   let low = floor(t);\n\
+             \x20   let f = t - low;\n\
+             \x20   let last = max(size - vec2<i32>(1), vec2<i32>(0));\n\
+             \x20   let a = clamp(vec2<i32>(low), vec2<i32>(0), last);\n\
+             \x20   let b = clamp(vec2<i32>(low) + vec2<i32>(1), vec2<i32>(0), last);\n\
+             \x20   let row_a = rect.x + u32(a.y * size.x);\n\
+             \x20   let row_b = rect.x + u32(b.y * size.x);\n\
+             \x20   let top = mix(baked_texel(row_a + u32(a.x)), baked_texel(row_a + u32(b.x)), f.x);\n\
+             \x20   let bottom = mix(baked_texel(row_b + u32(a.x)), baked_texel(row_b + u32(b.x)), f.x);\n\
+             \x20   return mix(top, bottom, f.y);\n\
              }\n\
              @vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32, @builtin(vertex_index) vertex_index: u32) -> Output {\n\
              \x20   var o = emit_vertex(v, instance_index, true);\n\
-             \x20   o.baked = baked_vertex(instance_index, vertex_index);\n\
+             \x20   let baked = baked_vertex(instance_index, vertex_index);\n\
+             \x20   o.baked = baked.baked;\n\
+             \x20   o.lightmap = baked.lightmap;\n\
+             \x20   o.lightmap_rect = baked.rect;\n\
              \x20   return o;\n}\n",
         ),
         (
@@ -324,7 +375,10 @@ fn with_baked_lighting(mut shader: String) -> String {
              \x20   return emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0)), instance_index, false);\n}\n",
             "@vertex fn vs_white(v: VertexWhite, @builtin(instance_index) instance_index: u32, @builtin(vertex_index) vertex_index: u32) -> Output {\n\
              \x20   var o = emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0)), instance_index, false);\n\
-             \x20   o.baked = baked_vertex(instance_index, vertex_index);\n\
+             \x20   let baked = baked_vertex(instance_index, vertex_index);\n\
+             \x20   o.baked = baked.baked;\n\
+             \x20   o.lightmap = baked.lightmap;\n\
+             \x20   o.lightmap_rect = baked.rect;\n\
              \x20   return o;\n}\n",
         ),
         (
@@ -333,7 +387,10 @@ fn with_baked_lighting(mut shader: String) -> String {
         ),
         (
             "        let spec_occ = clamp(",
-            "        if v.baked.w > 0.5 {\n\
+            "        if v.baked.w > 1.5 {\n\
+             \x20           // Static scenery's baked sky and bounce, from its lightmap.\n\
+             \x20           irr = baked_lightmap(v.lightmap, v.lightmap_rect);\n\
+             \x20       } else if v.baked.w > 0.5 {\n\
              \x20           // Static scenery's baked sky and bounce.\n\
              \x20           irr = v.baked.rgb;\n\
              \x20       }\n\
@@ -2042,18 +2099,18 @@ impl<'a> DrawScene<'a> {
             .filter(move |(object, _)| self.unpickable.is_none_or(|ids| !ids.contains(&object.id)))
     }
 
-    /// The frame's baked lighting for instances with these first texels.
+    /// The frame's baked lighting for instances with these rows.
     fn baked_lighting(
         self,
         textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
-        starts: Vec<u32>,
+        (rows, lightmaps): (Vec<static_light::Row>, static_light::Lightmaps),
     ) -> static_light::Plan {
         let texture = self
             .static_rows
             .and_then(rot_scene::StaticRows::texture)
             .and_then(|id| textures.get(id))
             .cloned();
-        static_light::Plan::new(texture, starts)
+        static_light::Plan::new(texture, rows, lightmaps)
     }
 
     fn objects(self) -> impl Iterator<Item = (&'a Object, Mat4)> {
@@ -3966,9 +4023,9 @@ struct PreparedDraws {
     culled_objects: usize,
     triangles: u64,
     debug_sources: Option<Arc<[frame_debugger::InstanceSource]>>,
-    /// Each instance's first baked texel, in instance order; empty when the
-    /// frame draws no bake.
-    baked_starts: Vec<u32>,
+    /// Each instance's baked rows, in instance order, and the lightmaps
+    /// they name; empty when the frame draws no bake.
+    baked_starts: (Vec<static_light::Row>, static_light::Lightmaps),
     /// Each row's key and pose, when the view may draw motion vectors.
     velocity: Option<Arc<post_velocity::Rows>>,
 }
@@ -4140,6 +4197,10 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             .then(|| u64::from(mip.width) * u64::from(mip.height))
     });
     let mut baked_starts = Vec::new();
+    let mut lightmaps = static_light::Lightmaps::default();
+    let draws_lightmaps = draw
+        .static_rows
+        .is_some_and(|rows| rows.layout() == lightmap_layout::LAYOUT_VERSION);
     let mut grouped = BTreeMap::new();
     // Motion vectors key each row and, like capture, need the row each
     // instance came from.
@@ -4482,8 +4543,9 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 imported,
                 base_geometry && skin_range.1 == 0,
                 material,
+                draws_lightmaps.then_some(&mut lightmaps),
             ),
-            _ => static_light::NONE,
+            _ => static_light::Row::NONE,
         };
         let binding = draw_material_binding(imported, mesh, material);
         let double_sided = material.is_some_and(|material| material.double_sided);
@@ -4597,11 +4659,14 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     }
     let mut offset = 0;
     let mut finish_group =
-        |(mut group, shadow_only, baked): (DrawGroup, Vec<Instance>, Vec<u32>)| {
+        |(mut group, shadow_only, baked): (DrawGroup, Vec<Instance>, Vec<static_light::Row>)| {
             let visible_len = group.instances.len() as u32;
             if baked_texels.is_some() {
                 baked_starts.extend(baked);
-                baked_starts.resize(baked_starts.len() + shadow_only.len(), static_light::NONE);
+                baked_starts.resize(
+                    baked_starts.len() + shadow_only.len(),
+                    static_light::Row::NONE,
+                );
             }
             group.instances.extend(shadow_only);
             group.visible_range = offset..offset + visible_len;
@@ -4678,7 +4743,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                         && last.binding.as_borrowed() == binding
                 });
             if baked_texels.is_some() {
-                baked_starts.push(static_light::NONE);
+                baked_starts.push(static_light::Row::NONE);
             }
             if same_last {
                 let last = groups.last_mut().expect("checked");
@@ -4758,14 +4823,15 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         culled_objects,
         triangles,
         debug_sources,
-        baked_starts,
+        baked_starts: (baked_starts, lightmaps),
         velocity,
     }
 }
 
-/// The first texel of a drawn instance's baked light, or none. Only LOD 0
-/// of a static, unskinned, opaque metallic-roughness renderer bakes, and
-/// only while its vertex count matches the bake's entry.
+/// The first texel of a drawn instance's baked light, or none, and its
+/// lightmap when `lightmaps` is given. Only LOD 0 of a static, unskinned,
+/// opaque metallic-roughness renderer bakes, and only while its vertex count
+/// matches the bake's entry.
 fn baked_start(
     span: Option<rot_scene::BakedSpan>,
     texels: u64,
@@ -4773,9 +4839,10 @@ fn baked_start(
     imported: bool,
     base_geometry: bool,
     material: Option<&rot_scene::OpaqueMaterial>,
-) -> u32 {
+    lightmaps: Option<&mut static_light::Lightmaps>,
+) -> static_light::Row {
     let Some(span) = span else {
-        return static_light::NONE;
+        return static_light::Row::NONE;
     };
     let lit = material.is_some_and(|material| {
         matches!(
@@ -4785,19 +4852,34 @@ fn baked_start(
             && material.terrain_layers.is_empty()
     });
     // A missing imported mesh draws as the cube and was never baked.
-    let vertices = match mesh {
-        Some(mesh) => mesh.vertices.len(),
-        None if !imported => builtin_cube().vertices.len(),
-        None => return static_light::NONE,
+    let (vertices, mesh) = match mesh {
+        Some(mesh) => (
+            mesh.vertices.len(),
+            static_light::MeshRef::Shared(Arc::clone(mesh)),
+        ),
+        None if !imported => (builtin_cube().vertices.len(), static_light::MeshRef::Cube),
+        None => return static_light::Row::NONE,
     };
     if !lit
         || !base_geometry
         || vertices != span.vertices as usize
         || u64::from(span.offset) + u64::from(span.vertices) > texels
     {
-        return static_light::NONE;
+        return static_light::Row::NONE;
     }
-    span.offset
+    let map = match (span.lightmap, lightmaps) {
+        (Some(entry), Some(lightmaps))
+            if u64::from(entry.offset) + u64::from(entry.width) * u64::from(entry.height)
+                <= texels =>
+        {
+            lightmaps.add(mesh, entry)
+        }
+        _ => static_light::NONE,
+    };
+    static_light::Row {
+        start: span.offset,
+        map,
+    }
 }
 
 // Built-in primitives resolve to shared engine geometry. The cube stays None so

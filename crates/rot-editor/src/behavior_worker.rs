@@ -6179,6 +6179,7 @@ mod tests {
             shadow_distance: None,
             wind: None,
             baked_lighting: None,
+            lightmap_texels_per_metre: None,
             physics_materials: Default::default(),
         };
         let mut light_obj = ObjectNode {

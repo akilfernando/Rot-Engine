@@ -58,6 +58,10 @@ struct Traced {
     renderers: Vec<BakedRenderer>,
     inputs: String,
     vertices: usize,
+    /// Lightmap texels, and receiving renderers left per-vertex.
+    texels: u64,
+    per_vertex: usize,
+    texels_per_metre: u32,
     seconds: f64,
 }
 
@@ -125,6 +129,8 @@ struct Checked {
     inputs: String,
     mismatched: Vec<String>,
     stale_volumes: bool,
+    /// The lightmap texels a bake would write now.
+    texels: u64,
 }
 
 /// Whether the scene has a Light Probe Volume with a bake to check.
@@ -181,22 +187,53 @@ fn trace(
         textures,
         &|id| terrains.contains(id),
         &mut digests.lock().unwrap_or_else(PoisonError::into_inner),
+        scene.texels_per_metre(),
     );
     let vertices = collected.receiving_vertices();
     if vertices == 0 {
         return Err(Text::BakeLightingNone.plain().into());
     }
-    total.store(vertices, Ordering::Relaxed);
+    let lightmaps = collected.lightmaps();
+    if lightmaps.texels > rot_scene::baked_lighting::MAX_LIGHTMAP_TEXELS {
+        return Err(too_large(lightmaps.texels));
+    }
+    total.store(collected.work(&lightmaps), Ordering::Relaxed);
     let baked = collected
-        .bake(threads(), cancel, done)
+        .bake(lightmaps, threads(), cancel, done)
         .map_err(|_| Text::BakeLightingCancelled.plain().to_owned())?;
     Ok(Traced {
         hdr: baked.hdr,
         renderers: baked.renderers,
         inputs: baked.inputs,
         vertices: baked.vertices,
+        texels: baked.texels,
+        per_vertex: baked.per_vertex,
+        texels_per_metre: baked.texels_per_metre,
         seconds: start.elapsed().as_secs_f64(),
     })
+}
+
+/// A number with thousands separated by commas.
+pub(super) fn grouped(value: u64) -> String {
+    let digits = value.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+fn too_large(texels: u64) -> String {
+    Text::BakeLightingTooLarge
+        .plain()
+        .replace("{texels}", &grouped(texels))
+        .replace(
+            "{limit}",
+            &grouped(rot_scene::baked_lighting::MAX_LIGHTMAP_TEXELS),
+        )
 }
 
 /// What a bake of `scene` would read now, the stored entries whose meshes
@@ -218,7 +255,9 @@ fn check(
         textures,
         &|id| terrains.contains(id),
         &mut digests,
+        scene.texels_per_metre(),
     );
+    let texels = collected.lightmaps().texels;
     let world = scene.world_matrices().ok()?;
     let stale_volumes = scene.objects.iter().zip(&world).any(|(object, world)| {
         object
@@ -245,6 +284,7 @@ fn check(
                 .collect()
         }),
         stale_volumes,
+        texels,
     };
     drop(collected);
     digests.trim();
@@ -594,6 +634,9 @@ impl ComponentWorkspace {
                         "source": published.source,
                         "renderers": traced.renderers.len(),
                         "vertices": traced.vertices,
+                        "texels_per_metre": traced.texels_per_metre,
+                        "lightmap_texels": traced.texels,
+                        "per_vertex_renderers": traced.per_vertex,
                         "seconds": (traced.seconds * 100.0).round() / 100.0,
                         "changed": revision != pin.revision,
                     }))
@@ -665,10 +708,19 @@ impl ComponentWorkspace {
         if self.session.revision() != pin.revision {
             return Err(fail("stale_revision", Text::BakeLightingChanged.plain()));
         }
+        let lightmaps = traced
+            .renderers
+            .iter()
+            .any(|renderer| renderer.lightmap.is_some());
         let baked = BakedLighting {
             texture: published.id.clone(),
             inputs: traced.inputs.clone(),
             renderers: traced.renderers.clone(),
+            layout: if lightmaps {
+                rot_render::lightmap_layout::LAYOUT_VERSION
+            } else {
+                0
+            },
         };
         let next = self
             .session
@@ -702,7 +754,8 @@ impl ComponentWorkspace {
                 let message = Text::BakeLightingDone
                     .plain()
                     .replace("{renderers}", &traced.renderers.len().to_string())
-                    .replace("{vertices}", &traced.vertices.to_string());
+                    .replace("{texels}", &grouped(traced.texels))
+                    .replace("{per_vertex}", &traced.per_vertex.to_string());
                 self.console
                     .push(Level::Info, Text::BakeLightingSource.plain(), message);
             }

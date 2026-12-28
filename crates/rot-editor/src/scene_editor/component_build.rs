@@ -3121,7 +3121,9 @@ f 1 2 3
                 mesh: "0123456789abcdef".into(),
                 vertices: 24,
                 offset: 0,
+                lightmap: None,
             }],
+            layout: 0,
         });
         let path = root.join("scene.json");
         scene.save_new(&path).unwrap();

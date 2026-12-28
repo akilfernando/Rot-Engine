@@ -37,6 +37,10 @@ fn frame(scene: &Value) -> SceneDrawFrame {
 }
 
 fn inputs(scene: &Value) -> String {
+    inputs_at(scene, 8)
+}
+
+fn inputs_at(scene: &Value, texels_per_metre: u32) -> String {
     let frame = frame(scene);
     let (meshes, textures) = (BTreeMap::new(), BTreeMap::new());
     collect(
@@ -45,6 +49,7 @@ fn inputs(scene: &Value) -> String {
         &textures,
         &|_| false,
         &mut MeshDigests::default(),
+        texels_per_metre,
     )
     .inputs()
     .to_owned()
@@ -80,6 +85,11 @@ fn baked_lighting_inputs_follow_static_scenery_lights_and_sky() {
     for (what, scene) in changes {
         assert_ne!(inputs(&scene), hash, "{what} changes the inputs");
     }
+    assert_ne!(
+        inputs_at(&base, 16),
+        hash,
+        "Texels per Metre changes the inputs"
+    );
 }
 
 #[test]
@@ -92,16 +102,23 @@ fn baked_lighting_bake_lists_each_static_renderer_in_texture_order() {
         &textures,
         &|_| false,
         &mut MeshDigests::default(),
+        8,
     );
     assert_eq!(collected.receiving_vertices(), 48);
     let baked = collected
         .bake(
+            collected.lightmaps(),
             NonZeroUsize::new(2).unwrap(),
             &AtomicBool::new(false),
             &AtomicUsize::new(0),
         )
         .unwrap();
     let cube = mesh_digest(rot_scene::builtin_cube());
+    let lightmaps: Vec<_> = baked
+        .renderers
+        .iter()
+        .map(|renderer| renderer.lightmap.expect("a cube has flat charts"))
+        .collect();
     assert_eq!(
         baked.renderers,
         [
@@ -110,15 +127,26 @@ fn baked_lighting_bake_lists_each_static_renderer_in_texture_order() {
                 mesh: cube.clone(),
                 vertices: 24,
                 offset: 0,
+                lightmap: Some(lightmaps[0]),
             },
             BakedRenderer {
                 component: "wall-mesh".into(),
                 mesh: cube,
                 vertices: 24,
                 offset: 24,
+                lightmap: Some(lightmaps[1]),
             },
         ]
     );
+    // The lightmaps follow the vertices, one after the other, laid out for
+    // each piece's size: 8 by 1 by 8 metres, and 0.5 by 3 by 4.
+    assert_eq!(lightmaps[0].offset, 48);
+    assert_eq!(lightmaps[0].density, [64.0, 8.0, 64.0]);
+    assert_eq!(lightmaps[1].density, [4.0, 24.0, 32.0]);
+    let size = |map: &rot_scene::BakedLightmap| u64::from(map.width) * u64::from(map.height);
+    assert_eq!(u64::from(lightmaps[1].offset), 48 + size(&lightmaps[0]));
+    assert_eq!(baked.texels, size(&lightmaps[0]) + size(&lightmaps[1]));
+    assert_eq!((baked.per_vertex, baked.texels_per_metre), (0, 8));
     assert_eq!(baked.inputs, collected.inputs());
     assert_eq!(baked.vertices, 48);
     let texture = rot_assets::decode_texture_source(
@@ -127,7 +155,11 @@ fn baked_lighting_bake_lists_each_static_renderer_in_texture_order() {
         rot_assets::TextureRole::BaseColor,
     )
     .unwrap();
-    assert_eq!((texture.mips[0].width, texture.mips[0].height), (48, 1));
+    let total = 48 + baked.texels as usize;
+    assert_eq!(
+        (texture.mips[0].width, texture.mips[0].height),
+        (TEXTURE_WIDTH as u32, total.div_ceil(TEXTURE_WIDTH) as u32)
+    );
     // The floor's top face sees the sky; every vertex has some light.
     let light = |texel: usize| {
         let bytes = &texture.mips[0].bytes[texel * 8..texel * 8 + 6];
@@ -138,12 +170,20 @@ fn baked_lighting_bake_lists_each_static_renderer_in_texture_order() {
         )
     };
     assert!((0..48).any(|texel| light(texel).max_element() > 0.05));
+    // So does the middle of the floor's lightmap: every texel of a chart
+    // that a triangle touches was traced or filled from its neighbours.
+    let floor = lightmaps[0];
+    let charted = (0..size(&floor) as usize)
+        .filter(|&texel| light(floor.offset as usize + texel).max_element() > 0.05)
+        .count();
+    assert!(charted * 2 > size(&floor) as usize, "{charted} lit texels");
 
     // An entry whose mesh changed its vertex count is reported.
     let mut stored = rot_scene::BakedLighting {
         texture: "light".into(),
         inputs: baked.inputs.clone(),
         renderers: baked.renderers.clone(),
+        layout: 0,
     };
     assert!(collected.mismatched(&stored).is_empty());
     stored.renderers[1].vertices = 8;
@@ -249,9 +289,15 @@ fn baked_lighting_sample_bake_times() {
             &textures,
             &|_| false,
             &mut MeshDigests::default(),
+            scene.texels_per_metre(),
         );
         let baked = collected
-            .bake(threads, &AtomicBool::new(false), &AtomicUsize::new(0))
+            .bake(
+                collected.lightmaps(),
+                threads,
+                &AtomicBool::new(false),
+                &AtomicUsize::new(0),
+            )
             .unwrap();
         eprintln!(
             "{folder}: {} renderers, {} vertices ({} moved out, {} filled), {threads} threads, {:.3} s",

@@ -1,48 +1,208 @@
-//! Baked indirect light on static scenery: per-view, per-instance first
-//! texels and the bake's values, read by the vertex stage.
+//! Baked indirect light on static scenery: per-view, per-instance rows and
+//! the bake's values. The vertex stage reads each vertex's baked value or
+//! lightmap coordinate; the fragment stage blends lightmap texels.
 //!
 //! The rows buffer is `array<u32>`: row 0 is 1 when the view draws a bake,
-//! then one row per instance, the texel of its first vertex or [`NONE`].
-//! The values buffer is the bake texture's RGBA16F texels, two words each.
+//! then two rows per instance: the texel of its first vertex or [`NONE`],
+//! and the row of its lightmap or [`NONE`]. A lightmap's rows hold its first
+//! texel, its width and height as two 16-bit halves, then two `f32` words
+//! per vertex: its lightmap coordinate in texels, or [`NONE`] where the
+//! vertex keeps its per-vertex value. The values buffer is the bake
+//! texture's RGBA16F texels, two words each.
 use super::occlusion;
-use std::sync::Arc;
+use crate::lightmap_layout;
+use std::{collections::HashMap, sync::Arc};
 
 /// An instance without baked light.
 pub(super) const NONE: u32 = u32::MAX;
 const ROW_BYTES: u64 = size_of::<u32>() as u64;
 
-/// A frame's bake: its texture and each instance's first texel.
+/// One drawn instance's bake: its first texel and its lightmap, by index
+/// into [`Plan`]'s lightmaps, or [`NONE`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Row {
+    pub start: u32,
+    pub map: u32,
+}
+
+impl Row {
+    pub(super) const NONE: Self = Self {
+        start: NONE,
+        map: NONE,
+    };
+}
+
+/// A mesh a lightmap was laid out on.
+#[derive(Clone, Debug)]
+pub(super) enum MeshRef {
+    Shared(Arc<rot_assets::Mesh>),
+    Cube,
+}
+
+impl MeshRef {
+    fn mesh(&self) -> &rot_assets::Mesh {
+        match self {
+            Self::Shared(mesh) => mesh,
+            Self::Cube => rot_scene::builtin_cube(),
+        }
+    }
+
+    fn key(&self) -> usize {
+        self.mesh() as *const rot_assets::Mesh as usize
+    }
+}
+
+/// One renderer's lightmap as the frame draws it.
+#[derive(Clone, Debug)]
+pub(super) struct Lightmap {
+    pub mesh: MeshRef,
+    pub entry: rot_scene::BakedLightmap,
+}
+
+/// Lightmaps of one frame's instances, each once.
+#[derive(Default)]
+pub(super) struct Lightmaps {
+    maps: Vec<Lightmap>,
+    index: HashMap<(usize, u32), u32>,
+}
+
+impl Lightmaps {
+    /// The index of a renderer's lightmap.
+    pub(super) fn add(&mut self, mesh: MeshRef, entry: rot_scene::BakedLightmap) -> u32 {
+        let key = (mesh.key(), entry.offset);
+        *self.index.entry(key).or_insert_with(|| {
+            self.maps.push(Lightmap { mesh, entry });
+            (self.maps.len() - 1) as u32
+        })
+    }
+}
+
+/// A frame's bake: its texture, each instance's rows and its lightmaps.
 #[derive(Default)]
 pub(super) struct Plan {
     texture: Option<Arc<rot_assets::Texture>>,
-    starts: Vec<u32>,
+    rows: Vec<Row>,
+    lightmaps: Vec<Lightmap>,
 }
 
 impl Plan {
-    /// `starts` holds one entry per instance, in draw order.
-    pub(super) fn new(texture: Option<Arc<rot_assets::Texture>>, starts: Vec<u32>) -> Self {
-        if texture.is_none() || starts.iter().all(|&start| start == NONE) {
+    /// `rows` holds one entry per instance, in draw order.
+    pub(super) fn new(
+        texture: Option<Arc<rot_assets::Texture>>,
+        rows: Vec<Row>,
+        lightmaps: Lightmaps,
+    ) -> Self {
+        if texture.is_none() || rows.iter().all(|row| row.start == NONE) {
             return Self::default();
         }
-        Self { texture, starts }
+        Self {
+            texture,
+            rows,
+            lightmaps: lightmaps.maps,
+        }
     }
 
     pub(super) fn is_empty(&self) -> bool {
         self.texture.is_none()
     }
 
-    /// The header, one row per instance, then copies for occlusion's
-    /// appended instances.
-    fn rows(&self, appended_sources: &[u32], total_instances: usize, rows: &mut Vec<u32>) {
+    /// The header, two rows per instance, copies for occlusion's appended
+    /// instances, then each lightmap's rows. `coords` holds each lightmap's
+    /// coordinate rows, or None where it draws per-vertex.
+    fn rows(
+        &self,
+        appended_sources: &[u32],
+        total_instances: usize,
+        coords: &[Option<Arc<Coords>>],
+        rows: &mut Vec<u32>,
+    ) {
         rows.clear();
-        rows.reserve(1 + total_instances);
+        rows.reserve(1 + 2 * total_instances);
         rows.push(1);
-        rows.extend_from_slice(&self.starts);
-        rows.resize(1 + total_instances - appended_sources.len(), NONE);
-        for &source in appended_sources {
-            rows.push(rows[1 + source as usize]);
+        let mut at = (1 + 2 * total_instances) as u32;
+        let starts: Vec<u32> = coords
+            .iter()
+            .map(|coords| {
+                coords.as_ref().map_or(NONE, |coords| {
+                    let start = at;
+                    at += 2 + coords.words.len() as u32;
+                    start
+                })
+            })
+            .collect();
+        for row in &self.rows {
+            let map = starts.get(row.map as usize).copied().unwrap_or(NONE);
+            rows.extend_from_slice(&[row.start, if row.start == NONE { NONE } else { map }]);
         }
-        debug_assert_eq!(rows.len(), 1 + total_instances);
+        rows.resize(1 + 2 * (total_instances - appended_sources.len()), NONE);
+        for &source in appended_sources {
+            let at = 1 + 2 * source as usize;
+            rows.extend_from_slice(&[rows[at], rows[at + 1]]);
+        }
+        debug_assert_eq!(rows.len(), 1 + 2 * total_instances);
+        for (map, coords) in self.lightmaps.iter().zip(coords) {
+            if let Some(coords) = coords {
+                let entry = map.entry;
+                rows.extend_from_slice(&[entry.offset, entry.width | entry.height << 16]);
+                rows.extend_from_slice(&coords.words);
+            }
+        }
+    }
+}
+
+/// A lightmap's coordinate rows, two words per vertex.
+pub(super) struct Coords {
+    words: Vec<u32>,
+}
+
+/// Lay out a renderer's lightmap again from its mesh and density. None when
+/// the layout no longer has the stored size: that renderer draws per-vertex.
+fn coords(map: &Lightmap) -> Option<Coords> {
+    let entry = map.entry;
+    let layout = lightmap_layout::layout(map.mesh.mesh(), entry.density).ok()?;
+    if layout.width != entry.width || layout.height != entry.height {
+        return None;
+    }
+    let mut words = Vec::with_capacity(2 * layout.coords.len());
+    for coord in &layout.coords {
+        match coord {
+            Some([x, y]) => words.extend_from_slice(&[x.to_bits(), y.to_bits()]),
+            None => words.extend_from_slice(&[NONE, NONE]),
+        }
+    }
+    Some(Coords { words })
+}
+
+/// Lightmap layouts already made, kept while their meshes are alive.
+#[derive(Default)]
+struct CoordCache(HashMap<(usize, [u32; 5]), (MeshRef, Option<Arc<Coords>>)>);
+
+impl CoordCache {
+    fn get(&mut self, map: &Lightmap) -> Option<Arc<Coords>> {
+        let entry = map.entry;
+        let key = (
+            map.mesh.key(),
+            [
+                entry.density[0].to_bits(),
+                entry.density[1].to_bits(),
+                entry.density[2].to_bits(),
+                entry.width,
+                entry.height,
+            ],
+        );
+        self.0
+            .entry(key)
+            .or_insert_with(|| (map.mesh.clone(), coords(map).map(Arc::new)))
+            .1
+            .clone()
+    }
+
+    /// Forget meshes nothing else holds.
+    fn trim(&mut self) {
+        self.0.retain(|_, (mesh, _)| match mesh {
+            MeshRef::Shared(mesh) => Arc::strong_count(mesh) > 1,
+            MeshRef::Cube => true,
+        });
     }
 }
 
@@ -52,6 +212,7 @@ pub(super) struct View {
     values: Option<(wgpu::Buffer, Arc<rot_assets::Texture>)>,
     uploaded: Vec<u32>,
     scratch: Vec<u32>,
+    cache: CoordCache,
     pub(super) enabled: bool,
 }
 
@@ -64,6 +225,7 @@ impl View {
             values: None,
             uploaded: Vec::new(),
             scratch: Vec::new(),
+            cache: CoordCache::default(),
             enabled: false,
         }
     }
@@ -82,6 +244,7 @@ impl View {
     pub(super) fn disable(&mut self) -> bool {
         self.enabled = false;
         self.uploaded.clear();
+        self.cache.trim();
         let rows = self.rows.take().is_some();
         let values = self.values.take().is_some();
         rows || values
@@ -104,7 +267,21 @@ impl View {
         let max = limits
             .max_buffer_size
             .min(limits.max_storage_buffer_binding_size);
-        let rows = 1 + total_instances;
+        if self.cache.0.len() > 2 * plan.lightmaps.len() + 16 {
+            self.cache.trim();
+        }
+        let coords: Vec<_> = plan
+            .lightmaps
+            .iter()
+            .map(|map| self.cache.get(map))
+            .collect();
+        let rows = 1
+            + 2 * total_instances
+            + coords
+                .iter()
+                .flatten()
+                .map(|coords| 2 + coords.words.len())
+                .sum::<usize>();
         if texture.format != rot_assets::TextureFormat::Rgba16Float
             || values.is_empty()
             || values.len() as u64 > max
@@ -124,7 +301,7 @@ impl View {
         {
             let allocation = rows.next_power_of_two().min((max / ROW_BYTES) as usize);
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("baked lighting first texel per instance"),
+                label: Some("baked lighting rows per instance and lightmap"),
                 size: allocation as u64 * ROW_BYTES,
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
@@ -150,6 +327,7 @@ impl View {
         plan.rows(
             &color_ranges.appended_sources,
             total_instances,
+            &coords,
             &mut self.scratch,
         );
         if self.uploaded != self.scratch {
@@ -181,15 +359,71 @@ mod tests {
 
     #[test]
     fn baked_lighting_rows_hold_a_header_each_instance_and_appended_copies() {
-        let plan = Plan::new(Some(texture()), vec![NONE, 24, 0]);
+        let row = |start, map| Row { start, map };
+        let entry = rot_scene::BakedLightmap {
+            offset: 48,
+            width: 30,
+            height: 22,
+            density: [4.0; 3],
+        };
+        let mut lightmaps = Lightmaps::default();
+        assert_eq!(lightmaps.add(MeshRef::Cube, entry), 0);
+        assert_eq!(lightmaps.add(MeshRef::Cube, entry), 0, "one per renderer");
+        let plan = Plan::new(
+            Some(texture()),
+            vec![Row::NONE, row(24, NONE), row(0, 0)],
+            lightmaps,
+        );
+        let coords = Arc::new(Coords {
+            words: vec![1.5f32.to_bits(), 2.5f32.to_bits(), NONE, NONE],
+        });
         let mut rows = Vec::new();
-        plan.rows(&[1], 4, &mut rows);
-        assert_eq!(rows, [1, NONE, 24, 0, 24]);
-        // Shadow-only rows past the drawn ones have none.
-        plan.rows(&[], 5, &mut rows);
-        assert_eq!(rows, [1, NONE, 24, 0, NONE, NONE]);
-        assert!(Plan::new(Some(texture()), vec![NONE, NONE]).is_empty());
-        assert!(Plan::new(None, vec![0]).is_empty());
+        plan.rows(&[2], 4, &[Some(Arc::clone(&coords))], &mut rows);
+        let map = 1 + 2 * 4;
+        assert_eq!(
+            rows[..map],
+            [1, NONE, NONE, 24, NONE, 0, map as u32, 0, map as u32]
+        );
+        assert_eq!(rows[map..map + 2], [48, 30 | 22 << 16]);
+        assert_eq!(rows[map + 2..], coords.words);
+        // Shadow-only rows past the drawn ones have none; a lightmap that no
+        // longer lays out draws per-vertex.
+        plan.rows(&[], 4, &[None], &mut rows);
+        assert_eq!(rows, [1, NONE, NONE, 24, NONE, 0, NONE, NONE, NONE]);
+        assert!(Plan::new(Some(texture()), vec![Row::NONE; 2], Lightmaps::default()).is_empty());
+        assert!(Plan::new(None, vec![row(0, NONE)], Lightmaps::default()).is_empty());
+    }
+
+    #[test]
+    fn baked_lighting_lays_a_lightmap_out_again_only_at_its_stored_size() {
+        let density =
+            crate::lightmap_layout::density(glam::Mat4::from_scale(glam::Vec3::splat(2.0)), 4.0);
+        let layout = crate::lightmap_layout::layout(rot_scene::builtin_cube(), density).unwrap();
+        let mut entry = rot_scene::BakedLightmap {
+            offset: 24,
+            width: layout.width,
+            height: layout.height,
+            density,
+        };
+        let mut cache = CoordCache::default();
+        let coords = cache
+            .get(&Lightmap {
+                mesh: MeshRef::Cube,
+                entry,
+            })
+            .expect("the same layout");
+        assert_eq!(coords.words.len(), 2 * 24);
+        assert_eq!(
+            f32::from_bits(coords.words[0]),
+            layout.coords[0].unwrap()[0]
+        );
+        entry.width += 1;
+        assert!(cache
+            .get(&Lightmap {
+                mesh: MeshRef::Cube,
+                entry,
+            })
+            .is_none());
     }
 
     #[test]
@@ -223,6 +457,7 @@ mod tests {
             mesh: "0123456789abcdef".into(),
             vertices,
             offset,
+            lightmap: None,
         };
         let baked = BakedLighting {
             texture: "light".into(),
@@ -233,6 +468,7 @@ mod tests {
                 entry("changed-mesh", 8, 24),
                 entry("unlit-mesh", 24, 32),
             ],
+            layout: 0,
         };
         let mut rows = StaticRowsBuilder::new(Some(&baked));
         rows.set(0, "kept-mesh");
@@ -268,8 +504,13 @@ mod tests {
             .iter()
             .map(|group| group.instances.len())
             .sum();
-        assert_eq!(prepared.baked_starts.len(), instances);
-        let mut starts = prepared.baked_starts.clone();
+        assert_eq!(prepared.baked_starts.0.len(), instances);
+        let mut starts: Vec<u32> = prepared
+            .baked_starts
+            .0
+            .iter()
+            .map(|row| row.start)
+            .collect();
         starts.sort_unstable();
         // Only the matching entry draws its bake; the changed one, the
         // moving object and the unlit one keep real-time light.
@@ -287,6 +528,6 @@ mod tests {
             [0., 0., 1., 0.],
             false,
         );
-        assert!(prepared.baked_starts.is_empty());
+        assert!(prepared.baked_starts.0.is_empty());
     }
 }
