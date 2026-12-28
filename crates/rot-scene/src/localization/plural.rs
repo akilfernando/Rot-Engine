@@ -46,6 +46,15 @@ pub const PLURAL_LANGUAGES: &[&str] = &[
     "sv", "th", "tr", "uk", "vi", "zh",
 ];
 
+/// Whether a Portuguese region follows `pt-PT`: CLDR 49 parentLocales
+/// resolves these regions through it. Others follow Brazilian Portuguese.
+pub(super) fn portuguese_like_portugal(region: Option<&str>) -> bool {
+    matches!(
+        region,
+        Some("PT" | "AO" | "CH" | "CV" | "FR" | "GQ" | "GW" | "LU" | "MO" | "MZ" | "ST" | "TL")
+    )
+}
+
 /// The category of a whole number in a language, given as a tag or a column
 /// name. Negative numbers use their size, as CLDR does.
 pub fn category(language: &str, number: i64) -> PluralCategory {
@@ -82,25 +91,7 @@ pub fn category(language: &str, number: i64) -> PluralCategory {
         "pt" => match i {
             1 => One,
             // CLDR 49 parentLocales resolves these regions through pt-PT.
-            0 if !matches!(
-                tag.region.as_deref(),
-                Some(
-                    "PT" | "AO"
-                        | "CH"
-                        | "CV"
-                        | "FR"
-                        | "GQ"
-                        | "GW"
-                        | "LU"
-                        | "MO"
-                        | "MZ"
-                        | "ST"
-                        | "TL"
-                )
-            ) =>
-            {
-                One
-            }
+            0 if !portuguese_like_portugal(tag.region.as_deref()) => One,
             _ if million => Many,
             _ => Other,
         },

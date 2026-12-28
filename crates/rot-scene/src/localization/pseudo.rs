@@ -89,6 +89,9 @@ fn write_parts(out: &mut String, parts: &[Part<'_>], in_form: bool) {
             Part::Value(name) => {
                 let _ = write!(out, "{{{name}}}");
             }
+            Part::Styled { name, style } => {
+                let _ = write!(out, "{{{name}, {}}}", style.name());
+            }
             Part::Plural { name, forms } => {
                 let _ = write!(out, "{{{name}, plural,");
                 for (selector, form) in forms {
@@ -208,6 +211,8 @@ mod tests {
             ),
             "[{x}~~ #~ 3 å~]"
         );
+        // A style in a place is kept.
+        assert_eq!(lengthen("{score, number} pts"), "[{score, number} pťš~~]");
     }
 
     #[test]

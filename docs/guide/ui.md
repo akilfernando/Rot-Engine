@@ -258,8 +258,12 @@ the Text's component and where the mistake is. Write `&lt;` for a literal
 a Bold Font, bold text draws in the Text's own font; without an Italic
 Font, italic text is the Text's font slanted. A Localization Key's string
 reads the same tags. Values a script gives with `set_values`, such as a
-player's name, are always drawn as typed and never read as tags. Rich Text
-is off by default, so a `<` in an older Text stays a character.
+player's name, are always drawn as typed and never read as tags. Text a
+script builds itself is read as tags, so a script that puts a typed name
+into `set_text` passes it through `host.locale.escape` first:
+`host.locale.escape("<b>Ada</b> & Bo")` gives `&lt;b>Ada&lt;/b> &amp; Bo`,
+which draws as typed. `host.locale.format` does not escape its values.
+Rich Text is off by default, so a `<` in an older Text stays a character.
 
 ## Size a box to its text
 

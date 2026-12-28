@@ -1054,7 +1054,7 @@ Animation,flaw,A save keeps Look At weight but still not Two Bone IK weight,P5B-
 Animation,flaw,"The look-and-stand sample has no clip: the runner model has only Run and Wave and Wave lifts a leg, so nobody has seen Stick to Ground under a playing walk",P5B-252,small,open
 Animation,not verified,"P5B-252 defaults (Look At 70 and 40 degree limits at 240 degrees a second; Stick to Ground reach 0.5 m) are a helper's choice, not tuned by eye",P5B-252,small,open
 Game UI,not verified,"Nobody has typed Rich Text tags by hand or judged a fitted button and a styled line by eye; checks so far are tests and injected events",P5B-253,user,open
-Game UI,left out,"host.locale.format does not escape its values; set_text with its result on a Rich Text reads tags a value carries. set_values escapes them",P5B-253,small,open
+Game UI,left out,"host.locale.format does not escape its values; set_text with its result on a Rich Text reads tags a value carries. set_values escapes them",P5B-253,small,done
 Game UI,left out,"Bold without a Bold Font draws in the regular font: egui cannot thicken a face. Italic without a face is the regular font slanted",P5B-253,small,open
 Game UI,flaw,The Rich Text warning names the Text's component ID rather than its object's name; the painter has no object names,P5B-253,small,open
 Game UI,left out,"Edit Canvas still offers resize handles on a fitted axis; the drag saves a size the fit then overrides",P5B-253,small,open

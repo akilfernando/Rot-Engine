@@ -7,6 +7,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 pub mod format;
 pub mod language;
+pub mod number;
 pub mod plural;
 pub mod pseudo;
 pub use language::{

@@ -199,3 +199,65 @@ fn a_plural_value_that_is_missing_or_not_whole_uses_other() {
     assert_eq!(done.text, "many items");
     assert_eq!(done.problems, ["{count} is not a whole number"]);
 }
+
+#[test]
+fn a_styled_place_writes_the_number_for_the_language() {
+    let say = |template: &str, value: FormatValue, language: &str| {
+        let done = format(template, &values(&[("v", value)]), language);
+        (done.text.into_owned(), done.problems)
+    };
+    let ok = |text: &str| (text.to_owned(), Vec::<String>::new());
+    let nb = |text: &str| ok(&text.replace(' ', "\u{a0}"));
+    assert_eq!(
+        say("{v, number}", FormatValue::Number(1234.5), "en"),
+        ok("1,234.5")
+    );
+    assert_eq!(
+        say("{ v , number }", FormatValue::Number(1234.5), "fr"),
+        nb("1 234,5")
+    );
+    assert_eq!(
+        say("{v, number}", FormatValue::Integer(-1234567), "de"),
+        ok("-1.234.567")
+    );
+    assert_eq!(say("{v, number}", text(" 1234 "), "pl"), ok("1234"));
+    assert_eq!(say("{v, number}", text("12345.5"), "pl"), nb("12 345,5"));
+    assert_eq!(
+        say("{v, percent}", FormatValue::Number(0.45), "fr"),
+        nb("45 %")
+    );
+    assert_eq!(
+        say("{v, duration}", FormatValue::Integer(65), "en"),
+        ok("1:05")
+    );
+    // Inside a plural form, beside `#`, which stays plain.
+    let coins = "{v, plural, one {{v, number} coin} other {{v, number} coins (#)}}";
+    assert_eq!(
+        say(coins, FormatValue::Integer(1234), "en"),
+        ok("1,234 coins (1234)")
+    );
+    assert_eq!(say(coins, FormatValue::Integer(1), "en"), ok("1 coin"));
+    // A plain place prints as before.
+    assert_eq!(say("{v}", FormatValue::Number(1234.5), "fr"), ok("1234.5"));
+    // A value that is not a number, a missing one, and a style typo.
+    assert_eq!(
+        say("{v, number}", text("many"), "en"),
+        ("many".to_owned(), vec!["{v} is not a number".to_owned()])
+    );
+    let done = format("{w, percent}", &FormatValues::new(), "en");
+    assert_eq!(done.text, "{w}");
+    assert_eq!(done.problems, ["no value for {w}"]);
+    for typo in ["{v, numbr}", "{v, Number}", "{v, percent, 2}"] {
+        let done = format(typo, &values(&[("v", FormatValue::Integer(1))]), "en");
+        assert_eq!(done.text, typo);
+        assert_eq!(done.problems.len(), 1, "{typo}");
+    }
+    assert_eq!(
+        check("{v, numbr}"),
+        Err("numbr is not a style; use number, percent or duration".to_owned())
+    );
+    assert_eq!(
+        check("{v, plural}"),
+        Err("write {v, plural, one {# item} other {# items}}".to_owned())
+    );
+}
