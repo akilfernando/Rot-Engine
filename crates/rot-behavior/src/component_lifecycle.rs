@@ -165,7 +165,8 @@ impl Engine {
                         &error.to_string(),
                     )
                 })?
-                .with_devices(runtime.input_bindings(), false),
+                .with_devices(runtime.input_bindings(), false)
+                .with_input_device(runtime.input_device()),
         );
         let queries = self
             .query_invocation_component(

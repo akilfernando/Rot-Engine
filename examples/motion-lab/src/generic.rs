@@ -611,6 +611,7 @@ impl GenericMotionLab {
                                 ActionValue::Keys(keys) => keys.describe(),
                                 ActionValue::Pads(pads) => pads.describe(),
                                 ActionValue::Commands { lines } => lines.join(" · "),
+                                ActionValue::Device { device } => device.id().to_owned(),
                             };
                             ui.label(text);
                         }

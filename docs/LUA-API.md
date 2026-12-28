@@ -81,6 +81,7 @@ Return a table with at least one callback or a `functions` table of functions ot
 | `on_collision_exit(transform, properties, other, host)` | Runs when solid collider contact with `other` ends. |
 | `on_trigger_enter(transform, properties, other, host)` | Runs when a sensor overlap with `other` begins. |
 | `on_trigger_exit(transform, properties, other, host)` | Runs when a sensor overlap with `other` ends. |
+| `on_input_device_changed(transform, properties, device, host)` | Runs once on each active script when the player picks up the other device; `device` is `"keyboard"` or `"gamepad"`, as `host.input_device()` returns. Runs after `host.on` input events, before `on_update`, and also while the game is paused by its menu. See [Device in use](#device-in-use). |
 | `on_particle_hit(transform, properties, hit, host)` | Runs on scripts on a Particle System's object for each hit of one of its particles on a solid collider. `hit` is `{position, normal, object, object_id}`. See [Particle System](#particle-system). |
 | `on_save()` | Runs when `host.save.objects` saves this script's object; returns a table to save, or nil. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
 | `on_load(transform, properties, data, host)` | Runs at the start of the tick after `host.save.restore` with the table `on_save` returned. |
@@ -433,6 +434,7 @@ The editor steps for actions, bindings and rebinding are on the
 | `host.key_pressed(name)` | Returns `true` in the tick the key went down. A tap shorter than a tick reports both pressed and released with the key not held. |
 | `host.key_released(name)` | Returns `true` in the tick the key went up. A key held across a scene change or a loss of window focus reports no release. |
 | `host.gamepad_connected()` | Returns whether a gamepad is connected. Play Checks and other device-free runs return false. |
+| `host.input_device([slot])` | Returns the device the player last used: `"keyboard"` for the keyboard and mouse, or `"gamepad"`. With a gamepad slot from 1 to 4 it returns `"gamepad"` while a pad holds that slot and `nil` while none does. See [Device in use](#device-in-use). |
 | `host.gamepad_count()` | Returns how many gamepad slots hold a pad, from 0 to 4. A run with no device returns 0; recorded input and Play Checks return what was recorded. |
 | `host.gamepad(n)` | Returns the Gamepad for slot `n`, from 1 to 4; any other value raises an error that names the range. A pad takes the lowest free slot when it connects and keeps it until it disconnects, so player 2 stays player 2 when player 1's pad leaves. Use it for a game with several players on one machine: `host.button` and the other existing calls read the keyboard, the mouse and the first pad only. A handle reads the current tick whenever it is used. |
 | `host.bindings(action)` | Returns the active source IDs in a 1-based array. Examples include `key:space`, `negative:a`, `mouse:x`, and `gamepad:south`. Authored Button slots start with keys, mouse buttons, then gamepad buttons. Axis slots start with negative keys, then positive keys, the mouse axis, and the gamepad axis. |
@@ -475,6 +477,39 @@ input itself doesn't activate the newly bound action. Escape cancels
 capture and releases Game input. Accepted rebindings persist in save data
 and are restored for actions that still match their authored definitions.
 `host.reset_bindings()` restores and saves the authored controls.
+
+### Device in use
+
+`host.input_device()` starts as `"keyboard"` and follows the player:
+
+| To select | The player |
+| --- | --- |
+| `"keyboard"` | Presses any key or mouse button, moves the mouse 24 pixels or more from where it was within 30 ticks, or turns the wheel half a notch or more. |
+| `"gamepad"` | Presses any button of the first pad, or pushes a stick or trigger past the project's Gamepad Dead Zone, or past 0.15 when the dead zone is smaller. |
+
+A key or button counts whether an Input Action uses it or not, and also when
+a Canvas menu took it. Connecting a pad, letting go of a control, a drifting
+stick inside the dead zone and a bumped mouse change nothing. Sticks are
+measured as a circle. The device stays across scene changes, and stays
+`"gamepad"` when the pad disconnects until the keyboard or mouse is used.
+
+The device is that of the main player, who has the keyboard, the mouse and
+the first pad, as `host.button` does. In a game for several pads,
+`host.input_device(slot)` is the device of the player in that slot, which can
+only be a gamepad.
+
+```lua
+return {
+  on_input_device_changed = function(transform, properties, device, host)
+    host.log("Now using the " .. device)
+  end,
+}
+```
+
+The device is part of each tick's input. While it is a gamepad the frame
+carries `"$device": {"type": "device", "device": "gamepad"}`, which
+recordings and Play Checks keep; a frame without the entry means
+`"keyboard"`. In a network game each player's own game has its own device.
 
 ### Several gamepads
 

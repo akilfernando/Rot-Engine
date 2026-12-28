@@ -11,6 +11,8 @@ mod pads;
 pub use pads::*;
 mod commands;
 pub use commands::*;
+mod device;
+pub use device::*;
 mod rebinding;
 pub use rebinding::*;
 mod project_actions;
@@ -23,6 +25,8 @@ mod axis2d_tests;
 mod commands_tests;
 #[cfg(test)]
 mod control_set_tests;
+#[cfg(test)]
+mod device_tests;
 #[cfg(test)]
 mod pads_tests;
 #[cfg(test)]
@@ -563,6 +567,10 @@ pub enum ActionValue {
     Commands {
         lines: Vec<String>,
     },
+    /// The device in use, only under [`DEVICE_ID`] in a frame.
+    Device {
+        device: InputDevice,
+    },
 }
 
 impl ActionValue {
@@ -575,13 +583,15 @@ impl ActionValue {
             Self::Keys(keys) => keys.is_empty(),
             Self::Pads(pads) => pads.is_empty(),
             Self::Commands { lines } => lines.is_empty(),
+            // What a frame without the entry means.
+            Self::Device { device } => *device == InputDevice::Keyboard,
         }
     }
 }
 
 /// Whether a frame entry ID is one of the special `$` entries.
 fn is_special_entry(id: &str) -> bool {
-    id == RAW_KEYS_ID || id == PADS_ID || id == COMMANDS_ID
+    id == RAW_KEYS_ID || id == PADS_ID || id == COMMANDS_ID || id == DEVICE_ID
 }
 
 /// The frame entry that carries raw key states. `$` cannot start an action
@@ -711,7 +721,7 @@ impl<'de> Deserialize<'de> for ActionFrame {
                 )
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                if map.size_hint().is_some_and(|count| count > MAX_ACTIONS + 2) {
+                if map.size_hint().is_some_and(|count| count > MAX_ACTIONS + 4) {
                     return Err(A::Error::custom(format_args!(
                         "input frame exceeds {MAX_ACTIONS} actions"
                     )));
@@ -767,6 +777,14 @@ impl ActionFrame {
                     )));
                 };
                 commands::validate(lines)?;
+                continue;
+            }
+            if id == DEVICE_ID {
+                if !matches!(value, ActionValue::Device { .. }) {
+                    return Err(SceneError::Invalid(format!(
+                        "input frame entry '{DEVICE_ID}' must hold the device in use"
+                    )));
+                }
                 continue;
             }
             if id == PADS_ID {
@@ -848,6 +866,10 @@ impl ActionFrame {
                 Some(ActionValue::Commands { lines }) => lines.clone(),
                 _ => Vec::new(),
             },
+            device: match self.0.get(DEVICE_ID) {
+                Some(ActionValue::Device { device }) => *device,
+                _ => InputDevice::default(),
+            },
             pad_readings: Default::default(),
             mouse_position: None,
             mouse_motion: [0.0; 3],
@@ -883,6 +905,8 @@ pub struct ValidatedActionFrame {
     pads: PadStates,
     /// Typed command lines, recorded under [`COMMANDS_ID`] when any.
     commands: Vec<String>,
+    /// The device in use, recorded under [`DEVICE_ID`] while a gamepad.
+    device: InputDevice,
     /// Derived by the runtime per slot, so never serialized.
     pad_readings: Box<[PadReadings; MAX_GAMEPADS]>,
     mouse_position: Option<MousePosition>,
@@ -904,8 +928,10 @@ impl Serialize for ValidatedActionFrame {
         let raw = !self.raw_keys.is_empty();
         let pads = !self.pads.is_empty();
         let commands = !self.commands.is_empty();
+        let device = self.device != InputDevice::default();
+        let entries = [raw, pads, commands, device];
         let mut map = serializer.serialize_map(Some(
-            self.values.len() + usize::from(raw) + usize::from(pads) + usize::from(commands),
+            self.values.len() + entries.iter().filter(|entry| **entry).count(),
         ))?;
         if commands {
             map.serialize_entry(
@@ -914,6 +940,10 @@ impl Serialize for ValidatedActionFrame {
                     lines: self.commands.clone(),
                 },
             )?;
+        }
+        if device {
+            let device = self.device;
+            map.serialize_entry(DEVICE_ID, &ActionValue::Device { device })?;
         }
         if pads {
             map.serialize_entry(PADS_ID, &pads::PadsEntry(&self.pads))?;
@@ -933,6 +963,7 @@ impl PartialEq for ValidatedActionFrame {
         self.values == other.values
             && self.pads == other.pads
             && self.commands == other.commands
+            && self.device == other.device
             && self.mouse_position == other.mouse_position
             && self.gamepad_connected == other.gamepad_connected
             && self.game_screen == other.game_screen
@@ -962,7 +993,23 @@ impl ValidatedActionFrame {
                 },
             );
         }
+        if self.device != InputDevice::default() {
+            let device = self.device;
+            values.insert(DEVICE_ID.into(), ActionValue::Device { device });
+        }
         ActionFrame(values)
+    }
+
+    /// The device the player last used.
+    pub fn input_device(&self) -> InputDevice {
+        self.device
+    }
+
+    /// Read another device as in use: for a pass that takes no player input
+    /// and must not change it.
+    pub fn with_input_device(mut self, device: InputDevice) -> Self {
+        self.device = device;
+        self
     }
 
     /// The command lines typed for this tick, in the order they arrived.
@@ -1208,6 +1255,8 @@ pub struct NativeInputFrame {
     pub scroll: f64,
     pub position: Option<MousePosition>,
     pub gamepad: Option<GamepadFrame>,
+    /// What Canvas controls took this frame, for the device in use only.
+    pub menu: MenuInput,
 }
 
 impl NativeInputFrame {
@@ -1243,6 +1292,8 @@ pub struct KeyEventAccumulator {
     raw: KeyStates,
     /// Each gamepad slot, read only through `host.gamepad(n)`.
     pads: [pads::PadLatch; MAX_GAMEPADS],
+    /// Which device the player last used.
+    device: DeviceTracker,
 }
 
 impl KeyEventAccumulator {
@@ -1275,6 +1326,7 @@ impl KeyEventAccumulator {
             candidate: None,
             raw: KeyStates::default(),
             pads,
+            device: DeviceTracker::default(),
         })
     }
 
@@ -1298,6 +1350,7 @@ impl KeyEventAccumulator {
         for (pad, next) in self.pads.iter_mut().zip(&mut next.pads) {
             pad.carry_into(next, self.settings.gamepad_dead_zone);
         }
+        next.device = std::mem::take(&mut self.device);
         *self = next;
     }
 
@@ -1319,6 +1372,11 @@ impl KeyEventAccumulator {
                 }
             }
             return;
+        }
+        let down = self.held.contains(&input)
+            || matches!(input, PhysicalInput::Key(key) if self.raw.held.contains(key));
+        if pressed && !down {
+            self.device.press(input);
         }
         if self.held.contains(&input) == pressed {
             // Unbound keys are never in `held`; their releases land here.
@@ -1386,6 +1444,8 @@ impl KeyEventAccumulator {
         self.mouse_motion(frame.motion[0], frame.motion[1]);
         self.mouse_scroll(frame.scroll);
         self.position = frame.position;
+        self.device
+            .menu(frame.menu, self.settings.gamepad_dead_zone);
         if let Some(gamepad) = &frame.gamepad {
             self.gamepad_frame(gamepad);
         }
@@ -1421,6 +1481,7 @@ impl KeyEventAccumulator {
                     let previous = std::mem::replace(&mut self.gamepad_axes[index], value);
                     let magnitude = value.abs();
                     let dead_zone = self.settings.gamepad_dead_zone;
+                    self.device.axis(axis, &self.gamepad_axes, dead_zone);
                     if self.axes_suppressed[index] {
                         self.axes_suppressed[index] = magnitude > dead_zone;
                         continue;
@@ -1451,12 +1512,18 @@ impl KeyEventAccumulator {
         std::sync::Arc::clone(&self.bindings)
     }
 
+    /// The device the player last used.
+    pub fn input_device(&self) -> InputDevice {
+        self.device.device()
+    }
+
     pub fn take_devices(&mut self) -> InputDevices {
         InputDevices {
             gamepad_connected: self.gamepad_connected,
             binding_change: self.candidate.take(),
             mouse_motion: [0.0; 3],
             game_screen: None,
+            device: None,
         }
     }
 
@@ -1512,6 +1579,7 @@ impl KeyEventAccumulator {
     }
 
     pub fn mouse_motion(&mut self, x: f64, y: f64) {
+        self.device.mouse([x, y], 0.0);
         if x.abs().max(y.abs()) >= 8.0
             && self.offer_capture(BindingSource::MouseAxis(if x.abs() >= y.abs() {
                 MouseAxis::X
@@ -1526,6 +1594,7 @@ impl KeyEventAccumulator {
     }
 
     pub fn mouse_scroll(&mut self, delta: f64) {
+        self.device.mouse([0.0; 2], delta);
         if delta.abs() >= 0.5 && self.offer_capture(BindingSource::MouseAxis(MouseAxis::Scroll)) {
             return;
         }
@@ -1568,11 +1637,14 @@ impl KeyEventAccumulator {
         let raw_keys = self.raw;
         self.raw.pressed = KeySet::default();
         self.raw.released = KeySet::default();
+        let device = self.device.device();
+        self.device.tick();
         ValidatedActionFrame {
             values,
             raw_keys,
             pads,
             commands: Vec::new(),
+            device,
             pad_readings: Default::default(),
             mouse_position: self.position,
             mouse_motion: [x, y, scroll],
@@ -1584,6 +1656,7 @@ impl KeyEventAccumulator {
     }
 
     /// Drop held state, position and pending edges without synthesizing releases.
+    /// The device in use stays: losing the focus is not use of another one.
     pub fn cancel(&mut self) {
         self.held.clear();
         self.raw = KeyStates::default();

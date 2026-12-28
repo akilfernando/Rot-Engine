@@ -1207,7 +1207,9 @@ impl Worker {
             return Err(InputError::NotPlaying);
         }
         let capturing = slot.keys.capture_active();
+        let device = slot.keys.input_device();
         slot.keys.native_frame(frame);
+        let device_changed = slot.keys.input_device() != device;
         self.shared
             .capture_active
             .store(slot.keys.capture_active(), Ordering::Relaxed);
@@ -1218,7 +1220,8 @@ impl Worker {
             return Err(InputError::StaleLease);
         }
         drop(input);
-        if capturing {
+        // A paused game waits for a wake to take either.
+        if capturing || device_changed {
             self.wake();
         }
         Ok(())
@@ -2838,6 +2841,7 @@ fn process(
                 binding_change: None,
                 mouse_motion: [0.0; 3],
                 game_screen: shared.game_screen(),
+                device: None,
             };
             dispatch_game_ui(execution, shared, repaint, input, devices)
         }
@@ -3127,6 +3131,7 @@ fn step(
                 binding_change: slot.keys.take_devices().binding_change,
                 mouse_motion: snapshot.mouse_motion(),
                 game_screen: shared.game_screen(),
+                device: None,
             },
             frame: {
                 let mut frame = snapshot.into_frame();
@@ -3680,6 +3685,33 @@ fn run(
                         &shared,
                         &repaint,
                         rot_scene::game_ui::UiInput::BindingChange,
+                        devices,
+                    );
+                    continue;
+                }
+            }
+            // Prompts in a paused menu follow the player too; a game that
+            // ticks reads the device from its next frame, and so does a
+            // recording once it goes on.
+            if execution.game_paused() && execution.recording.is_none() {
+                let device = shared.input.lock().ok().and_then(|mut input| {
+                    let slot = input.as_mut()?;
+                    slot.synchronize(shared.input_epoch.load(Ordering::SeqCst));
+                    slot.claimed.then(|| slot.keys.input_device())
+                });
+                let current = execution.runtime.as_ref().map(Runtime::input_device);
+                if let Some(device) = device.filter(|device| current != Some(*device)) {
+                    let devices = InputDevices {
+                        gamepad_connected: shared.gamepad_connected.load(Ordering::Relaxed),
+                        game_screen: shared.game_screen(),
+                        device: Some(device),
+                        ..InputDevices::default()
+                    };
+                    pending = dispatch_game_ui(
+                        &mut execution,
+                        &shared,
+                        &repaint,
+                        rot_scene::game_ui::UiInput::DeviceChange,
                         devices,
                     );
                     continue;

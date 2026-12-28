@@ -454,4 +454,7 @@ pub struct InputDevices {
     /// The Game view's size in physical pixels while a window shows it,
     /// for converting between the screen and the world.
     pub game_screen: Option<[u32; 2]>,
+    /// The device in use, for a Canvas event dispatched while the game does
+    /// not tick. `None` keeps the runtime's; a tick reads its frame instead.
+    pub device: Option<super::InputDevice>,
 }

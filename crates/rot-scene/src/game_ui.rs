@@ -977,6 +977,8 @@ pub enum UiInput {
     Scrolled(String, f32),
     Menu,
     BindingChange,
+    /// The player picked up the other device while the game does not tick.
+    DeviceChange,
     CancelCapture,
 }
 

@@ -809,6 +809,8 @@ mod component_ui;
 mod component_animation_events;
 #[path = "component_commands.rs"]
 pub(crate) mod component_commands;
+#[path = "component_input_device.rs"]
+mod component_input_device;
 #[path = "component_net_messages.rs"]
 mod component_net_messages;
 #[path = "component_object_loads.rs"]
@@ -2873,7 +2875,8 @@ impl Engine {
                 .with_devices(
                     Arc::clone(&runtime.input_bindings),
                     runtime.gamepad_connected,
-                ),
+                )
+                .with_input_device(runtime.input_device()),
         );
         self.begin()?;
         self.begin_debug(
@@ -3607,7 +3610,8 @@ impl Engine {
                             &error.to_string(),
                         )
                     })?
-                    .with_devices(Arc::clone(&input_bindings), gamepad_connected),
+                    .with_devices(Arc::clone(&input_bindings), gamepad_connected)
+                    .with_input_device(scene_flow.input_device()),
             );
             self.begin()?;
             self.begin_debug(0, 0, 0, 0, true);
@@ -4349,9 +4353,12 @@ impl Engine {
         ui_event: Option<&rot_scene::game_ui::UiInput>,
     ) -> Result<(), Diagnostic> {
         let calls = script_calls(runtime);
-        let result = self.step_component_pass(runtime, input, mouse_position, devices, ui_event);
+        let device = component_input_device::in_use(runtime, input, devices, ui_event.is_none());
+        let result =
+            self.step_component_pass(runtime, input, mouse_position, devices, device, ui_event);
         settle_calls(runtime, calls, result.is_err());
         if result.is_ok() {
+            runtime.scene_flow.set_input_device(device);
             self.collect_carried(runtime);
         }
         result
@@ -4363,6 +4370,7 @@ impl Engine {
         input: &ActionFrame,
         mouse_position: Option<MousePosition>,
         devices: &InputDevices,
+        device: rot_scene::input::InputDevice,
         ui_event: Option<&rot_scene::game_ui::UiInput>,
     ) -> Result<(), Diagnostic> {
         use crate::system_profile::System;
@@ -4408,7 +4416,8 @@ impl Engine {
             .with_mouse_position(mouse_position)
             .with_mouse_motion(devices.mouse_motion)
             .with_game_screen(devices.game_screen)
-            .with_devices(Arc::clone(&binding_view), devices.gamepad_connected);
+            .with_devices(Arc::clone(&binding_view), devices.gamepad_connected)
+            .with_input_device(device);
         // Processors shape the recorded values once, before control sets.
         taken.apply_processors(actions);
         let validated = Rc::new(interactions.step(
@@ -5139,6 +5148,22 @@ impl Engine {
                 .dispatch_net(|name| component_ui::mark_event_attempt(modules, name, next))
                 .map_err(|error| self.error(error, Phase::Update, DiagnosticCode::Runtime))?;
         }
+        // The player picked up the other device.
+        let mut had_device_writes = false;
+        if device != runtime.input_device() {
+            if let (Some(modules), Some(callback)) = (modules.as_deref_mut(), callback.as_ref()) {
+                had_device_writes = component_input_device::dispatch(
+                    self,
+                    device,
+                    world,
+                    &runtime.authoring,
+                    modules,
+                    callback,
+                    next,
+                    &mut staged_transforms,
+                )?;
+            }
+        }
         // What `host.save.restore` staged reaches its objects' scripts
         // first, after spawned scripts start.
         let mut had_load_writes = false;
@@ -5181,7 +5206,7 @@ impl Engine {
                 )?;
             }
         }
-        had_net_message_writes |= had_load_writes | had_command_writes;
+        had_net_message_writes |= had_load_writes | had_command_writes | had_device_writes;
         if let (Some(event), Some(modules), Some(callback)) =
             (ui_event, modules.as_deref_mut(), callback.as_ref())
         {

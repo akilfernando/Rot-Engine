@@ -107,6 +107,8 @@ pub struct SceneSession {
     quality: Quality,
     /// The player's camera shake setting, 0 to 1.
     shake_scale: f64,
+    /// The device the player last used; a scene change keeps it.
+    input_device: rot_scene::input::InputDevice,
     /// The game window as the host last reported it (`host.window`).
     window: window::WindowSession,
     /// The network session a scene the host chose continues.
@@ -157,6 +159,7 @@ impl SceneSession {
             locale: Arc::default(),
             quality: Quality::default(),
             shake_scale: 1.0,
+            input_device: Default::default(),
             window: Default::default(),
             net: None,
             kept: None,
@@ -423,6 +426,7 @@ impl SceneFlow {
             locale: self.session.locale.clone(),
             quality: self.session.quality,
             shake_scale: self.session.shake_scale,
+            input_device: self.session.input_device,
             window: self.session.window,
             net: None,
             kept: None,
@@ -477,6 +481,14 @@ impl SceneFlow {
 
     pub(super) fn scale(&self) -> f64 {
         self.session.time_scale
+    }
+
+    pub(super) fn input_device(&self) -> rot_scene::input::InputDevice {
+        self.session.input_device
+    }
+
+    pub(super) fn set_input_device(&mut self, device: rot_scene::input::InputDevice) {
+        self.session.input_device = device;
     }
 
     /// The player's camera shake setting, 0 to 1.

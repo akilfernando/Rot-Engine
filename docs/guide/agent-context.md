@@ -81,6 +81,9 @@ document and project access. A discovery topic itself reads no project data.
    `host.gamepad(n)`, use
    `{"$pads":{"type":"pads","2":{"connected":true,"actions":{"move":{"type":"axis2d","x":1,"y":0}}}}}`:
    slots `"1"` to `"4"`, each with the same action values.
+   For a player on the gamepad, add
+   `{"$device":{"type":"device","device":"gamepad"}}` to every frame;
+   without it `host.input_device()` is `"keyboard"`.
 4. Inspect each returned `operation_id` before sending the next frame.
    On completion, match `last_committed_input.tick` to the receipt's
    `operation.committed_input.tick` and the inspected tick. Read the
