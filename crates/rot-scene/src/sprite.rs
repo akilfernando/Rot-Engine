@@ -240,13 +240,17 @@ impl SpriteFrame {
         let mut table = table
             .map(|table| table.as_ref().clone())
             .unwrap_or_default();
+        // An animated tile's entry keeps the frame it shows.
         for (id, order) in orders {
-            let draw = SpriteDraw {
-                uv_transform: None,
-                quad: None,
-                sorting_order: *order,
-            };
-            table.0.insert(id.clone(), draw);
+            table
+                .0
+                .entry(id.clone())
+                .or_insert(SpriteDraw {
+                    uv_transform: None,
+                    quad: None,
+                    sorting_order: 0,
+                })
+                .sorting_order = *order;
         }
         Some(Arc::new(table))
     }

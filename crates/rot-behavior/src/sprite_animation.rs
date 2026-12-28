@@ -6,11 +6,17 @@
 //!
 //! With project Sorting Layers beyond Default, the table also carries every
 //! layered draw's sort key, which the draw plan's table leaves out.
+//!
+//! A Tilemap's animated tiles join the table the same way: each drawn
+//! layer's cells of one animated tile are one draw, built with its first
+//! frame, and the table moves its texture onto the frame game time picks.
+//! Cells, colliders and the scene never change.
 use rot_scene::{
     component_scene::{Component, ComponentScene, ObjectHierarchy},
     sorting_layers::SortingLayers,
     sprite::{SpriteDraw, SpriteFrame, SpriteRenderer},
     sprite_clip::{ClipCursor, Playback},
+    tilemap::AnimatedTile,
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -160,6 +166,19 @@ impl Sprite {
     }
 }
 
+/// One layer's cells of one animated tile in Play.
+#[derive(Clone, Debug)]
+struct TileAnimation {
+    /// The draw's material ID.
+    id: String,
+    sort_key: i32,
+    tile: AnimatedTile,
+    /// The texture transform for each frame.
+    frames: Vec<[f32; 4]>,
+    /// The frame shown now, by position in `frames`.
+    shown: usize,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct SpriteRuntime {
     sprites: BTreeMap<String, Sprite>,
@@ -174,6 +193,10 @@ pub(super) struct SpriteRuntime {
     decals: Vec<(String, i32)>,
     /// The project's Sorting Layers.
     layers: SortingLayers,
+    /// Animated tiles' draws; empty in a scene without any.
+    tiles: Vec<TileAnimation>,
+    /// The game time animated tiles last showed.
+    time: f64,
 }
 
 impl SpriteRuntime {
@@ -217,6 +240,7 @@ impl SpriteRuntime {
         let mut previous = std::mem::take(&mut self.sprites);
         self.tilemaps.clear();
         self.decals.clear();
+        self.tiles.clear();
         for (owner, object) in scene.objects.iter().enumerate() {
             if !hierarchy.effectively_enabled[owner] {
                 continue;
@@ -230,6 +254,22 @@ impl SpriteRuntime {
                                 rot_scene::tilemap::Tilemap::layer_draw_id(&component.id, layer);
                             self.tilemaps.push((id, key));
                         }
+                    }
+                    for (id, layer, item) in tilemap.animated_draws(&component.id) {
+                        let tile = tilemap.animated_tiles[item].clone();
+                        let key = tilemap.layer_sort_key(layer, &self.layers);
+                        if key != 0 {
+                            self.tilemaps.push((id.clone(), key));
+                        }
+                        self.tiles.push(TileAnimation {
+                            id,
+                            sort_key: key,
+                            frames: (0..tile.frames.len())
+                                .map(|frame| tilemap.animated_uv(item, frame))
+                                .collect(),
+                            shown: tile.frame_at(self.time),
+                            tile,
+                        });
                     }
                 }
                 if let Component::Decal(decal) = &component.kind {
@@ -296,9 +336,11 @@ impl SpriteRuntime {
         }
     }
 
-    /// Every changed sprite's cell, beside every sprite's non-zero order.
+    /// Every changed sprite's cell and animated tile's frame, beside every
+    /// sprite's non-zero order.
     fn table(&self) -> Option<Arc<SpriteFrame>> {
-        if !self.sprites.values().any(Sprite::differs) && self.layers.is_default() {
+        let tiles_moved = self.tiles.iter().any(|tile| tile.shown != 0);
+        if !self.sprites.values().any(Sprite::differs) && self.layers.is_default() && !tiles_moved {
             return None;
         }
         let layers = &self.layers;
@@ -321,6 +363,19 @@ impl SpriteRuntime {
                 };
                 (SpriteRenderer::material_id(id), draw)
             })
+            .chain(
+                self.tiles
+                    .iter()
+                    .filter(|tile| tile.shown != 0)
+                    .map(|tile| {
+                        let draw = SpriteDraw {
+                            uv_transform: Some(tile.frames[tile.shown]),
+                            quad: None,
+                            sorting_order: tile.sort_key,
+                        };
+                        (tile.id.clone(), draw)
+                    }),
+            )
             .collect();
         let table = SpriteFrame::with_material_orders(
             SpriteFrame::with_tilemap_orders(Some(Arc::new(SpriteFrame(draws))), &self.tilemaps),
@@ -329,21 +384,31 @@ impl SpriteRuntime {
         table.filter(|table| !table.0.is_empty())
     }
 
-    /// Advance playing sprites by `dt`, then apply this tick's script
-    /// commands. Returns the table to draw, or none when the draw plan's own
-    /// table is right.
+    /// Advance playing sprites by `dt` and show each animated tile's frame
+    /// at game time `time`, then apply this tick's script commands. Returns
+    /// the table to draw, or none when the draw plan's own table is right.
     pub(super) fn advance(
         &mut self,
         scene: &Arc<ComponentScene>,
         hierarchy: &ObjectHierarchy,
         dt: f64,
+        time: f64,
         commands: &[Command],
     ) -> Option<Arc<SpriteFrame>> {
+        self.time = time;
         self.sync(scene, hierarchy);
+        let mut changed = false;
+        for tile in &mut self.tiles {
+            let shown = tile.tile.frame_at(time);
+            changed |= shown != tile.shown;
+            tile.shown = shown;
+        }
         if self.playing == 0 && commands.is_empty() {
+            if changed {
+                self.frame = self.table();
+            }
             return self.frame.clone();
         }
-        let mut changed = false;
         if dt > 0.0 && self.playing != 0 {
             for sprite in self.sprites.values_mut() {
                 changed |= sprite.advance(dt);
@@ -733,3 +798,7 @@ return {
 #[cfg(test)]
 #[path = "sprite_clip_tests.rs"]
 mod clip_tests;
+
+#[cfg(test)]
+#[path = "tilemap_animation_tests.rs"]
+mod tile_tests;

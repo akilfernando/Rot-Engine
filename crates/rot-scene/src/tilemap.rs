@@ -11,6 +11,10 @@ use std::sync::{Arc, Mutex};
 mod rules;
 pub use rules::RuleTile;
 
+#[path = "tilemap_animated.rs"]
+mod animated;
+pub use animated::AnimatedTile;
+
 /// Paints cells of a sheet texture on a grid in the object's XY plane.
 /// Cell (0, 0)'s bottom-left corner is the object's origin; rows count up.
 ///
@@ -41,6 +45,8 @@ pub struct Tilemap {
     /// Named 4 × 4 blocks of the sheet whose cells pick their tile from
     /// their neighbours as they are painted.
     pub rule_tiles: Vec<RuleTile>,
+    /// Tiles that show other sheet tiles in turn wherever they are painted.
+    pub animated_tiles: Vec<AnimatedTile>,
     /// Higher draws over lower, before distance is considered.
     pub sorting_order: i32,
     /// The project Sorting Layer by ID; layers draw before Sorting Order.
@@ -127,6 +133,8 @@ struct TilemapFile {
     one_way_tiles: Vec<u16>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     rule_tiles: Vec<RuleTile>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    animated_tiles: Vec<AnimatedTile>,
     #[serde(skip_serializing_if = "is_zero_order")]
     sorting_order: i32,
     #[serde(skip_serializing_if = "crate::sorting_layers::is_default_layer")]
@@ -162,6 +170,7 @@ impl From<Tilemap> for TilemapFile {
             layers,
             one_way_tiles: map.one_way_tiles,
             rule_tiles: map.rule_tiles,
+            animated_tiles: map.animated_tiles,
             sorting_order: map.sorting_order,
             sorting_layer: map.sorting_layer,
             color: map.color,
@@ -197,6 +206,7 @@ impl TryFrom<TilemapFile> for Tilemap {
             layers,
             one_way_tiles: file.one_way_tiles,
             rule_tiles: file.rule_tiles,
+            animated_tiles: file.animated_tiles,
             sorting_order: file.sorting_order,
             sorting_layer: file.sorting_layer,
             color: file.color,
@@ -216,6 +226,7 @@ impl Default for Tilemap {
             layers: vec![TileLayer::new(TileLayer::FIRST_NAME)],
             one_way_tiles: Vec::new(),
             rule_tiles: Vec::new(),
+            animated_tiles: Vec::new(),
             sorting_order: 0,
             sorting_layer: 0,
             color: [1.0; 4],
@@ -231,16 +242,27 @@ pub struct TileCells(Arc<CellData>);
 #[derive(Debug, Default)]
 struct CellData {
     cells: Vec<u16>,
-    mesh: Mutex<Option<(MeshKey, Option<Arc<Mesh>>)>>,
+    mesh: Mutex<Option<(MeshKey, LayerMeshes)>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct MeshKey {
     columns: u32,
     rows: u32,
     cell_size: u32,
     width: u32,
     height: u32,
+    /// Each animated tile and the frame its cells are built with; empty,
+    /// and not allocated, in a map without animated tiles.
+    animated: Vec<(u16, u16)>,
+}
+
+/// A layer's meshes: its still cells, and the cells of each animated tile
+/// on it by position in `animated_tiles`, built with its first frame.
+#[derive(Clone, Debug, Default)]
+struct LayerMeshes {
+    still: Option<Arc<Mesh>>,
+    animated: Vec<(usize, Arc<Mesh>)>,
 }
 
 impl PartialEq for TileCells {
@@ -451,6 +473,9 @@ impl Tilemap {
         if !self.rule_tiles_valid() {
             return Err(invalid("rule_tiles"));
         }
+        if !self.animated_tiles_valid() {
+            return Err(invalid("animated_tiles"));
+        }
         if !Self::SORTING_ORDER.contains(&self.sorting_order) {
             return Err(invalid("sorting_order"));
         }
@@ -551,30 +576,70 @@ impl Tilemap {
         }
     }
 
-    /// One draw per shown layer with tiles, first to last, under the
-    /// object's pose. Each names its generated mesh and material by
-    /// `layer_draw_id` and carries its sort key.
+    /// The ID the cells of animated tile `item` on a layer draw under: the
+    /// layer's, with `~<item>` after it.
+    pub fn animated_draw_id(component_id: &str, layer: usize, item: usize) -> String {
+        format!("{}~{item}", Self::layer_draw_id(component_id, layer))
+    }
+
+    /// One draw per shown layer with still tiles, first to last, under the
+    /// object's pose, each followed by one draw per animated tile painted
+    /// on that layer. Each names its generated mesh and material by
+    /// `layer_draw_id` or `animated_draw_id` and carries its layer's sort
+    /// key. A map without animated tiles draws one mesh per layer.
     pub fn draws(
         &self,
         object: &crate::component_scene::ObjectNode,
         component_id: &str,
         sorting: &crate::sorting_layers::SortingLayers,
     ) -> Vec<TileDraw> {
+        let draw = |id: String, mesh: Arc<Mesh>, sort_key: i32| {
+            let mut draw =
+                crate::Object::procedural(object.id.clone(), Some(object.name.clone()), None);
+            draw.transform = object.transform.clone();
+            draw.color = [1.0; 4];
+            draw.mesh = Some(id.clone());
+            draw.material = Some(id);
+            TileDraw {
+                object: draw,
+                mesh,
+                sort_key,
+            }
+        };
+        let mut draws = Vec::new();
+        for index in (0..self.layers.len()).filter(|&index| self.layers[index].visible) {
+            let Some(meshes) = self.layer_meshes(index) else {
+                continue;
+            };
+            let sort_key = self.layer_sort_key(index, sorting);
+            if let Some(mesh) = meshes.still {
+                draws.push(draw(
+                    Self::layer_draw_id(component_id, index),
+                    mesh,
+                    sort_key,
+                ));
+            }
+            for (item, mesh) in meshes.animated {
+                let id = Self::animated_draw_id(component_id, index, item);
+                draws.push(draw(id, mesh, sort_key));
+            }
+        }
+        draws
+    }
+
+    /// The animated tiles' draws `draws` makes, as (draw ID, layer, item
+    /// in `animated_tiles`); none in a map without animated tiles.
+    pub fn animated_draws(&self, component_id: &str) -> Vec<(String, usize, usize)> {
+        if self.animated_tiles.is_empty() {
+            return Vec::new();
+        }
         (0..self.layers.len())
             .filter(|&index| self.layers[index].visible)
-            .filter_map(|index| {
-                let mesh = self.layer_mesh(index)?;
-                let id = Self::layer_draw_id(component_id, index);
-                let mut draw =
-                    crate::Object::procedural(object.id.clone(), Some(object.name.clone()), None);
-                draw.transform = object.transform.clone();
-                draw.color = [1.0; 4];
-                draw.mesh = Some(id.clone());
-                draw.material = Some(id);
-                Some(TileDraw {
-                    object: draw,
-                    mesh,
-                    sort_key: self.layer_sort_key(index, sorting),
+            .flat_map(|index| {
+                let meshes = self.layer_meshes(index).unwrap_or_default();
+                meshes.animated.into_iter().map(move |(item, _)| {
+                    let id = Self::animated_draw_id(component_id, index, item);
+                    (id, index, item)
                 })
             })
             .collect()
@@ -600,10 +665,16 @@ impl Tilemap {
         self.layer_mesh(0)
     }
 
-    /// One quad per painted cell of a layer, facing +Z, or none when
-    /// nothing is painted. Built once per set of cells and layout; copies
-    /// of the scene share the result.
+    /// One quad per painted cell of a layer that holds no animated tile,
+    /// facing +Z, or none when there is no such cell. Built once per set of
+    /// cells and layout; copies of the scene share the result.
     pub fn layer_mesh(&self, layer: usize) -> Option<Arc<Mesh>> {
+        self.layer_meshes(layer)?.still
+    }
+
+    /// A layer's still and animated meshes, built once per set of cells,
+    /// layout and animated tiles' first frames.
+    fn layer_meshes(&self, layer: usize) -> Option<LayerMeshes> {
         let cells = self.layers.get(layer)?.cells.clone();
         let key = MeshKey {
             columns: self.columns,
@@ -611,20 +682,55 @@ impl Tilemap {
             cell_size: self.cell_size.to_bits(),
             width: self.width,
             height: self.height,
+            animated: self
+                .animated_tiles
+                .iter()
+                .map(|item| (item.tile, item.frames.first().copied().unwrap_or(item.tile)))
+                .collect(),
         };
         let mut cached = cells.0.mesh.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((built, mesh)) = cached.as_ref() {
+        if let Some((built, meshes)) = cached.as_ref() {
             if *built == key {
-                return mesh.clone();
+                return Some(meshes.clone());
             }
         }
-        let mesh = self.build_mesh(&cells).map(Arc::new);
-        *cached = Some((key, mesh.clone()));
-        mesh
+        let meshes = self.build_meshes(&cells, &key.animated);
+        *cached = Some((key, meshes.clone()));
+        Some(meshes)
     }
 
-    fn build_mesh(&self, cells: &TileCells) -> Option<Mesh> {
-        let painted = cells.as_slice().iter().filter(|&&c| c != 0).count();
+    /// The still mesh of cells holding no animated tile, then one mesh per
+    /// animated tile painted on the layer, its quads sampling its first
+    /// frame. Without animated tiles, one mesh of every painted cell.
+    fn build_meshes(&self, cells: &TileCells, animated: &[(u16, u16)]) -> LayerMeshes {
+        if animated.is_empty() {
+            return LayerMeshes {
+                still: self.build_mesh(cells, Some).map(Arc::new),
+                animated: Vec::new(),
+            };
+        }
+        let still = |cell: u16| (!animated.iter().any(|&(tile, _)| tile == cell)).then_some(cell);
+        LayerMeshes {
+            still: self.build_mesh(cells, still).map(Arc::new),
+            animated: animated
+                .iter()
+                .enumerate()
+                .filter_map(|(item, &(tile, first))| {
+                    let mesh = self.build_mesh(cells, |cell| (cell == tile).then_some(first))?;
+                    Some((item, Arc::new(mesh)))
+                })
+                .collect(),
+        }
+    }
+
+    /// One quad per painted cell `pick` keeps, sampling the sheet tile it
+    /// returns.
+    fn build_mesh(&self, cells: &TileCells, pick: impl Fn(u16) -> Option<u16>) -> Option<Mesh> {
+        let painted = cells
+            .as_slice()
+            .iter()
+            .filter(|&&c| c != 0 && pick(c).is_some())
+            .count();
         if painted == 0 || self.width == 0 {
             return None;
         }
@@ -640,7 +746,10 @@ impl Tilemap {
             if cell == 0 {
                 continue;
             }
-            let tile = (u32::from(cell) - 1).min(columns * rows - 1);
+            let Some(cell) = pick(cell) else {
+                continue;
+            };
+            let tile = (u32::from(cell.max(1)) - 1).min(columns * rows - 1);
             let (column, row) = ((tile % columns) as f32, (tile / columns) as f32);
             let (x, y) = (
                 (index as u32 % self.width) as f32,

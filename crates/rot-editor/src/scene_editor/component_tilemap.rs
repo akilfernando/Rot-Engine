@@ -149,7 +149,7 @@ fn rule_tiles_field(ui: &mut egui::Ui, value: &mut Tilemap) {
 }
 
 /// Texture, sheet grid, cell size, map size, One Way Tiles, Rule Tiles,
-/// Sorting Order and Color. A new map size keeps each painted cell where it
+/// Sorting Order and Color. Animated Tiles are under the Tile Palette. A new map size keeps each painted cell where it
 /// was, on every layer.
 pub(in crate::scene_editor) fn fields(
     ui: &mut egui::Ui,
@@ -197,9 +197,11 @@ pub(in crate::scene_editor) fn fields(
             layer.cells = rot_scene::tilemap::TileCells::new(cleared);
         }
     }
-    // Rule tiles whose block left the sheet go the same way.
+    // Rule tiles whose block left the sheet go the same way, as do
+    // animated tiles and frames past it.
     if sheet_size != (value.columns, value.rows) {
         value.keep_fitting_rule_tiles();
+        value.keep_fitting_animated_tiles();
     }
     // Each layer's Collision is in the Layers list below.
     if value.collides() {

@@ -599,7 +599,7 @@ Networking,Simulate lag and packet loss while testing,Network Simulator,Network 
 2D,Stack several tile layers in one map,Tilemap layers under a Grid,Tile Map layers,common,done,Up to 8 named layers in a Tilemap with order and visible and collision switches (P5B-218)
 2D,Set or clear tiles from script,Tilemap.SetTile,Set Tile,common,done,Tilemap:set_cell and set_cells; not saved with the game (P5B-133)
 2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,done,"Rule Tiles: a 4 × 4 block picked by four neighbours; no inner corners, random or animated tiles (P5B-166)"
-2D,Animate tiles,Animated Tile,,advanced,none,P5B-256 planned
+2D,Animate tiles,Animated Tile,,advanced,done,A Tilemap's animated tiles play frames from game time (P5B-256); one speed a tile and no per-cell offset
 2D,Light sprites with 2D lights,Light 2D,,advanced,none,
 2D,Animate a bone-rigged 2D character,2D Animation (Sprite Skin),,advanced,none,
 2D,Pack sprites into an atlas,Sprite Atlas,,advanced,none,

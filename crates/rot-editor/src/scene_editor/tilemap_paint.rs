@@ -19,6 +19,9 @@ use std::collections::BTreeSet;
 #[path = "tilemap_layers.rs"]
 mod layers;
 
+#[path = "tilemap_animated.rs"]
+mod animated;
+
 /// The most cells one MCP edit may name.
 pub(in crate::scene_editor::component_workspace) const MAX_PAINT_CELLS: usize = 4096;
 /// Rows an inspect page returns stay under this many cells.
@@ -51,6 +54,8 @@ pub(in crate::scene_editor::component_workspace) struct Tool {
     palette: Option<(String, usize, egui::TextureHandle)>,
     /// The layer the brushes paint, by position; kept within the list.
     layer: usize,
+    /// The animated tile the Inspector edits, by position.
+    animated: usize,
 }
 
 impl Default for Tool {
@@ -64,6 +69,7 @@ impl Default for Tool {
             stroke: None,
             palette: None,
             layer: 0,
+            animated: 0,
         }
     }
 }
@@ -396,30 +402,22 @@ impl ComponentWorkspace {
                             ui.horizontal(|ui| {
                                 let first = line as u32 * per_row;
                                 for tile in first + 1..=(first + per_row).min(tiles) {
-                                    let name =
-                                        Text::TilemapTile.plain().replace("{n}", &tile.to_string());
+                                    let name = animated::palette_name(&tilemap, tile as u16);
                                     let selected = self.tile_tool.tile == tile as u16
                                         && self.tile_tool.rule.is_none()
                                         && active == Some(Action::PaintTiles);
                                     let size = egui::Vec2::splat(PALETTE_TILE);
                                     let button = match image {
-                                        Some(texture) => {
-                                            let cell = tile - 1;
-                                            let (u, v) = (
-                                                (cell % columns) as f32 / columns as f32,
-                                                (cell / columns) as f32 / rows as f32,
-                                            );
-                                            let uv = egui::Rect::from_min_size(
-                                                egui::pos2(u, v),
-                                                egui::vec2(1.0 / columns as f32, 1.0 / rows as f32),
-                                            );
-                                            egui::Button::image(
-                                                egui::Image::new((texture, size)).uv(uv),
-                                            )
-                                        }
+                                        Some(texture) => egui::Button::image(
+                                            egui::Image::new((texture, size))
+                                                .uv(animated::tile_uv(&tilemap, tile as u16)),
+                                        ),
                                         None => egui::Button::new(tile.to_string()).min_size(size),
                                     };
                                     let response = ui.add(button.selected(selected));
+                                    if tilemap.animated_tile_of(tile as u16).is_some() {
+                                        animated::paint_animated_mark(ui, response.rect);
+                                    }
                                     response.widget_info(|| {
                                         egui::WidgetInfo::selected(
                                             egui::Role::Button,
@@ -441,6 +439,7 @@ impl ComponentWorkspace {
                     });
             });
         });
+        self.draw_animated_tiles(ui, (&owner, &component), &tilemap, image, available);
         if let Some(action) = command {
             self.command(action);
         }

@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 127 open rows of size `user` in
+This covers all 128 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (109 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (110 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 367 minutes of checks plus
+  grouped so each project is opened once. About 372 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 127 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, D6, G13, G14, O2, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, D6, E6, G13, G14, O2, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -242,6 +242,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Select **Level**. Under **Layers**, click **Decoration**, choose **Paint Tiles**, pick a tile and paint two cells above the ground. Untick the box beside **Decoration**, then tick it again. 2. Press Ctrl+Z until the painted cells are gone. 3. Select **Ramp**, choose **Edit Collider**, drag the top point a little, click the middle of the sloped edge, then choose **Remove Point**. 4. **Play**, run right up the ramp and on past the foreground tiles. **Stop**.
 - Works: The painted cells vanish and return with the Decoration box while the ground stays, and each stroke is one Ctrl+Z. The ramp's outline follows the dragged point, a new point appears where you clicked the edge, and **Remove Point** takes it away. In Play the runner walks up the slope and passes behind the Foreground tiles.
 - Fault: Painting changes another layer, hidden cells still show, the outline does not follow the point, a point cannot be added or removed, or the runner falls through the ramp or draws in front of the foreground.
+
+### E6. 2D — Nobody has set up an animated tile by hand or watched one play; the Inspector path was driven by in-process clicks and ui_drive injected input only (5 min)
+- Open: the copy; take a fresh one if yours is older than P5B-256, since the tile sheet gained a row. Needs an editor installed from main after P5B-256.
+- Do: 1. Press **Play** and watch the two torches by the stone wall. Press **Stop**. 2. Select **Level**. In the **Tilemap** card's **Tile Palette**, click a plain tile, then **Add Animated Tile**. 3. Click another tile and **Add Frame**; do that once more with a third tile. Set **Speed** to 2. 4. Click the first tile again, choose **Paint Tiles** and paint a few cells. Press **Play**. 5. Stop, press Ctrl+Z until your animated tile is gone, and look at the cells you painted.
+- Works: The torches flicker in step with each other. Stopped, each shows its first frame and nothing redraws. Your tile carries a small mark in the Palette; in Play its cells step through the three tiles twice a second, all together. Each step of setting it up undoes on its own.
+- Fault: Tiles that flicker out of step, show a sliver of a neighbouring tile at their edges, or animate while stopped; a mark you cannot see; or steps for adding frames that you could not guess from the buttons. Picking a frame also arms **Paint Tiles**; that is a known flaw.
 
 ## F. Terrain copy (`~/rot-hands-on/terrain`, open `hills.scene.json`)
 

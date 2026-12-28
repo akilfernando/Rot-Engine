@@ -9,8 +9,10 @@ tiles. The level runs 36 units to the right, past two more platforms, to
 the **Back Room** under a roof at the right end.
 
 **Level**'s Tilemap has three layers. **Ground** has Collision on and holds
-the floor and platforms. **Decoration**, a stone wall behind the start,
-draws at Order Offset -1 and does not collide. **Foreground**, a stone
+the floor and platforms. **Decoration**, a stone wall behind the start with a
+torch on each side, draws at Order Offset -1 and does not collide. The
+torch is an **Animated Tile**: tile 25 plays tiles 25 to 28 at 8 frames a
+second, so both torches flicker in step in Play. **Foreground**, a stone
 pillar before the Back Room, draws at Order Offset 1, over the runner,
 which passes behind it. **Ramp** is a sprite with a Polygon Collider of
 three points that rises 3 units over 6, from the floor at x 7 to the top
