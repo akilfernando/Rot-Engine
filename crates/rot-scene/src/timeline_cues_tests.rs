@@ -326,3 +326,170 @@ fn a_timeline_file_plays_an_effect_on_its_slots_first_particle_system() {
         played.warnings
     );
 }
+
+fn plays_lamp(start: f32, end: Option<f32>) -> TimelineNested {
+    TimelineNested {
+        timeline: "lamp-timeline".into(),
+        start,
+        end,
+    }
+}
+
+/// The test stage with a second Timeline on the lamp, 2 s long, which
+/// plays `back`.
+fn nesting_stage(
+    entries: Vec<TimelineNested>,
+    back: Vec<TimelineNested>,
+) -> crate::component_scene::ComponentScene {
+    use crate::component_scene::{Component, ComponentInstance};
+    let mut scene = crate::timeline::tests::stage(Timeline {
+        duration: 4.0,
+        timelines: entries,
+        ..Timeline::default()
+    });
+    let lamp = scene.objects.iter_mut().find(|o| o.id == "lamp").unwrap();
+    lamp.components.push(ComponentInstance {
+        id: "lamp-timeline".into(),
+        enabled: true,
+        kind: Component::Timeline(Timeline {
+            duration: 2.0,
+            timelines: back,
+            ..Timeline::default()
+        }),
+    });
+    scene
+}
+
+#[test]
+fn a_nested_timeline_maps_time_at_its_speed_and_holds_outside() {
+    let entry = plays_lamp(1.0, None);
+    let half = Played {
+        duration: 2.0,
+        speed: 0.5,
+        looping: false,
+    };
+    assert_eq!(entry.until(6.0, half), 5.0, "its 2 s take 4 at half speed");
+    assert_eq!(entry.until(4.0, half), 4.0, "cut at the outer end");
+    assert!(!entry.holds(0.99, 6.0, half) && entry.holds(1.0, 6.0, half));
+    assert!(entry.holds(5.0, 6.0, half) && !entry.holds(5.01, 6.0, half));
+    assert_eq!(entry.child_time(2.0, half), 0.5);
+    assert_eq!(entry.child_time(9.0, half), 2.0, "held at its end");
+    let looping = Played {
+        looping: true,
+        ..half
+    };
+    assert_eq!(entry.until(6.0, looping), 6.0, "a loop plays to the end");
+    assert_eq!(entry.child_time(6.0, looping), 0.5);
+    let later = plays_lamp(3.0, Some(3.5));
+    let both = [&entry, &later];
+    assert_eq!(TimelineNested::edge(&both, 0.5, 6.0, half), 0.0);
+    assert_eq!(TimelineNested::edge(&both, 5.5, 6.0, half), 0.25);
+    assert_eq!(
+        serde_json::to_string(&entry).unwrap(),
+        r#"{"timeline":"lamp-timeline","start":1.0}"#
+    );
+}
+
+#[test]
+fn a_timeline_cannot_play_itself_directly_or_through_others() {
+    nesting_stage(vec![plays_lamp(1.0, Some(3.0))], Vec::new())
+        .validate()
+        .unwrap();
+    let error =
+        |scene: crate::component_scene::ComponentScene| scene.validate().unwrap_err().to_string();
+    let director = |start| TimelineNested {
+        timeline: "director-timeline".into(),
+        start,
+        end: None,
+    };
+    let itself = error(nesting_stage(vec![director(0.0)], Vec::new()));
+    assert!(
+        itself.contains("cannot play the Timeline itself"),
+        "{itself}"
+    );
+    let looped = error(nesting_stage(
+        vec![plays_lamp(0.0, None)],
+        vec![director(0.0)],
+    ));
+    assert!(looped.contains("which plays this one back"), "{looped}");
+    let missing = error(nesting_stage(
+        vec![TimelineNested {
+            timeline: "bell-audio".into(),
+            ..plays_lamp(0.0, None)
+        }],
+        Vec::new(),
+    ));
+    assert!(missing.contains("names missing Timeline"), "{missing}");
+    let late = error(nesting_stage(vec![plays_lamp(4.0, None)], Vec::new()));
+    assert!(late.contains("Timeline 1 needs 0 <= start < end"), "{late}");
+
+    // Through a Timeline file: the lamp's file plays a slot bound to the
+    // director, so the director cannot play the lamp.
+    use crate::timeline_sequence::TimelineSequence;
+    let mut scene = nesting_stage(vec![plays_lamp(0.0, None)], Vec::new());
+    scene.timeline_sequences.insert(
+        "lamp-file".into(),
+        TimelineSequence {
+            duration: 2.0,
+            timelines: vec![TimelineNested {
+                timeline: "back".into(),
+                start: 0.0,
+                end: None,
+            }],
+            ..TimelineSequence::default()
+        },
+    );
+    for part in scene.objects.iter_mut().flat_map(|o| &mut o.components) {
+        if let (crate::component_scene::Component::Timeline(timeline), "lamp-timeline") =
+            (&mut part.kind, part.id.as_str())
+        {
+            timeline.sequence = "lamp-file".into();
+            timeline.duration = 2.0;
+            timeline.bindings = [("back".to_owned(), "director".to_owned())].into();
+        }
+    }
+    assert!(plays(&scene, "lamp-timeline", "director-timeline"));
+    let through = error(scene);
+    assert!(through.contains("which plays this one back"), "{through}");
+}
+
+#[test]
+fn a_timeline_file_plays_a_nested_timeline_on_its_slot() {
+    use crate::timeline_sequence::TimelineSequence;
+    let scene = nesting_stage(vec![plays_lamp(1.0, Some(3.0))], Vec::new());
+    let director = scene
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .find_map(|part| match (&part.kind, part.id.as_str()) {
+            (crate::component_scene::Component::Timeline(timeline), "director-timeline") => {
+                Some(timeline.clone())
+            }
+            _ => None,
+        })
+        .unwrap();
+    let (file, bindings) = TimelineSequence::from_timeline(&director, &scene.objects);
+    assert_eq!(file.timelines[0].timeline, "lamp");
+    let text = file.to_json();
+    assert_eq!(TimelineSequence::read_json(text.as_bytes()).unwrap(), file);
+    let component = Timeline {
+        sequence: "director-file".into(),
+        bindings,
+        ..Timeline::default()
+    };
+    let played = file.resolve("director-file", &component, &scene.objects, "director");
+    assert_eq!(played.timeline.timelines, director.timelines);
+    let mut edited = played.timeline.clone();
+    edited.timelines[0].start = 0.5;
+    let saved = file
+        .apply_edit(
+            "director-file",
+            &component,
+            &scene.objects,
+            "director",
+            &edited,
+        )
+        .unwrap();
+    assert_eq!(saved.timelines[0].timeline, "lamp");
+    assert_eq!(saved.timelines[0].start, 0.5);
+}

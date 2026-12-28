@@ -172,6 +172,128 @@ pub(crate) fn span_problem(start: f32, end: Option<f32>, duration: f32) -> Optio
     (!(within(start) && within(end) && start < end)).then_some("needs 0 <= start < end <= duration")
 }
 
+/// Another Timeline in the scene played inside this one: while this one's
+/// playhead is in `start..=end`, the other's time is
+/// `(time - start) × its speed`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimelineNested {
+    /// ID of the Timeline component played.
+    pub timeline: String,
+    pub start: f32,
+    /// When it stops driving the other Timeline; none drives it until the
+    /// other reaches its own end, or this one does. Not written when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<f32>,
+}
+
+/// What driving needs to know about the Timeline played.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Played {
+    pub duration: f64,
+    /// Its seconds per second of this Timeline's.
+    pub speed: f64,
+    pub looping: bool,
+}
+
+/// The most Timelines one Timeline plays through others, itself counted.
+pub const MAX_NESTED_DEPTH: usize = 8;
+
+impl TimelineNested {
+    /// The parent time at which driving ends, on a parent `duration` long.
+    pub fn until(&self, duration: f32, played: Played) -> f64 {
+        let duration = f64::from(duration);
+        match self.end {
+            Some(end) => f64::from(end),
+            None if played.looping || played.speed <= 0.0 => duration,
+            None => (f64::from(self.start) + played.duration / played.speed).min(duration),
+        }
+    }
+
+    /// Whether the parent's `time` is in the entry, ends included.
+    pub fn holds(&self, time: f64, duration: f32, played: Played) -> bool {
+        f64::from(self.start) <= time && time <= self.until(duration, played)
+    }
+
+    /// The played Timeline's time at the parent's `time`: from 0 at the
+    /// start, at its speed, wrapping when it loops and held at its end
+    /// otherwise.
+    pub fn child_time(&self, time: f64, played: Played) -> f64 {
+        let elapsed = (time - f64::from(self.start)).max(0.0) * played.speed;
+        if played.looping && played.duration > 0.0 {
+            elapsed % played.duration
+        } else {
+            elapsed.min(played.duration)
+        }
+    }
+
+    /// The played Timeline's time at the parent's `time` outside every
+    /// entry for it, in `entries`: the end of the last one passed, or 0
+    /// before all of them.
+    pub fn edge(entries: &[&Self], time: f64, duration: f32, played: Played) -> f64 {
+        entries
+            .iter()
+            .filter(|entry| f64::from(entry.start) <= time)
+            .max_by(|a, b| a.start.total_cmp(&b.start))
+            .map_or(0.0, |entry| {
+                entry.child_time(entry.until(duration, played), played)
+            })
+    }
+}
+
+/// The Timeline component IDs the Timeline `id` in `scene` plays: its own
+/// Timelines list's, or for one playing a Timeline file that `scene`
+/// holds, the first Timeline on each bound slot's object.
+pub fn played_ids(scene: &crate::component_scene::ComponentScene, id: &str) -> Vec<String> {
+    use crate::component_scene::Component;
+    let Some(timeline) = scene
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .find(|part| part.id == id)
+        .and_then(|part| match &part.kind {
+            Component::Timeline(timeline) => Some(timeline),
+            _ => None,
+        })
+    else {
+        return Vec::new();
+    };
+    if timeline.sequence.is_empty() {
+        return timeline
+            .timelines
+            .iter()
+            .map(|entry| entry.timeline.clone())
+            .collect();
+    }
+    let Some(file) = scene.timeline_sequences.get(&timeline.sequence) else {
+        return Vec::new();
+    };
+    file.timelines
+        .iter()
+        .filter_map(|entry| {
+            let bound = timeline.bindings.get(&entry.timeline)?;
+            let object = scene.objects.iter().find(|object| &object.id == bound)?;
+            crate::animation_clip::first_of_kind(&object.components, "timeline")
+                .map(|part| part.id.clone())
+        })
+        .collect()
+}
+
+/// Whether the Timeline `from` plays `to`, itself or through others.
+pub fn plays(scene: &crate::component_scene::ComponentScene, from: &str, to: &str) -> bool {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut next = vec![from.to_owned()];
+    while let Some(id) = next.pop() {
+        if id == to {
+            return true;
+        }
+        if seen.insert(id.clone()) {
+            next.extend(played_ids(scene, &id));
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 #[path = "timeline_cues_tests.rs"]
 mod tests;

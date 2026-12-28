@@ -349,3 +349,220 @@ return {
         &seen[147..155]
     );
 }
+
+/// "director" plays "inner-timeline" from 1 s at half speed: a 2 s
+/// Timeline on "inner" that slides "puppet" along x from 0 to 2 and
+/// sends "beat" at 0.25 s. The inner one would play on start by itself.
+fn nested(edit: impl FnOnce(&mut Timeline)) -> ComponentScene {
+    use rot_scene::timeline::{TimelineEase, TimelineEvent, TimelineKey, TimelineTrack};
+    use rot_scene::timeline_cues::TimelineNested;
+    let key = |time: f32| TimelineKey {
+        time,
+        translation: [time, 0.0, 0.0],
+        rotation: [0.0; 3],
+        scale: [1.0; 3],
+        ease: TimelineEase::Linear,
+        curve: None,
+    };
+    let inner = Timeline {
+        duration: 2.0,
+        speed: 0.5,
+        tracks: vec![TimelineTrack {
+            target: "puppet".into(),
+            keys: vec![key(0.0), key(2.0)],
+        }],
+        events: vec![TimelineEvent {
+            time: 0.25,
+            name: "beat".into(),
+            value: None,
+        }],
+        ..Timeline::default()
+    };
+    let mut outer = Timeline {
+        duration: 6.0,
+        timelines: vec![TimelineNested {
+            timeline: "inner-timeline".into(),
+            start: 1.0,
+            end: None,
+        }],
+        ..Timeline::default()
+    };
+    edit(&mut outer);
+    directed(
+        outer,
+        vec![
+            holder("puppet", Vec::new()),
+            holder("inner", vec![timeline_part("inner-timeline", inner)]),
+        ],
+    )
+}
+
+fn puppet(runtime: &Runtime) -> f32 {
+    runtime.object_translation("puppet").unwrap()[0]
+}
+
+/// The puppet's x after each tick, and what the inner object's script
+/// logged, with the tick.
+fn watch(scene: &ComponentScene, ticks: usize) -> (Vec<f32>, Vec<(usize, String)>) {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(scene, 0).unwrap();
+    let (mut seen, mut heard) = (Vec::new(), Vec::new());
+    for tick in 0..ticks {
+        engine.step(&mut runtime).unwrap();
+        seen.push(puppet(&runtime));
+        heard.extend(
+            runtime
+                .script_logs()
+                .iter()
+                .map(|log| (tick, log.message.clone())),
+        );
+    }
+    (seen, heard)
+}
+
+/// The inner Timeline's time the outer one at `tick` puts it at.
+fn inner_at(tick: usize) -> f32 {
+    ((tick as f32 / 60.0 - 1.0) * 0.5).clamp(0.0, 2.0)
+}
+
+#[test]
+fn a_nested_timeline_follows_its_drivers_time_at_its_own_speed() {
+    let (seen, _) = watch(&nested(|_| {}), 360);
+    // Its own Play On Start is ignored: it waits for the outer one.
+    assert!(seen[..60].iter().all(|&x| x == 0.0), "{:?}", &seen[..5]);
+    for tick in [60, 61, 90, 120, 180, 240, 299] {
+        assert!(near(seen[tick], inner_at(tick)), "{tick}: {}", seen[tick]);
+    }
+    // Driven to its end at 5 s, then left where it ended.
+    assert!(
+        seen[300..].iter().all(|&x| x == 2.0),
+        "{:?}",
+        &seen[298..302]
+    );
+}
+
+#[test]
+fn pausing_and_scrubbing_the_driver_carry_through() {
+    let mut scene = nested(|_| {});
+    script(
+        &mut scene,
+        "director",
+        r#"local ticks = 0
+return {
+    on_update = function(o, props, dt, host)
+        ticks = ticks + 1
+        local timeline = host.self:component("Timeline")
+        if ticks == 120 then timeline:pause() end
+        if ticks == 150 then timeline:play() end
+        if ticks == 200 then timeline:set_time(4.5) end
+        if ticks == 220 then timeline:set_time(0.5) end
+        if ticks == 240 then timeline:set_time(5.5) end
+    end,
+}"#,
+    );
+    let (seen, _) = watch(&scene, 260);
+    // Paused after the 120th tick for 30 ticks: held, then on from there.
+    let held = seen[120];
+    assert!(
+        seen[120..150].iter().all(|&x| x == held),
+        "{:?}",
+        &seen[118..152]
+    );
+    assert!(seen[151] > held);
+    // A jump to 4.5 s puts it at 1.75 s at once.
+    assert!(near(seen[200], 1.75), "{:?}", &seen[198..203]);
+    assert!(seen[201] > seen[200]);
+    // Back before its entry: at its start, and still.
+    assert!(
+        seen[220..240].iter().all(|&x| x == 0.0),
+        "{:?}",
+        &seen[218..223]
+    );
+    // Past its entry: at its end.
+    assert!(
+        seen[240..].iter().all(|&x| x == 2.0),
+        "{:?}",
+        &seen[238..243]
+    );
+}
+
+#[test]
+fn a_nested_timelines_event_fires_once_on_its_own_object() {
+    let mut scene = nested(|outer| outer.looping = false);
+    script(
+        &mut scene,
+        "inner",
+        r#"return {
+    on_animation_event = function(o, props, name, host) host.log(name) end,
+    on_update = function() end,
+}"#,
+    );
+    let (_, heard) = watch(&scene, 420);
+    let names: Vec<&str> = heard.iter().map(|(_, name)| name.as_str()).collect();
+    assert_eq!(names, ["beat"], "{heard:?}");
+    // 0.25 s of the inner Timeline at half speed is 1.5 s in.
+    assert!((90..=91).contains(&heard[0].0), "{heard:?}");
+}
+
+#[test]
+fn a_nested_timeline_after_a_load_continues_the_same() {
+    // A load puts the driver back at its saved time; what it plays
+    // follows at once and goes on as if never stopped.
+    let (played, _) = watch(&nested(|_| {}), 260);
+    let mut scene = nested(|_| {});
+    script(
+        &mut scene,
+        "director",
+        r#"local done = false
+return {
+    on_update = function(o, props, dt, host)
+        if not done then
+            done = true
+            host.self:component("Timeline"):set_time(2.5)
+        end
+    end,
+}"#,
+    );
+    let (loaded, _) = watch(&scene, 110);
+    // The jump shows on the second tick, at 2.5 s, which was tick 150.
+    for (tick, &x) in loaded.iter().enumerate().skip(1) {
+        assert!(
+            near(x, played[tick + 149]),
+            "{tick}: {x} {}",
+            played[tick + 149]
+        );
+    }
+}
+
+#[test]
+fn timelines_that_play_each_other_are_refused() {
+    use rot_scene::timeline_cues::TimelineNested;
+    let mut scene = nested(|_| {});
+    let back = TimelineNested {
+        timeline: "director-timeline".into(),
+        start: 0.0,
+        end: None,
+    };
+    for object in &mut scene.objects {
+        for part in &mut object.components {
+            if let (Component::Timeline(timeline), "inner-timeline") =
+                (&mut part.kind, part.id.as_str())
+            {
+                timeline.timelines.push(back.clone());
+            }
+        }
+    }
+    let error = scene.validate().unwrap_err().to_string();
+    assert!(error.contains("which plays this one back"), "{error}");
+    // Play refuses it too: neither drives the other, with a warning.
+    let runtime = crate::timeline::TimelineRuntime::new(&std::sync::Arc::new(scene));
+    assert_eq!(runtime.drivers(), [None, None]);
+    assert!(
+        runtime
+            .unlogged
+            .iter()
+            .any(|line| line.contains("which plays it back")),
+        "{:?}",
+        runtime.unlogged
+    );
+}

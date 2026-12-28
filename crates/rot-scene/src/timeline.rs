@@ -472,6 +472,15 @@ pub trait TimelineScene {
     fn is_particle_system(&self, _id: &str) -> bool {
         false
     }
+    /// The component exists and is a Timeline.
+    fn is_timeline(&self, _id: &str) -> bool {
+        false
+    }
+    /// The Timeline `from` plays the Timeline `to`, itself or through
+    /// others.
+    fn timeline_plays(&self, _from: &str, _to: &str) -> bool {
+        false
+    }
 }
 
 /// A closure answers only for objects: no object holds the Timeline and no
@@ -549,6 +558,15 @@ impl TimelineScene for SceneLookup<'_> {
             Some(crate::component_scene::Component::ParticleSystem(_))
         )
     }
+    fn is_timeline(&self, id: &str) -> bool {
+        matches!(
+            self.component(id),
+            Some(crate::component_scene::Component::Timeline(_))
+        )
+    }
+    fn timeline_plays(&self, from: &str, to: &str) -> bool {
+        crate::timeline_cues::plays(self.scene, from, to)
+    }
     fn animator_has_states(&self, id: &str) -> Option<bool> {
         match self.component(id) {
             Some(crate::component_scene::Component::Animator { state_machine, .. }) => {
@@ -595,6 +613,10 @@ pub struct Timeline {
     /// when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<crate::timeline_cues::TimelineEffect>,
+    /// Other Timelines played inside this one, in any order. Not written
+    /// when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub timelines: Vec<crate::timeline_cues::TimelineNested>,
     /// The asset ID of a Timeline file this plays in place of its own
     /// lists; empty for none. Not written when empty.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -622,6 +644,7 @@ impl Default for Timeline {
             property_tracks: Vec::new(),
             fades: Vec::new(),
             effects: Vec::new(),
+            timelines: Vec::new(),
             sequence: String::new(),
             bindings: std::collections::BTreeMap::new(),
         }
@@ -668,6 +691,7 @@ impl Timeline {
             .chain(self.clips.iter().map(|clip| &clip.animator))
             .chain(self.property_tracks.iter().map(|track| &track.component))
             .chain(self.effects.iter().map(|effect| &effect.system))
+            .chain(self.timelines.iter().map(|entry| &entry.timeline))
     }
 
     /// The object IDs of [`Self::object_ids`], to rewrite.
@@ -698,6 +722,7 @@ impl Timeline {
                     .map(|track| &mut track.component),
             )
             .chain(self.effects.iter_mut().map(|effect| &mut effect.system))
+            .chain(self.timelines.iter_mut().map(|entry| &mut entry.timeline))
     }
 
     /// Drop the tracks and entries that name a removed object or component.
@@ -717,6 +742,7 @@ impl Timeline {
             self.property_tracks.len(),
             self.bindings.len(),
             self.effects.len(),
+            self.timelines.len(),
         );
         self.tracks.retain(|track| !object_gone(&track.target));
         self.bindings.retain(|_, object| !object_gone(object));
@@ -730,6 +756,8 @@ impl Timeline {
         self.clips.retain(|clip| !component_gone(&clip.animator));
         self.effects
             .retain(|effect| !component_gone(&effect.system));
+        self.timelines
+            .retain(|entry| !component_gone(&entry.timeline));
         before
             != (
                 self.tracks.len(),
@@ -741,6 +769,7 @@ impl Timeline {
                 self.property_tracks.len(),
                 self.bindings.len(),
                 self.effects.len(),
+                self.timelines.len(),
             )
     }
 
@@ -774,6 +803,10 @@ impl Timeline {
                 .effects
                 .iter()
                 .any(|effect| component_gone(&effect.system))
+            || self
+                .timelines
+                .iter()
+                .any(|entry| component_gone(&entry.timeline))
     }
 
     /// Check every field against the scene around the Timeline.
@@ -887,6 +920,7 @@ impl Timeline {
             ("clips", self.clips.len()),
             ("fades", self.fades.len()),
             ("effects", self.effects.len()),
+            ("Timelines", self.timelines.len()),
         ] {
             if length > MAX_TIMELINE_ENTRIES {
                 return Err(invalid(format!(
@@ -1069,6 +1103,31 @@ impl Timeline {
                 return Err(invalid(format!("effect {number} {problem}")));
             }
         }
+        for (number, entry) in self.timelines.iter().enumerate() {
+            let number = number + 1;
+            if entry.timeline == component_id {
+                return Err(invalid(format!(
+                    "Timeline {number} cannot play the Timeline itself"
+                )));
+            }
+            if !scene.is_timeline(&entry.timeline) {
+                return Err(invalid(format!(
+                    "Timeline {number} names missing Timeline {:?}",
+                    entry.timeline
+                )));
+            }
+            if scene.timeline_plays(&entry.timeline, component_id) {
+                return Err(invalid(format!(
+                    "Timeline {number} plays Timeline {:?}, which plays this one back",
+                    entry.timeline
+                )));
+            }
+            if let Some(problem) =
+                crate::timeline_cues::span_problem(entry.start, entry.end, self.duration)
+            {
+                return Err(invalid(format!("Timeline {number} {problem}")));
+            }
+        }
         crate::timeline_property::validate_tracks(&self.property_tracks, self.duration)
             .map_err(invalid)?;
         self.validate_file_fields(scene).map_err(invalid)
@@ -1085,7 +1144,8 @@ impl Timeline {
             && self.clips.is_empty()
             && self.property_tracks.is_empty()
             && self.fades.is_empty()
-            && self.effects.is_empty())
+            && self.effects.is_empty()
+            && self.timelines.is_empty())
     }
 
     fn validate_file_fields(&self, scene: &impl TimelineScene) -> Result<(), String> {
