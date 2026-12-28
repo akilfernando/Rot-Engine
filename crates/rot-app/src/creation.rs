@@ -783,6 +783,12 @@ pub struct PlayerWindow {
         deserialize_with = "present_player_value"
     )]
     pub pixel_size: Option<PlayerWindowSize>,
+    /// The project's Save Version and edited save check.
+    #[serde(
+        default,
+        skip_serializing_if = "rot_support::save_data::SaveSettings::is_default"
+    )]
+    pub saves: rot_support::save_data::SaveSettings,
 }
 
 /// The smallest and largest Pixel Size edges, in pixels.
@@ -833,6 +839,7 @@ impl PlayerWindow {
             validate_icon_path(path)?;
         }
         self.localization.validate()?;
+        self.saves.validate()?;
         if let Some(size) = self.initial_size {
             if !(MIN_WINDOW_SIZE.width..=MAX_WINDOW_SIZE.width).contains(&size.width)
                 || !(MIN_WINDOW_SIZE.height..=MAX_WINDOW_SIZE.height).contains(&size.height)
@@ -1787,6 +1794,57 @@ mod tests {
             error.contains("noise is used as Base Color and as Linear data"),
             "{error}"
         );
+    }
+
+    /// What `Object:add_component` lets a script name is what a build
+    /// packages, whether or not the object that names it is drawn.
+    #[test]
+    fn everything_an_added_component_can_name_is_packaged() {
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("kit")).unwrap()).unwrap();
+        scene.materials.insert(
+            "brick".into(),
+            OpaqueMaterial {
+                base_color_texture: Some("brick-image".into()),
+                ..Default::default()
+            },
+        );
+        let rows = [
+            serde_json::json!({"type": "mesh_renderer", "tint": [1, 1, 1, 1], "material": "brick",
+                "geometry": {"type": "imported", "asset": "rock"}}),
+            serde_json::json!({"type": "sprite_renderer", "texture": "logo"}),
+            serde_json::json!({"type": "particle_system", "texture": "smoke"}),
+            serde_json::json!({"type": "tilemap", "texture": "tiles"}),
+            serde_json::json!({"type": "decal", "texture": "crack",
+                "normal_texture": "crack-normal"}),
+            serde_json::json!({"type": "audio_source", "clip": "hum"}),
+        ];
+        for mut part in rows {
+            let id = part["type"].as_str().unwrap().to_owned();
+            part["id"] = format!("{id}-part").into();
+            part["enabled"] = false.into();
+            scene.objects.push(
+                serde_json::from_value(serde_json::json!({"id": id, "name": id, "enabled": false,
+                    "parent": null, "components": [part], "transform": {"translation": [0, 0, 0],
+                        "rotation": [0, 0, 0], "scale": [1, 1, 1]}}))
+                .unwrap(),
+            );
+        }
+        let packaged = DrawDependencies::from_components(&scene).unwrap();
+        let carried = rot_scene::component_edit::CarriedAssets::of(&scene);
+        let role = |ids: &BTreeSet<String>, role| {
+            assert!(!ids.is_empty());
+            for id in ids {
+                assert_eq!(packaged.texture_roles.get(id), Some(&role), "{id}");
+            }
+        };
+        assert_eq!(carried.meshes, packaged.meshes);
+        role(&carried.pictures, TextureRole::BaseColor);
+        role(&carried.normal_maps, TextureRole::Data);
+        role(&["brick-image".into()].into(), TextureRole::BaseColor);
+        assert!(carried.materials.contains("brick"));
+        assert_eq!(carried.sounds, scene.sound_asset_references().assets);
+        assert!(carried.sounds.contains("hum"));
     }
 
     #[test]
@@ -2832,6 +2890,20 @@ mod tests {
             default.resolved_quality(),
             rot_scene::quality::ResolvedQuality::default()
         );
+        let saves =
+            |value| serde_json::from_value::<PlayerWindow>(serde_json::json!({ "saves": value }));
+        let versioned = saves(serde_json::json!({"version":3})).unwrap();
+        assert_eq!(versioned.saves.version, 3);
+        assert!(versioned.validate().is_ok());
+        assert_eq!(
+            serde_json::to_value(&versioned).unwrap(),
+            serde_json::json!({"saves":{"version":3}})
+        );
+        assert!(saves(serde_json::json!({"version":0}))
+            .unwrap()
+            .validate()
+            .is_err());
+        assert!(saves(serde_json::json!({"unknown":1})).is_err());
         let scaled: PlayerWindow =
             serde_json::from_value(serde_json::json!({"render_scale":0.5})).unwrap();
         assert_eq!(scaled.effective_render_scale().get(), 0.5);

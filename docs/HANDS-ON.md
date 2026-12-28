@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 137 open rows of size `user` in
+This covers all 141 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (119 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (123 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 410 minutes of checks plus
+  grouped so each project is opened once. About 429 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 137 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, K6, O2, O3, O4, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, I5, K6, O2, O3, O4, T2, W2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -118,6 +118,14 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Select **Cube**, type `2` in **Position Y** and press Enter. 2. Click **Position X**, type `12.5`, do not press Enter, and wait 3 s. 3. In a terminal, run `kill -9 <pid>` with your editor's pid (see the note under section 0); do not use `pkill`, which would also stop agents' test editors. 4. Start Rot Engine again.
 - Works: **Recover Unfinished Work** opens. It lists **Committed Scene Changes** and **Typing in Progress (Not Applied)** with `12.5`, **Value before typing:** and a validity line. **Recover as New Scene** opens `scene Recovered.scene.json` with Y = 2, and the original is untouched. **Accept Recovery** removes the copy.
 - Fault: There is no recovery window, the typing is missing, 12.5 is applied automatically, or `scene.json` itself was changed.
+
+### A11. Scripting — Nobody has added or removed a component in a running game by hand, in the editor or in a built game (4 min)
+- Open: the "Hands-On" project. Needs an editor installed from main after P5B-268.
+- Do: 1. In the **Assets** pane create a Lua script, put this in it and attach it to the cube:
+  `local light, t = nil, 0 return { on_update = function(_, _, dt, host) t = t + dt if t < 1 then return end t = 0 if light then light:remove() light = nil else light = host.self:add_component("Light", { intensity = 5 }) end end }`
+  2. Select the cube, press **Play** and watch the Inspector and the Game view for ten seconds. Press **Stop**. 3. Change `"Light"` to `"Camera"` in the script and play once more. Remove the script afterwards.
+- Works: A light goes on and off once a second. The Inspector shows **Point Light · Runtime**, greyed out, only while it is on. After Stop it is gone and the scene is not marked changed. With Camera the Console says that kind cannot be added.
+- Fault: A light that stays, anything else in the scene jumping when it changes, a component left on the cube after Stop, or a Camera that is added.
 
 ## B. New project "Walk" (File → New Project, Basic 3D)
 
@@ -453,6 +461,12 @@ menu, Space closes it.
 - Works: Every bold name in the steps is on screen where the page says, in that order, and each step does what the page says.
 - Fault: A control named in a step is missing, named differently or somewhere else, or a step does something other than the page says. Say which step.
 
+### I5. Input — Nobody has switched between a real keyboard and a real gamepad and watched a prompt change; tests inject the input (4 min)
+- Open: Input Modes copy; take a fresh copy if yours is older than P5B-265. Needs a gamepad and an editor installed from main after P5B-265.
+- Do: 1. Press **Play**, click the **Game** view and read the line at the bottom. 2. Press the lowest face button on the gamepad, then walk with the left stick. Press a key. Nudge the desk so the mouse barely moves, then move the mouse properly. 3. Leave the gamepad on the desk for a minute without touching it. Press **Stop**. 4. Open **Project Settings**, **Input Actions**, set **Gamepad Labels** to match your gamepad and repeat step 2. Undo.
+- Works: It reads W/A/S/D, Space and E for the keyboard, and changes to Left Stick, South and West at the first use of the gamepad, then back at the first key or real mouse movement. A small nudge or a resting gamepad changes nothing. With your gamepad's labels the names match what is printed on it.
+- Fault: The line flickers between the two, changes with nobody touching anything, needs a second press, or names the wrong button.
+
 ## J. Graded Look copy (`~/rot-hands-on/graded-look`, open `graded.scene.json`)
 
 ### J1. Post-processing — Post-processing fields were set through MCP, not typed; the Inspector's Camera Preview was not checked (5 min)
@@ -757,6 +771,14 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/save-objects 
 - Works: The first Load reads *Nothing saved yet*. Save reads *Saved 8 objects*. After the second Throw, Load puts every crate back where it lay at the save, and the ball returns to where it lay. One yellow Marker stays at the bottom left (partly behind **Throw**). After the restart the stack stands, and Load knocks it over as it was saved, with the ball among the crates.
 - Fault: A crate comes back somewhere else or jumps after the Load, a Marker is left over or missing, the first Load changes something, or nothing is restored after the restart. If the first Load reads *Loaded the save*, an earlier run's save is still there: choose **Edit → Clear Play Save Data** and start again.
 
+### W2. Save data — Nobody has upgraded an old save, edited one, or played with a large save by hand (6 min)
+- Open: Save Objects copy, after W1. Needs an editor installed from main after P5B-266.
+- Do: 1. In the **Assets** pane create a Lua script, put this in it and attach it to **Ground**:
+  `return { on_start = function(t, p, host) host.save.on_upgrade(function(slot, from) host.log("upgrade " .. slot .. " from " .. from) end) host.log("runs " .. host.save.get("runs", 0)) host.save.set("runs", host.save.get("runs", 0) + 1) end, on_save_edited = function(slot, host) host.log("edited " .. slot) end }`
+  2. **Play**, then **Stop**, twice. 3. In **Edit → Project Settings… → Player** set **Save Version** to 2 and tick **Notice Edited Saves**. Play and stop twice more. 4. In a text editor open `.rot-cache/play-saves/default.json` in the copy, change the number after `runs` and save. Play and stop twice.
+- Works: The Console counts runs up from 0. After step 3 the first Play logs *upgrade default from 1* once and keeps counting; the second does not. After step 4 the first Play logs *edited default* once and counts from your number; the second does not.
+- Fault: The count starts again at 0, the upgrade runs twice or never, an edit goes unnoticed or is reported without one, or Stop hangs.
+
 ## X. Additive Scenes copy (`~/rot-hands-on/additive-scenes`, open `hub.scene.json`)
 
 In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/additive-scenes ~/rot-hands-on/`.
@@ -836,6 +858,12 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/guard-patrol 
 - Do: 1. Select **Guard** and click **Edit Graph…** on its Behavior Tree card, then **Frame All**. 2. Drag from the pin under the right-hand **Sequence** to empty space and choose **Wait**. 3. Drag the new box onto the left-hand **Sequence**, then press Ctrl+Z twice. 4. Add a **Script Task** the same way, type `count_round` in **Function**, then select it and press Delete. 5. Press **Play** and watch the graph and the **rounds** value in the Inspector for 25 seconds.
 - Works: Each drag does what you meant, and the Inspector's list shows the same tree. Each Ctrl+Z takes back one edit. In Play the running box is lit with the path to it marked, it moves as the guard patrols and chases, and **rounds** reaches 1 after about 20 seconds.
 - Fault: A box lands somewhere you did not drop it, a drag is hard to start or finish, the graph and the list disagree, the lit box lags behind what the guard is doing, or boxes are too small to read at the default zoom.
+
+### AE2. Navigation and AI — Nobody has watched a guard see by its cone, go to a noise or pick a spot by hand; tests, headless runs and injected-event captures only (5 min)
+- Open: in a terminal `cp -r ~/Projects/rot_engine/examples/content/guard-senses ~/rot-hands-on/`, then open `guard-senses.scene.json`. Needs an editor installed from main after P5B-267.
+- Do: 1. Select **Guard** and find its cone in the Scene view. 2. Press **Play** and watch for 20 seconds: a red tile clatters at 6 s with an orange sphere and no sound. 3. Select **Visitor** and look at the marks around it as the guard moves. Press **Stop**. 4. In the guard's Behavior Tree set **Can See**'s **Angle** to 90 and play again. Undo.
+- Works: The cone points the way the guard faces. It walks to the tile after the clatter, sees the visitor at about 9 s, chases it and loses it behind the wall. The visitor's green mark is a place the wall hides, and it goes there. With 90 the guard never sees the visitor.
+- Fault: A cone that points away from the guard's front, a guard that notices something behind it or through the wall, one that ignores the clatter, or a visitor that hides in plain view or cannot decide.
 
 ## AF. Screen Color copy (`~/rot-hands-on/screen-color`, open `depth.scene.json`)
 

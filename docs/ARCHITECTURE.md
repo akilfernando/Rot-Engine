@@ -16,7 +16,7 @@ code wins: correct this file in the same commit.
 | `rot-player` | The shipped game binary | `player.rs` |
 | `rot-editor` | The editor | `scene_editor/component_chrome.rs` (menus, toolbar, status bar), `scene_editor/component_workspace.rs` (`command()`), `scene_editor/component_dock.rs` (the docked panels, layouts, `layout.json`, and the Hierarchy and Inspector bodies), `scene_editor/dock_layouts.rs` (Maximize Panel and saved named layouts), `scene_editor/profiler.rs` (the Profiler pane and script attribution), `scene_editor/frame_debugger.rs` (render event inspection), `workspace.rs` (`Action` registry, shortcuts, Preferences), `strings.rs`, `ui_kit/` |
 | `rot-mcp` | The STDIO adapter that AI apps launch | `main.rs`, `tool_catalog.rs`, `component_tools.rs` |
-| `rot-support` | Shared platform code: OS directories, local IPC, trust tokens, discovery, game and editor Play saves | `platform/`, `trust.rs`, `discovery.rs`, `save_data.rs` |
+| `rot-support` | Shared platform code: OS directories, local IPC, trust tokens, discovery, game and editor Play saves and the thread that writes them | `platform/`, `trust.rs`, `discovery.rs`, `save_data.rs`, `save_format.rs`, `save_writer.rs` |
 
 `third_party/` holds patched copies of `mlua`, `wgpu-hal`, `egui-winit`, `egui_tiles` and
 `transform-gizmo`. Read the crate's `ROT-PATCH.md` before touching one.
@@ -48,6 +48,8 @@ The editor's Play and the shipped player run the same runtime.
   prefab IDs and their dependencies for Play, Play Checks and Build.
   `component_topology.rs` materializes each instance and
   `component_population.rs` stages its runtime scripts and animation.
+  `component_changes.rs` adds and removes single components in the same
+  rebuild; `rot-scene/src/component_edit.rs` checks each one by scene rules.
 - **Audio:** Audio Source transport and one-shot commands commit in
   `rot-behavior`. Draw frames carry world-space emitters and the listener.
   Editor Play and the player deliver committed commands to the shared
@@ -98,8 +100,12 @@ The editor's Play and the shipped player run the same runtime.
   and names a node by its index path. `rot-behavior/src/behavior_tree.rs`
   runs inside `AiRuntime` (one Nav Agent command list, staged and committed
   with the AI Controllers) after scripts, so a blackboard value Lua sets
-  (`lua_behavior_tree.rs`) is read in the same tick. The Inspector card is
-  `scene_editor/component_behavior_tree.rs`.
+  (`lua_behavior_tree.rs`) is read in the same tick. Can See's cone and ray
+  are in `behavior_tree_sight.rs`. `hearing.rs` holds the noises
+  `host.ai.noise` makes until the trees run; `behavior_tree_spots.rs` scores
+  the points `navigation_sample.rs` gives, from the tick's navigation query
+  budget. The Inspector card is `scene_editor/component_behavior_tree.rs`;
+  `ai_overlay.rs` draws what a selected agent sees and the spots it scored.
 - **Networking:** `rot-behavior/src/net.rs` keeps the session state, the
   inbox and the committed outbox; `lua_net.rs` is `host.net` and delivers
   events before `on_update`. The engine opens no socket.
@@ -184,6 +190,11 @@ The editor's Play and the shipped player run the same runtime.
   rumble, and every pad feeds one of four slots. The accumulator resolves
   each slot's actions into the frame's `$pads` entry, which recordings and
   Play Checks keep; `host.gamepad(n)` is `rot-behavior/src/lua_gamepad.rs`.
+- **The device in use** (Keyboard and Mouse, or Gamepad) is decided in the
+  accumulator (`rot-scene/src/input/device.rs`) from physical events, with
+  thresholds, and rides in the frame's `$device` entry while it is a gamepad.
+  `rot-app/src/game_ui_device.rs` adds the events Canvas navigation took. A
+  paused game gets it through `UiInput::DeviceChange`.
 - **One tick** is `Engine::step_with_input` (`rot-behavior/src/lib.rs`), which
   calls `step_component_with_input` (`component_runtime.rs`). The tick is
   fixed, 1/60 s by default. In order: input snapshot, physics events from the

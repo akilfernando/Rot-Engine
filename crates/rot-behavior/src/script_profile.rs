@@ -44,6 +44,7 @@ pub enum Callback {
     TriggerExit,
     AnimationEvent,
     NetMessage,
+    InputDevice,
     ParticleHit,
     Listener,
     Coroutine,
@@ -54,6 +55,8 @@ pub enum Callback {
     Call,
     Load,
     TypedCommand,
+    SaveUpgrade,
+    SaveEdited,
 }
 
 impl Callback {
@@ -73,6 +76,7 @@ impl Callback {
             Self::TriggerExit => "on_trigger_exit",
             Self::AnimationEvent => "on_animation_event",
             Self::NetMessage => "on_net_message",
+            Self::InputDevice => "on_input_device_changed",
             Self::ParticleHit => "on_particle_hit",
             Self::Listener => "host.on",
             Self::Coroutine => "Coroutine Resume",
@@ -83,6 +87,8 @@ impl Callback {
             Self::Call => "Script:call",
             Self::Load => "on_load",
             Self::TypedCommand => "host.commands",
+            Self::SaveUpgrade => "host.save.on_upgrade",
+            Self::SaveEdited => "on_save_edited",
         }
     }
 }

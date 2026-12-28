@@ -168,12 +168,15 @@ fn script_keys(scene: &ComponentScene, object: usize) -> Vec<(usize, String)> {
     keys
 }
 
-/// Every Look At in the scene: its object and component ID.
+/// Every Look At in the scene: its object and component ID. One a script
+/// added is left to that script, as every added component is.
 fn look_ats(snapshot: &CallbackSnapshot) -> Vec<(usize, &str)> {
     let mut looks = Vec::new();
     for (index, object) in snapshot.lookup.scene.objects.iter().enumerate() {
         for component in &object.components {
-            if matches!(component.kind, Component::LookAt(_)) {
+            if matches!(component.kind, Component::LookAt(_))
+                && !crate::is_added_component(&component.id)
+            {
                 looks.push((index, component.id.as_str()));
             }
         }
@@ -332,6 +335,9 @@ fn force_volumes(
         let Component::ForceVolume(volume) = &component.kind else {
             continue;
         };
+        if crate::is_added_component(&component.id) {
+            continue;
+        }
         let (enabled, force, drag) = match snapshot.physics.as_ref() {
             Some(physics) => {
                 let now =

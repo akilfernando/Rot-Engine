@@ -3137,7 +3137,12 @@ impl RuntimeUi {
                         self.set_audio_settings(observation.audio_settings()?);
                         physics = observation.physics_settings()?;
                         let entries = observation.play_scene_list()?;
-                        let saves = project.play_save_store()?;
+                        let saves = project.play_save_store()?.with_rules(
+                            observation
+                                .player_window()?
+                                .saves
+                                .rules(&project.game_name()),
+                        );
                         let strings = match observation.string_table() {
                             Ok(found) => found.map(|(_, table)| table),
                             Err(message) => {

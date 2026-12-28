@@ -51,6 +51,7 @@ fn entry(field: UiInputField, shown: Option<&str>) -> UiFrame {
         }),
         strings: Arc::default(),
         language: Arc::default(),
+        prompts: Arc::default(),
         overrides: Arc::new(
             shown
                 .map(|text| {

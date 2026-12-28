@@ -205,6 +205,8 @@ struct RebuiltPopulation {
     spawned_animations: Vec<ResolvedComponentAnimation>,
     spawned_animator_states: Vec<RuntimeAnimatorState>,
     spawned_scripts: Option<SpawnedScripts>,
+    /// Scripts added or removed components.
+    components_changed: bool,
 }
 
 impl RebuiltPopulation {
@@ -569,19 +571,23 @@ impl ComponentWorld {
                 session,
             )
             .map_err(|(binding, message)| topology_diagnostic(authoring, &binding, &message))?;
-        let (scene, mut local, origins) = match (population, scene_with_enabled) {
+        let (scene, mut local, origins, changed_by) = match (population, scene_with_enabled) {
             (
                 Some(Population {
                     scene,
                     local,
                     origins,
+                    changed_by,
                 }),
                 _,
-            ) => (scene, local, origins),
-            (None, Some(scene)) => (scene, local.to_vec(), Vec::new()),
+            ) => (scene, local, origins, changed_by),
+            (None, Some(scene)) => (scene, local.to_vec(), Vec::new(), String::new()),
             (None, None) => return Ok(None),
         };
-        let origin = origins.last().map_or("", |(_, binding)| binding.as_str());
+        let components_changed = !changed_by.is_empty();
+        let origin = origins
+            .last()
+            .map_or(changed_by.as_str(), |(_, binding)| binding.as_str());
         let invalid = |error: rot_scene::SceneError| {
             topology_diagnostic(authoring, origin, &error.to_string())
         };
@@ -804,6 +810,7 @@ impl ComponentWorld {
             spawned_animations,
             spawned_animator_states,
             spawned_scripts,
+            components_changed,
         }))
     }
 }
@@ -823,12 +830,16 @@ mod component_ui;
 mod component_animation_events;
 #[path = "component_commands.rs"]
 pub(crate) mod component_commands;
+#[path = "component_input_device.rs"]
+pub(crate) mod component_input_device;
 #[path = "component_net_messages.rs"]
 mod component_net_messages;
 #[path = "component_object_loads.rs"]
 mod component_object_loads;
 #[path = "component_particle_hits.rs"]
 mod component_particle_hits;
+#[path = "component_save_edits.rs"]
+mod component_save_edits;
 #[path = "component_tree_scripts.rs"]
 mod component_tree_scripts;
 use component_lifecycle::run_lifecycle_changes;
@@ -1909,17 +1920,25 @@ impl Engine {
                 let Some(&index) = world.object_indices.get(object_id) else {
                     continue;
                 };
-                let existing = next_scene.objects[index]
+                let Some(existing) = next_scene.objects[index]
                     .components
                     .iter_mut()
                     .find(|comp| comp.id == updated.id)
-                    .ok_or_else(|| {
-                        diag(
-                            DiagnosticCode::InvalidAuthoring,
-                            Phase::Commit,
-                            &format!("unknown component {} on {object_id}", updated.id),
-                        )
-                    })?;
+                else {
+                    // A script removed it: the authored edit has nothing to
+                    // change until Play starts again.
+                    if modules.as_ref().is_some_and(|modules| {
+                        let session = &modules.lookup.session;
+                        session.is_authored(object_id, &updated.id)
+                    }) {
+                        continue;
+                    }
+                    return Err(diag(
+                        DiagnosticCode::InvalidAuthoring,
+                        Phase::Commit,
+                        &format!("unknown component {} on {object_id}", updated.id),
+                    ));
+                };
                 if std::mem::discriminant(&existing.kind) != std::mem::discriminant(&updated.kind) {
                     return Err(diag(
                         DiagnosticCode::InvalidAuthoring,
@@ -2742,9 +2761,7 @@ impl Engine {
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
         world_mut.publish_fade(&mut runtime.draw_frame);
-        runtime
-            .draw_frame
-            .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.publish_ui_text();
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
@@ -2926,7 +2943,8 @@ impl Engine {
                 .with_devices(
                     Arc::clone(&runtime.input_bindings),
                     runtime.gamepad_connected,
-                ),
+                )
+                .with_input_device(runtime.input_device()),
         );
         self.begin()?;
         self.begin_debug(
@@ -2984,6 +3002,7 @@ impl Engine {
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                 look_at: Arc::clone(world.two_bone_ik.looks()),
                 blackboards: Arc::clone(world.ai.trees.boards()),
+                noise_room: world.ai.trees.noise_room(),
                 target_groups: Arc::clone(world.target_groups.members()),
                 nav: Arc::clone(&world.nav.states),
                 nav_queries: crate::navigation::NavQueries::for_world(world),
@@ -3292,6 +3311,9 @@ impl Engine {
                     .map_or(&[], |writes| writes.sprites.as_slice()),
                 &[],
             );
+        if let (Some(world), Some(writes)) = (runtime.component_world.as_mut(), writes.as_ref()) {
+            world.ai.trees.wait_noises(&writes.noises);
+        }
         runtime
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
@@ -3300,9 +3322,7 @@ impl Engine {
             .as_ref()
             .expect("component reload")
             .publish_fade(&mut runtime.draw_frame);
-        runtime
-            .draw_frame
-            .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.publish_ui_text();
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         if let Some(commit_revision) = next_effect_commit {
             let commands = runtime.source_audio.commit(
@@ -3331,9 +3351,7 @@ impl Engine {
         }
         runtime.scene_flow.commit(scene_writes);
         // A language set in this pass shows in the frame it produced.
-        runtime
-            .draw_frame
-            .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.publish_ui_text();
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         globals.commit(staged_globals);
         Ok(true)
@@ -3666,7 +3684,8 @@ impl Engine {
                             &error.to_string(),
                         )
                     })?
-                    .with_devices(Arc::clone(&input_bindings), gamepad_connected),
+                    .with_devices(Arc::clone(&input_bindings), gamepad_connected)
+                    .with_input_device(scene_flow.input_device()),
             );
             self.begin()?;
             self.begin_debug(0, 0, 0, 0, true);
@@ -3750,10 +3769,10 @@ impl Engine {
                         .collect(),
                 );
                 let shared = &scene_arc;
-                let session = Rc::new(ObjectSession::new(
-                    Arc::clone(shared),
-                    Arc::clone(&hierarchy),
-                ));
+                let session = Rc::new(
+                    ObjectSession::new(Arc::clone(shared), Arc::clone(&hierarchy))
+                        .with_meshes(Arc::clone(&self.collision_meshes)),
+                );
                 Rc::new(ObjectLookup::new(
                     session,
                     Arc::clone(shared),
@@ -3831,6 +3850,7 @@ impl Engine {
                         target_groups: Arc::default(),
                         nav: Arc::default(),
                         nav_queries: crate::navigation::NavQueries::not_ready(),
+                        noise_room: Default::default(),
                         timelines: Arc::default(),
                         audio: audio_cues.as_ref().map(|trial| trial.context(&authoring)),
                         events: events_bus.as_ref().map(Rc::clone),
@@ -4072,6 +4092,7 @@ impl Engine {
         let mut ai = AiRuntime::new(scene, &nav_agents);
         if let Some(writes) = reset_writes.as_ref() {
             ai.trees.apply(&writes.blackboard);
+            ai.trees.wait_noises(&writes.noises);
         }
         let camera_switch = reset_writes
             .as_ref()
@@ -4346,9 +4367,7 @@ impl Engine {
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
             world.publish_fade(&mut runtime.draw_frame);
-            runtime
-                .draw_frame
-                .set_ui_strings(runtime.scene_flow.ui_strings());
+            runtime.publish_ui_text();
             runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         }
         // A kept source whose clip this scene lacks stops, with a warning.
@@ -4417,9 +4436,14 @@ impl Engine {
         ui_event: Option<&rot_scene::game_ui::UiInput>,
     ) -> Result<(), Diagnostic> {
         let calls = script_calls(runtime);
-        let result = self.step_component_pass(runtime, input, mouse_position, devices, ui_event);
+        let device = component_input_device::in_use(runtime, input, devices, ui_event.is_none());
+        let result =
+            self.step_component_pass(runtime, input, mouse_position, devices, device, ui_event);
         settle_calls(runtime, calls, result.is_err());
         if result.is_ok() {
+            runtime.scene_flow.set_input_device(device);
+            // A switch or a rebinding shows in the frame it was made in.
+            runtime.publish_ui_text();
             self.collect_carried(runtime);
         }
         result
@@ -4431,6 +4455,7 @@ impl Engine {
         input: &ActionFrame,
         mouse_position: Option<MousePosition>,
         devices: &InputDevices,
+        device: rot_scene::input::InputDevice,
         ui_event: Option<&rot_scene::game_ui::UiInput>,
     ) -> Result<(), Diagnostic> {
         use crate::system_profile::System;
@@ -4476,7 +4501,8 @@ impl Engine {
             .with_mouse_position(mouse_position)
             .with_mouse_motion(devices.mouse_motion)
             .with_game_screen(devices.game_screen)
-            .with_devices(Arc::clone(&binding_view), devices.gamepad_connected);
+            .with_devices(Arc::clone(&binding_view), devices.gamepad_connected)
+            .with_input_device(device);
         // Processors shape the recorded values once, before control sets.
         taken.apply_processors(actions);
         let validated = Rc::new(interactions.step(
@@ -5120,6 +5146,7 @@ impl Engine {
                     two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                     look_at: Arc::clone(world.two_bone_ik.looks()),
                     blackboards: Arc::clone(world.ai.trees.boards()),
+                    noise_room: world.ai.trees.noise_room(),
                     target_groups: Arc::clone(world.target_groups.members()),
                     nav: Arc::clone(&world.nav.states),
                     nav_queries: Rc::clone(&nav_queries),
@@ -5211,6 +5238,22 @@ impl Engine {
                 .dispatch_net(|name| component_ui::mark_event_attempt(modules, name, next))
                 .map_err(|error| self.error(error, Phase::Update, DiagnosticCode::Runtime))?;
         }
+        // The player picked up the other device.
+        let mut had_device_writes = false;
+        if device != runtime.input_device() {
+            if let (Some(modules), Some(callback)) = (modules.as_deref_mut(), callback.as_ref()) {
+                had_device_writes = component_input_device::dispatch(
+                    self,
+                    device,
+                    world,
+                    &runtime.authoring,
+                    modules,
+                    callback,
+                    next,
+                    &mut staged_transforms,
+                )?;
+            }
+        }
         // What `host.save.restore` staged reaches its objects' scripts
         // first, after spawned scripts start.
         let mut had_load_writes = false;
@@ -5225,6 +5268,23 @@ impl Engine {
                     modules,
                     callback,
                     next,
+                    &mut staged_transforms,
+                )?;
+            }
+        }
+        // A save changed outside the game is told once, whoever read it.
+        if let (true, Some(modules), Some(callback)) =
+            (advance, modules.as_deref_mut(), callback.as_ref())
+        {
+            let edited = callback.snapshot().scene.untold_save_edits();
+            if !edited.is_empty() {
+                had_load_writes |= component_save_edits::dispatch(
+                    self,
+                    world,
+                    modules,
+                    callback,
+                    next,
+                    edited,
                     &mut staged_transforms,
                 )?;
             }
@@ -5253,7 +5313,7 @@ impl Engine {
                 )?;
             }
         }
-        had_net_message_writes |= had_load_writes | had_command_writes;
+        had_net_message_writes |= had_load_writes | had_command_writes | had_device_writes;
         if let (Some(event), Some(modules), Some(callback)) =
             (ui_event, modules.as_deref_mut(), callback.as_ref())
         {
@@ -5751,7 +5811,7 @@ impl Engine {
                 let span = self.system_span(System::Ai);
                 flushed_for_trees =
                     cb.flush_pending_transforms(&world.local_transforms, &mut staged_transforms);
-                let (board_writes, toggles) = cb.tree_inputs();
+                let (board_writes, noises, toggles) = cb.tree_inputs();
                 let abort = RefCell::new(None);
                 let run =
                     |call: crate::behavior_tree::ScriptCall<'_>| self.tree_script(cb, call, &abort);
@@ -5761,7 +5821,8 @@ impl Engine {
                     next,
                     staged_transforms.as_deref(),
                     component_tree_scripts::controller_enabled(world, Some(&toggles)),
-                    &board_writes,
+                    &nav_queries,
+                    (&board_writes, &noises),
                     Some(&run),
                 );
                 drop(span);
@@ -5842,9 +5903,10 @@ impl Engine {
                 next,
                 staged_transforms.as_deref(),
                 &controller_enabled,
-                writes
-                    .as_ref()
-                    .map_or(&[], |writes| writes.blackboard.as_slice()),
+                &nav_queries,
+                writes.as_ref().map_or((&[], &[]), |writes| {
+                    (writes.blackboard.as_slice(), writes.noises.as_slice())
+                }),
                 None,
             )
         } else {
@@ -6206,7 +6268,17 @@ impl Engine {
                                 .or(world.layer_overrides.as_deref()),
                         },
                     )
-                    .map(|physics| physics.map(|physics| Rc::new(RefCell::new(physics))))
+                    .map(|physics| {
+                        physics.map(|mut physics| {
+                            if let Some(previous) = prev_physics
+                                .as_ref()
+                                .filter(|_| population.components_changed)
+                            {
+                                physics.carry_contacts(previous);
+                            }
+                            Rc::new(RefCell::new(physics))
+                        })
+                    })
                 })
                 .transpose()?;
             self.check_cancelled()?;
@@ -6256,6 +6328,17 @@ impl Engine {
         world_mut.nav.adopt(nav_queries.take_baked());
         let mut tree_logs =
             component_tree_scripts::tree_logs(&world_mut.scene, staged_ai.tree_logs());
+        let made = writes
+            .as_ref()
+            .map_or(&[][..], |writes| writes.noises.as_slice());
+        if simulate {
+            world_mut
+                .ai
+                .trees
+                .commit_noises(made, staged_ai.heard(made));
+        } else {
+            world_mut.ai.trees.wait_noises(made);
+        }
         world_mut.ai.commit(staged_ai);
         if let Some(staged) = staged_ik {
             world_mut.two_bone_ik.commit(staged);
@@ -6661,9 +6744,7 @@ impl Engine {
             runtime.scene_flow.net.push(sends);
         }
         // A language set in this pass shows in the frame it produced.
-        runtime
-            .draw_frame
-            .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.publish_ui_text();
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         if let Some(globals) = globals {
             globals.commit(staged_globals);

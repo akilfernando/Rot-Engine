@@ -412,6 +412,61 @@ fn kinematic_bodies_and_character_controllers_follow() {
     }
 }
 
+/// `Object:add_component` stays in the game that ran it, on a Net Sync
+/// object too: the pose still follows, and a body added in both games is
+/// the owner's to move.
+#[test]
+fn an_added_component_is_local_and_the_object_still_follows() {
+    let add = |kind: &str| {
+        format!(
+            r#"return {{ on_update = function(_, _, _, h)
+  if h.frame() == 3 then h.self:add_component("{kind}") end
+end }}"#
+        )
+    };
+    let build = |kind: &str| scene(Some(&add(kind)), false);
+    let holds = |game: &Game| {
+        let scene = game.runtime.component_scene().unwrap();
+        scene.objects[0]
+            .components
+            .iter()
+            .filter(|component| crate::is_added_component(&component.id))
+            .count()
+    };
+    // Both games' movers fall once the host's own body is added.
+    let mut host = Game::new(&build("RigidBody"), 1);
+    let mut plain = Game::new(&scene(None, false), 2);
+    host.connect(&[2]);
+    plain.connect(&[1]);
+    for _ in 0..60 {
+        tick(&mut host, &mut plain);
+    }
+    assert_eq!((holds(&host), holds(&plain)), (1, 0));
+    let y = |game: &Game| game.pose("mover").translation[1];
+    assert!(y(&host) < -2.0, "{}", y(&host));
+    assert!(
+        (y(&plain) - y(&host)).abs() < 1.0,
+        "{} {}",
+        y(&plain),
+        y(&host)
+    );
+
+    let mut host = Game::new(&build("RigidBody"), 1);
+    let mut both = Game::new(&build("RigidBody"), 2);
+    host.connect(&[2]);
+    both.connect(&[1]);
+    for _ in 0..60 {
+        tick(&mut host, &mut both);
+    }
+    assert_eq!((holds(&host), holds(&both)), (1, 1));
+    assert!(
+        (y(&both) - y(&host)).abs() < 1.0,
+        "{} {}",
+        y(&both),
+        y(&host)
+    );
+}
+
 #[test]
 fn offline_nothing_is_staged_and_the_scene_stays_static() {
     let mut game = Game::new(&scene(None, true), 1);

@@ -163,6 +163,7 @@ fn a_formatted_value_is_drawn_as_typed_never_read_as_tags() {
             "<color=yellow>Hello</color>, {name}".to_owned(),
         )])),
         language: Arc::from("en"),
+        prompts: Arc::default(),
     };
     let text = UiText {
         key: "hello".into(),

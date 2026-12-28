@@ -273,6 +273,7 @@ impl UiFrame {
             overrides,
             strings: Arc::clone(&self.strings),
             language: Arc::clone(&self.language),
+            prompts: Arc::clone(&self.prompts),
         }
     }
 }

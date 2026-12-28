@@ -601,6 +601,8 @@ impl Shared {
 
 struct Shared {
     epoch: AtomicU64,
+    /// Play may have saves to write, which closing the editor waits for.
+    saves_open: AtomicBool,
     cancel: Arc<AtomicBool>,
     shutdown: AtomicBool,
     input_epoch: AtomicU64,
@@ -741,6 +743,8 @@ pub(super) struct Worker {
     boundary_sent: Cell<bool>,
     #[cfg_attr(not(test), allow(dead_code))]
     thread: Option<JoinHandle<()>>,
+    /// Disconnects when the thread ends.
+    ended: Receiver<()>,
 }
 impl Worker {
     pub(super) fn configure_physics_debug(&self, epoch: u64) {
@@ -805,6 +809,7 @@ impl Worker {
         let (replies, events) = mpsc::sync_channel(EVENT_CAPACITY);
         let shared = Arc::new(Shared {
             epoch: AtomicU64::new(0),
+            saves_open: AtomicBool::new(false),
             cancel: Arc::new(AtomicBool::new(false)),
             shutdown: AtomicBool::new(false),
             input_epoch: AtomicU64::new(0),
@@ -860,9 +865,13 @@ impl Worker {
             hud_gate: Mutex::new(None),
         });
         let state = shared.clone();
+        let (running, ended) = mpsc::sync_channel::<()>(0);
         let thread = thread::Builder::new()
             .name("rot-behavior".into())
-            .spawn(move || run(limits, state, ordinary, priority, wakes, replies, repaint))
+            .spawn(move || {
+                let _running = running;
+                run(limits, state, ordinary, priority, wakes, replies, repaint);
+            })
             .map_err(|e| e.to_string())?;
         Ok(Self {
             commands: Some(commands),
@@ -873,6 +882,7 @@ impl Worker {
             current: RunKey::default(),
             boundary_sent: Cell::new(false),
             thread: Some(thread),
+            ended,
         })
     }
     /// Publish identity BEFORE cancellation. All subsequent requests use the returned
@@ -1207,7 +1217,9 @@ impl Worker {
             return Err(InputError::NotPlaying);
         }
         let capturing = slot.keys.capture_active();
+        let device = slot.keys.input_device();
         slot.keys.native_frame(frame);
+        let device_changed = slot.keys.input_device() != device;
         self.shared
             .capture_active
             .store(slot.keys.capture_active(), Ordering::Relaxed);
@@ -1218,7 +1230,8 @@ impl Worker {
             return Err(InputError::StaleLease);
         }
         drop(input);
-        if capturing {
+        // A paused game waits for a wake to take either.
+        if capturing || device_changed {
             self.wake();
         }
         Ok(())
@@ -1653,7 +1666,16 @@ impl Drop for Worker {
         self.commands = None;
         self.controls = None;
         self.wake = None;
+        // The process may end next, so wait for the last saves. The thread
+        // says so and gives up by itself when the disk does not answer.
+        if self.shared.saves_open.load(Ordering::SeqCst) {
+            let limit = rot_support::save_writer::LAST_WAIT + Duration::from_secs(5);
+            let _ = self.ended.recv_timeout(limit);
+        }
     }
+}
+fn warn_save(warning: String) {
+    log::warn!(target: "Save", "{warning}");
 }
 struct Execution {
     engine: Option<Engine>,
@@ -1794,13 +1816,23 @@ impl Execution {
         *slot = Some((key, report));
     }
 
-    fn flush_saves(&self) {
+    /// Hand an accepted tick's saves to the writer thread.
+    fn queue_saves(&self) {
         if self.saves_cancelled {
             return;
         }
         if let Some(runtime) = &self.runtime {
-            for warning in runtime.flush_saves() {
-                log::warn!(target: "Save", "{warning}");
+            runtime.queue_saves().into_iter().for_each(warn_save);
+        }
+    }
+
+    /// Wait until every accepted save is written.
+    fn finish_saves(&self) {
+        if let Some(runtime) = &self.runtime {
+            if self.saves_cancelled {
+                runtime.settle_saves(warn_save);
+            } else {
+                runtime.finish_saves(warn_save);
             }
         }
     }
@@ -1873,7 +1905,7 @@ impl Execution {
                 }
             }
         }
-        self.flush_saves();
+        self.finish_saves();
         Some(StopOutput {
             logs: output.0,
             diagnostic: output.1,
@@ -1922,7 +1954,9 @@ impl Execution {
         let _ = shared.revoke_input(true);
         self.playing = false;
         self.due = None;
+        self.finish_saves();
         self.runtime = None;
+        shared.saves_open.store(false, Ordering::SeqCst);
         self.net = Default::default();
         self.teardown_logs.clear();
         self.start_transition = None;
@@ -1974,7 +2008,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
         return;
     }
     execution.publish_script_logs(shared, info.key);
-    execution.flush_saves();
+    execution.queue_saves();
     execution.publish_net();
     execution.record_window_request(info.key);
     let runtime = execution
@@ -2171,6 +2205,8 @@ fn prepare_reset_engine(
 ) -> std::ops::ControlFlow<Option<Event>, (Engine, bool)> {
     use std::ops::ControlFlow::{Break, Continue};
     let _ = shared.revoke_input(true);
+    // The next run reads the files this one leaves.
+    execution.finish_saves();
     execution.start_transition = None;
     execution.recording = None;
     execution.play_scenes = None;
@@ -2483,6 +2519,11 @@ fn process(
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
                 .clone();
+            let gamepad_labels = shared
+                .input_settings
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .gamepad_labels;
             let pending_physics = shared.take_physics_settings(key);
             let physics_revision = pending_physics.as_ref().map(|pending| pending.revision);
             let physics = pending_physics.map_or(physics, |pending| Arc::new(pending.settings));
@@ -2492,6 +2533,7 @@ fn process(
                 .map_or_else(
                     || rot_behavior::SceneSession::new(Vec::new(), scene.id.clone()),
                     |scenes| {
+                        shared.saves_open.store(true, Ordering::SeqCst);
                         let session = rot_behavior::SceneSession::new(
                             scenes.entries.clone(),
                             scenes.initial_file.clone(),
@@ -2529,7 +2571,8 @@ fn process(
                     },
                 )
                 .with_audio_settings(settings)
-                .with_shared_physics_settings(physics);
+                .with_shared_physics_settings(physics)
+                .with_gamepad_labels(gamepad_labels);
             let (result, captured) = script_profile::measure(shared, &mut engine, |engine| {
                 engine.reset_component_with_session(
                     &scene,
@@ -2838,6 +2881,7 @@ fn process(
                 binding_change: None,
                 mouse_motion: [0.0; 3],
                 game_screen: shared.game_screen(),
+                device: None,
             };
             dispatch_game_ui(execution, shared, repaint, input, devices)
         }
@@ -3127,6 +3171,7 @@ fn step(
                 binding_change: slot.keys.take_devices().binding_change,
                 mouse_motion: snapshot.mouse_motion(),
                 game_screen: shared.game_screen(),
+                device: None,
             },
             frame: {
                 let mut frame = snapshot.into_frame();
@@ -3576,7 +3621,7 @@ fn run(
     loop {
         if shared.shutdown.load(Ordering::SeqCst) {
             let _ = execution.finish_play();
-            execution.flush_saves();
+            execution.finish_saves();
             break;
         }
         // A memory snapshot is read only when the Profiler asks for one.
@@ -3680,6 +3725,33 @@ fn run(
                         &shared,
                         &repaint,
                         rot_scene::game_ui::UiInput::BindingChange,
+                        devices,
+                    );
+                    continue;
+                }
+            }
+            // Prompts in a paused menu follow the player too; a game that
+            // ticks reads the device from its next frame, and so does a
+            // recording once it goes on.
+            if execution.game_paused() && execution.recording.is_none() {
+                let device = shared.input.lock().ok().and_then(|mut input| {
+                    let slot = input.as_mut()?;
+                    slot.synchronize(shared.input_epoch.load(Ordering::SeqCst));
+                    slot.claimed.then(|| slot.keys.input_device())
+                });
+                let current = execution.runtime.as_ref().map(Runtime::input_device);
+                if let Some(device) = device.filter(|device| current != Some(*device)) {
+                    let devices = InputDevices {
+                        gamepad_connected: shared.gamepad_connected.load(Ordering::Relaxed),
+                        game_screen: shared.game_screen(),
+                        device: Some(device),
+                        ..InputDevices::default()
+                    };
+                    pending = dispatch_game_ui(
+                        &mut execution,
+                        &shared,
+                        &repaint,
+                        rot_scene::game_ui::UiInput::DeviceChange,
                         devices,
                     );
                     continue;
@@ -6585,6 +6657,111 @@ mod tests {
         assert!((yaw(&after) - turned).abs() < 1e-9, "{}", yaw(&after));
         worker.try_request(Command::Pause { key }).unwrap();
         release_third.send(()).unwrap();
+        close(&mut worker);
+    }
+    /// P5B-265: what the Game view publishes in editor Play switches a
+    /// Text's prompt, and so does input while the game's menu pauses it.
+    #[test]
+    fn a_prompt_follows_the_device_in_editor_play_and_in_a_paused_menu() {
+        use rot_scene::game_ui::UiElement;
+        use rot_scene::input::MenuInput;
+        let text = serde_json::json!({"format": "rot-scene", "format_version": 23, "scene": {
+            "id": "prompt", "objects": [
+                {"id": "player", "name": "Player", "enabled": true, "parent": null,
+                    "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]},
+                    "components": [{"id": "script", "enabled": true, "type": "script",
+                        "binding": {"object_id": "player", "source_id": "prompt-script",
+                            "enabled": true, "properties": {}},
+                        "source_kind": "asset"}]},
+                {"id": "canvas", "name": "Canvas", "enabled": true, "parent": null,
+                    "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]},
+                    "components": [
+                        {"id": "canvas-canvas", "enabled": true, "type": "ui_canvas"}]},
+                {"id": "hint", "name": "Hint", "enabled": true, "parent": "canvas",
+                    "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]},
+                    "components": [
+                        {"id": "hint-rect", "enabled": true, "type": "ui_rect"},
+                        {"id": "hint-text", "enabled": true, "type": "ui_text",
+                            "text": "{action:jump}"}]}
+            ]
+        }});
+        let mut scene = ComponentScene::read_json(text.to_string().as_bytes()).unwrap();
+        scene.actions = serde_json::from_value(serde_json::json!({"jump": {"kind":
+            {"type": "button", "keys": ["space"], "gamepad_buttons": ["south"]}}}))
+        .unwrap();
+        let script = r#"return { on_update = function(_, _, _, host)
+          if host.input_device() == "gamepad" then host.ui.pause(true) end
+        end }"#;
+        let file = rot_scene::component_scene::ScriptFile {
+            asset_id: "prompt-script".into(),
+            path: "Assets/prompt.lua".into(),
+            text: script.into(),
+        };
+        scene
+            .bake_script_assets([("prompt-script".to_owned(), file)].into())
+            .unwrap();
+
+        let (mut worker, pulses) = worker(Limits::default());
+        let key = reset_component(&mut worker, &pulses, scene);
+        let until = |worker: &Worker, wanted: &str| {
+            let deadline = Instant::now() + Duration::from_secs(60);
+            loop {
+                let frame = worker.last_good_frame().unwrap();
+                let ui = frame
+                    .draw_frame
+                    .as_ref()
+                    .and_then(|draw| draw.ui())
+                    .unwrap();
+                let rows = &ui.plan.layers[0].rows;
+                let element = rows.iter().find_map(|row| row.elements.first()).unwrap();
+                let UiElement::Text { id, value } = element else {
+                    panic!("a Text");
+                };
+                let shown = ui.text(id, value).into_owned();
+                if shown == wanted {
+                    return frame.tick;
+                }
+                assert!(Instant::now() < deadline, "still {shown}, not {wanted}");
+                let _ = pulses.recv_timeout(Duration::from_millis(20));
+            }
+        };
+        until(&worker, "Space");
+        let meta = worker.current_input_meta(key).unwrap();
+        worker.try_request(Command::Play { key }).unwrap();
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::State {
+                state: State::Playing,
+                ..
+            }
+        ));
+        let lease = worker.claim_input(key, meta.map_identity).unwrap();
+        let south = NativeInputFrame {
+            gamepad: Some(rot_scene::input::GamepadFrame {
+                connected: true,
+                events: vec![rot_scene::input::GamepadEvent::Button(
+                    rot_scene::input::GamepadButton::South,
+                    true,
+                )],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        worker.publish_native_frame(lease, &south).unwrap();
+        let paused = until(&worker, "South");
+        // The script paused the game in that tick; its menu takes a key.
+        let menu = NativeInputFrame {
+            menu: MenuInput {
+                keyboard: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        worker.publish_native_frame(lease, &menu).unwrap();
+        assert_eq!(until(&worker, "Space"), paused, "no tick ran");
         close(&mut worker);
     }
 }

@@ -28,6 +28,9 @@ use links::{GridLinks, LinkRoute, LinkedMove, NavRoute, QueuedNavCommand};
 #[path = "navigation_query.rs"]
 mod query;
 
+#[path = "navigation_sample.rs"]
+mod sample;
+
 #[path = "navigation_areas.rs"]
 mod areas;
 
@@ -41,6 +44,7 @@ use areas::{AreaBox, AreaCache, REPLAN_PER_TICK};
 #[cfg(test)]
 pub(crate) use query::{path_of as query_path_of, PathStatus};
 pub(crate) use query::{path_on, NavPath, NavQueries, Skipped as QuerySkipped, MAX_NEAREST};
+pub(crate) use sample::{MAX_SAMPLES, MAX_SAMPLE_RADIUS, MIN_SAMPLES};
 pub(crate) use spans::{Column, HEADROOM};
 use spans::{Node, NONE};
 

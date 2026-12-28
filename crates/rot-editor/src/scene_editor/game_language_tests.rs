@@ -429,3 +429,26 @@ fn play_in_test_long_text_fills_values_reports_the_base_language_and_saves_nothi
     assert_eq!(shown, ["Play", "Welcome, Ada", "1,250 coins"]);
     assert_eq!(project_bytes(&root), before);
 }
+
+/// P5B-265: a stopped Canvas shows a prompt as Play starts, on the keyboard,
+/// in the chosen language and with the authored binding.
+#[test]
+fn the_stopped_game_view_shows_prompts_for_the_keyboard() {
+    let (dir, path) = sample();
+    let strings = dir.path().join("strings.csv");
+    let table = fs::read_to_string(&strings).unwrap();
+    assert!(table.contains("Jouer"));
+    let table = table.replace("Jouer", "Jouer ({action:jump})");
+    fs::write(&strings, table + "input.key.space,,Espace,\n").unwrap();
+    let mut editor = open(&path);
+    let action = json!({"kind": {"type": "button", "keys": ["space"],
+        "gamepad_buttons": ["south"]}});
+    let mut args = guarded(&editor.ai_command("session", "scene_inspect", &json!({})));
+    args["action_id"] = json!("jump");
+    args["definition"] = action;
+    let set = editor.ai_command("session", "behavior_action_set", &args);
+    assert_eq!(set["ok"], true, "{set}");
+    assert_eq!(stopped(&mut editor), AUTHORED);
+    editor.set_preview_language(Some("fr".into()));
+    assert_eq!(stopped(&mut editor)[0], "Jouer (Espace)");
+}

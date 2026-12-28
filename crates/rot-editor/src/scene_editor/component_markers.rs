@@ -1,5 +1,6 @@
 //! Component owner markers, selected audio ranges, the shapes of
 //! selected zones, Force Volumes and Navigation Obstacles, Look At limits,
+//! what a selected agent's Can See nodes cover,
 //! and every enabled Path's line in the authored Scene view.
 use super::ComponentWorkspace;
 use crate::scene_editor::lighting_viewport;
@@ -11,6 +12,9 @@ use rot_scene::{
     LightKind,
 };
 use transform_gizmo_egui::math::DVec3;
+
+#[path = "ai_overlay.rs"]
+pub(in crate::scene_editor::component_workspace) mod ai_overlay;
 
 const RADIUS: f32 = 11.0;
 
@@ -248,6 +252,11 @@ pub(super) fn guides(
                 }
                 Component::LookAt(look) => {
                     guides.outlines.push((owner, Outline::look_at(look)));
+                    continue;
+                }
+                Component::BehaviorTree(tree) => {
+                    let sights = ai_overlay::sights(tree).map(|sight| (owner, sight));
+                    guides.outlines.extend(sights);
                     continue;
                 }
                 // Its points are found once every object's switch is known.
@@ -565,6 +574,8 @@ enum Outline {
         half: DVec3,
         force: DVec3,
     },
+    /// What a Can See node covers: a wedge on the ground plane at the eye.
+    Sight(ai_overlay::Sight),
     /// The directions a Look At may turn its bone to, from the bone's
     /// pose, half a metre long whatever the bone's scale.
     Limits {
@@ -674,7 +685,7 @@ impl Outline {
                 segments
             }
             // Drawn in the world by `draw`.
-            Self::Arrow { .. } => Vec::new(),
+            Self::Arrow { .. } | Self::Sight(_) => Vec::new(),
             Self::Limits {
                 forward,
                 up,
@@ -754,6 +765,15 @@ impl Outline {
             for (a, b) in Self::arrow(world, half, force) {
                 if let Some(points) = lighting_viewport::segment(rect, vp, a, b) {
                     painter.line_segment(points, egui::Stroke::new(2.0, color));
+                }
+            }
+            return;
+        }
+        if let Self::Sight(sight) = self {
+            for (a, b) in sight.lines(glam::DMat4::from_cols_array(&world.to_cols_array())) {
+                let [a, b] = [a, b].map(|point| DVec3::from_array(point.to_array()));
+                if let Some(points) = lighting_viewport::segment(rect, vp, a, b) {
+                    painter.line_segment(points, stroke);
                 }
             }
             return;

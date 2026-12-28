@@ -2594,6 +2594,9 @@ pub(super) fn player_context(player: &PlayerWindow, scene_id: &str) -> serde_jso
     if let Some(size) = player.pixel_size {
         context["pixel_size"] = serde_json::json!(size);
     }
+    if !player.saves.is_default() {
+        context["saves"] = serde_json::json!(player.saves);
+    }
     context
 }
 
@@ -3011,6 +3014,7 @@ mod tests {
         assert_eq!(first.input_settings().unwrap(), default);
         let setting = InputSettings {
             gamepad_dead_zone: 0.41,
+            ..InputSettings::default()
         };
         first.replace_input_settings(default, setting).unwrap();
         assert!(

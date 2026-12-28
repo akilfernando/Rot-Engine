@@ -406,6 +406,9 @@ mod play_players_play_tests;
 #[path = "post_volume_mcp_tests.rs"]
 mod post_volume_mcp_tests;
 #[cfg(test)]
+#[path = "save_data_play_tests.rs"]
+mod save_data_play_tests;
+#[cfg(test)]
 #[path = "save_objects_play_tests.rs"]
 mod save_objects_play_tests;
 #[cfg(test)]
@@ -5423,9 +5426,15 @@ impl ComponentWorkspace {
                 surface,
             )
         } else if let Some(draw) = frame.as_ref().and_then(|frame| frame.draw_frame.as_ref()) {
+            let draw = component_markers::ai_overlay::with_agents(
+                std::borrow::Cow::Borrowed(draw),
+                frame.as_ref(),
+                &self.selection,
+                crate::editor_theme::colors(ui),
+            );
             rot_render::render_viewport_draw_frame(
                 ui,
-                draw,
+                &draw,
                 selection.as_slice(),
                 &self.meshes,
                 &self.textures,

@@ -1,6 +1,7 @@
 //! Project Settings → Localization → Check: every Text or Dropdown option
-//! with words and no key, every key a Text uses that the table lacks, and
-//! every key with no string in a language. The open scene is read from the
+//! with words and no key, every key a Text uses that the table lacks, every
+//! `{action:jump}` place that names no Input Action, and every key with no
+//! string in a language. The open scene is read from the
 //! editor as it is now; **Check Scenes in Build** reads the other saved
 //! scenes from disk on a worker thread, one file at a time, and changes
 //! nothing. `project_localization_inspect` returns the same rows.
@@ -155,7 +156,8 @@ impl ComponentWorkspace {
     /// The rows, open scene first, then the other scenes in build order,
     /// then the table.
     fn check_rows(&mut self, table: &StringTable) -> Vec<Row> {
-        let mut rows: Vec<Row> = check::use_findings(self.open_scene_uses(), table)
+        let actions = self.input_action_map.clone();
+        let mut rows: Vec<Row> = check::use_findings(self.open_scene_uses(), table, &actions)
             .map(|finding| Row {
                 place: Place::Open,
                 finding: Ok(finding),
@@ -166,10 +168,12 @@ impl ComponentWorkspace {
             for (index, scene) in build.scenes.iter().flatten().enumerate() {
                 let place = Place::Scene(index);
                 match &scene.uses {
-                    Ok(uses) => rows.extend(check::use_findings(uses, table).map(|finding| Row {
-                        place: place.clone(),
-                        finding: Ok(finding),
-                    })),
+                    Ok(uses) => rows.extend(check::use_findings(uses, table, &actions).map(
+                        |finding| Row {
+                            place: place.clone(),
+                            finding: Ok(finding),
+                        },
+                    )),
                     Err(error) => rows.push(Row {
                         place,
                         finding: Err(error.clone()),
@@ -177,7 +181,8 @@ impl ComponentWorkspace {
                 }
             }
         }
-        rows.extend(check::table_findings(table).map(|finding| Row {
+        let strings = check::action_findings(table, &actions).chain(check::table_findings(table));
+        rows.extend(strings.map(|finding| Row {
             place: Place::Table,
             finding: Ok(finding),
         }));
@@ -238,6 +243,15 @@ impl ComponentWorkspace {
                         "object_id": text.object, "name": text.name, "key": text.key,
                         "text": text.text, "option": text.option,
                     }),
+                    Ok(Finding::UnknownAction { text, action }) => json!({
+                        "object_id": text.object, "name": text.name, "key": text.key,
+                        "text": text.text, "action": action,
+                    }),
+                    Ok(Finding::UnknownActionInString {
+                        key,
+                        language,
+                        action,
+                    }) => json!({"key": key, "language": language, "action": action}),
                     Ok(Finding::Untranslated { key, language }) => {
                         json!({"key": key, "language": language})
                     }
@@ -395,16 +409,25 @@ impl ComponentWorkspace {
     fn row_pick(&self, row: &Row) -> Option<Pick> {
         match (&row.place, &row.finding) {
             (_, Err(_)) => None,
-            (_, Ok(Finding::Untranslated { key, language })) => {
-                Some(Pick::Key(key.clone(), Some(language.clone())))
-            }
-            (Place::Open, Ok(Finding::NoKey(text) | Finding::MissingKey(text))) => {
-                Some(Pick::Select(text.object.clone()))
-            }
-            (Place::Scene(index), Ok(Finding::NoKey(text) | Finding::MissingKey(text))) => {
-                Some(Pick::Open(*index, text.object.clone()))
-            }
-            (Place::Table, _) => None,
+            (
+                _,
+                Ok(
+                    Finding::Untranslated { key, language }
+                    | Finding::UnknownActionInString { key, language, .. },
+                ),
+            ) => Some(Pick::Key(key.clone(), Some(language.clone()))),
+            (
+                place,
+                Ok(
+                    Finding::NoKey(text)
+                    | Finding::MissingKey(text)
+                    | Finding::UnknownAction { text, .. },
+                ),
+            ) => match place {
+                Place::Open => Some(Pick::Select(text.object.clone())),
+                Place::Scene(index) => Some(Pick::Open(*index, text.object.clone())),
+                Place::Table => None,
+            },
         }
     }
 
@@ -441,6 +464,27 @@ impl ComponentWorkspace {
                     Text::LocalizationCheckMissingKey.plain(),
                     object(text),
                     text.key
+                ),
+                action.plain().into(),
+                Some(action),
+            ),
+            Ok(Finding::UnknownAction { text, action: id }) => (
+                format!(
+                    "{place}{} · {} · {id}",
+                    Text::LocalizationCheckUnknownAction.plain(),
+                    object(text),
+                ),
+                action.plain().into(),
+                Some(action),
+            ),
+            Ok(Finding::UnknownActionInString {
+                key,
+                language,
+                action: id,
+            }) => (
+                format!(
+                    "{} · {key} · {language} · {id}",
+                    Text::LocalizationCheckUnknownAction.plain()
                 ),
                 action.plain().into(),
                 Some(action),

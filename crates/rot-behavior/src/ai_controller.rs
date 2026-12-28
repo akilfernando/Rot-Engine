@@ -9,7 +9,10 @@ use rot_scene::component_scene::{Component, ComponentScene, ObjectHierarchy};
 use rot_scene::navigation::NavAgent;
 
 use super::behavior_tree::{BoardWrite, ScriptRunner, TreeLog, TreeRuntime, TreeStage, TreeTick};
-use super::navigation::{ControllerCommand, NavAgentSlot, NavCommand, NavRuntime, NavStatus};
+use super::hearing::Noise;
+use super::navigation::{
+    ControllerCommand, NavAgentSlot, NavCommand, NavQueries, NavRuntime, NavStatus,
+};
 use super::physics::PhysicsState;
 
 const REPATH_DISTANCE: f64 = 0.25;
@@ -84,8 +87,14 @@ pub(super) struct AiStage {
 /// parents, and the blackboard writes scripts made this tick.
 pub(super) struct TreeInputs<'a> {
     pub(super) physics: Option<&'a PhysicsState>,
+    /// The tick's queries, whose budget Find Spot shares with scripts.
+    pub(super) queries: &'a NavQueries,
     pub(super) parents: &'a [Option<usize>],
+    /// An object's forward, its +Z axis in the world.
+    pub(super) forward: &'a dyn Fn(usize) -> DVec3,
     pub(super) writes: &'a [BoardWrite],
+    /// Noises scripts made so far this tick, in call order.
+    pub(super) noises: &'a [Noise],
     /// Runs Script Task and Script Check functions.
     pub(super) scripts: Option<ScriptRunner<'a>>,
 }
@@ -291,13 +300,16 @@ impl AiRuntime {
             stage.trees = self.trees.stage(
                 &TreeTick {
                     nav,
+                    queries: inputs.queries,
                     time,
                     tick,
                     enabled: &enabled,
                     position: &position,
+                    forward: inputs.forward,
                     physics: inputs.physics,
                     parents: inputs.parents,
                     writes: inputs.writes,
+                    noises: inputs.noises,
                     scripts: inputs.scripts,
                 },
                 &mut stage.commands,
@@ -401,6 +413,12 @@ impl AiRuntime {
 }
 
 impl AiStage {
+    /// How many of the tick's noises have had their chance to be heard:
+    /// those the trees heard, or all of them where there are no trees.
+    pub(super) fn heard(&self, made: &[Noise]) -> usize {
+        self.trees.heard.unwrap_or(made.len())
+    }
+
     /// Script node failures to log when this stage commits.
     pub(super) fn tree_logs(&self) -> &[TreeLog] {
         &self.trees.logs

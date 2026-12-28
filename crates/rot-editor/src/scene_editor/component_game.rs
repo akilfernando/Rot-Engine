@@ -729,7 +729,12 @@ impl ComponentWorkspace {
         let drawn = game_draw_frame(frame.as_ref(), timeline, self.game_view.preview.as_ref()).map(
             |(draw, _)| {
                 let draw = if show_debug_draw {
-                    std::borrow::Cow::Borrowed(draw)
+                    super::component_markers::ai_overlay::with_agents(
+                        std::borrow::Cow::Borrowed(draw),
+                        frame.as_ref(),
+                        &self.selection,
+                        crate::editor_theme::colors(ui),
+                    )
                 } else {
                     draw.without_debug_shapes()
                 };
@@ -753,6 +758,9 @@ impl ComponentWorkspace {
         if let (Some(canvas), Some((strings, language))) = (canvas.as_mut(), preview_strings) {
             canvas.strings = strings;
             canvas.language = language;
+        }
+        if let Some(canvas) = canvas.as_mut().filter(|_| frame.is_none()) {
+            canvas.prompts = self.preview_prompts(canvas);
         }
         #[cfg(any(unix, windows))]
         if !draws_world && canvas.is_some() && ui.clip_rect().intersect(output).is_positive() {

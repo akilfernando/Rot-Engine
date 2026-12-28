@@ -135,6 +135,7 @@ fn paint_texts(fonts: &[&str]) -> (Vec<egui::FontFamily>, crate::game_ui::GameUi
         overrides: Default::default(),
         strings: Default::default(),
         language: Default::default(),
+        prompts: Arc::default(),
     };
     let ctx = egui::Context::default();
     let mut painter = crate::game_ui::GameUiPainter::default();

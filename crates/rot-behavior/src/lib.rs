@@ -85,6 +85,7 @@ mod runtime_path_camera;
 mod runtime_shake;
 mod target_group;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
+mod component_changes;
 mod component_topology;
 mod editor_canvas;
 mod editor_gizmos;
@@ -124,6 +125,8 @@ mod lua_modules;
 mod lua_pcall;
 mod lua_source;
 pub use lua_source::lua_source_tokens;
+mod hearing;
+mod lua_ai;
 mod lua_nav;
 mod lua_net;
 mod lua_post;
@@ -136,6 +139,7 @@ pub use sandbox_names::sandbox_globals;
 mod lua_window;
 pub mod net;
 mod save_settings;
+mod save_upgrade;
 mod script_markers;
 pub mod script_profile;
 mod script_properties;
@@ -148,7 +152,7 @@ pub use script_properties::{
 };
 mod ai_controller;
 mod behavior_tree;
-pub use behavior_tree::BehaviorTreeSnapshot;
+pub use behavior_tree::{BehaviorTreeSnapshot, SpotCandidate, SpotReport};
 mod control_sets;
 mod interactions;
 mod look_at;
@@ -166,6 +170,11 @@ mod timeline;
 mod timeline_property;
 mod two_bone_ik;
 pub use physics_mesh::{mesh_collider_outline, MeshColliderOutline};
+
+/// Whether a component's ID is one `Object:add_component` gives.
+pub fn is_added_component(id: &str) -> bool {
+    id.starts_with(component_changes::ADDED_PREFIX)
+}
 
 /// Exact current editor/Scene11 export quantum (~60Hz). The public Engine
 /// Limits default retains its original numerical dt for API1 callers.
@@ -461,10 +470,32 @@ impl Runtime {
         self.scene_flow.request.is_some() || self.scene_flow.net.has_load()
     }
 
-    /// Publish only after the editor or player accepts this runtime or tick.
-    /// Returns warnings from recovery and write failures for the host console.
+    /// Hand changed save slots to the session's writer thread, without
+    /// waiting for the disk. Call it only after the editor or player accepts
+    /// this runtime or tick. Returns warnings from recovery and from writes
+    /// that failed since the last call, for the host console.
+    pub fn queue_saves(&self) -> Vec<String> {
+        self.scene_flow.queue_saves()
+    }
+
+    /// Like [`Self::queue_saves`], then wait until every write has ended:
+    /// for a scene change and the end of a run. `say` hears of a disk that
+    /// does not answer while this still waits.
+    pub fn finish_saves(&self, mut say: impl FnMut(String)) {
+        self.scene_flow.finish_saves(&mut say);
+    }
+
+    /// Wait for writes already handed over and hand over nothing: for a run
+    /// whose latest changes were not accepted.
+    pub fn settle_saves(&self, mut say: impl FnMut(String)) {
+        self.scene_flow.settle_saves(&mut say);
+    }
+
+    /// [`Self::finish_saves`], returning what it said.
     pub fn flush_saves(&self) -> Vec<String> {
-        self.scene_flow.flush_saves()
+        let mut warnings = Vec::new();
+        self.finish_saves(|warning| warnings.push(warning));
+        warnings
     }
 
     /// Network events for the next step, from the host's driver.
@@ -564,6 +595,11 @@ impl Runtime {
     /// Refresh native connection state before a lifecycle callback outside a tick.
     pub fn observe_gamepad_connection(&mut self, connected: bool) {
         self.gamepad_connected = connected;
+    }
+
+    /// The device the player last used, as the last accepted tick saw it.
+    pub fn input_device(&self) -> rot_scene::input::InputDevice {
+        self.scene_flow.input_device()
     }
 
     pub fn cursor_settings(&self) -> CursorSettings {
@@ -2506,9 +2542,13 @@ pub(crate) fn action_button_in(
         Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis2d, not a button; read it with host.axis2d"
         ))),
-        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_) | ActionValue::Commands { .. }) => {
-            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
-        }
+        None
+        | Some(
+            ActionValue::Keys(_)
+            | ActionValue::Pads(_)
+            | ActionValue::Commands { .. }
+            | ActionValue::Device { .. },
+        ) => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
     }
 }
 
@@ -2562,9 +2602,13 @@ pub(crate) fn action_axis2d_in(
         Some(ActionValue::Axis1d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis1d, not an axis2d; read it with host.axis"
         ))),
-        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_) | ActionValue::Commands { .. }) => {
-            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
-        }
+        None
+        | Some(
+            ActionValue::Keys(_)
+            | ActionValue::Pads(_)
+            | ActionValue::Commands { .. }
+            | ActionValue::Device { .. },
+        ) => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
     }
 }
 
@@ -2589,9 +2633,13 @@ pub(crate) fn action_axis_in(
         Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis2d, not an axis1d; read it with host.axis2d"
         ))),
-        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_) | ActionValue::Commands { .. }) => {
-            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
-        }
+        None
+        | Some(
+            ActionValue::Keys(_)
+            | ActionValue::Pads(_)
+            | ActionValue::Commands { .. }
+            | ActionValue::Device { .. },
+        ) => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
     }
 }
 fn transform_table(lua: &Lua, transform: &Transform) -> mlua::Result<Table> {
@@ -2715,6 +2763,8 @@ mod carried_tests;
 #[cfg(test)]
 mod component_command_tests;
 #[cfg(test)]
+mod component_edits_tests;
+#[cfg(test)]
 mod debug_step_tests;
 #[cfg(test)]
 mod force_volume_script_tests;
@@ -2768,6 +2818,8 @@ mod root_motion_height_tests;
 mod root_motion_layer_tests;
 #[cfg(test)]
 mod root_motion_tests;
+#[cfg(test)]
+mod save_file_tests;
 #[cfg(test)]
 mod save_objects_tests;
 #[cfg(test)]

@@ -2,9 +2,15 @@
 //! replays a fixed list of input frames: a 2D move, a jump that asks for a
 //! rumble, a raw M key that opens the menu, and the Space press that closes
 //! it without becoming a jump. The same frames give the same result twice.
+//! Its hint names the controls of the device in use.
 use super::{step_with_input, PlayerApp};
+use rot_app::Application;
 use rot_scene::component_scene::{ComponentScene, ScriptFile};
-use rot_scene::input::{ActionFrame, RumbleCommand};
+use rot_scene::game_ui::UiElement;
+use rot_scene::input::{
+    ActionFrame, GamepadAxis, GamepadButton, GamepadEvent, GamepadFrame, InputKey, MenuInput,
+    NativeInputFrame, PhysicalInput, RumbleCommand,
+};
 use serde_json::json;
 use std::{fs, path::Path};
 
@@ -163,4 +169,61 @@ fn input_modes_sample_dashes_once_after_a_half_second_hold() {
     assert_eq!(x[31], 1.0, "{x:?}");
     assert_eq!(*x.last().unwrap(), 1.0, "one dash: {x:?}");
     assert_eq!(replay(&frames).0, path);
+}
+
+/// What the Controls Hint shows in the frame the player would draw.
+fn hint(runtime: &rot_app::Runtime<PlayerApp>) -> String {
+    let game = runtime.app().runtime.as_ref().unwrap();
+    let ui = game.draw_frame().ui().unwrap();
+    let rows = ui.plan.layers.iter().flat_map(|layer| &layer.rows);
+    let shown = rows
+        .flat_map(|row| &row.elements)
+        .find_map(|element| match element {
+            UiElement::Text { id, value } => Some(ui.text(id, value).into_owned()),
+            _ => None,
+        });
+    shown.expect("the hint")
+}
+
+/// The native path a built game's window uses, with a pad's events injected.
+#[test]
+fn input_modes_sample_shows_the_controls_of_the_device_in_use() {
+    const KEYBOARD: &str = "W/A/S/D to walk, Space to jump, hold E to dash";
+    const GAMEPAD: &str = "Left Stick to walk, South to jump, hold West to dash";
+    let mut runtime = start();
+    assert_eq!(hint(&runtime), KEYBOARD);
+    let pad = |events| NativeInputFrame {
+        gamepad: Some(GamepadFrame {
+            connected: true,
+            events,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut tick = |frame: &NativeInputFrame| {
+        runtime.app_mut().action_native_frame(frame).unwrap();
+        runtime.step().unwrap();
+        hint(&runtime)
+    };
+    assert_eq!(tick(&pad(vec![])), KEYBOARD, "a pad was connected");
+    let push = |value| pad(vec![GamepadEvent::Axis(GamepadAxis::LeftX, value)]);
+    assert_eq!(tick(&push(0.1)), KEYBOARD, "a drifting stick");
+    let south = |held| pad(vec![GamepadEvent::Button(GamepadButton::South, held)]);
+    assert_eq!(tick(&south(true)), GAMEPAD);
+    assert_eq!(tick(&south(false)), GAMEPAD);
+    let key = |held| NativeInputFrame {
+        transitions: vec![(PhysicalInput::Key(InputKey::W), held)],
+        ..Default::default()
+    };
+    assert_eq!(tick(&key(true)), KEYBOARD);
+    assert_eq!(tick(&key(false)), KEYBOARD);
+    assert_eq!(tick(&push(0.9)), GAMEPAD);
+    let menu = NativeInputFrame {
+        menu: MenuInput {
+            keyboard: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert_eq!(tick(&menu), KEYBOARD);
 }

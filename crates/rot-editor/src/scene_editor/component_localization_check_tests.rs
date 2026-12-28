@@ -368,3 +368,50 @@ fn choosing_a_row_selects_the_object_or_the_key() {
         Some(("other.scene.json".to_owned(), Some("title".to_owned())))
     );
 }
+
+/// A prompt place that names no Input Action is listed for a Text and for a
+/// string in the table; one that does is not.
+#[test]
+fn a_prompt_place_with_an_unknown_action_is_listed() {
+    let (dir, path) = sample();
+    let strings = dir.path().join("strings.csv");
+    let table = fs::read_to_string(&strings).unwrap();
+    assert!(table.contains("Quit,Quitter,"));
+    fs::write(
+        &strings,
+        table.replace("Quit,Quitter,", "Quit,{action:jump} {action:quitter},"),
+    )
+    .unwrap();
+    let scene = fs::read_to_string(&path).unwrap();
+    assert!(scene.contains("\"Rot Yard\""));
+    let title = "\"{action:jump} or {action:jmup}\"";
+    fs::write(&path, scene.replace("\"Rot Yard\"", title)).unwrap();
+    let mut editor = open(&path);
+    let jump = json!({"kind": {"type": "button", "keys": ["space"]}});
+    let set = editor.ai_command(
+        "session",
+        "behavior_action_set",
+        &json!({"expected_session_token": "session", "expected_revision": "0",
+            "action_id": "jump", "definition": jump}),
+    );
+    assert_eq!(set["ok"], true, "{set}");
+    let rows = all_rows(&mut editor, 10);
+    let unknown: Vec<_> = rows
+        .iter()
+        .filter(|row| row["kind"] == "unknown_action")
+        .map(|row| {
+            (
+                row["object_id"].clone(),
+                row["key"].clone(),
+                row["action"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        unknown,
+        [
+            (json!("title"), json!(""), json!("jmup")),
+            (Value::Null, json!("menu.quit"), json!("quitter")),
+        ]
+    );
+}

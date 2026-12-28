@@ -74,6 +74,7 @@ mod chase_camera;
 mod collider;
 pub mod component_audio;
 pub mod component_catalog;
+pub mod component_edit;
 pub mod component_scene;
 pub mod cooked_scene;
 mod curve;

@@ -107,6 +107,7 @@ fn build(scene: &ComponentScene) -> Built {
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         },
         fit,
     }
@@ -479,4 +480,32 @@ fn the_prompt_sample_saves_its_own_bytes_and_fits_its_prompt_and_button() {
     assert!(texts
         .iter()
         .any(|text| text.fit_parent && !text.key.is_empty()));
+}
+
+#[test]
+fn a_fitted_text_takes_the_size_of_its_prompt() {
+    use crate::input::{ActionPrompts, GamepadLabels, InputDevice, SessionBindings};
+    let scene = scene(vec![label(
+        "label",
+        "canvas",
+        rect([0.0; 2], [100.0, 40.0]),
+        fitted("Press {action:jump}", true, false),
+    )]);
+    let mut built = build(&scene);
+    let actions = serde_json::json!({"jump": {"kind": {"type": "button", "keys": ["space"],
+        "gamepad_buttons": ["left_shoulder"]}}});
+    let bindings = SessionBindings::new(serde_json::from_value(actions).unwrap());
+    let mut width = |device| {
+        built.frame.prompts = Arc::new(ActionPrompts::new(
+            &bindings,
+            device,
+            GamepadLabels::Neutral,
+            &|_| None,
+        ));
+        size_of(&placed(&built).0, "label", &scene)[0]
+    };
+    // Ten units a character.
+    let [keyboard, pad] = [InputDevice::Keyboard, InputDevice::Gamepad].map(&mut width);
+    assert_eq!(keyboard, "Press Space".len() as f32 * 10.0);
+    assert_eq!(pad, "Press Left Shoulder".len() as f32 * 10.0);
 }

@@ -130,10 +130,9 @@ pub fn follow_on(
         }
     }
     UiFrame {
-        plan: Arc::clone(&ui.plan),
         overrides,
-        strings: Arc::clone(&ui.strings),
-        language: Arc::clone(&ui.language),
+        // The language, strings and input prompts stay the frame's own.
+        ..ui.clone()
     }
 }
 

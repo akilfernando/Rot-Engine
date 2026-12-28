@@ -117,6 +117,8 @@ fn editor_play_restores_the_save_objects_crates_after_a_restart() {
         console(&editor)
     );
     runtime(&mut editor, "behavior_runtime_stop", json!({}));
+    // Stop waits for the writer; its receipt says the files are there.
+    rig.until(&mut editor, |editor| editor.runtime.play_save_data_idle());
     let saves = project.path().join(".rot-cache/play-saves/default.json");
     let written: Value = serde_json::from_slice(&std::fs::read(&saves).unwrap()).unwrap();
     assert_eq!(

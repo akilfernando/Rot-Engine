@@ -1210,6 +1210,36 @@ impl GameUiNavigation {
         capture_binding: bool,
     ) -> GameUiInput {
         let ctx = ui.ctx().clone();
+        let mut pad = pad;
+        // What is taken here still says which device the player uses.
+        let before = crate::game_ui_device::Before::new(&ctx, pad.as_deref());
+        let input = self.interact_events(
+            ui,
+            screen,
+            frame,
+            session,
+            pad.as_deref_mut(),
+            keyboard,
+            pointer,
+            capture_binding,
+        );
+        before.note(&ctx, pad.as_deref());
+        input
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn interact_events(
+        &mut self,
+        ui: &mut egui::Ui,
+        screen: Rect,
+        frame: Option<&UiFrame>,
+        session: &UiSession,
+        pad: Option<&mut GamepadFrame>,
+        keyboard: bool,
+        pointer: bool,
+        capture_binding: bool,
+    ) -> GameUiInput {
+        let ctx = ui.ctx().clone();
         self.tick = session.tick;
         self.paused = session.paused;
         self.layout(
@@ -1639,6 +1669,7 @@ mod tests {
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         }
     }
 
@@ -1754,6 +1785,7 @@ mod tests {
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         };
         let ctx = egui::Context::default();
         let mut nav = GameUiNavigation::default();
@@ -1926,6 +1958,7 @@ mod tests {
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         }
     }
 
@@ -2052,6 +2085,7 @@ mod tests {
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         }
     }
 
@@ -2316,6 +2350,7 @@ mod tests {
             }),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
             overrides: Arc::new(
                 shown
                     .map(|text| {
@@ -2650,6 +2685,7 @@ mod tests {
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         }
     }
 
@@ -3118,6 +3154,7 @@ mod tests {
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         }
     }
 

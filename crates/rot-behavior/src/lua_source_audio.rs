@@ -24,7 +24,9 @@ impl AudioSourceHandle {
                     })
             })
             .flatten();
-        source.ok_or_else(|| mlua::Error::runtime("AudioSource is unavailable"))
+        source.ok_or_else(|| {
+            component_edits::unavailable(snapshot, self, "AudioSource is unavailable")
+        })
     }
 
     fn change(&self, lua: &Lua, action: SourceAction) -> mlua::Result<()> {
@@ -98,6 +100,7 @@ impl UserData for AudioSourceHandle {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        component_edits::add_remove(methods);
         methods.add_method("play", |lua, handle, ()| {
             handle.change(lua, SourceAction::Play)
         });
