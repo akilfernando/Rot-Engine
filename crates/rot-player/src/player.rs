@@ -1648,11 +1648,9 @@ impl Application for PlayerApp {
             tick: runtime.tick(),
             ..runtime.ui_session().clone()
         };
-        // Fitted Texts size their rectangles before anything is hit.
-        let fitted = frame.ui().and_then(|canvas| {
-            self.ui_painter
-                .fit(ui.ctx(), canvas, frame.ui_fit(), screen)
-        });
+        // Fitted Texts size their rectangles, and followed elements move
+        // over their objects, before anything is hit.
+        let fitted = self.ui_painter.place(ui.ctx(), frame, screen);
         let input = self.ui_navigation.interact(
             ui,
             screen,
@@ -1712,9 +1710,7 @@ impl Application for PlayerApp {
         }
         if let Some(canvas) = frame.ui() {
             let screen = canvas_rect(frame, rect, painter.ctx());
-            let fitted = self
-                .ui_painter
-                .fit(painter.ctx(), canvas, frame.ui_fit(), screen);
+            let fitted = self.ui_painter.place(painter.ctx(), frame, screen);
             self.ui_painter.paint_with_navigation(
                 painter,
                 screen,
@@ -3604,6 +3600,60 @@ mod tests {
         assert!(prompt_sample_clicks("en", 0.0), "the centre is the button");
         assert!(!prompt_sample_clicks("en", 150.0), "short: 150 is outside");
         assert!(prompt_sample_clicks("de", 150.0), "long: the button grew");
+    }
+
+    /// The layout sample's window clips its children: More, half past its
+    /// right edge, takes a click only inside it.
+    #[test]
+    fn window_sample_cuts_its_children_and_their_clicks_at_its_edge() {
+        use std::path::Path;
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/ui-layout");
+        let scene = ComponentScene::read_project_scene(&example.join("window.scene.json")).unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let mut app = PlayerApp::from_component_scene(
+            "Window".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        app.reset().unwrap();
+        // One pixel a unit; the window's right edge is at x 880.
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
+        let context = egui::Context::default();
+        let mut clicked = |x: f32| {
+            let pos = egui::pos2(x, 360.0);
+            let press = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let mut sent = Vec::new();
+            for events in [
+                vec![egui::Event::PointerMoved(pos)],
+                vec![press(true)],
+                vec![press(false)],
+            ] {
+                let mut output = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let input = app.viewport_game_ui(ui, screen, true, true, None);
+                        sent.extend(input.unwrap().events);
+                    },
+                );
+                output.textures_delta.clear();
+            }
+            sent.contains(&rot_scene::game_ui::UiInput::Click("more".into()))
+        };
+        assert!(clicked(820.0), "the part inside the window");
+        assert!(!clicked(920.0), "the part cut off");
     }
 
     #[test]

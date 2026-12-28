@@ -1,7 +1,8 @@
 //! The Camera Tools sample in a player built from its project files, with a
 //! Game view of a fixed size and supplied native input: a click at a pixel
 //! moves the marker to where that pixel's ray meets the ground, the label
-//! sits where the point above the cart appears on screen, the turret camera
+//! follows the cart, where the point above it appears on screen in the same
+//! frame, the turret camera
 //! aims at the cart, and Space shakes only the drawn view. The same input
 //! gives the same result twice.
 use super::PlayerApp;
@@ -85,9 +86,30 @@ fn pointer(transitions: Vec<(PhysicalInput, bool)>) -> NativeInputFrame {
 
 fn label(runtime: &rot_app::Runtime<PlayerApp>) -> [f32; 2] {
     let frame = runtime.app().content().draw_frame();
-    frame.ui().unwrap().overrides["label-text"]
-        .position
-        .unwrap()
+    let ui = frame.ui().unwrap();
+    let position = |ui: &rot_scene::game_ui::UiFrame| {
+        let rows = &ui.plan.layers[0].rows;
+        let row = rows.iter().find(|row| row.rect_id == "label-rect").unwrap();
+        ui.row_rect(row).unwrap().position()
+    };
+    assert_eq!(
+        position(ui),
+        [0.0, 0.0],
+        "the frame keeps the authored rect"
+    );
+    let size = rot_app::egui::vec2(SCREEN[0] as f32, SCREEN[1] as f32);
+    let screen = rot_app::egui::Rect::from_min_size(rot_app::egui::Pos2::ZERO, size);
+    let shown = rot_app::follow_on(
+        ui,
+        frame.ui_follow().expect("the label follows the cart"),
+        Some(&steady(runtime)),
+        screen,
+        frame.has_screen_camera_outputs(),
+    );
+    // Pixels from the top left; the label is anchored at the centre.
+    let scale = size.y / ui.plan.layers[0].reference_height;
+    let [x, y] = position(&shown);
+    [size.x / 2.0 + x * scale, size.y / 2.0 - y * scale]
 }
 
 struct Run {

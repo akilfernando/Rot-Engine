@@ -15,6 +15,7 @@ use rot_scene::Transform;
 
 use super::animator::{AnimatorWrite, ResolvedAnimatorMode, ResolvedComponentAnimation};
 use super::lua_component::CallbackWrites;
+use super::particles::{Action as ParticleAction, Command as ParticleCommand};
 use super::runtime_camera::{raise_camera, CameraSwitch};
 use super::same_transform;
 use super::timeline_property::{self, Present, PropertySlot, PropertyWrites};
@@ -323,6 +324,311 @@ fn sound_clip(
     }
 }
 
+/// Apply one request to a Timeline's state. Sound clips heard follow the
+/// Timeline: a pause pauses them, a play resumes them, and a stop or a jump
+/// stops them; a stop or a jump also clears its effects.
+fn command(
+    state: &mut TimelineState,
+    timeline: Option<&Timeline>,
+    command: TimelineCommand,
+    writes: &mut TimelineWrites,
+) {
+    let heard = match command {
+        TimelineCommand::Play if !state.playing => Some(SourceAction::Play),
+        TimelineCommand::Pause if state.playing => Some(SourceAction::Pause),
+        TimelineCommand::Stop | TimelineCommand::Time(_) => Some(SourceAction::Stop),
+        TimelineCommand::Play | TimelineCommand::Pause | TimelineCommand::Speed(_) => None,
+    };
+    if let (Some(action), Some(timeline)) = (heard, timeline) {
+        writes
+            .audio
+            .extend(sounding(timeline, state.shown).map(|cue| AudioCommand {
+                source_id: cue.source.clone(),
+                action,
+            }));
+    }
+    // Playing on from the new time starts the effects it is inside.
+    if let (TimelineCommand::Stop | TimelineCommand::Time(_), Some(timeline)) = (command, timeline)
+    {
+        if state.effects_at.take().is_some() {
+            clear_effects(timeline, &mut writes.properties.particles);
+        }
+    }
+    match command {
+        TimelineCommand::Play => (state.playing, state.stopped) = (true, false),
+        TimelineCommand::Pause => state.playing = false,
+        TimelineCommand::Stop => {
+            state.playing = false;
+            state.time = 0.0;
+            state.dirty = true;
+            (state.shown, state.wrapped) = (None, false);
+            state.stopped = true;
+        }
+        TimelineCommand::Time(time) => {
+            state.time = f64::from(time);
+            state.dirty = true;
+            (state.shown, state.wrapped) = (None, false);
+            state.stopped = false;
+        }
+        TimelineCommand::Speed(speed) => state.speed = Some(speed),
+    }
+}
+
+/// `driven` once a Timeline played inside another has left its entries.
+const HELD: u16 = u16::MAX;
+
+/// Set each Timeline played inside another from its driver's playhead,
+/// drivers first. Returns those whose entry ended this tick by playing on,
+/// with the time to hold: they play this tick to their entry's end, so
+/// what is left there fires, and pause after it.
+fn drive_nested(
+    scene: &ComponentScene,
+    slots: &[Slot],
+    states: &mut TimelineStates,
+    enabled: &impl Fn(usize) -> bool,
+    writes: &mut TimelineWrites,
+) -> Vec<(usize, f64)> {
+    use rot_scene::timeline_cues::{Played, TimelineNested};
+    let mut finishing = Vec::new();
+    let mut order: Vec<usize> = (0..slots.len())
+        .filter(|&index| slots[index].driver.is_some())
+        .collect();
+    order.sort_by_key(|&index| slots[index].depth);
+    for index in order {
+        let child = &slots[index];
+        let Some(driver) = child.driver.map(|driver| &slots[driver]) else {
+            continue;
+        };
+        let (Some(outer), Some(inner)) = (timeline_of(scene, driver), timeline_of(scene, child))
+        else {
+            continue;
+        };
+        let on = |slot: &Slot| {
+            scene.objects[slot.owner].components[slot.component].enabled && enabled(slot.owner)
+        };
+        let (Some(&parent), true) = (states.get(&driver.id), on(driver) && on(child)) else {
+            continue;
+        };
+        let Some(state) = states.get_mut(&child.id) else {
+            continue;
+        };
+        let played = Played {
+            duration: f64::from(inner.duration),
+            speed: f64::from(state.speed.unwrap_or(inner.speed)),
+            looping: inner.looping,
+        };
+        let inside_before = state.driven.is_some_and(|number| number != HELD);
+        if !(parent.playing || parent.dirty) {
+            // An idle driver holds what it plays where it is.
+            if inside_before && state.playing {
+                command(state, Some(inner), TimelineCommand::Pause, writes);
+            }
+            continue;
+        }
+        let time = parent.time.clamp(0.0, f64::from(outer.duration));
+        let continuous = parent.shown.is_some();
+        let jumped = parent.dirty && parent.shown.is_none();
+        let entries: Vec<(usize, &TimelineNested)> = outer
+            .timelines
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.timeline == child.id)
+            .collect();
+        let inside = entries
+            .iter()
+            .rev()
+            .find(|(_, entry)| entry.holds(time, outer.duration, played));
+        match inside {
+            Some(&(number, entry)) => {
+                let at = entry.child_time(time, played);
+                let carried = continuous
+                    && !parent.wrapped
+                    && state.driven == Some(number as u16)
+                    && state.shown.is_some();
+                if carried {
+                    state.wrapped = state.shown.is_some_and(|shown| at < shown);
+                    state.time = at;
+                } else {
+                    command(state, Some(inner), TimelineCommand::Time(at as f32), writes);
+                    state.time = at;
+                    if continuous {
+                        // Entered by playing on: from just before its start,
+                        // so what it passed on the way in fires.
+                        state.shown = Some(-1.0);
+                    }
+                }
+                if state.playing != parent.playing {
+                    let request = if parent.playing {
+                        TimelineCommand::Play
+                    } else {
+                        TimelineCommand::Pause
+                    };
+                    command(state, Some(inner), request, writes);
+                }
+                state.dirty = true;
+                state.driven = Some(number as u16);
+            }
+            None => {
+                let edge = TimelineNested::edge(
+                    &entries.iter().map(|(_, entry)| *entry).collect::<Vec<_>>(),
+                    time,
+                    outer.duration,
+                    played,
+                );
+                match state.driven {
+                    None => {}
+                    Some(HELD) if !jumped => {}
+                    Some(number) if number != HELD && continuous && !parent.wrapped => {
+                        // Left by playing on: to the entry's end this tick.
+                        let entry = &outer.timelines[usize::from(number)];
+                        let end = entry.child_time(entry.until(outer.duration, played), played);
+                        state.wrapped = state.shown.is_some_and(|shown| end < shown);
+                        state.time = end;
+                        state.dirty = true;
+                        state.driven = Some(HELD);
+                        finishing.push((index, end));
+                    }
+                    Some(_) => {
+                        // A jump outside its entries: shown, paused, where
+                        // the driver's time puts it.
+                        command(
+                            state,
+                            Some(inner),
+                            TimelineCommand::Time(edge as f32),
+                            writes,
+                        );
+                        command(state, Some(inner), TimelineCommand::Pause, writes);
+                        state.driven = Some(HELD);
+                    }
+                }
+            }
+        }
+    }
+    finishing
+}
+
+/// For each Timeline slot, the slot of the Timeline that plays it and how
+/// many Timelines are above it. The first Timeline in the scene to name
+/// another drives it; one named again, a loop, or a chain deeper than
+/// [`MAX_NESTED_DEPTH`] is refused with a warning.
+fn link_nested(scene: &ComponentScene, slots: &mut [Slot], warnings: &mut Vec<String>) {
+    use rot_scene::timeline_cues::{plays, MAX_NESTED_DEPTH};
+    let index_of: HashMap<String, usize> = slots
+        .iter()
+        .enumerate()
+        .map(|(index, slot)| (slot.id.clone(), index))
+        .collect();
+    let mut refuse = |warning: String| {
+        if !warnings.contains(&warning) {
+            warnings.push(warning);
+        }
+    };
+    let links: Vec<(usize, usize)> = (0..slots.len())
+        .flat_map(|parent| {
+            timeline_of(scene, &slots[parent])
+                .into_iter()
+                .flat_map(|timeline| &timeline.timelines)
+                .filter_map(|entry| index_of.get(&entry.timeline))
+                .map(move |&child| (parent, child))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    for (parent, child) in links {
+        let (id, played) = (&slots[parent].id, &slots[child].id);
+        if child == parent || plays(scene, played, id) {
+            refuse(format!(
+                "Timeline {id} plays Timeline {played}, which plays it back; it is not played."
+            ));
+        } else if slots[child].driver.is_some_and(|driver| driver != parent) {
+            refuse(format!(
+                "Timeline {played} is played by more than one Timeline; only the first plays it."
+            ));
+        } else {
+            slots[child].driver = Some(parent);
+        }
+    }
+    let depth = |slots: &[Slot], index: usize| {
+        let mut depth = 0;
+        let mut above = slots[index].driver;
+        while let Some(driver) = above {
+            depth += 1;
+            if depth >= MAX_NESTED_DEPTH {
+                break;
+            }
+            above = slots[driver].driver;
+        }
+        depth
+    };
+    for index in 0..slots.len() {
+        if depth(slots, index) >= MAX_NESTED_DEPTH {
+            refuse(format!(
+                "Timeline {} is more than {MAX_NESTED_DEPTH} Timelines deep; it is not played.",
+                slots[index].id
+            ));
+            slots[index].driver = None;
+        }
+    }
+    for index in 0..slots.len() {
+        slots[index].depth = depth(slots, index) as u8;
+    }
+}
+
+/// What a Timeline's effects ask of their Particle Systems as playback
+/// moves from `before`, the time they were last placed at (`None` at the
+/// start and after a jump or a stop), to `now`. Playing on into an effect
+/// starts its system from empty; playing on past its end stops emitting
+/// and lets the particles live out. After a loop's wrap or a jump, a
+/// system inside its effect plays from empty at the new time and one
+/// outside is emptied.
+fn effect_commands(
+    timeline: &Timeline,
+    (before, continuous, wrapped, now): (Option<f64>, bool, bool, f64),
+    out: &mut Vec<ParticleCommand>,
+) {
+    use rot_scene::timeline_cues::Stretch::{After, Before, During};
+    for effect in &timeline.effects {
+        let mut push = |action| {
+            out.push(ParticleCommand {
+                id: effect.system.clone(),
+                action,
+            })
+        };
+        let is = effect.stretch(now, timeline.duration);
+        match before.map(|before| effect.stretch(before, timeline.duration)) {
+            Some(was) if continuous && !wrapped => match (was, is) {
+                (Before, During) => push(ParticleAction::Restart),
+                (Before, After) => {
+                    push(ParticleAction::Restart);
+                    push(ParticleAction::Stop);
+                }
+                (During, After) => push(ParticleAction::Stop),
+                _ => {}
+            },
+            Some(_) if continuous => match is {
+                Before => push(ParticleAction::Clear),
+                During => push(ParticleAction::Restart),
+                After => {
+                    push(ParticleAction::Restart);
+                    push(ParticleAction::Stop);
+                }
+            },
+            was => match is {
+                During => push(ParticleAction::Restart),
+                Before | After if was.is_some() => push(ParticleAction::Clear),
+                Before | After => {}
+            },
+        }
+    }
+}
+
+/// Empty every system a Timeline's effects play.
+fn clear_effects(timeline: &Timeline, out: &mut Vec<ParticleCommand>) {
+    out.extend(timeline.effects.iter().map(|effect| ParticleCommand {
+        id: effect.system.clone(),
+        action: ParticleAction::Clear,
+    }));
+}
+
 /// What a script asked of a timeline during a tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum TimelineCommand {
@@ -351,6 +657,14 @@ pub(crate) struct TimelineState {
     /// The time of the pose last shown, playing or not; its clips hold
     /// their Animators while the Timeline is paused or stopped there.
     posed: Option<f64>,
+    /// `stop` was the last request: the Timeline's fades are cleared.
+    stopped: bool,
+    /// The time the effects were last placed at while playing; `None` at
+    /// the start and after a jump or a stop.
+    effects_at: Option<f64>,
+    /// For a Timeline played inside another, the entry playing it, or
+    /// [`HELD`] once it has left them; `None` before any.
+    driven: Option<u16>,
 }
 
 /// An event reached this tick: the object's index, the event's name and
@@ -380,6 +694,12 @@ struct Slot {
     clip: Option<Arc<PlayerClip>>,
     /// The Timeline plays model clips on Animators.
     has_clips: bool,
+    /// The Timeline fades the screen.
+    has_fades: bool,
+    /// The slot of the Timeline that plays this one inside it.
+    driver: Option<usize>,
+    /// How many Timelines play this one, through others.
+    depth: u8,
 }
 
 pub(crate) type TimelineStates = HashMap<String, TimelineState>;
@@ -500,6 +820,9 @@ impl TimelineRuntime {
                         shown: None,
                         wrapped: false,
                         posed: None,
+                        stopped: false,
+                        effects_at: None,
+                        driven: None,
                     });
                 states.insert(instance.id.clone(), state);
                 let properties = if timeline.property_tracks.is_empty() {
@@ -516,6 +839,7 @@ impl TimelineRuntime {
                     timeline_property::resolve(scene, timeline, indices)
                 };
                 let has_clips = !timeline.clips.is_empty();
+                let has_fades = !timeline.fades.is_empty();
                 slots.push(Slot {
                     id: instance.id.clone(),
                     owner,
@@ -523,13 +847,59 @@ impl TimelineRuntime {
                     properties,
                     clip,
                     has_clips,
+                    has_fades,
+                    driver: None,
+                    depth: 0,
                 });
+            }
+        }
+        link_nested(scene, &mut slots, &mut self.unlogged);
+        // A Timeline played inside another ignores its own Play On Start.
+        for slot in slots.iter().filter(|slot| slot.driver.is_some()) {
+            if !self.states.contains_key(&slot.id) {
+                if let Some(state) = states.get_mut(&slot.id) {
+                    state.playing = false;
+                }
             }
         }
         self.slots = Arc::new(slots);
         self.states = Arc::new(states);
         self.count_active();
         true
+    }
+
+    /// The fade over the game picture: of the Timelines that have shown a
+    /// time and were not stopped, the strongest fade at that time. Read
+    /// after a tick commits; it changes nothing scripts see.
+    pub(crate) fn screen_fade(
+        &self,
+        scene: &ComponentScene,
+        enabled: impl Fn(usize) -> bool,
+    ) -> Option<[f32; 4]> {
+        if !self.slots.iter().any(|slot| slot.has_fades) {
+            return None;
+        }
+        rot_scene::timeline_cues::strongest(self.slots.iter().filter(|slot| slot.has_fades).map(
+            |slot| {
+                let timeline = timeline_of(scene, slot)?;
+                let state = self.states.get(&slot.id)?;
+                let instance = &scene
+                    .objects
+                    .get(slot.owner)?
+                    .components
+                    .get(slot.component)?;
+                if state.stopped || !instance.enabled || !enabled(slot.owner) {
+                    return None;
+                }
+                rot_scene::timeline_cues::fade_at(&timeline.fades, state.posed?)
+            },
+        ))
+    }
+
+    /// For each Timeline, the index of the one that plays it.
+    #[cfg(test)]
+    pub(crate) fn drivers(&self) -> Vec<Option<usize>> {
+        self.slots.iter().map(|slot| slot.driver).collect()
     }
 
     fn count_active(&mut self) {
@@ -616,48 +986,22 @@ impl TimelineRuntime {
         }
         let pending = std::mem::take(&mut next.pending);
         let mut states = (*next.states).clone();
-        for (id, command) in &pending {
+        for (id, request) in &pending {
             let Some(state) = states.get_mut(id) else {
                 continue;
             };
-            // Sound clips heard follow the Timeline: a pause pauses them, a
-            // play resumes them, and a stop or a jump stops them.
             let timeline = next
                 .slots
                 .iter()
                 .find(|slot| slot.id == *id)
                 .and_then(|slot| timeline_of(scene, slot));
-            let heard = match command {
-                TimelineCommand::Play if !state.playing => Some(SourceAction::Play),
-                TimelineCommand::Pause if state.playing => Some(SourceAction::Pause),
-                TimelineCommand::Stop | TimelineCommand::Time(_) => Some(SourceAction::Stop),
-                TimelineCommand::Play | TimelineCommand::Pause | TimelineCommand::Speed(_) => None,
-            };
-            if let (Some(action), Some(timeline)) = (heard, timeline) {
-                writes
-                    .audio
-                    .extend(sounding(timeline, state.shown).map(|cue| AudioCommand {
-                        source_id: cue.source.clone(),
-                        action,
-                    }));
-            }
-            match *command {
-                TimelineCommand::Play => state.playing = true,
-                TimelineCommand::Pause => state.playing = false,
-                TimelineCommand::Stop => {
-                    state.playing = false;
-                    state.time = 0.0;
-                    state.dirty = true;
-                    (state.shown, state.wrapped) = (None, false);
-                }
-                TimelineCommand::Time(time) => {
-                    state.time = f64::from(time);
-                    state.dirty = true;
-                    (state.shown, state.wrapped) = (None, false);
-                }
-                TimelineCommand::Speed(speed) => state.speed = Some(speed),
-            }
+            command(state, timeline, *request, writes);
         }
+        let finishing = if next.slots.iter().any(|slot| slot.driver.is_some()) {
+            drive_nested(scene, &next.slots, &mut states, &enabled, writes)
+        } else {
+            Vec::new()
+        };
         for slot in next.slots.iter() {
             let (Some(timeline), Some(state)) =
                 (timeline_of(scene, slot), states.get_mut(&slot.id))
@@ -773,6 +1117,11 @@ impl TimelineRuntime {
                 for cue in &timeline.audio {
                     sound_clip(cue, pass, speed, &mut writes.audio);
                 }
+                if !timeline.effects.is_empty() {
+                    let moved = (state.effects_at, state.shown.is_some(), state.wrapped, now);
+                    effect_commands(timeline, moved, &mut writes.properties.particles);
+                    state.effects_at = Some(now);
+                }
                 if let Some(&index) = reached(&timeline.camera_cuts, |cut| cut.time, pass).last() {
                     let cut = &timeline.camera_cuts[index];
                     writes.camera = Some((cut.camera.clone(), f64::from(cut.blend)));
@@ -801,6 +1150,18 @@ impl TimelineRuntime {
                 } else {
                     duration
                 };
+            }
+        }
+        for (index, end) in finishing {
+            let slot = &next.slots[index];
+            if let Some(state) = states.get_mut(&slot.id) {
+                command(
+                    state,
+                    timeline_of(scene, slot),
+                    TimelineCommand::Pause,
+                    writes,
+                );
+                state.time = end;
             }
         }
         next.states = Arc::new(states);

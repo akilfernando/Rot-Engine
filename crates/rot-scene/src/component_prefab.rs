@@ -1072,6 +1072,14 @@ impl PrefabSource {
                             *id = scene_id(id)?;
                         }
                     }
+                    // A followed object outside the prefab stays as named.
+                    Component::UiRect(rect) => {
+                        if let Some(follow) = &mut rect.follow {
+                            if let Ok(id) = scene_id(&follow.object) {
+                                follow.object = id;
+                            }
+                        }
+                    }
                     Component::CameraArea(area) => {
                         if let Some(id) = &mut area.target {
                             *id = scene_id(id)?;

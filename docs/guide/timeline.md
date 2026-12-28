@@ -76,7 +76,7 @@ end,
 script that takes four arguments still runs. Text holds at most 128
 bytes.
 
-Five more lists under **Events** cover the rest of a cutscene, with no
+Eight more lists under **Events** cover the rest of a cutscene, with no
 script:
 
 - **Activation** switches an object on from **Start** until **End** and
@@ -105,6 +105,16 @@ script:
   stopped inside a clip, the pose holds. With **Apply Root Motion** the
   clip's travel moves the object. **Clip** lists the clips of the
   Animator's model.
+- **Fades** fades the whole game picture to a **Color** (black unless you
+  pick one) from **Start** to **End**, Game UI included; see
+  [Fade the screen](#fade-the-screen).
+- **Effects** plays a **Particle System** from empty at **Start**. Tick
+  **Set End** to stop it emitting at **End**; its particles live out.
+  Without an End it stops at the Timeline's end. Looping or seeking back
+  before **Start** empties it. A seek while paused starts nothing; the
+  effect starts when playback goes on.
+- **Timelines** plays another **Timeline** inside this one from
+  **Start**; see [Play a Timeline inside another](#play-a-timeline-inside-another).
 
 Sounds, cuts and animations happen when playback passes them, once per
 loop; trimmed sounds and clips play wherever the playhead is in them.
@@ -124,6 +134,50 @@ for a lift that carries a ball, a door that opens, a script that hears
 two events, a lamp switched on while the lift is up, a trimmed chime
 that fades, a cut to a second camera and a walker the timeline switches
 from idling to walking and back, then plays a clip on it with no state.
+Sparks fly from the front post by the door as the lift rises, and the
+picture fades in from black over the first second of each loop.
+
+## Fade the screen
+
+A **Fades** entry is a stretch from **Start** to **End**. **Direction**
+**Out** fades the picture to its **Color**; **In** fades it back.
+**Ease** shapes the fade as it shapes keys, except **Curve**. After an
+Out the colour holds until the next In, so a fade to black, a hold and a
+fade back are two entries. The fade covers the whole game picture,
+Game UI included, in the **Game** view, in **Window → Timeline** while
+stopped and in a built game; with split screen it covers the whole
+window. **Pixel Size** bars stay black. The Scene view shows no fade.
+
+The fade follows the Playhead: scrubbing back before an Out removes it,
+and stopping the Timeline or destroying its object clears it. A paused
+Timeline holds its fade. Of two Timelines fading at once, the stronger
+fade shows.
+
+To fade only part of the picture, or to keep some Game UI above the
+fade, key a full-screen Game UI element's **Opacity** instead, as in
+[Dim a light or fade a title](#dim-a-light-or-fade-a-title).
+
+To try it in the timeline sample: press **Play** and watch the picture,
+Game UI included, fade in from black over the first second of each
+loop. Stopped, select **Director**, open **Window → Timeline** and drag
+the Playhead from 1 s back to 0 s: the preview darkens as you scrub.
+Under **Fades**, **Add Fade** adds one going Out over the first second.
+
+## Play a Timeline inside another
+
+A **Timelines** entry names another Timeline and a **Start**. From
+Start, the other Timeline's time is the time since Start times its own
+**Speed**, so pausing, seeking or scrubbing this Timeline moves it too.
+It plays to its own end, or to **End** with **Set End** ticked; a
+looping one plays until this Timeline ends. Before its entry it waits at
+its start, and after it at the time it ended, left as its own settings
+say. While it is played this way its **Play On Start** is ignored.
+
+Its events reach the scripts on its own object, and its sounds, cuts
+and animations play, once each, as when it plays alone. A Timeline
+cannot play itself, directly or through others: such a change is
+refused. Play refuses a loop it finds and more than 8 Timelines
+inside each other, with a warning in the Console.
 
 ## Shape motion with curves
 
@@ -211,7 +265,9 @@ a Game UI element's colour, opacity, position or size, one number at a
 time. The [Visual Script guide](visual-scripts.md) lists them all; its
 text fields cannot be keyed. The timeline sample dims the sun while the
 lift is up, fades its title in over the first second and dims the title's
-panel from 2.5 s to 5 s with its Opacity.
+panel from 2.5 s to 5 s with its Opacity. To fade the whole picture, use
+[Fades](#fade-the-screen); a full-screen element's Opacity is the way
+to fade under part of the Game UI.
 
 To add a track from the **Window → Timeline** pane, choose **New Track**.
 It lists each field under its object and component; type in its search
@@ -456,5 +512,9 @@ from before Timeline files: that editor refuses fields it does not know.
   component of a kind. The Inspector's sheet of a Timeline file scrubs
   only; edit it in **Window → Timeline**.
 - **Record** keys a field only on an object already in the Timeline.
+- A fade does not fade sound. **Preview** shows fades, but not
+  **Effects** or other Timelines played inside: those show in Play.
+- An effect starts and stops its Particle System; its fields cannot be
+  keyed. A Timeline can be played inside only one other.
 - The Timeline pane's scene count reads saved scenes; prefabs that play the
   file are not counted.

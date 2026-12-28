@@ -612,7 +612,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry {
         key: "timeline",
         headers: &[],
-        purpose: "Plays keyed motion, events, sounds, camera cuts, Animator states and model clips over time, with no script.",
+        purpose: "Plays keyed motion, events, sounds, camera cuts, Animator states, model clips, screen fades, particle effects and other Timelines over time, with no script.",
         fields: &[
             f("duration", &[T::TimelineDuration]),
             f("speed", &[T::NavSpeed]),
@@ -626,6 +626,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("animations", &[T::TimelineAnimations, T::TimelineAnimationAnimator, T::TimelineAnimationState, T::TimelineCueTime, T::TimelineAnimationCrossfade]),
             f("clips", &[T::TimelineClips, T::TimelineAnimationAnimator, T::TimelineClipClip, T::TimelineCueTime, T::TimelineClipLength, T::TimelineClipIn, T::TimelineClipSpeed]),
             f("property_tracks", &[T::TimelinePropertyTracks, T::TimelinePropertyComponent, T::TimelinePropertyField, T::TimelineAddPropertyTrack]),
+            f("fades", &[T::TimelineFades, T::TimelineAddFade, T::TimelineFadeDirection, T::TimelineActivationStart, T::TimelineActivationEnd, T::TimelineFadeColor, T::TimelineEase]),
+            f("effects", &[T::TimelineEffects, T::TimelineAddEffect, T::TimelineEffectSystem, T::TimelineActivationStart, T::TimelineSetEnd, T::TimelineActivationEnd]),
+            f("timelines", &[T::TimelineNested, T::TimelineAddNested, T::TimelineNestedTimeline, T::TimelineActivationStart, T::TimelineSetEnd, T::TimelineActivationEnd]),
             w("sequence", &[T::TimelineFile, T::TimelineSaveAsFile], "playing a Timeline file"),
             w("bindings", &[T::TimelineSlots], "playing a Timeline file"),
         ],
@@ -729,6 +732,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("offset_min", &[T::UiPosX, T::UiPosY, T::UiWidth, T::UiHeight, T::UiLeft, T::UiBottom]),
             f("offset_max", &[T::UiPosX, T::UiPosY, T::UiWidth, T::UiHeight, T::UiRight, T::UiTop]),
             f("opacity", &[T::UiOpacity]),
+            f("clip_children", &[T::UiClipChildren]),
+            f("follow", &[T::UiFollow]),
         ],
     },
     Entry {

@@ -2802,6 +2802,8 @@ mod stick_to_ground_tests;
 #[cfg(test)]
 mod timeline_clip_tests;
 #[cfg(test)]
+mod timeline_cue_tests;
+#[cfg(test)]
 mod two_bone_ik_tests;
 #[cfg(test)]
 mod vehicle_tests;

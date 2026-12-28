@@ -33,6 +33,11 @@ pub(super) const MAX_EMIT_COUNT: u32 = 1_000_000;
 pub(super) enum Action {
     Play,
     Stop,
+    /// Empty the system and play it from time zero: a Timeline effect's
+    /// start.
+    Restart,
+    /// Stop it and empty it: a Timeline moved back before an effect.
+    Clear,
     Emit(u32),
     /// A Line Renderer's points for the rest of Play.
     LinePoints(Vec<[f32; 3]>),
@@ -1060,6 +1065,15 @@ impl ParticleRuntime {
             match command.action {
                 Action::Play => emitter.play(),
                 Action::Stop => emitter.stop(),
+                Action::Restart => {
+                    emitter.stop();
+                    emitter.clear_particles();
+                    emitter.play();
+                }
+                Action::Clear => {
+                    emitter.stop();
+                    emitter.clear_particles();
+                }
                 Action::Emit(count) => {
                     let spawned = emitter.emit(
                         count,

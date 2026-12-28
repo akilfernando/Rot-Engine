@@ -326,7 +326,7 @@ class Editor:
     def dump_windows(self, name):
         rows = [dict(cls=w["class"], title=w["title"], workspace=w["workspace"]["id"], at=w["at"],
                      size=w["size"], tags=w.get("tags", [])) for w in self.windows()]
-        (self.out / f"{name}-windows.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False))
+        (self.out / f"{name}-windows.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
         print(json.dumps(rows))
         if not self.foreground and any(row["workspace"] != 2 for row in rows):
             raise SystemExit(f"A test window is not on workspace 2: {rows}")
@@ -465,14 +465,14 @@ class Editor:
 
     def dump_labels(self, name):
         rows = [dict(role=role, label=label, bounds=bounds) for _, role, label, bounds, _ in self.nodes() if label]
-        (self.out / f"{name}-labels.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False))
+        (self.out / f"{name}-labels.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
 
     def tab_walk(self, count):
         order = []
         for _ in range(count):
             self.key("Tab")
             order.append(self.focused())
-        (self.out / "tabwalk.json").write_text(json.dumps(order, indent=1, ensure_ascii=False))
+        (self.out / "tabwalk.json").write_text(json.dumps(order, indent=1, ensure_ascii=False), encoding="utf-8")
         return order
 
     def resize(self, width, height):

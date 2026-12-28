@@ -3878,8 +3878,12 @@ def main():
                 progress = provider_directory / "progress.txt"
                 if progress.is_file():
                     print(progress.read_text(encoding="utf-8"), flush=True)
-            editor.dump_labels("failure")
-            editor.shot("failure")
+            # Keep the original error: a failed capture must not replace it.
+            for capture in (editor.shot, editor.dump_labels):
+                try:
+                    capture("failure")
+                except Exception as error:
+                    print(f"Could not save the failure capture: {error}", flush=True)
             raise
     if args.asset_move or args.scene_open or attachment_scenario or args.agent_prefab or args.agent_lua_review or starter is not None:
         if args.agent_lua_review:

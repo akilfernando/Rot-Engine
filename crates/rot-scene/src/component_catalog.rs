@@ -376,7 +376,10 @@ pub fn catalog() -> Value {
             "audio": optional("array", json!([]), "At most 64 of {time: seconds within the duration, source: Audio Source component ID, volume: 0..1 default 1, length?, offset?, fade_in?, fade_out?: seconds}. Without length, plays the source as a one-shot when playback reaches the time, once per pass; a seek skips it. With length (0.01.., ending within the duration) it is a clip: it sounds from time for length seconds, offset seconds into the sound, rising over fade_in and falling over the last fade_out (fades fit within length); pause, stop and seek reach it, and a seek into it starts it at that point. A disabled source is skipped."),
             "camera_cuts": optional("array", json!([]), "At most 64 of {time: seconds within the duration, camera: Camera component ID, blend: seconds default 0}. Makes the camera the active gameplay camera when playback reaches the time, blending over blend seconds (0 cuts); a seek skips it. A disabled camera is skipped."),
             "animations": optional("array", json!([]), "At most 64 of {time: seconds within the duration, animator: ID of an Animator component with a state machine, state: one of its state names, crossfade: seconds 0..10 default 0}. Starts the state from its beginning when playback reaches the time, cross-fading from the current state; once per pass, a seek skips it. Two for one Animator in one tick: the later wins. A disabled Animator or a state it does not have is skipped; a script's Animator:play in the same tick wins."),
-            "clips": optional("array", json!([]), "At most 64 of {time, length: seconds, length 0.01.. ending within the duration, animator: Animator component ID, clip: asset ID of one of its model's clips, offset: seconds into the clip default 0, speed: 0.01..10 default 1}. Poses the Animator's bones with the clip from time for length seconds, repeating past the clip's end; no state machine needed. Overlapping clips on one Animator: the later start shows. Paused or stopped inside, the pose holds; after it the Animator carries on. With Root Motion the clip's travel moves the object. A clip the model lacks shows nothing. Omitted when empty.")
+            "clips": optional("array", json!([]), "At most 64 of {time, length: seconds, length 0.01.. ending within the duration, animator: Animator component ID, clip: asset ID of one of its model's clips, offset: seconds into the clip default 0, speed: 0.01..10 default 1}. Poses the Animator's bones with the clip from time for length seconds, repeating past the clip's end; no state machine needed. Overlapping clips on one Animator: the later start shows. Paused or stopped inside, the pose holds; after it the Animator carries on. With Root Motion the clip's travel moves the object. A clip the model lacks shows nothing. Omitted when empty."),
+            "fades": optional("array", json!([]), "At most 64 of {start, end: seconds, 0 <= start < end <= duration, direction: out (default) or in, color: [r,g,b] 0..1 default black, ease: linear (default), smooth, ease_in, ease_out or step}. Fades the whole game picture, Game UI included, to color (out) or back (in); after an out the color holds until the next in. Follows the playhead; a stop clears it. Of several Timelines the strongest fade shows. Omitted when empty."),
+            "effects": optional("array", json!([]), "At most 64 of {system: Particle System component ID, start, end?: seconds, 0 <= start < end <= duration, end defaulting to the duration}. Playing into start plays the system from empty; passing end stops emitting and the particles live out. A loop or a seek before start empties it. Omitted when empty."),
+            "timelines": optional("array", json!([]), "At most 64 of {timeline: another Timeline component ID, start, end?: seconds within the duration}. From start the other Timeline's time is (time - start) x its speed, until end, its own end or this one's; pause and seek carry through. It fires its own events, sounds and cuts; its play_on_start is ignored. Refused when it plays this one back, directly or through others. Omitted when empty.")
         },
         "ui_layout": {
             "direction": optional("enum", "vertical", "vertical stacks direct children from the top down; horizontal from the left; grid fills equal cells left to right, then down."),
@@ -447,7 +450,9 @@ pub fn catalog() -> Value {
             "anchor_max": optional("vec2", [0.5; 2], "Upper-right corner normalized to the parent rectangle. Each axis lies in 0..1 and min <= max."),
             "offset_min": optional("vec2", [-100, -30], "Lower-left offset in reference pixels, +X right and +Y up."),
             "offset_max": optional("vec2", [100, 30], "Upper-right offset in reference pixels, +X right and +Y up."),
-            "opacity": optional("number", 1, "0..1. Multiplies the alpha of this element and its descendants. At 0 they take no pointer input and focus skips them.")
+            "opacity": optional("number", 1, "0..1. Multiplies the alpha of this element and its descendants. At 0 they take no pointer input and focus skips them."),
+            "clip_children": optional("boolean", false, "Its descendants are drawn and take the pointer only inside this rectangle. Nested clips intersect, with each other and with scrolling Layout Groups. A control cut away entirely takes no focus."),
+            "follow": optional("object or null", Value::Null, "Only on an element directly under a Canvas: {object, offset, hide_behind_camera}. Its anchor point is placed each frame where the object's world position plus offset (vec3, world units, default 0) appears on screen; anchors, offsets and size still apply from there. hide_behind_camera defaults to true. A missing or disabled object hides it.")
         },
         "ui_text": {
             "text": optional("string", "Text", "UTF-8 text, up to 16 KiB. Requires an enabled Rect Transform under a Canvas to draw."),
@@ -1150,6 +1155,21 @@ mod tests {
                     offset: 0.0,
                     speed: 1.0,
                 }],
+                fades: vec![crate::timeline_cues::TimelineFade::black(
+                    0.0,
+                    1.0,
+                    crate::timeline_cues::FadeDirection::In,
+                )],
+                effects: vec![crate::timeline_cues::TimelineEffect {
+                    system: "sparks".into(),
+                    start: 0.0,
+                    end: None,
+                }],
+                timelines: vec![crate::timeline_cues::TimelineNested {
+                    timeline: "inner-timeline".into(),
+                    start: 0.0,
+                    end: None,
+                }],
                 // Written only when set.
                 sequence: "timeline-lift".into(),
                 bindings: [("Lift".to_owned(), "lift".to_owned())].into(),
@@ -1259,6 +1279,8 @@ mod tests {
             Component::UiCanvas(Default::default()),
             Component::UiRect(crate::game_ui::UiRect {
                 opacity: 0.5,
+                clip_children: true,
+                follow: Some(crate::game_ui::follow::UiFollow::new("cart")),
                 ..Default::default()
             }),
             Component::UiText(crate::game_ui::UiText {

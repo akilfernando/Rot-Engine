@@ -3,7 +3,7 @@ use crate::{GameUiNavigation, TextureMap};
 use eframe::egui;
 use egui::{pos2, vec2, Align, Color32, FontId, Galley, Painter, Pos2, Rect, TextureHandle};
 use rot_scene::game_ui::{
-    UiAlignY, UiElement, UiFillDirection, UiFrame, UiImage, UiImageDrawAs, UiRect, UiText,
+    UiAlignY, UiElement, UiFillDirection, UiFrame, UiImage, UiImageDrawAs, UiRect, UiRow, UiText,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -70,7 +70,9 @@ pub struct GameUiPainter {
     /// Texts and Input Fields whose Font is not in the Game Fonts list,
     /// with that path: each is warned about once.
     missing_fonts: std::cell::RefCell<HashSet<(String, String)>>,
-    /// Per row: the viewport its children scroll in, and the one that clips it.
+    /// Per row: the rectangle its children are cut to (a scrolling group's
+    /// viewport or a Clip Children rect, within what clips the row), and
+    /// the one that cuts the row itself.
     views: Vec<Option<Rect>>,
     clips: Vec<Option<Rect>>,
     plan: Option<Weak<rot_scene::game_ui::UiDrawPlan>>,
@@ -266,7 +268,8 @@ impl GameUiPainter {
                 }),
                 None => 0.0,
             };
-            for row in &layer.rows {
+            let clip_parents = ui.clip_parents(layer);
+            for (index, row) in layer.rows.iter().enumerate() {
                 let parent = row.parent.map_or(screen, |index| self.rects[index]);
                 let draft = if DESIGN && !row.layout_controlled {
                     design.as_ref().and_then(|design| {
@@ -293,7 +296,7 @@ impl GameUiPainter {
                     );
                 }
                 // A scrolling parent shifts this row; the nearest scrolling
-                // row above clips it.
+                // or Clip Children row above clips it.
                 if let Some(scroll) = row
                     .parent
                     .and_then(|index| layer.rows[index].scroll.as_ref())
@@ -301,11 +304,12 @@ impl GameUiPainter {
                     rect = rect
                         .translate(scroll_view(scroll, parent, scale, position(scroll, parent)).1);
                 }
-                let clip = row.clip.and_then(|index| self.views[index]);
-                self.views.push(row.scroll.as_ref().map(|scroll| {
-                    let viewport = scroll_view(scroll, rect, scale, 0.0).0;
-                    clip.map_or(viewport, |clip| viewport.intersect(clip))
-                }));
+                let clip = UiFrame::clip_parent(layer, clip_parents.as_deref(), index)
+                    .and_then(|index| self.views[index]);
+                self.views.push(
+                    cut_for_children(ui, row, rect, scale)
+                        .map(|cut| clip.map_or(cut, |clip| cut.intersect(clip))),
+                );
                 self.clips.push(clip);
                 self.rects.push(rect);
                 let opacity =
@@ -776,6 +780,16 @@ impl GameUiPainter {
     }
 }
 
+/// The rectangle a row cuts its children to, before what clips the row: a
+/// scrolling group's viewport, else its own rectangle when Clip Children
+/// is on. None when its children are not cut.
+pub(crate) fn cut_for_children(ui: &UiFrame, row: &UiRow, rect: Rect, scale: f32) -> Option<Rect> {
+    match &row.scroll {
+        Some(scroll) => Some(scroll_view(scroll, rect, scale, 0.0).0),
+        None => ui.clips_children(row).then_some(rect),
+    }
+}
+
 pub fn game_ui_viewport(rect: Rect, dpi: f32, aspect: f32) -> Rect {
     rot_render::transform_camera_viewport(rect, dpi, aspect).map_or(rect, |(content, _)| content)
 }
@@ -1042,6 +1056,16 @@ pub(crate) fn multiply_color(color: [f32; 4], tint: [f32; 4]) -> [f32; 4] {
 
 /// The tint behind selected Input Field text: Unity's default selection colour.
 pub(crate) const SELECTION: [f32; 4] = [168.0 / 255.0, 206.0 / 255.0, 1.0, 192.0 / 255.0];
+
+/// Paint a Timeline's screen fade over `picture`, the whole game picture.
+/// Call it after the Game UI and the HUD so it covers them; nothing is
+/// painted while the picture is clear.
+pub fn paint_screen_fade(painter: &Painter, picture: Rect, fade: Option<[f32; 4]>) {
+    let Some(fade) = fade.filter(|fade| fade[3] > 0.0) else {
+        return;
+    };
+    painter.rect_filled(picture, 0.0, rgba(fade.map(|v| v.clamp(0.0, 1.0))));
+}
 
 pub(crate) fn rgba(value: [f32; 4]) -> Color32 {
     let [r, g, b, a] = value.map(|v| (v * 255.0).round() as u8);

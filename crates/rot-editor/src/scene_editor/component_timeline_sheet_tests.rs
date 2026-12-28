@@ -1140,3 +1140,324 @@ fn a_curve_handle_drag_in_the_inspector_is_one_undo_step() {
     rig.editor.command(crate::workspace::Action::Undo);
     assert_eq!(rig.timeline(), original);
 }
+
+/// A Timeline with a fade, an effect without an End and a played
+/// Timeline with one.
+fn cued() -> Timeline {
+    use rot_scene::timeline_cues::{FadeDirection, TimelineEffect, TimelineFade, TimelineNested};
+    Timeline {
+        duration: 4.0,
+        fades: vec![TimelineFade::black(1.0, 2.0, FadeDirection::Out)],
+        effects: vec![TimelineEffect {
+            system: "sparks".into(),
+            start: 1.0,
+            end: None,
+        }],
+        timelines: vec![TimelineNested {
+            timeline: "inner".into(),
+            start: 1.0,
+            end: Some(3.0),
+        }],
+        ..Timeline::default()
+    }
+}
+
+/// The sparks and the inner Timeline of `cued`.
+struct Cues;
+
+impl rot_scene::timeline::TimelineScene for Cues {
+    fn object_exists(&self, _: &str) -> bool {
+        false
+    }
+    fn holds_timeline(&self, _: &str) -> bool {
+        false
+    }
+    fn is_audio_source(&self, _: &str) -> bool {
+        false
+    }
+    fn is_camera(&self, _: &str) -> bool {
+        false
+    }
+    fn animator_has_states(&self, _: &str) -> Option<bool> {
+        None
+    }
+    fn is_particle_system(&self, id: &str) -> bool {
+        id == "sparks"
+    }
+    fn is_timeline(&self, id: &str) -> bool {
+        id == "inner"
+    }
+}
+
+#[test]
+fn fade_effect_and_timeline_rows_move_and_resize_their_entries() {
+    let timeline = cued();
+    let axis = TimeAxis::new(timeline.duration, egui::Rangef::new(0.0, 400.0), None);
+    let fades = Row::List(List::Fades);
+    let effects = Row::List(List::Effects);
+    let nested = Row::List(List::Timelines);
+    // A fade is a bar; an effect with no End a moment at its Start.
+    assert_eq!(
+        mark_at(&timeline, fades, 150.0, axis, HIT),
+        Some((0, Part::Whole))
+    );
+    assert_eq!(
+        mark_at(&timeline, effects, 101.0, axis, HIT),
+        Some((0, Part::Whole))
+    );
+    assert_eq!(
+        mark_at(&timeline, nested, 298.0, axis, HIT),
+        Some((0, Part::End))
+    );
+    let edited = |row, part, delta| {
+        let mut timeline = timeline.clone();
+        let mark = Mark { row, index: 0 };
+        let span = moved(
+            &timeline,
+            mark,
+            part,
+            mark.span(&timeline),
+            delta,
+            DRAG_STEP,
+        );
+        mark.set(&mut timeline, span);
+        timeline.validate("t", &Cues).unwrap();
+        timeline
+    };
+    let fade = &edited(fades, Part::Whole, 0.5).fades[0];
+    assert_eq!((fade.start, fade.end), (1.5, 2.5));
+    let fade = &edited(fades, Part::End, -0.5).fades[0];
+    assert_eq!((fade.start, fade.end), (1.0, 1.5));
+    let fade = &edited(fades, Part::Start, -1.0).fades[0];
+    assert_eq!((fade.start, fade.end), (0.0, 2.0));
+    // An effect with no End moves, and stops short of the Timeline's end.
+    let effect = &edited(effects, Part::Whole, 1.0).effects[0];
+    assert_eq!((effect.start, effect.end), (2.0, None));
+    let effect = &edited(effects, Part::Whole, 9.0).effects[0];
+    assert!(effect.start < 4.0 && effect.end.is_none(), "{effect:?}");
+    let entry = &edited(nested, Part::End, 0.5).timelines[0];
+    assert_eq!((entry.start, entry.end), (1.0, Some(3.5)));
+    let entry = &edited(nested, Part::Whole, -1.0).timelines[0];
+    assert_eq!((entry.start, entry.end), (0.0, Some(2.0)));
+    // Delete removes the entry from its own list only.
+    let mut removed = timeline.clone();
+    List::Effects.remove(&mut removed, 0);
+    assert!(removed.effects.is_empty());
+    assert_eq!((removed.fades.len(), removed.timelines.len()), (1, 1));
+}
+
+/// Accessible nodes of the last frame: their ID, label, and the nodes
+/// that label them.
+type Node = (
+    egui::accesskit::NodeId,
+    String,
+    Vec<egui::accesskit::NodeId>,
+);
+
+fn nodes(rig: &mut Editor) -> Vec<Node> {
+    rig.time += 0.02;
+    let mut output = rig.ctx.run_ui(
+        egui::RawInput {
+            focused: true,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1920.0, rig.height),
+            )),
+            time: Some(rig.time),
+            ..Default::default()
+        },
+        |ui| {
+            rig.editor.show_workspace(ui, false);
+        },
+    );
+    output.textures_delta.clear();
+    output
+        .platform_output
+        .accesskit_update
+        .map(|update| {
+            update
+                .nodes
+                .into_iter()
+                .map(|(id, node)| {
+                    // A plain label carries its text as its value.
+                    let label = node.label().or(node.value()).unwrap_or_default();
+                    let label = label.to_owned();
+                    (id, label, node.labelled_by().to_vec())
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Click the one accessible node with `label`, or the one a row label
+/// with that text labels, wherever it is drawn.
+fn click(rig: &mut Editor, label: Text) {
+    use egui::accesskit::{Action, ActionRequest, TreeId};
+    let all = nodes(rig);
+    let named: Vec<_> = all
+        .iter()
+        .filter(|(_, text, _)| text == label.plain())
+        .map(|(id, _, _)| *id)
+        .collect();
+    let labelled: Vec<_> = all
+        .iter()
+        .filter(|(_, _, by)| by.iter().any(|id| named.contains(id)))
+        .map(|(id, _, _)| *id)
+        .collect();
+    let found = if labelled.is_empty() { named } else { labelled };
+    assert_eq!(found.len(), 1, "one {}: {found:?}", label.plain());
+    rig.frame(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node: found[0],
+        data: None,
+    })]);
+    rig.frame(vec![]);
+}
+
+#[test]
+fn fades_effects_and_timelines_add_move_resize_and_remove_as_one_undo_step_each() {
+    use rot_scene::component_scene::{Component, ComponentInstance, ObjectNode};
+    // The sample, its own fades and effects cleared, with a Particle
+    // System and a second Timeline to name.
+    let mut rig = Editor::with(|scene| {
+        for part in scene
+            .objects
+            .iter_mut()
+            .flat_map(|object| &mut object.components)
+        {
+            if let Component::Timeline(timeline) = &mut part.kind {
+                timeline.fades.clear();
+                timeline.effects.clear();
+            }
+        }
+        let mut extra: ObjectNode = serde_json::from_value(serde_json::json!({
+            "id": "extras", "name": "Extras", "enabled": true, "parent": null,
+            "transform": {"translation":[0,0,0], "rotation":[0,0,0], "scale":[1,1,1]},
+            "components": [],
+        }))
+        .unwrap();
+        extra.components.extend([
+            ComponentInstance {
+                id: "extras-sparks".into(),
+                enabled: true,
+                kind: Component::ParticleSystem(Default::default()),
+            },
+            ComponentInstance {
+                id: "extras-timeline".into(),
+                enabled: true,
+                kind: Component::Timeline(Timeline {
+                    duration: 2.0,
+                    ..Timeline::default()
+                }),
+            },
+        ]);
+        scene.objects.push(extra);
+    });
+    rig.ctx.enable_accesskit();
+    rig.height = 8000.0;
+    rig.frame(vec![]);
+    let original = rig.editor.session.scene().clone();
+    let sheet = egui::Id::unique(("timeline-sheet", rig.component.as_str()));
+    for (list, title, add, set_end, remove) in [
+        (
+            List::Fades,
+            Text::TimelineFades,
+            Text::TimelineAddFade,
+            false,
+            Text::TimelineRemoveFade,
+        ),
+        (
+            List::Effects,
+            Text::TimelineEffects,
+            Text::TimelineAddEffect,
+            true,
+            Text::TimelineRemoveEffect,
+        ),
+        (
+            List::Timelines,
+            Text::TimelineNested,
+            Text::TimelineAddNested,
+            true,
+            Text::TimelineRemoveNested,
+        ),
+    ] {
+        let before = rig.editor.session.scene().clone();
+        let steps = |rig: &Editor| rig.editor.session.history_position().0;
+        let start = steps(&rig);
+        click(&mut rig, title);
+        click(&mut rig, add);
+        assert_eq!(steps(&rig), start + 1, "{title:?}: Add is one step");
+        assert_eq!(list.len(&rig.timeline()), 1);
+        if set_end {
+            click(&mut rig, Text::TimelineSetEnd);
+            assert_eq!(steps(&rig), start + 2, "{title:?}: Set End is one step");
+        }
+        let added = Mark {
+            row: Row::List(list),
+            index: 0,
+        }
+        .span(&rig.timeline());
+        assert!(added.1 > added.0, "{title:?} is a bar: {added:?}");
+
+        // The new rows are last: scroll the sheet to the bottom first.
+        rig.ctx
+            .data_mut(|data| data.insert_temp(sheet.with("scroll"), f32::MAX));
+        rig.frame(vec![]);
+        let timeline = rig.timeline();
+        let scrolled = (row_count(&timeline) - VISIBLE_ROWS) as f32 * ROW_HEIGHT;
+        let row = row_number(&timeline, Row::List(list));
+        let at = |rig: &Editor, time| rig.point(row, time) - egui::vec2(0.0, scrolled);
+        let drag = |rig: &mut Editor, from: egui::Pos2, by: f32| {
+            let undo = rig.editor.session.history_position().0;
+            rig.frame(vec![egui::Event::PointerMoved(from), button(from, true)]);
+            for step in 1..=3 {
+                rig.frame(vec![egui::Event::PointerMoved(
+                    from + egui::vec2(by * step as f32 / 3.0, 0.0),
+                )]);
+                assert!(rig.draft_is_committed(), "the draft is untouched mid-drag");
+            }
+            rig.frame(vec![button(from + egui::vec2(by, 0.0), false)]);
+            rig.frame(vec![]);
+            assert_eq!(rig.editor.session.history_position().0, undo + 1);
+            assert_eq!(
+                rig.editor.session.history_label(true),
+                Some(Text::TimelineMoveEntry.plain())
+            );
+        };
+        // Pull its end back, then move the whole bar right.
+        let span = |rig: &Editor| {
+            Mark {
+                row: Row::List(list),
+                index: 0,
+            }
+            .span(&rig.timeline())
+        };
+        let from = at(&rig, added.1);
+        drag(&mut rig, from, -48.0);
+        let resized = span(&rig);
+        assert_eq!(resized.0, added.0, "{title:?}: the start stays");
+        assert!(resized.1 < added.1, "{title:?} shortened: {resized:?}");
+        let from = at(&rig, (resized.0 + resized.1) / 2.0);
+        drag(&mut rig, from, 24.0);
+        let moved = span(&rig);
+        assert!(moved.0 > resized.0, "{title:?} moved: {moved:?}");
+        assert!(
+            ((moved.1 - moved.0) - (resized.1 - resized.0)).abs() < 1e-4,
+            "{title:?} keeps its length"
+        );
+
+        let undo = steps(&rig);
+        click(&mut rig, remove);
+        assert_eq!(steps(&rig), undo + 1, "{title:?}: Remove is one step");
+        assert_eq!(list.len(&rig.timeline()), 0);
+        // Each step undoes alone, back to before the Add.
+        let made = if set_end { 5 } else { 4 };
+        for _ in 0..made {
+            rig.editor.command(crate::workspace::Action::Undo);
+        }
+        assert_eq!(rig.editor.session.scene(), &before, "{title:?}");
+        click(&mut rig, title);
+    }
+    assert_eq!(rig.editor.session.scene(), &original);
+}

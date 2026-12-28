@@ -181,6 +181,7 @@ fn every_kind() -> (TimelineSequence, Vec<ObjectNode>, Timeline) {
                 keys: vec![spare_key(0.0)],
             },
         ],
+        ..TimelineSequence::default()
     };
     file.validate().unwrap();
     let component = Timeline {

@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 #[path = "game_ui_fit.rs"]
 pub mod fit;
+#[path = "game_ui_follow.rs"]
+pub mod follow;
 #[path = "game_ui_rich.rs"]
 pub mod rich;
 
@@ -30,7 +32,7 @@ impl Default for UiCanvas {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UiRect {
     pub anchor_min: [f32; 2],
@@ -42,6 +44,15 @@ pub struct UiRect {
     /// skips them.
     #[serde(skip_serializing_if = "is_one")]
     pub opacity: f32,
+    /// Its children and their descendants are drawn and take the pointer
+    /// only inside this rectangle, as a scrolling list's are inside its
+    /// viewport.
+    #[serde(skip_serializing_if = "is_false")]
+    pub clip_children: bool,
+    /// On a top-level element: each frame its anchor point is placed where
+    /// this object appears on screen. Its size and children are unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follow: Option<follow::UiFollow>,
 }
 
 fn is_one(value: &f32) -> bool {
@@ -56,7 +67,29 @@ impl Default for UiRect {
             offset_min: [-100.0, -30.0],
             offset_max: [100.0, 30.0],
             opacity: 1.0,
+            clip_children: false,
+            follow: None,
         }
+    }
+}
+
+/// The fields every Rect Transform has always had, then only the newer
+/// ones that are set, so a draw plan without them prints as it always did.
+impl std::fmt::Debug for UiRect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut out = f.debug_struct("UiRect");
+        out.field("anchor_min", &self.anchor_min)
+            .field("anchor_max", &self.anchor_max)
+            .field("offset_min", &self.offset_min)
+            .field("offset_max", &self.offset_max)
+            .field("opacity", &self.opacity);
+        if self.clip_children {
+            out.field("clip_children", &self.clip_children);
+        }
+        if let Some(follow) = &self.follow {
+            out.field("follow", follow);
+        }
+        out.finish()
     }
 }
 
@@ -72,7 +105,7 @@ impl UiRect {
             anchor_max: max,
             offset_min,
             offset_max,
-            opacity: 1.0,
+            ..Self::default()
         }
     }
 
@@ -1033,19 +1066,26 @@ pub(crate) fn validate_ui(
                 0,
                 canvas_allowed && (1.0..=16384.0).contains(&value.reference_height),
             ),
-            Component::UiRect(value) => (
-                1,
-                (0.0..=1.0).contains(&value.opacity)
-                    && (0..2).all(|axis| {
-                        (0.0..=value.anchor_max[axis]).contains(&value.anchor_min[axis])
-                            && (0.0..=1.0).contains(&value.anchor_max[axis])
-                    })
-                    && value
-                        .offset_min
-                        .iter()
-                        .chain(&value.offset_max)
-                        .all(|v| (-1e6..=1e6).contains(v)),
-            ),
+            Component::UiRect(value) => {
+                if let Some(follow) = &value.follow {
+                    // A missing object is not refused: the element hides,
+                    // as it does when its object is destroyed in Play.
+                    follow.validate(&item.id)?;
+                }
+                (
+                    1,
+                    (0.0..=1.0).contains(&value.opacity)
+                        && (0..2).all(|axis| {
+                            (0.0..=value.anchor_max[axis]).contains(&value.anchor_min[axis])
+                                && (0.0..=1.0).contains(&value.anchor_max[axis])
+                        })
+                        && value
+                            .offset_min
+                            .iter()
+                            .chain(&value.offset_max)
+                            .all(|v| (-1e6..=1e6).contains(v)),
+                )
+            }
             Component::UiText(value) => (2, value.is_valid()),
             Component::UiImage(value) => {
                 if let Some(id) = &value.texture {
@@ -1188,6 +1228,11 @@ pub struct UiOverride {
     pub tweens: Option<UiTweens>,
     /// A Text's Rich Text, from `set_rich_text`.
     pub rich_text: Option<bool>,
+    /// A Rect Transform's Clip Children, from `set_clip_children`.
+    pub clip_children: Option<bool>,
+    /// A Rect Transform's Follow from `set_follow`; `Some(None)` after
+    /// `clear_follow`.
+    pub follow: Option<Option<follow::UiFollow>>,
 }
 
 #[derive(Clone, Debug)]
@@ -1249,8 +1294,18 @@ pub struct UiRow {
     pub button: Option<ButtonEntry>,
     /// Present when this row's children scroll inside it.
     pub scroll: Option<UiScroll>,
-    /// The nearest row above this one whose viewport clips it.
+    /// The nearest row above this one that clips it: a scrolling group,
+    /// whose viewport cuts it, or a Clip Children rect, whose rectangle
+    /// does. Read it through [`UiFrame::clip_parent`], which also counts a
+    /// script's Clip Children.
     pub clip: Option<usize>,
+}
+
+/// Whether a row cuts its children: it scrolls them, or its Clip Children
+/// is on, a script's choice (`script`) over the authored one.
+fn clips(row: &UiRow, script: Option<bool>) -> bool {
+    row.scroll.is_some()
+        || script.unwrap_or_else(|| row.rect.as_ref().is_some_and(|rect| rect.clip_children))
 }
 
 #[derive(Clone, Debug)]
@@ -1407,7 +1462,11 @@ impl UiDrawPlan {
                     if let Some((group, offset, _)) =
                         parent.and_then(|row: usize| layouts[row].as_mut())
                     {
+                        let clip_children = rect.clip_children;
                         (rect, *offset) = group.place(*offset, &rect);
+                        // The group places it; whether it cuts its own
+                        // children is still its own choice.
+                        rect.clip_children = clip_children;
                         layout_controlled = true;
                     }
                     layouts.push(layout.map(|group| (group, 0.0, layout_id)));
@@ -1436,7 +1495,8 @@ impl UiDrawPlan {
                 );
             }
             // Every child is placed: a scrolling group knows its content, and
-            // each row the nearest group that clips it. Parents come first.
+            // each row the nearest row that clips it, a scrolling group or a
+            // Clip Children rect. Parents come first.
             for row in 0..rows.len() {
                 if let Some((group, offset, component)) =
                     layouts[row].as_ref().filter(|(group, ..)| group.scroll)
@@ -1450,7 +1510,7 @@ impl UiDrawPlan {
                     });
                 }
                 rows[row].clip = rows[row].parent.and_then(|parent| {
-                    if rows[parent].scroll.is_some() {
+                    if clips(&rows[parent], None) {
                         Some(parent)
                     } else {
                         rows[parent].clip
@@ -1549,6 +1609,58 @@ impl UiFrame {
             .and_then(|change| change.opacity)
             .or_else(|| row.rect.as_ref().map(|rect| rect.opacity))
             .unwrap_or(1.0)
+    }
+
+    /// Whether a row cuts its children to its own rectangle now: a
+    /// script's Clip Children, else the authored one. A scrolling group
+    /// cuts them to its viewport whatever this says.
+    pub fn clips_children(&self, row: &UiRow) -> bool {
+        self.overrides
+            .get(&row.rect_id)
+            .and_then(|change| change.clip_children)
+            .unwrap_or_else(|| row.rect.as_ref().is_some_and(|rect| rect.clip_children))
+    }
+
+    /// Each row's nearest clipping row above it, as [`UiRow::clip`], when a
+    /// script has changed a Clip Children in this layer; none when the
+    /// plan's own `clip` holds. Ask once per layer and read
+    /// [`Self::clip_parent`].
+    pub fn clip_parents(&self, layer: &UiLayer) -> Option<Vec<Option<usize>>> {
+        if !self
+            .overrides
+            .values()
+            .any(|change| change.clip_children.is_some())
+        {
+            return None;
+        }
+        let rows = &layer.rows;
+        let mut parents: Vec<Option<usize>> = Vec::with_capacity(rows.len());
+        for row in rows {
+            let clip = row.parent.and_then(|parent| {
+                let script = self
+                    .overrides
+                    .get(&rows[parent].rect_id)
+                    .and_then(|change| change.clip_children);
+                if clips(&rows[parent], script) {
+                    Some(parent)
+                } else {
+                    parents[parent]
+                }
+            });
+            parents.push(clip);
+        }
+        Some(parents)
+    }
+
+    /// The nearest row above row `index` of `layer` that clips it: a
+    /// scrolling group or a Clip Children rect. `parents` is what
+    /// [`Self::clip_parents`] gave for the layer.
+    pub fn clip_parent(
+        layer: &UiLayer,
+        parents: Option<&[Option<usize>]>,
+        index: usize,
+    ) -> Option<usize> {
+        parents.map_or(layer.rows[index].clip, |parents| parents[index])
     }
 
     pub fn interactable(&self, button: &ButtonEntry) -> bool {
@@ -1717,3 +1829,7 @@ mod tests;
 #[cfg(test)]
 #[path = "game_ui_nesting_tests.rs"]
 mod nesting_tests;
+
+#[cfg(test)]
+#[path = "game_ui_clip_tests.rs"]
+mod clip_tests;

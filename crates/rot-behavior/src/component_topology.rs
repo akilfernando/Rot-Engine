@@ -353,6 +353,10 @@ impl ObjectSession {
                     Component::ParticleSystem(system) => {
                         Box::new(system.sub_emitters.iter_mut().map(|sub| &mut sub.target))
                     }
+                    // A spawned bar follows its own copy of the character.
+                    Component::UiRect(rect) => {
+                        Box::new(rect.follow.iter_mut().map(|follow| &mut follow.object))
+                    }
                     _ => continue,
                 };
                 for id in ids {

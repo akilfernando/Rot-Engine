@@ -517,8 +517,10 @@ ray under the pointer; pass it to `host.raycast` to find what was
 clicked. `camera:world_to_screen(point)` returns the pixel where a world
 point is drawn, with a flag that is false when the point is behind the
 camera or off screen. `label:set_screen_position(x, y)` on a UI Text or
-Image centres its object on that pixel, so a name or health bar stays
-over a moving object. Pixels are measured from the top left of the
+Image centres its object on that pixel. To keep a name or health bar over
+a moving object without a script, use **Follow**
+([Keep a bar or a name over a character](ui.md#keep-a-bar-or-a-name-over-a-character)).
+Pixels are measured from the top left of the
 picture, as `host.mouse_position()` measures them, and follow split
 viewports, bars and **Render Scale**.
 
@@ -534,7 +536,7 @@ clicks keep the steady view. A shake pauses with the game and ends at
 choice is saved with the other player settings.
 
 The `examples/content/camera-tools` sample clicks the ground to move a
-marker, pins a label over a moving cart, aims a second camera at the cart
+marker, keeps a label over a moving cart with **Follow**, aims a second camera at the cart
 with **Look At**, rides a third along the curved **Camera Rail** beside the
 cart (see [Move a camera along a path](#move-a-camera-along-a-path)), and
 shakes on Space; C turns shake off or on.

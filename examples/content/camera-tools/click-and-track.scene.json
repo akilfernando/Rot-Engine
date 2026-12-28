@@ -581,7 +581,15 @@
             "offset_max": [
               80.0,
               20.0
-            ]
+            ],
+            "follow": {
+              "object": "cart",
+              "offset": [
+                0.0,
+                1.1,
+                0.0
+              ]
+            }
           },
           {
             "id": "label-text",

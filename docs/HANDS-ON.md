@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 135 open rows of size `user` in
+This covers all 137 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (117 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (119 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 400 minutes of checks plus
+  grouped so each project is opened once. About 410 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 135 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, O2, O3, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, K6, O2, O3, O4, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -504,6 +504,12 @@ menu, Space closes it.
 - Works: The menu lists fields under each object and component, and typing narrows it. The dimmed row says why it cannot be keyed. A **Lamp · range** row appears with a key at 2.50 s and its value beside the name; one Ctrl+Z removes the track. While recording, the Range change adds or updates the key at the Playhead in the same Undo step. Dragging the Playhead changes how far the lamp's light reaches.
 - Fault: The menu misses the field or picks another, the dimmed row gives no reason, Record adds no key or needs two Ctrl+Z, or the light does not change as the Playhead moves.
 
+### K6. Timeline and cinematics — Nobody has watched or scrubbed a fade, an effect start or a nested Timeline by hand; tests and injected editor events only (5 min)
+- Open: Timeline copy; take a fresh copy if yours is older than P5B-263. Needs an editor installed from main after P5B-263.
+- Do: 1. Press **Play** in the **Game** view and watch the first two seconds. Press **Stop**. 2. Select **Director**, choose **Open in Timeline**, then **Show Game**. Drag the Playhead slowly from 0 s to 1 s and back. 3. Scroll the pane down to **Fades** and drag the right end of the **In** bar to about 2 s. Press Ctrl+Z. 4. Add an empty object with a **Timeline** component and a track that moves **Post A**. On **Director**, open **Timelines**, choose **Add Timeline** and pick the new object. Play, then undo your changes.
+- Works: The whole picture, title included, comes up from black in one second, then sparks fly from the front post for a second and die out on their own. The Playhead shows the same fade while stopped, without sparks. A dragged bar changes the length in one Undo step. The added Timeline moves the post in time with **Director**.
+- Fault: A flash of the full picture before the fade, a title that stays bright, sparks that never stop or start at the wrong time, a bar that needs two undos, or the added Timeline playing out of step.
+
 ## L. Particle copy (`~/rot-hands-on/particle-collision`, open `brazier.scene.json`)
 
 ### L1. Particles and effects — Sheet, spin and trail number fields were set through files and MCP, not typed (2 min)
@@ -618,6 +624,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/camera-tools ~/rot-
 - Do: 1. Select **Main Camera** and look at the box in the Scene view and at **Fit Group** and **Confine To** in its **Camera** card. Select **Pair** and look at its **Target Group** card. 2. Press **Play**, open the **Game** view and watch one whole walk, about 24 seconds, in the main view and in the small top view. Press **Stop**. 3. Clear **Fit Group** on **Main Camera** and play again. Undo. 4. Set **Confine To** to None and play again. Undo.
 - Works: The view widens smoothly as the characters part and narrows as they meet, with Red, Blue and, while it is in the group, Green all in sight. The camera stops at the back of the box while they walk on, keeps looking at them, and leaves the face smoothly on the way back. The small view resizes to fit them too. Without **Fit Group** the characters leave the sides of the view; without **Confine To** the camera follows them past the box. After Stop, **Pair** is where it was.
 - Fault: A view that pumps in and out or jumps when Green joins or leaves, a character cut off for more than a moment, a camera outside the box, a jerk where it meets or leaves the face, or the scene marked changed by playing.
+
+### O4. Game UI — Nobody has looked at a clipped panel, or watched a bar or name follow a moving object, by hand: only tests, injected events and captures (5 min)
+- Open: the copy, `click-and-track.scene.json`; take a fresh copy if yours is older than P5B-264. For step 3 also copy `examples/content/ui-layout` afresh. Needs an editor installed from main after P5B-264.
+- Do: 1. Press **Play**, open the **Game** view and watch the word **Cart** as the cart and the camera move. Press **Stop**. 2. Select **Cart Label**. In its **Rect Transform** change the **Y** of **Follow Offset** to 3 and play again. Undo. Turn on **Edit Canvas** and look at the note beside the label. Turn it off. 3. Open the ui-layout copy's `window.scene.json` and look at the **Game** view. Press **Play** and click **More** on its visible part, then just outside the window where the rest of it would be. Press **Stop**, select **Window** and untick **Clip Children**. Undo.
+- Works: The word stays over the cart with no lag or jitter, keeps its size, and goes when the cart is behind the camera. A larger **Y** lifts it. Edit Canvas shows it at its own place and says what it follows. The window cuts its heading, button and badge at its edge; only the visible part of the button answers. Without **Clip Children** they stick out.
+- Fault: A label that trails or shakes, sits off to one side, or stays when the cart is behind you; anything drawn or clickable outside the window's edge; or the scene marked changed by playing.
 
 ## P. Nested Prefabs copy (`~/rot-hands-on/nested-prefabs`, open `market.scene.json`)
 

@@ -13,6 +13,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 #[path = "game_ui_caret.rs"]
 mod caret;
 pub(crate) use caret::char_index;
+#[cfg(test)]
+#[path = "game_ui_clip_tests.rs"]
+mod clip_tests;
 #[path = "game_ui_dropdown.rs"]
 mod dropdown;
 #[cfg(test)]
@@ -212,6 +215,13 @@ pub struct GameUiNavigation {
     views: Vec<View>,
     /// Per row: the index of the view its children scroll in.
     row_views: Vec<Option<usize>>,
+    /// Per row that cuts its children: the rectangle they are cut to,
+    /// within everything above that cuts it.
+    row_cuts: Vec<Option<Rect>>,
+    /// Per Clip Children row: its rectangle within the Clip Children rects
+    /// above it, up to the nearest scrolling group. A control outside it
+    /// can never be scrolled into view.
+    row_fixed: Vec<Option<Rect>>,
     /// The focus the views were last scrolled to show.
     shown_focus: Option<String>,
     drag: Option<Drag>,
@@ -868,12 +878,15 @@ impl GameUiNavigation {
             for layer in &frame.plan.layers {
                 self.rows.clear();
                 self.row_views.clear();
+                self.row_cuts.clear();
+                self.row_fixed.clear();
+                let clip_parents = frame.clip_parents(layer);
                 // Each row's opacity times those above it: at 0 it takes no
                 // input and focus skips it.
                 let mut opacities: Vec<f32> = Vec::with_capacity(layer.rows.len());
                 let scale = screen.height() / layer.reference_height;
                 let mut first = None;
-                for row in &layer.rows {
+                for (index, row) in layer.rows.iter().enumerate() {
                     let parent = row.parent.map_or(screen, |index| self.rows[index]);
                     let mut rect = frame
                         .row_rect(row)
@@ -891,15 +904,19 @@ impl GameUiNavigation {
                         rect = rect.translate(scroll_view(scroll, parent, scale, position).1);
                     }
                     self.rows.push(rect);
-                    // The nearest scrolling row above clips it.
-                    let view = row.clip.and_then(|index| self.row_views[index]);
-                    self.row_views.push(row.scroll.as_ref().map(|scroll| {
+                    // The nearest scrolling or Clip Children row above cuts
+                    // it, within whatever cuts that row.
+                    let cutter = UiFrame::clip_parent(layer, clip_parents.as_deref(), index);
+                    let view = cutter.and_then(|index| self.row_views[index]);
+                    let cut = cutter
+                        .and_then(|index| self.row_cuts[index])
+                        .map_or(clip, |cut| cut.intersect(clip));
+                    let fixed = cutter.and_then(|index| self.row_fixed[index]);
+                    let (own_view, own_cut, own_fixed) = if let Some(scroll) = &row.scroll {
                         let (area, _, limit) = scroll_view(scroll, rect, scale, 0.0);
                         // Whatever clips the group clips its viewport and its bar.
                         // A group faded out takes no wheel, drag or bar press.
-                        let outer = view
-                            .map_or(clip, |outer| clip.intersect(self.views[outer].viewport))
-                            .intersect(if opacity > 0.0 { clip } else { Rect::NOTHING });
+                        let outer = cut.intersect(if opacity > 0.0 { clip } else { Rect::NOTHING });
                         let bar = scroll_bar_zone(scroll, rect, scale)
                             .map(|(zone, thumb)| (zone.intersect(outer), thumb))
                             .filter(|(zone, _)| zone.is_positive());
@@ -913,20 +930,30 @@ impl GameUiNavigation {
                             bar,
                             shown: frame.scroll_value(scroll),
                         });
-                        self.views.len() - 1
-                    }));
+                        let viewport = self.views[self.views.len() - 1].viewport;
+                        // Its content moves under the rects above it, so
+                        // they no longer decide what can take focus.
+                        (Some(self.views.len() - 1), Some(viewport), None)
+                    } else if frame.clips_children(row) {
+                        let own = fixed.map_or(rect, |fixed| fixed.intersect(rect));
+                        (view, Some(cut.intersect(rect)), Some(own))
+                    } else {
+                        (None, None, None)
+                    };
+                    self.row_views.push(own_view);
+                    self.row_cuts.push(own_cut);
+                    self.row_fixed.push(own_fixed);
                     let Some(button) = row.button.as_ref().filter(|_| opacity > 0.0) else {
                         continue;
                     };
                     let track = rect;
                     let full = rect;
-                    let mut rect = rect.intersect(clip);
-                    if let Some(view) = view {
-                        rect = rect.intersect(self.views[view].viewport);
-                    }
+                    let rect = rect.intersect(cut);
                     // A control scrolled out of view cannot be clicked, but
-                    // focus can still move to it and bring it into view.
-                    if !rect.is_positive() && view.is_none() {
+                    // focus can still move to it and bring it into view. One
+                    // a Clip Children rect cuts away entirely takes neither.
+                    let cut_away = fixed.is_some_and(|fixed| !fixed.intersect(full).is_positive());
+                    if !rect.is_positive() && (view.is_none() || cut_away) {
                         continue;
                     }
                     let enabled = frame.interactable(button);
