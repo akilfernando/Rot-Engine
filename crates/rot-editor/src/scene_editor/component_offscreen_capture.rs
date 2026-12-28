@@ -307,7 +307,13 @@ impl ComponentWorkspace {
         }
         let mut paint = |painter: &egui::Painter, content: egui::Rect| {
             if let Some(canvas) = canvas {
-                ui_painter.paint(painter, content, canvas, &self.textures);
+                let fitted = ui_painter.fit(painter.ctx(), canvas, frame.draw.ui_fit(), content);
+                ui_painter.paint(
+                    painter,
+                    content,
+                    fitted.as_ref().unwrap_or(canvas),
+                    &self.textures,
+                );
             }
             if let Some((hud, rows)) = &frame.hud {
                 rot_app::hud::paint_hud(painter, content, hud, rows, hud_mode);

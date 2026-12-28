@@ -451,6 +451,13 @@ pub(super) fn show(
             patch_dirty = true;
         }
 
+        let fitted_axes = component_game_ui::fitted_axes(
+            &live,
+            frame
+                .component_scene
+                .as_deref()
+                .map_or(&[], |scene| scene.objects.as_slice()),
+        );
         for component in &mut live.components {
             let comp_id = component.id.clone();
             ui.push_id(("live_component", &comp_id), |ui| {
@@ -546,7 +553,7 @@ pub(super) fn show(
                             | Component::CameraArea(_)
                             | Component::AnimationPlayer(_) => {}
                             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
-                            Component::UiRect(value) => component_game_ui::rect_fields(ui, value),
+                            Component::UiRect(value) => component_game_ui::rect_fields(ui, value, fitted_axes),
                             Component::UiText(value) => component_game_ui::text_fields(ui, value),
                             Component::UiImage(value) => component_game_ui::image_play_fields(ui, value),
                             Component::UiButton(value) => component_game_ui::button_fields(ui, value),

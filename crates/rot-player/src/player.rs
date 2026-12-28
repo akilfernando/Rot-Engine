@@ -1569,10 +1569,15 @@ impl Application for PlayerApp {
             tick: runtime.tick(),
             ..runtime.ui_session().clone()
         };
+        // Fitted Texts size their rectangles before anything is hit.
+        let fitted = frame.ui().and_then(|canvas| {
+            self.ui_painter
+                .fit(ui.ctx(), canvas, frame.ui_fit(), screen)
+        });
         let input = self.ui_navigation.interact(
             ui,
             screen,
-            frame.ui(),
+            fitted.as_ref().or(frame.ui()),
             &session,
             pad,
             keyboard,
@@ -1628,10 +1633,13 @@ impl Application for PlayerApp {
         }
         if let Some(canvas) = frame.ui() {
             let screen = canvas_rect(frame, rect, painter.ctx());
+            let fitted = self
+                .ui_painter
+                .fit(painter.ctx(), canvas, frame.ui_fit(), screen);
             self.ui_painter.paint_with_navigation(
                 painter,
                 screen,
-                canvas,
+                fitted.as_ref().unwrap_or(canvas),
                 self.content.textures(),
                 Some(&self.ui_navigation),
             );
@@ -3420,6 +3428,80 @@ mod tests {
         // The smoke rises the whole time.
         assert!(counts[100][2] > 20, "{:?}", counts[100]);
         assert_eq!(ticks, run(), "the same each run");
+    }
+
+    /// The layout sample's prompt in the player Runtime, in `language`: a
+    /// click `right` of the screen's centre, and whether the Start button
+    /// took it.
+    fn prompt_sample_clicks(language: &str, right: f32) -> bool {
+        use std::path::Path;
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/ui-layout");
+        let scene = ComponentScene::read_project_scene(&example.join("prompt.scene.json")).unwrap();
+        let csv = std::fs::read(example.join("strings.csv")).unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let mut app = PlayerApp::from_component_scene(
+            "Prompt".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        app.set_string_table(Arc::new(
+            rot_scene::localization::StringTable::parse_bytes(&csv).unwrap(),
+        ));
+        app.set_localization(
+            rot_scene::localization::LocalizationSettings {
+                default_language: Some(language.into()),
+                ..Default::default()
+            },
+            Default::default(),
+        );
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        let context = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
+        let mut pass = |events| {
+            let mut sent = Vec::new();
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    sent = runtime
+                        .app_mut()
+                        .viewport_game_ui(ui, screen, true, true, None)
+                        .unwrap()
+                        .events;
+                },
+            );
+            output.textures_delta.clear();
+            sent
+        };
+        let at = egui::pos2(960.0 + right, 540.0);
+        let mut sent = pass(vec![egui::Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            sent.extend(pass(vec![egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]));
+        }
+        sent.contains(&rot_scene::game_ui::UiInput::Click("start".into()))
+    }
+
+    #[test]
+    fn prompt_sample_button_fits_its_label_wider_in_the_long_language() {
+        // The Canvas is 720 high on a 1080-high screen: 1.5 pixels a unit.
+        // The authored button is 120 wide, 90 pixels each side of centre;
+        // "Start" fits about the same, "Spiel fortsetzen" much more.
+        assert!(prompt_sample_clicks("en", 0.0), "the centre is the button");
+        assert!(!prompt_sample_clicks("en", 150.0), "short: 150 is outside");
+        assert!(prompt_sample_clicks("de", 150.0), "long: the button grew");
     }
 
     #[test]

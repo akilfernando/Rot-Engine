@@ -851,6 +851,7 @@ impl DrawnWrites<'_> {
                     (_, "interactable", TimelineValue::Toggle(on)) => {
                         ui.interactable = Some(*on);
                     }
+                    (_, "rich_text", TimelineValue::Toggle(on)) => ui.rich_text = Some(*on),
                     (Component::UiSlider(slider), "value", TimelineValue::Number(value)) => {
                         ui.value = Some(slider.clamp(*value));
                     }

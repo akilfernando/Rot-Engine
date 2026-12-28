@@ -238,3 +238,71 @@ fn a_font_is_a_project_path_written_only_when_set() {
         assert!(!field(font).is_valid(), "{font}");
     }
 }
+
+#[test]
+fn rich_text_and_fit_are_written_only_when_set_and_validated() {
+    let plain = serde_json::to_value(UiText::default()).unwrap();
+    assert_eq!(
+        plain.as_object().unwrap().keys().collect::<Vec<_>>(),
+        [
+            "align_x",
+            "align_y",
+            "color",
+            "font_size",
+            "key",
+            "text",
+            "wrap"
+        ]
+    );
+    // A Text with none of them set prints as it always did.
+    assert!(!format!("{:?}", UiText::default()).contains("fit"));
+    let styled = UiText {
+        rich_text: true,
+        bold_font: "Assets/Fonts/Bold.ttf".into(),
+        italic_font: "Assets/Fonts/Italic.ttf".into(),
+        fit_width: true,
+        fit_height: true,
+        fit_padding: [12.0, 6.0],
+        fit_parent: true,
+        ..UiText::default()
+    };
+    let json = serde_json::to_value(&styled).unwrap();
+    for field in [
+        "rich_text",
+        "bold_font",
+        "italic_font",
+        "fit_width",
+        "fit_height",
+        "fit_padding",
+        "fit_parent",
+    ] {
+        assert!(json.get(field).is_some(), "{field}");
+    }
+    assert_eq!(serde_json::from_value::<UiText>(json).unwrap(), styled);
+    let part = |value: UiText| ComponentInstance {
+        id: "text".into(),
+        enabled: true,
+        kind: Component::UiText(value),
+    };
+    assert!(validate_ui(&[part(styled.clone())], false).is_ok());
+    for bad in [
+        UiText {
+            fit_padding: [-1.0, 0.0],
+            ..styled.clone()
+        },
+        UiText {
+            fit_padding: [0.0, 1001.0],
+            ..styled.clone()
+        },
+        UiText {
+            bold_font: "/etc/font.ttf".into(),
+            ..styled.clone()
+        },
+        UiText {
+            italic_font: "Assets/Fonts/Italic.png".into(),
+            ..styled.clone()
+        },
+    ] {
+        assert!(validate_ui(&[part(bad.clone())], false).is_err(), "{bad:?}");
+    }
+}

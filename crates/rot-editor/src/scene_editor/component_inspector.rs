@@ -673,6 +673,7 @@ pub(super) fn components(
     let collider_body_type = attached_body_type(draft, scene_objects);
     let mut renderer_count = 0;
     let draft_id = draft.id.clone();
+    let fitted_axes = component_game_ui::fitted_axes(draft, scene_objects);
     let _draft_scope = component_field::draft_object(ui, &draft.id, &draft.name);
     for (index, component) in draft.components.iter_mut().enumerate() {
         let label = component_label(&component.kind);
@@ -1613,7 +1614,7 @@ pub(super) fn components(
                 if driven_by_layout {
                     ui.label(egui::RichText::new(Text::UiLayoutDriven.plain()).weak());
                 }
-                component_game_ui::rect_fields(ui, value)
+                component_game_ui::rect_fields(ui, value, fitted_axes)
             }
             Component::UiText(value) => component_game_ui::text_fields(ui, value),
             Component::UiImage(value) => component_game_ui::image_fields(ui, value, assets),

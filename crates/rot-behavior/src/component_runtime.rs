@@ -979,6 +979,9 @@ fn build_trial_overrides(
             if changes.opacity.is_some() {
                 entry.opacity = changes.opacity;
             }
+            if changes.rich_text.is_some() {
+                entry.rich_text = changes.rich_text;
+            }
             if let Some(tweens) = changes.tweens {
                 entry.tweens = (tweens.running() > 0).then_some(tweens);
             }
@@ -1999,6 +2002,9 @@ impl Engine {
                                     }
                                     if before.color != after.color {
                                         overrides_changed |= entry.color.take().is_some();
+                                    }
+                                    if before.rich_text != after.rich_text {
+                                        overrides_changed |= entry.rich_text.take().is_some();
                                     }
                                 }
                                 (Component::UiImage(before), Component::UiImage(after)) => {

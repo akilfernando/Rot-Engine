@@ -703,6 +703,13 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("align_y", &[T::UiVerticalAlignment, T::UiTop, T::UiCenter, T::UiBottom]),
             f("wrap", &[T::UiWrap]),
             f("font", &[T::UiFont, T::UiFontDefault]),
+            f("rich_text", &[T::UiRich]),
+            w("bold_font", &[T::UiBoldFont, T::UiFontDefault], "Rich Text is on"),
+            w("italic_font", &[T::UiItalicFont, T::UiFontDefault], "Rich Text is on"),
+            f("fit_width", &[T::UiFitWidth]),
+            f("fit_height", &[T::UiFitHeight]),
+            w("fit_padding", &[T::UiFitPaddingX, T::UiFitPaddingY], "Fit Width or Fit Height is on"),
+            w("fit_parent", &[T::UiFitParent], "Fit Width or Fit Height is on"),
         ],
     },
     Entry {

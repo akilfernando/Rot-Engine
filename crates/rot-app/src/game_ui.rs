@@ -3,7 +3,7 @@ use crate::{GameUiNavigation, TextureMap};
 use eframe::egui;
 use egui::{pos2, vec2, Align, Color32, FontId, Galley, Painter, Pos2, Rect, TextureHandle};
 use rot_scene::game_ui::{
-    UiAlignX, UiAlignY, UiElement, UiFillDirection, UiFrame, UiImage, UiImageDrawAs, UiRect, UiText,
+    UiAlignY, UiElement, UiFillDirection, UiFrame, UiImage, UiImageDrawAs, UiRect, UiText,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -77,12 +77,118 @@ pub struct GameUiPainter {
     textures: HashMap<String, (Weak<rot_assets::Texture>, TextureHandle)>,
     /// The project's fonts for game text; none uses the built-in font.
     fonts: Arc<crate::game_fonts::GameFonts>,
+    /// Rich Texts whose tags are a mistake, by component ID: each is
+    /// warned about once a session.
+    rich_mistakes: std::cell::RefCell<HashSet<String>>,
+    /// Fitted Texts' measured sizes and the plan last placed by them.
+    fit_cache: crate::game_ui_text::FitCache,
 }
 
 impl GameUiPainter {
     /// Draw game text with these fonts from the next frame.
     pub fn set_fonts(&mut self, fonts: Arc<crate::game_fonts::GameFonts>) {
         self.fonts = fonts;
+    }
+
+    /// Warn again about a Rich Text's mistakes: a new Play session.
+    pub fn start_session(&mut self) {
+        self.rich_mistakes.get_mut().clear();
+    }
+
+    /// Rich Texts warned about for tags that are a mistake, by component ID.
+    pub fn rich_mistakes(&self) -> Vec<String> {
+        let mut ids: Vec<_> = self.rich_mistakes.borrow().iter().cloned().collect();
+        ids.sort();
+        ids
+    }
+
+    /// How many times a fitted Text has been laid out to be measured.
+    pub fn measured(&self) -> u64 {
+        self.fit_cache.measured
+    }
+
+    /// The frame with each fitted Text's rectangle sized to its text, as
+    /// drawn on `screen`, or none when no Text fits (`fit` is the draw
+    /// frame's [`rot_scene::SceneDrawFrame::ui_fit`]). Use the result for
+    /// painting and for input alike. A Text is measured again only when its
+    /// text, tags, faces, size, wrap width or the Canvas scale changed, so
+    /// an unchanged frame measures nothing and keeps the same plan.
+    pub fn fit(
+        &mut self,
+        ctx: &egui::Context,
+        ui: &UiFrame,
+        fit: Option<&Arc<rot_scene::game_ui::fit::UiFitPlan>>,
+        screen: Rect,
+    ) -> Option<UiFrame> {
+        let fit = fit?;
+        let default = self.fonts.family(ctx);
+        let mut cache = std::mem::take(&mut self.fit_cache);
+        cache.begin(&ui.plan);
+        let fitted = ui.fit(fit, [screen.width(), screen.height()], &mut |request| {
+            let faces = self.faces(ctx, request.id, request.style, request.rich, &default);
+            cache.size(ctx, &request, &faces, || {
+                let runs = request
+                    .rich
+                    .then(|| self.runs(request.id, request.text))
+                    .flatten();
+                let width = request
+                    .wrap
+                    .map_or(f32::INFINITY, |wrap| wrap * request.scale);
+                crate::game_ui_text::layout_job(
+                    request.style,
+                    request.text,
+                    runs.as_deref(),
+                    &faces,
+                    request.scale,
+                    width,
+                    [1.0; 4],
+                    [1.0; 4],
+                )
+            })
+        });
+        let plan = cache.plan(&ui.plan, &fitted);
+        self.fit_cache = cache;
+        Some(ui.with_fitted(&fitted, plan))
+    }
+
+    /// The faces a Text draws with: its Font, and for a Rich Text its Bold
+    /// and Italic Fonts when they are in the Game Fonts list.
+    fn faces(
+        &self,
+        ctx: &egui::Context,
+        id: &str,
+        style: &UiText,
+        rich: bool,
+        default: &egui::FontFamily,
+    ) -> crate::game_ui_text::Faces {
+        let regular = self.font_family(ctx, id, &style.font, default);
+        let face = |path: &str| {
+            (rich && !path.is_empty())
+                .then(|| self.font_family(ctx, id, path, &regular))
+                .filter(|_| self.fonts.family_for(ctx, path).is_some())
+        };
+        crate::game_ui_text::Faces {
+            bold: face(&style.bold_font),
+            italic: face(&style.italic_font),
+            regular,
+        }
+    }
+
+    /// A Rich Text's runs, or none when its tags are a mistake: it then
+    /// shows as typed, with one warning naming it.
+    fn runs(&self, id: &str, text: &str) -> Option<Vec<rot_scene::game_ui::rich::UiRun>> {
+        match rot_scene::game_ui::rich::parse(text) {
+            Ok(runs) => Some(runs),
+            Err(mistake) => {
+                if self.rich_mistakes.borrow_mut().insert(id.to_owned()) {
+                    log::warn!(
+                        target: "rot_game_ui",
+                        "Text {id} shows its tags as typed: {mistake}"
+                    );
+                }
+                None
+            }
+        }
     }
 
     pub fn clear(&mut self) {
@@ -260,9 +366,11 @@ impl GameUiPainter {
                 for element in &row.elements {
                     match element {
                         UiElement::Text { id, value } => {
-                            let family = self.font_family(painter.ctx(), id, &value.font, &family);
                             let changed = ui.overrides.get(id);
                             let text = ui.text(id, value);
+                            let rich = ui.rich_text(id, value);
+                            let faces = self.faces(painter.ctx(), id, value, rich, &family);
+                            let runs = rich.then(|| self.runs(id, &text)).flatten();
                             let color =
                                 changed.and_then(|entry| entry.color).unwrap_or(value.color);
                             paint_text(
@@ -271,8 +379,9 @@ impl GameUiPainter {
                                 scale,
                                 value,
                                 &text,
-                                &family,
-                                rgba(multiply_color(color, tint)),
+                                runs.as_deref(),
+                                &faces,
+                                (color, tint),
                             );
                         }
                         UiElement::Image { id, value } => {
@@ -939,31 +1048,40 @@ pub(crate) fn rgba(value: [f32; 4]) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
+/// A Text in its rectangle: one style, or a Rich Text's runs. A fitted
+/// Text sits inside its padding, and one whose width fits is not wrapped.
+#[allow(clippy::too_many_arguments)]
 fn paint_text(
     painter: &Painter,
     rect: Rect,
     scale: f32,
     style: &UiText,
     text: &str,
-    family: &egui::FontFamily,
-    color: Color32,
+    runs: Option<&[rot_scene::game_ui::rich::UiRun]>,
+    faces: &crate::game_ui_text::Faces,
+    (color, tint): ([f32; 4], [f32; 4]),
 ) {
-    if text.is_empty() || color == Color32::TRANSPARENT {
+    let plain = rgba(multiply_color(color, tint));
+    let hidden = match runs {
+        Some(_) => tint[3] <= 0.0,
+        None => plain == Color32::TRANSPARENT,
+    };
+    if text.is_empty() || hidden {
         return;
     }
-    let align = match style.align_x {
-        UiAlignX::Left => Align::Min,
-        UiAlignX::Center => Align::Center,
-        UiAlignX::Right => Align::Max,
+    let clip = rect;
+    let rect = if style.fits() {
+        rect.shrink2(vec2(style.fit_padding[0], style.fit_padding[1]) * scale)
+    } else {
+        rect
     };
-    let font = FontId::new(style.font_size * scale, family.clone());
-    let width = if style.wrap {
+    let width = if style.wrap && !style.fit_width {
         rect.width()
     } else {
         f32::INFINITY
     };
-    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, Color32::PLACEHOLDER, width);
-    job.halign = align;
+    let job = crate::game_ui_text::layout_job(style, text, runs, faces, scale, width, color, tint);
+    let align = job.halign;
     let galley: Arc<Galley> = painter.layout_job(job);
     let offset = |free, align| match align {
         Align::Min => 0.0,
@@ -979,8 +1097,8 @@ fn paint_text(
     let position =
         rect.min + vec2(offset(free.x, align), offset(free.y, y)) - galley.rect.min.to_vec2();
     painter
-        .with_clip_rect(rect.intersect(painter.clip_rect()))
-        .galley(position, galley, color);
+        .with_clip_rect(clip.intersect(painter.clip_rect()))
+        .galley(position, galley, plain);
 }
 
 #[cfg(test)]

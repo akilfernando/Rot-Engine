@@ -65,9 +65,13 @@ impl RuntimeUi {
             .is_some_and(rot_scene::game_ui::UiFrame::has_buttons)
     }
 
+    /// `fitted` is the frame's Canvas with fitted Texts sized, when it has
+    /// any; input then hits the rectangles as drawn.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn game_ui_input(
         &mut self,
         frame: &crate::behavior_worker::Frame,
+        fitted: Option<&rot_scene::game_ui::UiFrame>,
         navigation: &mut rot_app::GameUiNavigation,
         ui: &mut egui::Ui,
         rect: egui::Rect,
@@ -88,10 +92,12 @@ impl RuntimeUi {
         let input = navigation.interact(
             ui,
             rect,
-            frame
-                .draw_frame
-                .as_ref()
-                .and_then(rot_scene::SceneDrawFrame::ui),
+            fitted.or_else(|| {
+                frame
+                    .draw_frame
+                    .as_ref()
+                    .and_then(rot_scene::SceneDrawFrame::ui)
+            }),
             &frame.ui_session,
             self.input_control.gamepad.as_mut(),
             keyboard,

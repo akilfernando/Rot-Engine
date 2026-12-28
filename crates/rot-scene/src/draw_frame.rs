@@ -219,6 +219,8 @@ pub struct SceneDrawFrame {
     camera_outputs: Option<Arc<[CameraOutputView]>>,
     chase_cameras: Option<Arc<[ChaseCameraSample]>>,
     ui: Option<crate::game_ui::UiFrame>,
+    /// Present when a Text in the Canvas sizes its rectangle.
+    ui_fit: Option<Arc<crate::game_ui::fit::UiFitPlan>>,
     audio: Option<Arc<crate::component_audio::AudioFrame>>,
     particles: Option<Arc<crate::particles::ParticleFrame>>,
     sprites: Option<Arc<crate::sprite::SpriteFrame>>,
@@ -258,6 +260,7 @@ impl SceneDrawFrame {
             chase_cameras: None,
             camera_blend: None,
             ui: None,
+            ui_fit: None,
             audio: None,
             particles: None,
             sprites: None,
@@ -288,6 +291,7 @@ impl SceneDrawFrame {
             chase_cameras: None,
             camera_blend: None,
             ui: None,
+            ui_fit: None,
             audio: None,
             particles: None,
             sprites: None,
@@ -430,7 +434,18 @@ impl SceneDrawFrame {
         self.ui.as_ref()
     }
 
-    fn with_ui(mut self, plan: Option<&Arc<crate::game_ui::UiDrawPlan>>) -> Self {
+    /// What the Canvas needs to place Texts that size their rectangle;
+    /// none when no Text does. See [`crate::game_ui::UiFrame::fit`].
+    pub fn ui_fit(&self) -> Option<&Arc<crate::game_ui::fit::UiFitPlan>> {
+        self.ui_fit.as_ref()
+    }
+
+    fn with_ui(
+        mut self,
+        plan: Option<&Arc<crate::game_ui::UiDrawPlan>>,
+        fit: Option<&Arc<crate::game_ui::fit::UiFitPlan>>,
+    ) -> Self {
+        self.ui_fit = fit.cloned();
         self.ui = plan.map(|plan| crate::game_ui::UiFrame {
             plan: Arc::clone(plan),
             overrides: Arc::default(),
@@ -1209,6 +1224,7 @@ pub struct ComponentDrawPlan {
     camera_areas: bool,
     light_budget_exceeded: bool,
     ui: Option<Arc<crate::game_ui::UiDrawPlan>>,
+    ui_fit: Option<Arc<crate::game_ui::fit::UiFitPlan>>,
     audio: Option<crate::component_audio::AudioPlan>,
     /// Authored Sorting Orders; none when every sprite's is 0.
     sprites: Option<Arc<crate::sprite::SpriteFrame>>,
@@ -1759,6 +1775,7 @@ impl ComponentDrawPlan {
             }
         }
         base.lighting.validate_clustered()?;
+        let ui = crate::game_ui::UiDrawPlan::new(scene, hierarchy);
         Ok(Self {
             base_scene: Arc::new(base),
             draw_owners,
@@ -1787,7 +1804,10 @@ impl ComponentDrawPlan {
                 .flat_map(|object| &object.components)
                 .any(|component| matches!(component.kind, Component::CameraArea(_))),
             light_budget_exceeded,
-            ui: crate::game_ui::UiDrawPlan::new(scene, hierarchy),
+            ui_fit: ui
+                .as_ref()
+                .and_then(|plan| crate::game_ui::fit::UiFitPlan::new(scene, plan)),
+            ui,
             audio: crate::component_audio::AudioPlan::new(scene, hierarchy),
             sprites: crate::sprite::SpriteFrame::with_material_orders(
                 crate::sprite::SpriteFrame::with_tilemap_orders(
@@ -2315,7 +2335,7 @@ impl ComponentDrawPlan {
                     .as_ref()
                     .map(|plan| plan.frame(world, rotations, Some(effective))),
             )
-            .with_ui(self.ui.as_ref())
+            .with_ui(self.ui.as_ref(), self.ui_fit.as_ref())
             .with_ui_overrides(&overrides.ui)
             .with_sprites(self.sprites.clone())
             .with_meshes(&self.meshes),
@@ -2411,7 +2431,7 @@ impl ComponentDrawPlan {
                     .as_ref()
                     .map(|plan| plan.frame(world, rotations, None)),
             )
-            .with_ui(self.ui.as_ref())
+            .with_ui(self.ui.as_ref(), self.ui_fit.as_ref())
             .with_sprites(self.sprites.clone())
             .with_meshes(&self.meshes),
             world,

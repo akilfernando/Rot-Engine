@@ -78,6 +78,7 @@ TEST_INPUTS = (
     "examples/content/localization/menu.scene.json",
     "examples/content/ui-input/name-entry.scene.json",
     "examples/content/ui-layout/menu.scene.json",
+    "examples/content/ui-layout/prompt.scene.json",
     "examples/content/ui-scroll/save-list.scene.json",
     "examples/content/ui-slider/slider.scene.json",
     "examples/content/ui-toggle/options.scene.json",

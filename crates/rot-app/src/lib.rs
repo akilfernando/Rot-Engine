@@ -20,6 +20,7 @@ pub use game_ui::{CanvasGeometry, CanvasRowGeometry};
 mod game_ui_dropdown_paint;
 mod game_ui_navigation;
 mod game_ui_sliced;
+mod game_ui_text;
 pub use game_ui_navigation::{GameUiInput, GameUiNavigation};
 mod host;
 pub mod hud;
