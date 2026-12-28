@@ -76,10 +76,10 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Assets and import | 2 | 14 of 17 done, 2 partial | FBX blend shapes and text files, and FBX from Maya, 3ds Max or Mixamo (unverified); morph targets, a second UV set, named compression formats, rescaling placed models | 5A, 5B |
 | Prefabs | 2 | 10 of 10 done, 0 partial | Variants that add or remove child objects, Replace Prefab, scene overrides on an inner prefab | 5B |
 | Materials | 2 | 15 of 15 done, 0 partial | Decals on blended surfaces, changing maps or the shader from a script, and the remaining glTF material extensions | 5B |
-| Shaders | 2 | 15 of 17 done, 2 partial | Branches and loops in code shaders, depth and passes in screen effects, per-camera shader settings, texture parameters | 5B |
+| Shaders | 2 | 16 of 17 done, 1 partial | Depth and passes in screen effects, per-camera shader settings, texture parameters, graph nodes for branches and loops | 5B |
 | Lighting and shadows | 2 | 14 of 15 done, 1 partial | Lightmap textures, more than one bounce, area lights, probes placed by the scene's shape | 5B |
 | Post-processing | 2 | 18 of 18 done, 0 partial | Motion vectors for transparent objects and particles; bokeh shapes and exposure metering choices; a camera's own anti-aliasing | 5B |
-| Rendering at scale | 2 | 7 of 9 done, 1 partial | Occlusion by meshes other than large cubes, static batching (measured small gain), streaming, an attributed mixed-scene tail | 5A, 5B |
+| Rendering at scale | 2 | 8 of 9 done, 0 partial | Static batching (measured small gain), occlusion across the joins between pieces, streaming, an attributed mixed-scene tail | 5A, 5B |
 | Scripting | 2 | 18 of 20 done, 2 partial | Per-frame callbacks, completion checked in a language server, lists of groups, error values that are tables | Future scripting work |
 | Physics | 2 | 17 of 17 done, 0 partial | Vehicle anti-roll, engine braking, drift tuning and wheel effects; getting up from a ragdoll, partial ragdolls, self-collision control | 5A, 5B |
 | Animation | 2 | 17 of 17 done, 0 partial | State machines on layers, foot placement on ground, look-at and longer IK chains, retargeting beyond humanoids | 5B |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 16 of 17 done, 1 partial | A node canvas, drag to reorder, breakpoints, vector and Collider properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 13 of 14 done, 1 partial | The system language on Windows, right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 495 done, 20 partial and 9 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 497 done, 18 partial and 9 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

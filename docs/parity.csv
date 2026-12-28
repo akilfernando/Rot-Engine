@@ -153,7 +153,7 @@ Materials,Project a texture onto surfaces as a decal,Decal Projector,Decal Actor
 Materials,"Use clear coat, sheen, transmission or subsurface",Lit shader features (HDRP),Shading Models,advanced,none,KHR_materials_clearcoat is refused on import
 Materials,Add height-map parallax to a surface,Height Map,Bump Offset,advanced,none,
 Shaders,Build a custom surface look by wiring nodes,Shader Graph,Material Editor,common,done,"26 node kinds with noise and a Normal output; Float and Color values only (P5B-204)"
-Shaders,Write a surface shader in code,HLSL shader,Custom node,common,partial,WGSL functions of straight-line let statements up to 8 KiB; guide/look.md
+Shaders,Write a surface shader in code,HLSL shader,Custom node,common,done,WGSL with vars branches counted loops and helper functions up to 8 KiB under a cost budget (P5B-237); look.md
 Shaders,Animate a material over time,Time node,Time node,common,done,Time in graph and time argument in WGSL; guide/look.md
 Shaders,Scroll or distort texture coordinates,Tiling And Offset,Panner,common,done,Belt Crossing sample
 Shaders,Expose shader values to tune per material,Shader properties,Material parameters,common,done,Graphs expose Float and Color; WGSL takes four of any vector size; four slots; no texture parameters (P5B-215)
@@ -216,7 +216,7 @@ Post-processing,Add lens flares from bright lights,Lens Flare (SRP),Lens Flares,
 Rendering at scale,Draw many copies of a mesh cheaply,GPU Instancing,Instanced Static Mesh,common,done,Automatic instancing
 Rendering at scale,Skip objects outside the camera's view,Frustum culling,Frustum culling,common,done,frustum.rs
 Rendering at scale,Swap to simpler meshes at a distance,LOD Group,Static Mesh LODs,common,done,Level of Detail on Mesh Renderer; guide/look.md
-Rendering at scale,Hide objects behind walls,Occlusion Culling,Occlusion culling,common,partial,Only large opaque cubes occlude
+Rendering at scale,Hide objects behind walls,Occlusion Culling,Occlusion culling,common,done,Cubes and any opaque unskinned mesh of up to 256 triangles occlude (P5B-243); joins between pieces leave gaps
 Rendering at scale,Light a view with hundreds of local lights,Forward+,Deferred shading,common,done,"Clustered, up to 1,024 point and spot lights"
 Rendering at scale,Generate lower-detail meshes automatically,Mesh LOD,LOD auto-generation,common,done,"Up to three generated levels as a model import setting; not for OBJ or skinned meshes (P5B-162)"
 Rendering at scale,Combine static meshes to cut draw calls,Static Batching,Merge Actors,common,none,Not built: a 16-mesh kit had at most 0.06 ms CPU to gain over instancing (P5B-196)

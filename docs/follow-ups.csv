@@ -963,3 +963,22 @@ Profiling and debugging,left out,"Only runs with a logs folder offer the link, s
 Profiling and debugging,not verified,"Attach to Running Game cost: 2.386 ms a frame alone and 2.398 ms with a reader (debug build, headless test app, 600 frames, load 6); not a release build or a real sample",P5B-240,small,open
 Profiling and debugging,left out,"The attached Profiler's Save Capture writes into the game's logs folder with no save dialog (the helper's choice)",P5B-240,small,open
 Build and platforms,not verified,"rot-app now enables rot-support's ipc feature, so rot-player links the Windows ipc dependencies; the Windows build was checked only by hosted CI",P5B-240,small,open
+Shaders,not verified,"Nobody has written a material shader with a branch, a loop and a helper by hand in the editor; only tests, MCP and injected ui_drive input ran",P5B-237,user,open
+Shaders,left out,"The Screen Color Shader keeps straight-line functions; vars, branches, loops and helpers are for material shaders only",P5B-237,small,open
+Shaders,left out,Material Graph nodes for branches and loops,P5B-237,package,open
+Shaders,flaw,"The shader cost budget counts each expression, store and call as one; a texture read or noise call counts the same as an add",P5B-237,small,open
+Shaders,not verified,"The 4,096 cost limit was measured on the Intel adapter only, in a debug build under load (average 6 to 13); no release or NVIDIA figure",P5B-237,small,open
+Shaders,flaw,"const is refused inside a shader function, so a loop bound is named with let; integers only count for loops",P5B-237,small,open
+Shaders,flaw,"Recursion through two helpers is reported at the first helper Naga visits, which may not be the one the message names",P5B-237,small,open
+Shaders,not verified,"Material shader cost on Intel Iris Xe at 1080p under load: scene pass 0.98 ms plain and 3.0 12.4 46.5 187 ms at cost 1.5k 6.2k 24.7k 98.8k; the 4,096 limit is about 7.6 ms",P5B-237,small,open
+Shaders,not verified,"The new shader statements were never translated to HLSL: Windows CI draws through Vulkan (SwiftShader); no editor screenshot was taken for P5B-237",P5B-237,small,open
+Shaders,flaw,"while loop switch and const are refused by scanning the source for the word because Naga lowers them to the same IR as for; the loop bound itself is proved on the IR",P5B-237,small,open
+Rendering at scale,not verified,Nobody has walked a level of imported wall pieces looking for objects that vanish wrongly with occlusion on,P5B-243,user,open
+Rendering at scale,left out,"Wall pieces are stamped one mesh at a time, so the joins between neighbouring pieces leave unmarked cells and hide less than one mesh would",P5B-243,small,open
+Rendering at scale,flaw,"A mesh occluder is ranked by its projected box; one whose box crosses the near plane is skipped whole, so a wall running past the camera hides nothing",P5B-243,small,open
+Rendering at scale,left out,"Occlusion stamps the level of detail being drawn, not the coarsest (a coarser level can stick out); a drawn level over 256 triangles hides nothing",P5B-243,small,open
+Rendering at scale,flaw,"Any surface shader whose text contains position is kept out of mesh occluders, to avoid a parse each frame; a precomputed flag would be exact",P5B-243,small,open
+Rendering at scale,not verified,"Swaying Foliage is now never hidden by occlusion and never hides anything; no test covers it",P5B-243,small,open
+Rendering at scale,not verified,"The P5B-243 wall-piece benchmark ran on Intel Iris Xe under load (load average 15 to 18); not repeated quiet or on the NVIDIA GPU",P5B-243,small,open
+Rendering at scale,left out,"The P5B-243 brief asked for the coarsest level of detail to be stamped; the helper stamps the drawn level because a coarser one can stick out past it",P5B-243,small,open
+Rendering at scale,not verified,"Mesh occluders keep corner positions and neighbours for each mesh of at most 256 triangles: 16,788 bytes for 19 sample OBJs; not measured on a large project",P5B-243,small,open

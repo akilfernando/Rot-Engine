@@ -364,7 +364,8 @@ Open **Edit → Scene Display → Screen Color Shader**. The WGSL function
 receives the tonemapped RGB color and screen UV coordinates. It returns
 the RGB color for that pixel. The editor starts with an identity function
 you can edit. Source is limited to 8 KiB and one straight-line
-`screen_color` function with `let` statements and a `return`.
+`screen_color` function with `let` statements and a `return`. Branches,
+loops and helper functions are for material shaders only.
 
 Add a third argument, `time: f32`, to read the seconds of game time. In
 Edit, time holds still unless **Animate Materials** is ticked in the
@@ -875,10 +876,34 @@ uses neither cuts the same holes in the shadow as on screen. One that
 uses them cuts its shadow as the light sees it, so those holes can
 differ from the ones the camera sees.
 
-The rules are those of the screen color shader: one straight-line
-`surface` function of `let` statements and a `return`, at most 8 KiB.
-It may call the functions above and nothing else; `vertex_offset`
-calls only the noise. It shows with the **Surface HDR** display; Legacy SDR draws
+A function is ordinary WGSL within these rules:
+
+- `let`, and a `var` of `f32`, `bool` or one of their vectors that is
+  assigned again, with `=`, `+=` and the other compound assignments, or
+  one component at a time (`c.x = 0.5;`).
+- `if`, `else if` and `else`. A `return` may come early, but every path
+  must return a value.
+- A `for` loop that counts an integer it declares, from a constant to a
+  constant by a constant step: `for (var i = 0; i < 8; i++)`. It runs at
+  most 64 turns, loops nest at most two deep, and `break` and `continue`
+  work. Only the loop's own step may change the count; use `f32(i)` to
+  compute with it. `while`, `loop` and `switch` are refused.
+- Up to eight helper functions of your own beside the hooks, such as
+  `fn band(x: f32, width: f32) -> f32`. They take and return `f32`,
+  `bool` or vectors of them, may call each other and the functions above,
+  and must be called from a hook. A helper cannot call itself, directly
+  or through another helper, and cannot take a hook's name.
+- One budget covers the whole source: each operation counts once for
+  every loop turn around it, through helper calls, up to 4,096 for a
+  pixel. A source past it is refused with its figure and the limit. A
+  loop of 64 turns around a few lines of arithmetic fits; two nested
+  loops of 64 turns do not.
+- Source is limited to 8 KiB and 1,024 expressions a function. Functions
+  call the functions above and their helpers, and nothing else;
+  `vertex_offset`, and any helper it calls, call only the noise.
+
+The editor shows a refusal under the source field with its line and
+column. The material shader shows with the **Surface HDR** display; Legacy SDR draws
 the plain material. A new function compiles in the background: for a
 moment the material shows without it, then switches.
 
@@ -898,7 +923,11 @@ glows blue at its edges with
 [rim.wgsl](../../examples/content/material-shader/rim.wgsl): raise its
 `sharpness` for a thinner rim. The flag on its pole at the back sways
 in Play with [sway.wgsl](../../examples/content/material-shader/sway.wgsl),
-and its shadow on the floor sways with it.
+and its shadow on the floor sways with it. The crate on the right shows
+rust through worn paint with
+[worn-paint.wgsl](../../examples/content/material-shader/worn-paint.wgsl):
+a helper sums four layers of noise in a `for` loop, and an `if` picks
+rust or paint by the result. Raise its `wear` for more rust.
 
 ## Add water
 
@@ -1109,11 +1138,21 @@ meshes: see [Generate LODs for a model](assets.md#generate-lods-for-a-model).
 
 ## Compare occlusion culling
 
-In the built-in **Lit** view, large opaque cubes can hide meshes behind
-them. The renderer checks the current view and keeps drawing geometry
-when coverage is uncertain. In dense views, meshes with more geometry
-take priority in these tests. Picking and shadow casting still use the
-scene geometry. To compare a view with culling disabled, launch the
-editor or player with `ROT_DISABLE_OCCLUSION=1`.
+In the built-in **Lit** view, large opaque objects hide meshes behind
+them. There is nothing to set up: a cube, or any other mesh of up to 256
+triangles, such as an imported wall, floor or roof piece, can hide what
+is behind it while it covers enough of the view. Each frame the eight
+largest are used. A mesh with a cutout or blended material, a skinned
+mesh and a material that moves vertices never hide anything, and only
+the faces a mesh draws count: a one-sided wall seen from behind hides
+nothing. A mesh with more than 256 triangles in the level of detail it
+is drawn with does not hide things while that level is drawn.
+
+The renderer checks the current view and keeps drawing geometry when
+coverage is uncertain. Separate pieces hide less along the joins
+between them than one mesh would. In dense views, meshes with more
+geometry take priority in these tests. Picking and shadow casting still
+use the scene geometry. To compare a view with culling disabled, launch
+the editor or player with `ROT_DISABLE_OCCLUSION=1`.
 
 Next, [write a script](scripting.md).

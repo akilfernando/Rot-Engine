@@ -2809,6 +2809,17 @@ mod tests {
                 "expected fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32])",
             ),
             (json!("fn surface("), "invalid_shader", "error"),
+            // The structured rules' refusals carry their place.
+            (
+                json!("fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {\n    var c = base;\n    while c.x < 1.0 { c.x += 0.1; }\n    return c;\n}"),
+                "invalid_shader",
+                "surface shader at 3:5: while is not allowed: use a for loop",
+            ),
+            (
+                json!("fn grow(x: f32) -> f32 { return grow(x); }\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base * grow(uv.x); }"),
+                "invalid_shader",
+                "surface shader at 1:4: recursion is not allowed: grow calls itself",
+            ),
             (json!(7), "invalid_arguments", "WGSL source text or null"),
         ] {
             let mut bad = base.clone();
@@ -2837,6 +2848,15 @@ mod tests {
             assert_eq!(read(&mut editor), expected);
         }
         assert_eq!(editor.session.scene(), &initial);
+
+        // A source with a helper, a loop and a branch is accepted as written.
+        let worn = include_str!("../../../../examples/content/material-shader/worn-paint.wgsl");
+        let mut shaded = base.clone();
+        shaded["surface_shader"] = json!(worn);
+        let args = request(&editor, shaded);
+        let reply = editor.ai_command("scene", "scene_material_set", &args);
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(read(&mut editor), json!(worn));
     }
 
     #[test]
