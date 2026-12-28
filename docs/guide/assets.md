@@ -163,6 +163,24 @@ that has them, and shows the asset as failing to import. Update every copy
 of Rot that opens the project before you add labels. A file whose labels
 are all removed reads in older editors again.
 
+## Select several assets
+
+In **Assets**, click one asset, then **Ctrl**-click others to add or remove
+them, or **Shift**-click to take everything shown between the two. With
+**Ctrl** and **Shift** together the range is added to what is selected.
+After you click an asset, **Ctrl+A** or **Edit → Select All** selects every
+asset shown: the open folder, or the search and filter results. A plain
+click selects one asset again.
+
+The Inspector then shows how many assets are selected and of what kinds. On
+Linux and Windows it also shows their labels. A label only some of them have
+shows as `enemy · 3 of 40`. **×** removes it from all of them, and its
+suggestion adds it to the rest. That is one step in **Edit → Undo**.
+
+Only labels work on several assets at once. To drag, place, move, rename,
+duplicate or delete an asset, or to find its uses, select just that one:
+with several selected, these do nothing and the menu says so.
+
 ## Set a texture's size, filter and edges
 
 Select a texture in **Assets**. The **Inspector** shows its

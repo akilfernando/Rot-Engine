@@ -373,3 +373,191 @@ fn search_and_the_label_filter_find_labels_in_every_folder() {
     assert_eq!(rig.visible().len(), 3);
     assert_eq!(rig.editor.asset_browser.label_filter, None);
 }
+
+const CTRL: egui::Modifiers = egui::Modifiers::COMMAND;
+const SHIFT: egui::Modifiers = egui::Modifiers::SHIFT;
+
+impl Rig {
+    fn selected(&self) -> Vec<String> {
+        self.editor
+            .asset_browser
+            .selected_ids()
+            .iter()
+            .map(|id| self.editor.asset_browser.row_source_for(id).unwrap())
+            .collect()
+    }
+
+    fn primary(&self) -> Option<String> {
+        let id = self.editor.asset_browser.selected.as_ref()?;
+        self.editor.asset_browser.row_source_for(id)
+    }
+}
+
+fn walls(range: impl IntoIterator<Item = usize>) -> Vec<String> {
+    range
+        .into_iter()
+        .map(|index| format!("Assets/wall{index:03}.png"))
+        .collect()
+}
+
+#[test]
+fn ctrl_and_shift_select_several_and_a_plain_click_selects_one() {
+    let mut rig = Rig::textures(8);
+    let click = |rig: &mut Rig, index: usize, modifiers| {
+        rig.click(Pane::Assets, &format!("wall{index:03}.png"), modifiers);
+    };
+    let plain = egui::Modifiers::NONE;
+    click(&mut rig, 1, plain);
+    assert_eq!(rig.selected(), walls([1]));
+    click(&mut rig, 4, CTRL);
+    assert_eq!(rig.selected(), walls([1, 4]));
+    // The asset clicked last is the primary one.
+    assert_eq!(rig.primary(), walls([4]).pop());
+    // Shift takes the range from the last click, and only that.
+    click(&mut rig, 6, SHIFT);
+    assert_eq!(rig.selected(), walls(4..=6));
+    // The range starts from the same tile again, the other way.
+    click(&mut rig, 2, SHIFT);
+    assert_eq!(rig.selected(), walls(2..=4));
+    // With Ctrl it adds to what is selected.
+    click(&mut rig, 7, CTRL);
+    click(&mut rig, 6, CTRL | SHIFT);
+    assert_eq!(rig.selected(), walls([2, 3, 4, 6, 7]));
+    // Ctrl removes one; removing the primary one leaves another.
+    click(&mut rig, 6, CTRL);
+    assert_eq!(rig.selected(), walls([2, 3, 4, 7]));
+    assert!(rig.selected().contains(&rig.primary().unwrap()));
+    click(&mut rig, 3, plain);
+    assert_eq!(rig.selected(), walls([3]));
+    click(&mut rig, 3, CTRL);
+    assert!(rig.selected().is_empty());
+    assert_eq!(rig.primary(), None);
+}
+
+#[test]
+fn select_all_takes_the_shown_assets_after_an_asset_click() {
+    let mut rig = Rig::new(&[
+        ("Assets/a.png", png(1, 4)),
+        ("Assets/b.png", png(2, 4)),
+        ("Assets/Deep/c.png", png(3, 4)),
+        ("Assets/run.lua", b"return nil".to_vec()),
+    ]);
+    let select_all = crate::workspace::Action::SelectAll;
+    rig.frame(Pane::Assets, Vec::new());
+    // Nothing in Assets was selected: the Hierarchy's own command.
+    rig.editor.command(select_all);
+    assert!(rig.selected().is_empty());
+    rig.click(Pane::Assets, "b.png", egui::Modifiers::NONE);
+    rig.editor.command(select_all);
+    assert_eq!(
+        rig.selected(),
+        ["Assets/a.png", "Assets/b.png", "Assets/run.lua"]
+    );
+    assert_eq!(rig.primary().as_deref(), Some("Assets/b.png"));
+    // A filter leaves only what it shows selected.
+    rig.editor.asset_browser.search_for("b.png");
+    assert_eq!(rig.selected(), ["Assets/b.png"]);
+    rig.editor.asset_browser.search_for(".png");
+    rig.editor.command(select_all);
+    assert_eq!(rig.selected().len(), 3);
+
+    // Showing one asset, or selecting an object, ends it.
+    let id = rig.id("Assets/a.png");
+    assert!(rig.editor.asset_browser.reveal(&id));
+    assert_eq!(rig.selected(), ["Assets/a.png"]);
+    rig.editor.command(select_all);
+    assert_eq!(rig.selected().len(), 3);
+    rig.editor.asset_browser.selected = None;
+    rig.frame(Pane::Assets, Vec::new());
+    rig.editor.asset_browser.selected = Some(id);
+    assert_eq!(rig.selected(), ["Assets/a.png"]);
+}
+
+#[test]
+fn commands_for_one_asset_act_on_none_of_several() {
+    let mut rig = Rig::new(&[
+        ("Assets/a.png", png(1, 4)),
+        ("Assets/b.png", png(2, 4)),
+        (
+            "Assets/Rust.material.json",
+            br#"{"format":"rot-material","format_version":1,"material":{"name":"Rust","tint":[0.7,0.2,0.1]}}"#
+                .to_vec(),
+        ),
+    ]);
+    let tile = "Rust.material.json";
+    let drag = |rig: &mut Rig| {
+        let pos = rig.find(Pane::Assets, tile).unwrap().1.center();
+        let button = |pressed, pos| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        rig.frame(Pane::Assets, vec![egui::Event::PointerMoved(pos)]);
+        rig.frame(Pane::Assets, vec![button(true, pos)]);
+        let away = pos + egui::vec2(40.0, 0.0);
+        rig.frame(Pane::Assets, vec![egui::Event::PointerMoved(away)]);
+        rig.frame(Pane::Assets, Vec::new());
+        let carried = egui::DragAndDrop::has_payload_of_type::<super::super::asset_panel::AssetDrag>(
+            &rig.ctx,
+        );
+        rig.frame(Pane::Assets, vec![button(false, away)]);
+        carried
+    };
+    rig.click(Pane::Assets, tile, egui::Modifiers::NONE);
+    assert!(rig.editor.selected_uses_asset().is_some());
+    assert!(rig.editor.selected_material_file().is_some());
+    assert!(drag(&mut rig));
+
+    rig.click(Pane::Assets, "a.png", CTRL);
+    rig.click(Pane::Assets, tile, CTRL);
+    rig.click(Pane::Assets, tile, CTRL);
+    assert_eq!(rig.selected().len(), 2);
+    assert_eq!(rig.primary().as_deref(), Some("Assets/Rust.material.json"));
+    assert!(rig.editor.selected_uses_asset().is_none());
+    assert!(rig.editor.selected_material_file().is_none());
+    assert!(rig.editor.asset_browser.selected_agent_asset().is_none());
+    assert!(rig.editor.asset_browser.terrain_image().is_none());
+    // A drag from one of them carries nothing and keeps them selected.
+    let before = rig.selected();
+    assert!(!drag(&mut rig));
+    assert_eq!(rig.selected(), before);
+}
+
+#[test]
+fn labels_go_on_every_selected_asset_as_one_step() {
+    let mut rig = Rig::new(&[
+        ("Assets/a.png", png(1, 4)),
+        ("Assets/b.png", png(2, 4)),
+        ("Assets/run.lua", b"return nil".to_vec()),
+    ]);
+    let plain = rig.sidecars();
+    rig.select("Assets/a.png");
+    rig.type_label("Tree");
+    rig.settle();
+    rig.frame(Pane::Assets, Vec::new());
+    rig.editor.command(crate::workspace::Action::SelectAll);
+    assert_eq!(rig.selected().len(), 3);
+    // One of three has it: shown as such, and it can go on the others.
+    assert!(rig.find(Pane::Details, "Tree · 1 of 3").is_some());
+    let steps = rig.editor.session.history_position().0;
+    rig.type_label("enemy");
+    rig.settle();
+    assert_eq!(rig.labels("Assets/a.png"), ["enemy", "Tree"]);
+    assert_eq!(rig.labels("Assets/run.lua"), ["enemy"]);
+    assert_eq!(rig.editor.session.history_position().0, steps + 1);
+    rig.click(Pane::Details, "Add label Tree", egui::Modifiers::NONE);
+    rig.settle();
+    assert_eq!(rig.labels("Assets/run.lua"), ["enemy", "Tree"]);
+    rig.click(Pane::Details, "Remove label enemy", egui::Modifiers::NONE);
+    rig.settle();
+    assert_eq!(rig.labels("Assets/b.png"), ["Tree"]);
+    // Undo puts back each asset's own labels.
+    for _ in 0..3 {
+        rig.undo(true);
+    }
+    assert_eq!(rig.labels("Assets/a.png"), ["Tree"]);
+    assert!(rig.labels("Assets/b.png").is_empty());
+    rig.undo(true);
+    assert_eq!(rig.sidecars(), plain);
+}

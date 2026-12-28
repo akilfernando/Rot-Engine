@@ -358,10 +358,29 @@ impl AssetDrag {
     }
 }
 
+/// Assets selected together.
+#[derive(Default)]
+struct Selection {
+    primary: Option<String>,
+    several: BTreeSet<String>,
+    anchor: Option<String>,
+}
+
 pub(in crate::scene_editor) struct Browser {
     pub(super) open: bool,
     pub(super) focus_search: bool,
+    /// The primary asset: the one everything about a single asset reads.
     pub(super) selected: Option<String>,
+    /// Every selected asset when there are several, `selected` among them.
+    several: BTreeSet<String>,
+    /// Where a Shift click starts its range.
+    anchor: Option<String>,
+    /// The selection a click asks for, until the pane accepts it.
+    clicked: Option<Selection>,
+    /// The pane was drawn in the last frame.
+    shown: bool,
+    /// A tile held keyboard focus in the last frame.
+    tile_focused: bool,
     reveal_focus: Option<String>,
     edit_material: Option<String>,
     pub(super) open_prefab: Option<String>,
@@ -450,6 +469,11 @@ impl Default for Browser {
             open: false,
             focus_search: false,
             selected: None,
+            several: BTreeSet::new(),
+            anchor: None,
+            clicked: None,
+            shown: false,
+            tile_focused: false,
             reveal_focus: None,
             edit_material: None,
             open_prefab: None,
@@ -625,6 +649,7 @@ impl Browser {
     /// The selected image, when a terrain can be made from it.
     #[cfg(target_os = "linux")]
     pub(super) fn terrain_image(&self) -> Option<PathBuf> {
+        self.single()?;
         let row = &self.rows[*self.by_id.get(self.selected.as_ref()?)?];
         row.can_import_roughness.then(|| PathBuf::from(&row.source))
     }
@@ -1103,9 +1128,31 @@ impl Browser {
         Query::parse(&self.query).with_filter(self.label_filter.as_deref())
     }
 
-    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn selected_ids(&self) -> Vec<String> {
-        self.selected.iter().cloned().collect()
+        if !self.has_several() {
+            return self.selected.iter().cloned().collect();
+        }
+        // In the order the pane lists them.
+        let mut rows: Vec<_> = self
+            .several
+            .iter()
+            .filter_map(|id| self.by_id.get(id).copied())
+            .collect();
+        rows.sort_unstable();
+        rows.into_iter()
+            .map(|index| self.rows[index].id.clone())
+            .collect()
+    }
+
+    /// The kinds of the selected assets, and how many there are of each.
+    pub(super) fn selected_kinds(&self) -> Vec<(&'static str, usize)> {
+        let mut kinds = BTreeMap::new();
+        for id in self.selected_ids() {
+            if let Some(&index) = self.by_id.get(&id) {
+                *kinds.entry(self.rows[index].kind).or_insert(0) += 1;
+            }
+        }
+        kinds.into_iter().collect()
     }
 
     /// Whether every asset in `ids` has a settings file to keep labels in.
@@ -1151,6 +1198,150 @@ impl Browser {
         }) {
             self.selected = None;
         }
+        let mut several = std::mem::take(&mut self.several);
+        several.retain(|id| {
+            self.by_id.get(id).is_some_and(|index| {
+                preserve_selection || self.visible.binary_search(index).is_ok()
+            })
+        });
+        self.several = several;
+        self.settle_selection();
+    }
+
+    /// `selected` can be set from outside, to another asset or to none: the
+    /// others are then no longer selected.
+    fn settle_selection(&mut self) {
+        if self.several.len() < 2
+            || self
+                .selected
+                .as_ref()
+                .is_none_or(|id| !self.several.contains(id))
+        {
+            self.several.clear();
+        }
+    }
+
+    /// Select one asset and nothing else.
+    pub(super) fn select_only(&mut self, id: String) {
+        self.several.clear();
+        self.anchor = Some(id.clone());
+        self.selected = Some(id);
+    }
+
+    /// Several assets are selected.
+    pub(super) fn has_several(&self) -> bool {
+        self.several.len() > 1
+            && self
+                .selected
+                .as_ref()
+                .is_some_and(|id| self.several.contains(id))
+    }
+
+    /// The selected asset when it is the only one. Commands for one asset
+    /// use this, so that they act on none of several rather than on one.
+    pub(super) fn single(&self) -> Option<&str> {
+        self.selected.as_deref().filter(|_| !self.has_several())
+    }
+
+    /// What a click on `id` selects: as in the Hierarchy, Ctrl adds or
+    /// removes it and Shift takes the shown assets from the last click.
+    fn selection_after(&self, id: &str, modifiers: egui::Modifiers) -> Selection {
+        let add = modifiers.command || modifiers.ctrl;
+        let mut several: BTreeSet<_> = self.selected_ids().into_iter().collect();
+        if modifiers.shift {
+            let position = |id: &str| {
+                let index = self.by_id.get(id)?;
+                self.visible.binary_search(index).ok()
+            };
+            let anchor = self
+                .anchor
+                .clone()
+                .or_else(|| self.selected.clone())
+                .filter(|anchor| position(anchor).is_some())
+                .unwrap_or_else(|| id.to_owned());
+            if !add {
+                several.clear();
+            }
+            if let (Some(from), Some(to)) = (position(&anchor), position(id)) {
+                several.extend(
+                    self.visible[from.min(to)..=from.max(to)]
+                        .iter()
+                        .map(|&index| self.rows[index].id.clone()),
+                );
+            }
+            several.insert(id.to_owned());
+            return Selection {
+                primary: Some(id.to_owned()),
+                several,
+                anchor: Some(anchor),
+            };
+        }
+        let anchor = Some(id.to_owned());
+        if !add {
+            return Selection {
+                primary: anchor.clone(),
+                several: BTreeSet::new(),
+                anchor,
+            };
+        }
+        let primary = if several.remove(id) {
+            // Keep the primary asset unless it is the one leaving.
+            self.selected
+                .clone()
+                .filter(|primary| primary != id)
+                .or_else(|| several.first().cloned())
+        } else {
+            several.insert(id.to_owned());
+            Some(id.to_owned())
+        };
+        Selection {
+            primary,
+            several,
+            anchor,
+        }
+    }
+
+    /// Accept the click `show` returned.
+    pub(super) fn accept_click(&mut self, id: String) {
+        match self.clicked.take() {
+            Some(selection) => {
+                self.selected = selection.primary;
+                self.several = selection.several;
+                self.anchor = selection.anchor;
+                self.settle_selection();
+            }
+            None => self.select_only(id),
+        }
+    }
+
+    /// Whether Select All means the assets shown here: the pane is open and
+    /// an asset was the last thing selected, or a tile has the keyboard.
+    pub(super) fn takes_select_all(&self) -> bool {
+        self.shown && (self.selected.is_some() || self.tile_focused)
+    }
+
+    /// Select every asset shown. The primary one stays when it is shown.
+    pub(super) fn select_all_shown(&mut self) {
+        let shown: Vec<_> = self
+            .visible
+            .iter()
+            .map(|&index| self.rows[index].id.clone())
+            .collect();
+        if shown.is_empty() {
+            return;
+        }
+        if self.selected.as_ref().is_none_or(|id| !shown.contains(id)) {
+            self.selected = shown.first().cloned();
+        }
+        self.anchor = shown.first().cloned();
+        self.several = shown.into_iter().collect();
+        self.settle_selection();
+    }
+
+    /// The pane is not drawn.
+    pub(super) fn hide(&mut self) {
+        self.shown = false;
+        self.tile_focused = false;
     }
 
     pub(super) fn reveal(&mut self, id: &str) -> bool {
@@ -1168,7 +1359,7 @@ impl Browser {
         self.label_filter = None;
         self.focus_search = false;
         self.open = true;
-        self.selected = Some(id.to_owned());
+        self.select_only(id.to_owned());
         self.reveal_focus = Some(id.to_owned());
         self.filter();
         true
@@ -1213,6 +1404,9 @@ impl Browser {
         failed: bool,
         actions: BrowserActions<'_>,
     ) -> (Option<String>, Option<AssetDrag>) {
+        self.settle_selection();
+        self.clicked = None;
+        self.shown = true;
         #[cfg(any(target_os = "linux", windows))]
         let mut folder_script = None;
         let mut opened_folder = None;
@@ -1529,6 +1723,9 @@ impl Browser {
         } else if filter_changed {
             scroll = scroll.vertical_scroll_offset(0.0);
         }
+        let mut clicked = None;
+        let mut tile_focused = false;
+        let has_several = self.has_several();
         let mut thumbnails = self.thumbnails.begin(self.size, ui.ctx());
         scroll.show_rows(
             ui,
@@ -1557,8 +1754,11 @@ impl Browser {
                                     egui::vec2(tile_width, tile_height),
                                     self.size,
                                     |ctx| thumbnails.image(ctx, row.thumbnail.as_ref()?),
-                                    self.selected.as_ref() == Some(&row.id),
+                                    self.selected.as_ref() == Some(&row.id)
+                                        || has_several && self.several.contains(&row.id),
                                 );
+                                tile_focused |= response.has_focus();
+                                let one_of_several = has_several && self.several.contains(&row.id);
                                 if reveal_index == Some(index) {
                                     response.request_focus();
                                 }
@@ -1583,12 +1783,20 @@ impl Browser {
                                         material: row.kind == "Material",
                                     })
                                 };
-                                if response.drag_started() && draggable {
+                                if one_of_several && draggable && response.dragged() {
+                                    response.show_tooltip_text(Text::AssetSelectOne.plain());
+                                }
+                                if response.drag_started() && draggable && !one_of_several {
                                     if let Some(payload) = drag() {
                                         response.dnd_set_drag_payload(payload);
                                     }
                                 }
                                 if response.clicked() {
+                                    let modifiers = ui.input(|input| {
+                                        super::component_dock::release_modifiers(input)
+                                            .unwrap_or(input.modifiers)
+                                    });
+                                    clicked = Some(modifiers);
                                     selected = Some(row.id.clone());
                                 }
                                 if openable
@@ -1608,6 +1816,10 @@ impl Browser {
                                     }
                                 }
                                 response.context_menu(|ui| {
+                                    if one_of_several {
+                                        ui.label(Text::AssetSelectOne.plain());
+                                        ui.disable();
+                                    }
                                     if prefab
                                         && ui
                                             .add_enabled(
@@ -1702,6 +1914,11 @@ impl Browser {
             },
         );
         thumbnails.finish(ui.ctx(), meshes, textures);
+        self.clicked = selected
+            .as_deref()
+            .zip(clicked)
+            .map(|(id, modifiers)| self.selection_after(id, modifiers));
+        self.tile_focused = tile_focused;
         (selected, place)
     }
 
@@ -1757,8 +1974,7 @@ impl Browser {
 
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn selected_agent_asset(&self) -> Option<(&str, AssetAttachmentCategory)> {
-        let id = self.selected.as_ref()?;
-        let (row, category) = self.agent_asset_row(id)?;
+        let (row, category) = self.agent_asset_row(self.single()?)?;
         Some((&row.id, category))
     }
 

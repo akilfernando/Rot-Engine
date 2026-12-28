@@ -205,6 +205,8 @@ pub(super) mod component_animation_clip_mcp;
 pub(super) mod component_asset_batch;
 #[path = "component_asset_labels.rs"]
 pub(super) mod component_asset_labels;
+#[path = "component_asset_several.rs"]
+mod component_asset_several;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_import_scale.rs"]
 pub(super) mod component_import_scale;

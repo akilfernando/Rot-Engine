@@ -716,7 +716,7 @@ impl Action {
             Self::FindContent => "Search Content",
             Self::FindProperties => "Search Inspector",
             Self::Rename => "Rename active object",
-            Self::SelectAll => "Select all scene objects",
+            Self::SelectAll => "Select all objects or shown assets",
             Self::FocusRuntime => "Focus runtime controls",
             Self::CreateCube => "Create cube",
             Self::CreateSphere => "Create sphere",
@@ -2445,7 +2445,11 @@ impl Workspace {
             // a button or checkbox. Text fields keep their own history.
             let history_from_control = component_hierarchy
                 && !text_focused
-                && matches!(binding.action, Action::Undo | Action::Redo)
+                && matches!(
+                    binding.action,
+                    // Select All also reaches a focused tile or row's pane.
+                    Action::Undo | Action::Redo | Action::SelectAll
+                )
                 && !egui::Popup::is_any_open(ctx);
             // A focused Hierarchy row acts on the selection like the Scene does.
             let object_action = clipboard_action

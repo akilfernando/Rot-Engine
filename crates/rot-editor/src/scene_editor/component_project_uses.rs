@@ -367,7 +367,7 @@ impl ComponentWorkspace {
             }
             Some(Pick::Select(file)) => {
                 if let Some((row, _)) = self.uses_asset_at(std::path::Path::new(&file)) {
-                    self.asset_browser.selected = Some(row);
+                    self.asset_browser.select_only(row);
                 } else {
                     self.error = Some(Text::ProjectUsesTargetUnavailable.plain().into());
                 }

@@ -310,6 +310,8 @@ editor_text! {
     SnapTip => "Snap moves, turns and scaling to steps; set the step sizes here",
     AssetFolderTip => "Show the assets in this folder",
     AssetSearchTip => "Find by name, folder, kind or ID, or type label:enemy",
+    AssetsSelected => "{count} assets selected",
+    AssetSelectOne => "Select one asset to move, place or manage its file.",
     AssetLabels => "Labels",
     AssetLabelAdd => "Add Label",
     AssetLabelAddButton => "Add",

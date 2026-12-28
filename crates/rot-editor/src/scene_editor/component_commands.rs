@@ -200,6 +200,13 @@ impl ComponentWorkspace {
     /// Select every object the Hierarchy lists. Children of a collapsed
     /// object are not listed and stay unselected.
     pub(super) fn select_all(&mut self) {
+        if self.asset_browser.takes_select_all() {
+            // The Inspector turns to the assets, as a click on one does.
+            if self.apply() {
+                self.asset_browser.select_all_shown();
+            }
+            return;
+        }
         let objects = &self.session.scene().objects;
         let ids: Vec<String> = (0..self.visible_row_count())
             .map(|row| objects[self.row_at(row).0].id.clone())
