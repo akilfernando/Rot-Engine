@@ -159,6 +159,20 @@ impl ComponentWorkspace {
             .collect()
     }
 
+    /// The saved view an agent names, matched as names are kept unique.
+    pub(super) fn saved_view_index(&self, name: &str) -> Result<usize, String> {
+        if let Some(reason) = self.views_refusal() {
+            return Err(reason.plain().into());
+        }
+        let wanted = name.trim();
+        let lower = wanted.to_lowercase();
+        self.scene_view
+            .views
+            .iter()
+            .position(|view| view.name.to_lowercase() == lower)
+            .ok_or_else(|| Text::ViewMissing.plain().replace("{n}", wanted))
+    }
+
     pub(super) fn view_dialog_open(&self) -> bool {
         self.saved_views.dialog.is_some()
     }

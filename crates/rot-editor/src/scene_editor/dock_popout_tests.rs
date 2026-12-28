@@ -1424,6 +1424,52 @@ fn play_in_a_popped_out_game_window_takes_its_keys_and_the_pointer_lock_ends_on_
     assert!(editor.popped.contains(Pane::Game), "still in its window");
 }
 
+/// P5B-259: an agent reads the saved views and goes to one by name.
+#[test]
+fn mcp_lists_saved_views_and_frames_one_by_name() {
+    let mut rig = Rig::new();
+    let (mut editor, windows) = popped_scene(&mut rig, cube_and_floor());
+    let side = rot_render::CameraState {
+        yaw: 1.2,
+        ..OVERHEAD
+    };
+    editor.save_view("Side", side).unwrap();
+    let authority = crate::bridge::Authority::test_approved();
+    let inspect = editor.ai_capture_command(
+        &authority,
+        "scene",
+        "viewport_inspect",
+        &serde_json::json!({"view":"scene"}),
+    );
+    assert_eq!(
+        inspect["result"]["saved_views"],
+        serde_json::json!(["Side"])
+    );
+    let frame = |editor: &mut ComponentWorkspace, name: &str| {
+        editor.ai_capture_command(
+            &authority,
+            "scene",
+            "viewport_frame",
+            &serde_json::json!({
+                "expected_session_token":"scene",
+                "expected_revision":editor.session.revision().to_string(),
+                "saved_view":name,
+            }),
+        )
+    };
+    let gone = frame(&mut editor, "Back");
+    assert_eq!(gone["error"]["code"], "no_saved_view", "{gone}");
+    assert_eq!(editor.navigation.camera, Some(OVERHEAD));
+    let moved = frame(&mut editor, "side");
+    assert_eq!(moved["ok"], true, "{moved}");
+    assert_eq!(moved["result"]["saved_view"], "side");
+    assert_eq!(editor.navigation.camera, Some(side));
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert_eq!(editor.navigation.camera, Some(side));
+    assert_eq!(editor.session.revision(), 0);
+    assert!(!editor.session.is_dirty());
+}
+
 #[test]
 fn mcp_view_tools_read_a_popped_out_scene_and_game_view() {
     let mut rig = Rig::new();

@@ -578,7 +578,8 @@ impl ComponentWorkspace {
                 )))
             }
             "viewport_frame" => {
-                if map.len() != 4
+                let saved_view = map.contains_key("saved_view");
+                if map.len() != if saved_view { 3 } else { 4 }
                     || !map.contains_key("expected_session_token")
                     || !map.contains_key("expected_revision")
                 {
@@ -589,6 +590,23 @@ impl ComponentWorkspace {
                 }
                 if number(&args["expected_revision"]) != Some(self.session.revision()) {
                     return Err(fail("stale_revision"));
+                }
+                if saved_view {
+                    let name = args["saved_view"]
+                        .as_str()
+                        .ok_or_else(|| fail("invalid_arguments"))?;
+                    self.check_view_idle().map_err(fail)?;
+                    let index = self
+                        .saved_view_index(name)
+                        .map_err(|message| ("no_saved_view".to_owned(), message))?;
+                    let camera = self
+                        .go_to_view(index)
+                        .map_err(|message| ("no_saved_view".to_owned(), message))?;
+                    self.capture.update(ViewKey::Scene, None);
+                    self.focused_view = ViewKey::Scene;
+                    self.capture.camera_pending = true;
+                    return Ok(json!({"saved_view":name,"target":camera.target,
+                        "distance":camera.distance,"orthographic":camera.orthographic}));
                 }
                 let id = args["object_id"]
                     .as_str()
@@ -826,6 +844,9 @@ impl ComponentWorkspace {
                 "draw_calls".into(),
                 json!({"scene":metrics.draw_calls,"shadow":metrics.shadow_draw_calls}),
             );
+        }
+        if key == ViewKey::Scene && self.views_refusal().is_none() {
+            fields.insert("saved_views".into(), json!(self.saved_view_names()));
         }
         if let Some(preview) = self
             .current_animation_preview()
