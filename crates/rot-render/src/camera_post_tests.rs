@@ -478,3 +478,171 @@ fn camera_post_processing_gpu_probe() {
         "Camera Preview of a Scene camera: {preview_scene:?}"
     );
 }
+
+/// Blue from the red channel: the left camera's own shader.
+const BLUE: &str =
+    "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> { return vec3<f32>(0.0, 0.0, rgb.r); }";
+/// Yellow from the red channel: the right camera's own shader.
+const YELLOW: &str =
+    "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> { return vec3<f32>(rgb.r, rgb.r, 0.0); }";
+/// Green from the red channel: the scene's shader.
+const GREEN: &str =
+    "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> { return vec3<f32>(0.0, rgb.r, 0.0); }";
+
+fn own_shader(source: &str) -> CameraPostProcessing {
+    let mut own = rot_scene::post_volume::PostOverrides::default();
+    own.set_screen_color(Some(source.into()));
+    CameraPostProcessing::Own(own)
+}
+
+/// [`draw`] with the scene's shader and each camera's and volume's ready.
+fn draw_effects(
+    harness: &crate::particle_probe::Harness,
+    frame: &rot_scene::SceneDrawFrame,
+    view: impl Fn(&mut egui::Ui, &mut NavigationOptions) -> FrameReceipt,
+    key: ViewKey,
+) -> Vec<u8> {
+    let scene = frame
+        .scene()
+        .screen_color
+        .as_ref()
+        .map(|source| prepare_screen_color(&harness.render, source).unwrap());
+    let ready = frame_screen_colors(frame)
+        .into_iter()
+        .map(|source| {
+            let effect = prepare_screen_color(&harness.render, &source).unwrap();
+            (source, effect)
+        })
+        .collect();
+    let set = ScreenColorSet::new(ready);
+    draw(
+        harness,
+        |ui, navigation| {
+            navigation.screen_color = scene.clone();
+            navigation.screen_colors = set.clone();
+            view(ui, navigation)
+        },
+        key,
+        true,
+    )
+}
+
+fn is_blue([r, g, b]: [i32; 3]) -> bool {
+    b > r + 60 && b > g + 60
+}
+
+fn is_yellow([r, g, b]: [i32; 3]) -> bool {
+    r > b + 60 && g > b + 60 && (r - g).abs() <= 3
+}
+
+fn is_green([r, g, b]: [i32; 3]) -> bool {
+    g > r + 60 && g > b + 60
+}
+
+#[test]
+#[ignore = "requires a Vulkan adapter for viewport readback"]
+fn camera_screen_color_gpu_probe() {
+    let harness = crate::particle_probe::Harness::new([96, 64], 1);
+    let build = |objects: Vec<ObjectNode>| {
+        let mut scene = scene(objects);
+        scene.screen_color = Some(GREEN.into());
+        ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap()
+    };
+
+    // Two regions, each with its own shader.
+    let own = build(vec![
+        camera("left", 0., viewport(0., true), own_shader(BLUE)),
+        camera("right", 20., viewport(0.5, false), own_shader(YELLOW)),
+        panel("red-left", 0., "red"),
+        panel("red-right", 20., "red"),
+    ]);
+    let pixels = draw_effects(&harness, &own, game(&own), ViewKey::Game);
+    let (left, right) = (at(&pixels, 24, 32), at(&pixels, 72, 32));
+    eprintln!("GPU probe: camera shaders: left {left:?}, right {right:?}");
+    assert!(is_blue(left), "the left camera's own shader: {left:?}");
+    assert!(is_yellow(right), "the right camera's own shader: {right:?}");
+
+    // One follows the scene's shader; one is Off and draws none.
+    let off = build(vec![
+        camera("left", 0., viewport(0., true), CameraPostProcessing::Scene),
+        camera(
+            "right",
+            20.,
+            viewport(0.5, false),
+            CameraPostProcessing::Off,
+        ),
+        panel("red-left", 0., "red"),
+        panel("red-right", 20., "red"),
+    ]);
+    let pixels = draw_effects(&harness, &off, game(&off), ViewKey::Game);
+    let (left, right) = (at(&pixels, 24, 32), at(&pixels, 72, 32));
+    eprintln!("GPU probe: camera shaders: Scene {left:?}, Off {right:?}");
+    assert!(is_green(left), "a Scene camera draws the scene's: {left:?}");
+    assert!(is_red(right), "an Off camera draws none: {right:?}");
+
+    // Camera Preview draws the previewed camera's own shader.
+    let preview = |frame: &rot_scene::SceneDrawFrame, id: &'static str| {
+        at(
+            &draw_effects(
+                &harness,
+                frame,
+                move |ui, navigation| {
+                    let mut surface = allocate_viewport(ui, frame.scene(), &[], navigation);
+                    surface.input_owned = true;
+                    surface.set_view_camera(Some(id));
+                    render_viewport_draw_frame(
+                        ui,
+                        frame,
+                        &[],
+                        &BTreeMap::new(),
+                        &BTreeMap::new(),
+                        navigation,
+                        surface,
+                    )
+                    .receipt
+                },
+                ViewKey::CameraPreview,
+            ),
+            48,
+            32,
+        )
+    };
+    let single = build(vec![
+        camera("game", 0., None, own_shader(YELLOW)),
+        camera("other", 0., None, CameraPostProcessing::Scene),
+        panel("red", 0., "red"),
+    ]);
+    let (own_preview, scene_preview) = (
+        preview(&single, "game-camera"),
+        preview(&single, "other-camera"),
+    );
+    eprintln!("GPU probe: camera shaders: preview Own {own_preview:?}, Scene {scene_preview:?}");
+    assert!(is_yellow(own_preview), "{own_preview:?}");
+    assert!(is_green(scene_preview), "{scene_preview:?}");
+
+    // A Global Post Process Volume's shader replaces the scene's for a
+    // camera that follows the scene.
+    let mut volume = rot_scene::post_volume::PostProcessVolume {
+        global: true,
+        ..Default::default()
+    };
+    volume.overrides.set_screen_color(Some(BLUE.into()));
+    let volumed = build(vec![
+        camera("game", 0., None, CameraPostProcessing::Scene),
+        panel("red", 0., "red"),
+        object(
+            "cellar",
+            0.,
+            0.,
+            [1.; 3],
+            Component::PostProcessVolume(volume),
+        ),
+    ]);
+    let inside = at(
+        &draw_effects(&harness, &volumed, game(&volumed), ViewKey::Game),
+        48,
+        32,
+    );
+    eprintln!("GPU probe: camera shaders: in a volume {inside:?}");
+    assert!(is_blue(inside), "the volume's shader: {inside:?}");
+}

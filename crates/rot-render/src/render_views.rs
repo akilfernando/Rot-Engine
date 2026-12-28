@@ -139,6 +139,8 @@ pub(super) struct ViewResources {
     pub(super) screen_color: Option<PreparedScreenColor>,
     /// The lookup table and uniform while a post effect after the tonemapper is on.
     pub(super) post_extras: Option<crate::post_extras::ViewExtras>,
+    /// The depth and camera while this view's Screen Color Shader reads depth.
+    pub(super) screen_depth: Option<crate::screen_depth::ViewDepth>,
     pub(super) retained_image_eligible: std::sync::atomic::AtomicBool,
     pub(super) timestamps: Option<crate::profiler::Timestamps>,
     pub(super) metrics: MetricsHandle,
@@ -219,6 +221,7 @@ impl ViewResources {
             image_configuration: 0,
             screen_color: None,
             post_extras: None,
+            screen_depth: None,
             retained_image_eligible: std::sync::atomic::AtomicBool::new(false),
             timestamps,
             metrics: shared.metrics[key.index()].clone(),

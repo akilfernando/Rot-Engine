@@ -1001,7 +1001,11 @@ impl<A: Application> Host<A> {
                     surface.set_transform_camera(crate::blended_game_camera(content.draw_frame(), ctx)
                         .or_else(|| content.drawn_camera()));
                     let shader = content.scene().screen_color.as_ref();
-                    if shader.is_some() && self.metrics.is_none() {
+                    let crate::ContentScene::Behavior(scene) = &content.scene;
+                    // Cameras and Post Process Volumes may have shaders of their own.
+                    let sources = rot_render::frame_screen_colors(scene);
+                    let own_shaders = !sources.is_empty();
+                    if (shader.is_some() || own_shaders) && self.metrics.is_none() {
                         self.metrics = self.render.as_ref().map(|render| {
                             rot_render::install_with_sample_limit(render, self.navigation.quality.anti_aliasing)
                         });
@@ -1009,10 +1013,12 @@ impl<A: Application> Host<A> {
                     self.navigation.screen_color = self.screen_color.for_view(
                         self.render.as_ref(), ctx, shader, |error| log::warn!("{error}"),
                     );
-                    if shader.is_none() && self.defer_scene_renderer {
+                    self.navigation.screen_colors = self.screen_color.for_sources(
+                        self.render.as_ref(), ctx, sources, |error| log::warn!("{error}"),
+                    );
+                    if shader.is_none() && !own_shaders && self.defer_scene_renderer {
                         surface.allow_solid_sdr();
                     }
-                    let crate::ContentScene::Behavior(scene) = &content.scene;
                     let split = scene.has_screen_camera_outputs();
                     let viewport = rot_render::render_game_draw_frame(
                         ui,

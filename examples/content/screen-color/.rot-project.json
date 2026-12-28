@@ -15,6 +15,10 @@
     {
       "file": "outline.scene.json",
       "scene_id": "outline-preview"
+    },
+    {
+      "file": "depth.scene.json",
+      "scene_id": "depth-preview"
     }
   ],
   "player": {

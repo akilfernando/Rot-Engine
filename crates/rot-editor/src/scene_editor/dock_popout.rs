@@ -6,6 +6,11 @@
 //! viewport drawn during the main window's pass, so the pane borrows the
 //! editor exactly as it does in the dock. Nothing opens a window except the
 //! creator choosing Pop Out, or `layout.json` remembering that choice.
+//!
+//! The Scene and Game views paint there too (P5B-248): egui_wgpu keeps one
+//! renderer for every window, and each window's surface has the same format
+//! and sample count, so a view's paint callback draws in whichever window
+//! shows it, at that window's size and scale.
 use super::*;
 
 /// A popped-out window never opens smaller than this.
@@ -54,7 +59,15 @@ pub(in crate::scene_editor) struct PoppedPanes {
     moved_at: Option<f64>,
     /// From the windows' last passes, for the main window's own checks.
     pub(in crate::scene_editor::component_workspace) input: PoppedInput,
+    /// An Assets drag released outside the window it started in while the
+    /// Scene view is popped out, and when: the Scene window takes it if the
+    /// pointer shows up over the view straight after.
+    pub(super) held_drop: Option<(std::sync::Arc<AssetDrag>, f64)>,
 }
+
+/// How long a held drop waits for the pointer to reach the popped-out
+/// Scene view.
+const HELD_DROP_SECONDS: f64 = 1.0;
 
 /// What the popped-out windows' last passes saw. The main window's pass
 /// runs before theirs, so it reads these one frame late.
@@ -62,6 +75,8 @@ pub(in crate::scene_editor) struct PoppedPanes {
 pub(in crate::scene_editor) struct PoppedInput {
     /// One of them has keyboard focus.
     pub(in crate::scene_editor::component_workspace) focused: bool,
+    /// The pane whose window has keyboard focus.
+    pub(in crate::scene_editor) focused_pane: Option<Pane>,
     /// A field in one holds an edit to apply or cancel before closing.
     pub(in crate::scene_editor::component_workspace) field_pending: bool,
     /// A field in one owns typing; a selection change waits for it.
@@ -71,7 +86,7 @@ pub(in crate::scene_editor) struct PoppedInput {
 }
 
 impl PoppedPanes {
-    pub(super) fn contains(&self, pane: Pane) -> bool {
+    pub(in crate::scene_editor::component_workspace) fn contains(&self, pane: Pane) -> bool {
         self.panes.iter().any(|popped| popped.pane == pane)
     }
 
@@ -124,6 +139,11 @@ impl PoppedPanes {
     pub(super) fn clear(&mut self) {
         self.panes.clear();
         self.hid.clear();
+    }
+
+    /// The window holding `pane` has keyboard focus, as of its last pass.
+    pub(in crate::scene_editor) fn window_focused(&self, pane: Pane) -> bool {
+        self.input.focused_pane == Some(pane) && self.contains(pane)
     }
 }
 
@@ -186,10 +206,9 @@ pub(super) fn read_popped(value: &serde_json::Value) -> (Vec<PoppedPane>, usize)
     (panes, damaged)
 }
 
-/// Scene, Game and Agent stay in the main window for now.
+/// The Agent pane stays in the main window for now.
 pub(super) fn can_pop_out(pane: Pane) -> bool {
     match pane {
-        Pane::Scene | Pane::Game => false,
         #[cfg(any(target_os = "linux", windows))]
         Pane::Agent => false,
         _ => true,
@@ -269,7 +288,7 @@ impl ComponentWorkspace {
     }
 
     /// Pop Out for `pane`, or for the pane Window → Pop Out would choose;
-    /// true when chosen. Scene, Game and Agent show why it is off.
+    /// true when chosen. A pane that cannot pop out shows why it is off.
     pub(in crate::scene_editor::component_workspace) fn pop_out_menu_item(
         &self,
         ui: &mut egui::Ui,
@@ -314,10 +333,17 @@ impl ComponentWorkspace {
 
     /// Each popped-out pane's window, drawn during the main window's pass
     /// after the dock. A window not shown in a pass closes.
+    /// The Game view is shown in a window of its own.
+    pub(in crate::scene_editor) fn game_in_own_window(&self, ctx: &egui::Context) -> bool {
+        self.popped.contains(Pane::Game) && !ctx.embed_viewports()
+    }
+
     pub(in crate::scene_editor::component_workspace) fn popped_panes_ui(
         &mut self,
         ctx: &egui::Context,
         env: PaneEnv,
+        draw_viewport: bool,
+        ai: Option<&crate::scene_editor::ai_indicator::AiStatus>,
     ) {
         let panes: Vec<Pane> = self.popped.panes.iter().map(|popped| popped.pane).collect();
         // Read in the main window's pass: a dialog there holds every pane.
@@ -340,8 +366,9 @@ impl ComponentWorkspace {
             if let Some(position) = popped.open_position {
                 builder = builder.with_position(position);
             }
+            let view = PoppedView { draw_viewport, ai };
             ctx.show_viewport_immediate(viewport_id(pane), builder, |ui, class| {
-                self.popped_pane_ui(ui, class, pane, env, main_modal, &mut input);
+                self.popped_pane_ui(ui, class, pane, env, main_modal, view, &mut input);
             });
         }
         self.popped.input = input;
@@ -358,6 +385,7 @@ impl ComponentWorkspace {
 
     /// One popped-out window's pass: its own focus, keys and close button,
     /// then the pane.
+    #[allow(clippy::too_many_arguments)]
     fn popped_pane_ui(
         &mut self,
         ui: &mut egui::Ui,
@@ -365,6 +393,7 @@ impl ComponentWorkspace {
         pane: Pane,
         env: PaneEnv,
         main_modal: bool,
+        view: PoppedView<'_>,
         input: &mut PoppedInput,
     ) {
         let ctx = ui.ctx().clone();
@@ -373,8 +402,32 @@ impl ComponentWorkspace {
         // the main window's pass already handled the keys.
         if class != egui::ViewportClass::Immediate {
             let env = PaneEnv { blocked, ..env };
-            ui.add_enabled_ui(!main_modal, |ui| self.draw_popped_pane(ui, pane, env));
+            ui.add_enabled_ui(!main_modal, |ui| {
+                self.draw_popped_pane(ui, pane, env, view);
+            });
             return;
+        }
+        if pane != Pane::Scene {
+            self.hold_asset_drop_released_outside(&ctx);
+        }
+        if pane == Pane::Game {
+            // The game's input lease, as the main window's pass does for a
+            // docked Game view: before this window's shortcuts.
+            self.runtime.set_input_window(&ctx, true);
+            let runtime_blocked = blocked || env.asset_dialog || self.project_settings.is_some();
+            if runtime_blocked
+                || ctx.input(|input| {
+                    !input.focused
+                        || input.key_pressed(egui::Key::Escape)
+                        || input
+                            .events
+                            .iter()
+                            .any(|event| matches!(event, egui::Event::WindowFocused(false)))
+                })
+            {
+                self.runtime.cancel_native_hud_activation();
+            }
+            self.runtime.input_begin(&ctx, runtime_blocked);
         }
         rot_app::rot_set_clipboard_key_routing(&ctx, false);
         crate::focus::track_focus(&ctx);
@@ -440,9 +493,18 @@ impl ComponentWorkspace {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(editor_theme::colors(ui).surface))
             .show(ui, |ui| {
-                ui.add_enabled_ui(!main_modal, |ui| self.draw_popped_pane(ui, pane, env));
+                ui.add_enabled_ui(!main_modal, |ui| {
+                    self.draw_popped_pane(ui, pane, env, view);
+                });
             });
+        if pane == Pane::Game {
+            self.game_view
+                .finish_canvas_frame(ctx.cumulative_frame_nr());
+        }
         input.focused |= focused;
+        if focused {
+            input.focused_pane = Some(pane);
+        }
         input.field_pending |= component_field::needs_resolution_before_close(&ctx);
         input.owns_input |= component_field::owns_input(&ctx);
         if input.field.is_none() {
@@ -456,22 +518,93 @@ impl ComponentWorkspace {
         rot_app::rot_set_clipboard_key_routing(&ctx, route_clipboard_keys);
     }
 
-    fn draw_popped_pane(&mut self, ui: &mut egui::Ui, pane: Pane, env: PaneEnv) {
+    fn draw_popped_pane(
+        &mut self,
+        ui: &mut egui::Ui,
+        pane: Pane,
+        env: PaneEnv,
+        view: PoppedView<'_>,
+    ) {
         if pane == Pane::Hierarchy {
             // Object Copy and Paste follow the Hierarchy into its window.
             self.hierarchy_clipboard_focus = None;
         }
+        let key = match pane {
+            Pane::Scene => Some(rot_render::ViewKey::Scene),
+            Pane::Game => Some(rot_render::ViewKey::Game),
+            _ => None,
+        };
         let draw = PaneDraw {
             palette: editor_theme::colors(ui),
             env,
-            draw_viewport: false,
+            // The views paint in their own window as in the dock.
+            draw_viewport: view.draw_viewport && key.is_some(),
             #[cfg(any(target_os = "linux", windows))]
             agent_listening: false,
-            viewport_ai: None,
+            viewport_ai: view.ai.zip(key),
         };
         // The Inspector's camera preview paints through the main window.
         let camera_preview = std::mem::replace(&mut self.draw_camera_preview, false);
         self.draw_pane(ui, pane, draw);
         self.draw_camera_preview = camera_preview;
+    }
+}
+
+/// What a popped-out Scene or Game view needs from the main pass.
+#[derive(Clone, Copy)]
+struct PoppedView<'a> {
+    /// The main pass draws its views: a real frame, not a test layout.
+    draw_viewport: bool,
+    ai: Option<&'a crate::scene_editor::ai_indicator::AiStatus>,
+}
+
+impl ComponentWorkspace {
+    /// Hold an Assets drag released outside this window while the Scene
+    /// view is popped out. The window system keeps the pointer with the
+    /// window a drag starts in, so the release lands here, not in the Scene
+    /// window; the pointer reaches that window right after.
+    pub(in crate::scene_editor::component_workspace) fn hold_asset_drop_released_outside(
+        &mut self,
+        ctx: &egui::Context,
+    ) {
+        if !self.popped.contains(Pane::Scene) {
+            return;
+        }
+        let Some(asset) = egui::DragAndDrop::payload::<AssetDrag>(ctx) else {
+            return;
+        };
+        let (released, outside, now) = ctx.input(|input| {
+            (
+                input.pointer.any_released(),
+                input
+                    .pointer
+                    .latest_pos()
+                    .is_none_or(|pos| !input.viewport_rect().contains(pos)),
+                input.time,
+            )
+        });
+        if released && outside {
+            self.popped.held_drop = Some((asset, now));
+        }
+    }
+
+    /// The held drop, once the pointer is over `target` in the popped-out
+    /// Scene view with no button down; a drop not taken in time is dropped.
+    pub(in crate::scene_editor) fn take_held_asset_drop(
+        &mut self,
+        ui: &egui::Ui,
+        target: &egui::Response,
+    ) -> Option<std::sync::Arc<AssetDrag>> {
+        let (_, held_at) = self.popped.held_drop.as_ref()?;
+        let (now, down) = ui.input(|input| (input.time, input.pointer.any_down()));
+        if now - held_at > HELD_DROP_SECONDS || !self.popped.contains(Pane::Scene) {
+            self.popped.held_drop = None;
+            return None;
+        }
+        ui.ctx().request_repaint();
+        if down || !target.contains_pointer() {
+            return None;
+        }
+        self.popped.held_drop.take().map(|(asset, _)| asset)
     }
 }

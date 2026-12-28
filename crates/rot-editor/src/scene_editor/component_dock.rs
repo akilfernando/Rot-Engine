@@ -1038,7 +1038,10 @@ impl ComponentWorkspace {
         if !ui.input(|input| input.pointer.any_down()) {
             self.flush_layout();
         }
-        self.game_view.finish_canvas_frame(frame_id);
+        // A Game view in its own window finishes its frame there.
+        if !self.game_in_own_window(ui.ctx()) {
+            self.game_view.finish_canvas_frame(frame_id);
+        }
         std::mem::take(&mut self.painted_viewports)
     }
 
@@ -1049,10 +1052,12 @@ impl ComponentWorkspace {
         let in_play = self.runtime.play_view_continues();
         let new_layout = self.runtime.take_play_view_boundary();
         let was_in_play = std::mem::replace(&mut self.game_view.was_in_play, in_play);
-        let tree = self.dock.as_mut().unwrap();
         if new_layout || !in_play && was_in_play {
             if let Some(pane) = self.game_view.before_play.take() {
-                activate_view(tree, pane);
+                // A view in its own window has no tab to bring forward.
+                if !self.popped.contains(pane) {
+                    activate_view(self.dock.as_mut().unwrap(), pane);
+                }
                 self.focused_view = if pane == Pane::Game {
                     rot_render::ViewKey::Game
                 } else {
@@ -1067,10 +1072,15 @@ impl ComponentWorkspace {
             && self.runtime.native_play_view()
             && self.workspace.prefs.switch_to_game_on_play
         {
-            self.game_view.before_play = Some(focused_view(tree, self.focused_view));
-            activate_view(tree, Pane::Game);
+            self.game_view.before_play = Some(self.focused_pane(self.dock.as_ref().unwrap()));
+            // A Game view in its own window takes the keyboard there.
+            let game_popped = self.popped.contains(Pane::Game);
+            let tree = self.dock.as_mut().unwrap();
+            if !game_popped {
+                activate_view(tree, Pane::Game);
+            }
             self.focused_view = rot_render::ViewKey::Game;
-            self.focus_game_requested = view_visible(tree, Pane::Game);
+            self.focus_game_requested = game_popped || view_visible(tree, Pane::Game);
         }
     }
 
@@ -1177,13 +1187,29 @@ impl ComponentWorkspace {
         }
     }
 
+    /// A Game view in its own window already fills it: the main window's
+    /// dock is left as it is.
     fn game_should_maximize(&self, tree: &Tree<Pane>) -> bool {
         self.runtime.play_view_continues()
             && self.runtime.native_play_view()
             && self.runtime.debug_snapshot().is_none()
             && self.workspace.prefs.maximize_on_play
             && self.dock_layouts.maximized(tree).is_none()
+            && !self.popped.contains(Pane::Game)
             && focused_view(tree, self.focused_view) == Pane::Game
+    }
+
+    /// Scene or Game, as `focused_view` picks it, counting a view in its
+    /// own window as shown.
+    fn focused_pane(&self, tree: &Tree<Pane>) -> Pane {
+        let shown = |pane| self.popped.contains(pane) || view_visible(tree, pane);
+        if shown(Pane::Game)
+            && (self.focused_view == rot_render::ViewKey::Game || !shown(Pane::Scene))
+        {
+            Pane::Game
+        } else {
+            Pane::Scene
+        }
     }
 
     /// Console is the front tab of a dock in the main window. A popped-out
@@ -1231,10 +1257,7 @@ impl ComponentWorkspace {
             .as_ref()
             .is_some_and(|tree| match self.dock_layouts.maximized(tree) {
                 Some(pane) => pane == Pane::Game,
-                None => {
-                    self.game_should_maximize(tree)
-                        || focused_view(tree, self.focused_view) == Pane::Game
-                }
+                None => self.game_should_maximize(tree) || self.focused_pane(tree) == Pane::Game,
             })
     }
 

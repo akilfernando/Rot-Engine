@@ -86,6 +86,8 @@ mod render_scale_probe;
 #[cfg(test)]
 mod render_views_probe;
 #[cfg(test)]
+mod screen_depth_probe;
+#[cfg(test)]
 mod sprite_probe;
 mod static_light;
 #[cfg(test)]
@@ -1500,6 +1502,10 @@ pub struct NavigationOptions {
     pub shading_mode: ShadingMode,
     /// Optional display effect for this caller’s lit view.
     pub screen_color: Option<PreparedScreenColor>,
+    /// The Screen Color Shaders of the frame's cameras and Post Process
+    /// Volumes that are ready, by source. A view whose camera or volume
+    /// names a source not here draws no effect until it is.
+    pub screen_colors: ScreenColorSet,
     /// Depth of Field and Auto Exposure. An editor's Scene view turns them
     /// off, as Unity's does, so the creator edits a sharp, steady image.
     pub lens_effects: bool,
@@ -1563,6 +1569,7 @@ impl Default for NavigationOptions {
             overlay_origin: None,
             shading_mode: ShadingMode::Lit,
             screen_color: None,
+            screen_colors: Default::default(),
             lens_effects: true,
             motion_blur: false,
             temporal_aa: false,
@@ -3702,6 +3709,7 @@ fn render_draw_scene_to(
     // settings so camera feeds resolve for their own cameras.
     let view_post = post_volumes::for_single_view(draw, navigation, view);
     let post = view_post.as_ref().or(draw.post_process);
+    let view_screen_color = post_volumes::single_view_screen_color(draw, navigation, view);
     let draw = DrawScene {
         motion_vectors: post_velocity::wanted(post, navigation),
         ..draw
@@ -3755,6 +3763,7 @@ fn render_draw_scene_to(
         && navigation.shading_mode == ShadingMode::Lit
         && navigation.frame_debugger.is_none()
         && navigation.screen_color.is_none()
+        && navigation.screen_colors.is_empty()
     {
         paint_solid_sdr(ui, draw_rect, scene.background);
         FrameReceipt(Arc::new(FrameEvidence {
@@ -3844,7 +3853,7 @@ fn render_draw_scene_to(
                 material_shader::view_time(navigation.shader_time, draw.shader_time),
             ),
             shading_mode: navigation.shading_mode,
-            screen_color: navigation.screen_color.clone(),
+            screen_color: view_screen_color,
             lighting,
             size: draw_rect.size(),
             cpu_us: start.elapsed().as_secs_f64() * 1.0e6,
@@ -5323,6 +5332,7 @@ mod camera_texture;
 mod game_capture;
 mod render_views;
 mod screen_color;
+mod screen_depth;
 pub use camera_presentation::{game_camera_content, render_game_draw_frame};
 pub use game_capture::{
     queue_game_capture, GameCaptureImage, GameCaptureInput, GameCaptureOverlay,
@@ -5332,7 +5342,8 @@ pub use post_extras::{lookup_table, LookupProblem};
 use render_views::{Resources, ViewResources};
 pub use rot_scene::MAX_SCREEN_COLOR_BYTES;
 pub use screen_color::{
-    prepare_screen_color, validate_screen_color, PreparedScreenColor, ScreenColorCache,
+    frame_screen_colors, prepare_screen_color, validate_screen_color, PreparedScreenColor,
+    ScreenColorCache, ScreenColorSet,
 };
 
 struct SharedResources {
@@ -5355,6 +5366,9 @@ struct SharedResources {
     pipeline: ScenePipelines,
     composite_layout: wgpu::BindGroupLayout,
     composite: wgpu::RenderPipeline,
+    /// The bind group layouts of a view's depth for a Screen Color Shader
+    /// that reads it.
+    screen_depth: screen_depth::Layouts,
     /// Made the first time a view turns on a post effect after the tonemapper.
     post_extras: Option<post_extras::Shared>,
     /// Made the first time a view runs temporal anti-aliasing.
@@ -5610,6 +5624,7 @@ impl SharedResources {
             hdr_samples: None,
             requested_samples: sample_count,
             pipeline,
+            screen_depth: screen_depth::Layouts::new(device),
             composite_layout,
             composite,
             post_extras: None,
@@ -6609,7 +6624,10 @@ impl SceneCallback {
         let taa_frame = self
             .motion
             .filter(|frame| frame.temporal && taa_chosen && effective_mode == ShadingMode::Lit);
-        let depth_read = ssao_active || dof_active || motion_active;
+        // A Screen Color Shader that calls scene_depth or scene_position
+        // keeps the depth for the composite; no other does.
+        let effect_depth = effect.is_some_and(PreparedScreenColor::uses_depth);
+        let depth_read = ssao_active || dof_active || motion_active || effect_depth;
         let bloom_intensity =
             if applied_hdr && post.bloom.enabled && effective_mode == ShadingMode::Lit {
                 post.bloom.intensity
@@ -6712,8 +6730,33 @@ impl SceneCallback {
                 view.invalidate_image();
             }
             if let Some(effect) = effect.filter(|_| view.post_extras.is_some()) {
-                effect.ensure_extras(device, shared);
+                effect.ensure_extras(
+                    device,
+                    shared,
+                    &r.composite_layout,
+                    &r.screen_depth,
+                    samples > 1,
+                );
             }
+        }
+        // The depth and camera an effect that reads depth binds.
+        if effect_depth {
+            let target = view.target.as_ref().expect("target just resized");
+            if screen_depth::ViewDepth::prepare(
+                &mut view.screen_depth,
+                device,
+                queue,
+                &r.screen_depth,
+                &target.depth,
+                view.target_allocations,
+                target.samples,
+                Mat4::from_cols_array(&self.camera_projection),
+                Mat4::from_cols_array(&self.camera_view),
+            ) {
+                view.invalidate_image();
+            }
+        } else {
+            view.screen_depth = None;
         }
         let (instance_count, visible_count) = self.groups.iter().fold((0, 0), |counts, group| {
             (
@@ -7424,13 +7467,13 @@ impl SceneCallback {
         }
         if let (Some(invocation), Some(builder)) = (&self.receipt.0.debugger, debugger) {
             let target = view.target.as_ref().expect("target just resized");
-            let (pipeline, extras) = composite_draw(r, effect, view);
+            let (pipeline, groups) = composite_draw(r, effect, view, None);
             builder.finish(
                 device,
                 encoder,
                 pipeline,
                 &target.bind,
-                extras,
+                groups,
                 invocation,
                 &self.context,
             );
@@ -7569,12 +7612,10 @@ impl SceneCallback {
                 return;
             }
             if let Some(target) = view.target.as_ref() {
-                let (pipeline, extras) = composite_draw(r, self.screen_color(), view);
+                let (pipeline, groups) = composite_draw(r, self.screen_color(), view, None);
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, &target.bind, &[]);
-                if let Some(extras) = extras {
-                    pass.set_bind_group(1, extras, &[]);
-                }
+                set_composite_groups(pass, groups);
                 pass.draw(0..3, 0..1);
                 if self.receipt.painted() {
                     if let Some(capture) = &self.receipt.0.debugger {
@@ -7588,21 +7629,73 @@ impl SceneCallback {
     }
 }
 
-/// The composite pipeline for a view, and the post effects bind group
-/// while one is on. With every effect off this is the composite as before.
+/// The composite pipeline for a view and the bind groups it reads after
+/// the composite's own: the post effects', while one is on, then the view's
+/// depth, for an effect that reads it. `region` is the plain pipeline of a
+/// Game camera region, which draws into the presentation target. With
+/// every effect off this is the composite as before.
 fn composite_draw<'a>(
     r: &'a SharedResources,
     effect: Option<&'a PreparedScreenColor>,
     view: &'a ViewResources,
-) -> (&'a wgpu::RenderPipeline, Option<&'a wgpu::BindGroup>) {
+    region: Option<&'a wgpu::RenderPipeline>,
+) -> (&'a wgpu::RenderPipeline, [Option<&'a wgpu::BindGroup>; 2]) {
+    let multisampled = view
+        .target
+        .as_ref()
+        .is_some_and(|target| target.samples > 1);
+    let depth = view.screen_depth.as_ref().map(|depth| &depth.bind);
+    // An effect that reads depth draws only with the view's depth bound.
+    let effect = effect.filter(|effect| !effect.uses_depth() || depth.is_some());
+    let reads = |effect: &PreparedScreenColor| depth.filter(|_| effect.uses_depth());
+    let pick = |(host, other): &'a (wgpu::RenderPipeline, wgpu::RenderPipeline)| {
+        if region.is_some() {
+            other
+        } else {
+            host
+        }
+    };
     let extras = view.post_extras.as_ref().zip(r.post_extras.as_ref());
     match (extras, effect) {
-        (Some((extras, _)), Some(effect)) => match effect.extras() {
-            Some((host, _)) => (host, Some(&extras.bind)),
-            None => (effect.host(), None),
+        (Some((extras, _)), Some(effect)) => match effect.extras(multisampled) {
+            Some(variant) => (pick(variant), [Some(&extras.bind), reads(effect)]),
+            None => (
+                pick_effect(effect, multisampled, region),
+                [reads(effect), None],
+            ),
         },
-        (Some((extras, shared)), None) => (&shared.host, Some(&extras.bind)),
-        (None, effect) => (effect.map_or(&r.composite, PreparedScreenColor::host), None),
+        (Some((extras, shared)), None) => (
+            if region.is_some() {
+                &shared.region
+            } else {
+                &shared.host
+            },
+            [Some(&extras.bind), None],
+        ),
+        (None, Some(effect)) => (
+            pick_effect(effect, multisampled, region),
+            [reads(effect), None],
+        ),
+        (None, None) => (region.unwrap_or(&r.composite), [None, None]),
+    }
+}
+
+fn pick_effect<'a>(
+    effect: &'a PreparedScreenColor,
+    multisampled: bool,
+    region: Option<&wgpu::RenderPipeline>,
+) -> &'a wgpu::RenderPipeline {
+    if region.is_some() {
+        effect.region(multisampled)
+    } else {
+        effect.host(multisampled)
+    }
+}
+
+/// Set the bind groups [`composite_draw`] chose after the composite's own.
+fn set_composite_groups(pass: &mut wgpu::RenderPass<'_>, groups: [Option<&wgpu::BindGroup>; 2]) {
+    for (index, group) in groups.into_iter().flatten().enumerate() {
+        pass.set_bind_group(1 + index as u32, group, &[]);
     }
 }
 

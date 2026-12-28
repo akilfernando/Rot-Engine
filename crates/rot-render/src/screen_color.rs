@@ -24,24 +24,52 @@ const HOOK: &str = "// Screen color effect";
 #[derive(Clone, Debug)]
 pub struct PreparedScreenColor(Arc<Pipelines>);
 
+/// The host and region pipelines of one composite module.
+type Variant = (wgpu::RenderPipeline, wgpu::RenderPipeline);
+
 #[derive(Debug)]
 struct Pipelines {
-    host: wgpu::RenderPipeline,
-    region: wgpu::RenderPipeline,
+    /// The effect's composite; at one sample when it reads depth.
+    plain: Variant,
+    /// An effect that reads depth, for a view drawn with MSAA.
+    multisampled: Option<Variant>,
     /// The validated function, for the post effects variant.
     function: String,
     /// Whether the function takes `time` as its third argument.
     timed: bool,
+    /// Whether it calls `scene_depth` or `scene_position`, so it binds the
+    /// view's depth after the composite's bind groups.
+    depth: bool,
     format: wgpu::TextureFormat,
-    /// The same effect in the post effects composite, made the first time
-    /// a view with an effect on draws it; `None` if that failed.
-    extras: std::sync::OnceLock<Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>>,
+    /// The same effect in the post effects composite, at one sample and
+    /// under MSAA, made the first time a view with an effect on draws it;
+    /// `None` if that failed.
+    extras: [std::sync::OnceLock<Option<Variant>>; 2],
+}
+
+/// The layouts an effect's pipelines are made with.
+#[derive(Clone)]
+pub(super) struct Layouts {
+    pub(super) composite: wgpu::BindGroupLayout,
+    pub(super) depth: crate::screen_depth::Layouts,
 }
 
 /// The composite source with the screen colour function in its hook. A
 /// function that takes `time` reads the seconds from the display uniform,
 /// and one that calls `scene_color` gets the engine's tap.
+#[cfg(test)]
 fn compose(composite: &str, function: &str, timed: bool) -> String {
+    compose_with(composite, function, timed, None)
+}
+
+/// [`compose`], with the depth functions when `depth` names whether the
+/// view's depth is multisampled and the bind group it sits in.
+fn compose_with(
+    composite: &str,
+    function: &str,
+    timed: bool,
+    depth: Option<(bool, u32)>,
+) -> String {
     let (before, after) = composite
         .split_once(HOOK)
         .expect("composite has a screen color hook");
@@ -73,6 +101,9 @@ fn {SCENE_COLOR_EMITTED}(uv: vec2<f32>) -> vec3<f32> {{
             }
         ));
     }
+    if let Some((multisampled, group)) = depth {
+        composed.push_str(&crate::screen_depth::wgsl(multisampled, group));
+    }
     composed
 }
 
@@ -91,33 +122,81 @@ const SCENE_COLOR: Builtin = Builtin {
     pure: false,
 };
 
+/// The distance from the camera, in metres, of what is drawn at a point.
+const SCENE_DEPTH: Builtin = Builtin {
+    name: "scene_depth",
+    emitted: "rot_scene_depth",
+    stub: "fn scene_depth(uv: vec2<f32>) -> f32 {
+    return uv.x;
+}",
+    pure: false,
+};
+
+/// The world position of what is drawn at a point.
+const SCENE_POSITION: Builtin = Builtin {
+    name: "scene_position",
+    emitted: "rot_scene_position",
+    stub: "fn scene_position(uv: vec2<f32>) -> vec3<f32> {
+    return vec3<f32>(uv, 0.0);
+}",
+    pure: false,
+};
+
+/// The engine functions a screen colour shader may call, in the order
+/// their stubs follow the source.
+const SCREEN_BUILTINS: [Builtin; 3] = [SCENE_COLOR, SCENE_DEPTH, SCENE_POSITION];
+
 /// Compile a candidate without changing any active view. Can run on a worker:
-/// the renderer is locked only long enough to clone its composite layout.
+/// the renderer is locked only long enough to clone its composite layouts.
 pub fn prepare_screen_color(
     render: &eframe::egui_wgpu::RenderState,
     source: &str,
 ) -> Result<PreparedScreenColor, String> {
-    let layout = {
+    let layouts = {
         let renderer = render.renderer.read();
-        renderer
+        let shared = &renderer
             .callback_resources
             .get::<Resources>()
             .ok_or("scene renderer is not installed")?
-            .shared
-            .composite_layout
-            .clone()
+            .shared;
+        Layouts {
+            composite: shared.composite_layout.clone(),
+            depth: shared.screen_depth.clone(),
+        }
     };
-    PreparedScreenColor::new(&render.device, &layout, render.target_format, source)
+    PreparedScreenColor::with_layouts(&render.device, &layouts, render.target_format, source)
 }
 
 impl PreparedScreenColor {
+    /// An effect that does not read depth, made with the composite layout
+    /// alone.
+    #[cfg(test)]
     pub(super) fn new(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         format: wgpu::TextureFormat,
         source: &str,
     ) -> Result<Self, String> {
-        with_shader_stack(source, || Self::compile(device, layout, format, source))
+        with_shader_stack(source, || {
+            Self::compile(device, layout, None, format, source)
+        })
+    }
+
+    pub(super) fn with_layouts(
+        device: &wgpu::Device,
+        layouts: &Layouts,
+        format: wgpu::TextureFormat,
+        source: &str,
+    ) -> Result<Self, String> {
+        with_shader_stack(source, || {
+            Self::compile(
+                device,
+                &layouts.composite,
+                Some(&layouts.depth),
+                format,
+                source,
+            )
+        })
     }
 
     /// Whether the effect reads the seconds of game time, so the frames
@@ -126,56 +205,89 @@ impl PreparedScreenColor {
         self.0.timed
     }
 
+    /// Whether the effect reads the view's depth, so the view keeps its
+    /// depth for the composite and binds it.
+    pub fn uses_depth(&self) -> bool {
+        self.0.depth
+    }
+
     fn compile(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
+        depth_layouts: Option<&crate::screen_depth::Layouts>,
         format: wgpu::TextureFormat,
         source: &str,
     ) -> Result<Self, String> {
-        let (function, timed) = validated_function(source)?;
-        let composite = compose(include_str!("composite.wgsl"), &function, timed);
+        let checked = checked_function(source)?;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("screen color composite"),
-            source: wgpu::ShaderSource::Wgsl(composite.into()),
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("screen color composite layout"),
-            bind_group_layouts: &[Some(layout)],
-            immediate_size: 0,
-        });
-        let entry = if format.is_srgb() {
-            "fs_display"
-        } else {
-            "fs_display_gamma"
+        let variant = |multisampled: bool| -> Result<Variant, String> {
+            let depth = if checked.depth {
+                let layouts = depth_layouts.ok_or("the renderer offers no scene depth")?;
+                Some(layouts.get(multisampled))
+            } else {
+                None
+            };
+            let composite = compose_with(
+                include_str!("composite.wgsl"),
+                &checked.function,
+                checked.timed,
+                depth.map(|_| (multisampled, 1)),
+            );
+            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("screen color composite"),
+                source: wgpu::ShaderSource::Wgsl(composite.into()),
+            });
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("screen color composite layout"),
+                bind_group_layouts: &[Some(layout), depth],
+                immediate_size: 0,
+            });
+            let entry = if format.is_srgb() {
+                "fs_display"
+            } else {
+                "fs_display_gamma"
+            };
+            let host = composite_pipeline(device, &shader, entry, format, Some(&layout));
+            let region = if format == COLOR {
+                host.clone()
+            } else {
+                composite_pipeline(device, &shader, "fs_display", COLOR, Some(&layout))
+            };
+            Ok((host, region))
         };
-        let host = composite_pipeline(device, &shader, entry, format, Some(&layout));
-        let region = if format == COLOR {
-            host.clone()
-        } else {
-            composite_pipeline(device, &shader, "fs_display", COLOR, Some(&layout))
-        };
+        let plain = variant(false);
+        let multisampled = checked.depth.then(|| variant(true));
         if let Some(error) = pollster::block_on(scope.pop()) {
             return Err(format!("screen color shader rejected: {error}"));
         }
         Ok(Self(Arc::new(Pipelines {
-            host,
-            region,
-            function,
-            timed,
+            plain: plain?,
+            multisampled: multisampled.transpose()?,
+            function: checked.function,
+            timed: checked.timed,
+            depth: checked.depth,
             format,
-            extras: std::sync::OnceLock::new(),
+            extras: Default::default(),
         })))
     }
 
     /// Make this effect's post effects pipelines once, before a view with
     /// an effect on draws it.
-    pub(super) fn ensure_extras(&self, device: &wgpu::Device, shared: &crate::post_extras::Shared) {
-        self.0.extras.get_or_init(|| {
-            let composite = compose(
+    pub(super) fn ensure_extras(
+        &self,
+        device: &wgpu::Device,
+        shared: &crate::post_extras::Shared,
+        composite_layout: &wgpu::BindGroupLayout,
+        depth_layouts: &crate::screen_depth::Layouts,
+        multisampled: bool,
+    ) {
+        let multisampled = multisampled && self.0.depth;
+        self.0.extras[usize::from(multisampled)].get_or_init(|| {
+            let composite = compose_with(
                 &crate::post_extras::source(include_str!("composite.wgsl")),
                 &self.0.function,
                 self.0.timed,
+                self.0.depth.then_some((multisampled, 2)),
             );
             on_compiler_stack(|| {
                 let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -183,12 +295,23 @@ impl PreparedScreenColor {
                     label: Some("screen color post effects composite"),
                     source: wgpu::ShaderSource::Wgsl(composite.into()),
                 });
-                let pipelines = crate::post_extras::pipelines(
-                    device,
-                    &shader,
-                    &shared.pipeline_layout,
-                    self.0.format,
-                );
+                let with_depth;
+                let layout = if self.0.depth {
+                    with_depth = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("screen color post effects depth layout"),
+                        bind_group_layouts: &[
+                            Some(composite_layout),
+                            Some(&shared.layout),
+                            Some(depth_layouts.get(multisampled)),
+                        ],
+                        immediate_size: 0,
+                    });
+                    &with_depth
+                } else {
+                    &shared.pipeline_layout
+                };
+                let pipelines =
+                    crate::post_extras::pipelines(device, &shader, layout, self.0.format);
                 match pollster::block_on(scope.pop()) {
                     Some(error) => Err(error.to_string()),
                     None => Ok(pipelines),
@@ -199,16 +322,25 @@ impl PreparedScreenColor {
     }
 
     /// The post effects host and region pipelines, once made.
-    pub(super) fn extras(&self) -> Option<&(wgpu::RenderPipeline, wgpu::RenderPipeline)> {
-        self.0.extras.get().and_then(Option::as_ref)
+    pub(super) fn extras(&self, multisampled: bool) -> Option<&Variant> {
+        self.0.extras[usize::from(multisampled && self.0.depth)]
+            .get()
+            .and_then(Option::as_ref)
     }
 
-    pub(super) fn host(&self) -> &wgpu::RenderPipeline {
-        &self.0.host
+    fn variant(&self, multisampled: bool) -> &Variant {
+        match &self.0.multisampled {
+            Some(variant) if multisampled => variant,
+            _ => &self.0.plain,
+        }
     }
 
-    pub(super) fn region(&self) -> &wgpu::RenderPipeline {
-        &self.0.region
+    pub(super) fn host(&self, multisampled: bool) -> &wgpu::RenderPipeline {
+        &self.variant(multisampled).0
+    }
+
+    pub(super) fn region(&self, multisampled: bool) -> &wgpu::RenderPipeline {
+        &self.variant(multisampled).1
     }
 }
 
@@ -401,26 +533,40 @@ pub(super) fn on_compiler_stack<T: Send>(
 
 /// Validate source without a renderer, including the compiler stack guard.
 pub fn validate_screen_color(source: &str) -> Result<(), String> {
-    with_shader_stack(source, || validated_function(source).map(drop))
+    with_shader_stack(source, || checked_function(source).map(drop))
 }
 
 /// The function a screen colour source re-emits, for tests that pin it.
 #[cfg(test)]
 pub(crate) fn emitted_screen_color(source: &str) -> Result<String, String> {
-    with_shader_stack(source, || validated_function(source)).map(|(function, _)| function)
+    with_shader_stack(source, || checked_function(source)).map(|checked| checked.function)
 }
 
-/// The checked function and whether it takes `time`. `scene_color` is
-/// offered only to a source that names it, so one that does not checks and
-/// emits as it did before the function existed.
+/// A checked screen colour source.
+struct Validated {
+    function: String,
+    /// Whether it takes `time`.
+    timed: bool,
+    /// Whether it calls `scene_depth` or `scene_position`.
+    depth: bool,
+}
+
+/// The checked function and whether it takes `time`.
+#[cfg(test)]
 fn validated_function(source: &str) -> Result<(String, bool), String> {
-    let builtins: &[Builtin] = if source.contains(SCENE_COLOR.name) {
-        &[SCENE_COLOR]
-    } else {
-        &[]
-    };
+    checked_function(source).map(|checked| (checked.function, checked.timed))
+}
+
+/// The checked function, whether it takes `time` and whether it reads
+/// depth. An engine function is offered only to a source that names it, so
+/// one that names none checks and emits as it did before they existed.
+fn checked_function(source: &str) -> Result<Validated, String> {
+    let builtins: Vec<Builtin> = SCREEN_BUILTINS
+        .into_iter()
+        .filter(|builtin| source.contains(builtin.name))
+        .collect();
     let extras = Extras {
-        builtins,
+        builtins: &builtins,
         max_parameters: 0,
         structured: false,
     };
@@ -430,14 +576,34 @@ fn validated_function(source: &str) -> Result<(String, bool), String> {
         std::slice::from_ref(&SCREEN_COLOR),
         &extras,
     )?;
+    let depth = checked
+        .called
+        .iter()
+        .any(|&name| name == SCENE_DEPTH.name || name == SCENE_POSITION.name);
     if checked.calls > MAX_SCENE_COLOR_CALLS {
-        return Err(format!(
-            "{} calls scene_color {} times; at most {MAX_SCENE_COLOR_CALLS}",
-            SCREEN_COLOR.label, checked.calls
+        if !depth {
+            return Err(format!(
+                "{} calls scene_color {} times; at most {MAX_SCENE_COLOR_CALLS}",
+                SCREEN_COLOR.label, checked.calls
+            ));
+        }
+        // With the depth functions the refusal names the first call over.
+        return Err(located(
+            SCREEN_COLOR.label,
+            source,
+            checked.call_spans[MAX_SCENE_COLOR_CALLS],
+            &format!(
+                "call {} of scene_color, scene_depth and scene_position; at most {MAX_SCENE_COLOR_CALLS} in all",
+                MAX_SCENE_COLOR_CALLS + 1
+            ),
         ));
     }
     let form = checked.forms[0].expect("the only contract matched");
-    Ok((checked.functions, form == 1))
+    Ok(Validated {
+        function: checked.functions,
+        timed: form == 1,
+        depth,
+    })
 }
 
 /// A function the engine supplies that authored functions may call. Its
@@ -484,6 +650,8 @@ pub(super) struct Checked {
     pub(super) called: Vec<&'static str>,
     /// How many engine function calls the source makes in all.
     pub(super) calls: usize,
+    /// Where each engine function call is, in source order.
+    pub(super) call_spans: Vec<Span>,
     /// For a structured source, the operations it costs a pixel, as
     /// [`crate::shader_check`] counts them; 0 otherwise.
     #[cfg_attr(not(test), allow(dead_code))]
@@ -632,6 +800,7 @@ pub(super) fn validated_set_with(
     let mut parameters: Vec<(String, Argument)> = Vec::new();
     let mut matched = Vec::new();
     let mut called = Vec::new();
+    let mut call_spans = Vec::new();
     let mut helpers = Vec::new();
     let signatures = || {
         contracts
@@ -842,7 +1011,10 @@ pub(super) fn validated_set_with(
                     function,
                     result: Some(_),
                     ..
-                } if !has_return && is_builtin(*function) => called.push(*function),
+                } if !has_return && is_builtin(*function) => {
+                    called.push(*function);
+                    call_spans.push(*span);
+                }
                 Statement::Return { value: Some(_) } if !has_return => has_return = true,
                 _ => {
                     return Err(diagnostic(
@@ -924,13 +1096,14 @@ pub(super) fn validated_set_with(
             }
         };
         cost = shader_check::check_calls(label, &walked, callee).map_err(refused)?;
-        called.extend(
-            walked
-                .iter()
-                .flat_map(|function| &function.walked.calls)
-                .map(|call| call.function)
-                .filter(|&function| is_builtin(function)),
-        );
+        for call in walked
+            .iter()
+            .flat_map(|function| &function.walked.calls)
+            .filter(|call| is_builtin(call.function))
+        {
+            called.push(call.function);
+            call_spans.push(call.span);
+        }
     }
     let info = naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),
@@ -1023,6 +1196,7 @@ pub(super) fn validated_set_with(
             without_definition(text, builtin.emitted)
         });
     let calls = called.len();
+    call_spans.sort_by_key(|span| span.to_range().map_or(0, |range| range.start));
     let called = extras
         .builtins
         .iter()
@@ -1040,6 +1214,7 @@ pub(super) fn validated_set_with(
         parameters,
         called,
         calls,
+        call_spans,
         cost,
     })
 }
@@ -1157,6 +1332,60 @@ pub(super) fn allowed_expression(expression: &Expression) -> bool {
     )
 }
 
+/// The prepared Screen Color Shaders of a frame's cameras and Post Process
+/// Volumes, by source. Cheap to clone: one per frame is shared by its views.
+#[derive(Clone, Debug, Default)]
+pub struct ScreenColorSet(Option<Arc<[NamedScreenColor]>>);
+
+/// A source and the shader prepared from it.
+type NamedScreenColor = (Arc<str>, PreparedScreenColor);
+
+impl ScreenColorSet {
+    pub(crate) fn new(ready: Vec<(Arc<str>, PreparedScreenColor)>) -> Self {
+        Self((!ready.is_empty()).then(|| ready.into()))
+    }
+
+    /// The effect prepared from `source`, if it is ready.
+    pub fn get(&self, source: &Arc<str>) -> Option<&PreparedScreenColor> {
+        self.0.as_deref()?.iter().find_map(|(known, effect)| {
+            (Arc::ptr_eq(known, source) || known == source).then_some(effect)
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+}
+
+/// Every Screen Color Shader a frame's cameras and Post Process Volumes
+/// name, each once.
+pub fn frame_screen_colors(frame: &rot_scene::SceneDrawFrame) -> Vec<Arc<str>> {
+    frame.hierarchy().map_or_else(Vec::new, |hierarchy| {
+        named_screen_colors(hierarchy.camera_looks(), hierarchy.post_volumes())
+    })
+}
+
+/// The shaders these cameras and volumes name, each once.
+pub(crate) fn named_screen_colors(
+    cameras: &[rot_scene::camera_post::CameraLook],
+    volumes: &[rot_scene::post_volume::VolumeFrame],
+) -> Vec<Arc<str>> {
+    let cameras = cameras.iter().filter_map(|look| match &look.post {
+        rot_scene::camera_post::CameraPostProcessing::Own(own) => own.screen_color(),
+        _ => None,
+    });
+    let volumes = volumes
+        .iter()
+        .filter_map(|frame| frame.volume.overrides.screen_color());
+    let mut sources: Vec<Arc<str>> = Vec::new();
+    for source in cameras.chain(volumes) {
+        if !sources.iter().any(|known| known == source) {
+            sources.push(source.clone());
+        }
+    }
+    sources
+}
+
 /// Small per-host cache. A request selects a handle for the exact source and
 /// installed renderer, and starts at most one compiler job at a time.
 #[derive(Default)]
@@ -1209,6 +1438,29 @@ impl ScreenColorCache {
         }
     }
 
+    /// The ready effects of these sources, the shaders of a frame's cameras
+    /// and volumes ([`frame_screen_colors`]), starting the compile of one
+    /// that is not; each error is reported once.
+    pub fn for_sources(
+        &mut self,
+        render: Option<&eframe::egui_wgpu::RenderState>,
+        ctx: &egui::Context,
+        sources: Vec<Arc<str>>,
+        mut report: impl FnMut(String),
+    ) -> ScreenColorSet {
+        let Some(render) = render.filter(|_| !sources.is_empty()) else {
+            return ScreenColorSet::default();
+        };
+        let ready: Vec<_> = sources
+            .into_iter()
+            .filter_map(|source| {
+                let effect = self.for_view(Some(render), ctx, Some(&source), &mut report)?;
+                Some((source, effect))
+            })
+            .collect();
+        ScreenColorSet::new(ready)
+    }
+
     /// None means the requested source is still being prepared.
     pub fn request(
         &mut self,
@@ -1226,7 +1478,8 @@ impl ScreenColorCache {
             result,
             reported: false,
         });
-        self.ready.truncate(8);
+        // The scene's shader and those of its cameras and volumes.
+        self.ready.truncate(16);
     }
 
     fn prepare(
@@ -1739,4 +1992,153 @@ mod gpu_probe {
     let c = scene_color(uv + vec2(-d, d)) + scene_color(uv + vec2(0.0, d)) + scene_color(uv + vec2(d, d));
     return (a + b + c) / 9.0;
 }";
+}
+
+#[cfg(test)]
+mod depth_tests {
+    use super::*;
+
+    const SIGNATURE: &str = "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32>";
+
+    fn checked(source: &str) -> Result<Validated, String> {
+        with_shader_stack(source, || checked_function(source))
+    }
+
+    #[test]
+    fn screen_depth_and_position_are_engine_calls_that_bind_depth() {
+        let source = format!(
+            "{SIGNATURE} {{\n    let d = scene_depth(uv);\n    let p = scene_position(uv);\n    return mix(rgb, fract(p), clamp(d / 50.0, 0.0, 1.0));\n}}"
+        );
+        let both = checked(&source).unwrap();
+        assert!(both.depth);
+        assert!(both.function.contains("rot_scene_depth("));
+        assert!(both.function.contains("rot_scene_position("));
+        assert!(
+            !both.function.contains("fn rot_scene_depth"),
+            "stubs dropped"
+        );
+        for (source, depth) in [
+            (format!("{SIGNATURE} {{ return scene_color(uv); }}"), false),
+            (format!("{SIGNATURE} {{ return rgb; }}"), false),
+            (
+                format!("{SIGNATURE} {{ return rgb * scene_depth(uv); }}"),
+                true,
+            ),
+            (
+                format!("{SIGNATURE} {{ return scene_position(uv); }}"),
+                true,
+            ),
+        ] {
+            assert_eq!(checked(&source).unwrap().depth, depth, "{source}");
+        }
+        for (wrong, expected) in [
+            ("vec3<f32>(scene_depth(rgb))", "scene_depth"),
+            ("scene_position(uv).xy", "invalid"),
+            ("vec3<f32>(scene_depth(uv, 1.0))", "scene_depth"),
+        ] {
+            let source = format!("{SIGNATURE} {{ return {wrong}; }}");
+            let error = checked(&source).err().unwrap_or_else(|| panic!("{source}"));
+            assert!(error.contains(expected), "{wrong}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_seventeenth_engine_call_is_refused_where_it_is() {
+        // Eight colour taps and eight depth reads, then one more.
+        let lets: String = (0..16)
+            .map(|tap| {
+                let call = if tap % 2 == 0 {
+                    "scene_color"
+                } else {
+                    "vec3<f32>(scene_depth"
+                };
+                let close = if tap % 2 == 0 { "" } else { ")" };
+                format!("    let t{tap} = {call}(uv + vec2<f32>({tap}.0 * 0.001, 0.0)){close};\n")
+            })
+            .collect();
+        let sum = (0..16).map(|tap| format!("t{tap}")).collect::<Vec<_>>();
+        let sixteen = format!(
+            "{SIGNATURE} {{\n{lets}    return ({}) / 16.0;\n}}",
+            sum.join(" + ")
+        );
+        assert!(checked(&sixteen).unwrap().depth);
+        let seventeen = format!(
+            "{SIGNATURE} {{\n{lets}    let extra = scene_position(uv);\n    return ({} + extra) / 17.0;\n}}",
+            sum.join(" + ")
+        );
+        let error = checked(&seventeen).err().unwrap();
+        assert!(
+            error.starts_with("screen color shader at 18:"),
+            "the seventeenth call is on line 18: {error}"
+        );
+        assert!(
+            error.ends_with(
+                "call 17 of scene_color, scene_depth and scene_position; at most 16 in all"
+            ),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn the_depth_sample_scene_and_its_second_camera_read_depth() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/screen-color/depth.scene.json");
+        let scene = rot_scene::component_scene::ComponentScene::open(&path).unwrap();
+        let fog = scene.screen_color.as_deref().unwrap();
+        assert!(checked(fog).unwrap().depth);
+        let frame =
+            rot_scene::ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default())
+                .unwrap();
+        let own = frame_screen_colors(&frame);
+        assert_eq!(own.len(), 1, "the outline camera's own shader");
+        let outline = checked(&own[0]).unwrap();
+        assert!(outline.depth);
+        assert_eq!(outline.function.matches("rot_scene_depth(").count(), 5);
+        assert_eq!(outline.function.matches("rot_scene_position(").count(), 1);
+    }
+
+    #[test]
+    fn composed_depth_modules_are_valid_wgsl_with_and_without_post_effects() {
+        let function = checked(&format!(
+            "{SIGNATURE} {{ return scene_color(uv) * scene_depth(uv) + scene_position(uv); }}"
+        ))
+        .unwrap()
+        .function;
+        for (composite, group) in [
+            (include_str!("composite.wgsl").to_owned(), 1),
+            (
+                crate::post_extras::source(include_str!("composite.wgsl")),
+                2,
+            ),
+        ] {
+            for multisampled in [false, true] {
+                let module =
+                    compose_with(&composite, &function, false, Some((multisampled, group)));
+                assert!(module.contains(&format!(
+                    "@group({group}) @binding(0) var rot_depth_texture"
+                )));
+                assert_eq!(
+                    module.contains("texture_depth_multisampled_2d"),
+                    multisampled
+                );
+                let parsed = naga::front::wgsl::parse_str(&module)
+                    .unwrap_or_else(|error| panic!("{}", error.emit_to_string(&module)));
+                naga::valid::Validator::new(
+                    naga::valid::ValidationFlags::all(),
+                    naga::valid::Capabilities::empty(),
+                )
+                .validate(&parsed)
+                .unwrap_or_else(|error| panic!("{}", error.emit_to_string(&module)));
+            }
+        }
+        // A function that reads no depth composes exactly as before.
+        let plain = checked(&format!("{SIGNATURE} {{ return scene_color(uv); }}"))
+            .unwrap()
+            .function;
+        assert_eq!(
+            compose_with(include_str!("composite.wgsl"), &plain, false, None),
+            compose(include_str!("composite.wgsl"), &plain, false)
+        );
+        assert!(!compose(include_str!("composite.wgsl"), &plain, false).contains("rot_depth"));
+    }
 }

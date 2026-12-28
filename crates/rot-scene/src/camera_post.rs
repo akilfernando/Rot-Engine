@@ -1,6 +1,6 @@
 //! A Camera's Post-processing choice: the scene's look, none, or the
 //! scene's look with chosen values of its own.
-use crate::post_volume::{blend, resolve, PostOverrides, VolumeFrame};
+use crate::post_volume::{blend, resolve, screen_color_at, PostOverrides, VolumeFrame};
 use crate::{PostProcess, SceneError};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -108,6 +108,38 @@ pub fn resolve_view(
         }
         _ => reached,
     }
+}
+
+/// The Screen Color Shader one view draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ViewScreenColor<'a> {
+    /// The scene's own, or what a running game set.
+    Scene,
+    /// None: the camera's Post-processing is Off.
+    Off,
+    /// The camera's own, or that of the volume the camera is in.
+    Source(&'a Arc<str>),
+}
+
+/// Which Screen Color Shader a view draws: none for a camera whose
+/// Post-processing is Off, the camera's own when it has one, then that of
+/// the highest-Priority volume the camera is inside, then the scene's.
+pub fn view_screen_color<'a>(
+    volumes: &'a [VolumeFrame],
+    eye: Option<DVec3>,
+    camera: Option<&'a CameraPostProcessing>,
+) -> ViewScreenColor<'a> {
+    match camera {
+        Some(CameraPostProcessing::Off) => return ViewScreenColor::Off,
+        Some(CameraPostProcessing::Own(own)) => {
+            if let Some(source) = own.screen_color() {
+                return ViewScreenColor::Source(source);
+            }
+        }
+        _ => {}
+    }
+    eye.and_then(|eye| screen_color_at(volumes, eye))
+        .map_or(ViewScreenColor::Scene, ViewScreenColor::Source)
 }
 
 #[cfg(test)]
@@ -321,5 +353,154 @@ mod tests {
             Some(&CameraPostProcessing::Off)
         );
         assert_eq!(look_of(&looks, "side-camera"), None);
+    }
+}
+
+#[cfg(test)]
+mod screen_color_tests {
+    use super::*;
+    use crate::post_volume::PostProcessVolume;
+    use glam::DMat4;
+    use serde_json::json;
+
+    const FOG: &str =
+        "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> { return rgb * 0.5; }";
+    const EDGE: &str =
+        "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> { return rgb.bgr; }";
+
+    fn volume(source: &str, priority: i32, x: f64, global: bool) -> VolumeFrame {
+        let mut volume = PostProcessVolume {
+            size: [4.0; 3],
+            priority,
+            global,
+            ..Default::default()
+        };
+        volume.overrides.set_screen_color(Some(source.into()));
+        VolumeFrame {
+            volume,
+            world: DMat4::from_translation(DVec3::new(x, 0.0, 0.0)),
+        }
+    }
+
+    fn source(view: ViewScreenColor<'_>) -> Option<&str> {
+        match view {
+            ViewScreenColor::Source(source) => Some(source),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn the_highest_priority_volume_the_camera_is_in_wins_and_outside_the_scene_does() {
+        // Two boxes overlapping between x 1 and 2; FOG has the higher priority.
+        let volumes = [volume(EDGE, 0, 0.0, false), volume(FOG, 3, 3.0, false)];
+        let at = |x: f64| view_screen_color(&volumes, Some(DVec3::new(x, 0.0, 0.0)), None);
+        assert_eq!(source(at(1.5)), Some(FOG), "inside both, the higher wins");
+        let reversed = [volumes[1].clone(), volumes[0].clone()];
+        assert_eq!(
+            source(view_screen_color(
+                &reversed,
+                Some(DVec3::new(1.5, 0.0, 0.0)),
+                None
+            )),
+            Some(FOG),
+            "whatever the order"
+        );
+        assert_eq!(source(at(-1.5)), Some(EDGE), "inside only the lower one");
+        // In the blend distance but outside the box the scene's applies.
+        assert_eq!(at(-2.5), ViewScreenColor::Scene);
+        assert_eq!(at(40.0), ViewScreenColor::Scene, "outside both");
+        assert_eq!(
+            view_screen_color(&volumes, None, None),
+            ViewScreenColor::Scene
+        );
+        // A Global volume applies everywhere, under a local one at equal Priority.
+        let global = [volume(EDGE, 3, 0.0, true), volume(FOG, 3, 3.0, false)];
+        let at = |x: f64| view_screen_color(&global, Some(DVec3::new(x, 0.0, 0.0)), None);
+        assert_eq!(source(at(40.0)), Some(EDGE));
+        assert_eq!(source(at(3.0)), Some(FOG));
+        // Weight 0 switches a volume off; one without a shader is passed over.
+        let mut off = volume(FOG, 9, 0.0, false);
+        off.volume.weight = 0.0;
+        let mut plain = volume(FOG, 9, 0.0, false);
+        plain.volume.overrides.set_screen_color(None);
+        let lower = volume(EDGE, 0, 0.0, false);
+        assert_eq!(
+            source(view_screen_color(
+                &[off, plain, lower],
+                Some(DVec3::ZERO),
+                None
+            )),
+            Some(EDGE)
+        );
+    }
+
+    #[test]
+    fn a_cameras_own_shader_beats_volumes_and_off_draws_none() {
+        let volumes = [volume(FOG, 0, 0.0, true)];
+        let eye = Some(DVec3::ZERO);
+        let mut own = PostOverrides::default();
+        own.set_screen_color(Some(EDGE.into()));
+        let camera = CameraPostProcessing::Own(own);
+        assert_eq!(
+            source(view_screen_color(&volumes, eye, Some(&camera))),
+            Some(EDGE)
+        );
+        assert_eq!(
+            view_screen_color(&volumes, eye, Some(&CameraPostProcessing::Off)),
+            ViewScreenColor::Off
+        );
+        // Own values without a shader follow the volume, as unticked values do.
+        let values = CameraPostProcessing::Own(PostOverrides::default());
+        assert_eq!(
+            source(view_screen_color(&volumes, eye, Some(&values))),
+            Some(FOG)
+        );
+        assert_eq!(
+            view_screen_color(&[], eye, Some(&values)),
+            ViewScreenColor::Scene
+        );
+        // A shader alone changes no value.
+        let mut only = PostOverrides::default();
+        only.set_screen_color(Some(FOG.into()));
+        assert!(only.is_empty());
+        assert_eq!(
+            resolve_view(None, &[], eye, Some(&CameraPostProcessing::Own(only))),
+            None
+        );
+    }
+
+    #[test]
+    fn the_shader_saves_by_name_and_is_left_out_when_unset() {
+        let mut overrides: PostOverrides =
+            serde_json::from_value(json!({"grading": {"saturation": 0.2}})).unwrap();
+        assert_eq!(overrides.screen_color(), None);
+        assert!(!serde_json::to_string(&overrides)
+            .unwrap()
+            .contains("screen_color"));
+        overrides.set_screen_color(Some(FOG.into()));
+        let saved = serde_json::to_value(&overrides).unwrap();
+        assert_eq!(saved["screen_color"], FOG);
+        let read: PostOverrides = serde_json::from_value(saved).unwrap();
+        assert_eq!(read, overrides);
+        let cleared: PostOverrides = serde_json::from_value(json!({"screen_color": null})).unwrap();
+        assert_eq!(cleared, PostOverrides::default());
+        let camera = |values| CameraPostProcessing::Own(serde_json::from_value(values).unwrap());
+        let error = camera(json!({"screen_color": 3}))
+            .validate("c")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("screen_color must be WGSL source text or null"),
+            "{error}"
+        );
+        let long = "x".repeat(crate::MAX_SCREEN_COLOR_BYTES + 1);
+        let error = camera(json!({"screen_color": long}))
+            .validate("c")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("screen_color exceeds 8 KiB"), "{error}");
+        let mut volume = PostProcessVolume::default();
+        volume.overrides.set_screen_color(Some(EDGE.into()));
+        volume.validate("v").unwrap();
     }
 }

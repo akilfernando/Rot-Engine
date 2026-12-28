@@ -3029,6 +3029,17 @@ impl ComponentWorkspace {
                     ));
                 }
             }
+            // A camera's or a volume's own Screen Color Shader is checked as
+            // Scene Display checks the scene's.
+            for (component, source) in super::component_post_volume::changed_shaders(before, object)
+            {
+                rot_render::validate_screen_color(source).map_err(|error| {
+                    (
+                        "invalid_shader",
+                        format!("{component} screen_color: {error}"),
+                    )
+                })?;
+            }
             let mut cues = super::component_sound::changed_cues(before, object).peekable();
             let mut animations = component_animation::changed_bindings(before, object).peekable();
             if self.changes_textured_binding(before, object)

@@ -101,9 +101,10 @@ impl ComponentWorkspace {
             && self.screen_color_renderer.is_some()
     }
 
-    fn can_capture_offscreen_game(&self) -> bool {
+    pub(in crate::scene_editor) fn can_capture_offscreen_game(&self) -> bool {
         self.capture.game.view.is_none()
             && (!self.live_views.contains(&rot_render::ViewKey::Game)
+                || self.capture.game_in_own_window
                 || self.capture.visible_canvas_layout().is_some())
     }
 
@@ -260,6 +261,18 @@ impl ComponentWorkspace {
                     );
                 },
             );
+            let screen_colors = self.screen_color.for_sources(
+                self.screen_color_renderer.as_ref(),
+                ui.ctx(),
+                rot_render::frame_screen_colors(&frame.draw),
+                |error| {
+                    self.console.push(
+                        crate::console::Level::Warning,
+                        Text::ScreenColorShader.plain(),
+                        error,
+                    );
+                },
+            );
             rot_render::GameCaptureWorld {
                 frame: &frame.draw,
                 meshes: &self.meshes,
@@ -270,6 +283,7 @@ impl ComponentWorkspace {
                     player_view: true,
                     show_controls: false,
                     screen_color,
+                    screen_colors,
                     quality: self.game_view.navigation.quality,
                     ..Default::default()
                 },

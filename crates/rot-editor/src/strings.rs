@@ -4533,6 +4533,10 @@ editor_text! {
     CameraPostHint => "Scene: the scene and volumes. Own: ticked values set over them.",
     CameraPostOverrideHint => "Set this value for this camera, over the scene and volumes.",
     CameraPostFeedSkips => "A render texture does not draw:",
+    // A camera's and a volume's own Screen Color Shader (P5B-238)
+    CameraScreenColorHint => "This camera's shader, in place of the scene's and volumes'.",
+    PostVolumeScreenColorHint => "Used in place of the scene's shader inside the volume.",
+    ScreenColorClearHint => "Remove this shader.",
     // Animation Clip and Animation Player (P5B-172)
     AnimationPlayer => "Animation Player",
     AnimationClip => "Animation Clip",
