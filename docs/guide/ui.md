@@ -195,6 +195,70 @@ Each pair of borders must fit within the texture; the Inspector and MCP
 refuse a pair that does not. `scripts/make_ui_panel.py` writes a rounded
 panel texture whose borders are 10 pixels.
 
+## Cut contents off at a panel's edge
+
+Tick **Clip Children** in a panel's **Rect Transform** to draw everything
+under it only inside its rectangle: a window whose text runs on, a minimap
+frame, or a progress bar whose fill slides in from outside. It works on any
+element, without making it a scrolling list. Clicks follow what shows, and
+a control cut away entirely takes no click and no keyboard or gamepad
+focus. A panel inside a panel, or inside a scrolling list, is cut by both.
+The cut is always the rectangle, not the shape of a picture or rounded
+corners. From a script, call `rect:set_clip_children(true)` on a `UiRect`
+handle.
+
+Open `window.scene.json` in the
+[layout sample](../../examples/content/ui-layout/) for a window that cuts a
+long heading, a badge, a button and a sliding progress bar.
+
+## Keep a bar or a name over a character
+
+1. Add an Image or a Text directly under a **Canvas** and set its
+   **Anchor Preset** to the middle, with **Pos X** and **Pos Y** at 0.
+2. In its **Rect Transform**, choose the character in **Follow**.
+3. Set **Follow Offset** in world units. A **Y** of 2 puts the bar two
+   units above the character's position.
+
+The element's anchor point then sits where that point appears on screen,
+moving with the character and the camera in the same frame. Its size and
+children do not change, so a bar keeps its size at any distance, and
+**Pos X** and **Pos Y** still nudge it on screen. **Hide Behind Camera**
+hides it, and its clicks, while the point is behind the camera; turned off,
+the element waits at the place you gave it. It also hides while the
+character is disabled and after it is destroyed. Walls do not hide it.
+
+**Follow** works only directly under a Canvas; children move with the
+element. In **Edit Canvas** the element shows where you placed it, with a
+note naming what it follows. A split **Game** view has one Canvas, over the
+primary camera's view, and the element follows in that view.
+
+A script can choose the object as the game runs, such as for an enemy it
+has just spawned:
+
+```lua
+local rect = host.find("health-bar"):component("UiRect")
+rect:set_follow(enemy, { 0, 2, 0 })
+-- Later:
+rect:clear_follow()
+```
+
+To use your own rule, such as fading a label with distance or keeping it at
+the edge of the screen, ask the camera where a point appears and place the
+Text yourself on every update:
+
+```lua
+local x, y, depth, visible = camera:world_to_screen({ px, py + 2, pz })
+if x and visible then
+    label:set_screen_position(x, y)
+    label:set_color({ 1, 1, 1, math.max(0, 1 - depth / 40) })
+else
+    label:set_color({ 1, 1, 1, 0 })
+end
+```
+
+The `examples/content/camera-tools` sample keeps a label over a moving cart
+with **Follow**.
+
 ## Offer a list of choices
 
 Choose **Object → UI → Dropdown**. It makes a box that shows the chosen
@@ -302,5 +366,7 @@ view's language to German to see its button grow with its longer label.
   images in the list.
 - A Sliced Image does not tile its edges or middle, and has no pixels-per-
   unit setting: borders are always texture pixels times the Canvas scale.
+- **Clip Children** cuts to a rectangle only. **Follow** does not scale with
+  distance, hide behind walls, or draw the Canvas as a surface in the world.
 - Timed changes have three eases and no delay or sequence; at most 1024
   run at once.

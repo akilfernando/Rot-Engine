@@ -1,5 +1,5 @@
 -- Camera Tools sample: click the ground to move the marker, a label that
--- stays over the moving cart, a turret camera that aims at the cart with
+-- stays over the moving cart with Follow in its Rect Transform, a turret camera that aims at the cart with
 -- Look At, a dolly camera that rides a curved rail beside the cart, and a
 -- camera shake.
 --
@@ -8,7 +8,6 @@
 -- as an options menu would; the choice is saved with the player settings.
 local RADIUS = 4
 local SPEED = 0.6 -- radians per second around the circle
-local LIFT = 1.1 -- the label sits this far above the cart's centre
 local angle = 0
 
 return {
@@ -34,17 +33,6 @@ return {
                 mark.translation = { hit.point[1], hit.point[2] + 0.2, hit.point[3] }
                 marker:set_transform(mark)
             end
-        end
-
-        -- The label goes where the point above the cart appears on screen,
-        -- and hides when that point is off screen or there is no Game view.
-        local label = h.find("label"):component("UiText")
-        local sx, sy, _, visible = camera:world_to_screen({ x, 0.4 + LIFT, z })
-        if sx and visible then
-            label:set_screen_position(sx, sy)
-            label:set_color({ 1, 1, 1, 1 })
-        else
-            label:set_color({ 1, 1, 1, 0 })
         end
 
         if h.button("shake").pressed then

@@ -1107,3 +1107,8 @@ Localization,left out,"A template place cannot fix decimals ({x, number} shows u
 Localization,left out,The Check list does not read prefab files or strings typed in Lua; Test: Long Text lengthens only table strings,P5B-261,small,open
 Localization,flaw,"The Check list reads the open scene on the frame when it changes, unlike the build scan; a scene of thousands of Texts may hitch once per edit",P5B-261,small,open
 Localization,left out,"Test: Long Text uses only accents the built-in font draws, but does not fall back to plain letters for a Game Font that lacks them; those show boxes",P5B-261,small,open
+Game UI,not verified,"Nobody has looked at a clipped panel, or watched a bar or name follow a moving object, by hand: only tests, injected events and captures",P5B-264,user,open
+Game UI,left out,"Follow has no Scale With Distance: a followed bar keeps its pixel size however far its object is",P5B-264,small,open
+Game UI,left out,"With Hide Behind Camera off, a followed element whose object is behind the camera waits at its authored place; none can be kept at the screen edge",P5B-264,small,open
+Game UI,flaw,"With Pixel Size and a Snap to Pixels camera, a followed element uses the unsnapped camera and can sit up to one drawn pixel off its object",P5B-264,small,open
+Game UI,left out,"Clip Children and Follow cannot be keyed on a Timeline or set by a Visual Script node; Lua sets them",P5B-264,small,open
