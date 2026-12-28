@@ -1138,3 +1138,4 @@ Timeline and cinematics,left out,"The Timelines picker lists every other Timelin
 Timeline and cinematics,not verified,"Save and load mid-fade and mid-child were tested as a script seeking the Timeline on load; Rot saves no Timeline state of its own",P5B-263,small,open
 Timeline and cinematics,not verified,"The Fades, Effects and Timelines sheet rows were not seen in a screenshot: injected wheel events did not scroll the pane's sheet",P5B-263,small,done
 Timeline and cinematics,left out,"A seek while a Timeline is paused starts no effect; it starts when playback goes on",P5B-263,small,open
+Assets and import,not verified,"The Windows CI check that moves a prefab back to Assets once timed out waiting for the folder list to open (PR #291); cause not found, and its labels were not saved",P5B-262,small,open
