@@ -3254,7 +3254,7 @@ editor_text! {
     BakeLightingCancelled => "Lighting bake cancelled.",
     BakeLightingOutOfDate => "Baked lighting: Out of date",
     BakeLightingOutOfDateTip => "The scene changed after the bake. Choose Tools → Bake Lighting again.",
-    BakeLightingDone => "Baked lighting on {renderers} static renderer(s): {texels} lightmap texels, {per_vertex} per vertex only.",
+    BakeLightingDone => "Baked {renderers} renderer(s): {texels} texels, {per_vertex} per vertex only.",
     BakeLightingTooLarge => "The bake needs {texels} texels, over {limit}. Lower Texels per Metre.",
     BakeLightingTexelsPerMetre => "Texels per Metre",
     BakeLightingTexelsPerMetreTip => "Lightmap texels along each metre of Static scenery. More is sharper and slower.",
