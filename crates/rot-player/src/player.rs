@@ -2723,11 +2723,18 @@ mod tests {
         let shown = |runtime: &rot_app::Runtime<PlayerApp>| {
             localization_texts(runtime, &["play-text", "coins-text", "welcome-text"])
         };
-        assert_eq!(shown(&runtime), ["プレイ", "コイン2枚", "ようこそ、Ada"]);
+        assert_eq!(
+            shown(&runtime),
+            ["プレイ", "コイン1,250枚", "ようこそ、Ada"]
+        );
         choose_french(&mut runtime, true);
-        assert_eq!(shown(&runtime), ["Jouer", "3 pièces", "Bienvenue, Ada"]);
+        // French groups with a no-break space.
+        assert_eq!(
+            shown(&runtime),
+            ["Jouer", "1\u{a0}251 pièces", "Bienvenue, Ada"]
+        );
         choose_french(&mut runtime, false);
-        assert_eq!(shown(&runtime), ["Play", "4 coins", "Welcome, Ada"]);
+        assert_eq!(shown(&runtime), ["Play", "1,252 coins", "Welcome, Ada"]);
         let logs = &runtime.app().runtime.as_ref().unwrap().script_logs();
         assert!(
             logs.iter()

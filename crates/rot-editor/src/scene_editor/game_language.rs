@@ -1,18 +1,30 @@
-//! The Game view's Language menu: Project Start or one column of the
-//! project's `strings.csv`. The stopped view's Canvas shows the chosen
-//! column, as the game would start in it, and the next Play starts in it
-//! over the saved choice. The choice lasts for the session and writes
-//! nothing to the project, the table or the play save.
+//! The Game view's Language menu: Project Start, one column of the
+//! project's `strings.csv`, or **Test: Long Text**. The stopped view's Canvas
+//! shows the chosen column, as the game would start in it, and the next Play
+//! starts in it over the saved choice. Test: Long Text shows the base
+//! language's strings lengthened ([`pseudo`]) and reports the base language
+//! to scripts. The choice lasts for the session and writes nothing to the
+//! project, the table or the play save.
 use super::*;
+use rot_scene::localization::pseudo;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 type Strings = (Arc<BTreeMap<String, String>>, Arc<str>);
 
+/// What the Language menu shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::scene_editor) enum PreviewChoice {
+    #[default]
+    ProjectStart,
+    Language(String),
+    /// The base language's strings, lengthened. Not a column.
+    LongText,
+}
+
 #[derive(Default)]
 pub(in crate::scene_editor) struct LanguagePreview {
-    /// The chosen column; `None` is Project Start.
-    choice: Option<String>,
+    choice: PreviewChoice,
     /// The table as last read, with the chosen language's strings; read when
     /// first needed and again after the table or the Player profile changes.
     table: Option<PreviewTable>,
@@ -21,6 +33,8 @@ pub(in crate::scene_editor) struct LanguagePreview {
 struct PreviewTable {
     table: Arc<rot_scene::localization::StringTable>,
     fallback: Option<String>,
+    /// What Test: Long Text lengthens; `None` for a table with no columns.
+    base: Option<String>,
     strings: Option<Strings>,
 }
 
@@ -32,13 +46,28 @@ impl GameView {
 }
 
 impl ComponentWorkspace {
-    /// The chosen preview language; `None` is Project Start.
+    /// The chosen preview column; `None` is Project Start or Test: Long Text.
     pub(in crate::scene_editor) fn preview_language(&self) -> Option<&str> {
-        self.game_view.language.choice.as_deref()
+        match &self.game_view.language.choice {
+            PreviewChoice::Language(language) => Some(language),
+            _ => None,
+        }
     }
 
-    /// Choose the language the stopped Game view and the next Play show.
+    pub(in crate::scene_editor) fn preview_choice(&self) -> &PreviewChoice {
+        &self.game_view.language.choice
+    }
+
+    /// Choose the column the stopped Game view and the next Play show;
+    /// `None` is Project Start.
     pub(in crate::scene_editor) fn set_preview_language(&mut self, choice: Option<String>) {
+        self.set_preview_choice(
+            choice.map_or(PreviewChoice::ProjectStart, PreviewChoice::Language),
+        );
+    }
+
+    /// Choose what the stopped Game view and the next Play show.
+    pub(in crate::scene_editor) fn set_preview_choice(&mut self, choice: PreviewChoice) {
         let preview = &mut self.game_view.language;
         if preview.choice != choice {
             preview.choice = choice;
@@ -46,8 +75,9 @@ impl ComponentWorkspace {
                 table.strings = None;
             }
         }
+        let long_text = self.game_view.language.choice == PreviewChoice::LongText;
         self.runtime
-            .set_preview_language(self.game_view.language.choice.clone());
+            .set_preview_language(self.preview_language().map(str::to_owned), long_text);
     }
 
     /// The table's columns, read once; empty when the project has no table
@@ -61,16 +91,18 @@ impl ComponentWorkspace {
                 .and_then(|project| project.read_strings().ok().flatten())
                 .map(|(_, table)| table)
                 .unwrap_or_default();
-            let fallback = self.localization_languages().fallback(&table.languages);
-            let removed = self
-                .game_view
-                .language
-                .choice
-                .as_ref()
-                .is_some_and(|choice| !table.languages.contains(choice));
+            let settings = self.localization_languages();
+            let fallback = settings.fallback(&table.languages);
+            let base = pseudo::base_language(&settings, &table.languages);
+            let removed = match &self.game_view.language.choice {
+                PreviewChoice::Language(choice) => !table.languages.contains(choice),
+                PreviewChoice::LongText => table.languages.is_empty(),
+                PreviewChoice::ProjectStart => false,
+            };
             self.game_view.language.table = Some(PreviewTable {
                 table,
                 fallback,
+                base,
                 strings: None,
             });
             if removed {
@@ -86,24 +118,26 @@ impl ComponentWorkspace {
     }
 
     /// The chosen language's strings for a stopped Canvas (the Game view,
-    /// Edit Canvas and captures), own over fallback as Play starts with them;
-    /// `None` for Project Start.
+    /// Edit Canvas and captures), own over fallback as Play starts with them,
+    /// or the base language's lengthened; `None` for Project Start.
     pub(in crate::scene_editor) fn preview_strings(&mut self) -> Option<Strings> {
         self.preview_table();
         let preview = &mut self.game_view.language;
-        let choice = preview.choice.as_deref()?;
         let table = preview.table.as_mut()?;
-        Some(
-            table
-                .strings
-                .get_or_insert_with(|| {
-                    (
-                        table.table.shown_strings(choice, table.fallback.as_deref()),
-                        Arc::from(choice),
-                    )
-                })
-                .clone(),
-        )
+        if table.strings.is_none() {
+            table.strings = match &preview.choice {
+                PreviewChoice::ProjectStart => None,
+                PreviewChoice::Language(choice) => Some((
+                    table.table.shown_strings(choice, table.fallback.as_deref()),
+                    Arc::from(choice.as_str()),
+                )),
+                PreviewChoice::LongText => table.base.as_deref().map(|base| {
+                    let own = table.table.shown_strings(base, None);
+                    (Arc::new(pseudo::lengthen_all(&own)), Arc::from(base))
+                }),
+            };
+        }
+        table.strings.clone()
     }
 
     /// Give a stopped frame, such as a capture's, the preview language's
@@ -120,38 +154,43 @@ impl ComponentWorkspace {
 
 /// The Language menu, drawn only when the project has a table and disabled
 /// during Play. Returns the new choice when one is made.
-pub(super) fn menu(
+pub(super) fn choice_menu(
     ui: &mut egui::Ui,
-    choice: Option<&str>,
+    choice: &PreviewChoice,
     languages: &[String],
     enabled: bool,
-) -> Option<Option<String>> {
+) -> Option<PreviewChoice> {
     if languages.is_empty() {
         return None;
     }
     let project_start = Text::GameLanguageProjectStart.plain();
+    let long_text = Text::GameLanguageLong.plain();
     let mut chosen = None;
     let combo = ui
         .add_enabled_ui(enabled, |ui| {
             egui::ComboBox::from_id_salt("game-language")
-                .selected_text(choice.unwrap_or(project_start))
+                .selected_text(match choice {
+                    PreviewChoice::ProjectStart => project_start,
+                    PreviewChoice::Language(language) => language,
+                    PreviewChoice::LongText => long_text,
+                })
                 .height(480.0)
                 .show_ui(ui, |ui| {
-                    if ui
-                        .selectable_label(choice.is_none(), project_start)
-                        .clicked()
-                    {
-                        chosen = Some(None);
-                    }
+                    let mut item = |ui: &mut egui::Ui, item: PreviewChoice, label: &str| {
+                        let response = ui.selectable_label(*choice == item, label);
+                        if response.clicked() {
+                            chosen = Some(item);
+                        }
+                        response
+                    };
+                    item(ui, PreviewChoice::ProjectStart, project_start);
                     ui.separator();
                     for language in languages {
-                        if ui
-                            .selectable_label(choice == Some(language.as_str()), language)
-                            .clicked()
-                        {
-                            chosen = Some(Some(language.clone()));
-                        }
+                        item(ui, PreviewChoice::Language(language.clone()), language);
                     }
+                    ui.separator();
+                    item(ui, PreviewChoice::LongText, long_text)
+                        .on_hover_text(Text::GameLanguageLongHint.plain());
                     if chosen.is_some() {
                         ui.close();
                         ui.ctx().request_repaint();
@@ -165,6 +204,23 @@ pub(super) fn menu(
         .on_disabled_hover_text(Text::GameLanguageStopPlay.plain());
     editor_theme::paint_focus_ring(ui, &response);
     chosen
+}
+
+/// The menu by column name alone; `None` is Project Start.
+#[cfg(test)]
+pub(super) fn menu(
+    ui: &mut egui::Ui,
+    choice: Option<&str>,
+    languages: &[String],
+    enabled: bool,
+) -> Option<Option<String>> {
+    let choice = choice.map_or(PreviewChoice::ProjectStart, |choice| {
+        PreviewChoice::Language(choice.to_owned())
+    });
+    choice_menu(ui, &choice, languages, enabled).map(|chosen| match chosen {
+        PreviewChoice::Language(language) => Some(language),
+        _ => None,
+    })
 }
 
 #[cfg(test)]

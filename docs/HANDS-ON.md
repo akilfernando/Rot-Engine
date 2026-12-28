@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 131 open rows of size `user` in
+This covers all 132 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (113 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (114 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 385 minutes of checks plus
+  grouped so each project is opened once. About 390 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 131 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, C7, D6, D7, E6, E7, G13, G14, O2, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, C7, D6, D7, E6, E7, G13, G14, G15, O2, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -387,6 +387,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Press **Play** and open the **Console**. In the line at its foot that reads **Type a command, such as help**, type `help` and press Enter. 2. Type `range 4` and press Enter, then `zone`. Press the Up arrow twice and Enter. 3. Type a word that is not a command. 4. Press **Stop**. Open the **Profiler**, press **Record**, press **Play**, wait a few seconds and press **Pause**. Open its **Scripts** tab.
 - Works: `help` lists the sample's two commands with a line about each. `range 4` shortens the red ray in the Game view and the Console says so. Up brings back earlier lines. The unknown word gets one plain refusal. Typing in the line does not move anything in the game. In **Scripts**, a row named **Outline box contents** sits under `on_update` with its time and calls. The command line is gone when Play stops.
 - Fault: A command that runs twice or late, keys that reach the game while you type, a reply you cannot tell from other Console lines, a marker row that is missing or whose time is larger than its callback's, or a command line that shows outside Play.
+
+### G15. Localization — Nobody looked at a menu in Test: Long Text, read the formatted numbers as a native reader or used the Check list by hand; the number marks are a helper's table needing a native check (5 min)
+- Open: copy `examples/content/localization` to `~/rot-hands-on/localization` and open `menu.scene.json`. Needs an editor installed from main after P5B-261.
+- Do: 1. Open the **Game** view and choose **Test: Long Text** in the Language menu beside the size menu. Look at each line, then press **Play** and **Stop**. 2. Choose **fr** and then **ja** in the same menu and read the coin count in each. Choose **Project Start**. 3. Open **Edit → Project Settings… → Localization** and press **Check**, then **Check Scenes in Build**. Click a row that names an object, and a row that reads **Untranslated**. 4. Close the editor without saving and look at `strings.csv` in a text editor.
+- Works: In Test: Long Text every line with a key is longer, in square brackets, with accented letters you can still read, and the coin count and the name are still filled in. A line with no key is unchanged, which shows it was missed. The coin count reads 1,250 in English and is grouped the way a French reader expects in French. The Check list names each Text with no key and each empty cell; clicking a row selects the object or shows the key. `strings.csv` is unchanged and has no extra language.
+- Fault: A line cut off or overlapping its neighbours (that is a layout to fix, and the point of the test), boxes in place of letters, a place such as `{name}` shown unfilled, a number grouped wrongly for a language you read, a Check row that leads nowhere, or any change to `strings.csv`.
 
 ## H. Built games (terminal, no editor needed)
 
