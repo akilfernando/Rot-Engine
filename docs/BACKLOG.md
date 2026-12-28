@@ -71,6 +71,16 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-267](briefs/P5B-267.md) | AI: a view cone, hearing, and choosing a spot by score | Play | in progress — Opus helper, 2026-12-28 |
 | [P5B-268](briefs/P5B-268.md) | Scripting: add and remove components while the game runs | Play | in progress — Opus helper, 2026-12-29 |
 | [P5B-269](briefs/P5B-269.md) | Lighting: choose which objects a light affects | Play | ready |
+| [P5B-270](briefs/P5B-270.md) | Prefabs: change an instance's prefab, apply to a chosen level | Play | ready |
+| [P5B-271](briefs/P5B-271.md) | Assets: labels, and one change to many files | Play | ready |
+| [P5B-272](briefs/P5B-272.md) | Shaders: shared values, and switches per material | Play | ready |
+| [P5B-273](briefs/P5B-273.md) | Rendering: fade between levels of detail | Play | ready |
+| [P5B-274](briefs/P5B-274.md) | Animation: faces with blend shapes | Play | ready |
+| [P5B-275](briefs/P5B-275.md) | Physics: things that break | Play | ready |
+| [P5B-276](briefs/P5B-276.md) | Build: saved configurations; editor scripts from the command line | Play | ready |
+| [P5B-277](briefs/P5B-277.md) | Terrain: holes, and roads along a path | Play | ready |
+| [P5B-278](briefs/P5B-278.md) | Localization: assets by language, dates and money | Play | ready |
+| [P5B-279](briefs/P5B-279.md) | Visual scripting: call Lua, and stop on an action | Play | ready |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 
