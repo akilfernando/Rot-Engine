@@ -5,6 +5,9 @@ mod ai_activity;
 mod bulk_tests;
 #[path = "component_session_history.rs"]
 mod history_runs;
+#[path = "component_prefab_apply.rs"]
+mod prefab_apply;
+pub use prefab_apply::PrefabApplyLevel;
 #[path = "component_prefab_chain.rs"]
 mod prefab_chain;
 #[path = "component_prefab_swap.rs"]

@@ -47,7 +47,7 @@ fn publish_terrain_history(
         .map_err(|error| invalid(error.to_string()))
 }
 
-fn publish(
+pub(super) fn publish(
     root: &Path,
     files: &BTreeMap<String, PrefabFile>,
     edit: &PrefabFileEdit,
@@ -68,7 +68,7 @@ fn publish(
     Ok(published)
 }
 
-fn prefab_name(source: &str) -> &str {
+pub(super) fn prefab_name(source: &str) -> &str {
     Path::new(source)
         .file_name()
         .and_then(|name| name.to_str())
@@ -877,6 +877,7 @@ impl ComponentWorkspace {
         ui.separator();
         ui.strong(Text::Prefab.plain());
         let row = self.prefab_change_row(ui, blocked);
+        let overrides = self.selected_override_rows();
         let Some(object) = self.draft.as_ref() else {
             return;
         };
@@ -985,10 +986,25 @@ impl ComponentWorkspace {
                 .replace("{name}", prefab_name(&file.source))
         });
         let mut action = None;
+        let mut level = None;
+        let menu_row = |property: &PrefabProperty| {
+            overrides.iter().find(|row| {
+                row.object == object.id
+                    && &row.property == property
+                    && super::prefab_levels::has_menu(row)
+            })
+        };
+        let stage_blocked = in_stage.then_some(apply_blocked.as_str());
         for (label, property) in fields {
             ui.horizontal_wrapped(|ui| {
                 ui.label(label);
-                if ui
+                if let Some(row) = menu_row(&property) {
+                    let label = format!("Apply {label}");
+                    let chosen = self.apply_menu(ui, &label, row, stage_blocked, can_edit);
+                    level = level
+                        .take()
+                        .or(chosen.map(|asset| (property.clone(), asset)));
+                } else if ui
                     .add_enabled(
                         can_edit && !in_stage,
                         egui::Button::new(format!("Apply {label}")),
@@ -1028,7 +1044,12 @@ impl ComponentWorkspace {
             ui.horizontal_wrapped(|ui| {
                 ui.label(format!("{heading} · {}", state.plain()));
                 if local {
-                    if ui
+                    let property = PrefabProperty::Material(renderer.id.clone());
+                    if let Some(row) = menu_row(&property) {
+                        let label = Text::PrefabApplyToSource.plain();
+                        let chosen = self.apply_menu(ui, label, row, stage_blocked, can_edit);
+                        level = level.take().or(chosen.map(|asset| (property, asset)));
+                    } else if ui
                         .add_enabled(
                             can_edit && !in_stage,
                             egui::Button::new(Text::PrefabApplyToSource.plain()),
@@ -1050,7 +1071,11 @@ impl ComponentWorkspace {
                 }
             });
         }
-        if let Some((property, apply)) = action {
+        if let Some((property, asset)) = level {
+            let object = object.id.clone();
+            let result = self.apply_override_to(&object, &property, &asset);
+            self.report_prefab_result(Text::PrefabApply, result);
+        } else if let Some((property, apply)) = action {
             let object = object.id.clone();
             let hash =
                 matches!(property, PrefabProperty::Material(_)).then(|| link.source_hash.clone());

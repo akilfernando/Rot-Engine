@@ -28,7 +28,7 @@ use crate::{
 mod session;
 pub use session::{
     CommittedAiEdit, ComponentSession, DuplicatedObjects, HistoryAction, HistoryOrigin, ObjectClip,
-    PrefabChange, PrefabDrop, PrefabDropChange, PrefabFileEdit, ProjectFileEdit,
+    PrefabApplyLevel, PrefabChange, PrefabDrop, PrefabDropChange, PrefabFileEdit, ProjectFileEdit,
     ProjectMaterialEdit, ProjectPlayerEdit, ProjectStringsEdit, SavedComponentPin,
     SavedComponentScene,
 };

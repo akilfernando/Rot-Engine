@@ -339,6 +339,8 @@ mod inspector_search;
 pub(super) mod lua_completion;
 #[path = "prefab_change.rs"]
 mod prefab_change;
+#[path = "prefab_levels.rs"]
+mod prefab_levels;
 #[path = "prefab_marks.rs"]
 mod prefab_marks;
 #[path = "prefab_overrides.rs"]

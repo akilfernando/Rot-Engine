@@ -695,7 +695,7 @@ material changes you make to the door inside the house are kept.
 Inside the open house, the door's **Prefab** section offers **Revert** and
 **Unpack Prefab Instance…**, and its **Prefab** row changes it to another
 prefab. **Apply** is not available there: open the door prefab to change
-the door. A prefab cannot contain itself, directly
+the door, or apply from an instance in a scene. A prefab cannot contain itself, directly
 or through another prefab, and prefabs nest at most eight deep. Saving
 a prefab that would push a prefab containing it past that is refused,
 naming the outer prefab, and nothing is written. If an
@@ -740,8 +740,8 @@ the same way. A variant can be the base of another variant. A base cannot
 be made a variant of its own variant: the prefab cannot contain itself.
 
 A placed variant has the usual Overrides, **Revert** and **Unpack Prefab
-Instance…**. **Apply** is not available on it: open the variant to change
-its values. In an approved AI connection, `scene_prefab` with
+Instance…**. **Apply** asks whether the variant or its base takes the
+value. In an approved AI connection, `scene_prefab` with
 `action: variant`, a base `asset_id` and an optional `name` creates the
 file and returns its `asset_id` and `source`.
 
@@ -775,12 +775,35 @@ children until you unpack it, so nothing else can differ.
 - **Revert** sets one value back to the prefab's. **Apply** writes it to
   the prefab file, so every instance of the prefab, in every scene, takes
   it. Each is one Undo step.
+- **Apply** is a menu when more than one prefab could take the value. See
+  [below](#choose-which-prefab-takes-a-change).
 - **Revert All** and **Apply All** do every row in one Undo step.
   **Apply All** first lists the saved scenes and prefabs that use the
   prefab and their instances, and asks before it writes the file.
-- Hover a disabled **Apply** for why. It is not available in Prefab Mode,
-  for a value of an object that comes from an inner prefab (open that
-  prefab instead), or for a value that points at another object.
+  **Apply All** writes to the instance's own prefab and leaves the rows
+  that need a choice.
+- Hover a disabled **Apply** for why. It is not available in Prefab Mode
+  or for a value that points at another object.
+
+#### Choose which prefab takes a change
+
+A flame can come from a Lantern, inside a Market Stall, whose variant is
+the Blue Stall you placed. Its **Apply** menu names all three, the inner
+one first, and says under each how many other prefabs and copies in the
+open scene use it.
+
+A value belongs to the outermost of these prefabs that changes it, or to
+the innermost one when none does. Applying to a prefab clears the same
+value in the ones around it, because theirs would hide it; the menu says
+when it does. Your instance looks the same afterwards and no longer has
+the override.
+
+A prefab that cannot hold the value is not in the menu. A Lantern has no
+say over where a stall puts it, or over a component the stall added.
+Everything that uses the chosen prefab follows, and one Undo step puts the
+scene and every file back. If any of the prefab files changed on disk, or one
+cannot be written, nothing changes. Saved scenes that are not open show the
+new value when you open them.
 
 To find the instances of a prefab, select it in **Assets** and choose
 [**Find Uses**](assets.md#find-where-an-asset-is-used). Under each saved scene and prefab

@@ -44,7 +44,8 @@ The editor's Play and the shipped player run the same runtime.
   session while the draft uses the normal editing tools. Publishing commits the
   asset and its linked instances together. `component_build/placed_prefabs.rs`
   pins current assets and resolves them in transient copies of saved scenes.
-- **Changing a prefab:** `component_prefab_swap.rs` plans Change Prefab.
+- **Changing and applying prefabs:** `component_prefab_swap.rs` plans Change
+  Prefab and `component_prefab_apply.rs` applies a value to a chosen prefab.
   `component_references.rs` is the one walk over the IDs a component names.
 - **Script prefab references:** `script_prefab_assets.rs` resolves stable
   prefab IDs and their dependencies for Play, Play Checks and Build.
