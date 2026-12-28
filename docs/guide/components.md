@@ -497,6 +497,8 @@ Places a Game UI element inside its parent with anchors and offsets. Inspector h
 | Pos X, Pos Y, Width, Height, Left, Bottom | `offset_min` | vec2 | Lower-left offset in reference pixels, +X right and +Y up. | `[-100,-30]` |
 | Pos X, Pos Y, Width, Height, Right, Top | `offset_max` | vec2 | Upper-right offset in reference pixels, +X right and +Y up. | `[100,30]` |
 | Opacity | `opacity` | number | 0..1. Multiplies the alpha of this element and its descendants. At 0 they take no pointer input and focus skips them. | `1` |
+| Clip Children | `clip_children` | boolean | Its descendants are drawn and take the pointer only inside this rectangle. Nested clips intersect, with each other and with scrolling Layout Groups. A control cut away entirely takes no focus. | `false` |
+| Follow | `follow` | object or null | Only on an element directly under a Canvas: {object, offset, hide_behind_camera}. In Play its anchor point is placed each frame where the object's world position plus offset (vec3, world units, default 0) appears on screen; anchors, offsets and size still apply from there. hide_behind_camera defaults to true. A missing or disabled object hides it. | None |
 
 ## Reflection Probe
 

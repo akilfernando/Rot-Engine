@@ -4,6 +4,7 @@ use crate::ui_kit;
 use eframe::egui;
 use rot_assets::{AssetKind, AssetStatus, AssetStore, TextureRole};
 use rot_scene::component_scene::{Component, ComponentInstance};
+use rot_scene::game_ui::follow::{UiFollow, MAX_FOLLOW_OFFSET};
 use rot_scene::game_ui::{
     UiAlignX, UiAlignY, UiButton, UiCanvas, UiFillDirection, UiImage, UiImageDrawAs, UiInputField,
     UiRect, UiSlider, UiText, UiToggle,
@@ -474,10 +475,14 @@ pub(in crate::scene_editor) fn fitted_axes(
 
 /// `fitted` axes take their size from a Text: their size fields are read
 /// only, with a note saying why.
+///
+/// `owner` is the element's object and `objects` its scene, for Follow.
 pub(in crate::scene_editor) fn rect_fields(
     ui: &mut egui::Ui,
     value: &mut UiRect,
     fitted: [bool; 2],
+    owner: &str,
+    objects: &[ObjectNode],
 ) {
     let mut anchors = [value.anchor_min, value.anchor_max];
     let before = anchors;
@@ -549,6 +554,105 @@ pub(in crate::scene_editor) fn rect_fields(
         }
     }
     number(ui, Text::UiOpacity, &mut value.opacity, 0.01, 0.0..=1.0);
+    flag(
+        ui,
+        Text::UiClipChildren,
+        Text::UiClipChildrenHint,
+        &mut value.clip_children,
+    );
+    follow_fields(ui, &mut value.follow, owner, objects);
+}
+
+/// Whether an element sits inside another element, where Follow does nothing.
+fn nested(owner: &str, objects: &[ObjectNode]) -> bool {
+    let find = |id: &str| objects.iter().find(|object| object.id == id);
+    let mut parent = find(owner).and_then(|object| object.parent.as_deref());
+    // A scene's parents never loop; the bound keeps a broken one finite.
+    for _ in 0..objects.len() {
+        let Some(object) = parent.and_then(find) else {
+            return false;
+        };
+        for part in object.components.iter().filter(|part| part.enabled) {
+            match part.kind {
+                Component::UiCanvas(_) => return false,
+                Component::UiRect(_) => return true,
+                _ => {}
+            }
+        }
+        parent = object.parent.as_deref();
+    }
+    false
+}
+
+/// Whether an object's element sits directly under its Canvas.
+pub(in crate::scene_editor) fn top_level(owner: usize, objects: &[ObjectNode]) -> bool {
+    objects
+        .get(owner)
+        .is_some_and(|object| !nested(&object.id, objects))
+}
+
+/// The object an element follows, then its offset and hiding while it
+/// follows one. A nested element shows them only when it already has one,
+/// with a note that they do nothing there.
+fn follow_fields(
+    ui: &mut egui::Ui,
+    value: &mut Option<UiFollow>,
+    owner: &str,
+    objects: &[ObjectNode],
+) {
+    let nested = nested(owner, objects);
+    if nested && value.is_none() {
+        return;
+    }
+    let choices: Vec<_> = objects
+        .iter()
+        .filter(|object| {
+            object.id != owner
+                && !object
+                    .components
+                    .iter()
+                    .any(|part| matches!(part.kind, Component::UiCanvas(_) | Component::UiRect(_)))
+        })
+        .collect();
+    let mut target = value.as_ref().map(|follow| follow.object.clone());
+    crate::scene_editor::component_two_bone_ik::object_field(
+        ui,
+        Text::UiFollow,
+        Text::UiFollowHint,
+        &format!("ui-follow-{owner}"),
+        &mut target,
+        &choices,
+    );
+    match (target, &mut *value) {
+        (None, value) => *value = None,
+        (Some(id), Some(follow)) => {
+            if follow.object != id {
+                follow.object = id;
+            }
+        }
+        (Some(id), value) => *value = Some(UiFollow::new(id)),
+    }
+    if let Some(follow) = value {
+        ui_kit::with_row_tip(ui, Some(Text::UiFollowOffsetHint.plain()), |ui| {
+            super::component_inspector::vector(
+                ui,
+                Text::UiFollowOffset,
+                &mut follow.offset,
+                0.05,
+                -MAX_FOLLOW_OFFSET..=MAX_FOLLOW_OFFSET,
+            );
+        });
+        flag(
+            ui,
+            Text::UiFollowHide,
+            Text::UiFollowHideHint,
+            &mut follow.hide_behind_camera,
+        );
+        if nested {
+            ui.label(egui::RichText::new(Text::UiFollowNested.plain()).weak())
+                .on_hover_text(Text::UiFollowNested.plain());
+        }
+    }
 }
 
 fn color(ui: &mut egui::Ui, label: Text, value: &mut [f32; 4]) {
@@ -1622,3 +1726,7 @@ mod mcp_tests;
 #[cfg(test)]
 #[path = "component_game_ui_fit_tests.rs"]
 mod fit_tests;
+
+#[cfg(test)]
+#[path = "component_game_ui_follow_tests.rs"]
+mod follow_tests;
