@@ -550,3 +550,58 @@ fn platformer_2d_runner_stands_idle_and_runs_moving_the_same_in_the_player_and_e
         );
     }
 }
+
+/// The texture transform of the Decoration layer's torches in the frame
+/// drawn now; none while they show their first frame.
+fn torch(game: &rot_behavior::Runtime) -> Option<[f32; 4]> {
+    let id = rot_scene::tilemap::Tilemap::animated_draw_id("level-tiles", 1, 0);
+    game.draw_frame().sprites()?.get(&id)?.uv_transform
+}
+
+#[test]
+fn platformer_2d_torches_play_their_frames_the_same_in_the_player_and_editor_play() {
+    let mut runtime = sample();
+    let level = |game: &rot_behavior::Runtime| {
+        let id = rot_scene::tilemap::Tilemap::animated_draw_id("level-tiles", 1, 0);
+        game.draw_frame().generated_meshes().get(&id).cloned()
+    };
+    // Both torches are one draw of two cells, built with the first frame.
+    let mesh = level(game(&runtime)).expect("the torches' draw");
+    assert_eq!(mesh.vertices.len(), 2 * 4);
+    assert_eq!(torch(game(&runtime)), None, "the first frame at the start");
+    let mut ticks = Vec::new();
+    for _ in 0..60 {
+        step(&mut runtime, frame(0.0, false));
+        ticks.push(torch(game(&runtime)));
+        assert!(std::sync::Arc::ptr_eq(
+            &mesh,
+            &level(game(&runtime)).unwrap()
+        ));
+    }
+    // Eight frames a second at 60 ticks: four frames in turn, each held 7
+    // or 8 ticks, and back to the first after half a second.
+    let mut shown = ticks.clone();
+    shown.dedup();
+    assert_eq!(shown.len(), 8, "{shown:?}");
+    assert_eq!(shown[0], None);
+    assert_eq!(shown[4], None, "the fifth change is the first frame again");
+    assert_eq!(shown[1..4].iter().filter(|uv| uv.is_some()).count(), 3);
+    // Editor Play steps the same scene in the behaviour engine: the same
+    // frames on the same ticks.
+    let (scene, _assets, _temp) = baked();
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits {
+        fixed_dt: rot_behavior::DEFAULT_FIXED_TICK.as_secs_f64(),
+        ..Default::default()
+    })
+    .unwrap();
+    let mut editor = engine.reset_component(&scene, 0).unwrap();
+    let played: Vec<_> = (0..60)
+        .map(|_| {
+            engine
+                .step_with_input(&mut editor, &frame(0.0, false))
+                .unwrap();
+            torch(&editor)
+        })
+        .collect();
+    assert_eq!(played, ticks);
+}

@@ -231,3 +231,38 @@ fn camera_tools_sample_click_label_turret_and_shake_replay_the_same() {
     assert_eq!(second.turret, first.turret);
     assert_eq!(second.shaken, first.shaken);
 }
+
+/// The dolly camera rides the curved rail, keeping level with the cart as
+/// it drives round, and Look At turns it toward the cart.
+#[test]
+fn camera_tools_sample_dolly_rides_the_rail_beside_the_cart() {
+    let (mut runtime, _temp) = start();
+    let (mut least, mut most) = (f32::INFINITY, f32::NEG_INFINITY);
+    for tick in 0..600 {
+        runtime.step().unwrap();
+        let frame = runtime.app().content().draw_frame();
+        let dolly = frame
+            .chase_camera_samples()
+            .and_then(|cameras| cameras.iter().find(|sample| &*sample.id == "dolly-camera"))
+            .expect("the dolly camera is placed each tick")
+            .pose;
+        let eye = dolly.eye;
+        // Within the rail's points, which run from x -8 to 8, rise to 2.4
+        // in the middle and bow out to z 8.5.
+        assert!(
+            eye[0].abs() <= 8.0 + 1e-4
+                && (1.2 - 1e-4..=2.5).contains(&eye[1])
+                && (5.0 - 1e-4..=8.6).contains(&eye[2]),
+            "tick {tick}: {eye:?}"
+        );
+        let cart = runtime.app().object_translation("cart").unwrap();
+        let to_cart = [cart[0] - eye[0], cart[1] - eye[1], cart[2] - eye[2]];
+        let length = to_cart.iter().map(|v| v * v).sum::<f32>().sqrt();
+        let facing: f32 = (0..3).map(|i| dolly.forward[i] * to_cart[i] / length).sum();
+        assert!(facing > 0.95, "tick {tick}: facing {facing}");
+        least = least.min(eye[0]);
+        most = most.max(eye[0]);
+    }
+    // Ten seconds is more than one lap: it slid across most of the rail.
+    assert!(least < -2.5 && most > 2.5, "{least} {most}");
+}

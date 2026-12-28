@@ -16,6 +16,16 @@ fn pose_rotation(pose: &TransformCameraPose) -> Option<DQuat> {
     Some(DQuat::from_mat3(&DMat3::from_cols(right, up, -forward)).normalize())
 }
 
+/// The pose with a field of view a script or Timeline set.
+fn with_fov(mut pose: TransformCameraPose, fov: Option<f32>) -> TransformCameraPose {
+    if let (Some(fov), TransformProjection::Perspective { .. }) = (fov, pose.projection) {
+        pose.projection = TransformProjection::Perspective {
+            vertical_fov_degrees: fov,
+        };
+    }
+    pose
+}
+
 impl ComponentWorld {
     /// Add a sample for every aimed camera. `dt` is 0 when the tick does
     /// not advance, which leaves a damped camera where it was.
@@ -33,8 +43,16 @@ impl ComponentWorld {
             if !camera.enabled || !self.hierarchy.effectively_enabled[owner] {
                 continue;
             }
-            let world = self.world_matrices[owner];
-            let own = self.world_rotations[owner];
+            let mut world = self.world_matrices[owner];
+            let mut own = self.world_rotations[owner];
+            // A camera on a Path turns from where the path put it.
+            let on_path = samples
+                .iter()
+                .position(|sample| sample.id == camera.id && sample.path.is_some());
+            if let Some(sample) = on_path.map(|index| &samples[index]) {
+                world.w_axis = DVec3::from_array(sample.pose.eye.map(f64::from)).extend(1.0);
+                own = pose_rotation(&sample.pose).unwrap_or(own);
+            }
             let last = prior(&camera.id).and_then(|sample| pose_rotation(&sample.pose));
             let target = camera.target_index;
             let point = camera.look.aim_point(
@@ -51,6 +69,15 @@ impl ComponentWorld {
                 Some(last) => last.slerp(wanted, camera.look.blend(dt)).normalize(),
                 None => wanted,
             };
+            if let Some(index) = on_path {
+                let Some((_, lens)) = plan.transform_camera(&camera.id) else {
+                    continue;
+                };
+                if let Ok(pose) = lens.resolve_pose(world, rotation) {
+                    samples[index].pose = with_fov(pose, fov(&camera.id));
+                }
+                continue;
+            }
             self.push_aimed(
                 samples,
                 &camera.id,
@@ -96,14 +123,10 @@ impl ComponentWorld {
         let Some((owner, lens)) = self.draw_plan.transform_camera(id) else {
             return;
         };
-        let Ok(mut pose) = lens.resolve_pose(self.world_matrices[owner], rotation) else {
+        let Ok(pose) = lens.resolve_pose(self.world_matrices[owner], rotation) else {
             return;
         };
-        if let (Some(fov), TransformProjection::Perspective { .. }) = (fov, pose.projection) {
-            pose.projection = TransformProjection::Perspective {
-                vertical_fov_degrees: fov,
-            };
-        }
+        let pose = with_fov(pose, fov);
         samples.push(ChaseCameraSample {
             id: std::sync::Arc::clone(id),
             target_id: std::sync::Arc::clone(target_id),
@@ -111,6 +134,7 @@ impl ComponentWorld {
             pose,
             look: Default::default(),
             follow: None,
+            path: None,
         });
     }
 }

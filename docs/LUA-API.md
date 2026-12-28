@@ -1024,7 +1024,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Path`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 | `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
 
 ### Script
@@ -1593,7 +1593,7 @@ layers. Hidden layers can be read and set.
 
 | Signature | Behavior |
 | --- | --- |
-| `Tilemap:get_cell(x, y [, layer])` | The tile in a cell, including a change set earlier in this tick: 0 when empty or outside the map, otherwise n for the sheet's cell n − 1, counted left to right, then top to bottom. |
+| `Tilemap:get_cell(x, y [, layer])` | The tile in a cell, including a change set earlier in this tick: 0 when empty or outside the map, otherwise n for the sheet's cell n − 1, counted left to right, then top to bottom. An animated tile reads as the tile painted, never the frame shown. |
 | `Tilemap:set_cell(x, y, tile [, layer])` | Sets one cell to `tile`, from 0 (empty) to the sheet's Columns × Rows. `x`, `y` and `tile` are whole numbers. |
 | `Tilemap:set_cells(x0, y0, x1, y1, tile [, layer])` | Sets every cell of the rectangle with corners (x0, y0) and (x1, y1), both inside the map, to `tile`. |
 
@@ -1866,6 +1866,8 @@ opacity and stops its fade.
 | `Camera:set_near_clip(distance)` | Stages a near clip plane in `[0.01, 1000]` on a Transform camera. A far plane at or before it is held just beyond it. |
 | `Camera:set_far_clip(distance)` | Stages a far clip plane in `[0.1, 1000000]` on a Transform camera. |
 | `Camera:set_orthographic_size(size)` | Stages a vertical size in `[0.01, 10000]` on a Transform Orthographic camera. |
+| `Camera.path_position` | A camera on a Path: its Position along the path in world units, as set this Play (by this tick's call too) or authored. `nil` for a camera without a Path. |
+| `Camera:set_path_position(distance)` | Stages Position, a number from -1000000 to 1000000 world units from the path's first point, on a Transform camera with a Path. A camera without a target sits there from this tick; a closed path wraps it and an open one holds it to its ends. A camera with a target ignores it. A Timeline property track on `view.path.position` writes the same value. |
 | `Camera.look_yaw` | Third Person Follow only, otherwise `nil`. The committed Player Look turn from behind the target in degrees, within `(-180, 180]`; positive turns the view right. Assigning a finite number stages a new yaw and restarts the Recenter Delay. |
 | `Camera.look_pitch` | Third Person Follow only, otherwise `nil`. The committed view angle above horizontal in degrees; it starts at Elevation. Assigning a finite number stages a pitch held within Pitch Min and Pitch Max and restarts the Recenter Delay. |
 | `Camera:screen_ray(x, y)` | Returns `origin, direction`, two `{x, y, z}` tables: the world-space ray through pixel `x, y`, starting on the near plane, with `direction` of length 1. Pass it to `host.raycast` to find what is under a pixel: `camera:screen_ray(host.mouse_position())`. Returns `nil` when `x` is `nil` (no pointer), when the pixel is outside the camera's rectangle, or when no window shows the Game view. Other values raise an error. |
@@ -1946,6 +1948,31 @@ back.
 
 An Inspector edit to Force, Drag or the component's Enabled made in Play
 does not replace a value a script has already set in that session.
+
+### Path
+
+Use `host.find("rail"):component("Path")` to measure a path and place
+things along it, like Unity's spline evaluation. The points are the
+object's enabled child objects in Hierarchy order, at their world positions
+when the tick began. Distances are in world units from the first point, so
+equal steps of distance are equal steps along the line. A closed path wraps
+a distance round; an open one holds it to its ends.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Path.length` | Length in world units; 0 with fewer than two points. |
+| `Path.point_count` | How many enabled child objects it runs through. |
+| `Path.smooth` | Authored: `true` curves through every point, `false` runs straight between them. |
+| `Path.closed` | Authored: `true` joins the last point to the first. |
+| `Path:position_at(distance)` | The world position `{x, y, z}` at a distance along it, or `nil` with fewer than two points. A distance that is not a finite number raises an error. |
+| `Path:direction_at(distance)` | The unit direction `{x, y, z}` the path runs at a distance, or `nil` with fewer than two points. |
+| `Path:nearest_distance(point)` | The distance along the path of its place nearest a world point `{x, y, z}`, or `nil` with fewer than two points. |
+
+To move an object along a path, step a distance each tick and give the
+point to the object, for a root object with
+`local pose = mover.transform; pose.translation = rail:position_at(host.time() * speed); mover:set_transform(pose)`.
+A camera rides a path without a script: see the Camera's Path part in the
+[scene guide](guide/scene.md#move-a-camera-along-a-path).
 
 ### Joint
 

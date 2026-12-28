@@ -369,7 +369,7 @@ Cameras,Turn a mouse position into a world ray,Camera.ScreenPointToRay,Deproject
 Cameras,Find where a world point appears on screen,Camera.WorldToScreenPoint,Project World to Screen,common,done,Camera:world_to_screen; UiText and UiImage set_screen_position (P5B-141)
 Cameras,Switch cameras when the player enters an area,Cinemachine Trigger Action,,common,done,A Camera Area box shows its camera with a blend while a target is inside (P5B-206)
 Cameras,Keep the camera aimed at a target,Cinemachine Rotation Composer,Lookat Tracking,common,done,Look At with Look At Offset and Look At Damping on Transform cameras (P5B-141)
-Cameras,Move the camera along a rail or path,Cinemachine Spline Dolly,Camera Rig Rail,advanced,none,P5B-255 planned
+Cameras,Move the camera along a rail or path,Cinemachine Spline Dolly,Camera Rig Rail,advanced,done,A Path of child points and a camera that rides it by target or keyed Position (P5B-255); cameras only
 Cameras,Frame a group of targets together,Cinemachine Target Group,,advanced,none,
 Cameras,Keep the camera inside level bounds,Cinemachine Confiner,,advanced,partial,Rectangular bounds for an orthographic follow; no 3D confiner or shaped bounds (P5B-206)
 Scenes and game flow,Choose which scenes ship and which one opens first,Build Settings scene list,Game Default Map,common,done,Scenes in Build in Project Settings; play-and-build.md
@@ -599,7 +599,7 @@ Networking,Simulate lag and packet loss while testing,Network Simulator,Network 
 2D,Stack several tile layers in one map,Tilemap layers under a Grid,Tile Map layers,common,done,Up to 8 named layers in a Tilemap with order and visible and collision switches (P5B-218)
 2D,Set or clear tiles from script,Tilemap.SetTile,Set Tile,common,done,Tilemap:set_cell and set_cells; not saved with the game (P5B-133)
 2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,done,"Rule Tiles: a 4 × 4 block picked by four neighbours; no inner corners, random or animated tiles (P5B-166)"
-2D,Animate tiles,Animated Tile,,advanced,none,P5B-256 planned
+2D,Animate tiles,Animated Tile,,advanced,done,A Tilemap's animated tiles play frames from game time (P5B-256); one speed a tile and no per-cell offset
 2D,Light sprites with 2D lights,Light 2D,,advanced,none,
 2D,Animate a bone-rigged 2D character,2D Animation (Sprite Skin),,advanced,none,
 2D,Pack sprites into an atlas,Sprite Atlas,,advanced,none,

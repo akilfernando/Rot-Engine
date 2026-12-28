@@ -146,6 +146,8 @@ pub(crate) struct ComponentWorld {
     pub(super) culling: super::runtime_culling::CullingCache,
     /// The Camera Area holding its target, shown over every priority.
     pub(super) camera_area: super::runtime_camera_area::AreaState,
+    /// Cameras whose Path is missing or too short, warned about once.
+    pub(super) path_warnings: super::runtime_path_camera::PathWarnings,
 }
 
 impl Runtime {
@@ -422,19 +424,22 @@ impl ComponentWorld {
                 .is_some_and(|p| p.borrow().has_simulation())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn publish_particles(
         &mut self,
         frame: &mut rot_scene::SceneDrawFrame,
         logs: &mut Vec<crate::ScriptLog>,
         dt: f64,
+        time: f64,
         commands: &[particles::Command],
         sprite_commands: &[sprite_animation::Command],
         hit_listeners: &[usize],
     ) {
-        // Sprite cells advance beside particles on every path.
+        // Sprite cells and animated tiles advance beside particles on every
+        // path; tiles take their frame from game time.
         let sprites = self
             .sprites
-            .advance(&self.scene, &self.hierarchy, dt, sprite_commands);
+            .advance(&self.scene, &self.hierarchy, dt, time, sprite_commands);
         frame.set_sprites(sprites.or_else(|| self.draw_plan.sprites().cloned()));
         // Colliding systems cast each particle's step against solid colliders.
         let physics = self.physics.as_ref().map(|physics| physics.borrow());
@@ -2136,6 +2141,7 @@ impl Engine {
                     | Component::LightProbeVolume(_)
                     | Component::Water(_)
                     | Component::ForceVolume(_)
+                    | Component::Path(_)
                     | Component::Decal(_) => {}
                 }
                 *existing = updated.clone();
@@ -2659,6 +2665,7 @@ impl Engine {
             &mut runtime.draw_frame,
             &mut runtime.script_logs,
             0.0,
+            runtime.scene_flow.time(),
             &[],
             &[],
             &[],
@@ -3205,6 +3212,7 @@ impl Engine {
                 &mut runtime.draw_frame,
                 &mut runtime.script_logs,
                 0.0,
+                runtime.scene_flow.time(),
                 particle_commands,
                 writes
                     .as_ref()
@@ -4079,6 +4087,7 @@ impl Engine {
                 shakes: Default::default(),
                 culling: Default::default(),
                 camera_area: Default::default(),
+                path_warnings: Default::default(),
             }),
         };
         {
@@ -4235,6 +4244,7 @@ impl Engine {
                 &mut runtime.draw_frame,
                 &mut runtime.script_logs,
                 0.0,
+                runtime.scene_flow.time(),
                 reset_writes
                     .as_ref()
                     .map_or(&[], |writes| writes.particles.as_slice()),
@@ -4430,6 +4440,7 @@ impl Engine {
             // the Console.
             runtime.script_logs.clear();
             runtime.script_logs = component_commands::unheard(&validated, self.commands_enabled);
+            runtime.script_logs.extend(world_mut.path_warnings.take());
             world_mut.publish_object_layers(
                 &mut runtime.draw_frame,
                 runtime.scene_flow.physics_settings(),
@@ -4439,6 +4450,7 @@ impl Engine {
                 &mut runtime.draw_frame,
                 &mut runtime.script_logs,
                 dt,
+                runtime.scene_flow.time(),
                 &[],
                 &[],
                 &[],
@@ -4586,6 +4598,7 @@ impl Engine {
                 &mut runtime.draw_frame,
                 &mut runtime.script_logs,
                 dt,
+                runtime.scene_flow.time(),
                 &[],
                 &[],
                 &[],
@@ -6390,12 +6403,14 @@ impl Engine {
         );
         let span = self.system_span(System::Particles);
         // Kept apart, as this tick's script logs replace the runtime's below.
+        let mut path_logs = world_mut.path_warnings.take();
         let mut particle_logs = Vec::new();
         let hit_listeners = component_particle_hits::listeners(world_mut, modules.as_deref());
         world_mut.publish_particles(
             &mut runtime.draw_frame,
             &mut particle_logs,
             elapsed,
+            runtime.scene_flow.time(),
             writes
                 .as_ref()
                 .map_or(&[], |writes| writes.particles.as_slice()),
@@ -6551,6 +6566,7 @@ impl Engine {
         runtime.script_logs = script_logs;
         runtime.script_logs.append(&mut tree_logs);
         runtime.script_logs.append(&mut particle_logs);
+        runtime.script_logs.append(&mut path_logs);
         if !net_warnings.is_empty() {
             let warnings = runtime.scene_flow.net.new_warnings(&net_warnings);
             crate::net_spawn::log_warnings(&mut runtime.script_logs, warnings);

@@ -1,6 +1,7 @@
 -- Camera Tools sample: click the ground to move the marker, a label that
 -- stays over the moving cart, a turret camera that aims at the cart with
--- Look At, and a camera shake.
+-- Look At, a dolly camera that rides a curved rail beside the cart, and a
+-- camera shake.
 --
 -- Left click moves the marker to the point of ground under the pointer.
 -- Space shakes the main camera. C turns all camera shake off or on again,

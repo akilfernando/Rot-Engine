@@ -214,6 +214,7 @@ impl ComponentPicker {
                     AddComponent::LightProbe,
                     AddComponent::LightProbeVolume,
                     AddComponent::KeepAcrossScenes,
+                    AddComponent::Path,
                 ] {
                     // A Button, a Slider, a Toggle or an Input Field needs a Rect
                     // Transform and excludes the others.
@@ -246,6 +247,14 @@ impl ComponentPicker {
                             .components
                             .iter()
                             .any(|part| matches!(part.kind, Component::Foliage(_)))
+                    {
+                        continue;
+                    }
+                    if matches!(kind, AddComponent::Path)
+                        && owner
+                            .components
+                            .iter()
+                            .any(|part| matches!(part.kind, Component::Path(_)))
                     {
                         continue;
                     }

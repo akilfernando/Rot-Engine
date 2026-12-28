@@ -353,6 +353,7 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::CameraArea(_) => "camera_area",
         Component::ForceVolume(_) => "force_volume",
         Component::AnimationPlayer(_) => "animation_player",
+        Component::Path(_) => "path",
         Component::Camera { .. } => "camera",
         Component::Animator { .. } => "animator",
         Component::Script { .. } => "script",
@@ -381,6 +382,9 @@ pub fn holds(component: &Component, field: &str) -> bool {
         }
         (Component::Camera { view, .. }, "view.clip.near" | "view.clip.far") => {
             matches!(view, CameraView::Transform(_))
+        }
+        (Component::Camera { view, .. }, "view.path.position") => {
+            matches!(view, CameraView::Transform(lens) if lens.path().is_some())
         }
         (Component::Light { kind, .. }, "kind.range") => {
             !matches!(kind, LightKind::Directional { .. })
@@ -842,6 +846,7 @@ impl DrawnWrites<'_> {
                     "view.clip.near" => lens.near = Some(*number),
                     "view.clip.far" => lens.far = Some(*number),
                     "view.vertical_size" => lens.size = Some(*number),
+                    "view.path.position" => lens.path_position = Some(*number),
                     _ => {}
                 }
             }

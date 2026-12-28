@@ -1016,6 +1016,9 @@ impl PrefabSource {
                         if let Some(target) = view.follow_2d_target_mut() {
                             *target = scene_id(target)?;
                         }
+                        for target in view.path_objects_mut() {
+                            *target = scene_id(target)?;
+                        }
                         if let Some(CameraOutput::Texture {
                             name,
                             excluded_objects,
@@ -1561,6 +1564,14 @@ impl PrefabSource {
                 {
                     return Err(SceneError::Invalid(format!(
                         "Camera {} follows an object outside the prefab.",
+                        component.id
+                    )));
+                }
+                Component::Camera { view, .. }
+                    if view.path_objects().any(|target| !ids.contains(target)) =>
+                {
+                    return Err(SceneError::Invalid(format!(
+                        "Camera {} rides a Path or tracks an object outside the prefab.",
                         component.id
                     )));
                 }

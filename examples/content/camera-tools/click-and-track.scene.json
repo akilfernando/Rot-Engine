@@ -302,6 +302,212 @@
         ]
       },
       {
+        "id": "rail",
+        "name": "Camera Rail",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "rail-path",
+            "enabled": true,
+            "type": "path",
+            "smooth": true,
+            "closed": false
+          }
+        ]
+      },
+      {
+        "id": "rail-point-1",
+        "name": "Rail Point 1",
+        "enabled": true,
+        "parent": "rail",
+        "transform": {
+          "translation": [
+            -8.0,
+            1.2,
+            5.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "rail-point-2",
+        "name": "Rail Point 2",
+        "enabled": true,
+        "parent": "rail",
+        "transform": {
+          "translation": [
+            -4.0,
+            1.8,
+            7.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "rail-point-3",
+        "name": "Rail Point 3",
+        "enabled": true,
+        "parent": "rail",
+        "transform": {
+          "translation": [
+            0.0,
+            2.4,
+            8.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "rail-point-4",
+        "name": "Rail Point 4",
+        "enabled": true,
+        "parent": "rail",
+        "transform": {
+          "translation": [
+            4.0,
+            1.8,
+            7.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "rail-point-5",
+        "name": "Rail Point 5",
+        "enabled": true,
+        "parent": "rail",
+        "transform": {
+          "translation": [
+            8.0,
+            1.2,
+            5.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "dolly",
+        "name": "Dolly",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            2.4,
+            8.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "dolly-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 40.0,
+              "look_at": {
+                "target": "cart",
+                "damping": 0.3
+              },
+              "path": {
+                "object": "rail",
+                "target": "cart",
+                "damping": 0.5
+              }
+            },
+            "output": {
+              "type": "viewport",
+              "rect": [
+                0.02,
+                0.66,
+                0.3,
+                0.3
+              ],
+              "primary": false,
+              "order": 2
+            }
+          }
+        ]
+      },
+      {
         "id": "hud",
         "name": "HUD",
         "enabled": true,

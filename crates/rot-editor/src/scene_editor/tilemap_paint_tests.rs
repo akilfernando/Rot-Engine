@@ -753,3 +753,191 @@ fn mcp_paints_a_layer_by_name_and_refuses_an_unknown_one() {
     assert_eq!(layers[0]["rows"][0][0], 1);
     assert!(layers.iter().all(|layer| layer.get("cells").is_none()));
 }
+
+/// The whole editor drawn once, with each accessible name and its rect.
+fn labels(
+    ctx: &egui::Context,
+    editor: &mut ComponentWorkspace,
+    time: f64,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            focused: true,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1600.0, 2400.0),
+            )),
+            time: Some(time),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            editor.show_workspace(ui, true);
+        },
+    );
+    output.textures_delta.clear();
+    output
+        .platform_output
+        .accesskit_update
+        .map(|update| {
+            update
+                .nodes
+                .iter()
+                .filter_map(|(_, node)| {
+                    let b = node.bounds()?;
+                    let rect = egui::Rect::from_min_max(
+                        egui::pos2(b.x0 as f32, b.y0 as f32),
+                        egui::pos2(b.x1 as f32, b.y1 as f32),
+                    );
+                    Some((node.label()?.to_owned(), rect))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn animated_tiles_are_added_and_framed_from_the_palette_one_undo_step_each() {
+    use crate::scene_editor::graph_canvas::tests::press;
+    let folder = tempfile::tempdir().unwrap();
+    let mut editor = editor(&folder);
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::editor_theme::configure(&ctx);
+    let time = std::cell::Cell::new(0.0);
+    let frame = |editor: &mut ComponentWorkspace, events| {
+        time.set(time.get() + 1.0 / 60.0);
+        labels(&ctx, editor, time.get(), events)
+    };
+    // Click the control with this exact name, wherever it is drawn.
+    let click = |editor: &mut ComponentWorkspace, name: &str| {
+        let shown = frame(editor, Vec::new());
+        let (_, rect) = shown
+            .iter()
+            .find(|(label, _)| label == name)
+            .unwrap_or_else(|| panic!("no {name} among {shown:?}"))
+            .clone();
+        let at = rect.center();
+        frame(editor, vec![egui::Event::PointerMoved(at)]);
+        frame(editor, vec![press(at, true, egui::Modifiers::NONE)]);
+        frame(editor, vec![press(at, false, egui::Modifiers::NONE)]);
+    };
+    let start = editor.session.revision();
+    // Pick tile 3 in the palette and animate it.
+    click(&mut editor, "Tile 3");
+    assert_eq!(editor.tile_tool.tile, 3);
+    click(&mut editor, "Add Animated Tile");
+    assert_eq!(editor.session.revision(), start + 1, "one Undo step");
+    assert_eq!(
+        editor.session.history_label(true),
+        Some("Add Animated Tile")
+    );
+    let (_, _, map) = tilemap(&editor);
+    assert_eq!(map.animated_tiles.len(), 1);
+    assert_eq!(
+        (map.animated_tiles[0].tile, &map.animated_tiles[0].frames),
+        (3, &vec![3])
+    );
+    // Pick frames from the sheet: tile 7, then tile 8, after the first.
+    for tile in [7, 8] {
+        click(&mut editor, &format!("Tile {tile}"));
+        click(&mut editor, "Add Frame");
+    }
+    assert_eq!(editor.session.revision(), start + 3);
+    assert_eq!(editor.session.history_label(true), Some("Add Frame"));
+    assert_eq!(tilemap(&editor).2.animated_tiles[0].frames, [3, 7, 8]);
+    // The palette marks the animated tile by name; the others stay plain.
+    let shown = frame(&mut editor, Vec::new());
+    let names: Vec<_> = shown.iter().map(|(label, _)| label.as_str()).collect();
+    assert!(names.contains(&"Tile 3, animated"), "{names:?}");
+    assert!(names.contains(&"Animated Tile 3"), "{names:?}");
+    assert!(names.contains(&"Tile 7") && !names.contains(&"Tile 3"));
+    // Tile 3 already animates: Add Animated Tile is off while it is picked.
+    click(&mut editor, "Tile 3, animated");
+    click(&mut editor, "Add Animated Tile");
+    assert_eq!(editor.session.revision(), start + 3);
+    // Each step undoes alone, and the saved scene has no list after all.
+    editor.command(Action::Undo);
+    assert_eq!(tilemap(&editor).2.animated_tiles[0].frames, [3, 7]);
+    editor.command(Action::Undo);
+    editor.command(Action::Undo);
+    assert!(tilemap(&editor).2.animated_tiles.is_empty());
+    let names: Vec<_> = frame(&mut editor, Vec::new())
+        .into_iter()
+        .map(|(label, _)| label)
+        .collect();
+    assert!(names.iter().any(|name| name == "Tile 3"), "{names:?}");
+}
+
+#[test]
+fn mcp_sets_animated_tiles_through_the_catalog_and_refuses_bad_ones() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut editor = editor(&folder);
+    let (owner, component, _) = tilemap(&editor);
+    let replace = |editor: &mut ComponentWorkspace, animated: serde_json::Value| {
+        let (_, _, map) = tilemap(editor);
+        let mut fields = serde_json::to_value(&map).unwrap();
+        fields["animated_tiles"] = animated;
+        fields["id"] = json!(component);
+        fields["enabled"] = json!(true);
+        fields["type"] = json!("tilemap");
+        editor.ai_command(
+            "session",
+            "scene_components_edit",
+            &json!({
+                "expected_session_token":"session",
+                "expected_revision":editor.session.revision().to_string(),
+                "edits":[{"operation":"replace","object_id":owner,"component":fields}],
+            }),
+        )
+    };
+    let painted = editor.ai_command(
+        "session",
+        "scene_components_edit",
+        &json!({
+            "expected_session_token":"session",
+            "expected_revision":editor.session.revision().to_string(),
+            "edits":[{"operation":"paint_tiles","object_id":owner,"component_id":component,
+                "cells":[[0,0,1],[1,0,1],[2,0,2]]}],
+        }),
+    );
+    assert_eq!(painted["ok"], true, "{painted}");
+    let revision = editor.session.revision();
+    let set = replace(&mut editor, json!([{"tile":1,"frames":[5,6,7],"fps":6}]));
+    assert_eq!(set["ok"], true, "{set}");
+    assert_eq!(editor.session.revision(), revision + 1);
+    let inspected = editor.ai_command(
+        "session",
+        "scene_components_inspect",
+        &json!({"object_id":owner,"component_id":component}),
+    );
+    let result = &inspected["result"];
+    assert_eq!(
+        result["component"]["animated_tiles"],
+        json!([{"tile":1,"frames":[5,6,7],"fps":6.0}]),
+        "{inspected}"
+    );
+    // Cells read back as the standing tile.
+    assert_eq!(result["component"]["rows"][0][0], 1);
+    for bad in [
+        json!([{"tile":1,"frames":[9],"fps":6}]),
+        json!([{"tile":1,"frames":[],"fps":6}]),
+        json!([{"tile":1,"frames":[2],"fps":6},{"tile":1,"frames":[3],"fps":6}]),
+        json!([{"tile":1,"frames":[2],"fps":0}]),
+    ] {
+        let refused = replace(&mut editor, bad.clone());
+        assert_eq!(refused["ok"], false, "{bad}: {refused}");
+        assert!(refused.to_string().contains("animated_tiles"), "{refused}");
+    }
+    assert_eq!(editor.session.revision(), revision + 1);
+    // Saved and reopened as set.
+    assert!(editor.save());
+    let reopened = ComponentSession::open(&editor.path).unwrap();
+    assert_eq!(reopened.scene(), editor.session.scene());
+    editor.command(Action::Undo);
+    assert!(
+        tilemap(&editor).2.animated_tiles.is_empty(),
+        "one Undo step"
+    );
+}
