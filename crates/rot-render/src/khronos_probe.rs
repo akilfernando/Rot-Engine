@@ -142,6 +142,7 @@ fn build_component_scene(name: &str, model: &rot_assets::ModelInfo, sky: Sky) ->
                         ..SunShadow::default()
                     },
                 },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         }],
     });

@@ -549,7 +549,7 @@ mod tests {
     }
 
     #[test]
-    fn deleting_a_layer_clears_it_from_cameras_in_the_same_undo_step() {
+    fn deleting_a_layer_clears_it_from_cameras_and_lights_in_the_same_undo_step() {
         use rot_scene::component_scene::{CameraView, Component, ComponentInstance};
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("scene.json");
@@ -565,6 +565,17 @@ mod tests {
                 hidden_layers: 1 << 31 | 1,
             },
         });
+        let light = rot_scene::Light::point(None);
+        authored.objects[1].components.push(ComponentInstance {
+            id: "rim".into(),
+            enabled: true,
+            kind: Component::Light {
+                color: light.color,
+                intensity: light.intensity,
+                kind: light.kind,
+                affects_layers: !(1 << 31 | 1),
+            },
+        });
         authored.save_new(&path).unwrap();
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
@@ -574,6 +585,18 @@ mod tests {
                 .iter()
                 .find_map(|component| match component.kind {
                     Component::Camera { hidden_layers, .. } => Some(hidden_layers),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let affected = |editor: &ComponentWorkspace| {
+            editor.session.scene().objects[1]
+                .components
+                .iter()
+                .find_map(|component| match component.kind {
+                    Component::Light { affects_layers, .. } if component.id == "rim" => {
+                        Some(affects_layers)
+                    }
                     _ => None,
                 })
                 .unwrap()
@@ -593,6 +616,7 @@ mod tests {
         editor.remove_layer(&observed, &removal).unwrap();
         assert_eq!(editor.physics_settings.name(31), None);
         assert_eq!(hidden(&editor), 1, "the deleted layer's bit is cleared");
+        assert_eq!(affected(&editor), !1, "the light reaches that slot again");
         assert!(editor.session.is_dirty(), "the scene changed with it");
         assert_eq!(
             editor.session.history_label(true),
@@ -602,6 +626,7 @@ mod tests {
         assert!(editor.history_step(editor.session.revision(), true).is_ok());
         assert_eq!(editor.physics_settings.name(31), Some("Weapon"));
         assert_eq!(hidden(&editor), 1 << 31 | 1);
+        assert_eq!(affected(&editor), !(1 << 31 | 1));
         assert!(!editor.session.is_dirty());
     }
 

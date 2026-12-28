@@ -1,5 +1,5 @@
 //! Inspector controls for a Mesh Renderer's shadow casting and Static flag,
-//! and for shadow softness.
+//! for shadow softness and for a Light's Affects Layers.
 use super::combo_focus::ComboFocus;
 use super::component_field;
 use crate::{strings::Text, ui_kit};
@@ -81,6 +81,92 @@ pub(super) fn softness_field(ui: &mut egui::Ui, softness: &mut f32) -> bool {
             .on_hover_text(Text::ShadowSoftnessHint.plain());
     });
     before != *softness
+}
+
+#[cfg(test)]
+fn affects_tick_id(layer: u8) -> egui::Id {
+    egui::Id::unique("light-affects-tick").with(layer)
+}
+
+/// The id of a layer's Affects Layers tick in the last frame, for tests.
+#[cfg(test)]
+pub(super) fn affects_tick(ctx: &egui::Context, layer: u8) -> Option<egui::Id> {
+    ctx.data(|data| data.get_temp(affects_tick_id(layer)))
+}
+
+/// A Light's **Affects Layers**: one tick for each named project layer,
+/// ticked while the light reaches its objects, as Culling Layers are on a
+/// Camera. Unnamed layers stay lit, so a layer added later is ticked.
+pub(super) fn affects_layers_field(
+    ui: &mut egui::Ui,
+    affects: &mut u32,
+    settings: &rot_scene::physics_settings::PhysicsSettings,
+) -> bool {
+    let before = *affects;
+    let text = Text::LightAffectsLayers;
+    ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+        ui.vertical(|ui| {
+            for layer in 0..rot_scene::physics_settings::LAYER_COUNT as u8 {
+                let Some(name) = settings.name(layer) else {
+                    continue;
+                };
+                let bit = 1u32 << layer;
+                let mut lit = *affects & bit != 0;
+                let tick = ui
+                    .push_id(("light-affects", layer), |ui| ui.checkbox(&mut lit, name))
+                    .inner
+                    .labelled_by(label)
+                    .on_hover_text(Text::LightAffectsLayersHint.plain());
+                #[cfg(test)]
+                ui.data_mut(|data| data.insert_temp(affects_tick_id(layer), tick.id));
+                if tick.changed() {
+                    *affects ^= bit;
+                }
+            }
+        });
+    });
+    if *affects != before {
+        component_field::note(ui, text);
+    }
+    *affects != before
+}
+
+/// A Light's Affects Layers, when an AI app replaces the light without
+/// naming them: kept, as a Camera's Culling Layers are.
+pub(super) fn light_layers_to_keep(
+    object: &rot_scene::component_scene::ObjectNode,
+    fields: &serde_json::Value,
+) -> Option<(String, u32)> {
+    if fields.get("affects_layers").is_some() || fields["type"] != "light" {
+        return None;
+    }
+    let id = fields["id"].as_str()?;
+    object
+        .components
+        .iter()
+        .find_map(|component| match &component.kind {
+            rot_scene::component_scene::Component::Light { affects_layers, .. }
+                if component.id == id =>
+            {
+                Some((id.to_owned(), *affects_layers))
+            }
+            _ => None,
+        })
+}
+
+pub(super) fn keep_light_layers(
+    object: &mut rot_scene::component_scene::ObjectNode,
+    (id, kept): (String, u32),
+) {
+    for component in &mut object.components {
+        if let rot_scene::component_scene::Component::Light { affects_layers, .. } =
+            &mut component.kind
+        {
+            if component.id == id {
+                *affects_layers = kept;
+            }
+        }
+    }
 }
 
 /// The Shadow Distance a cleared Automatic box starts from, in metres.

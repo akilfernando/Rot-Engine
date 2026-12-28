@@ -304,6 +304,7 @@ Lights the scene from a point, a cone or one direction, with optional shadows. I
 | Color | `color` | RGB | Three numbers in 0..1 | Required |
 | Intensity | `intensity` | number | 0..16 | Required |
 | Shadows, Range, Inner Half-Angle, Outer Half-Angle, Quality | `kind` | object |  | Required |
+| Affects Layers | `affects_layers` | integer | Affects Layers: bit n (0..31) lights objects on collision layer n; an object on a layer left out gets no light and casts no shadow from this light. 4294967295 lights every layer and 0 none. Layers come from project_physics. Ambient light, sky, fog and other lights are unchanged; baked lighting, Light Probes and Reflection Probes ignore it. Omit when replacing to keep it. | `4294967295` |
 
 ## Light Probe
 

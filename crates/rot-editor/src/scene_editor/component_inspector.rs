@@ -267,6 +267,7 @@ impl AddComponent {
                         color: light.color,
                         intensity: light.intensity,
                         kind: light.kind,
+                        affects_layers: light.affects_layers,
                     }
                 }
             },
@@ -1128,8 +1129,14 @@ pub(super) fn components(
                 color,
                 intensity,
                 kind,
+                affects_layers,
             } => {
                 submit |= light_fields(ui, color, intensity, kind);
+                submit |= super::component_shadows::affects_layers_field(
+                    ui,
+                    affects_layers,
+                    collision_layers,
+                );
                 if matches!(kind, LightKind::Spot { .. } | LightKind::Directional { .. })
                     && ui
                         .add_enabled(allow_light_aim, egui::Button::new(Text::SpotAim.plain()))

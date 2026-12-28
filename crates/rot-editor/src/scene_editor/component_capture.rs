@@ -1454,6 +1454,7 @@ mod tests {
                     range: 5.,
                     shadow: Default::default(),
                 },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         });
         scene.objects.push(ObjectNode {
@@ -1715,6 +1716,7 @@ mod tests {
                 color: [1.; 3],
                 intensity: 2.,
                 kind: LightKind::Directional { shadow: shadows },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         });
         let mut editor =

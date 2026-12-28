@@ -254,6 +254,7 @@ impl ComponentWorkspace {
                         color,
                         intensity,
                         kind,
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 });
             }
@@ -539,7 +540,8 @@ mod tests {
                     inner_degrees: 0.,
                     outer_degrees: 45.,
                     shadow: Default::default(),
-                }
+                },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             }
         );
         assert_eq!(
@@ -593,7 +595,8 @@ mod tests {
                     inner_degrees: 0.,
                     outer_degrees: 45.,
                     shadow: Default::default(),
-                }
+                },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             }
         );
         workspace.session.undo(3).unwrap();

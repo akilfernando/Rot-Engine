@@ -89,6 +89,7 @@ pub(super) fn sun(shadow: SunShadow) -> ObjectNode {
                 color: [1.0; 3],
                 intensity: 1.5,
                 kind: LightKind::Directional { shadow },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         }],
     )

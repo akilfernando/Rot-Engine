@@ -927,6 +927,7 @@ mod tests {
                                 range: 8.0,
                                 shadow: Default::default(),
                             },
+                            affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                         },
                     ),
                     audio("disabled", false),

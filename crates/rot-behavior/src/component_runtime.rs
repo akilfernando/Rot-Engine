@@ -865,6 +865,7 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
             || ov.enabled.is_some()
             || ov.range.is_some()
             || ov.spot_angle.is_some()
+            || ov.affects_layers.is_some()
     });
     overrides.meshes.retain(|id, ov| {
         if !lookup.contains_mesh(id) {
@@ -963,6 +964,10 @@ fn build_trial_overrides(
                 }
                 if let Some(angle) = ov.spot_angle {
                     entry.spot_angle = Some(angle);
+                    visual_changed = true;
+                }
+                if let Some(layers) = ov.affects_layers {
+                    entry.affects_layers = Some(layers);
                     visual_changed = true;
                 }
             }
@@ -7361,6 +7366,7 @@ mod tests {
                 color: [1.0; 3],
                 intensity: 0.25,
                 kind,
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         }
     }
@@ -8807,6 +8813,7 @@ mod tests {
                             outer_degrees: 30.0,
                             shadow: Default::default(),
                         },
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 },
                 ComponentInstance {
@@ -9045,6 +9052,7 @@ mod tests {
                             range: 5.0,
                             shadow: Default::default(),
                         },
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 },
                 ComponentInstance {
@@ -9057,6 +9065,7 @@ mod tests {
                             range: 5.0,
                             shadow: Default::default(),
                         },
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 },
                 ComponentInstance {

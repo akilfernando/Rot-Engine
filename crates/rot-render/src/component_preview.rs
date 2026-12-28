@@ -424,19 +424,17 @@ impl ComponentPreview {
         )
     }
 
-    /// Resolve objects' layers with the project's settings so the camera
-    /// feeds this view shows leave out the layers their cameras hide. The
-    /// Scene view's own camera draws every layer.
+    /// Resolve objects' layers with the project's settings so lights leave
+    /// out the layers they do not affect, and the camera feeds this view
+    /// shows leave out the layers their cameras hide. The Scene view's own
+    /// camera draws every layer.
     pub fn with_object_layers(
         mut self,
         component_scene: &ComponentScene,
         settings: &rot_scene::physics_settings::PhysicsSettings,
     ) -> Self {
-        self.object_layers = self
-            .camera_culling
-            .is_some()
-            .then(|| rot_scene::camera_culling::object_layers(component_scene, settings, None))
-            .flatten();
+        self.object_layers =
+            rot_scene::camera_culling::object_layers(component_scene, settings, None);
         self
     }
 
@@ -1191,6 +1189,7 @@ pub fn project_editor_keeping_lights(
                     color,
                     intensity,
                     kind,
+                    affects_layers,
                 } => {
                     let (count, limit) = match kind {
                         LightKind::Point { .. } | LightKind::Spot { .. } => {
@@ -1217,6 +1216,7 @@ pub fn project_editor_keeping_lights(
                             color: *color,
                             intensity: *intensity,
                             kind: kind.clone(),
+                            affects_layers: *affects_layers,
                         },
                     );
                 }
@@ -1547,6 +1547,7 @@ mod tests {
                         color: [1.0; 3],
                         intensity: 0.72,
                         kind: Light::directional(None).kind,
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 }],
             },
@@ -1611,6 +1612,7 @@ mod tests {
                         color: light.color,
                         intensity: light.intensity,
                         kind: light.kind,
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 }],
             });
@@ -1655,6 +1657,7 @@ mod tests {
                         color: [1.0; 3],
                         intensity: 1.0,
                         kind: Light::point(None).kind,
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 }],
             });

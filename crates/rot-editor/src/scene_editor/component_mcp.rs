@@ -2778,6 +2778,10 @@ impl ComponentWorkspace {
                     &changed[index],
                     fields,
                 );
+                let kept_light = crate::scene_editor::component_shadows::light_layers_to_keep(
+                    &changed[index],
+                    fields,
+                );
                 let kept_look =
                     super::component_post_volume::camera_post_to_keep(&changed[index], fields);
                 let kept_culling =
@@ -2790,6 +2794,12 @@ impl ComponentWorkspace {
                 )?;
                 if let Some(kept) = kept_renderer {
                     crate::scene_editor::component_shadows::keep_renderer(
+                        &mut changed[index],
+                        kept,
+                    );
+                }
+                if let Some(kept) = kept_light {
+                    crate::scene_editor::component_shadows::keep_light_layers(
                         &mut changed[index],
                         kept,
                     );

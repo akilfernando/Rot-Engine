@@ -263,6 +263,8 @@ editor_text! {
     MaterialEditTip => "Change the assigned material's colors and textures",
     MaterialMakeUniqueTip => "Copy the material so changes affect only this object",
     ComponentTintTip => "A color multiplied with the material's color",
+    LightAffectsLayers => "Affects Layers",
+    LightAffectsLayersHint => "Untick a layer and this light skips its objects. Baked light ignores this.",
     LightColorTip => "The light's color; white leaves surfaces their own color",
     ComponentAdvancedShadowsTip => "Show depth bias and normal offset, which fix stripes and gaps in shadows",
     MeshLodsTip => "Simpler meshes to draw when the object is far from the camera",

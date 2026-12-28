@@ -315,6 +315,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("color", &[T::Color]),
             f("intensity", &[T::Intensity]),
             f("kind", &[T::Shadows, T::Range, T::SpotInnerAngle, T::SpotOuterAngle, T::Quality]),
+            f("affects_layers", &[T::LightAffectsLayers]),
         ],
     },
     Entry {

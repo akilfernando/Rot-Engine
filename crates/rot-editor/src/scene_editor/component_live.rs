@@ -122,7 +122,10 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
         for component in &mut object.components {
             match &mut component.kind {
                 Component::Light {
-                    color, intensity, ..
+                    color,
+                    intensity,
+                    affects_layers,
+                    ..
                 } => {
                     if let Some(ov) = overrides.lights.get(&component.id) {
                         if let Some(v) = ov.intensity {
@@ -130,6 +133,9 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
                         }
                         if let Some(c) = ov.color {
                             *color = c;
+                        }
+                        if let Some(layers) = ov.affects_layers {
+                            *affects_layers = layers;
                         }
                         if let Some(e) = ov.enabled {
                             component.enabled = e;
@@ -610,6 +616,7 @@ pub(super) fn show(
                                 color,
                                 intensity,
                                 kind,
+                                ..
                             } => {
                                 component_inspector::light_fields(ui, color, intensity, kind);
                             }
