@@ -3171,6 +3171,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::LineRenderer(_) => "line_renderer",
         Component::TrailRenderer(_) => "trail_renderer",
         Component::TwoBoneIk(_) => "two_bone_ik",
+        Component::LookAt(_) => "look_at",
         Component::Vehicle(_) => "vehicle",
         Component::UiCanvas(_) => "ui_canvas",
         Component::UiRect(_) => "ui_rect",

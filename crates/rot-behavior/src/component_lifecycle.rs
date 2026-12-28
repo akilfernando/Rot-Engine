@@ -204,6 +204,7 @@ impl Engine {
                 ribbon_states: world.particles.ribbon_states(),
                 sprite_states: world.sprites.states(),
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
+                look_at: Arc::clone(world.two_bone_ik.looks()),
                 blackboards: Arc::clone(world.ai.trees.boards()),
                 nav: Arc::clone(&world.nav.states),
                 nav_queries: crate::navigation::NavQueries::for_world(world),

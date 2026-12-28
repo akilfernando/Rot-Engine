@@ -83,6 +83,7 @@ pub mod foliage;
 pub mod foliage_cells;
 pub mod force_volume;
 pub mod game_variables;
+pub mod look_at;
 pub mod physics_material;
 pub mod physics_settings;
 pub mod sorting_layers;

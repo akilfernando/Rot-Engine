@@ -1685,6 +1685,7 @@ impl ComponentDrawPlan {
                     | Component::NavArea(_)
                     | Component::NavObstacle(_)
                     | Component::TwoBoneIk(_)
+                    | Component::LookAt(_)
                     | Component::Vehicle(_)
                     | Component::AiController(_)
                     | Component::BehaviorTree(_)

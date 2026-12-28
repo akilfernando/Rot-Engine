@@ -65,7 +65,7 @@ pub enum WriteLands {
     TimelineCommand,
     /// The Animators switched on or off.
     AnimatorSwitch,
-    /// The Two Bone IK weights.
+    /// The Two Bone IK and Look At weights.
     IkWeight,
 }
 
@@ -154,6 +154,7 @@ const TIMELINE: Component = ("timeline", "Timeline", "Timeline");
 const ANIMATION_PLAYER: Component = ("animation_player", "Animation Player", "AnimationPlayer");
 const ANIMATOR: Component = ("animator", "Animator", "Animator");
 const TWO_BONE_IK: Component = ("two_bone_ik", "Two Bone IK", "TwoBoneIk");
+const LOOK_AT: Component = ("look_at", "Look At", "LookAt");
 
 const UNIT: Option<(f64, f64)> = Some((0.0, 1.0));
 /// A Rect Transform's position or size in reference units, as
@@ -523,6 +524,14 @@ pub const RUNTIME_FIELDS: &[RuntimeField] = &[
         UNIT,
         IkWeight,
     ),
+    entry(
+        LOOK_AT,
+        ("weight", "Weight"),
+        Number,
+        ("weight", Setter::Assign),
+        UNIT,
+        IkWeight,
+    ),
 ];
 
 /// The Lua setters that change a component during Play but have no entry,
@@ -626,6 +635,7 @@ pub const NOT_FIELDS: &[(&str, &str, &str)] = &[
         "set_enabled",
         "kept by the physics step, not yet a Visual Script field",
     ),
+    ("LookAt", "target", "an object"),
 ];
 
 /// The entry for a component's field.

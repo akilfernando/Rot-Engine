@@ -1,6 +1,6 @@
 //! Component owner markers, selected audio ranges and the shapes of
-//! selected zones, Force Volumes and Navigation Obstacles in the authored
-//! Scene view.
+//! selected zones, Force Volumes, Navigation Obstacles and Look At limits in
+//! the authored Scene view.
 use super::ComponentWorkspace;
 use crate::scene_editor::lighting_viewport;
 use crate::strings::Text;
@@ -137,6 +137,10 @@ pub(super) fn guides(
                             .outlines
                             .push((owner, Outline::Arrow { half, force }));
                     }
+                    continue;
+                }
+                Component::LookAt(look) => {
+                    guides.outlines.push((owner, Outline::look_at(look)));
                     continue;
                 }
                 _ => continue,
@@ -386,7 +390,18 @@ enum Outline {
         half: DVec3,
         force: DVec3,
     },
+    /// The directions a Look At may turn its bone to, from the bone's
+    /// pose, half a metre long whatever the bone's scale.
+    Limits {
+        forward: DVec3,
+        up: DVec3,
+        /// Left-right and up-down, in radians.
+        limits: [f64; 2],
+    },
 }
+
+/// Metres the Look At limits reach from the bone.
+const LIMIT_LENGTH: f64 = 0.5;
 
 impl Outline {
     fn zone(zone: &rot_scene::audio_zone::AudioReverbZone) -> Self {
@@ -415,6 +430,18 @@ impl Outline {
                 radius: f64::from(obstacle.radius),
                 half_height: f64::from(obstacle.height) * 0.5,
             },
+        }
+    }
+
+    fn look_at(look: &rot_scene::look_at::LookAt) -> Self {
+        let axis = |vector: [f64; 3]| DVec3::new(vector[0], vector[1], vector[2]);
+        Self::Limits {
+            forward: axis(look.forward_axis.vector()),
+            up: axis(look.forward_axis.up()),
+            limits: [
+                f64::from(look.left_right_limit).to_radians(),
+                f64::from(look.up_down_limit).to_radians(),
+            ],
         }
     }
 
@@ -473,6 +500,44 @@ impl Outline {
             }
             // Drawn in the world by `draw`.
             Self::Arrow { .. } => Vec::new(),
+            Self::Limits {
+                forward,
+                up,
+                limits: [across, tilt],
+            } => {
+                const STEPS: u32 = 16;
+                let side = up.cross(forward);
+                // A turn left-right, then up-down, from the forward axis.
+                let toward = |left: f64, rise: f64| {
+                    (forward * left.cos() + side * left.sin()) * rise.cos() + up * rise.sin()
+                };
+                let along = |from: (f64, f64), to: (f64, f64)| {
+                    let point = move |step: u32| {
+                        let part = f64::from(step) / f64::from(STEPS);
+                        toward(
+                            from.0 + (to.0 - from.0) * part,
+                            from.1 + (to.1 - from.1) * part,
+                        )
+                    };
+                    (0..STEPS).map(move |step| (point(step), point(step + 1)))
+                };
+                let corners = [
+                    (-across, -tilt),
+                    (across, -tilt),
+                    (across, tilt),
+                    (-across, tilt),
+                ];
+                let mut segments: Vec<_> = (0..4)
+                    .flat_map(|corner| along(corners[corner], corners[(corner + 1) % 4]))
+                    .collect();
+                segments.extend(
+                    corners
+                        .iter()
+                        .map(|&(left, rise)| (DVec3::ZERO, toward(left, rise))),
+                );
+                segments.push((DVec3::ZERO, forward * 1.2));
+                segments
+            }
         }
     }
 
@@ -518,8 +583,23 @@ impl Outline {
             }
             return;
         }
+        // Limits are as long in the Scene view whatever the bone's scale.
+        let length = match self {
+            Self::Limits { .. } => {
+                let scale = world.x_axis.truncate().length();
+                if scale > 1e-9 {
+                    LIMIT_LENGTH / scale
+                } else {
+                    LIMIT_LENGTH
+                }
+            }
+            _ => 1.0,
+        };
         for (a, b) in self.segments() {
-            let (a, b) = (world.transform_point3(a), world.transform_point3(b));
+            let (a, b) = (
+                world.transform_point3(a * length),
+                world.transform_point3(b * length),
+            );
             if let Some(points) = lighting_viewport::segment(rect, vp, a, b) {
                 painter.line_segment(points, stroke);
             }
@@ -828,5 +908,35 @@ mod tests {
         let (from, to) = segments[0];
         assert!((from - DVec3::new(0.0, 1.0, 0.0)).length() < 1e-9);
         assert!((to - DVec3::new(0.0, 1.0, -2.0)).length() < 1e-9, "{to:?}");
+    }
+
+    #[test]
+    fn look_at_limits_are_drawn_where_the_bone_may_turn() {
+        use rot_scene::look_at::{BoneAxis, LookAt};
+        let limits = Outline::look_at(&LookAt {
+            forward_axis: BoneAxis::NegX,
+            left_right_limit: 60.0,
+            up_down_limit: 30.0,
+            ..LookAt::default()
+        });
+        let segments = limits.segments();
+        assert_eq!(segments.len(), 4 * 16 + 4 + 1);
+        let forward = DVec3::new(-1.0, 0.0, 0.0);
+        let (mut widest, mut highest) = (0.0_f64, 0.0_f64);
+        for (a, b) in &segments[..4 * 16] {
+            for point in [a, b] {
+                assert!((point.length() - 1.0).abs() < 1e-9, "{point:?}");
+                // Left-right about +Y; up-down toward +Y.
+                let across = point.z.atan2(-point.x).abs();
+                widest = widest.max(across);
+                highest = highest.max(point.y.asin().abs());
+                assert!(across <= 60f64.to_radians() + 1e-9, "{point:?}");
+            }
+        }
+        assert!((widest - 60f64.to_radians()).abs() < 1e-9);
+        assert!((highest - 30f64.to_radians()).abs() < 1e-9);
+        let (origin, tip) = segments[segments.len() - 1];
+        assert_eq!(origin, DVec3::ZERO);
+        assert!((tip - forward * 1.2).length() < 1e-12);
     }
 }

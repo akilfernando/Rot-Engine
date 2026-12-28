@@ -286,8 +286,8 @@ Animation,Edit the state machine as a node graph,Animator window,Animation Bluep
 Animation,Reuse clips on characters with a different skeleton,Humanoid Avatar retargeting,IK Retargeter,common,done,Humanoid map with fingers; editable per model; copies baked at import; no IK fix-ups (P5B-198 and 216)
 Animation,Keyframe an object's properties into a reusable clip,Animation window,,common,done,"Animation Clip files and an Animation Player, relative to the saved pose (P5B-172); eases only, no curves"
 Animation,Bend an arm or leg to reach a target,Two Bone IK Constraint,Two Bone IK node,common,done,P5B-109
-Animation,Plant feet on uneven ground,Foot IK,Foot Placement node,advanced,partial,Two Bone IK reaches a placed target; nothing finds the ground (P5B-109); P5B-252 planned
-Animation,Turn the head toward a target,Multi-Aim Constraint,Look At node,advanced,none,Follow-ups row P5B-109
+Animation,Plant feet on uneven ground,Foot IK,Foot Placement node,advanced,done,Stick to Ground on Two Bone IK finds the ground and lowers the hips (P5B-252); no foot locking
+Animation,Turn the head toward a target,Multi-Aim Constraint,Look At node,advanced,done,Look At turns a bone to a target within limits with a neck share (P5B-252); not seen by a person
 Animation,Animate faces with blend shapes,Blend Shapes,Morph Targets,advanced,none,Import omits morph target weights
 Animation,Group states into nested state machines,Sub-State Machine,Nested State Machine,advanced,none,
 Audio,Import sound files and preview them,AudioClip,Sound Wave,common,done,"WAV, OGG, MP3, FLAC; scripting.md"

@@ -2872,6 +2872,262 @@ fn two_bone_ik_mcp_set_then_inspect_and_a_chain_target_is_refused() {
     assert_eq!(rig.editor.session.scene(), &before);
 }
 
+/// Left (the head) > Center (the neck) > Right, under Hips, with a Lever
+/// to look at; Left has a Look At and, with `ik`, a Two Bone IK.
+fn bone_look_at_rig(ik: bool) -> Rig {
+    Rig::new(|scene| {
+        let mut extra = scene.objects[1].clone();
+        extra.parent = None;
+        extra.components.clear();
+        for (id, name) in [("lever", "Lever"), ("hips", "Hips")] {
+            let mut object = extra.clone();
+            object.id = id.into();
+            object.name = name.into();
+            scene.objects.push(object);
+        }
+        scene.objects[0].parent = Some("center".into());
+        scene.objects[1].parent = Some("right".into());
+        scene.objects[2].parent = Some("hips".into());
+        scene.objects[0].components.push(ComponentInstance {
+            id: "head-look".into(),
+            enabled: true,
+            kind: Component::LookAt(Default::default()),
+        });
+        if ik {
+            scene.objects[0].components.push(ComponentInstance {
+                id: "hand-ik".into(),
+                enabled: true,
+                kind: Component::TwoBoneIk(Default::default()),
+            });
+        }
+    })
+}
+
+fn focus(rig: &mut Rig, id: Option<egui::Id>) {
+    rig.ctx
+        .memory_mut(|memory| memory.request_focus(id.expect("the field was drawn")));
+}
+
+/// Open the picker `label` and choose `item`.
+fn pick(rig: &mut Rig, label: Text, item: &str) {
+    let id = component_field::test_field(&rig.ctx, label);
+    focus(rig, id);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let name = format!("{}/{item}", label.plain());
+    let item = crate::scene_editor::component_two_bone_ik::test_item(&rig.ctx, &name);
+    focus(rig, item);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+}
+
+#[test]
+fn look_at_rows_commit_one_undo_step_per_edit() {
+    use rot_scene::look_at::BoneAxis;
+    let mut rig = bone_look_at_rig(false);
+    let look = |rig: &Rig| match &rig.editor.session.scene().objects[0].components[0].kind {
+        Component::LookAt(look) => look.clone(),
+        _ => unreachable!(),
+    };
+    let mut scenes = vec![rig.editor.session.scene().clone()];
+    let step = |rig: &Rig, scenes: &mut Vec<_>, label: Text| {
+        let count = scenes.len();
+        assert_eq!(rig.editor.session.history_position(), (count, count));
+        assert_eq!(rig.editor.session.history_label(true), Some(label.plain()));
+        scenes.push(rig.editor.session.scene().clone());
+    };
+    // Look At is drawn first; the bone itself is not offered.
+    let id = component_field::test_field(&rig.ctx, Text::LookAtTarget);
+    focus(&mut rig, id);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let item = |rig: &Rig, name: &str| {
+        let name = format!("{}/{name}", Text::LookAtTarget.plain());
+        crate::scene_editor::component_two_bone_ik::test_item(&rig.ctx, &name)
+    };
+    let own = rig.editor.session.scene().objects[0].name.clone();
+    assert!(item(&rig, &own).is_none(), "the bone itself");
+    let lever = item(&rig, "Lever");
+    focus(&mut rig, lever);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(look(&rig).target.as_deref(), Some("lever"));
+    step(&rig, &mut scenes, Text::LookAtTarget);
+    pick(
+        &mut rig,
+        Text::LookAtForwardAxis,
+        Text::LookAtAxisNegX.plain(),
+    );
+    assert_eq!(look(&rig).forward_axis, BoneAxis::NegX);
+    step(&rig, &mut scenes, Text::LookAtForwardAxis);
+    for (label, typed, read) in [
+        (
+            Text::LookAtWeight,
+            "0.5",
+            (|look| look.weight) as fn(&rot_scene::look_at::LookAt) -> f32,
+        ),
+        (Text::LookAtLeftRight, "45", |look| look.left_right_limit),
+        (Text::LookAtUpDown, "20", |look| look.up_down_limit),
+        (Text::LookAtSpeed, "90", |look| look.speed),
+        (Text::LookAtParentShare, "0.25", |look| look.parent_share),
+    ] {
+        rig.type_in(label, typed);
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+        assert_eq!(
+            read(&look(&rig)),
+            typed.parse::<f32>().unwrap(),
+            "{label:?}"
+        );
+        step(&rig, &mut scenes, label);
+    }
+    assert!(rig.editor.save());
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        rig.editor.session.scene()
+    );
+    scenes.pop();
+    while let Some(expected) = scenes.pop() {
+        rig.editor.command(Action::Undo);
+        assert_eq!(rig.editor.session.scene(), &expected);
+    }
+}
+
+#[test]
+fn stick_to_ground_rows_commit_one_undo_step_per_edit() {
+    let mut rig = bone_look_at_rig(true);
+    let ik = |rig: &Rig| match &rig.editor.session.scene().objects[0].components[1].kind {
+        Component::TwoBoneIk(ik) => ik.clone(),
+        _ => unreachable!(),
+    };
+    let mut scenes = vec![rig.editor.session.scene().clone()];
+    let step = |rig: &Rig, scenes: &mut Vec<_>, label: Text| {
+        let count = scenes.len();
+        assert_eq!(rig.editor.session.history_position(), (count, count));
+        assert_eq!(rig.editor.session.history_label(true), Some(label.plain()));
+        scenes.push(rig.editor.session.scene().clone());
+    };
+    let tick = component_field::test_field(&rig.ctx, Text::TwoBoneIkStickToGround);
+    focus(&mut rig, tick);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(ik(&rig).stick_to_ground, Some(Default::default()));
+    step(&rig, &mut scenes, Text::TwoBoneIkStickToGround);
+    let ground = |rig: &Rig| ik(rig).stick_to_ground.unwrap();
+    for (label, typed, read) in [
+        (
+            Text::TwoBoneIkReachUp,
+            "0.4",
+            (|ground| ground.reach_up) as fn(&rot_scene::two_bone_ik::StickToGround) -> f32,
+        ),
+        (Text::TwoBoneIkReachDown, "0.6", |ground| ground.reach_down),
+        (Text::TwoBoneIkLiftedAbove, "0.2", |ground| {
+            ground.lifted_above
+        }),
+    ] {
+        rig.type_in(label, typed);
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+        assert_eq!(
+            read(&ground(&rig)),
+            typed.parse::<f32>().unwrap(),
+            "{label:?}"
+        );
+        step(&rig, &mut scenes, label);
+    }
+    // Only bones above the chain's upper bone are offered as the hips.
+    let id = component_field::test_field(&rig.ctx, Text::TwoBoneIkHips);
+    focus(&mut rig, id);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let offered = |rig: &Rig, name: &str| {
+        let name = format!("{}/{name}", Text::TwoBoneIkHips.plain());
+        crate::scene_editor::component_two_bone_ik::test_item(&rig.ctx, &name).is_some()
+    };
+    assert!(offered(&rig, "Hips") && !offered(&rig, "Lever"));
+    let name = format!("{}/Hips", Text::TwoBoneIkHips.plain());
+    let hips = crate::scene_editor::component_two_bone_ik::test_item(&rig.ctx, &name);
+    focus(&mut rig, hips);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(ground(&rig).hips.as_deref(), Some("hips"));
+    step(&rig, &mut scenes, Text::TwoBoneIkHips);
+    assert!(rig.editor.save());
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        rig.editor.session.scene()
+    );
+    scenes.pop();
+    while let Some(expected) = scenes.pop() {
+        rig.editor.command(Action::Undo);
+        assert_eq!(rig.editor.session.scene(), &expected);
+    }
+}
+
+#[test]
+fn look_at_and_stick_to_ground_mcp_set_then_inspect_and_bad_targets_are_refused() {
+    use serde_json::json;
+    let mut rig = bone_look_at_rig(true);
+    let before = rig.editor.session.scene().clone();
+    let edit = |rig: &mut Rig, revision: &str, component: serde_json::Value| {
+        rig.editor.ai_command(
+            "scene",
+            "scene_components_edit",
+            &json!({
+                "expected_session_token":"scene","expected_revision":revision,"edits":[
+                    {"operation":"replace","object_id":"left","component":component}
+                ]
+            }),
+        )
+    };
+    let refused = |reply: &serde_json::Value, text: &str| {
+        assert!(
+            reply["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains(text)),
+            "{reply}"
+        );
+    };
+    let reply = edit(
+        &mut rig,
+        "0",
+        json!({"id":"head-look","enabled":true,"type":"look_at","target":"left"}),
+    );
+    refused(&reply, "cannot be the bone it turns");
+    let reply = edit(
+        &mut rig,
+        "0",
+        json!({"id":"hand-ik","enabled":true,"type":"two_bone_ik",
+            "stick_to_ground":{"hips":"lever"}}),
+    );
+    refused(&reply, "must be above the chain's upper bone");
+    assert_eq!(rig.editor.session.scene(), &before);
+    let look = json!({
+        "id":"head-look","enabled":true,"type":"look_at","target":"lever",
+        "forward_axis":"-x","weight":0.5,"left_right_limit":45.0,"up_down_limit":20.0,
+        "speed":90.0,"parent_share":0.25
+    });
+    let reply = edit(&mut rig, "0", look.clone());
+    assert_eq!(reply["ok"], true, "{reply}");
+    let ik = json!({
+        "id":"hand-ik","enabled":true,"type":"two_bone_ik","match_rotation":true,
+        "stick_to_ground":{"reach_up":0.25,"reach_down":0.75,"lifted_above":0.125,"hips":"hips"}
+    });
+    let reply = edit(&mut rig, "1", ik.clone());
+    assert_eq!(reply["ok"], true, "{reply}");
+    for (id, component) in [("head-look", &look), ("hand-ik", &ik)] {
+        let inspected = rig.editor.ai_command(
+            "scene",
+            "scene_components_inspect",
+            &json!({"object_id":"left","component_id":id}),
+        );
+        assert_eq!(&inspected["result"]["component"], component, "{inspected}");
+    }
+    rig.editor.command(Action::Undo);
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+}
+
 /// Left is a car with a Dynamic Rigid Body and a Vehicle; Center is its
 /// child, offered as a wheel object; Right is not.
 fn vehicle_rig() -> Rig {

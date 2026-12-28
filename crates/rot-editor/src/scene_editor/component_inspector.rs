@@ -33,6 +33,7 @@ pub(super) enum AddComponent {
     LineRenderer,
     TrailRenderer,
     TwoBoneIk,
+    LookAt,
     Vehicle,
     UiCanvas,
     UiRect,
@@ -92,6 +93,7 @@ impl AddComponent {
             Self::LineRenderer => Text::LineRenderer,
             Self::TrailRenderer => Text::TrailRenderer,
             Self::TwoBoneIk => Text::TwoBoneIk,
+            Self::LookAt => Text::LookAt,
             Self::Vehicle => Text::Vehicle,
             Self::UiCanvas => Text::UiCanvas,
             Self::UiRect => Text::UiRect,
@@ -155,6 +157,7 @@ impl AddComponent {
                 Self::LineRenderer => Component::LineRenderer(Default::default()),
                 Self::TrailRenderer => Component::TrailRenderer(Default::default()),
                 Self::TwoBoneIk => Component::TwoBoneIk(Default::default()),
+                Self::LookAt => Component::LookAt(Default::default()),
                 // Added by hand, a car gets an engine and gears; data that
                 // leaves the engine out keeps the constant Max Engine Force.
                 Self::Vehicle => Component::Vehicle(rot_scene::vehicle::Vehicle::with_engine()),
@@ -468,6 +471,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::LineRenderer(_) => Text::LineRenderer,
         Component::TrailRenderer(_) => Text::TrailRenderer,
         Component::TwoBoneIk(_) => Text::TwoBoneIk,
+        Component::LookAt(_) => Text::LookAt,
         Component::Vehicle(_) => Text::Vehicle,
         Component::UiCanvas(_) => Text::UiCanvas,
         Component::UiRect(_) => Text::UiRect,
@@ -718,6 +722,7 @@ pub(super) fn components(
                 | Component::LineRenderer(_)
                 | Component::TrailRenderer(_)
                 | Component::TwoBoneIk(_)
+                | Component::LookAt(_)
                 | Component::Vehicle(_)
                 | Component::UiCanvas(_)
                 | Component::UiRect(_)
@@ -1609,6 +1614,9 @@ pub(super) fn components(
                 &component.id,
                 scene_objects,
             ),
+            Component::LookAt(look) => {
+                super::component_look_at::fields(ui, look, &draft_id, &component.id, scene_objects)
+            }
             Component::Vehicle(vehicle) => super::component_vehicle::fields(
                 ui,
                 vehicle,

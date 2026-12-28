@@ -137,6 +137,7 @@ A value can be `{ "component": type, "field": name, "target": ... }`: a property
 | `animation_player` (Animation Player) | `speed` (Speed) | number | 0..100 | `AnimationPlayer.speed`, `:set_speed(value)` |
 | `animator` (Animator) | `enabled` (Enabled) | Boolean | — | `Animator.enabled`, `.enabled = value` |
 | `two_bone_ik` (Two Bone IK) | `weight` (Weight) | number | 0..1 | `TwoBoneIk.weight`, `.weight = value` |
+| `look_at` (Look At) | `weight` (Weight) | number | 0..1 | `LookAt.weight`, `.weight = value` |
 
 ## Actions
 

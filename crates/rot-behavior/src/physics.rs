@@ -2406,6 +2406,8 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
 
 #[path = "physics_force_volume.rs"]
 pub(crate) mod force_volume;
+#[path = "physics_ground.rs"]
+mod ground;
 #[path = "physics_net.rs"]
 mod net;
 #[path = "physics_one_way.rs"]

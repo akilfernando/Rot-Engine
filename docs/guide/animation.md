@@ -235,6 +235,58 @@ three bones themselves. Open the
 [Two Bone IK sample](../../examples/content/two-bone-ik/README.md) for a
 runner who keeps a hand on a swinging lever.
 
+### Plant feet on the ground
+
+Tick **Stick to Ground** on a foot's Two Bone IK to put the foot on the
+collider under it instead of on **Target**. In each tick a ray goes down
+from **Reach Up** above the animated foot to **Reach Down** below it, at the
+character's own ground height, and the foot lands on the first collider it
+meets. With **Match Rotation** on, the foot also tilts to the surface.
+
+- With no collider in reach, or in a scene without physics, the clip's foot
+  shows.
+- A foot the clip holds higher than **Lifted Above** over the character's
+  ground is left to swing, so a stride still lifts it.
+- The ray passes through the character's own colliders: those on the
+  character's top object (the highest one with an Animator, Character
+  Controller or Rigid Body) and on everything under it.
+- Pick the same **Hips** on both feet. Both feet's drops are found first,
+  the hips go down by the larger one, and then both legs bend. When only one
+  foot finds ground, the hips go down by that foot's drop and the other leg
+  keeps its clip pose, so it moves down with the hips.
+
+Like the bend, the planted feet show in Play; a stopped scene shows the
+clip's pose. The Look and Stand scene in the
+[Two Bone IK sample](../../examples/content/two-bone-ik/README.md) has a
+runner standing across a step and a ramp whose head follows a moving ball.
+
+## Turn a head toward a target
+
+Add **Look At** to a head (or any bone) so it turns toward an object while
+the clip plays, as Unity's Multi-Aim constraint does.
+
+1. Select the head bone and choose **Add Component → Look At**.
+2. Under **Target**, pick the object to look at.
+3. Set **Forward Axis** to the bone's own axis that points the way the face
+   points; the limits drawn in the Scene view show which way it is.
+4. **Left/Right Limit** and **Up/Down Limit** are how far the head may turn
+   from the clip's pose, in degrees. Outside them the head holds at the
+   limit. A target behind the head keeps the side it was turning toward
+   rather than flipping.
+5. **Turn Speed** is the most the turn may change per second, so the head
+   does not snap when the target jumps.
+6. **Parent Share** spreads part of the turn onto the parent bone, such as
+   the neck: 0.4 makes the neck turn 40% of the way and the head the rest.
+
+**Weight** 0, or no **Target**, shows the clip's head exactly. The turn is
+measured from the clip's pose in the parent's space, so a nod in the clip
+still shows. In each tick Look At runs after animation and before Two Bone
+IK. Selecting the bone draws its limits in the Scene view. The turn shows in
+Play; a stopped scene shows the clip's pose. Scripts read and set `weight`
+and `target` (see [the Look At API](../LUA-API.md#look-at)); they cannot
+move the head or the shared parent themselves. A save keeps the weight, the
+target and the turn reached.
+
 ## Share clips between characters
 
 A character can play another character's clips, as Unity's Humanoid

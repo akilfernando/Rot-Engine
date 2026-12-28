@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 123 open rows of size `user` in
+This covers all 124 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (105 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (106 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 348 minutes of checks plus
+  grouped so each project is opened once. About 352 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 123 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, D6, G13, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, D6, G13, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -784,6 +784,16 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/force-volumes
 - Do: 1. Press **Play** and watch the blue ball over the vent and the red ball in the slow patch. 2. Click in the Game view and press F; watch the crate. Press **Stop**. 3. Select **Updraft** and look at its box and arrow in the Scene view. In the Inspector's **Force Volume** card, halve the upward **Force** and play again. 4. Stop. Choose **Component → Add Component**, add a **Force Volume** to a new empty object, move it over the crate's path and set a sideways **Force**; play once more.
 - Works: The blue ball hovers and settles without bouncing forever; the red ball sinks slowly and never shoots back up. With the fan on the crate slides past the white mark. With half the force the ball rests lower or drops. Your own volume pushes the crate the way its arrow points.
 - Fault: A body jitters, is flung out, or keeps speeding up inside a volume; the arrow points one way and the push goes another; the fields are hard to understand from their labels and tips; or the box is hard to place in the Scene view.
+
+## AH. Two Bone IK copy (`~/rot-hands-on/two-bone-ik`, open `look-and-stand.scene.json`)
+
+In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/two-bone-ik ~/rot-hands-on/`.
+
+### AH1. Animation — Nobody has watched a head follow a target or feet settle on a step and a slope by eye (4 min)
+- Open: the copy. Needs an editor installed from main after P5B-252.
+- Do: 1. Select **Head** in the Hierarchy and look at the limit lines round it in the Scene view. 2. Press **Play** and watch the head as the ball moves from side to side. 3. Look at the feet: the left one is over **Step** and the right one over **Ramp**. 4. Press **Stop**. Select **LeftFoot**, untick **Stick to Ground** in its **Two Bone IK** card and play again. 5. Stop, and in the **Look At** card lower **Turn Speed** to 60 and play once more.
+- Works: The head turns smoothly toward the ball and stops at the ends of its limits without snapping or flipping; the neck turns a little with it. The left foot rests on the step and the right foot tilts to the slope, with the hips lowered so both reach. With **Stick to Ground** off that foot hangs where it was posed. At the lower speed the head lags behind the ball.
+- Fault: A head that snaps, shakes or turns the wrong way; a foot that sinks into the ground, floats or twists; knees that bend backwards; or labels and tips that do not tell you what a field does. The character stands with its arms out because the sample has no clip; that is expected.
 
 ## Decisions and things only you can supply
 

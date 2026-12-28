@@ -1207,6 +1207,7 @@ pub fn project_editor_keeping_lights(
                 | Component::CharacterController { .. }
                 | Component::Animator { .. }
                 | Component::TwoBoneIk(_)
+                | Component::LookAt(_)
                 | Component::Vehicle(_)
                 | Component::Skin { .. }
                 | Component::AudioSource(_)
