@@ -3366,6 +3366,9 @@ mod force_volume;
 #[path = "camera_culling_tests.rs"]
 mod camera_culling;
 
+#[path = "audio_motion_inspector_tests.rs"]
+mod audio_motion_inspector;
+
 #[path = "camera_follow_2d_tests.rs"]
 mod camera_follow_2d;
 

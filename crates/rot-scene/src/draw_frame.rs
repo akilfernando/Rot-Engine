@@ -224,6 +224,9 @@ pub struct SceneDrawFrame {
     /// Present when a Text in the Canvas sizes its rectangle.
     ui_fit: Option<Arc<crate::game_ui::fit::UiFitPlan>>,
     audio: Option<Arc<crate::component_audio::AudioFrame>>,
+    /// What the tick worked out from how sources and the listener moved;
+    /// present while a source uses it.
+    audio_motion: Option<Arc<crate::component_audio::AudioMotion>>,
     particles: Option<Arc<crate::particles::ParticleFrame>>,
     sprites: Option<Arc<crate::sprite::SpriteFrame>>,
     /// Meshes built from components, such as tilemaps.
@@ -264,6 +267,7 @@ impl SceneDrawFrame {
             ui: None,
             ui_fit: None,
             audio: None,
+            audio_motion: None,
             particles: None,
             sprites: None,
             meshes: Default::default(),
@@ -295,6 +299,7 @@ impl SceneDrawFrame {
             ui: None,
             ui_fit: None,
             audio: None,
+            audio_motion: None,
             particles: None,
             sprites: None,
             meshes: Default::default(),
@@ -411,6 +416,15 @@ impl SceneDrawFrame {
 
     pub fn audio(&self) -> Option<&Arc<crate::component_audio::AudioFrame>> {
         self.audio.as_ref()
+    }
+
+    /// What the tick worked out from how sources and the listener moved.
+    pub fn audio_motion(&self) -> Option<&Arc<crate::component_audio::AudioMotion>> {
+        self.audio_motion.as_ref()
+    }
+
+    pub fn set_audio_motion(&mut self, motion: Option<Arc<crate::component_audio::AudioMotion>>) {
+        self.audio_motion = motion;
     }
 
     fn with_audio(mut self, audio: Option<Arc<crate::component_audio::AudioFrame>>) -> Self {
@@ -1855,6 +1869,18 @@ impl ComponentDrawPlan {
     /// Whether the scene has a Camera Area, enabled or not.
     pub fn has_camera_areas(&self) -> bool {
         self.camera_areas
+    }
+
+    /// The object index of an enabled Audio Source, by its component ID.
+    pub fn audio_source_owner(&self, id: &str) -> Option<usize> {
+        self.audio.as_ref()?.source_owner(id)
+    }
+
+    /// The object index of each enabled Audio Listener, in Hierarchy order.
+    pub fn audio_listener_owners(&self) -> &[usize] {
+        self.audio
+            .as_ref()
+            .map_or(&[], |plan| plan.listener_owners())
     }
 
     /// The camera a Camera Area shows over every priority, if one does.

@@ -41,12 +41,15 @@ mod animation_tests;
 #[cfg(test)]
 mod assembly_gate_tests;
 mod audio;
+mod audio_motion;
 mod particles;
 mod sprite_animation;
 pub use particles::{ParticlePreview, PreviewColliders};
 pub use sprite_animation::{SpriteState, SpriteStates};
 mod source_audio;
 pub use source_audio::{AudioSourceSnapshot, SoundDurations};
+#[cfg(test)]
+mod audio_motion_tests;
 #[cfg(test)]
 mod audio_tests;
 pub use audio::{AudioBatch, AudioCue, MAX_AUDIO_REQUESTS_PER_STEP};

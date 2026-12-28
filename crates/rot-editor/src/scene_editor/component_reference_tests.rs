@@ -132,6 +132,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("clips", &[T::AudioClips]),
             f("pitch_variation", &[T::AudioPitchVariation]),
             f("volume_variation", &[T::AudioVolumeVariation]),
+            f("doppler", &[T::AudioDoppler]),
+            f("occlusion", &[T::AudioOcclusion]),
+            f("occlusion_layers", &[T::AudioBlockingLayers]),
         ],
     },
     Entry {
@@ -1141,6 +1144,9 @@ const SAMPLE_OBJECTS: &[(&str, &str)] = &[
     ("Director", "timeline/lift-and-door.scene.json"),
     ("Walker", "harbor-bell/harbor-bell.scene.json"),
     ("Boathouse", "harbor-bell/harbor-bell.scene.json"),
+    ("Motorboat", "harbor-bell/harbor-bell.scene.json"),
+    ("Radio", "harbor-bell/harbor-bell.scene.json"),
+    ("Sea Wall", "harbor-bell/harbor-bell.scene.json"),
 ];
 
 /// The sample scene that holds an object with this name, if the label is one.

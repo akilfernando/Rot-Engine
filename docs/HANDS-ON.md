@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 128 open rows of size `user` in
+This covers all 129 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (110 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (111 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 372 minutes of checks plus
+  grouped so each project is opened once. About 376 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 128 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, D6, E6, G13, G14, O2, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, D6, D7, E6, G13, G14, O2, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -212,6 +212,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: **This plays sound.** 1. Press **Play** and listen as the bell rings over the music. 2. Click in the Game view and press B to ring the bell again. 3. Press M, wait two seconds, and press M again. Press **Stop**. 4. Choose **Window → Audio Mixer**. In the **Snapshots** list choose **Apply** on each snapshot and watch the faders. 5. On the **Music** strip find **Duck**, raise how far it drops, and play again.
 - Works: The music dips under the bell without a click or a pump and comes back smoothly afterwards. M moves the whole mix between the two snapshots over about a second and a half. In Play the Music strip shows how far it is being held down. A larger drop is clearly quieter.
 - Fault: A click or a jump at the start or end of the dip, music that pumps with each bell stroke, a dip that comes back too soon or too late to sound natural, a snapshot change that jumps instead of fading, or Duck fields you cannot make sense of from their labels and tips.
+
+### D7. Audio — Nobody has listened to Harbor Bell's passing Motorboat or the Radio behind the Sea Wall; only offline renders were measured (4 min)
+- Open: the copy; take a fresh one if yours is older than P5B-258. Needs an editor installed from main after P5B-258. **This plays sound**: turn **Mute Audio** off in the Game view first.
+- Do: 1. Press **Play** and listen as **Motorboat** crosses behind the pier, more than once. 2. Listen to **Radio** as the Walker heads for the boathouse and passes the **Sea Wall**. 3. Press **Stop**. Select **Motorboat**, set **Doppler** to 0 in its **Audio Source** card and play again. 4. Stop. Select **Radio**, set **Occlusion** to 0 and play again.
+- Works: The motor sounds higher as the boat comes toward you and lower as it leaves, changing smoothly as it passes, with no chirp when the boat starts its run again. The radio is quiet and dull behind the wall and clears within a moment of the Walker rounding it, with no click. With **Doppler** at 0 the motor's pitch is steady; with **Occlusion** at 0 the radio is clear throughout.
+- Fault: A pitch that steps, warbles or chirps; a shift too small to hear or too large to believe; muffling that snaps on or off, or a radio that stays muffled in the open; or either effect changing how loud the rest of the mix is.
 
 ## E. 2D platformer copy (`~/rot-hands-on/platformer-2d`, open `platformer.scene.json`)
 

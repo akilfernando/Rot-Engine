@@ -2,7 +2,9 @@
 use rot_assets::ResolvedSound;
 use rot_scene::{
     audio_mixer::{AudioMixerState, SFX_BUS, UI_BUS},
-    component_audio::{AudioCommand, AudioFrame, AudioPose, SourceAction, SourceFade, Variation},
+    component_audio::{
+        AudioCommand, AudioFrame, AudioMotion, AudioPose, SourceAction, SourceFade, Variation,
+    },
     SceneDrawFrame,
 };
 use std::{
@@ -125,6 +127,8 @@ pub struct Output {
     monitor: BusMonitor,
     frame: Option<Arc<AudioFrame>>,
     listener: Option<AudioPose>,
+    /// The frame's shifts from motion, for a device opened later.
+    motion: Option<Arc<AudioMotion>>,
     values: BTreeMap<String, Values>,
     /// Plays held while their bus is paused, with what each picked and the
     /// fade in each starts with.
@@ -325,8 +329,10 @@ impl Output {
                 .retain(|id, _| next.is_some_and(|frame| frame.emitters.contains_key(id)));
             self.frame = next.cloned();
         }
+        self.motion = frame.audio_motion().cloned();
         if let Some(device) = &mut self.device {
             device.frame(next, self.listener);
+            device.set_motion(self.motion.as_ref());
         }
     }
 
@@ -415,6 +421,9 @@ impl Output {
             | SourceAction::FadeOut { .. }
             | SourceAction::FadeTo { .. }
             | SourceAction::PlayAt { .. } => {}
+            // The runtime keeps it; the shift arrives with each frame's
+            // `AudioMotion`.
+            SourceAction::SetDoppler(_) | SourceAction::SetOcclusion(_) => {}
             SourceAction::Stop => {
                 self.pending_plays.remove(id);
                 if let Some(device) = &mut self.device {
@@ -553,6 +562,7 @@ impl Output {
             }
             device.set_monitor(&self.monitor);
             device.frame(self.frame.as_ref(), self.listener);
+            device.set_motion(self.motion.as_ref());
             self.device = Some(device);
         }
         self.status = self

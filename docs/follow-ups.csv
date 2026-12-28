@@ -1079,3 +1079,10 @@ Cameras,not verified,"P5B-255 cost (about 214 us a tick for one camera on a 64-p
 2D,flaw,"Picking a frame in the Tile Palette also arms Paint Tiles, as any palette click does",P5B-256,small,open
 2D,not verified,"Animated tile cost figures are debug builds under load 16 to 30 on the Intel GPU; no release or quiet figure",P5B-256,small,open
 2D,not verified,"Two networked games show the same tile frame only as far as their game times agree; frame selection adds nothing to the net session and was not run over a network",P5B-256,small,open
+Audio,not verified,"Nobody has listened to Harbor Bell's passing Motorboat or the Radio behind the Sea Wall; only offline renders were measured",P5B-258,user,open
+Audio,flaw,"Raising Occlusion from 0 while a source plays has no effect until its next play, as its voice was built without a filter",P5B-258,small,open
+Audio,flaw,"The occlusion cutoff glides linearly in hertz, so muffling lands late in its 0.15 s and clearing early",P5B-258,small,open
+Audio,left out,Blocking Layers cannot be read or set from Lua; only the Inspector and MCP set them,P5B-258,small,open
+Audio,flaw,"A source's clip position counts at its authored rate, so a Doppler shift drifts it a little from what the voice plays",P5B-258,small,open
+Audio,not verified,"Play Check results with Doppler and Occlusion on were not compared; only the per-tick state hash was",P5B-258,small,open
+Audio,not verified,"P5B-258 figures (a drop of 12 dB and a 500 Hz cutoff at full Occlusion; 100 ms pitch glide; 32 rays a tick) are a helper's choice, not tuned by ear",P5B-258,small,open

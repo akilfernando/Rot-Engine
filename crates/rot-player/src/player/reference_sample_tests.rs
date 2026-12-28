@@ -2035,13 +2035,23 @@ fn render_harbor_with(
     audio: impl FnOnce(&mut rot_scene::audio_mixer::AudioMixerSettings),
     sound: bool,
 ) -> HarborRender {
+    render_harbor_edited(seconds, |_| {}, audio, sound)
+}
+
+/// [`render_harbor_with`] on the scene as `edit` leaves it.
+fn render_harbor_edited(
+    seconds: f64,
+    edit: impl FnOnce(&mut ComponentScene),
+    audio: impl FnOnce(&mut rot_scene::audio_mixer::AudioMixerSettings),
+    sound: bool,
+) -> HarborRender {
     use rot_app::audio::{Output, OutputStatus, OFFLINE_SAMPLE_RATE};
     let sounds = harbor_sounds();
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/harbor-bell");
     let mut settings = project_audio(&example).unwrap();
     audio(&mut settings);
     settings.validate().unwrap();
-    let mut run = play_with("harbor-bell", "harbor-bell.scene.json", |app| {
+    let mut run = play_edited("harbor-bell", "harbor-bell.scene.json", edit, |app| {
         app.set_sounds(sounds.clone());
         app.set_audio_settings(settings);
     });
@@ -2135,6 +2145,50 @@ fn harbor_bell_plays_the_same_ticks_with_or_without_its_duck_and_with_no_sound()
     assert!(differing > 0, "the Duck is heard");
     assert_eq!(ducked.states, plain.states, "the Duck changes no state");
     assert_eq!(ducked.states, silent.states, "nor does having no sound");
+    assert!(silent.samples.is_empty());
+}
+
+#[test]
+fn harbor_bell_plays_the_same_ticks_with_doppler_and_occlusion_on_or_off_and_with_no_sound() {
+    use rot_scene::component_scene::Component;
+    let mut found = (false, false);
+    let off = |scene: &mut ComponentScene| {
+        for component in scene.objects.iter_mut().flat_map(|o| &mut o.components) {
+            if let Component::AudioSource(source) = &mut component.kind {
+                source.doppler = 0.0;
+                source.occlusion = 0.0;
+            }
+        }
+    };
+    let check = |scene: &mut ComponentScene| {
+        for component in scene.objects.iter().flat_map(|o| &o.components) {
+            if let Component::AudioSource(source) = &component.kind {
+                found.0 |= source.doppler > 0.0;
+                found.1 |= source.occlusion > 0.0;
+            }
+        }
+    };
+    // Four seconds: the Motorboat passes the pier and the Walker rounds
+    // the Sea Wall.
+    let on = render_harbor_edited(4.0, check, |_| {}, true);
+    assert_eq!(found, (true, true), "the sample's Motorboat and Radio");
+    let plain = render_harbor_edited(4.0, off, |_| {}, true);
+    let silent = render_harbor_edited(4.0, |_| {}, |_| {}, false);
+    let differing = on
+        .samples
+        .iter()
+        .zip(&plain.samples)
+        .filter(|(a, b)| a.to_bits() != b.to_bits())
+        .count();
+    eprintln!(
+        "doppler and occlusion: {} ticks hashed, {differing} of {} samples differ with them on",
+        on.states.len(),
+        on.samples.len()
+    );
+    assert!(differing > 0, "both are heard");
+    assert_eq!(on.states, plain.states, "they change no state");
+    assert_eq!(on.states, silent.states, "nor does having no sound");
+    assert_eq!(on.commands, plain.commands, "nor any sound command");
     assert!(silent.samples.is_empty());
 }
 

@@ -2416,12 +2416,17 @@ pub(crate) mod one_way;
 pub(crate) mod overlap;
 #[path = "physics_ragdoll.rs"]
 pub(crate) mod ragdoll;
+#[path = "physics_sound.rs"]
+mod sound;
 #[path = "physics_vehicle.rs"]
 pub(crate) mod vehicle;
 #[path = "physics_water.rs"]
 mod water;
 pub(crate) use net::BodyVelocity;
 
+#[cfg(test)]
+#[path = "audio_occlusion_tests.rs"]
+mod audio_occlusion_tests;
 #[cfg(test)]
 #[path = "physics_material_tests.rs"]
 mod material_tests;

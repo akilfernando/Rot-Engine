@@ -34,7 +34,10 @@ use rot_scene::audio_mixer::{
 };
 use rot_scene::{
     audio_mixer::{AudioMixerState, BusFade, MASTER_BUS, UI_BUS},
-    component_audio::{AudioFrame, AudioPose, AudioSource, Variation},
+    component_audio::{
+        occlusion_cutoff, AudioFrame, AudioMotion, AudioPose, AudioSource, SourceMotion, Variation,
+        OCCLUSION_DECIBELS, OCCLUSION_EASE_SECONDS,
+    },
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -86,9 +89,11 @@ impl VoiceRequest {
         self.values.volume * self.variation.volume
     }
 
-    fn rate(&self) -> PlaybackRate {
+    /// The playback rate: the pitch with its pick and a Doppler shift,
+    /// held to 0.1..3.
+    fn rate(&self, doppler: f32) -> PlaybackRate {
         PlaybackRate(f64::from(
-            (self.values.pitch * self.variation.pitch).clamp(0.1, 3.0),
+            (self.values.pitch * self.variation.pitch * doppler).clamp(0.1, 3.0),
         ))
     }
 }
@@ -228,10 +233,10 @@ impl VoiceData {
         request: &VoiceRequest,
         gains: &VoiceGains,
         factor: &Arc<LevelControl>,
-        start: f64,
+        (start, doppler): (f64, f32),
         pan: Option<f32>,
     ) -> Result<GainedSound, AssetError> {
-        let rate = request.rate();
+        let rate = request.rate(doppler);
         let region = request.values.looping.then_some(Region::from(..));
         let sound = match self {
             Self::Static(data) => VoiceSound::Static(
@@ -287,14 +292,23 @@ impl VoiceGains {
     }
 }
 
+/// A voice's spatial path: its sub-track and the sound on it.
+type SpatialTrack = (SpatialTrackHandle, VoiceHandle);
+
 struct Voice {
     dry: VoiceHandle,
     data: VoiceData,
-    spatial: Option<(SpatialTrackHandle, VoiceHandle)>,
+    spatial: Option<SpatialTrack>,
     request: VoiceRequest,
     gains: VoiceGains,
     gain: f32,
     paused: bool,
+    /// The Doppler shift last sent to both paths.
+    doppler: f32,
+    /// The low-pass on the spatial path of a source with an Occlusion.
+    filter: Option<FilterHandle>,
+    /// The muffling last sent to the spatial path, 0 to 1.
+    occlusion: f32,
 }
 
 impl Voice {
@@ -341,6 +355,18 @@ const VOLUME_TWEEN: Tween = Tween {
 };
 const IMMEDIATE: Tween = Tween {
     duration: Duration::ZERO,
+    ..VOLUME_TWEEN
+};
+/// How long a voice takes to reach a new Doppler shift. Ticks send one
+/// about every 17 ms, so the rate glides instead of stepping.
+const DOPPLER_TWEEN: Tween = Tween {
+    duration: Duration::from_millis(100),
+    ..VOLUME_TWEEN
+};
+
+/// How a source's muffling eases in and out.
+const OCCLUSION_TWEEN: Tween = Tween {
+    duration: Duration::from_millis((OCCLUSION_EASE_SECONDS * 1000.0) as u64),
     ..VOLUME_TWEEN
 };
 
@@ -696,26 +722,34 @@ impl BusTrack {
         self.spatial_pages.last_mut()
     }
 
+    /// A voice's spatial path: its own sub-track, panned toward where it
+    /// is. A source with an Occlusion has a low-pass there, after the
+    /// sound and before the panning, and the track's volume lowers it;
+    /// `occlusion` is how muffled it starts. Others have no effect.
     fn play_spatial(
         &mut self,
         listener: &ListenerHandle,
         position: [f32; 3],
         sound: GainedSound,
-    ) -> Option<(SpatialTrackHandle, VoiceHandle)> {
+        occlusion: Option<f32>,
+    ) -> Option<(SpatialTrack, Option<FilterHandle>)> {
+        let mut builder = SpatialTrackBuilder::new()
+            .attenuation_function(None)
+            .sound_capacity(1)
+            .sub_track_capacity(0)
+            .spatialization_strength(1.0);
+        if let Some(occlusion) = occlusion {
+            builder = builder.volume(occlusion_decibels(occlusion));
+        }
+        let filter = occlusion.map(|occlusion| {
+            builder.add_effect(FilterBuilder::new().cutoff(f64::from(occlusion_cutoff(occlusion))))
+        });
         let mut track = self
             .spatial_page()?
-            .add_spatial_sub_track(
-                listener,
-                Vec3::from_array(position),
-                SpatialTrackBuilder::new()
-                    .attenuation_function(None)
-                    .sound_capacity(1)
-                    .sub_track_capacity(0)
-                    .spatialization_strength(1.0),
-            )
+            .add_spatial_sub_track(listener, Vec3::from_array(position), builder)
             .ok()?;
         let handle = track.play(sound).ok()?;
-        Some((track, handle))
+        Some(((track, handle), filter))
     }
 }
 
@@ -840,6 +874,8 @@ pub(super) struct Device<B: Backend = OutputStream> {
     listener: ListenerHandle,
     pose: Option<AudioPose>,
     frame: Option<Arc<AudioFrame>>,
+    /// The shifts the game worked out from motion, for sources that use them.
+    motion: Option<Arc<AudioMotion>>,
     clips: BTreeMap<String, Arc<StaticSoundData>>,
     voices: Vec<Voice>,
     buses: BTreeMap<String, BusTrack>,
@@ -930,6 +966,7 @@ impl<B: Backend> Device<B> {
             listener,
             pose: None,
             frame: None,
+            motion: None,
             clips: BTreeMap::new(),
             voices: Vec::with_capacity(MAX_ACTIVE_VOICES),
             buses: BTreeMap::new(),
@@ -1202,11 +1239,19 @@ impl<B: Backend> Device<B> {
                     &voice.request,
                     &voice.gains,
                     &voice.gains.wet,
-                    voice.dry.position(),
+                    (voice.dry.position(), voice.doppler),
                     None,
                 ) {
                     if let Some(bus) = self.buses.get_mut(&voice.request.bus) {
-                        voice.spatial = bus.play_spatial(&self.listener, position, sound);
+                        let motion = source_motion(&voice.request.route, self.motion.as_deref());
+                        let occlusion = motion.occludable.then_some(motion.occlusion);
+                        if let Some((spatial, filter)) =
+                            bus.play_spatial(&self.listener, position, sound, occlusion)
+                        {
+                            voice.spatial = Some(spatial);
+                            voice.filter = filter;
+                            voice.occlusion = motion.occlusion;
+                        }
                     }
                 }
                 if voice.paused {
@@ -1218,6 +1263,37 @@ impl<B: Backend> Device<B> {
             voice.refresh(frame, listener);
             true
         });
+    }
+
+    /// The shifts the game worked out from motion this tick. Each source
+    /// voice glides to its new playback rate; a voice of a source the table
+    /// leaves out plays at its own rate.
+    pub(super) fn set_motion(&mut self, motion: Option<&Arc<AudioMotion>>) {
+        let unchanged = match (self.motion.as_ref(), motion) {
+            (None, None) => true,
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+            _ => false,
+        };
+        if unchanged {
+            return;
+        }
+        self.motion = motion.cloned();
+        for voice in &mut self.voices {
+            let shift = source_motion(&voice.request.route, motion.map(AsRef::as_ref));
+            if shift.doppler != voice.doppler {
+                voice.doppler = shift.doppler;
+                let rate = voice.request.rate(shift.doppler);
+                voice.apply(|sound| sound.set_playback_rate(rate, DOPPLER_TWEEN));
+            }
+            if shift.occlusion != voice.occlusion {
+                if let (Some(filter), Some((track, _))) = (&mut voice.filter, &mut voice.spatial) {
+                    voice.occlusion = shift.occlusion;
+                    let cutoff = f64::from(occlusion_cutoff(shift.occlusion));
+                    filter.set_cutoff(cutoff, OCCLUSION_TWEEN);
+                    track.set_volume(occlusion_decibels(shift.occlusion), OCCLUSION_TWEEN);
+                }
+            }
+        }
     }
 
     /// Stop every voice except those of the sources in `kept`, which go on
@@ -1291,7 +1367,7 @@ impl<B: Backend> Device<B> {
                 voice.refresh(frame.as_deref(), listener);
             }
             if old.pitch != values.pitch {
-                let rate = voice.request.rate();
+                let rate = voice.request.rate(voice.doppler);
                 voice.apply(|sound| sound.set_playback_rate(rate, Tween::default()));
             }
             if old.looping != values.looping {
@@ -1366,21 +1442,27 @@ impl<B: Backend> Device<B> {
         };
         let level = if request.silent { 0.0 } else { request.level() };
         let gains = VoiceGains::new(level, dry, wet);
-        let start = request.start_position;
+        let motion = source_motion(&request.route, self.motion.as_deref());
+        let start = (request.start_position, motion.doppler);
         let Ok(dry_sound) = data.sound(&request, &gains, &gains.dry, start, pan) else {
             return OutputStatus::Unavailable;
         };
-        let mut spatial = if spatial_enabled(&request.route, self.frame.as_deref()) {
+        let spatial = if spatial_enabled(&request.route, self.frame.as_deref()) {
             let Ok(wet_sound) = data.sound(&request, &gains, &gains.wet, start, None) else {
                 return OutputStatus::Unavailable;
             };
-            let Some(voice) = bus.play_spatial(&self.listener, position, wet_sound) else {
+            let occlusion = motion.occludable.then_some(motion.occlusion);
+            let Some(voice) = bus.play_spatial(&self.listener, position, wet_sound, occlusion)
+            else {
                 return OutputStatus::VoiceLimit;
             };
             Some(voice)
         } else {
             None
         };
+        let (spatial, filter) =
+            spatial.map_or((None, None), |(spatial, filter)| (Some(spatial), filter));
+        let mut spatial = spatial;
         let dry_handle = match bus.track.play(dry_sound) {
             Ok(handle) => handle,
             Err(error) => {
@@ -1404,10 +1486,31 @@ impl<B: Backend> Device<B> {
             gain: request.level() * (wet + dry),
             gains,
             paused: false,
+            doppler: motion.doppler,
+            occlusion: if filter.is_some() {
+                motion.occlusion
+            } else {
+                0.0
+            },
+            filter,
             request,
         });
         OutputStatus::Ready
     }
+}
+
+/// What the game worked out from motion for a source's voice; none for a
+/// one-shot cue or a source the table leaves out.
+fn source_motion(route: &Route, motion: Option<&AudioMotion>) -> SourceMotion {
+    match (route, motion) {
+        (Route::Source(id), Some(motion)) => motion.sources.get(id).copied().unwrap_or_default(),
+        _ => SourceMotion::default(),
+    }
+}
+
+/// How far `occlusion`, 0 to 1, lowers a spatial path.
+fn occlusion_decibels(occlusion: f32) -> Decibels {
+    Decibels(OCCLUSION_DECIBELS * occlusion.clamp(0.0, 1.0))
 }
 
 fn spatial_enabled(route: &Route, frame: Option<&AudioFrame>) -> bool {
@@ -2233,4 +2336,7 @@ mod tests {
     mod duck;
 
     mod carry;
+
+    mod motion;
+    mod occlusion;
 }
