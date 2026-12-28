@@ -668,12 +668,15 @@ fn behavior_tree_graph_opens_from_the_card_and_stays_in_step_with_the_list() {
     }
     let start = steps(&editor);
     let labels = window.frame(&mut editor, vec![]);
+    // The card has an Add Node for each Selector and Sequence, the labels
+    // come in no fixed order, and the lowest button can sit below the
+    // window's edge: take the highest one, which is always in view.
     let add = labels
         .iter()
-        .rfind(|(label, _)| label == Text::BtAddNode.plain())
-        .unwrap()
-        .1
-        .center();
+        .filter(|(label, _)| label == Text::BtAddNode.plain())
+        .map(|(_, rect)| rect.center())
+        .min_by(|a, b| a.y.total_cmp(&b.y))
+        .unwrap();
     window.click(&mut editor, add);
     assert_eq!(steps(&editor), start + 1);
     editor.show_pane(Pane::BehaviorTree, false);
