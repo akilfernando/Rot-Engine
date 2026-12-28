@@ -1234,6 +1234,7 @@ impl ComponentScene {
                         color,
                         intensity,
                         kind,
+                        affects_layers,
                     } => Light {
                         name: None,
                         transform: Transform::default(),
@@ -1241,6 +1242,7 @@ impl ComponentScene {
                         color: *color,
                         intensity: *intensity,
                         kind: kind.clone(),
+                        affects_layers: *affects_layers,
                     }
                     .validate()?,
                     Component::Collider {
@@ -1608,6 +1610,7 @@ impl ComponentScene {
                             color: light.color,
                             intensity: light.intensity,
                             kind: light.kind.clone(),
+                            affects_layers: light.affects_layers,
                         },
                     }],
                 }));
@@ -2882,6 +2885,13 @@ pub enum Component {
         color: [f32; 3],
         intensity: f32,
         kind: LightKind,
+        /// Affects Layers: bit `n` lights objects on collision layer `n`.
+        /// Saved only when a layer is left out.
+        #[serde(
+            default = "crate::lighting::affects_all_layers",
+            skip_serializing_if = "crate::lighting::is_affects_all_layers"
+        )]
+        affects_layers: u32,
     },
     Collider {
         role: ColliderRole,
@@ -5074,6 +5084,7 @@ mod tests {
                     color: light.color,
                     intensity: light.intensity,
                     kind: light.kind,
+                    affects_layers: crate::AFFECTS_ALL_LAYERS,
                 }
             );
         }

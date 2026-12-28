@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 141 open rows of size `user` in
+This covers all 142 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (123 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (124 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 429 minutes of checks plus
+  grouped so each project is opened once. About 432 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 141 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, I5, K6, O2, O3, O4, T2, W2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, I5, K6, O2, O3, O4, T2, U3, W2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -750,6 +750,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot
 - Do: 1. Select **Beacon Cart** and set Position X to `-3.8`, `1.2`, `3.6` and `5.4` in turn (yard, doorway, furnace, east wall), looking at the cart each time. 2. Press **Play** and drive the cart from the yard to the east wall with A and D, then stop. 3. Select **Kiln Light Probe Volume**, read its card, hover its controls, and choose **Bake from Scene**. 4. Press Ctrl+Z.
 - Works: The cart's shaded side picks up the room's warm colour near the furnace and loses it toward the yard, changing smoothly with no jump as it moves. The card reads **Baked** before and after; the bake shows progress with **Cancel** and is one Ctrl+Z. Every control has a tip.
 - Fault: The light on the cart jumps at a position, the cart goes black or glows, the card says the file is missing or damaged, or the bake needs more than one Ctrl+Z. The driven screenshots showed only a slight change, because the sun lights the cart directly: say whether you can see the change at all, and whether the sample needs a darker room to show it.
+
+### U3. Lighting and shadows — Nobody has limited a light to a layer and looked at the result by hand (3 min)
+- Open: in a terminal `cp -r ~/Projects/rot_engine/examples/content/camera-looks ~/rot-hands-on/`, then open `split.scene.json`. Needs an editor installed from main after P5B-269.
+- Do: 1. Press **Play** and look at the left side of the green block, then at the floor beside it. Press **Stop**. 2. Select **Rim Light** and tick **Default** under **Affects Layers**. Look at the floor between the red and green blocks. 3. Undo. 4. Select **Sun** and untick **Marker**. Undo.
+- Works: At first the pale light reaches only the green block. With Default ticked a pool of light appears on the floor, and Undo takes it away. With Marker off for the Sun, the green block goes dark and its shadow leaves the floor.
+- Fault: Light on the floor before you tick Default, a green block that stays sunlit or keeps its shadow in step 4, or a change that shows only after something else moves. Thin dark stripes on the blocks' sides are known.
 
 ## V. Retarget copy (`~/rot-hands-on/retarget`, open `retarget.scene.json`)
 

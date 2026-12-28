@@ -667,6 +667,7 @@ impl SharedComponent {
                 color,
                 intensity,
                 kind,
+                ..
             } => light::Fields::new(*color, *intensity, kind)
                 .map(|fields| Properties::Light(Box::new(fields)))
                 .unwrap_or(Properties::EnabledOnly),
@@ -808,6 +809,7 @@ impl SharedComponent {
                     color,
                     intensity,
                     kind,
+                    ..
                 },
             ) => {
                 fields.observe(*color, *intensity, kind);
@@ -1282,6 +1284,7 @@ impl SharedComponent {
                     color,
                     intensity,
                     kind,
+                    ..
                 },
             ) => {
                 fields.write(color, intensity, kind)?;

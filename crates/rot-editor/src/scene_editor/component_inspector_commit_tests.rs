@@ -1480,6 +1480,7 @@ fn shared_spot_range_is_relative_saveable_and_atomic() {
                             softness: 0.0,
                         },
                     },
+                    affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                 },
             }];
         }
@@ -3362,6 +3363,9 @@ mod camera_area;
 
 #[path = "force_volume_tests.rs"]
 mod force_volume;
+
+#[path = "light_layers_tests.rs"]
+mod light_layers;
 
 #[path = "camera_culling_tests.rs"]
 mod camera_culling;

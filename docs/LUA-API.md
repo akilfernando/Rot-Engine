@@ -1418,6 +1418,8 @@ a call.
 | `Light.spot_angle` | A spot light's outer half-angle in degrees, or `nil` on other lights. |
 | `Light:set_range(range)` | Stages a range in `[0.1, 10000]` on a point or spot light. |
 | `Light:set_spot_angle(degrees)` | Stages a spot light's outer half-angle in `[1, 90]`; its inner angle is held below it. |
+| `Light.affects_layers` | Bit `n` is set while the light reaches objects on collision layer `n`; 4294967295 is every layer. |
+| `Light:set_affects_layers(layers)` | Stages the collision layers it lights and casts shadows from: a sequence of names, or a mask from `host.layer_mask`. `{}` or 0 lights nothing. |
 | `Light:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 A Foliage group's object controls all its placements. Use

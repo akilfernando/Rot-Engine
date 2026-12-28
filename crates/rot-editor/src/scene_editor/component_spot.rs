@@ -513,6 +513,7 @@ mod tests {
                     outer_degrees: 90.,
                     shadow: rot_scene::LocalShadow::default(),
                 },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         }];
         ComponentWorkspace::new(path.to_path_buf(), ComponentSession::new(scene).unwrap())
@@ -641,6 +642,7 @@ mod tests {
             kind: LightKind::Directional {
                 shadow: Default::default(),
             },
+            affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
         };
         let revision = editor.session.put_object(0, lamp.clone()).unwrap();
         editor.refresh();

@@ -53,12 +53,21 @@ impl ComponentWorkspace {
     pub(super) fn refresh_physics_settings(&mut self) -> Result<(), SceneError> {
         let observed = self.observed_physics()?;
         let physics = observed.physics_settings().map_err(SceneError::Invalid)?;
-        let relayer = physics.sorting_layers() != self.physics_settings.sorting_layers();
+        let relayer = self.view_reads_layer_change(&physics);
         self.physics_settings = physics;
         if relayer {
             self.refresh_view();
         }
         Ok(())
+    }
+
+    /// Whether the Scene view draws otherwise with these settings: 2D
+    /// layers in a new order, or lights and camera feeds that leave a
+    /// collision layer out while an object's layer may have gone.
+    fn view_reads_layer_change(&self, physics: &PhysicsSettings) -> bool {
+        physics.sorting_layers() != self.physics_settings.sorting_layers()
+            || (*physics != self.physics_settings
+                && rot_scene::camera_culling::needs_layers(self.session.scene()))
     }
 
     pub(super) fn accept_physics_settings(&mut self, physics: PhysicsSettings) {
@@ -69,10 +78,9 @@ impl ComponentWorkspace {
                 .or_else(|| self.assets.as_ref().map(rot_assets::AssetStore::revision)),
             physics.clone(),
         );
-        let relayer = physics.sorting_layers() != self.physics_settings.sorting_layers();
+        let relayer = self.view_reads_layer_change(&physics);
         self.physics_settings = physics;
         if relayer {
-            // The Scene view draws 2D layers in the new order.
             self.refresh_view();
         }
     }
@@ -549,7 +557,7 @@ mod tests {
     }
 
     #[test]
-    fn deleting_a_layer_clears_it_from_cameras_in_the_same_undo_step() {
+    fn deleting_a_layer_clears_it_from_cameras_and_lights_in_the_same_undo_step() {
         use rot_scene::component_scene::{CameraView, Component, ComponentInstance};
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("scene.json");
@@ -565,6 +573,17 @@ mod tests {
                 hidden_layers: 1 << 31 | 1,
             },
         });
+        let light = rot_scene::Light::point(None);
+        authored.objects[1].components.push(ComponentInstance {
+            id: "rim".into(),
+            enabled: true,
+            kind: Component::Light {
+                color: light.color,
+                intensity: light.intensity,
+                kind: light.kind,
+                affects_layers: !(1 << 31 | 1),
+            },
+        });
         authored.save_new(&path).unwrap();
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
@@ -574,6 +593,18 @@ mod tests {
                 .iter()
                 .find_map(|component| match component.kind {
                     Component::Camera { hidden_layers, .. } => Some(hidden_layers),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let affected = |editor: &ComponentWorkspace| {
+            editor.session.scene().objects[1]
+                .components
+                .iter()
+                .find_map(|component| match component.kind {
+                    Component::Light { affects_layers, .. } if component.id == "rim" => {
+                        Some(affects_layers)
+                    }
                     _ => None,
                 })
                 .unwrap()
@@ -593,6 +624,7 @@ mod tests {
         editor.remove_layer(&observed, &removal).unwrap();
         assert_eq!(editor.physics_settings.name(31), None);
         assert_eq!(hidden(&editor), 1, "the deleted layer's bit is cleared");
+        assert_eq!(affected(&editor), !1, "the light reaches that slot again");
         assert!(editor.session.is_dirty(), "the scene changed with it");
         assert_eq!(
             editor.session.history_label(true),
@@ -602,7 +634,66 @@ mod tests {
         assert!(editor.history_step(editor.session.revision(), true).is_ok());
         assert_eq!(editor.physics_settings.name(31), Some("Weapon"));
         assert_eq!(hidden(&editor), 1 << 31 | 1);
+        assert_eq!(affected(&editor), !(1 << 31 | 1));
         assert!(!editor.session.is_dirty());
+    }
+
+    #[test]
+    fn deleting_a_layer_a_light_still_reaches_redraws_its_objects_as_default() {
+        use rot_scene::component_scene::{Component, ComponentInstance};
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("scene.json");
+        let mut authored = scene();
+        let light = rot_scene::Light::point(None);
+        authored.objects[1].components.push(ComponentInstance {
+            id: "rim".into(),
+            enabled: true,
+            kind: Component::Light {
+                color: light.color,
+                intensity: light.intensity,
+                kind: light.kind,
+                // Every layer but Default.
+                affects_layers: !1,
+            },
+        });
+        authored.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let ctx = egui::Context::default();
+        editor.edit_layer_name(&ctx, 31, "Hero").unwrap();
+        let mut hero = editor.session.scene().objects[0].clone();
+        hero.set_layer_assignment(editor.physics_settings.assignment(31).unwrap());
+        let id = hero.id.clone();
+        editor
+            .session
+            .put_object(editor.session.revision(), hero)
+            .unwrap();
+        editor.refresh_view();
+        let layer = |editor: &ComponentWorkspace| {
+            let preview = editor.preview.as_ref().unwrap();
+            preview
+                .object_layers()
+                .expect("a light leaves Default out")
+                .layer_of(&id)
+        };
+        assert_eq!(layer(&editor), 31);
+
+        // The light reaches layer 31 already, so only the project changes.
+        let observed = editor.observed_physics().unwrap();
+        let removal = LayerRemoval {
+            layer: 31,
+            before: editor.physics_settings.clone(),
+            revision: editor.session.revision(),
+            count: Some(1),
+            scan: None,
+            focus_cancel: false,
+        };
+        let before = editor.session.scene().clone();
+        editor.remove_layer(&observed, &removal).unwrap();
+        assert_eq!(editor.session.scene(), &before);
+        assert_eq!(layer(&editor), 0, "the light stops reaching it at once");
+        assert!(editor.history_step(editor.session.revision(), true).is_ok());
+        assert_eq!(layer(&editor), 31, "and Undo lights it again");
     }
 
     #[test]

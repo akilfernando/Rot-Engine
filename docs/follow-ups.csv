@@ -1149,7 +1149,7 @@ Input,left out,Gamepad Labels and Gamepad Dead Zone cannot be set through MCP; b
 Input,left out,"Play Checks run with Neutral labels and no string table, so a script that branches on host.binding_prompt text can differ",P5B-265,small,open
 Input,left out,Prompts in a Text follow the main player; a Text cannot show gamepad slot 2's prompt without a script,P5B-265,small,open
 Game view and Play,flaw,"A key pressed while the game worker holds the input lock is refused as Busy and the Game view loses control until clicked; seen once in a loaded gate; a test pins no retry (P4-08b)",P5B-265,small,open
-Editor shell,flaw,Flaky under load: manual_script_starter_cancels_native_close_until_both_worker_and_recovery_finish failed once; its held recovery step gives up after 10 s,P5B-265,small,open
+Editor shell,flaw,Flaky under load: manual_script_starter_cancels_native_close_until_both_worker_and_recovery_finish did not wait for its held step to begin; now it does,P5B-265,small,done
 Save data,not verified,"Nobody has upgraded an old save, edited one, or played with a large save by hand",P5B-266,user,open
 Save data,not verified,"The save writer thread, its waits and the newer save format have not run on Windows; hosted CI is the only check there",P5B-266,small,open
 Save data,flaw,"Each host.save.set still copies and measures the whole slot during the tick, so changing a slot of several MiB takes long however it is written",P5B-266,package,open
@@ -1172,3 +1172,11 @@ Scripting,flaw,"A Collider added under a parent spawned in the same tick is size
 Scripting,left out,"Saves do not record added or removed components: a script saves what it needs and adds them again in on_load",P5B-268,small,open
 Physics,flaw,"A spawn, destroy or enabled change rebuilds physics and every touching pair gives on_collision_enter again; only add and remove carry pairs over",P5B-268,small,open
 Scripting,flaw,"One add or remove rebuilds the world as a spawn does: about 110 ms among 10,000 objects in a debug build, so a change every few ticks in a large scene stutters",P5B-268,package,open
+Lighting and shadows,left out,"Baked Lighting, Light Probes, Light Probe Volumes and Reflection Probes ignore a light's Affects Layers, so a bake can add its bounce to an object the light leaves out",P5B-269,package,open
+Lighting and shadows,left out,"Fog, the sky's sun disc and the Cascades debug view do not read a sun's Affects Layers",P5B-269,small,open
+Lighting and shadows,left out,Affects Layers is not in multi-select editing and Play Values does not show it; Apply to Scene does save a value a script set,P5B-269,small,open
+Lighting and shadows,left out,"A light still takes a place in the clusters (64 lights each) near objects it leaves out, and a Sun or shadow map is still fitted to casters it leaves out",P5B-269,small,open
+Lighting and shadows,flaw,"A change to only the fifth or later local light (colour, range, layers) does not tell TAA's still test or auto exposure that the picture changed; older than P5B-269",P5B-269,small,open
+Lighting and shadows,not verified,The many-lights scene cost of Affects Layers was timed only on Intel in a debug build under load 4-7 (median 4.52 ms before and after); not on NVIDIA or AMD,P5B-269,small,open
+Lighting and shadows,not verified,Nobody has limited a light to a layer and looked at the result by hand,P5B-269,user,open
+Lighting and shadows,flaw,"Block sides nearly edge-on to the sun show dark stripes in camera-looks split.scene.json (its sun sets low shadow biases); an editor from before P5B-269 shows the same",P5B-269,small,open

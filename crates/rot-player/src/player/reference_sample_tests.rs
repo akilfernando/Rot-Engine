@@ -1857,6 +1857,16 @@ fn camera_looks_sample_greys_the_right_view_and_keeps_the_left() {
     for block in ["red-block", "blue-block", "floor"] {
         assert!(!hides("right-camera", block) && !hides("left-camera", block));
     }
+    // Affects Layers: the rim light reaches only Marker, the sun every layer.
+    let lighting = frame.hierarchy().unwrap().lighting();
+    let reaches = |light: &str, object: &str| {
+        let affects = lighting.light(light).unwrap().affects_layers;
+        affects & 1 << layers.layer_of(object) != 0
+    };
+    assert!(reaches("rim-light-spot", "green-block") && reaches("sun-light", "green-block"));
+    for block in ["red-block", "blue-block", "floor"] {
+        assert!(!reaches("rim-light-spot", block) && reaches("sun-light", block));
+    }
 }
 
 #[test]

@@ -2646,6 +2646,7 @@ struct LightSlot {
     authored_range: Option<f32>,
     /// A spot light's outer half-angle.
     authored_spot_angle: Option<f32>,
+    authored_affects_layers: u32,
 }
 
 #[derive(Debug)]
@@ -2816,7 +2817,7 @@ impl ObjectLookup {
                         color,
                         intensity,
                         kind,
-                        ..
+                        affects_layers,
                     } => {
                         first_light_indices.entry(index).or_insert(lights.len());
                         light_indices.insert(component.id.clone(), lights.len());
@@ -2826,6 +2827,7 @@ impl ObjectLookup {
                             authored_enabled: component.enabled,
                             authored_intensity: *intensity,
                             authored_color: *color,
+                            authored_affects_layers: *affects_layers,
                             authored_range: match kind {
                                 rot_scene::LightKind::Directional { .. } => None,
                                 rot_scene::LightKind::Point { range, .. }
@@ -4605,6 +4607,15 @@ impl UserData for LightHandle {
                     .map(|angle| ov.and_then(|o| o.spot_angle).unwrap_or(angle))
             }))
         });
+        fields.add_field_method_get("affects_layers", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.index_in(&snapshot)?.map(|index| {
+                let light = &snapshot.lookup.lights[index];
+                let ov = snapshot.visual_overrides.lights.get(&light.id);
+                ov.and_then(|o| o.affects_layers)
+                    .unwrap_or(light.authored_affects_layers)
+            }))
+        });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -4697,6 +4708,28 @@ impl UserData for LightHandle {
                 .entry(handle.id.clone())
                 .or_default()
                 .spot_angle = Some(degrees as f32);
+            Ok(())
+        });
+        methods.add_method("set_affects_layers", |lua, handle, layers: Value| {
+            let snapshot = current_callback(lua)?;
+            handle.index_in(&snapshot)?.ok_or_else(|| {
+                mlua::Error::runtime(
+                    "set_affects_layers requires a Light from the current Play session",
+                )
+            })?;
+            let layers = read_layers(&snapshot, layers)?.ok_or_else(|| {
+                mlua::Error::runtime(
+                    "set_affects_layers requires layer names or a 32-bit layer mask",
+                )
+            })?;
+            snapshot.writes_dirty.set(true);
+            snapshot
+                .writes
+                .borrow_mut()
+                .lights
+                .entry(handle.id.clone())
+                .or_default()
+                .affects_layers = Some(layers);
             Ok(())
         });
         methods.add_method("set_enabled", |lua, handle, enabled: bool| {
@@ -6445,11 +6478,18 @@ fn query_layers(snapshot: &CallbackSnapshot, options: Option<&Table>) -> mlua::R
     };
     match options.raw_get("layers")? {
         Value::Nil => Ok(None),
+        layers => read_layers(snapshot, layers)?.map(Some).ok_or_else(|| {
+            mlua::Error::runtime("options.layers requires layer names or a 32-bit layer mask")
+        }),
+    }
+}
+
+/// Layer names or a mask as a script passes them; none for any other value.
+fn read_layers(snapshot: &CallbackSnapshot, layers: Value) -> mlua::Result<Option<u32>> {
+    match layers {
         Value::Table(names) => layer_mask(snapshot, names).map(Some),
-        Value::Integer(mask) if u32::try_from(mask).is_ok() => Ok(Some(mask as u32)),
-        _ => Err(mlua::Error::runtime(
-            "options.layers requires layer names or a 32-bit layer mask",
-        )),
+        Value::Integer(mask) => Ok(u32::try_from(mask).ok()),
+        _ => Ok(None),
     }
 }
 

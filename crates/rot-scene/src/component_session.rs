@@ -908,8 +908,9 @@ impl ComponentSession {
     }
 
     /// Write a project file that deletes collision layer `layer`, and clear
-    /// that layer from every Camera's Culling Layers in this scene, in one
-    /// Undo step. Without such a camera it is a project-only step.
+    /// that layer from every Camera's Culling Layers and every Light's left
+    /// out layers in this scene, in one Undo step. Without such a camera or
+    /// light it is a project-only step.
     pub fn remove_layer_with_project_file(
         &mut self,
         expected: u64,
@@ -928,13 +929,20 @@ impl ComponentSession {
                 let mut object = object.clone();
                 let mut cleared = false;
                 for component in &mut object.components {
-                    if let Component::Camera { hidden_layers, .. } = &mut component.kind {
-                        if let Some(kept) =
-                            crate::camera_culling::without_layer(*hidden_layers, layer)
-                        {
-                            *hidden_layers = kept;
-                            cleared = true;
+                    let (mask, kept) = match &mut component.kind {
+                        Component::Camera { hidden_layers, .. } => {
+                            let kept = crate::camera_culling::without_layer(*hidden_layers, layer);
+                            (hidden_layers, kept)
                         }
+                        Component::Light { affects_layers, .. } => {
+                            let kept = crate::camera_culling::with_layer(*affects_layers, layer);
+                            (affects_layers, kept)
+                        }
+                        _ => continue,
+                    };
+                    if let Some(kept) = kept {
+                        *mask = kept;
+                        cleared = true;
                     }
                 }
                 cleared.then_some(SceneChange::Replace { index, object })

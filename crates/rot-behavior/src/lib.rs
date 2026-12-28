@@ -737,7 +737,10 @@ impl Runtime {
                 for component in &mut object.components {
                     match &mut component.kind {
                         rot_scene::component_scene::Component::Light {
-                            color, intensity, ..
+                            color,
+                            intensity,
+                            affects_layers,
+                            ..
                         } => {
                             if let Some(ov) = overrides.lights.get(&component.id) {
                                 if let Some(value) = ov.intensity {
@@ -745,6 +748,9 @@ impl Runtime {
                                 }
                                 if let Some(rgb) = ov.color {
                                     *color = rgb;
+                                }
+                                if let Some(layers) = ov.affects_layers {
+                                    *affects_layers = layers;
                                 }
                                 if let Some(enabled) = ov.enabled {
                                     component.enabled = enabled;
@@ -2945,6 +2951,7 @@ mod input_tests {
                 color: [1.; 3],
                 intensity: 1.,
                 kind: rot_scene::Light::spot(None).kind,
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         });
         authored.objects[1].components.push(ComponentInstance {
@@ -3142,6 +3149,7 @@ mod input_tests {
                 color: [1.; 3],
                 intensity: 1.,
                 kind: rot_scene::Light::point(None).kind,
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         });
         let mut engine = Engine::new(Limits::default()).unwrap();
