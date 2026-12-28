@@ -158,6 +158,7 @@ impl ComponentWorkspace {
                         offset_min: [8.0, 0.0],
                         offset_max: [168.0, 0.0],
                         opacity: 1.0,
+                        ..UiRect::default()
                     };
                     let text = UiText {
                         text: Text::UiToggle.plain().into(),
@@ -188,6 +189,7 @@ impl ComponentWorkspace {
                         offset_min: [0.0; 2],
                         offset_max: [0.0; 2],
                         opacity: 1.0,
+                        ..UiRect::default()
                     };
                     let text = UiText {
                         text: Text::UiButton.plain().into(),
