@@ -69,6 +69,9 @@ mod particle_probe;
 mod particles;
 #[cfg(test)]
 mod pass_time_probe;
+mod pixel_size;
+#[cfg(test)]
+mod pixel_size_probe;
 mod post_extras;
 #[cfg(test)]
 mod post_extras_probe;
@@ -1600,6 +1603,22 @@ pub struct NavigationOptions {
     /// pixels, whatever its size on screen, and the image is scaled to fit.
     /// Render scale applies on top, as in a built game.
     pub fixed_resolution: Option<[u32; 2]>,
+    /// The fixed resolution is a project's Pixel Size: it is drawn at
+    /// exactly that size, whatever the render scale, and a view that is a
+    /// whole-number multiple of it shows it with no blending between pixels
+    /// (`pixel_size_layout` gives that view).
+    pub pixel_perfect: bool,
+}
+
+impl NavigationOptions {
+    /// The quality a view draws with: a Pixel Size ignores render scale.
+    fn drawn_quality(&self) -> rot_scene::quality::ResolvedQuality {
+        let mut quality = self.quality;
+        if self.pixel_perfect && self.fixed_resolution.is_some() {
+            quality.render_scale = rot_scene::quality::RenderScale::FULL;
+        }
+        quality
+    }
 }
 impl Default for NavigationOptions {
     fn default() -> Self {
@@ -1642,6 +1661,7 @@ impl Default for NavigationOptions {
             focusable: false,
             quality: Default::default(),
             fixed_resolution: None,
+            pixel_perfect: false,
         }
     }
 }
@@ -3919,10 +3939,11 @@ fn render_draw_scene_to(
             context: render_context.clone(),
             prepared: std::sync::atomic::AtomicBool::new(false),
             debug_lines: debug_lines::with_pieces(draw.debug_shapes),
-            quality: navigation.quality,
-            fixed_size: navigation
-                .fixed_resolution
-                .map(|size| fixed_draw_size(size, rect, draw_rect)),
+            quality: navigation.drawn_quality(),
+            fixed_size: navigation.fixed_resolution.map(|size| FixedSize {
+                size: fixed_draw_size(size, rect, draw_rect),
+                pixel_perfect: navigation.pixel_perfect,
+            }),
             shadow_distance: scene.shadow_distance,
             wind: foliage_wind::uniform(
                 draw.wind,
@@ -5245,6 +5266,24 @@ fn fixed_draw_size(size: [u32; 2], rect: egui::Rect, draw: egui::Rect) -> [u32; 
     ]
 }
 
+/// A fixed Game resolution for one scene image.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FixedSize {
+    size: [u32; 2],
+    /// A Pixel Size: read without blending when shown in whole steps.
+    pixel_perfect: bool,
+}
+
+/// Whether `drawn` physical pixels show `size` in whole-number steps: the
+/// same multiple of at least one on both axes.
+fn whole_multiple(drawn: [u32; 2], size: [u32; 2]) -> bool {
+    size.iter().all(|&edge| edge > 0)
+        && drawn[0].is_multiple_of(size[0])
+        && drawn[1].is_multiple_of(size[1])
+        && drawn[0] / size[0] == drawn[1] / size[1]
+        && drawn[0] >= size[0]
+}
+
 /// A fixed resolution through the same byte and edge limits as any other
 /// target: exactly as asked when it fits, otherwise the largest size that
 /// fits at the same ratio.
@@ -5275,6 +5314,8 @@ struct Target {
     size: [u32; 2],
     format: wgpu::TextureFormat,
     samples: u32,
+    /// The composite reads this image without blending between pixels.
+    nearest: bool,
 }
 
 impl Target {
@@ -5420,6 +5461,7 @@ pub use game_capture::{
     queue_game_capture, GameCaptureImage, GameCaptureInput, GameCaptureOverlay,
     GameCaptureOverlayLayout, GameCaptureWorld,
 };
+pub use pixel_size::{pixel_size_layout, PixelSizeLayout};
 pub use post_extras::{lookup_table, LookupProblem};
 use render_views::{Resources, ViewResources};
 pub use rot_scene::MAX_SCREEN_COLOR_BYTES;
@@ -6414,7 +6456,7 @@ struct SceneCallback {
     quality: rot_scene::quality::ResolvedQuality,
     /// The physical pixels a fixed Game resolution gives this scene image,
     /// in place of its size on screen.
-    fixed_size: Option<[u32; 2]>,
+    fixed_size: Option<FixedSize>,
     /// `host.debug` shapes with line pieces to draw over the scene.
     debug_lines: Option<Arc<rot_scene::debug_draw::DebugShapes>>,
     /// The scene's Shadow Distance in metres; None keeps the automatic reach.
@@ -6606,7 +6648,9 @@ impl SceneCallback {
         let max_edge = device.limits().max_texture_dimension_2d;
         let (requested_size, output_size) = match (exact_size, self.fixed_size) {
             (Some(size), _) => (size, size),
-            (None, Some(fixed)) => (fixed, fit_fixed_size(fixed, max_edge, samples, format)),
+            (None, Some(FixedSize { size: fixed, .. })) => {
+                (fixed, fit_fixed_size(fixed, max_edge, samples, format))
+            }
             (None, None) => (
                 [self.size.x, self.size.y].map(|dimension| {
                     (f64::from(dimension) * f64::from(screen.pixels_per_point))
@@ -6641,7 +6685,27 @@ impl SceneCallback {
             );
             return;
         }
-        let ready = view.resize(r, device, queue, size, format, samples, &self.context);
+        // A Pixel Size shown in whole steps reads each pixel unblended.
+        let nearest = exact_size.is_none()
+            && self.fixed_size.is_some_and(|fixed| {
+                fixed.pixel_perfect
+                    && whole_multiple(
+                        [self.size.x, self.size.y].map(|edge| {
+                            (f64::from(edge) * f64::from(screen.pixels_per_point)).round() as u32
+                        }),
+                        size,
+                    )
+            });
+        let ready = view.resize_sampled(
+            r,
+            device,
+            queue,
+            size,
+            format,
+            samples,
+            nearest,
+            &self.context,
+        );
         {
             let mut metrics = view.metrics.lock().expect("metrics lock");
             metrics.target_retiring_bytes = view.retiring_target.as_ref().map_or(0, |old| {
@@ -6771,7 +6835,8 @@ impl SceneCallback {
                 } else {
                     0.
                 },
-                0.,
+                // A Pixel Size in whole steps reads each drawn pixel once.
+                f32::from(u8::from(nearest)),
                 0.,
                 0.,
             ],

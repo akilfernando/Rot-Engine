@@ -26,7 +26,7 @@ struct Display {
     post_flags: vec4<f32>, // x: tonemapper (0 PBR Neutral, 1 ACES, 2 Reinhard, 3 None), y: bloom_intensity, z: ssao_enabled, w: fxaa_enabled
     grading_a: vec4<f32>,  // x: saturation, y: contrast, z: temperature, w: tint
     grading_b: vec4<f32>,  // x: vignette, y: inv_width, z: inv_height, w: debug_bypass (0 lit, 1 debug, 2 ao)
-    effect: vec4<f32>,     // x: seconds of game time for a screen color shader that takes them
+    effect: vec4<f32>,     // x: seconds of game time for a screen color shader that takes them, y: whole pixel steps
 };
 @group(0) @binding(2) var<uniform> display: Display;
 @group(0) @binding(3) var selection_mask: texture_2d<f32>;
@@ -188,7 +188,14 @@ fn selection_contour(uv: vec2<f32>, color: vec3<f32>, mask: f32) -> vec3<f32> {
     return mix(backed, rot_red, mask * near_edge);
 }
 
-fn displayed_color(uv: vec2<f32>) -> vec4<f32> {
+fn displayed_color(screen_uv: vec2<f32>) -> vec4<f32> {
+    // A Pixel Size shown in whole steps: every screen pixel of a drawn pixel
+    // reads that pixel's centre, so effects that sample around it agree.
+    var uv = screen_uv;
+    if display.effect.y > 0.5 {
+        let size = 1.0 / display.grading_b.yz;
+        uv = (floor(uv * size) + vec2<f32>(0.5)) / size;
+    }
     var rgb: vec3<f32>;
     if display.post_flags.w > 0.5 && display.parameters.x >= 0.5 {
         rgb = fxaa_color(uv);

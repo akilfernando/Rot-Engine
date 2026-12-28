@@ -1808,3 +1808,7 @@ mod tests {
 #[cfg(test)]
 #[path = "game_ui_opacity_tests.rs"]
 mod opacity_tests;
+
+#[cfg(test)]
+#[path = "game_ui_pixel_size_tests.rs"]
+mod pixel_size_tests;

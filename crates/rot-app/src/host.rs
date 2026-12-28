@@ -863,7 +863,29 @@ impl<A: Application> Host<A> {
             panel = panel.frame(egui::Frame::NONE);
         }
         let mut game_pointer_region = true;
+        let pixel_size = self.options.player_window.pixel_size();
         panel.show(root, |ui| {
+            // A Pixel Size draws the game in a whole-number multiple of it,
+            // centred, with black bars; the game, its UI and its pointer
+            // all use that picture.
+            let mut pixel_ui;
+            let pixel_layout = pixel_size.and_then(|size| {
+                rot_render::pixel_size_layout(ui.max_rect(), ctx.pixels_per_point(), size)
+            });
+            let ui = match pixel_layout {
+                Some(layout) => {
+                    ui.painter().rect_filled(ui.max_rect(), 0.0, egui::Color32::BLACK);
+                    pixel_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .id_salt("rot-pixel-size")
+                            .max_rect(layout.rect),
+                    );
+                    &mut pixel_ui
+                }
+                None => ui,
+            };
+            self.navigation.fixed_resolution = pixel_layout.and(pixel_size);
+            self.navigation.pixel_perfect = pixel_layout.is_some();
             if can_render {
                 if self.navigation.show_stats {
                     self.navigation.network = self.runtime.app().network_row();
@@ -883,9 +905,19 @@ impl<A: Application> Host<A> {
                         ui, app.content().scene(), selected.as_slice(), &mut self.navigation,
                     )
                 };
-                self.runtime.app_mut().game_screen_changed(
-                    rot_render::game_screen_pixels(surface.rect, ctx.pixels_per_point()),
-                );
+                // With a Pixel Size, scripts measure the screen and the
+                // pointer in its pixels.
+                let screen = rot_render::game_screen_pixels(surface.rect, ctx.pixels_per_point());
+                let fixed = self.navigation.fixed_resolution.filter(|_| screen.is_some());
+                self.runtime.app_mut().game_screen_changed(fixed.or(screen));
+                self.native_action_input.set_game_scale(fixed.and_then(|[width, height]| {
+                    surface.rect.is_positive().then(|| {
+                        egui::vec2(
+                            width as f32 / surface.rect.width(),
+                            height as f32 / surface.rect.height(),
+                        )
+                    })
+                }));
                 let content = self.runtime.app().content();
                 let draw = content.draw_frame();
                 let split = draw.has_screen_camera_outputs();

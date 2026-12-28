@@ -816,6 +816,9 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
                 "quality": manifest.player.effective_quality(),
                 "render_scale": manifest.player.resolved_quality().render_scale,
             });
+            if let Some(size) = manifest.player.pixel_size {
+                output["player_window"]["pixel_size"] = serde_json::json!(size);
+            }
         }
         println!(
             "{}",
