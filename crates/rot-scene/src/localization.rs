@@ -8,6 +8,7 @@ use std::{collections::BTreeMap, sync::Arc};
 pub mod format;
 pub mod language;
 pub mod plural;
+pub mod pseudo;
 pub use language::{
     validate_font_path, LanguageTag, LocalizationSettings, FONT_EXTENSIONS, MAX_FONTS,
 };

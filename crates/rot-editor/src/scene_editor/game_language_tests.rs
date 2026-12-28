@@ -267,3 +267,162 @@ fn play_starts_in_the_preview_language_over_the_saved_choice_and_saves_nothing()
         "en"
     );
 }
+
+const LONG: [&str; 3] = [
+    "[Pĺåý~~]",
+    "[Ŵéĺćömé,~~~~ {name}]",
+    "[{count, plural, =0 {Ńö ćöîńš ýéť~~~~~} one {# ćöîń~~} other {# ćöîńš~~~}}]",
+];
+
+#[test]
+fn test_long_text_lengthens_the_base_language_and_adds_no_column() {
+    let (dir, path) = sample();
+    let root = dir.path().canonicalize().unwrap();
+    let before = project_bytes(&root);
+    let mut editor = open(&path);
+    editor.set_preview_choice(PreviewChoice::LongText);
+    assert_eq!(editor.preview_languages(), ["en", "fr", "ja"]);
+    assert_eq!(editor.preview_language(), None);
+    // No fallback is set: the first column, which a run with no system
+    // languages starts in. Places and plural forms are kept.
+    assert_eq!(stopped(&mut editor), LONG);
+    assert_eq!(&*editor.preview_strings().unwrap().1, "en");
+    let inspected = editor.ai_command("session", "project_localization_inspect", &json!({}));
+    assert_eq!(inspected["result"]["languages"], json!(["en", "fr", "ja"]));
+    assert_eq!(inspected["result"]["preview_language"], Value::Null);
+    assert_eq!(inspected["result"]["preview_long_text"], true);
+    editor.set_preview_choice(PreviewChoice::ProjectStart);
+    assert_eq!(stopped(&mut editor), AUTHORED);
+    assert_eq!(project_bytes(&root), before);
+
+    // With a Fallback Language, that language is lengthened.
+    fs::write(
+        root.join(".rot-project.json"),
+        br#"{"player":{"title":"Menu","localization":{"fallback_language":"fr"}}}"#,
+    )
+    .unwrap();
+    let mut editor = open(&path);
+    editor.set_preview_choice(PreviewChoice::LongText);
+    assert_eq!(stopped(&mut editor)[0], "[Ĵöûéŕ~~]");
+    assert_eq!(&*editor.preview_strings().unwrap().1, "fr");
+}
+
+#[test]
+fn the_built_in_font_draws_every_letter_the_test_language_adds() {
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        ui.label("x");
+    });
+    output.textures_delta.clear();
+    let added: String = rot_scene::localization::pseudo::added_characters().collect();
+    assert!(added.chars().count() > 30);
+    for c in added.chars() {
+        let drawn = ctx.fonts_mut(|fonts| fonts.has_glyph(&egui::FontId::proportional(14.0), c));
+        assert!(drawn, "the built-in font lacks {c:?}");
+    }
+    // The check can fail: the font has no white square brackets.
+    let bracket =
+        ctx.fonts_mut(|fonts| fonts.has_glyph(&egui::FontId::proportional(14.0), '\u{27e6}'));
+    assert!(!bracket);
+}
+
+/// Start Play, wait for its first drawn tick, read the language and the
+/// shown Texts, then Stop.
+fn play_once(
+    editor: &mut ComponentWorkspace,
+    ctx: &egui::Context,
+    last_epoch: &mut u64,
+) -> (String, Vec<String>) {
+    let frame = |editor: &mut ComponentWorkspace| {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            editor.show_workspace(ui, false);
+        });
+        output.textures_delta.clear();
+    };
+    editor.command(Action::Play);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let (epoch, shown) = loop {
+        frame(editor);
+        let shown = editor
+            .runtime
+            .displayed_frame()
+            .filter(|frame| frame.tick > 0 && frame.key.reset_epoch > *last_epoch)
+            .and_then(|frame| {
+                let ui = frame.draw_frame.as_ref()?.ui()?;
+                let texts = texts(ui, &SHOWN);
+                // Values from the script's first callback are drawn.
+                (!texts[1].contains("{name}"))
+                    .then(|| (frame.key.reset_epoch, (ui.language.to_string(), texts)))
+            });
+        if let Some(shown) = shown {
+            break shown;
+        }
+        assert!(Instant::now() < deadline, "Play did not start");
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    *last_epoch = epoch;
+    editor.command(Action::Play);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        frame(editor);
+        let report =
+            editor.ai_command("scene", "behavior_runtime_inspect", &json!({}))["result"].clone();
+        if report["visible"] == false && report["busy"] == false {
+            break;
+        }
+        assert!(Instant::now() < deadline, "Play did not stop: {report}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    shown
+}
+
+#[test]
+fn play_in_test_long_text_fills_values_reports_the_base_language_and_saves_nothing() {
+    let (dir, path) = sample();
+    let root = dir.path().canonicalize().unwrap();
+    let store = rot_support::save_data::SaveStore::for_editor(&root).unwrap();
+    let mut saved = rot_support::save_data::SaveMap::new();
+    saved.insert("rot.settings".into(), json!({"language": "en"}));
+    store
+        .write("default", &store.load("default").unwrap().revision, &saved)
+        .unwrap();
+    let before = project_bytes(&root);
+
+    let mut editor = open(&path);
+    let ctx = egui::Context::default();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while editor.assets_loading() {
+        assert!(Instant::now() < deadline, "project assets did not load");
+        editor.poll_runtime(&ctx);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    editor.set_preview_choice(PreviewChoice::LongText);
+    let mut epoch = 0;
+    let (language, shown) = play_once(&mut editor, &ctx, &mut epoch);
+    assert_eq!(language, "en");
+    assert_eq!(shown, ["[Pĺåý~~]", "[Ŵéĺćömé,~~~~ Ada]", "[2 ćöîńš~~~]"]);
+    // The script read the base language and its lengthened string.
+    assert!(
+        editor
+            .console
+            .entries()
+            .any(|entry| entry.text.ends_with("language en: [Pĺåý~~]")),
+        "{:?}",
+        editor
+            .console
+            .entries()
+            .map(|entry| &entry.text)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(project_bytes(&root), before);
+    assert!(!fs::read_to_string(root.join("strings.csv"))
+        .unwrap()
+        .contains('['));
+
+    // Project Start plays the table as it is again.
+    editor.set_preview_choice(PreviewChoice::ProjectStart);
+    let (language, shown) = play_once(&mut editor, &ctx, &mut epoch);
+    assert_eq!(language, "en");
+    assert_eq!(shown, ["Play", "Welcome, Ada", "2 coins"]);
+    assert_eq!(project_bytes(&root), before);
+}

@@ -127,13 +127,13 @@ pub fn format<'a>(template: &'a str, values: &FormatValues, language: &str) -> F
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Selector {
+pub(super) enum Selector {
     Exact(i64),
     Category(PluralCategory),
 }
 
 #[derive(Debug, PartialEq)]
-enum Part<'a> {
+pub(super) enum Part<'a> {
     Text(Cow<'a, str>),
     Value(&'a str),
     /// `#` inside a plural form.
@@ -231,13 +231,13 @@ impl Output<'_> {
     }
 }
 
-struct Parser<'a> {
+pub(super) struct Parser<'a> {
     source: &'a str,
     position: usize,
 }
 
 impl<'a> Parser<'a> {
-    fn new(source: &'a str) -> Self {
+    pub(super) fn new(source: &'a str) -> Self {
         Self {
             source,
             position: 0,
@@ -270,7 +270,7 @@ impl<'a> Parser<'a> {
 
     /// Text and places up to the end, or, inside a plural form (`depth` above
     /// 0), up to the form's closing `}`, which is left for the caller.
-    fn message(&mut self, depth: usize) -> Result<Vec<Part<'a>>, String> {
+    pub(super) fn message(&mut self, depth: usize) -> Result<Vec<Part<'a>>, String> {
         let mut parts = Vec::new();
         let mut text = String::new();
         let mut start = self.position;

@@ -53,6 +53,17 @@ enum Tag {
 }
 
 impl Tag {
+    /// The tag a name in any case stands for.
+    fn named(name: &str) -> Option<Self> {
+        Some(match name.to_ascii_lowercase().as_str() {
+            "b" => Self::Bold,
+            "i" => Self::Italic,
+            "color" => Self::Color,
+            "size" => Self::Size,
+            _ => return None,
+        })
+    }
+
     fn name(self) -> &'static str {
         match self {
             Self::Bold => "b",
@@ -127,17 +138,11 @@ pub fn parse(text: &str) -> Result<Vec<UiRun>, UiRichError> {
                     Some((name, value)) => (name, Some(value)),
                     None => (body, None),
                 };
-                let tag = match name.to_ascii_lowercase().as_str() {
-                    "b" => Tag::Bold,
-                    "i" => Tag::Italic,
-                    "color" => Tag::Color,
-                    "size" => Tag::Size,
-                    _ => {
-                        return Err(UiRichError {
-                            at,
-                            reason: "an unknown tag; write &lt; for the character",
-                        })
-                    }
+                let Some(tag) = Tag::named(name) else {
+                    return Err(UiRichError {
+                        at,
+                        reason: "an unknown tag; write &lt; for the character",
+                    });
                 };
                 flush(&mut runs, &mut current, style);
                 if closing {
@@ -193,13 +198,8 @@ pub fn parse(text: &str) -> Result<Vec<UiRun>, UiRichError> {
                 rest = &rest[end + 1..];
             }
             '&' => {
-                let entity = [("&lt;", '<'), ("&gt;", '>'), ("&amp;", '&')]
-                    .into_iter()
-                    .find(|(entity, _)| {
-                        rest.get(..entity.len())
-                            .is_some_and(|start| start.eq_ignore_ascii_case(entity))
-                    });
-                let (length, written) = entity.map_or((1, '&'), |(entity, c)| (entity.len(), c));
+                let (length, written) =
+                    entity(rest).map_or((1, '&'), |(entity, c)| (entity.len(), c));
                 current.push(written);
                 chars += length;
                 rest = &rest[length..];
@@ -224,6 +224,31 @@ pub fn parse(text: &str) -> Result<Vec<UiRun>, UiRichError> {
     }
     flush(&mut runs, &mut current, style);
     Ok(runs)
+}
+
+/// The escape that starts `text`, and the character it writes.
+fn entity(text: &str) -> Option<(&'static str, char)> {
+    [("&lt;", '<'), ("&gt;", '>'), ("&amp;", '&')]
+        .into_iter()
+        .find(|(entity, _)| {
+            text.get(..entity.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(entity))
+        })
+}
+
+/// The length in bytes of the markup `text` starts with, if any: an escape
+/// such as `&lt;`, or a tag of a name this parser reads, through its `>`, or
+/// through the end of `text` when it has none (a place in a string can split
+/// a tag such as `<color={c}>`). Text that only rewrites letters skips these.
+pub fn markup_len(text: &str) -> Option<usize> {
+    if let Some((entity, _)) = entity(text) {
+        return Some(entity.len());
+    }
+    let inside = text.strip_prefix('<')?;
+    let inside = inside.strip_prefix('/').unwrap_or(inside);
+    let name_end = inside.find(['=', '>']).unwrap_or(inside.len());
+    Tag::named(&inside[..name_end])?;
+    Some(text.find('>').map_or(text.len(), |end| end + 1))
 }
 
 /// Text as a Rich Text draws it as typed: `&` and `<` written as `&amp;`

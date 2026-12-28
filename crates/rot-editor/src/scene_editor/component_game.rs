@@ -14,6 +14,7 @@ use std::sync::Arc;
 mod canvas_design;
 #[path = "game_language.rs"]
 mod language;
+pub(in crate::scene_editor) use language::PreviewChoice;
 
 type GamePreview = (u64, Result<SceneDrawFrame, rot_scene::SceneError>);
 
@@ -1042,7 +1043,7 @@ impl ComponentWorkspace {
         }
         let languages = self.preview_languages();
         let mut language = None;
-        let language_choice = self.preview_language().map(str::to_owned);
+        let language_choice = self.preview_choice().clone();
         let in_play = self.runtime.in_play_mode();
         let prefs = &mut self.workspace.prefs;
         let before = (
@@ -1083,7 +1084,7 @@ impl ComponentWorkspace {
                         response.request_focus();
                     }
                     editor_theme::paint_focus_ring(ui, &response);
-                    language = language::menu(ui, language_choice.as_deref(), &languages, !in_play);
+                    language = language::choice_menu(ui, &language_choice, &languages, !in_play);
                     let canvas = &mut self.game_view.canvas_design;
                     let edit = ui
                         .add_enabled(
@@ -1154,7 +1155,7 @@ impl ComponentWorkspace {
             })
             .response;
         if let Some(language) = language {
-            self.set_preview_language(language);
+            self.set_preview_choice(language);
         }
         let prefs = &mut self.workspace.prefs;
         if before.2 != prefs.mute_game_audio {

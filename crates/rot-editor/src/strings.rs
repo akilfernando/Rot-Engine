@@ -3738,6 +3738,8 @@ editor_text! {
     GameLanguage => "Language",
     GameLanguageHint => "Preview a language in the stopped Game view and the next Play",
     GameLanguageProjectStart => "Project Start",
+    GameLanguageLong => "Test: Long Text",
+    GameLanguageLongHint => "Fallback strings made longer and accented, to find clipped text",
     GameLanguageStopPlay => "Stop Play to change the preview language.",
     GameDebugDraw => "Debug Draw",
     GameDebugDrawHint => "Show the lines and shapes scripts draw with host.debug",

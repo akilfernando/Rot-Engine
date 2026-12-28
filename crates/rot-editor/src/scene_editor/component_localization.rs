@@ -238,6 +238,8 @@ impl ComponentWorkspace {
             "preview_language": self
                 .preview_language()
                 .filter(|choice| table.languages.iter().any(|name| name == choice)),
+            // Test: Long Text, which is not a column.
+            "preview_long_text": *self.preview_choice() == super::component_game::PreviewChoice::LongText,
         });
         if let Some(key) = key {
             let cells = table.rows.get(key).ok_or_else(|| {
