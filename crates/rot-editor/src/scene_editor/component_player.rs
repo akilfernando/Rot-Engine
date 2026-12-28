@@ -346,20 +346,11 @@ fn render_scale(ui: &mut egui::Ui, value: &mut Option<RenderScale>) {
     }
 }
 
-/// Whether any level draws the scene below full scale, which a Pixel Size
-/// does not use.
+/// Whether the level a game starts at draws the scene below full scale,
+/// which a Pixel Size does not use.
 fn scales_render(player: &PlayerWindow) -> bool {
-    use rot_scene::quality::{PlayerQuality as Level, QualityChoice};
     let settings = player.quality_settings();
-    [Level::Default, Level::Low, Level::Medium, Level::High]
-        .into_iter()
-        .any(|level| {
-            let choice = QualityChoice {
-                level,
-                render_scale: None,
-            };
-            !settings.resolve(choice).render_scale.is_full()
-        })
+    !settings.resolve(settings.start()).render_scale.is_full()
 }
 
 impl ComponentWorkspace {
@@ -610,6 +601,20 @@ mod tests {
     use super::*;
     use rot_scene::{component_scene::ComponentScene, Scene, Session};
     use serde_json::{json, Value};
+
+    #[test]
+    fn the_render_scale_warning_follows_the_starting_level() {
+        let player = |quality, render_scale| PlayerWindow {
+            quality,
+            render_scale,
+            ..PlayerWindow::default()
+        };
+        let half = rot_scene::quality::RenderScale::new(0.5).ok();
+        assert!(!scales_render(&player(None, None)));
+        assert!(scales_render(&player(None, half)));
+        assert!(scales_render(&player(Some(PlayerQuality::Low), None)));
+        assert!(!scales_render(&player(Some(PlayerQuality::High), None)));
+    }
 
     #[test]
     fn project_player_edit_is_guarded_and_shares_undo() {
