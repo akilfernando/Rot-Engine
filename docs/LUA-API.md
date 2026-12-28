@@ -691,6 +691,7 @@ survive restarting the game.
 | `host.save.restore(key)` | Put back the objects saved under `key`. Returns `false` when nothing is saved there. |
 | `host.save.on_upgrade(fn)` | Register `fn(slot, from_version)` to update saves from an older Save Version. See [Upgrading old saves](#upgrading-old-saves). |
 | `host.save.version(slot?)` | The Save Version a slot is at: the number in its file, or the project's for a new or upgraded slot. The default slot when no name is given. |
+| `host.save.flush()` | Wait up to 5 seconds until everything earlier ticks saved is on disk, and return whether it is. Changes made in this tick are not included. Returns `true` without save files, as in a Play Check. |
 | `host.save.edited(slot?)` | Whether a slot's file was changed outside the game, while **Notice Edited Saves** is on. See [Noticing edited saves](#noticing-edited-saves). |
 
 Values can be booleans, finite numbers, UTF-8 strings, or plain nested
@@ -699,8 +700,16 @@ starting at 1. Slot names use 1–64 ASCII letters, digits, hyphens or
 underscores. Names are case-insensitive and OS device names are reserved.
 Each slot can hold up to 16 MiB of serialized data.
 
-A callback can read its staged changes immediately. Accepted changes are
-written at the end of the tick and on quit. The engine reserves
+A callback can read its staged changes immediately. Accepted changes go
+to a writer thread at the end of the tick, so a large save on a slow disk
+does not hold the game up. A slot changed again before it is written is
+written once, with the latest contents. Quitting, stopping Play and loading
+another scene wait until everything is written. `host.save.flush()` waits
+too, for what earlier ticks saved: call it on a later tick than the change,
+for example before telling the player it is safe to switch off. It waits at
+most 5 seconds and returns whether all of it is on disk. Do not let the
+game's rules depend on the answer, since it comes from the disk. A write
+that fails is reported in the Console and tried again. The engine reserves
 `rot.settings` in the default slot for input binding overrides and mixer
 gains. Editor Play keeps its own save data under the project.
 
@@ -1269,6 +1278,7 @@ load return every renderer to its saved material.
 | `host.save.restore(key)` | Put the objects saved under `key` back; `false` when nothing is saved there. |
 | `host.save.on_upgrade(fn)` | Register `fn(slot, from_version)`, which updates a slot from an older Save Version before its first use. See [Upgrading old saves](#upgrading-old-saves). |
 | `host.save.version(slot?)` | The Save Version a slot is at. |
+| `host.save.flush()` | Wait up to 5 seconds for what earlier ticks saved to be on disk; `false` when some of it is not. |
 | `host.save.edited(slot?)` | Whether a slot's file was changed outside the game. See [Noticing edited saves](#noticing-edited-saves). |
 
 Keys and strings must be UTF-8. Save values can contain booleans, finite

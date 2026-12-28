@@ -1124,3 +1124,11 @@ Cameras,left out,"Confine To has no Scene view handles for the box, and cannot u
 Cameras,left out,"Fit Group does not change the Third Person Follow arm length or an orbit's distance; only a 2D follow's size and a Look At's field of view",P5B-262,small,open
 Cameras,flaw,"After host.save.restore a damped camera view eases from where it was, over about 2 seconds, instead of showing the saved view at once",P5B-262,small,open
 Cameras,left out,"There are no Scene view handles for a 2D follow's bounds or the Camera Area box; the bounds are drawn since P5B-262",P5B-206,small,open
+Save data,not verified,"Nobody has upgraded an old save, edited one, or played with a large save by hand",P5B-266,user,open
+Save data,not verified,"The save writer thread, its waits and the newer save format have not run on Windows; hosted CI is the only check there",P5B-266,small,open
+Save data,flaw,"Each host.save.set still copies and measures the whole slot during the tick, so changing a slot of several MiB takes long however it is written",P5B-266,package,open
+Save data,left out,"The edit check does not notice a removed check value, an older copy of a file put back, or two slot files swapped",P5B-266,small,open
+Save data,left out,"The edit check's key uses the project folder's name, as projects have no ID; a renamed project whose saves are carried over sees them as edited",P5B-266,small,open
+Save data,left out,"Play Checks and recorded checks run without save files, so they cannot test on_upgrade, edited or on_save_edited",P5B-266,package,open
+Save data,left out,"A game or editor killed by the system can lose saves still queued for the writer thread, normally only the last tick's",P5B-266,small,open
+Save data,left out,"Games built before Save Version treat a newer format save as damaged: they open an old .json.bak or start empty and set the file aside",P5B-266,small,open

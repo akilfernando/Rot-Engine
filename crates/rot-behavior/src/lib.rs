@@ -462,10 +462,32 @@ impl Runtime {
         self.scene_flow.request.is_some() || self.scene_flow.net.has_load()
     }
 
-    /// Publish only after the editor or player accepts this runtime or tick.
-    /// Returns warnings from recovery and write failures for the host console.
+    /// Hand changed save slots to the session's writer thread, without
+    /// waiting for the disk. Call it only after the editor or player accepts
+    /// this runtime or tick. Returns warnings from recovery and from writes
+    /// that failed since the last call, for the host console.
+    pub fn queue_saves(&self) -> Vec<String> {
+        self.scene_flow.queue_saves()
+    }
+
+    /// Like [`Self::queue_saves`], then wait until every write has ended:
+    /// for a scene change and the end of a run. `say` hears of a disk that
+    /// does not answer while this still waits.
+    pub fn finish_saves(&self, mut say: impl FnMut(String)) {
+        self.scene_flow.finish_saves(&mut say);
+    }
+
+    /// Wait for writes already handed over and hand over nothing: for a run
+    /// whose latest changes were not accepted.
+    pub fn settle_saves(&self, mut say: impl FnMut(String)) {
+        self.scene_flow.settle_saves(&mut say);
+    }
+
+    /// [`Self::finish_saves`], returning what it said.
     pub fn flush_saves(&self) -> Vec<String> {
-        self.scene_flow.flush_saves()
+        let mut warnings = Vec::new();
+        self.finish_saves(|warning| warnings.push(warning));
+        warnings
     }
 
     /// Network events for the next step, from the host's driver.

@@ -1,13 +1,15 @@
 //! Lua save namespaces and Play-session save transactions.
 use mlua::{Lua, Table, Value};
 use rot_support::save_data::{
-    slot_id, validate_size, LoadedSlot, Recovery, SaveMap, SaveStore, SlotRevision,
-    FIRST_SAVE_VERSION, MAX_SAVE_BYTES,
+    slot_id, validate_size, LoadedSlot, Recovery, SaveMap, SaveStore, FIRST_SAVE_VERSION,
+    MAX_SAVE_BYTES,
 };
+use rot_support::save_writer::{Follows, Outcome, SaveWriter, Work, LAST_WAIT, SLOW_WAIT};
 use serde_json::{Number, Value as Json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use crate::lua_component::{current_callback, read_only_table};
 use crate::lua_json::to_lua;
@@ -20,7 +22,10 @@ pub(super) const SETTINGS_KEY: &str = "rot.settings";
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct SaveSession {
-    pub(super) store: Option<SaveStore>,
+    store: Option<SaveStore>,
+    /// Shared by every copy of the session, so writes keep their order
+    /// across a scene change.
+    writer: Option<Arc<SaveWriter>>,
     slots: BTreeMap<String, SaveSlot>,
     warnings: Vec<String>,
 }
@@ -37,13 +42,42 @@ struct SaveSlot {
     /// The slot was read with an older version and nothing to upgrade it,
     /// or its upgrade failed: what was last said about it.
     upgrade_problem: Option<String>,
-    revision: SlotRevision,
+    /// What the slot's files hold before the next write.
+    follows: Follows,
+    /// Changed since the writer was last given the slot.
     dirty: bool,
     needs_quarantine: bool,
+    /// The ticket the writer has yet to answer for.
+    pending: Option<Pending>,
+    /// When the last write failed: it is tried again on the next change, at
+    /// every wait and after [`RETRY`].
+    failed_at: Option<Instant>,
     last_error: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct Pending {
+    ticket: u64,
+    quarantine: bool,
+}
+
+/// How long a slot that could not be written waits for another try.
+const RETRY: Duration = Duration::from_secs(1);
+/// How long `host.save.flush()` waits.
+const SCRIPT_WAIT: Duration = SLOW_WAIT;
+
+impl SaveSlot {
+    fn unwritten(&self) -> bool {
+        self.dirty || self.pending.is_some_and(|pending| !pending.quarantine)
+    }
+}
+
 impl SaveSession {
+    pub(super) fn open(&mut self, store: SaveStore) {
+        self.writer = Some(Arc::new(SaveWriter::new(store.clone())));
+        self.store = Some(store);
+    }
+
     /// The Save Version of the project; 1 without a store.
     pub(super) fn version(&self) -> u32 {
         self.store
@@ -114,7 +148,7 @@ impl SaveSession {
                     data: Arc::new(data),
                     version,
                     edited,
-                    revision,
+                    follows: Follows::Read(revision),
                     needs_quarantine,
                     ..SaveSlot::default()
                 })
@@ -144,22 +178,23 @@ impl SaveSession {
         names.extend(
             self.slots
                 .iter()
-                .filter(|(_, slot)| slot.dirty)
+                .filter(|(_, slot)| slot.unwritten())
                 .map(|(id, _)| id.clone()),
         );
         Ok(names)
     }
 
+    /// Take in what a tick changed. A slot is staged only while it differs
+    /// from what is committed, so a large one is not compared again here.
     pub(super) fn commit(&mut self, updates: SaveUpdates) {
         for (id, StagedSlot { data, version }) in updates {
             // Staging loaded this slot and pinned its revision even if it was new.
             let slot = self.slots.entry(id).or_default();
-            if slot.version != version || slot.data != data {
-                slot.data = data;
-                slot.version = version;
-                slot.dirty = true;
-                slot.last_error = None;
-            }
+            slot.data = data;
+            slot.version = version;
+            slot.dirty = true;
+            slot.failed_at = None;
+            slot.last_error = None;
         }
     }
 
@@ -184,8 +219,12 @@ impl SaveSession {
         if self.store.is_none() {
             return;
         }
-        let mut settings = self.settings();
+        let before = self.settings();
+        let mut settings = before.clone();
         update(&mut settings);
+        if settings == before {
+            return;
+        }
         // The engine's own settings are written at whatever version the slot
         // is at, so they never pass an old slot off as upgraded.
         let result = self.slot(DEFAULT_SLOT).map(|slot| {
@@ -215,39 +254,128 @@ impl SaveSession {
         }
     }
 
-    pub(super) fn flush(&mut self) -> Vec<String> {
-        let mut warnings = std::mem::take(&mut self.warnings);
-        let Some(store) = &self.store else {
-            return warnings;
-        };
-        for (name, slot) in self
-            .slots
-            .iter_mut()
-            .filter(|(_, slot)| slot.dirty || slot.needs_quarantine)
-        {
-            let result = if slot.dirty {
-                store.publish(name, &mut slot.revision, &slot.data, slot.version)
+    /// Give the writer every changed slot and take in what it has finished,
+    /// without waiting for the disk. Returns what the Console should say.
+    pub(super) fn queue(&mut self) -> Vec<String> {
+        self.collect();
+        self.submit(false);
+        std::mem::take(&mut self.warnings)
+    }
+
+    /// Write every changed slot, trying failed ones again, and wait until
+    /// nothing is queued.
+    pub(super) fn finish(&mut self, say: &mut dyn FnMut(String)) {
+        self.collect();
+        self.submit(true);
+        self.settle(say);
+    }
+
+    /// Wait until nothing is queued, giving the writer nothing new. A disk
+    /// that does not answer is named after [`SLOW_WAIT`] and left behind
+    /// after [`LAST_WAIT`].
+    pub(super) fn settle(&mut self, say: &mut dyn FnMut(String)) {
+        if let Some(writer) = &self.writer {
+            let left = if writer.given_up() {
+                writer.wait(Duration::ZERO)
             } else {
-                store
-                    .quarantine_empty(name, &slot.revision)
-                    .map(|revision| slot.revision = revision)
-            };
-            match result {
-                Ok(()) => {
-                    slot.dirty = false;
-                    slot.needs_quarantine = false;
-                    slot.last_error = None;
+                let slow = writer.wait(SLOW_WAIT);
+                for name in &slow {
+                    say(format!(
+                        "Save slot {name:?} is still being written. Waiting for the disk."
+                    ));
                 }
-                Err(error) => {
-                    let detail = error.to_string();
+                if slow.is_empty() {
+                    slow
+                } else {
+                    writer.wait(LAST_WAIT.saturating_sub(SLOW_WAIT))
+                }
+            };
+            for name in &left {
+                say(format!(
+                    "Save slot {name:?} may be lost: the disk did not answer for {} seconds.",
+                    LAST_WAIT.as_secs()
+                ));
+            }
+            if !left.is_empty() {
+                writer.give_up();
+            }
+        }
+        self.collect();
+        for warning in std::mem::take(&mut self.warnings) {
+            say(warning);
+        }
+    }
+
+    /// `host.save.flush()`: wait for what earlier ticks saved. Returns
+    /// whether all of it is on disk.
+    pub(super) fn wait_for_script(&mut self) -> bool {
+        if let Some(writer) = &self.writer {
+            writer.wait(SCRIPT_WAIT);
+        }
+        self.collect();
+        !self.slots.values().any(SaveSlot::unwritten)
+    }
+
+    fn submit(&mut self, retry: bool) {
+        let Some(writer) = &self.writer else {
+            return;
+        };
+        for (name, slot) in &mut self.slots {
+            let resting = slot.failed_at.is_some_and(|at| at.elapsed() < RETRY);
+            if !(slot.dirty || slot.needs_quarantine) || resting && !retry {
+                continue;
+            }
+            // A write sets damaged files aside itself.
+            let work = if slot.dirty {
+                Work::Write {
+                    data: Arc::clone(&slot.data),
+                    version: slot.version,
+                }
+            } else {
+                Work::Quarantine
+            };
+            let quarantine = !slot.dirty;
+            let ticket = writer.submit(name, std::mem::take(&mut slot.follows), work);
+            slot.follows = Follows::Ticket(ticket);
+            slot.pending = Some(Pending { ticket, quarantine });
+            slot.dirty = false;
+            slot.needs_quarantine = false;
+            slot.failed_at = None;
+        }
+    }
+
+    fn collect(&mut self) {
+        let Some(writer) = &self.writer else {
+            return;
+        };
+        for (name, slot) in &mut self.slots {
+            let Some(pending) = slot.pending else {
+                continue;
+            };
+            match writer.outcome(name, pending.ticket) {
+                Outcome::Waiting => {}
+                Outcome::Done => {
+                    slot.pending = None;
+                    if !slot.dirty {
+                        slot.last_error = None;
+                    }
+                }
+                Outcome::Failed(detail) => {
+                    slot.pending = None;
+                    if pending.quarantine {
+                        slot.needs_quarantine = true;
+                    } else {
+                        slot.dirty = true;
+                    }
+                    slot.failed_at = Some(Instant::now());
                     if slot.last_error.as_ref() != Some(&detail) {
-                        warnings.push(format!("Could not publish save slot {name:?}: {detail}."));
+                        self.warnings
+                            .push(format!("Could not publish save slot {name:?}: {detail}."));
                         slot.last_error = Some(detail);
                     }
                 }
             }
         }
-        warnings
     }
 }
 
@@ -298,6 +426,10 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
             let id = named_slot(name)?;
             current_callback(lua)?.scene.save_version(&id)
         })?,
+    )?;
+    table.raw_set(
+        "flush",
+        lua.create_function(|lua, ()| Ok(current_callback(lua)?.scene.wait_for_saves()))?,
     )?;
     table.raw_set(
         "edited",

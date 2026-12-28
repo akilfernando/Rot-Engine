@@ -85,8 +85,8 @@ fn play(rig: &mut Rig, editor: &mut ComponentWorkspace, expected: &str) -> Vec<S
     lines
 }
 
-#[test]
-fn editor_play_upgrades_a_save_and_notices_one_changed_by_hand() {
+/// A project with the scripted scene, open in an editor.
+fn open() -> (tempfile::TempDir, Rig, ComponentWorkspace) {
     let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     std::fs::create_dir_all(&tmp).unwrap();
     let project = tempfile::Builder::new()
@@ -105,6 +105,50 @@ fn editor_play_upgrades_a_save_and_notices_one_changed_by_hand() {
     };
     crate::editor_theme::configure(&rig.ctx);
     rig.until(&mut editor, |editor| !editor.assets_loading());
+    (project, rig, editor)
+}
+
+/// Stop, and closing the editor in Play, end only when the queue is empty.
+#[cfg(unix)]
+#[test]
+fn stopping_play_and_closing_the_editor_wait_for_the_last_write() {
+    for close in [false, true] {
+        let (project, mut rig, mut editor) = open();
+        let folder = project.path().join(".rot-cache/play-saves");
+        std::fs::create_dir_all(&folder).unwrap();
+        // The lock every write takes, as a disk that does not answer.
+        let held = std::fs::File::open(&folder).unwrap();
+        held.lock().unwrap();
+        let reset = runtime(&mut editor, "behavior_runtime_reset", json!({}));
+        rig.until(&mut editor, |editor| {
+            completed(editor, &reset) && shown(editor).is_some() && editor.runtime.in_play_mode()
+        });
+        let file = folder.join("default.json");
+        assert!(!file.exists());
+        if close {
+            std::thread::scope(|scope| {
+                scope.spawn(move || drop(held));
+                drop(editor);
+            });
+        } else {
+            runtime(&mut editor, "behavior_runtime_stop", json!({}));
+            for _ in 0..20 {
+                rig.frame(&mut editor);
+            }
+            assert!(!editor.runtime.play_save_data_idle());
+            drop(held);
+            rig.until(&mut editor, |editor| editor.runtime.play_save_data_idle());
+        }
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            r#"{"format":"rot-save","version":1,"data":{"coins":7}}"#
+        );
+    }
+}
+
+#[test]
+fn editor_play_upgrades_a_save_and_notices_one_changed_by_hand() {
+    let (project, mut rig, mut editor) = open();
     let file = project.path().join(".rot-cache/play-saves/default.json");
     let has = |lines: &[String], text: &str| lines.iter().any(|line| line.ends_with(text));
 

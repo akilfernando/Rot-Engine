@@ -174,7 +174,7 @@ impl SceneSession {
     /// Attach persistent storage to an accepted host Play session. The default
     /// stays in memory for tools that validate or prepare speculative scenes.
     pub fn with_save_store(mut self, store: SaveStore) -> Self {
-        Arc::make_mut(&mut self.saves).store = Some(store);
+        Arc::make_mut(&mut self.saves).open(store);
         self
     }
 
@@ -621,8 +621,16 @@ impl SceneFlow {
         }
     }
 
-    pub(super) fn flush_saves(&self) -> Vec<String> {
-        Arc::make_mut(&mut self.saves.borrow_mut()).flush()
+    pub(super) fn queue_saves(&self) -> Vec<String> {
+        Arc::make_mut(&mut self.saves.borrow_mut()).queue()
+    }
+
+    pub(super) fn finish_saves(&self, say: &mut dyn FnMut(String)) {
+        Arc::make_mut(&mut self.saves.borrow_mut()).finish(say);
+    }
+
+    pub(super) fn settle_saves(&self, say: &mut dyn FnMut(String)) {
+        Arc::make_mut(&mut self.saves.borrow_mut()).settle(say);
     }
 
     pub(super) fn commit_saves(&self, writes: SceneWrites) {
@@ -1052,6 +1060,10 @@ impl SceneCallback {
         Arc::make_mut(&mut saves)
             .slot_version(id)
             .map_err(mlua::Error::external)
+    }
+
+    pub(super) fn wait_for_saves(&self) -> bool {
+        Arc::make_mut(&mut self.saves.borrow_mut()).wait_for_script()
     }
 
     pub(super) fn save_edited(&self, id: &str) -> mlua::Result<bool> {

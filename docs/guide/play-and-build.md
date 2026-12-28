@@ -506,6 +506,11 @@ game keeps its saves in the current user's application data directory
 under the game's save directory name, so the game can be moved without
 losing progress. See the [Lua save API](../LUA-API.md#save-data).
 
+Saves are written on a thread of their own, so a large save does not hold
+up the game. Quitting, stopping Play and loading another scene wait until
+everything is written. If the disk does not answer, the Console says so
+after 5 seconds and the game or editor stops waiting after 30.
+
 ### Update saves from an older release
 
 When an update to your game stores progress differently, raise **Save

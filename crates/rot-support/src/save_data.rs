@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 pub const MAX_SAVE_BYTES: usize = 16 * 1024 * 1024;
 pub type SaveMap = serde_json::Map<String, serde_json::Value>;
@@ -113,6 +113,9 @@ pub struct SaveStore {
     editor: bool,
     rules: SaveRules,
     warned: Arc<Mutex<BTreeSet<String>>>,
+    /// Held while a file is replaced or read, never for longer: Windows does
+    /// not replace a file another thread has open.
+    files: Arc<Mutex<()>>,
     /// The next write fails between its backup and its slot.
     #[cfg(test)]
     fail_half_way: Arc<std::sync::atomic::AtomicBool>,
@@ -177,6 +180,7 @@ impl SaveStore {
             editor,
             rules: SaveRules::default(),
             warned: Arc::default(),
+            files: Arc::default(),
             #[cfg(test)]
             fail_half_way: Arc::default(),
         })
@@ -190,6 +194,18 @@ impl SaveStore {
 
     pub fn rules(&self) -> &SaveRules {
         &self.rules
+    }
+
+    fn files(&self) -> MutexGuard<'_, ()> {
+        self.files
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// Both files of a slot as one writer in this process left them.
+    fn read(&self, directory: &SaveDirectory, id: &str) -> io::Result<(SaveFile, SaveFile)> {
+        let _files = self.files();
+        read_pair(directory, id, &self.rules)
     }
 
     fn empty(&self) -> LoadedSlot {
@@ -208,7 +224,7 @@ impl SaveStore {
         let Some(directory) = SaveDirectory::open(&self.root, false)? else {
             return Ok(self.empty());
         };
-        let (primary, backup) = read_pair(&directory, &id, &self.rules)?;
+        let (primary, backup) = self.read(&directory, &id)?;
         let recovery = if primary.data.is_some() {
             None
         } else if backup.data.is_some() {
@@ -269,7 +285,7 @@ impl SaveStore {
         let directory = SaveDirectory::open(&self.root, true)?
             .ok_or_else(|| io::Error::from(ErrorKind::NotFound))?;
         let _lock = directory.lock()?;
-        let (primary, backup) = read_pair(&directory, &id, &self.rules)?;
+        let (primary, backup) = self.read(&directory, &id)?;
         if primary.revision != revision.primary || backup.revision != revision.backup {
             return Err(changed_since_loaded());
         }
@@ -287,7 +303,11 @@ impl SaveStore {
             directory.sync()?;
         }
         if primary.data.is_some() {
-            directory.prepare(&primary.bytes)?.publish(&backup_name)?;
+            let copy = directory.prepare(&primary.bytes)?;
+            {
+                let _files = self.files();
+                copy.publish(&backup_name)?;
+            }
             revision.backup = primary.revision;
             directory.sync()?;
         }
@@ -298,7 +318,10 @@ impl SaveStore {
         {
             return Err(io::Error::other("half way"));
         }
-        pending.publish(&primary_name)?;
+        {
+            let _files = self.files();
+            pending.publish(&primary_name)?;
+        }
         revision.primary = FileRevision::Present(Sha256::digest(&bytes).into());
         if primary.data.is_none() && backup.damaged() {
             directory.remove(&backup_name)?;
@@ -318,7 +341,7 @@ impl SaveStore {
             .filter_map(|name| file_slot_id(name))
             .collect::<BTreeSet<_>>()
         {
-            let (primary, backup) = read_pair(&directory, id, &self.rules)?;
+            let (primary, backup) = self.read(&directory, id)?;
             if primary.data.is_some() || backup.data.is_some() {
                 slots.insert(id.to_owned());
             }
@@ -338,7 +361,7 @@ impl SaveStore {
             return Ok(SlotRevision::default());
         };
         let _lock = directory.lock()?;
-        let (primary, backup) = read_pair(&directory, &id, &self.rules)?;
+        let (primary, backup) = self.read(&directory, &id)?;
         if primary.revision != expected.primary || backup.revision != expected.backup {
             return Err(changed_since_loaded());
         }
@@ -407,7 +430,7 @@ fn read_pair(
     ))
 }
 
-fn changed_since_loaded() -> io::Error {
+pub(crate) fn changed_since_loaded() -> io::Error {
     io::Error::new(
         ErrorKind::WouldBlock,
         "save slot changed since it was loaded",

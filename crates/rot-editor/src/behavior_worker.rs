@@ -601,6 +601,8 @@ impl Shared {
 
 struct Shared {
     epoch: AtomicU64,
+    /// Play may have saves to write, which closing the editor waits for.
+    saves_open: AtomicBool,
     cancel: Arc<AtomicBool>,
     shutdown: AtomicBool,
     input_epoch: AtomicU64,
@@ -741,6 +743,8 @@ pub(super) struct Worker {
     boundary_sent: Cell<bool>,
     #[cfg_attr(not(test), allow(dead_code))]
     thread: Option<JoinHandle<()>>,
+    /// Disconnects when the thread ends.
+    ended: Receiver<()>,
 }
 impl Worker {
     pub(super) fn configure_physics_debug(&self, epoch: u64) {
@@ -805,6 +809,7 @@ impl Worker {
         let (replies, events) = mpsc::sync_channel(EVENT_CAPACITY);
         let shared = Arc::new(Shared {
             epoch: AtomicU64::new(0),
+            saves_open: AtomicBool::new(false),
             cancel: Arc::new(AtomicBool::new(false)),
             shutdown: AtomicBool::new(false),
             input_epoch: AtomicU64::new(0),
@@ -860,9 +865,13 @@ impl Worker {
             hud_gate: Mutex::new(None),
         });
         let state = shared.clone();
+        let (running, ended) = mpsc::sync_channel::<()>(0);
         let thread = thread::Builder::new()
             .name("rot-behavior".into())
-            .spawn(move || run(limits, state, ordinary, priority, wakes, replies, repaint))
+            .spawn(move || {
+                let _running = running;
+                run(limits, state, ordinary, priority, wakes, replies, repaint);
+            })
             .map_err(|e| e.to_string())?;
         Ok(Self {
             commands: Some(commands),
@@ -873,6 +882,7 @@ impl Worker {
             current: RunKey::default(),
             boundary_sent: Cell::new(false),
             thread: Some(thread),
+            ended,
         })
     }
     /// Publish identity BEFORE cancellation. All subsequent requests use the returned
@@ -1653,7 +1663,16 @@ impl Drop for Worker {
         self.commands = None;
         self.controls = None;
         self.wake = None;
+        // The process may end next, so wait for the last saves. The thread
+        // says so and gives up by itself when the disk does not answer.
+        if self.shared.saves_open.load(Ordering::SeqCst) {
+            let limit = rot_support::save_writer::LAST_WAIT + Duration::from_secs(5);
+            let _ = self.ended.recv_timeout(limit);
+        }
     }
+}
+fn warn_save(warning: String) {
+    log::warn!(target: "Save", "{warning}");
 }
 struct Execution {
     engine: Option<Engine>,
@@ -1794,13 +1813,23 @@ impl Execution {
         *slot = Some((key, report));
     }
 
-    fn flush_saves(&self) {
+    /// Hand an accepted tick's saves to the writer thread.
+    fn queue_saves(&self) {
         if self.saves_cancelled {
             return;
         }
         if let Some(runtime) = &self.runtime {
-            for warning in runtime.flush_saves() {
-                log::warn!(target: "Save", "{warning}");
+            runtime.queue_saves().into_iter().for_each(warn_save);
+        }
+    }
+
+    /// Wait until every accepted save is written.
+    fn finish_saves(&self) {
+        if let Some(runtime) = &self.runtime {
+            if self.saves_cancelled {
+                runtime.settle_saves(warn_save);
+            } else {
+                runtime.finish_saves(warn_save);
             }
         }
     }
@@ -1873,7 +1902,7 @@ impl Execution {
                 }
             }
         }
-        self.flush_saves();
+        self.finish_saves();
         Some(StopOutput {
             logs: output.0,
             diagnostic: output.1,
@@ -1922,7 +1951,9 @@ impl Execution {
         let _ = shared.revoke_input(true);
         self.playing = false;
         self.due = None;
+        self.finish_saves();
         self.runtime = None;
+        shared.saves_open.store(false, Ordering::SeqCst);
         self.net = Default::default();
         self.teardown_logs.clear();
         self.start_transition = None;
@@ -1974,7 +2005,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
         return;
     }
     execution.publish_script_logs(shared, info.key);
-    execution.flush_saves();
+    execution.queue_saves();
     execution.publish_net();
     execution.record_window_request(info.key);
     let runtime = execution
@@ -2171,6 +2202,8 @@ fn prepare_reset_engine(
 ) -> std::ops::ControlFlow<Option<Event>, (Engine, bool)> {
     use std::ops::ControlFlow::{Break, Continue};
     let _ = shared.revoke_input(true);
+    // The next run reads the files this one leaves.
+    execution.finish_saves();
     execution.start_transition = None;
     execution.recording = None;
     execution.play_scenes = None;
@@ -2492,6 +2525,7 @@ fn process(
                 .map_or_else(
                     || rot_behavior::SceneSession::new(Vec::new(), scene.id.clone()),
                     |scenes| {
+                        shared.saves_open.store(true, Ordering::SeqCst);
                         let session = rot_behavior::SceneSession::new(
                             scenes.entries.clone(),
                             scenes.initial_file.clone(),
@@ -3576,7 +3610,7 @@ fn run(
     loop {
         if shared.shutdown.load(Ordering::SeqCst) {
             let _ = execution.finish_play();
-            execution.flush_saves();
+            execution.finish_saves();
             break;
         }
         // A memory snapshot is read only when the Profiler asks for one.

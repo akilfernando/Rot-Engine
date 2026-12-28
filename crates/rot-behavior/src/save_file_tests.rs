@@ -545,6 +545,174 @@ fn a_save_with_no_check_value_is_not_edited_and_gets_one_when_written() {
     assert_eq!(play.messages(), ["edited default true", "coins 3 true"]);
 }
 
+/// Holds the lock every write takes, as a disk that does not answer would.
+#[cfg(unix)]
+fn hold(saves: &Saves) -> std::fs::File {
+    std::fs::create_dir_all(saves.path("")).unwrap();
+    let lock = std::fs::File::open(saves.path("")).unwrap();
+    lock.lock().unwrap();
+    lock
+}
+
+const COUNTING: &str = r#"
+local tick = 0
+return { on_update = function(_, _, _, h)
+    tick = tick + 1
+    h.save.set("n", tick)
+    h.save.slot("b").set("n", tick * 2)
+end }"#;
+
+#[cfg(unix)]
+#[test]
+fn ticks_go_on_while_the_disk_is_busy_and_the_last_value_lands() {
+    let saves = Saves::new();
+    let held = hold(&saves);
+    let mut play = saves.start(COUNTING).unwrap();
+    for _ in 0..50 {
+        play.step().unwrap();
+        assert!(play.runtime.queue_saves().is_empty());
+    }
+    // Every tick is done and nothing is written.
+    assert!(!saves.path("default.json").exists());
+    drop(held);
+    assert!(play.flush().is_empty());
+    assert_eq!(
+        saves.read("default.json"),
+        r#"{"format":"rot-save","version":1,"data":{"n":50}}"#
+    );
+    assert_eq!(
+        saves.read("b.json"),
+        r#"{"format":"rot-save","version":1,"data":{"n":100}}"#
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_that_ends_with_writes_queued_loses_nothing() {
+    for end_with_drop in [false, true] {
+        let saves = Saves::new();
+        let held = hold(&saves);
+        let mut play = saves.start(COUNTING).unwrap();
+        for _ in 0..3 {
+            play.step().unwrap();
+            play.runtime.queue_saves();
+        }
+        std::thread::scope(|scope| {
+            scope.spawn(move || drop(held));
+            if end_with_drop {
+                drop(play);
+            } else {
+                // A run whose last tick was refused writes what came before.
+                play.runtime.settle_saves(|warning| panic!("{warning}"));
+                assert!(saves.read("default.json").contains(r#""n":3"#));
+                drop(play);
+            }
+        });
+        assert!(saves.read("default.json").contains(r#""n":3"#));
+        assert!(saves.read("b.json").contains(r#""n":6"#));
+    }
+}
+
+#[test]
+fn a_scene_change_carries_the_queue_on_in_order() {
+    let saves = Saves::new();
+    let mut play = saves.start(COUNTING).unwrap();
+    for round in 0..4 {
+        for _ in 0..3 {
+            play.step().unwrap();
+            assert!(play.runtime.queue_saves().is_empty());
+        }
+        let session = play.runtime.scene_session_for("saves".into());
+        let script = COUNTING.replace("local tick = 0", &format!("local tick = {}", round * 10));
+        play.runtime = play
+            .engine
+            .reset_component_with_session(&scene(&script), 0, false, session)
+            .unwrap();
+    }
+    play.step().unwrap();
+    assert!(play.flush().is_empty());
+    assert!(saves.read("default.json").contains(r#""n":31"#));
+    assert!(saves.read("b.json").contains(r#""n":62"#));
+}
+
+#[test]
+fn a_failed_write_is_reported_on_a_later_tick_and_tried_again_on_the_next_change() {
+    let saves = Saves::new();
+    let mut play = saves
+        .start(
+            r#"local tick = 0
+            return { on_update = function(_, _, _, h)
+                tick = tick + 1
+                if tick ~= 2 then h.save.set("n", tick) end
+                h.log(tostring(h.save.flush()))
+            end }"#,
+        )
+        .unwrap();
+    // A file stands where the game's folder should be.
+    std::fs::write(saves.base.join("Game"), "in the way").unwrap();
+    play.step().unwrap();
+    // Nothing was saved before this tick, and its own save is not in yet.
+    assert_eq!(play.messages(), ["true"]);
+    assert!(play.runtime.queue_saves().is_empty());
+    play.step().unwrap();
+    assert_eq!(play.messages(), ["false"]);
+    let warnings = play.runtime.queue_saves();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with(r#"Could not publish save slot "default": "#),
+        "{warnings:?}"
+    );
+    std::fs::remove_file(saves.base.join("Game")).unwrap();
+    play.step().unwrap();
+    assert!(play.runtime.queue_saves().is_empty());
+    play.step().unwrap();
+    assert_eq!(play.messages(), ["true"]);
+    // `flush` waited: tick 3's change is on disk before tick 4 is accepted.
+    assert_eq!(
+        saves.read("default.json"),
+        r#"{"format":"rot-save","version":1,"data":{"n":3}}"#
+    );
+    assert!(play.flush().is_empty());
+    assert!(saves.read("default.json").contains(r#""n":4"#));
+}
+
+#[test]
+fn a_failed_slot_nothing_changes_is_tried_again_at_the_end() {
+    let saves = Saves::new();
+    let mut play = saves
+        .start(r#"return { on_start = function(_, _, h) h.save.set("n", 1) end }"#)
+        .unwrap();
+    std::fs::write(saves.base.join("Game"), "in the way").unwrap();
+    assert_eq!(play.flush().len(), 1);
+    assert!(play.flush().is_empty(), "the same failure is said once");
+    std::fs::remove_file(saves.base.join("Game")).unwrap();
+    play.step().unwrap();
+    assert!(play.flush().is_empty());
+    assert!(saves.read("default.json").contains(r#""n":1"#));
+}
+
+#[test]
+fn a_damaged_slot_is_set_aside_by_the_writer_and_then_written() {
+    let saves = Saves::new();
+    saves.put("default.json", "{ damaged");
+    let mut play = saves.start(COUNTING).unwrap();
+    let warnings = play.flush();
+    assert_eq!(
+        warnings,
+        [r#"Save slot "default" started empty and retained the damaged files."#]
+    );
+    assert!(!saves.path("default.json").exists());
+    play.step().unwrap();
+    assert!(play.flush().is_empty());
+    assert!(saves.read("default.json").contains(r#""n":1"#));
+    let kept = std::fs::read_dir(saves.path(""))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.to_string_lossy().contains(".rot-save-damaged-"))
+        .unwrap();
+    assert_eq!(std::fs::read(kept).unwrap(), b"{ damaged");
+}
+
 /// Tick time with a 4 MiB slot changed every tick. Figures only: run with
 /// `--ignored --nocapture`.
 #[test]
@@ -585,7 +753,7 @@ fn bench_tick_with_a_large_save() {
         let started = std::time::Instant::now();
         engine.step(&mut runtime).unwrap();
         let stepped = std::time::Instant::now();
-        assert!(runtime.flush_saves().is_empty());
+        assert!(runtime.queue_saves().is_empty());
         step.push(stepped - started);
         publish.push(stepped.elapsed());
         std::thread::sleep(std::time::Duration::from_millis(10));
