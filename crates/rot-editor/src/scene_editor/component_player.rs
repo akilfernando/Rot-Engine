@@ -5,8 +5,8 @@ use crate::scene_editor::combo_focus::ComboFocus;
 use crate::{scene_editor::component_field, strings::Text, ui_kit};
 use eframe::egui;
 use rot_app::creation::{
-    PlayerQuality, PlayerWindow, PlayerWindowMode, DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE,
-    MIN_WINDOW_SIZE,
+    PlayerQuality, PlayerWindow, PlayerWindowMode, PlayerWindowSize, DEFAULT_WINDOW_SIZE,
+    MAX_PIXEL_SIZE, MAX_WINDOW_SIZE, MIN_PIXEL_SIZE, MIN_WINDOW_SIZE,
 };
 use sha2::{Digest, Sha256};
 use std::ops::RangeInclusive;
@@ -233,6 +233,98 @@ fn dimension(
     component_field::number_feedback(ui, &response, invalid);
 }
 
+/// The Pixel Size row: a width and a height, both empty when it is off.
+/// Clearing either edge turns it off.
+fn pixel_size(ui: &mut egui::Ui, value: &mut Option<PlayerWindowSize>) {
+    let edges = value.map(|size| [size.width, size.height]);
+    let mut texts = edges.map_or_else(
+        || [String::new(), String::new()],
+        |e| e.map(|e| e.to_string()),
+    );
+    let before = texts.clone();
+    let ranges = [
+        MIN_PIXEL_SIZE.width..=MAX_PIXEL_SIZE.width,
+        MIN_PIXEL_SIZE.height..=MAX_PIXEL_SIZE.height,
+    ];
+    let responses =
+        ui_kit::property_row_with_label(ui, Text::PlayerPixelSize.plain(), |ui, label| {
+            let width = ((ui.available_width() - 24.0) * 0.5).max(32.0);
+            let field = |ui: &mut egui::Ui, text: &mut String, test: Text| {
+                #[cfg(test)]
+                component_field::remember_test_field(ui, test, ui.next_auto_id());
+                #[cfg(not(test))]
+                let _ = test;
+                component_field::text(ui, text, |edit| {
+                    edit.char_limit(4)
+                        .desired_width(width)
+                        .hint_text(Text::PlayerPixelSizeOff.plain())
+                })
+                .labelled_by(label)
+                .on_hover_text(Text::PlayerPixelSizeHint.plain())
+            };
+            let [width_text, height_text] = &mut texts;
+            let first = field(ui, width_text, Text::PlayerPixelWidth);
+            ui.label("×");
+            let second = field(ui, height_text, Text::PlayerPixelHeight);
+            [first, second]
+        });
+    let mut typed_invalid = [None; 2];
+    for axis in 0..2 {
+        if texts[axis] == before[axis] {
+            continue;
+        }
+        let typed = texts[axis].trim();
+        if typed.is_empty() {
+            *value = None;
+            typed_invalid[axis] = Some(false);
+            continue;
+        }
+        let range = &ranges[axis];
+        let Some(edge) = typed
+            .parse::<u32>()
+            .ok()
+            .filter(|edge| range.contains(edge))
+        else {
+            component_field::remember_limits(
+                ui,
+                responses[axis].id,
+                f64::from(*range.start()),
+                f64::from(*range.end()),
+                true,
+            );
+            typed_invalid[axis] = Some(true);
+            continue;
+        };
+        typed_invalid[axis] = Some(false);
+        // Typing one edge of an unset size gives the other at 16:9.
+        let mut size = value.map_or_else(
+            || {
+                let other = &ranges[1 - axis];
+                let paired = if axis == 0 {
+                    f64::from(edge) * 9.0 / 16.0
+                } else {
+                    f64::from(edge) * 16.0 / 9.0
+                };
+                let paired = (paired.round() as u32).clamp(*other.start(), *other.end());
+                if axis == 0 {
+                    [edge, paired]
+                } else {
+                    [paired, edge]
+                }
+            },
+            |size| [size.width, size.height],
+        );
+        size[axis] = edge;
+        *value = Some(PlayerWindowSize {
+            width: size[0],
+            height: size[1],
+        });
+    }
+    for (response, invalid) in responses.iter().zip(typed_invalid) {
+        component_field::number_feedback(ui, response, invalid);
+    }
+}
+
 /// A render scale field; full scale is stored as no value.
 fn render_scale(ui: &mut egui::Ui, value: &mut Option<RenderScale>) {
     let mut scale = value.unwrap_or_default().get();
@@ -252,6 +344,22 @@ fn render_scale(ui: &mut egui::Ui, value: &mut Option<RenderScale>) {
             *value = (!scale.is_full()).then_some(scale);
         }
     }
+}
+
+/// Whether any level draws the scene below full scale, which a Pixel Size
+/// does not use.
+fn scales_render(player: &PlayerWindow) -> bool {
+    use rot_scene::quality::{PlayerQuality as Level, QualityChoice};
+    let settings = player.quality_settings();
+    [Level::Default, Level::Low, Level::Medium, Level::High]
+        .into_iter()
+        .any(|level| {
+            let choice = QualityChoice {
+                level,
+                render_scale: None,
+            };
+            !settings.resolve(choice).render_scale.is_full()
+        })
 }
 
 impl ComponentWorkspace {
@@ -309,6 +417,7 @@ impl ComponentWorkspace {
         self.player_settings = None;
         self.build_scenes_settings = None;
         self.game_view.project_size = None;
+        self.game_view.project_pixel_size = None;
         self.game_view.project_quality = None;
         self.game_view.clear_project_fonts();
         self.startup_settings = None;
@@ -382,6 +491,7 @@ impl ComponentWorkspace {
         if size != initial.effective_size() {
             player.initial_size = (size != DEFAULT_WINDOW_SIZE).then_some(size);
         }
+        pixel_size(ui, &mut player.pixel_size);
         ui_kit::property_row_with_label(ui, Text::PlayerWindowMode.plain(), |ui, label| {
             let id = "player-window-mode";
             let focus = ComboFocus::capture(ui, id);
@@ -448,6 +558,9 @@ impl ComponentWorkspace {
             render_scale(ui, &mut player.render_scale);
         });
         super::component_quality_levels::levels(ui, &mut player.quality_levels);
+        if player.pixel_size.is_some() && scales_render(&player) {
+            ui_kit::status_warning(ui, Text::PlayerPixelSizeRenderScale.plain());
+        }
         if let Some(error) = settings.error.as_ref().or_else(|| prior.as_ref().err()) {
             ui_kit::status_warning(ui, error);
         }
@@ -470,6 +583,8 @@ impl ComponentWorkspace {
             Text::PlayerInitialWidth
         } else if player.effective_size().height != initial.effective_size().height {
             Text::PlayerInitialHeight
+        } else if player.pixel_size != initial.pixel_size {
+            Text::PlayerPixelSize
         } else {
             Text::PlayerWindowMode
         };

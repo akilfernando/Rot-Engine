@@ -3803,3 +3803,6 @@ fn showing_line_and_trail_cards_changes_nothing() {
 
 #[path = "component_vehicle_tests.rs"]
 mod vehicle_engine;
+
+#[path = "pixel_size_editor_tests.rs"]
+mod pixel_size_editor;

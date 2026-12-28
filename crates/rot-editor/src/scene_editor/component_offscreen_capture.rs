@@ -159,7 +159,11 @@ impl ComponentWorkspace {
                     .capture_sample()
                     .map(|(component, seconds)| (component.to_owned(), seconds))
             },
-            aspect: self.workspace.prefs.game_size,
+            aspect: self
+                .workspace
+                .prefs
+                .game_size
+                .resolve(self.game_view.project_pixel_size.flatten()),
             project_size: self.game_view.project_size,
             visible_canvas_layout: self.capture.visible_canvas_layout(),
         }
