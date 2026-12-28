@@ -145,7 +145,16 @@ fn unsupported(
             (&ik.pole, Text::TwoBoneIkPole),
         ]
         .into_iter()
+        .chain(
+            ik.stick_to_ground
+                .iter()
+                .map(|ground| (&ground.hips, Text::TwoBoneIkHips)),
+        )
         .find_map(|(id, field)| id.as_deref().and_then(|id| outside(id, field))),
+        Component::LookAt(look) => look
+            .target
+            .as_deref()
+            .and_then(|id| outside(id, Text::LookAtTarget)),
         Component::CameraArea(area) => area
             .target
             .as_deref()

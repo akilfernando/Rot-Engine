@@ -144,6 +144,7 @@ mod behavior_tree;
 pub use behavior_tree::BehaviorTreeSnapshot;
 mod control_sets;
 mod interactions;
+mod look_at;
 pub mod nav_preview;
 mod navigation;
 mod net_spawn;
@@ -2761,6 +2762,10 @@ mod timeline_property_tests;
 #[cfg(test)]
 mod timeline_tests;
 
+#[cfg(test)]
+mod look_at_tests;
+#[cfg(test)]
+mod stick_to_ground_tests;
 #[cfg(test)]
 mod timeline_clip_tests;
 #[cfg(test)]

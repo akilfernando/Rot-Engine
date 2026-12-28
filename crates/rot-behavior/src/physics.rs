@@ -2398,6 +2398,8 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
     joint
 }
 
+#[path = "physics_ground.rs"]
+mod ground;
 #[path = "physics_net.rs"]
 mod net;
 #[path = "physics_one_way.rs"]

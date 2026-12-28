@@ -326,6 +326,20 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "look_at",
+        headers: &[],
+        purpose: "Turns a bone, such as a head, toward a target object in Play, within limits.",
+        fields: &[
+            f("target", &[T::LookAtTarget]),
+            f("forward_axis", &[T::LookAtForwardAxis]),
+            f("weight", &[T::LookAtWeight]),
+            f("left_right_limit", &[T::LookAtLeftRight]),
+            f("up_down_limit", &[T::LookAtUpDown]),
+            f("speed", &[T::LookAtSpeed]),
+            f("parent_share", &[T::LookAtParentShare]),
+        ],
+    },
+    Entry {
         key: "mesh_renderer",
         headers: &[],
         purpose: "Draws a mesh with a material.",
@@ -583,6 +597,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("pole", &[T::TwoBoneIkPole]),
             f("weight", &[T::TwoBoneIkWeight]),
             f("match_rotation", &[T::TwoBoneIkMatchRotation]),
+            f("stick_to_ground", &[T::TwoBoneIkStickToGround, T::TwoBoneIkReachUp, T::TwoBoneIkReachDown, T::TwoBoneIkLiftedAbove, T::TwoBoneIkHips]),
         ],
     },
     Entry {
@@ -769,6 +784,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::LineRenderer,
         A::TrailRenderer,
         A::TwoBoneIk,
+        A::LookAt,
         A::Vehicle,
         A::UiCanvas,
         A::UiRect,

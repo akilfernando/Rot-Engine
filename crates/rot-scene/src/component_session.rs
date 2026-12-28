@@ -1614,7 +1614,13 @@ impl ComponentSession {
                             .target
                             .iter_mut()
                             .chain(ik.pole.iter_mut())
+                            .chain(
+                                ik.stick_to_ground
+                                    .iter_mut()
+                                    .flat_map(|ground| ground.hips.iter_mut()),
+                            )
                             .for_each(remap),
+                        Component::LookAt(look) => look.target.iter_mut().for_each(remap),
                         // A copied area shows the copied camera when both
                         // were copied together.
                         Component::CameraArea(area) => {

@@ -48,7 +48,7 @@ use super::spatial::{
 use super::spatial_host::{kinematic_owner_component, ComponentQueryInput};
 use super::sprite_animation::{self, SpriteRuntime};
 use super::timeline::{TimelineRuntime, TimelineWrites};
-use super::two_bone_ik::TwoBoneIkRuntime;
+use super::two_bone_ik::{PoseTick, TwoBoneIkRuntime};
 use super::{
     audio, lifecycle, same_transform, BindingOutput, Diagnostic, DiagnosticCode, Engine, HostInput,
     Phase, ResolveSnapshot, Runtime, RuntimeState, GROUP_ROTATION_HOST_API_VERSION,
@@ -683,7 +683,7 @@ impl ComponentWorld {
         protections.extend(
             TwoBoneIkRuntime::new(&scene, &hierarchy, &object_indices)
                 .protected()
-                .map(|index| (index, super::two_bone_ik::PROTECTED.into())),
+                .map(|(index, why)| (index, why.into())),
         );
         protections.extend(super::physics::vehicle::wheel_protections(
             &scene, &hierarchy,
@@ -2097,6 +2097,7 @@ impl Engine {
                     | Component::NavArea(_)
                     | Component::NavObstacle(_)
                     | Component::TwoBoneIk(_)
+                    | Component::LookAt(_)
                     | Component::AiController(_)
                     | Component::BehaviorTree(_)
                     | Component::NetSync(_)
@@ -2315,10 +2316,12 @@ impl Engine {
         }
 
         // Two Bone IK follows an authored move or edit made during Play.
-        let ik_patched = patch
-            .components
-            .iter()
-            .any(|(_, component)| matches!(component.kind, Component::TwoBoneIk(_)));
+        let ik_patched = patch.components.iter().any(|(_, component)| {
+            matches!(
+                component.kind,
+                Component::TwoBoneIk(_) | Component::LookAt(_)
+            )
+        });
         let mut staged_ik = None;
         if ik_patched || (!world.two_bone_ik.is_empty() && staged_local.is_some()) {
             let hierarchy = staged_hierarchy.as_deref().unwrap_or(&world.hierarchy);
@@ -2333,13 +2336,20 @@ impl Engine {
                     ik.forget_weight(&component.id);
                 }
             }
+            let physics = world.physics.as_ref().map(|physics| physics.borrow());
             let solved = ik.step(
-                &world.local_transforms,
-                &hierarchy.parents,
-                None,
+                &PoseTick {
+                    committed: &world.local_transforms,
+                    parents: &hierarchy.parents,
+                    weights: None,
+                    looks: None,
+                    physics: physics.as_deref(),
+                    dt: 0.0,
+                },
                 |owner| hierarchy.effectively_enabled[owner],
                 &mut staged_local,
             );
+            drop(physics);
             ik.commit(solved);
             staged_ik = Some(ik);
         }
@@ -2590,7 +2600,7 @@ impl Engine {
                         world_mut
                             .two_bone_ik
                             .protected()
-                            .map(|index| (index, super::two_bone_ik::PROTECTED.into())),
+                            .map(|(index, why)| (index, why.into())),
                     );
                     p.extend(super::physics::vehicle::wheel_protections(
                         &world_mut.scene,
@@ -2877,6 +2887,7 @@ impl Engine {
                 ribbon_states: world.particles.ribbon_states(),
                 sprite_states: world.sprites.states(),
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
+                look_at: Arc::clone(world.two_bone_ik.looks()),
                 blackboards: Arc::clone(world.ai.trees.boards()),
                 nav: Arc::clone(&world.nav.states),
                 nav_queries: crate::navigation::NavQueries::for_world(world),
@@ -3613,7 +3624,7 @@ impl Engine {
                 protected.extend(
                     two_bone_ik
                         .protected()
-                        .map(|index| (index, super::two_bone_ik::PROTECTED.into())),
+                        .map(|(index, why)| (index, why.into())),
                 );
                 protected.extend(super::physics::vehicle::wheel_protections(
                     scene, &hierarchy,
@@ -3709,6 +3720,7 @@ impl Engine {
                         ribbon_states: particles.ribbon_states(),
                         sprite_states: sprites.states(),
                         two_bone_ik_weights: Arc::default(),
+                        look_at: Arc::default(),
                         blackboards: Arc::default(),
                         nav: Arc::default(),
                         nav_queries: crate::navigation::NavQueries::not_ready(),
@@ -4061,15 +4073,22 @@ impl Engine {
             world.net_sync = NetSyncRuntime::new(&world.scene);
             if !world.two_bone_ik.is_empty() {
                 let mut staged = None;
+                let physics = world.physics.as_ref().map(|physics| physics.borrow());
                 let solved = world.two_bone_ik.step(
-                    &world.local_transforms,
-                    &world.hierarchy.parents,
-                    reset_writes
-                        .as_ref()
-                        .map(|writes| &writes.two_bone_ik_weights),
+                    &PoseTick {
+                        committed: &world.local_transforms,
+                        parents: &world.hierarchy.parents,
+                        weights: reset_writes
+                            .as_ref()
+                            .map(|writes| &writes.two_bone_ik_weights),
+                        looks: reset_writes.as_ref().map(|writes| &writes.look_at),
+                        physics: physics.as_deref(),
+                        dt: 0.0,
+                    },
                     |owner| world.hierarchy.effectively_enabled[owner],
                     &mut staged,
                 );
+                drop(physics);
                 world.two_bone_ik.commit(solved);
                 if let Some(local) = staged {
                     let (next_world, next_rot, next_draw) = world.resolve_staged_transforms(
@@ -4950,6 +4969,7 @@ impl Engine {
                     ribbon_states: world.particles.ribbon_states(),
                     sprite_states: world.sprites.states(),
                     two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
+                    look_at: Arc::clone(world.two_bone_ik.looks()),
                     blackboards: Arc::clone(world.ai.trees.boards()),
                     nav: Arc::clone(&world.nav.states),
                     nav_queries: Rc::clone(&nav_queries),
@@ -5839,10 +5859,16 @@ impl Engine {
         // Two Bone IK bends its chains last, over every other writer.
         let span = self.system_span(System::TwoBoneIk);
         let staged_ik = (!world.two_bone_ik.is_empty()).then(|| {
+            let physics = world.physics.as_ref().map(|physics| physics.borrow());
             world.two_bone_ik.step(
-                &world.local_transforms,
-                &world.hierarchy.parents,
-                writes.as_ref().map(|writes| &writes.two_bone_ik_weights),
+                &PoseTick {
+                    committed: &world.local_transforms,
+                    parents: &world.hierarchy.parents,
+                    weights: writes.as_ref().map(|writes| &writes.two_bone_ik_weights),
+                    looks: writes.as_ref().map(|writes| &writes.look_at),
+                    physics: physics.as_deref(),
+                    dt: elapsed,
+                },
                 object_enabled,
                 &mut staged_transforms,
             )

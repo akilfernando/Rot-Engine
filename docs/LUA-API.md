@@ -713,7 +713,9 @@ one. The save is one value under `key`, staged and committed like
 For each object a save holds its local position, rotation and scale, its
 enabled switch, a Dynamic Rigid Body's velocity and spin, and each script's
 `on_save` table, keyed by the script's file name (`Crate`, then `Crate#2`
-for a second one on the object). It reads the state at the start of the
+for a second one on the object). It also holds the weight, target and
+current turn of each [Look At](#look-at) on the object or below it, so a
+saved character's head carries on turning from where it was. It reads the state at the start of the
 tick, as `Object.transform` does. An authored object is named by its ID. An
 authored object that is gone (or a destroyed handle in the list) is saved
 as destroyed. An object from `host.spawn` is saved by the prefab or
@@ -724,7 +726,8 @@ child, a spawn under another spawned object, and an object from
 
 A restore checks the whole save first, then:
 
-- listed authored objects get their pose, switch and velocity;
+- listed authored objects get their pose, switch and velocity, and their
+  Look At components their weight, target and turn;
 - a saved spawn that has gone is spawned again, with its switch and, on
   the next tick, its velocity;
 - an object saved as destroyed is destroyed;
@@ -970,7 +973,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 | `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
 
 ### Script
@@ -2070,6 +2073,21 @@ does nothing and scripts may move the bones.
 | --- | --- |
 | `TwoBoneIk.weight` | How far the bones reach for the target: `0` keeps the animated pose, `1` reaches it. Reads include a weight set earlier in the same tick. Assign a number in `[0, 1]`; it lasts for the Play session. |
 | `TwoBoneIk.target` | The Object the end bone reaches for, or `nil` when none is set. Read only. |
+
+### Look At
+
+Use `host.find("head"):component("LookAt")` on the bone that carries
+[Look At](guide/animation.md#turn-a-head-toward-a-target). It turns the bone,
+and a share of the turn on its parent, toward the target after animation,
+root motion, scripts and Nav Agents and before Two Bone IK in each tick.
+Scripts cannot set the bone's transform while it is on, nor its parent's
+when the parent shares the turn; `Object:set_transform` on one raises an
+error. Move the target or change it instead.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `LookAt.weight` | How far the bone turns: `0` keeps the animated pose, `1` turns all the way. Reads include a weight set earlier in the same tick. Assign a number in `[0, 1]`; the bone moves to the new turn at its speed. It lasts for the Play session and `host.save.objects` keeps it. |
+| `LookAt.target` | The Object the bone turns toward, or `nil` when none is set. Assign an Object, an object ID or `nil`; not the bone itself, nor its parent when the parent shares the turn. With `nil` the bone turns back to the animated pose at its speed. It lasts for the Play session and `host.save.objects` keeps it. |
 
 ### BehaviorTree
 

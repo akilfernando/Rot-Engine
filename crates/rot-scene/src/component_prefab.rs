@@ -1053,7 +1053,16 @@ impl PrefabSource {
                         }
                     }
                     Component::TwoBoneIk(ik) => {
-                        for id in ik.target.iter_mut().chain(ik.pole.iter_mut()) {
+                        let hips = ik
+                            .stick_to_ground
+                            .as_mut()
+                            .and_then(|ground| ground.hips.as_mut());
+                        for id in ik.target.iter_mut().chain(ik.pole.iter_mut()).chain(hips) {
+                            *id = scene_id(id)?;
+                        }
+                    }
+                    Component::LookAt(look) => {
+                        if let Some(id) = &mut look.target {
                             *id = scene_id(id)?;
                         }
                     }
@@ -1559,10 +1568,22 @@ impl PrefabSource {
                         .target
                         .iter()
                         .chain(&ik.pole)
+                        .chain(ik.stick_to_ground.iter().flat_map(|ground| &ground.hips))
                         .any(|id| !ids.contains(id.as_str())) =>
                 {
                     return Err(invalid(format!(
                         "Two Bone IK {} reaches for an object outside the prefab.",
+                        component.id
+                    )));
+                }
+                Component::LookAt(look)
+                    if look
+                        .target
+                        .as_ref()
+                        .is_some_and(|id| !ids.contains(id.as_str())) =>
+                {
+                    return Err(invalid(format!(
+                        "Look At {} turns toward an object outside the prefab.",
                         component.id
                     )));
                 }

@@ -346,6 +346,7 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::Timeline(_) => "timeline",
         Component::Foliage(_) => "foliage",
         Component::TwoBoneIk(_) => "two_bone_ik",
+        Component::LookAt(_) => "look_at",
         Component::Vehicle(_) => "vehicle",
         Component::AudioReverbZone(_) => "audio_reverb_zone",
         Component::PostProcessVolume(_) => "post_process_volume",

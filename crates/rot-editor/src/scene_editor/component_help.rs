@@ -48,6 +48,7 @@ pub(super) const fn type_key(component: &Component) -> &'static str {
         Component::Tilemap(_) => "tilemap",
         Component::Timeline(_) => "timeline",
         Component::TwoBoneIk(_) => "two_bone_ik",
+        Component::LookAt(_) => "look_at",
         Component::UiButton(_) => "ui_button",
         Component::UiCanvas(_) => "ui_canvas",
         Component::UiImage(_) => "ui_image",

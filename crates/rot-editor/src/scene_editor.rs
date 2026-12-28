@@ -36,6 +36,7 @@ mod component_light_probe;
 mod component_light_probe_volume;
 mod component_live;
 mod component_lod;
+mod component_look_at;
 mod component_material_graph;
 mod component_menu;
 mod component_multi;

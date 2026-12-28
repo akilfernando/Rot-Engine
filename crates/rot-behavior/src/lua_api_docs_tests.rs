@@ -233,6 +233,14 @@ fn each_handle(
         "TwoBoneIk",
     )?;
     each(
+        lua.create_userdata(super::look_at::LookAtHandle {
+            session: Weak::new(),
+            id: String::new(),
+            owner: String::new(),
+        })?,
+        "LookAt",
+    )?;
+    each(
         lua.create_userdata(super::behavior_tree::BehaviorTreeHandle {
             session: Weak::new(),
             id: String::new(),

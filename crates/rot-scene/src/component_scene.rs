@@ -818,6 +818,12 @@ impl ComponentScene {
                 &hierarchy.parents,
                 &object_indices,
             )?;
+            crate::look_at::validate_look_at(
+                owner,
+                &self.objects,
+                &hierarchy.parents,
+                &object_indices,
+            )?;
             crate::vehicle::validate_vehicle(
                 owner,
                 &self.objects,
@@ -868,6 +874,7 @@ impl ComponentScene {
                     | Component::Water(_)
                     | Component::Decal(_)
                     | Component::TwoBoneIk(_)
+                    | Component::LookAt(_)
                     | Component::Vehicle(_)
                     | Component::UiImage(_) => {}
                     Component::ReflectionProbe(probe) => probe.validate()?,
@@ -2615,6 +2622,7 @@ pub enum Component {
     Timeline(crate::timeline::Timeline),
     Foliage(crate::foliage::Foliage),
     TwoBoneIk(crate::two_bone_ik::TwoBoneIk),
+    LookAt(crate::look_at::LookAt),
     Vehicle(crate::vehicle::Vehicle),
     AudioReverbZone(crate::audio_zone::AudioReverbZone),
     PostProcessVolume(crate::post_volume::PostProcessVolume),
