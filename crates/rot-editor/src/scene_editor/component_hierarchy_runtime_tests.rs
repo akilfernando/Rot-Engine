@@ -447,6 +447,9 @@ pub(in crate::scene_editor) struct Play {
 /// accessible node's label and description.
 type Drawn = (Vec<(String, egui::Rect)>, Vec<(String, Option<String>)>);
 
+#[path = "component_added_parts_tests.rs"]
+mod added_parts_tests;
+
 impl Play {
     pub(in crate::scene_editor) fn new() -> Self {
         Self::with_script(SPAWNER)
