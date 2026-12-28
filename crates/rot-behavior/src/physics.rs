@@ -313,6 +313,9 @@ pub(crate) struct PhysicsState {
     /// Objects with a Water, whatever its Buoyancy, so raising Buoyancy
     /// during Play lifts bodies on the next tick. See `physics_water.rs`.
     waters: Vec<usize>,
+    /// Objects with a Force Volume and the values scripts set. See
+    /// `physics_force_volume.rs`.
+    force_volumes: force_volume::ForceVolumes,
     /// One per enabled Vehicle on a Dynamic body. See `physics_vehicle.rs`.
     vehicles: Vec<vehicle::VehicleSlot>,
     component_to_vehicle: HashMap<String, usize>,
@@ -367,6 +370,7 @@ impl Clone for PhysicsState {
             driven_count: self.driven_count,
             chained_dynamic: self.chained_dynamic,
             waters: self.waters.clone(),
+            force_volumes: self.force_volumes.clone(),
             vehicles: self.vehicles.clone(),
             component_to_vehicle: self.component_to_vehicle.clone(),
             one_way: self.one_way.clone(),
@@ -1113,6 +1117,7 @@ impl PhysicsState {
             driven_count: 0,
             chained_dynamic,
             waters,
+            force_volumes: force_volume::ForceVolumes::of(scene),
             vehicles: Vec::new(),
             component_to_vehicle: HashMap::new(),
             one_way,
@@ -1591,6 +1596,7 @@ impl PhysicsState {
         };
         if let Some(prev) = previous {
             next.adopt_joint_motors(prev);
+            next.adopt_force_volumes(prev);
             let velocities: BTreeMap<String, ([f32; 3], [f32; 3])> = next
                 .body_slots
                 .iter()
@@ -2398,6 +2404,8 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
     joint
 }
 
+#[path = "physics_force_volume.rs"]
+pub(crate) mod force_volume;
 #[path = "physics_net.rs"]
 mod net;
 #[path = "physics_one_way.rs"]

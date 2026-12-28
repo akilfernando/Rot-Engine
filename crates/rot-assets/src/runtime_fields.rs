@@ -615,6 +615,17 @@ pub const NOT_FIELDS: &[(&str, &str, &str)] = &[
         "a choice a script makes while driving, not a saved field",
     ),
     ("BehaviorTree", "set", "a blackboard key"),
+    ("ForceVolume", "set_force", "a vector"),
+    (
+        "ForceVolume",
+        "set_drag",
+        "kept by the physics step, not yet a Visual Script field",
+    ),
+    (
+        "ForceVolume",
+        "set_enabled",
+        "kept by the physics step, not yet a Visual Script field",
+    ),
 ];
 
 /// The entry for a component's field.

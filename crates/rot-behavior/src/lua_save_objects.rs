@@ -3,8 +3,9 @@
 //!
 //! A save is one plain value under a key, so it is staged and committed
 //! like any other `host.save.set`. For each object it holds the local
-//! transform, the enabled switch, a Dynamic Rigid Body's velocity and spin
-//! and the table each script's `on_save()` returns. An authored object is
+//! transform, the enabled switch, a Dynamic Rigid Body's velocity and spin,
+//! each Force Volume's switch, Force and Drag and the table each script's
+//! `on_save()` returns. An authored object is
 //! named by its ID; a spawned root by what it was spawned from, its parent
 //! and pose, since its ID differs every run. A restore stages transform,
 //! switch, velocity, spawn and destroy writes in the calling tick; scripts'
@@ -195,6 +196,10 @@ fn fill(
     }
     let scene = &snapshot.lookup.scene;
     let object = &scene.objects[index];
+    let volumes = force_volumes(snapshot, object);
+    if !volumes.is_empty() {
+        record.insert("force_volumes".into(), Json::Object(volumes));
+    }
     let mut scripts = Map::new();
     for (column, key) in script_keys(scene, index) {
         let component = &object.components[column];
@@ -241,6 +246,39 @@ fn fill(
         record.insert("scripts".into(), Json::Object(scripts));
     }
     Ok(())
+}
+
+/// Each Force Volume on `object` as it is now, by component ID: whether it
+/// is on, its Force and its Drag, counting what scripts set this Play.
+fn force_volumes(
+    snapshot: &CallbackSnapshot,
+    object: &rot_scene::component_scene::ObjectNode,
+) -> Map<String, Json> {
+    let mut volumes = Map::new();
+    for component in &object.components {
+        let Component::ForceVolume(volume) = &component.kind else {
+            continue;
+        };
+        let (enabled, force, drag) = match snapshot.physics.as_ref() {
+            Some(physics) => {
+                let now =
+                    physics
+                        .borrow()
+                        .force_volume_values(&component.id, component.enabled, volume);
+                (now.enabled, now.force, now.drag)
+            }
+            None => (component.enabled, volume.force, volume.drag),
+        };
+        let mut saved = Map::new();
+        saved.insert("enabled".into(), Json::Bool(enabled));
+        saved.insert("force".into(), numbers(&force));
+        saved.insert(
+            "drag".into(),
+            serde_json::Number::from_f64(f64::from(drag)).map_or(Json::Null, Json::Number),
+        );
+        volumes.insert(component.id.clone(), Json::Object(saved));
+    }
+    volumes
 }
 
 /// One saved object, or `None` for a spawned object that is gone.
@@ -357,10 +395,51 @@ struct Record {
     pose: Option<Transform>,
     enabled: Option<bool>,
     velocity: Option<([f32; 3], [f32; 3])>,
+    force_volumes: Vec<(String, SavedVolume)>,
     scripts: Vec<(String, Json)>,
 }
 
-const FIELDS: [&str; 13] = [
+/// A Force Volume's saved switch, Force and Drag.
+#[derive(Clone, Copy)]
+struct SavedVolume {
+    enabled: bool,
+    force: [f32; 3],
+    drag: f32,
+}
+
+impl SavedVolume {
+    fn read(id: &str, value: &Json) -> Result<Self, String> {
+        let bad = || format!("force volume {id:?} is not a switch, force and drag");
+        let Json::Object(saved) = value else {
+            return Err(bad());
+        };
+        if saved
+            .keys()
+            .any(|key| !matches!(key.as_str(), "enabled" | "force" | "drag"))
+        {
+            return Err(bad());
+        }
+        let Some(Json::Bool(enabled)) = saved.get("enabled") else {
+            return Err(bad());
+        };
+        let force = three(saved, "force")?.ok_or_else(bad)?;
+        let drag = saved.get("drag").and_then(Json::as_f64).ok_or_else(bad)? as f32;
+        if !force
+            .iter()
+            .all(|axis| rot_scene::force_volume::ForceVolume::force_in_range(*axis))
+            || !rot_scene::force_volume::ForceVolume::drag_in_range(drag)
+        {
+            return Err(bad());
+        }
+        Ok(Self {
+            enabled: *enabled,
+            force,
+            drag,
+        })
+    }
+}
+
+const FIELDS: [&str; 14] = [
     "id",
     "destroyed",
     "spawn",
@@ -373,6 +452,7 @@ const FIELDS: [&str; 13] = [
     "enabled",
     "velocity",
     "spin",
+    "force_volumes",
     "scripts",
 ];
 
@@ -445,6 +525,7 @@ impl Record {
                 pose: None,
                 enabled: None,
                 velocity: None,
+                force_volumes: Vec::new(),
                 scripts: Vec::new(),
             });
         }
@@ -469,6 +550,14 @@ impl Record {
             (None, None) => None,
             _ => return Err("velocity and spin go together".into()),
         };
+        let force_volumes = match record.get("force_volumes") {
+            None => Vec::new(),
+            Some(Json::Object(volumes)) => volumes
+                .iter()
+                .map(|(id, saved)| Ok((id.clone(), SavedVolume::read(id, saved)?)))
+                .collect::<Result<_, String>>()?,
+            Some(_) => return Err("force_volumes is not a table".into()),
+        };
         let scripts = match record.get("scripts") {
             None => Vec::new(),
             Some(Json::Object(scripts)) => scripts
@@ -486,6 +575,7 @@ impl Record {
             pose,
             enabled,
             velocity,
+            force_volumes,
             scripts,
         })
     }
@@ -554,6 +644,7 @@ struct Set {
     pose: Transform,
     enabled: bool,
     velocity: Option<([f32; 3], [f32; 3])>,
+    force_volumes: Vec<(String, SavedVolume)>,
     scripts: Vec<(String, Json)>,
 }
 
@@ -583,6 +674,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             pose,
             enabled,
             velocity,
+            force_volumes,
             scripts,
         } = record;
         let live = match &who {
@@ -616,6 +708,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
                 pose,
                 enabled,
                 velocity,
+                force_volumes,
                 scripts,
             });
             continue;
@@ -740,6 +833,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             pose,
             enabled,
             velocity,
+            force_volumes,
             scripts,
         } = set;
         snapshot.stage_object_transform(index, pose);
@@ -755,6 +849,22 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
                 .or_default();
             write.velocity = Some(velocity);
             write.angular_velocity = Some(spin);
+        }
+        for (id, saved) in force_volumes {
+            let here = lookup.scene.objects[index]
+                .components
+                .iter()
+                .any(|component| {
+                    component.id == id && matches!(component.kind, Component::ForceVolume(_))
+                });
+            if here {
+                use crate::physics::force_volume::VolumeCommand;
+                writes.force_volumes.extend([
+                    (id.clone(), VolumeCommand::Enabled(saved.enabled)),
+                    (id.clone(), VolumeCommand::Force(saved.force)),
+                    (id, VolumeCommand::Drag(saved.drag)),
+                ]);
+            }
         }
         if !scripts.is_empty() {
             loads.push(ObjectLoad {

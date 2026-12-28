@@ -2687,6 +2687,8 @@ mod carried_tests;
 #[cfg(test)]
 mod debug_step_tests;
 #[cfg(test)]
+mod force_volume_script_tests;
+#[cfg(test)]
 mod group_rotation_tests;
 #[cfg(test)]
 mod input_host_tests;

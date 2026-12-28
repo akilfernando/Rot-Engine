@@ -1696,6 +1696,7 @@ impl ComponentDrawPlan {
                     | Component::AudioReverbZone(_)
                     | Component::PostProcessVolume(_)
                     | Component::CameraArea(_)
+                    | Component::ForceVolume(_)
                     | Component::Script { .. } => {}
                 }
             }

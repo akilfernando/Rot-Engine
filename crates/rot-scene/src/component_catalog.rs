@@ -17,6 +17,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "collider",
     "decal",
     "foliage",
+    "force_volume",
     "joint",
     "keep_across_scenes",
     "light",
@@ -191,6 +192,19 @@ fn camera_area_entry() -> Value {
         "priority": optional("integer", area.priority, "-1000..1000. Where areas holding their target overlap the highest wins, then the first in the Hierarchy. The area sits above Camera priorities and host.set_active_camera, which still apply beneath it."),
         "blend_in": optional("number", area.blend_in, "0..30 seconds to blend to the area's camera on entering."),
         "blend_out": optional("number", area.blend_out, "0..30 seconds to blend back to the camera beneath on leaving.")
+    })
+}
+
+/// The Force Volume. Kept apart so the catalog's other entries stay as
+/// they were.
+fn force_volume_entry() -> Value {
+    let volume = crate::force_volume::ForceVolume::default();
+    json!({
+        "size": optional("number[3]", volume.size, "Box width, height and depth, each above 0 and at most 10000, centred on the object and turning and scaling with it. No collider or rigid_body is needed. Before each fixed step it pushes every Dynamic rigid_body whose centre of mass is inside; Kinematic and Static bodies and bodies another networked game controls are left alone. A zero scale on any axis pushes nothing."),
+        "force": optional("number[3]", volume.force, "Each axis -1000000..1000000, in the volume's own axes (its rotation; scale does not change it). Units per second squared with force_is_acceleration, else newtons. Overlapping volumes add. Lua ForceVolume:set_force(x, y, z) changes it in Play."),
+        "force_is_acceleration": optional("boolean", volume.force_is_acceleration, "true: the same push for every mass, as wind or lift. false: force over mass, so heavy bodies move less."),
+        "falloff": optional("number", volume.falloff, "0..1. The push and drag fade from full at the middle of the box to 1 - falloff at its faces; 0 is even throughout."),
+        "drag": optional("number", volume.drag, "0..1000 per second. Slows a body in proportion to its speed, as Rigid Body linear damping does; it never reverses a body in a step. Lua ForceVolume:set_drag(d).")
     })
 }
 
@@ -725,6 +739,7 @@ pub fn catalog() -> Value {
     catalog["audio_reverb_zone"] = audio_reverb_zone_entry();
     catalog["post_process_volume"] = post_process_volume_entry();
     catalog["camera_area"] = camera_area_entry();
+    catalog["force_volume"] = force_volume_entry();
     catalog["nav_obstacle"] = nav_obstacle_entry();
     catalog["animation_player"] = animation_player_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
@@ -835,6 +850,7 @@ mod tests {
             Component::AudioReverbZone(_) => "audio_reverb_zone",
             Component::PostProcessVolume(_) => "post_process_volume",
             Component::CameraArea(_) => "camera_area",
+            Component::ForceVolume(_) => "force_volume",
             Component::AnimationPlayer(_) => "animation_player",
         };
         ComponentInstance {
@@ -1120,6 +1136,13 @@ mod tests {
                 priority: 7,
                 blend_in: 1.5,
                 blend_out: 2.5,
+            }),
+            Component::ForceVolume(crate::force_volume::ForceVolume {
+                size: [1.0, 2.0, 3.0],
+                force: [4.0, 5.0, 6.0],
+                force_is_acceleration: false,
+                falloff: 0.5,
+                drag: 2.0,
             }),
             Component::PostProcessVolume(crate::post_volume::PostProcessVolume {
                 global: true,

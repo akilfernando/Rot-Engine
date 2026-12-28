@@ -225,6 +225,10 @@ fn each_handle(
         "Water",
     )?;
     each(
+        lua.create_userdata(super::force_volume::handle_for_docs())?,
+        "ForceVolume",
+    )?;
+    each(
         lua.create_userdata(super::two_bone_ik::TwoBoneIkHandle {
             session: Weak::new(),
             id: String::new(),

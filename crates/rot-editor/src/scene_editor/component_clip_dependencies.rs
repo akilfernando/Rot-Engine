@@ -166,6 +166,7 @@ fn unsupported(
         | Component::KeepAcrossScenes
         | Component::AudioReverbZone(_)
         | Component::PostProcessVolume(_)
+        | Component::ForceVolume(_)
         | Component::AnimationPlayer(_)
         | Component::UiCanvas(_)
         | Component::UiRect(_)

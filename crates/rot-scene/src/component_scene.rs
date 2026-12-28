@@ -843,6 +843,7 @@ impl ComponentScene {
                     Component::AudioReverbZone(zone) => zone.validate(&component.id)?,
                     Component::PostProcessVolume(volume) => volume.validate(&component.id)?,
                     Component::CameraArea(area) => area.validate(&component.id)?,
+                    Component::ForceVolume(volume) => volume.validate(&component.id)?,
                     Component::AnimationPlayer(player) => player.validate(&component.id)?,
                     Component::ParticleSystem(system) => system.validate(&component.id)?,
                     Component::SpriteRenderer(sprite) => sprite.validate(&component.id)?,
@@ -2619,6 +2620,7 @@ pub enum Component {
     AudioReverbZone(crate::audio_zone::AudioReverbZone),
     PostProcessVolume(crate::post_volume::PostProcessVolume),
     CameraArea(crate::camera_area::CameraArea),
+    ForceVolume(crate::force_volume::ForceVolume),
     AnimationPlayer(crate::animation_clip::AnimationPlayer),
 
     Camera {

@@ -970,7 +970,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `TwoBoneIk`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 | `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
 
 ### Script
@@ -1854,6 +1854,30 @@ viewport cameras shake; Orbit cameras and render texture cameras do not.
 | `RigidBody:drop_through([seconds])` | Lets the body fall through every one-way platform (a Collider with **One Way**, or a Tilemap's **One Way Tiles**) for `seconds`, above 0 and at most 5, 0.25 when omitted, from the next physics step. A later call replaces the time. |
 
 A frozen axis (Freeze Position or Freeze Rotation on the Rigid Body) ignores the matching part of a velocity set by `set_velocity` or `set_angular_velocity`, and of a force or impulse.
+
+### ForceVolume
+
+Use `host.find("fan"):component("ForceVolume")` to switch a Force Volume
+on and off or change its push during Play, like enabling a Unity area
+effector or changing its force. A change applies from this tick's physics
+step and lasts for the Play session. `host.save.objects` saves each volume's
+switch, Force and Drag with its object, and `host.save.restore` puts them
+back.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `ForceVolume.enabled` | Whether the volume pushes, including a change made earlier in this tick. Read only; use `set_enabled`. |
+| `ForceVolume.force` | `{x, y, z}` in the volume's own axes, including a change made earlier in this tick. Read only; use `set_force`. |
+| `ForceVolume.drag` | Per second, including a change made earlier in this tick. Read only; use `set_drag`. |
+| `ForceVolume.size` | Authored box `{x, y, z}` before the object's scale. |
+| `ForceVolume.force_is_acceleration` | Authored: `true` pushes every mass the same; `false` treats Force as newtons. |
+| `ForceVolume.falloff` | Authored `[0, 1]`. |
+| `ForceVolume:set_enabled(enabled)` | Turns the volume on or off. A sleeping body inside wakes when the volume starts pushing it. |
+| `ForceVolume:set_force(x, y, z)` | Sets Force. Each number from -1000000 to 1000000; raises an error naming the range otherwise. |
+| `ForceVolume:set_drag(drag)` | Sets Drag, a number from 0 to 1000; raises an error naming the range otherwise. |
+
+An Inspector edit to Force, Drag or the component's Enabled made in Play
+does not replace a value a script has already set in that session.
 
 ### Joint
 
