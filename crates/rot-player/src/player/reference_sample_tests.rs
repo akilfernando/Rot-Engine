@@ -1291,7 +1291,7 @@ fn two_bone_ik_sample_head_follows_the_ball_and_the_feet_stand_on_step_and_ramp(
     const HEAD: &str = "runner-rig-node-29";
     const HIPS: &str = "runner-rig-node-3";
     const FEET: [&str; 2] = ["runner-rig-node-6", "runner-rig-node-11"];
-    /// The origin and the unit X, Y and Z axes of an object, in the world.
+    // The origin and the unit X, Y and Z axes of an object, in the world.
     let world = |run: &Run, id: &str| {
         let scene = game(run).component_scene().unwrap();
         let index = scene.objects.iter().position(|o| o.id == id).unwrap();
