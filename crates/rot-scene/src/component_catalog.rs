@@ -574,6 +574,7 @@ pub fn catalog() -> Value {
         "layers": optional("array", json!([]), "1..8 {name:1..64 bytes, unique, cells?:as cells, order?:integer added to sorting_order, visible?:boolean (default true), collision?:boolean}, drawn first to last; a hidden layer neither draws nor takes paint. Omit for one layer named Layer 1 kept in the top-level cells and collision, which must then be absent. paint_tiles takes layer:<name>; without it, the first layer."),
         "one_way_tiles": optional("array", tilemap.one_way_tiles, "Up to 64 distinct tile numbers, as in cells (1..columns*rows), whose cells are one-way platforms: bodies land on them from above and pass through from below and the sides. Needs collision on the cell's layer."),
         "rule_tiles": optional("array", tilemap.rule_tiles, "Up to 16 {name:1..64 bytes, unique, tile:the top-left tile number of a 4x4 block of the sheet}; blocks fit the sheet and do not overlap. A cell whose tile lies in a block belongs to that rule tile and shows the block piece its up/right/down/left neighbours of the same rule tile pick. Block rows top to bottom: a 3x3 patch of corners, edges and centre, a vertical strip in column 4, a horizontal strip in row 4, the single tile at the bottom right. Paint with paint_tiles rule_tile."),
+        "animated_tiles": optional("array", tilemap.animated_tiles, "Up to 32 {tile:tile number painted in cells (1..columns*rows), each listed once, frames:1..64 tile numbers shown in turn, fps:0.1..240}. Cells keep tile and all show frames[floor(game time*fps) mod len] in step; editing shows frames[0]. Collision, one_way_tiles, rule_tiles, Lua get_cell and saves see tile, never a frame. A rule tile piece listed here animates."),
         "sorting_order": optional("integer", tilemap.sorting_order, "-32768..32767, as sprite_renderer"),
         "sorting_layer": optional("integer", tilemap.sorting_layer, "Sorting Layer ID, as sprite_renderer"),
         "color": optional("RGBA", tilemap.color, "Multiplies the texture. Channels 0..1.")
@@ -994,6 +995,11 @@ mod tests {
                 rule_tiles: vec![crate::tilemap::RuleTile {
                     name: "ground".into(),
                     tile: 1,
+                }],
+                animated_tiles: vec![crate::tilemap::AnimatedTile {
+                    tile: 2,
+                    frames: vec![2, 3],
+                    fps: 6.0,
                 }],
                 sorting_order: 2,
                 sorting_layer: 3,

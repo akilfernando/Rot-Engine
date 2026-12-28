@@ -574,6 +574,16 @@ pub(crate) const ENTRIES: &[Entry] = &[
                     T::TilemapRuleTileTop,
                 ],
             ),
+            f(
+                "animated_tiles",
+                &[
+                    T::TilemapAnimatedTiles,
+                    T::TilemapAnimatedFrames,
+                    T::TilemapAnimatedFps,
+                    T::TilemapAnimatedAdd,
+                    T::TilemapAnimatedAddFrame,
+                ],
+            ),
             f("sorting_layer", &[T::SortingLayer]),
             f("sorting_order", &[T::SpriteSortingOrder]),
             f("color", &[T::UiColor]),
