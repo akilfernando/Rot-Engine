@@ -400,7 +400,7 @@ fn refused_adds_name_the_rule_and_change_nothing() {
         ),
         (
             r#"lamp:add_component("Light", { colour = { 1, 1, 1 } })"#,
-            "Light has no field \"colour\"; it takes color, intensity, kind, enabled",
+            "Light has no field \"colour\"; it takes affects_layers, color, intensity, kind, enabled",
         ),
         (
             r#"lamp:add_component("Light", { "red" })"#,
