@@ -139,6 +139,9 @@ pub(crate) struct AudioMix {
     /// How far each compressor pulled its bus down since the previous
     /// frame, in decibels, for Master and each bus with a compressor.
     pub reductions: std::collections::BTreeMap<String, f32>,
+    /// How far each Duck held its bus down since the previous frame, in
+    /// decibels, for each bus with a Duck.
+    pub ducks: std::collections::BTreeMap<String, f32>,
 }
 
 #[derive(Clone, Debug)]
@@ -615,6 +618,9 @@ struct Shared {
     /// Compressor reductions a headless test plays in place of a device.
     #[cfg(test)]
     test_reductions: Mutex<Option<std::collections::BTreeMap<String, f32>>>,
+    /// Duck readings a headless test plays in place of a device.
+    #[cfg(test)]
+    test_ducks: Mutex<Option<std::collections::BTreeMap<String, f32>>>,
     /// Play renders into memory, a tick per publish, in place of a device.
     #[cfg(test)]
     offline_audio: AtomicBool,
@@ -808,6 +814,8 @@ impl Worker {
             test_peaks: Mutex::default(),
             #[cfg(test)]
             test_reductions: Mutex::default(),
+            #[cfg(test)]
+            test_ducks: Mutex::default(),
             #[cfg(test)]
             offline_audio: AtomicBool::new(false),
             game_screen: AtomicU64::new(0),
@@ -1020,6 +1028,16 @@ impl Worker {
             .test_reductions
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = Some(reductions);
+    }
+
+    /// Have Play report these Duck readings, as a device would.
+    #[cfg(test)]
+    pub fn inject_audio_ducks(&self, ducks: std::collections::BTreeMap<String, f32>) {
+        *self
+            .shared
+            .test_ducks
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(ducks);
     }
 
     /// Have Play render its sound into memory, one tick each time it
@@ -1988,6 +2006,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
                 mixer: Arc::clone(runtime.audio_mixer()),
                 peaks: audio_peaks(shared, &execution.audio),
                 reductions: audio_reductions(shared, &execution.audio),
+                ducks: audio_ducks(shared, &execution.audio),
             })),
             component_scene: runtime.component_scene_snapshot(),
             component_transforms: runtime.component_transform_snapshot(),
@@ -2077,6 +2096,21 @@ fn audio_reductions(
     }
     let _ = shared;
     audio.reductions()
+}
+
+/// How far each Duck held its bus down since the last frame.
+fn audio_ducks(shared: &Shared, audio: &AudioOutput) -> std::collections::BTreeMap<String, f32> {
+    #[cfg(test)]
+    if let Some(ducks) = shared
+        .test_ducks
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+    {
+        return ducks;
+    }
+    let _ = shared;
+    audio.ducks()
 }
 
 fn publish_frame(shared: &Shared, frame: Frame, repaint: &Option<Repaint>) {

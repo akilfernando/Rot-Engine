@@ -405,3 +405,210 @@ fn a_bus_with_a_compressor_shows_its_reduction_from_play() {
         std::thread::sleep(Duration::from_millis(2));
     }
 }
+
+fn edit(editor: &mut ComponentWorkspace, edit: AudioEdit) {
+    let before = editor.audio_settings.clone();
+    editor.publish_audio_edit(&before, edit).unwrap();
+}
+
+fn volume_of(editor: &ComponentWorkspace, id: &str) -> f32 {
+    editor
+        .audio_settings
+        .buses
+        .iter()
+        .find(|bus| bus.id == id)
+        .unwrap()
+        .volume
+}
+
+#[test]
+fn capture_apply_rename_and_remove_a_snapshot_are_one_undo_step_each() {
+    let (_folder, mut editor) = project(false);
+    let mut pane = PaneFrames::new();
+    pane.frame(&mut editor, vec![]);
+    pane.frame(&mut editor, vec![]);
+    assert!(editor.audio_mixer.snapshots_drawn.rows.is_empty());
+    let steps = editor.session.history_position().0;
+
+    // Capture with no name typed stores the volumes now as Snapshot 1.
+    edit(
+        &mut editor,
+        AudioEdit::SetVolume {
+            bus_id: "music".into(),
+            volume: 0.25,
+        },
+    );
+    let capture = editor.audio_mixer.snapshots_drawn.capture.unwrap();
+    pane.click(&mut editor, capture);
+    let snapshot = &editor.audio_settings.snapshots[0];
+    assert_eq!(snapshot.name, "Snapshot 1");
+    assert_eq!(snapshot.volumes["music"], 0.25);
+    assert_eq!(snapshot.volumes.len(), 4, "every bus: {snapshot:?}");
+    assert_eq!(editor.session.history_position().0, steps + 2);
+
+    // Apply sets the buses back to it after a change.
+    edit(
+        &mut editor,
+        AudioEdit::SetVolume {
+            bus_id: "music".into(),
+            volume: 0.9,
+        },
+    );
+    let (apply, _) = editor.audio_mixer.snapshots_drawn.rows["Snapshot 1"];
+    pane.click(&mut editor, apply);
+    assert_eq!(volume_of(&editor, "music"), 0.25);
+    assert_eq!(editor.session.history_position().0, steps + 4);
+    editor.command(Action::Undo);
+    assert_eq!(volume_of(&editor, "music"), 0.9);
+    editor.command(Action::Redo);
+    assert_eq!(volume_of(&editor, "music"), 0.25);
+
+    // Rename, as the name field commits it.
+    edit(
+        &mut editor,
+        AudioEdit::RenameSnapshot {
+            name: "Snapshot 1".into(),
+            new_name: " Calm ".into(),
+        },
+    );
+    assert_eq!(editor.audio_settings.snapshots[0].name, "Calm");
+    assert_eq!(editor.session.history_position().0, steps + 5);
+    editor.command(Action::Undo);
+    assert_eq!(editor.audio_settings.snapshots[0].name, "Snapshot 1");
+    editor.command(Action::Redo);
+    pane.frame(&mut editor, vec![]);
+    assert!(editor.audio_mixer.snapshots_drawn.rows.contains_key("Calm"));
+
+    // Remove, and Undo brings it back.
+    let (_, remove_calm) = editor.audio_mixer.snapshots_drawn.rows["Calm"];
+    pane.click(&mut editor, remove_calm);
+    assert!(editor.audio_settings.snapshots.is_empty());
+    assert_eq!(editor.session.history_position().0, steps + 6);
+    editor.command(Action::Undo);
+    assert_eq!(editor.audio_settings.snapshots[0].name, "Calm");
+
+    // A clash with another name is refused and changes nothing.
+    pane.click(&mut editor, capture);
+    let before = editor.audio_settings.clone();
+    assert!(editor
+        .publish_audio_edit(
+            &before,
+            AudioEdit::RenameSnapshot {
+                name: "Snapshot 1".into(),
+                new_name: "calm".into(),
+            },
+        )
+        .is_err());
+    assert_eq!(editor.audio_settings, before);
+}
+
+#[test]
+fn a_duck_edit_is_one_undo_step_and_play_shows_how_far_it_holds_the_bus() {
+    let (_folder, mut editor) = project(false);
+    edit(
+        &mut editor,
+        AudioEdit::Add {
+            bus_id: "voice".into(),
+            name: "Voice".into(),
+        },
+    );
+    let steps = editor.session.history_position().0;
+    let duck = || {
+        serde_json::from_value::<AudioEdit>(serde_json::json!({
+            "action":"set_duck","bus_id":"music","duck":{"listen_to":"voice","amount_db":12}
+        }))
+        .unwrap()
+    };
+    edit(&mut editor, duck());
+    let music = |editor: &ComponentWorkspace| {
+        editor
+            .audio_settings
+            .buses
+            .iter()
+            .find(|bus| bus.id == "music")
+            .unwrap()
+            .duck
+            .clone()
+    };
+    let set = music(&editor).unwrap();
+    assert_eq!((set.listen_to.as_str(), set.amount_db), ("voice", 12.0));
+    assert_eq!(editor.session.history_position().0, steps + 1);
+    editor.command(Action::Undo);
+    assert_eq!(music(&editor), None);
+    editor.command(Action::Redo);
+    assert!(music(&editor).is_some());
+
+    // Voice cannot be removed while Music ducks under it.
+    let before = editor.audio_settings.clone();
+    let error = editor
+        .publish_audio_edit(
+            &before,
+            AudioEdit::Remove {
+                bus_id: "voice".into(),
+            },
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("which does not exist"), "{error}");
+    // Nor can Voice duck back under Music.
+    let error = editor
+        .publish_audio_edit(
+            &before,
+            serde_json::from_value(serde_json::json!({
+                "action":"set_duck","bus_id":"voice","duck":{"listen_to":"music"}
+            }))
+            .unwrap(),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("in a ring"), "{error}");
+
+    // Stopped, the strip shows 0 held; in Play, the reading from the Duck.
+    let mut pane = PaneFrames::new();
+    pane.frame(&mut editor, vec![]);
+    assert_eq!(editor.audio_mixer.drawn["music"].ducked, Some(0.0));
+    assert_eq!(editor.audio_mixer.drawn["voice"].ducked, None);
+    let ctx = egui::Context::default();
+    crate::editor_theme::configure(&ctx);
+    let mut time = 0.0;
+    let mut workspace_frame = |editor: &mut ComponentWorkspace| {
+        time += 1.0 / 60.0;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            },
+            |ui| {
+                editor.show_workspace(ui, false);
+            },
+        );
+        output.textures_delta.clear();
+    };
+    workspace_frame(&mut editor);
+    editor.command(Action::Play);
+    workspace_frame(&mut editor);
+    editor
+        .runtime
+        .inject_audio_ducks([("music".to_owned(), 9.0)].into());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        workspace_frame(&mut editor);
+        pane.frame(&mut editor, vec![]);
+        let shown = editor.audio_mixer.drawn["music"].ducked;
+        if shown.is_some_and(|held| (held - 9.0).abs() < 1e-4) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Play did not show 9 dB: {shown:?}"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // Read only in Play: Capture is disabled.
+    let capture = editor.audio_mixer.snapshots_drawn.capture.unwrap();
+    assert!(!pane.response(capture).enabled());
+}
