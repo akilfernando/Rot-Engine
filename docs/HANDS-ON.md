@@ -1,13 +1,13 @@
 # Hands-on checklist
 
-This covers all 116 open rows of size `user` in
+This covers all 118 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (101 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (102 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 327 minutes of checks plus
+  grouped so each project is opened once. About 333 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
-- **Another machine or other people** (4 rows): checks this laptop cannot
+- **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
   [Rows the owner cannot fully finish alone](#rows-the-owner-cannot-fully-finish-alone-on-this-laptop).
 - **Decisions and supplies** (11 rows): a question only you can answer, or
@@ -17,7 +17,7 @@ This covers all 116 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -529,8 +529,9 @@ None is strictly impossible here, with these limits:
 - **J1, L1** each leave one part of their row to an agent: an older editor
   refusing the new fields (J1) and timing the trail cost on a quiet machine (L1).
 
-These four rows need another machine or other people, so they have no steps here:
+These five rows need another machine or other people, so they have no steps here:
 
+- **Editor shell — "Popped-out Scene and Game views on Windows and X11, including the pointer lock"** (P5B-248). Needs a Windows PC or an X11 session: do T2 there.
 - **Editor shell — "Pop Out on Windows and on X11, where the saved window position should be restored"** (P5B-200). Needs a Windows PC or an X11 session: do T1 there and check the window reopens at the same place.
 - **Build and platforms — "Try the private editor on a second Ubuntu desktop with physical input and audio"** (P5A-LINUX-EDITOR). Needs a second Ubuntu machine.
 - **AI workflow — "Signed-in native Windows Codex turn in the Agent dock with one-time approval and Undo"** (P5B-AGENT-WINDOWS-DOCK). Needs a Windows PC with Codex signed in.
@@ -628,9 +629,15 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot
 
 ### T1. Editor shell — A person must try Pop Out in a real window: move it to another monitor, edit, Ctrl+Z, close it to dock back, and restart to see it reopen (5 min)
 - Open: any copy. Needs an editor installed from main after P5B-200.
-- Do: **This opens a second editor window on your desktop.** 1. Right-click the **Inspector** tab and choose **Pop Out**. 2. Move the new window, to another monitor if you have one. 3. Select an object in **Hierarchy**, then in the popped-out Inspector change **Position X** and press Ctrl+Z with that window focused. 4. Close the popped-out window. 5. Pop the Inspector out again, quit the editor and start it again on the same project. 6. Right-click the **Scene** tab.
-- Works: The window is titled with Inspector and the project; edits there change the scene and Ctrl+Z undoes them; closing it puts the Inspector back where it was; after a restart it opens in its own window again. On Scene, Game and Agent, **Pop Out** is greyed out. On Wayland the window opens where the desktop places it.
+- Do: **This opens a second editor window on your desktop.** 1. Right-click the **Inspector** tab and choose **Pop Out**. 2. Move the new window, to another monitor if you have one. 3. Select an object in **Hierarchy**, then in the popped-out Inspector change **Position X** and press Ctrl+Z with that window focused. 4. Close the popped-out window. 5. Pop the Inspector out again, quit the editor and start it again on the same project. 6. Right-click the **Agent** tab.
+- Works: The window is titled with Inspector and the project; edits there change the scene and Ctrl+Z undoes them; closing it puts the Inspector back where it was; after a restart it opens in its own window again. On Agent, **Pop Out** is greyed out. On Wayland the window opens where the desktop places it.
 - Fault: The window is blank or does not respond, keys go to the main window, closing it loses the Inspector or an edit, or it does not come back after a restart.
+
+### T2. Editor shell — Nobody has worked in a popped-out Scene or Game view in a real window or on a second monitor (6 min)
+- Open: any copy with something to play, for example `~/rot-hands-on/belt-crossing`. Needs an editor installed from main after P5B-248.
+- Do: **This opens two more editor windows on your desktop.** 1. Right-click the **Scene** tab and choose **Pop Out**; move the window, to another monitor if you have one. 2. In it, orbit and fly, click an object, drag its gizmo and press Ctrl+Z, then drag a model from **Assets** in the main window onto it. 3. Pop the **Game** tab out the same way and press **Play**. Play with the keyboard and mouse in the Game window; if the game locks the pointer, check it is held there. 4. Press **Stop**, close both windows, then pop both out again, quit and restart the editor.
+- Works: Both views draw sharply at their window's size and respond as they do docked. Shortcuts act on the window you are in. The dropped model lands in the scene. The pointer is released on Stop. Closing a window docks the view where it was, and after a restart both open in their own windows.
+- Fault: A blank, stretched or blurred view; a flicker when popping out that lasts more than a moment; keys or the pointer going to the wrong window; a drop that lands somewhere else or not at all; a pointer that stays locked; or a view lost on close or restart.
 
 ## U. Beacon Workshop copy (`~/rot-hands-on/beacon-workshop`, open `workshop.scene.json`)
 

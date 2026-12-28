@@ -1000,3 +1000,14 @@ Shaders,flaw,"A camera's or volume's shader that is still compiling draws no sha
 Shaders,not verified,"Depth-reading Screen Color Shader at 1080p on Iris Xe, debug, load 4.9: frame 4.7 ms none, 4.4 scene_color, 6.9 depth; 4x MSAA 6.1, 5.7, 11.8 ms. Not timed in release",P5B-238,small,open
 Shaders,flaw,"P5B-238 commit 7f810e9c (camera and volume shaders) was split without being built by itself; the branch head passed both gates",P5B-238,small,open
 Shaders,left out,"The P5B-238 brief said Legacy SDR has no usable depth; it has, and scene_depth and scene_position work there (helper finding)",P5B-238,small,open
+Editor shell,not verified,"Nobody has worked in a popped-out Scene or Game view in a real window or on a second monitor: orbit, gizmos, drops, Play, pointer lock; tests and one injected ui_drive run only",P5B-248,user,open
+Editor shell,left out,"MCP cannot screenshot a popped-out Scene view: eframe takes no screenshot of a second window, so the capture is refused as viewport_in_own_window until Scene docks",P5B-248,package,open
+Editor shell,flaw,"A popped-out Game view's MCP screenshot is drawn off screen, as for a hidden Game view, not read from its window; it can differ from what the window shows",P5B-248,small,open
+Editor shell,not verified,"Popped-out Scene and Game views on Windows and X11, including the pointer lock sent as a window command; only Wayland and a test renderer ran",P5B-248,user,open
+Editor shell,flaw,"Popping out the Scene view drops one frame with a MultipleViewports notice: the renderer's per-frame claims key on the main window's frame number",P5B-248,small,open
+Editor shell,flaw,"An Assets drag released over a popped-out Scene window is held for one second and placed when the pointer next enters the view; the drop is not at the release point",P5B-248,small,open
+Editor shell,left out,"ui_drive.py cannot click, type in or screenshot a popped-out window: inspection input and screenshots go to the main window; it reads the popped window's labels only",P5B-248,small,open
+Editor shell,not verified,"The Stats overlay, box select, fly mode and sound with a popped-out view were not driven in a test; they share the docked view's code",P5B-248,small,open
+Editor shell,flaw,"P5B-248 brief line not met: a popped-out view has no MCP screenshot to compare with the docked one; Scene is refused and Game is drawn off screen",P5B-248,small,open
+Editor shell,flaw,"Two existing Pop Out tests changed in P5B-248: the Scene and Game refusal test now covers Agent only and the damaged-entries test names a pane that does not exist",P5B-248,small,open
+Editor shell,flaw,"ui_drive.py --isolate-windows adds a Hyprland window rule for the run and disables it after; disabled rules stay in the compositor until it reloads",P5B-248,small,open

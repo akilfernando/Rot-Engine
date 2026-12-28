@@ -35,6 +35,9 @@ pub(super) struct InputControl {
     help_activation_frame: Option<u64>,
     help_return_focus: Option<egui::Id>,
     help_close: Option<egui::Id>,
+    /// The Game view is in a window of its own: the main window's focus and
+    /// raw input say nothing about the game's input.
+    elsewhere: bool,
 }
 impl RuntimeUi {
     pub(crate) fn input_owned(&self) -> bool {
@@ -118,7 +121,7 @@ impl RuntimeUi {
         if self.input_control.raw_escape {
             self.release_input(ctx);
         }
-        if focus_lost(raw.focused, &raw.events) {
+        if !self.input_control.elsewhere && focus_lost(raw.focused, &raw.events) {
             self.cancel_native_hud_activation();
             self.release_input(ctx);
             self.cancel_control_focus();
@@ -127,6 +130,16 @@ impl RuntimeUi {
 
     pub(crate) fn attach_input_window(&mut self, frame: &eframe::Frame, ctx: &egui::Context) {
         self.input_control.native.attach_window(frame, ctx);
+    }
+
+    /// The Game view is drawn in `ctx`'s current window this frame, which
+    /// is not the main one when `elsewhere`. The cursor grab follows it.
+    pub(crate) fn set_input_window(&mut self, ctx: &egui::Context, elsewhere: bool) {
+        self.input_control.elsewhere = elsewhere;
+        self.input_control.native.set_cursor_viewport(ctx);
+        if elsewhere {
+            self.input_control.native.sync_cursor_policy(ctx);
+        }
     }
 
     pub(crate) fn observe_gamepad(&mut self, frame: GamepadFrame) {
