@@ -301,6 +301,8 @@ pub(super) struct Search {
     pub(super) focus_requested: bool,
     /// The type menu's entries and the revision they were read at.
     menu_types: Option<(u64, Vec<&'static str>)>,
+    /// The results are in Name order (P5B-260).
+    by_name: bool,
 }
 
 impl Search {
@@ -519,11 +521,13 @@ impl ComponentWorkspace {
         let runtime = &self.runtime_rows;
         let running = runtime.scene().filter(|_| runtime.listing());
         let generation = running.map(|_| runtime.generation);
+        let name_order = self.hierarchy_name_order.as_ref();
         let changed = edit.changed()
             || filter_changed
             || search.revision != Some(revision)
             || search.runtime_generation != generation
-            || search.searched != search.query;
+            || search.searched != search.query
+            || search.by_name != name_order.is_some();
         if changed {
             self.hierarchy_search_index
                 .update(revision, &self.rows, objects);
@@ -534,10 +538,23 @@ impl ComponentWorkspace {
                     search
                         .runtime_index
                         .update(generation, &rows, &scene.objects);
-                    search.runtime_index.matches(&search.query).collect()
+                    let mut found: Vec<_> = search.runtime_index.matches(&search.query).collect();
+                    if name_order.is_some() {
+                        super::component_hierarchy_sort::sort_by_name(&mut found, |&index| {
+                            super::component_hierarchy_runtime::display_name(&scene.objects[index])
+                        });
+                    }
+                    found
                 }
                 _ => Vec::new(),
             };
+            // Results follow the Hierarchy: by name, they come in its order.
+            if let Some(order) = name_order {
+                search
+                    .results
+                    .sort_unstable_by_key(|&index| order.rank[index]);
+            }
+            search.by_name = name_order.is_some();
             search.revision = Some(revision);
             search.runtime_generation = generation;
             search.searched.clone_from(&search.query);

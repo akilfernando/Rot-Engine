@@ -754,7 +754,11 @@ pub(super) fn components(
                 }
         );
         let id = ui.make_persistent_id((&draft.id, &component.id));
+        let search = ui_kit::filter::card(ui, id, &heading);
         let mut card = ui_kit::inspector_card(ui).begin(ui);
+        if !search.shown() {
+            card.content_ui.set_invisible();
+        }
         let can_paste =
             clipboard.is_some_and(|entry| component_menu::matches(&entry.kind, &component.kind));
         let mut header = egui::collapsing_header::CollapsingState::load_with_default_open(
@@ -809,6 +813,7 @@ pub(super) fn components(
         if reveal == Some(component.id.as_str()) {
             header.set_open(true);
         }
+        let was_open = ui_kit::filter::open_while_searching(&search, &mut header);
         let generation = card_generations.get(index).copied();
         let card_scope = component_field::draft_component(ui, generation, &heading);
         // Only the curve's disclosure survives replacement. All editor
@@ -1719,6 +1724,7 @@ pub(super) fn components(
             }
         };
         let (toggle, title, _) = header.body_unindented(|ui| ui.scope_builder(body, fields));
+        ui_kit::filter::restore_open(ui.ctx(), id, was_open, toggle.clicked());
         ui_kit::name_control(&toggle, egui::Role::Button, heading.as_ref(), None);
         toggle.on_hover_text(Text::ComponentToggleTip.plain());
         title
@@ -1726,7 +1732,14 @@ pub(super) fn components(
             .clone()
             .on_hover_text(Text::ComponentTitleTip.plain());
         drop(card_scope);
-        card.end(ui);
+        if search.shown() {
+            card.end(ui);
+        } else {
+            // `end` takes one ID: take it without the space, so the cards
+            // after this one keep theirs.
+            ui.skip_ahead_auto_ids(1);
+        }
+        search.end(ui);
         if title.inner.clicked() {
             if let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id) {
                 state.toggle(ui);
@@ -1982,7 +1995,7 @@ fn animator_fields(
             Text::AnimatorClipUnavailable.plain(),
         );
     }
-    ui.checkbox(&mut binding.looping, Text::Loop.plain())
+    crate::ui_kit::checkbox_row(ui, &mut binding.looping, Text::Loop.plain())
         .on_hover_text(Text::AnimationRepeatTheClipOtherwise.plain());
     draft_revision
 }
@@ -2654,7 +2667,7 @@ fn light_range(ui: &mut egui::Ui, range: &mut f32) -> bool {
 }
 
 fn shadow_fields(ui: &mut egui::Ui, shadow: &mut SunShadow) -> bool {
-    ui.checkbox(&mut shadow.enabled, Text::Shadows.plain())
+    crate::ui_kit::checkbox_row(ui, &mut shadow.enabled, Text::Shadows.plain())
         .on_hover_text(Text::LightingUiTheSunCastsShadows.plain());
     let qualities = [
         (ShadowQuality::Standard, Text::Standard),
@@ -2706,8 +2719,7 @@ fn shadow_fields(ui: &mut egui::Ui, shadow: &mut SunShadow) -> bool {
 }
 
 fn local_shadow_fields(ui: &mut egui::Ui, shadow: &mut LocalShadow) -> bool {
-    let toggle = ui
-        .checkbox(&mut shadow.enabled, Text::Shadows.plain())
+    let toggle = crate::ui_kit::checkbox_row(ui, &mut shadow.enabled, Text::Shadows.plain())
         .on_hover_text(Text::LightingUiLocalLightCastsShadows.plain())
         .changed();
     let softness = super::component_shadows::softness_field(ui, &mut shadow.softness);
@@ -3034,7 +3046,7 @@ pub(super) fn rigid_body_fields(
     }
     if *body_type != RigidBodyType::Static {
         let label = Text::ComponentContinuousCollision.plain();
-        ui.checkbox(ccd, label).on_hover_text(label);
+        crate::ui_kit::checkbox_row(ui, ccd, label).on_hover_text(label);
     }
     submit
 }

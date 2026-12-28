@@ -134,8 +134,12 @@ impl Field<bool> {
     ) -> egui::Response {
         let current = self.current().copied();
         let mut checked = current.unwrap_or(false);
-        let response =
-            ui.add(egui::Checkbox::new(&mut checked, label).indeterminate(current.is_none()));
+        let label = label.into();
+        let text = label.text().to_owned();
+        // One Inspector row: the search shows or hides it by its text.
+        let response = ui_kit::filter::row(ui, &text, |ui| {
+            ui.add(egui::Checkbox::new(&mut checked, label).indeterminate(current.is_none()))
+        });
         if response.changed() {
             self.set(checked);
         }
@@ -933,7 +937,8 @@ impl SharedComponent {
         let id = ui.make_persistent_id(("shared", name, self.ordinal));
         let can_paste =
             clipboard.is_some_and(|item| std::mem::discriminant(&item.kind) == self.kind);
-        let header = egui::collapsing_header::CollapsingState::load_with_default_open(
+        let searching = ui_kit::filter::searching(ui.ctx());
+        let mut header = egui::collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
             id,
             !matches!(self.properties, Properties::EnabledOnly),
@@ -947,7 +952,13 @@ impl SharedComponent {
             });
             title
         });
-        let (_, title, _) = header.body_unindented(|ui| {
+        // Open while the Inspector search is on; the remembered state stays.
+        let was_open = searching.then(|| {
+            let was_open = header.is_open();
+            header.set_open(true);
+            was_open
+        });
+        let (toggle, title, _) = header.body_unindented(|ui| {
                 self.enabled
                     .checkbox(ui, format!("{} {name}", Text::ComponentEnable.plain()));
                 match &mut self.properties {
@@ -1150,6 +1161,7 @@ impl SharedComponent {
                     Properties::EnabledOnly => {}
                 }
             });
+        ui_kit::filter::restore_open(ui.ctx(), id, was_open, toggle.clicked());
         if title.inner.clicked() {
             if let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id) {
                 state.toggle(ui);
@@ -1408,12 +1420,12 @@ impl MultiInspector {
 
     pub(super) fn header(&mut self, ui: &mut egui::Ui) -> TransformEdit {
         self.enabled.checkbox(ui, Text::ComponentEnabled.plain());
-        ui_kit::inspector_card(ui)
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                self.transform_fields(ui)
-            })
-            .inner
+        let frame = ui_kit::inspector_card(ui);
+        let card = ui.make_persistent_id("shared-transform-card");
+        ui_kit::filter::frame_card(ui, frame, card, Text::ComponentTransform.plain(), |ui| {
+            ui.set_min_width(ui.available_width());
+            self.transform_fields(ui)
+        })
     }
 
     fn transform_fields(&mut self, ui: &mut egui::Ui) -> TransformEdit {
@@ -1500,9 +1512,12 @@ impl MultiInspector {
                         component.ordinal,
                     ),
                     |ui| {
-                        ui_kit::inspector_card(ui)
-                            .show(ui, |ui| component.show(ui, assets, clipboard, mixer))
-                            .inner
+                        let id = ui.make_persistent_id("shared-component-card");
+                        let frame = ui_kit::inspector_card(ui);
+                        let title = component.label.plain();
+                        ui_kit::filter::frame_card(ui, frame, id, title, |ui| {
+                            component.show(ui, assets, clipboard, mixer)
+                        })
                     },
                 )
                 .inner;

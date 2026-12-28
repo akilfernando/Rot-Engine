@@ -17,9 +17,9 @@ pub(in crate::scene_editor) fn fields(ui: &mut egui::Ui, value: &mut NetSync) {
         .labelled_by(id)
         .on_hover_text(Text::NetSendRateHelp.plain());
     });
-    ui.checkbox(&mut value.interpolate, Text::NetInterpolate.plain())
+    crate::ui_kit::checkbox_row(ui, &mut value.interpolate, Text::NetInterpolate.plain())
         .on_hover_text(Text::NetInterpolateHelp.plain());
-    ui.checkbox(&mut value.sync_animator, Text::NetSyncAnimator.plain())
+    crate::ui_kit::checkbox_row(ui, &mut value.sync_animator, Text::NetSyncAnimator.plain())
         .on_hover_text(Text::NetSyncAnimatorHelp.plain());
 }
 

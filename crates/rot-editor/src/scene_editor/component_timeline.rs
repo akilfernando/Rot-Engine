@@ -222,8 +222,12 @@ pub(in crate::scene_editor) fn timeline_fields(
         )
         .labelled_by(id);
     });
-    ui.checkbox(&mut value.play_on_start, Text::TimelinePlayOnStart.plain());
-    ui.checkbox(&mut value.looping, Text::TimelineLoop.plain());
+    crate::ui_kit::checkbox_row(
+        ui,
+        &mut value.play_on_start,
+        Text::TimelinePlayOnStart.plain(),
+    );
+    crate::ui_kit::checkbox_row(ui, &mut value.looping, Text::TimelineLoop.plain());
     let (enabled, active) = preview;
     let (open, save_file) = ui
         .horizontal_wrapped(|ui| {

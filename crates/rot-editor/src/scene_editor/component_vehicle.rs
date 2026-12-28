@@ -82,7 +82,7 @@ fn number(ui: &mut egui::Ui, label: Text, tip: Text, value: &mut f32, speed: f64
 }
 
 fn checkbox(ui: &mut egui::Ui, label: Text, tip: Text, value: &mut bool) {
-    let tick = ui.checkbox(value, label.plain()).on_hover_text(tip.plain());
+    let tick = crate::ui_kit::checkbox_row(ui, value, label.plain()).on_hover_text(tip.plain());
     if tick.changed() {
         component_field::note(ui, label);
     }

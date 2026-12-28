@@ -950,8 +950,7 @@ pub(in crate::scene_editor) fn image_play_fields(ui: &mut egui::Ui, value: &mut 
 }
 
 pub(in crate::scene_editor) fn button_fields(ui: &mut egui::Ui, value: &mut UiButton) {
-    if ui
-        .checkbox(&mut value.interactable, Text::UiInteractable.plain())
+    if crate::ui_kit::checkbox_row(ui, &mut value.interactable, Text::UiInteractable.plain())
         .changed()
     {
         component_field::note(ui, Text::UiInteractable);
@@ -1015,8 +1014,7 @@ pub(in crate::scene_editor) fn layout_fields(
     {
         number(ui, label, side, 1.0, 0.0..=UiLayout::LIMIT);
     }
-    if ui
-        .checkbox(&mut value.scroll, Text::UiLayoutScroll.plain())
+    if crate::ui_kit::checkbox_row(ui, &mut value.scroll, Text::UiLayoutScroll.plain())
         .on_hover_text(Text::UiLayoutScrollHelp.plain())
         .changed()
     {
@@ -1050,8 +1048,7 @@ pub(in crate::scene_editor) fn layout_fields(
 }
 
 pub(in crate::scene_editor) fn input_fields(ui: &mut egui::Ui, value: &mut UiInputField) {
-    if ui
-        .checkbox(&mut value.interactable, Text::UiInteractable.plain())
+    if crate::ui_kit::checkbox_row(ui, &mut value.interactable, Text::UiInteractable.plain())
         .changed()
     {
         component_field::note(ui, Text::UiInteractable);
@@ -1108,8 +1105,7 @@ pub(in crate::scene_editor) fn input_fields(ui: &mut egui::Ui, value: &mut UiInp
 /// A Dropdown: Interactable, its options with their keys, the chosen one,
 /// and how it draws.
 pub(in crate::scene_editor) fn dropdown_fields(ui: &mut egui::Ui, value: &mut UiDropdown) {
-    if ui
-        .checkbox(&mut value.interactable, Text::UiInteractable.plain())
+    if crate::ui_kit::checkbox_row(ui, &mut value.interactable, Text::UiInteractable.plain())
         .changed()
     {
         component_field::note(ui, Text::UiInteractable);
@@ -1241,7 +1237,7 @@ pub(in crate::scene_editor) fn toggle_fields(ui: &mut egui::Ui, value: &mut UiTo
         (Text::UiInteractable, &mut value.interactable),
         (Text::UiIsOn, &mut value.is_on),
     ] {
-        if ui.checkbox(field, label.plain()).changed() {
+        if crate::ui_kit::checkbox_row(ui, field, label.plain()).changed() {
             component_field::note(ui, label);
         }
     }
@@ -1267,8 +1263,7 @@ pub(in crate::scene_editor) fn toggle_fields(ui: &mut egui::Ui, value: &mut UiTo
 }
 
 pub(in crate::scene_editor) fn slider_fields(ui: &mut egui::Ui, value: &mut UiSlider) {
-    if ui
-        .checkbox(&mut value.interactable, Text::UiInteractable.plain())
+    if crate::ui_kit::checkbox_row(ui, &mut value.interactable, Text::UiInteractable.plain())
         .changed()
     {
         component_field::note(ui, Text::UiInteractable);
@@ -1304,8 +1299,7 @@ pub(in crate::scene_editor) fn slider_fields(ui: &mut egui::Ui, value: &mut UiSl
         0.01,
         value.min_value..=value.max_value,
     );
-    if ui
-        .checkbox(&mut value.whole_numbers, Text::UiWholeNumbers.plain())
+    if crate::ui_kit::checkbox_row(ui, &mut value.whole_numbers, Text::UiWholeNumbers.plain())
         .changed()
     {
         component_field::note(ui, Text::UiWholeNumbers);
@@ -1354,7 +1348,7 @@ pub(in crate::scene_editor) fn sprite_fields(
         (Text::SpriteFlipX, &mut value.flip_x),
         (Text::SpriteFlipY, &mut value.flip_y),
     ] {
-        if ui.checkbox(flip, label.plain()).changed() {
+        if crate::ui_kit::checkbox_row(ui, flip, label.plain()).changed() {
             component_field::note(ui, label);
         }
     }
@@ -1403,10 +1397,7 @@ fn sprite_sheet_fields(
         order,
     );
     let mut animated = value.animation.is_some();
-    if ui
-        .checkbox(&mut animated, Text::SpriteAnimation.plain())
-        .changed()
-    {
+    if crate::ui_kit::checkbox_row(ui, &mut animated, Text::SpriteAnimation.plain()).changed() {
         value.animation = animated.then(SpriteAnimation::default);
         component_field::note(ui, Text::SpriteAnimation);
     }
@@ -1441,7 +1432,7 @@ fn sprite_sheet_fields(
         (Text::SpriteLoop, &mut animation.looping),
         (Text::SpritePlayOnStart, &mut animation.play_on_start),
     ] {
-        if ui.checkbox(flag, label.plain()).changed() {
+        if crate::ui_kit::checkbox_row(ui, flag, label.plain()).changed() {
             component_field::note(ui, label);
         }
     }

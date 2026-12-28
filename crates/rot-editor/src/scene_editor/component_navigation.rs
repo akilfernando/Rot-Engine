@@ -32,7 +32,7 @@ pub(in crate::scene_editor) fn agent_fields(ui: &mut egui::Ui, value: &mut NavAg
                 .on_hover_text(label.plain());
         });
     }
-    ui.checkbox(&mut value.avoidance, Text::NavAvoidance.plain())
+    crate::ui_kit::checkbox_row(ui, &mut value.avoidance, Text::NavAvoidance.plain())
         .on_hover_text(Text::NavAvoidanceHelp.plain());
 }
 
@@ -62,7 +62,7 @@ pub(in crate::scene_editor) fn link_fields(ui: &mut egui::Ui, link: &mut NavLink
         )
         .labelled_by(label);
     });
-    ui.checkbox(&mut link.bidirectional, Text::NavLinkBoth.plain())
+    crate::ui_kit::checkbox_row(ui, &mut link.bidirectional, Text::NavLinkBoth.plain())
         .on_hover_text(Text::NavLinkBothHelp.plain());
 }
 
@@ -289,6 +289,6 @@ pub(in crate::scene_editor) fn area_fields(ui: &mut egui::Ui, area: &mut NavArea
             .on_hover_text(Text::NavAreaCostHelp.plain());
         });
     });
-    ui.checkbox(&mut area.blocked, Text::NavAreaBlocked.plain())
+    crate::ui_kit::checkbox_row(ui, &mut area.blocked, Text::NavAreaBlocked.plain())
         .on_hover_text(Text::NavAreaBlockedHelp.plain());
 }
