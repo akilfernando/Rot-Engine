@@ -1137,6 +1137,21 @@ mod tests {
                     offset: 0.0,
                     speed: 1.0,
                 }],
+                fades: vec![crate::timeline_cues::TimelineFade::black(
+                    0.0,
+                    1.0,
+                    crate::timeline_cues::FadeDirection::In,
+                )],
+                effects: vec![crate::timeline_cues::TimelineEffect {
+                    system: "sparks".into(),
+                    start: 0.0,
+                    end: None,
+                }],
+                timelines: vec![crate::timeline_cues::TimelineNested {
+                    timeline: "inner-timeline".into(),
+                    start: 0.0,
+                    end: None,
+                }],
                 // Written only when set.
                 sequence: "timeline-lift".into(),
                 bindings: [("Lift".to_owned(), "lift".to_owned())].into(),
