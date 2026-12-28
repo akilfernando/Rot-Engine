@@ -458,9 +458,9 @@ Navigation and AI,Ask for a path or the nearest walkable point from script,NavMe
 Navigation and AI,Build a patrol and chase without code,Unity Behavior graph,Behavior Tree,common,done,AI Controller with Move To and Wait states; Guard Patrol (P5B-76)
 Navigation and AI,Author behaviour trees with a shared blackboard,Unity Behavior graph,Behavior Tree and Blackboard,common,done,Selector Sequence checks tasks and Lua Script Task and Check nodes; typed blackboard; graph pane (P5B-246)
 Navigation and AI,See an agent's path and decision while playing,NavMeshAgent gizmos,Gameplay Debugger,common,done,"Navigation Paths overlay draws path, destination and status; Current State in the Inspector (P5B-146)"
-Navigation and AI,Let agents see and hear the player,,AI Perception,advanced,partial,Can See checks distance with no collider between; no view cone and no hearing; P5B-267 planned
+Navigation and AI,Let agents see and hear the player,,AI Perception,advanced,done,Can See has a view cone eye height and blocking layers; Heard Noise hears host.ai.noise (P5B-267)
 Navigation and AI,Rebuild walkable ground at runtime when the level changes,NavMeshSurface.UpdateNavMesh,Runtime Generation: Dynamic,advanced,partial,Navigation Obstacles re-carve the ground as they move; other level changes are not seen
-Navigation and AI,Pick a spot by scoring candidates such as cover,,Environment Query System,advanced,none,P5B-267 planned
+Navigation and AI,Pick a spot by scoring candidates such as cover,,Environment Query System,advanced,done,The Find Spot task scores reachable places by distance and sight rules (P5B-267)
 Timeline and cinematics,Create a cutscene and open it in a timeline window,Timeline window and Playable Director,Level Sequence in Sequencer,common,done,Timeline component and Window → Timeline
 Timeline and cinematics,"Key an object's position, rotation and scale",Animation Track,Transform Track,common,done,guide/animation.md Move objects with a timeline
 Timeline and cinematics,Scrub and preview the sequence in the editor,Timeline preview,Sequencer scrubbing,common,done,Preview and Play Preview in Edit mode

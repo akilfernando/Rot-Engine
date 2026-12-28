@@ -1,5 +1,5 @@
-//! `host.nav`: ask for a path, the nearest walkable point or whether a
-//! point can be reached, without moving an agent. Bad arguments raise an
+//! `host.nav`: ask for a path, the nearest walkable point, points about a
+//! place or whether a point can be reached, without moving an agent. Bad arguments raise an
 //! error that names the call and the argument. A query that cannot run
 //! returns nil, with one warning per script that names the script.
 use mlua::{AnyUserData, Lua, Table, Value};
@@ -8,14 +8,14 @@ use rot_scene::navigation::NavAgent;
 use crate::lua_component::{
     current_callback, push_script_log, read_only_table, script_location, NavAgentHandle,
 };
-use crate::navigation::{NavPath, QuerySkipped};
+use crate::navigation::{NavPath, QuerySkipped, MAX_SAMPLES, MAX_SAMPLE_RADIUS, MIN_SAMPLES};
 use crate::ScriptLogLevel;
 
 /// Points are within this many units of 0, as `host.debug` points are.
 const MAX_COORDINATE: f64 = 1_000_000.0;
 
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
-    let nav = lua.create_table_with_capacity(0, 3)?;
+    let nav = lua.create_table_with_capacity(0, 4)?;
     nav.raw_set(
         "path",
         lua.create_function(|lua, (from, to, options): (Value, Value, Value)| {
@@ -75,6 +75,57 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
                 Err(skipped) => skip(lua, "reachable", skipped).map(|()| Value::Nil),
             }
         })?,
+    )?;
+    nav.raw_set(
+        "sample",
+        lua.create_function(
+            |lua, (center, radius, count, options): (Value, Value, Value, Value)| {
+                let center = point(&center, "sample", "center")?;
+                let error =
+                    |message: String| mlua::Error::runtime(format!("host.nav.sample: {message}"));
+                let radius = match radius {
+                    Value::Integer(value) => Some(value as f64),
+                    Value::Number(value) => Some(value),
+                    _ => None,
+                }
+                .filter(|value| *value > 0.0 && *value <= MAX_SAMPLE_RADIUS)
+                .ok_or_else(|| {
+                    error(format!(
+                        "radius must be a number above 0 and at most {MAX_SAMPLE_RADIUS}"
+                    ))
+                })?;
+                let count = match count {
+                    Value::Integer(value) => usize::try_from(value).ok(),
+                    Value::Number(value) if value.fract() == 0.0 && value >= 0.0 => {
+                        Some(value as usize)
+                    }
+                    _ => None,
+                }
+                .filter(|value| (MIN_SAMPLES..=MAX_SAMPLES).contains(value))
+                .ok_or_else(|| {
+                    error(format!(
+                        "count must be a whole number from {MIN_SAMPLES} to {MAX_SAMPLES}"
+                    ))
+                })?;
+                let agent = settings(lua, &options, "sample")?;
+                let result = {
+                    let snapshot = current_callback(lua)?;
+                    snapshot
+                        .nav_queries
+                        .sample(center, radius, count, 0, &agent)
+                };
+                match result {
+                    Ok(sample) => {
+                        let points = lua.create_table_with_capacity(sample.points.len(), 0)?;
+                        for (index, point) in sample.points.iter().enumerate() {
+                            points.raw_set(index + 1, lua.create_sequence_from(*point)?)?;
+                        }
+                        Ok(Value::Table(points))
+                    }
+                    Err(skipped) => skip(lua, "sample", skipped).map(|()| Value::Nil),
+                }
+            },
+        )?,
     )?;
     read_only_table(lua, &nav)
 }

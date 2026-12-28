@@ -398,3 +398,116 @@ fn behavior_tree_mcp_adds_and_reads_script_tasks_and_checks() {
         BtNode::ScriptTask { .. }
     ));
 }
+
+#[test]
+fn behavior_tree_mcp_adds_and_reads_sense_nodes_and_the_spot_in_play() {
+    let mut scene = guard_scene(None);
+    scene.objects[0].transform = Default::default();
+    // Ground under the guard, for Find Spot.
+    let mut ground = scene.objects[0].clone();
+    ground.id = "sense-ground".into();
+    ground.name = "Ground".into();
+    ground.components = vec![serde_json::from_value(json!({
+        "id":"sense-ground-collider","enabled":true,"type":"collider","role":"blocker",
+        "offset":[0.0,-0.5,0.0],"shape":{"type":"box","half_extents":[20.0,0.5,20.0]}
+    }))
+    .unwrap()];
+    scene.objects.push(ground);
+    let mut card = Card::new(scene);
+    let object = card.editor.session.scene().objects[0].id.clone();
+    let tree = json!({
+        "id":"guard-tree", "enabled":true, "type":"behavior_tree",
+        "blackboard":[{"name":"seen","type":"object"},{"name":"at","type":"vector"}],
+        "root":{"type":"selector","children":[
+            {"type":"sequence","children":[
+                {"type":"can_see","tag":"visitor","distance":8.0,"angle":90.0,
+                 "eye_height":1.5,"target_height":0.5,"blocking_layers":5,"store":"seen"},
+                {"type":"wait","seconds":1.0}
+            ]},
+            {"type":"sequence","children":[
+                {"type":"heard_noise","tag":"glass","memory":3.0,"store":"at"},
+                {"type":"move_to","key":"at"}
+            ]},
+            {"type":"sequence","children":[
+                {"type":"find_spot","store":"at","radius":4.0,"count":25,"interval":2.0,
+                 "rules":[
+                    {"type":"agent_distance","prefer":"far"},
+                    {"type":"tag_distance","tag":"visitor","prefer":"near","weight":0.5},
+                    {"type":"hidden_from","tag":"visitor"},
+                    {"type":"visible_to","tag":"visitor","required":false}
+                 ]},
+                {"type":"wait","seconds":600.0}
+            ]}
+        ]}
+    });
+    let edit = |revision: &str, edits: serde_json::Value| json!({"expected_session_token":"scene","expected_revision":revision,"edits":edits});
+    let reply = card.editor.ai_command(
+        "scene",
+        "scene_components_edit",
+        &edit(
+            "0",
+            json!([
+                {"operation":"add","object_id":object,
+                 "component":{"id":"guard-nav","enabled":true,"type":"nav_agent"}},
+                {"operation":"add","object_id":object,"component":tree}
+            ]),
+        ),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let target = json!({"object_id":object,"component_id":"guard-tree"});
+    let inspected = card
+        .editor
+        .ai_command("scene", "scene_components_inspect", &target);
+    assert_eq!(inspected["result"]["component"], tree);
+    // A refusal names the node.
+    for (node, field, value) in [
+        ("root.children[0].children[0]", "angle", json!(0.0)),
+        ("root.children[1].children[0]", "memory", json!(-1.0)),
+        ("root.children[2].children[0]", "rules", json!([])),
+    ] {
+        let mut bad = tree.clone();
+        let branch = &mut bad["root"]["children"][node[14..15].parse::<usize>().unwrap()];
+        branch["children"][0][field] = value;
+        let reply = card.editor.ai_command(
+            "scene",
+            "scene_components_edit",
+            &edit(
+                "1",
+                json!([{"operation":"replace","object_id":object,"component":bad}]),
+            ),
+        );
+        assert_eq!(reply["ok"], false, "{reply}");
+        assert!(reply.to_string().contains(node), "{node}: {reply}");
+    }
+    assert_eq!(card.editor.session.revision(), 1);
+
+    card.editor.command(Action::Play);
+    card.editor.show_pane(Pane::Game, false);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let play = loop {
+        card.frame(vec![]);
+        let inspected = card
+            .editor
+            .ai_command("scene", "scene_components_inspect", &target);
+        let play = inspected["result"]["play"].clone();
+        if !play["spots"].is_null() {
+            break play;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{} {inspected}",
+            card.editor.runtime.status
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    // No visitor is in the scene, so every place counts as hidden.
+    let spots = &play["spots"][0];
+    assert_eq!(spots["node"], "root.children[2].children[0]", "{play}");
+    assert_eq!(
+        (&spots["points"], &spots["passed"]),
+        (&json!(25), &json!(25))
+    );
+    assert_eq!(spots["best"]["position"], play["blackboard"][1]["value"]);
+    card.editor.command(Action::Play);
+    card.frame(vec![]);
+}

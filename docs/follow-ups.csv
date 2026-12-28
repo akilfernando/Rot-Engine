@@ -1158,3 +1158,10 @@ Save data,left out,"The edit check's key uses the project folder's name, as proj
 Save data,left out,"Play Checks and recorded checks run without save files, so they cannot test on_upgrade, edited or on_save_edited",P5B-266,package,open
 Save data,left out,"A game or editor killed by the system can lose saves still queued for the writer thread, normally only the last tick's",P5B-266,small,open
 Save data,left out,"Games built before Save Version treat a newer format save as damaged: they open an old .json.bak or start empty and set the file aside",P5B-266,small,open
+Navigation and AI,not verified,"Nobody has watched a guard see by its cone, go to a noise or pick a spot by hand; tests, headless runs and injected-event captures only",P5B-267,user,open
+Navigation and AI,left out,"Find Spot has no eye height, target height or blocking layers: its rays run between the two positions and every layer blocks",P5B-267,small,open
+Navigation and AI,left out,Behavior Tree noises are not sent to other players: each game hears only the noises its own scripts make,P5B-267,small,open
+Navigation and AI,flaw,Agents whose Find Spot first runs together search on the same tick again each Interval: 32 took about 12 ms in a debug build; no spreading,P5B-267,small,open
+Navigation and AI,flaw,"A sight ray that first hits the watching agent's own child collider counts as a clear view, in Can See and Find Spot",P5B-267,small,open
+Navigation and AI,left out,"AI Controller states have no cone, hearing or spot scoring; walls do not muffle noises and agents do not share what they know",P5B-267,package,open
+Navigation and AI,not verified,Find Spot timing was taken only in debug builds on a busy machine; no release figure,P5B-267,small,open

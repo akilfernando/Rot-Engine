@@ -127,7 +127,7 @@ impl GridLinks {
             .map(move |(index, edge)| (start + index, edge))
     }
 
-    fn reachable(&self, start: u32) -> HashSet<u32> {
+    pub(super) fn reachable(&self, start: u32) -> HashSet<u32> {
         let mut seen = HashSet::from([start]);
         let mut pending = vec![start];
         while let Some(region) = pending.pop() {

@@ -9,6 +9,8 @@
 //! Cancelling, or the whole tick's budget running out, still fails the tick.
 use super::*;
 use crate::behavior_tree::{BoardWrite, ScriptAnswer, ScriptCall, ScriptRunner, TreeLog};
+use crate::hearing::Noise;
+use crate::navigation::NavQueries;
 
 /// Whether an object's AI runs: its own and its parents' enabled flags as
 /// scripts toggled them this tick, or as they stand.
@@ -36,13 +38,15 @@ pub(super) fn controller_enabled<'a>(
 }
 
 /// Stage the AI against the tick's staged poses.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn stage_ai(
     world: &ComponentWorld,
     time: f64,
     next: u64,
     staged: Option<&[Transform]>,
     enabled: impl Fn(usize) -> bool,
-    board_writes: &[BoardWrite],
+    queries: &NavQueries,
+    (board_writes, noises): (&[BoardWrite], &[Noise]),
     scripts: Option<ScriptRunner<'_>>,
 ) -> AiStage {
     let position = |owner: usize| {
@@ -57,6 +61,15 @@ pub(super) fn stage_ai(
         }
         point
     };
+    let forward = |owner: usize| {
+        let Some(local) = staged else {
+            return world.world_matrices[owner].transform_vector3(DVec3::Z);
+        };
+        std::iter::successors(Some(owner), |&row| world.hierarchy.parents[row])
+            .fold(DVec3::Z, |axis, row| {
+                local[row].affine_matrix().transform_vector3(axis)
+            })
+    };
     let physics = world.physics.as_ref().map(|physics| physics.borrow());
     world.ai.stage(
         &world.nav,
@@ -66,8 +79,11 @@ pub(super) fn stage_ai(
         position,
         crate::ai_controller::TreeInputs {
             physics: physics.as_deref(),
+            queries,
             parents: &world.hierarchy.parents,
+            forward: &forward,
             writes: board_writes,
+            noises,
             scripts,
         },
     )

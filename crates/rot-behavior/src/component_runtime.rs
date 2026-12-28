@@ -2987,6 +2987,7 @@ impl Engine {
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                 look_at: Arc::clone(world.two_bone_ik.looks()),
                 blackboards: Arc::clone(world.ai.trees.boards()),
+                noise_room: world.ai.trees.noise_room(),
                 target_groups: Arc::clone(world.target_groups.members()),
                 nav: Arc::clone(&world.nav.states),
                 nav_queries: crate::navigation::NavQueries::for_world(world),
@@ -3295,6 +3296,9 @@ impl Engine {
                     .map_or(&[], |writes| writes.sprites.as_slice()),
                 &[],
             );
+        if let (Some(world), Some(writes)) = (runtime.component_world.as_mut(), writes.as_ref()) {
+            world.ai.trees.wait_noises(&writes.noises);
+        }
         runtime
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
@@ -3831,6 +3835,7 @@ impl Engine {
                         target_groups: Arc::default(),
                         nav: Arc::default(),
                         nav_queries: crate::navigation::NavQueries::not_ready(),
+                        noise_room: Default::default(),
                         timelines: Arc::default(),
                         audio: audio_cues.as_ref().map(|trial| trial.context(&authoring)),
                         events: events_bus.as_ref().map(Rc::clone),
@@ -4072,6 +4077,7 @@ impl Engine {
         let mut ai = AiRuntime::new(scene, &nav_agents);
         if let Some(writes) = reset_writes.as_ref() {
             ai.trees.apply(&writes.blackboard);
+            ai.trees.wait_noises(&writes.noises);
         }
         let camera_switch = reset_writes
             .as_ref()
@@ -5125,6 +5131,7 @@ impl Engine {
                     two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                     look_at: Arc::clone(world.two_bone_ik.looks()),
                     blackboards: Arc::clone(world.ai.trees.boards()),
+                    noise_room: world.ai.trees.noise_room(),
                     target_groups: Arc::clone(world.target_groups.members()),
                     nav: Arc::clone(&world.nav.states),
                     nav_queries: Rc::clone(&nav_queries),
@@ -5789,7 +5796,7 @@ impl Engine {
                 let span = self.system_span(System::Ai);
                 flushed_for_trees =
                     cb.flush_pending_transforms(&world.local_transforms, &mut staged_transforms);
-                let (board_writes, toggles) = cb.tree_inputs();
+                let (board_writes, noises, toggles) = cb.tree_inputs();
                 let abort = RefCell::new(None);
                 let run =
                     |call: crate::behavior_tree::ScriptCall<'_>| self.tree_script(cb, call, &abort);
@@ -5799,7 +5806,8 @@ impl Engine {
                     next,
                     staged_transforms.as_deref(),
                     component_tree_scripts::controller_enabled(world, Some(&toggles)),
-                    &board_writes,
+                    &nav_queries,
+                    (&board_writes, &noises),
                     Some(&run),
                 );
                 drop(span);
@@ -5880,9 +5888,10 @@ impl Engine {
                 next,
                 staged_transforms.as_deref(),
                 &controller_enabled,
-                writes
-                    .as_ref()
-                    .map_or(&[], |writes| writes.blackboard.as_slice()),
+                &nav_queries,
+                writes.as_ref().map_or((&[], &[]), |writes| {
+                    (writes.blackboard.as_slice(), writes.noises.as_slice())
+                }),
                 None,
             )
         } else {
@@ -6294,6 +6303,17 @@ impl Engine {
         world_mut.nav.adopt(nav_queries.take_baked());
         let mut tree_logs =
             component_tree_scripts::tree_logs(&world_mut.scene, staged_ai.tree_logs());
+        let made = writes
+            .as_ref()
+            .map_or(&[][..], |writes| writes.noises.as_slice());
+        if simulate {
+            world_mut
+                .ai
+                .trees
+                .commit_noises(made, staged_ai.heard(made));
+        } else {
+            world_mut.ai.trees.wait_noises(made);
+        }
         world_mut.ai.commit(staged_ai);
         if let Some(staged) = staged_ik {
             world_mut.two_bone_ik.commit(staged);

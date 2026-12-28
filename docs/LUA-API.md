@@ -610,6 +610,7 @@ fresh session.
 | `host.quality` | Read-only namespace for the player's graphics quality. See [Graphics quality](#graphics-quality). |
 | `host.window` | Read-only namespace for the game window's mode, size and vertical sync. See [Window and resolution](#window-and-resolution). |
 | `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
+| `host.ai` | Read-only namespace for making noises Behavior Trees hear. See [Noises for Behavior Trees](#noises-for-behavior-trees). |
 | `host.wind` | Read-only namespace for the scene's Wind while the game runs. See [Wind](#wind). |
 | `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
 | `host.profile` | Read-only namespace for naming a stretch of script time in the Profiler. See [Profile markers](#profile-markers). |
@@ -2327,10 +2328,11 @@ change nothing, so they are safe to call every tick.
 
 | Signature | Behavior and limits |
 | --- | --- |
-| `host.nav` | Read-only namespace for the three queries below. |
+| `host.nav` | Read-only namespace for the four queries below. |
 | `host.nav.path(from, to [, options])` | Returns `{status, points, length}`. `status` is `"complete"`, `"partial"` when the search stopped at its limit, or `"unreachable"` when `from` has no ground within 2 units or nothing joins it to `to`. `points` is the start on the ground, then each corner an agent at `from` would walk to, with each Navigation Link's takeoff and landing; a partial path ends at the searched point nearest the goal. `length` is measured across the ground, as `remaining_distance` is. A goal off the ground takes the nearest walkable point within 2 units, as `set_destination` does. |
 | `host.nav.nearest(point, max_distance [, options])` | Returns the walkable point nearest `point`, measured in 3D, within `max_distance` (0 to 50), or `nil`. A point over ground within 0.3 units of its height is kept as it is. |
 | `host.nav.reachable(from, to [, options])` | Returns whether an agent at `from` has a path to `to`. It checks the connected ground and links without searching. |
+| `host.nav.sample(center, radius, count [, options])` | Returns a list of at most `count` (5 to 256) points on the ground within `radius` (above 0, at most 100) of `center` that an agent standing at `center` can reach, spread evenly and nearest first. The same arguments on the same ground give the same list; it is empty with no ground within 2 units of `center`. These are the points a [Find Spot](guide/physics.md#give-an-agent-a-behavior-tree) node scores. |
 
 Points are `{x, y, z}` tables of finite numbers within 1,000,000 of 0.
 `from` is where an agent stands: ground more than 0.3 units above it is not
@@ -2341,10 +2343,10 @@ agent's are used (0.4 and 45 degrees). A bad argument raises an error that
 names it.
 
 One `path` call searches at most 65,536 cells. The queries of one tick share
-a budget of 262,144 cells: cells searched, cells scanned by `nearest` and
-`reachable`, and the cells sampled when a query is the first to need ground
-for an agent size. A call starts while any budget is left; once it is spent,
-later calls that tick return `nil` and the first one shows a warning naming
+a budget of 262,144 cells: cells searched, cells scanned by `nearest`,
+`reachable` and `sample`, and the cells sampled when a query is the first to need ground
+for an agent size. A call starts while any budget is left, but `sample`
+needs room for all its points; once the budget is spent, later calls that tick return `nil` and the first one shows a warning naming
 the script. Queries in `on_start` when Play starts return `nil` with the same
 warning: the ground is read from the first tick. Ground for at most 16 agent
 sizes is kept.
@@ -2546,6 +2548,26 @@ naming the node's path, such as `Behavior Tree root.children[1]: aim
 stopped at the instruction limit.`, once for the Play session. Cancelling
 Play, or the whole tick's budget running out, fails the tick as a
 callback would.
+
+#### Noises for Behavior Trees
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `host.ai.noise(position, radius[, tag])` | Makes a noise at an `{x, y, z}` world position. Every Behavior Tree whose agent's position is within `radius` (0 to 1,000,000) in a straight line hears it with its **Heard Noise** nodes; walls do not stop it. `tag` is a string of 1 to 128 bytes without surrounding spaces, for nodes that listen for one kind of noise. Bad arguments raise an error naming the argument. |
+
+A noise lasts one tick. Trees run after scripts, so every tree hears it in
+the tick that makes it, wherever its object is in the scene. A noise made
+once the trees are running, in a Script Task or Script Check, or while no
+game time passes, in `on_start` or from a menu at time scale 0, is heard by
+every tree in the next tick that advances the game. An agent also hears the
+noises its own scripts make; give those a tag and listen for another.
+
+A tick takes at most 256 noises; further calls make none and show one
+warning per scene. Noises change the game: the same ticks replay the same.
+Reset, a scene load and Stop drop them, and nothing about them is saved
+except what a tree stored in its blackboard. In a networked session a noise
+is heard only in the running game whose script made it. Playing a sound
+does not make a noise.
 
 ### Vehicle
 

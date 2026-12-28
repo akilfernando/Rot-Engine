@@ -1689,7 +1689,13 @@ pub(super) fn components(
                 super::component_ai_controller::fields(ui, value, scene_objects, &draft_id);
             }
             Component::BehaviorTree(value) => {
-                super::component_behavior_tree::fields(ui, value, scene_objects, &draft_id);
+                super::component_behavior_tree::fields(
+                    ui,
+                    value,
+                    scene_objects,
+                    &draft_id,
+                    collision_layers,
+                );
             }
             Component::NetSync(value) => {
                 crate::scene_editor::component_workspace::component_net_sync::fields(ui, value)
