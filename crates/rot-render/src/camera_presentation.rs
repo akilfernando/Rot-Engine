@@ -746,26 +746,16 @@ impl Presentation {
                 }
                 if let Some(camera) = camera {
                     content.set_viewport(&mut pass);
-                    let effect = region.scene.screen_color();
-                    let extras = gpu
-                        .views
-                        .get(&region.id)
-                        .and_then(|view| view.post_extras.as_ref())
-                        .zip(shared.post_extras.as_ref());
-                    match (extras, effect) {
-                        (Some((extras, _)), Some(effect)) if effect.extras().is_some() => {
-                            pass.set_pipeline(&effect.extras().expect("checked").1);
-                            pass.set_bind_group(1, &extras.bind, &[]);
-                        }
-                        (Some((extras, shared)), None) => {
-                            pass.set_pipeline(&shared.region);
-                            pass.set_bind_group(1, &extras.bind, &[]);
-                        }
-                        _ => pass.set_pipeline(
-                            effect.map_or(&gpu.pipelines.region, PreparedScreenColor::region),
-                        ),
-                    }
+                    let view = gpu.views.get(&region.id).expect("the region's view");
+                    let (pipeline, groups) = crate::composite_draw(
+                        shared,
+                        region.scene.screen_color(),
+                        view,
+                        Some(&gpu.pipelines.region),
+                    );
+                    pass.set_pipeline(pipeline);
                     pass.set_bind_group(0, &camera.bind, &[]);
+                    crate::set_composite_groups(&mut pass, groups);
                     pass.draw(0..3, 0..1);
                 }
             }
