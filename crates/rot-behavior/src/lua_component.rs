@@ -3143,6 +3143,8 @@ pub(super) struct CallbackWrites {
     pub(super) nav_area_commands: Vec<(String, crate::navigation::AreaCommand)>,
     pub(super) timeline_commands: Vec<(String, TimelineCommand)>,
     pub(super) joint_motors: Vec<(String, f32)>,
+    /// Force Volume changes scripts made, by component ID, in call order.
+    pub(super) force_volumes: Vec<(String, crate::physics::force_volume::VolumeCommand)>,
     pub(super) animator_writes: Vec<AnimatorWrite>,
     pub(super) audio: Vec<rot_scene::component_audio::AudioCommand>,
     pub(super) particles: Vec<crate::particles::Command>,
@@ -3741,6 +3743,7 @@ impl CurrentCallback {
             || !writes.nav_area_commands.is_empty()
             || !writes.timeline_commands.is_empty()
             || !writes.joint_motors.is_empty()
+            || !writes.force_volumes.is_empty()
             || !writes.animator_writes.is_empty()
             || !writes.audio.is_empty()
             || !writes.particles.is_empty()
@@ -4314,6 +4317,7 @@ impl UserData for ObjectHandle {
                     b"NavArea" => nav_area::component(lua, &snapshot, owner, id),
                     b"NavObstacle" => nav_area::obstacle(lua, &snapshot, owner, id),
                     b"Water" => water::component(lua, &snapshot, owner, id),
+                    b"ForceVolume" => force_volume::component(lua, &snapshot, owner, id),
                     b"TwoBoneIk" => two_bone_ik::component(lua, &snapshot, owner, id),
                     b"BehaviorTree" => behavior_tree::component(lua, &snapshot, owner, id),
                     b"Vehicle" => vehicle::component(lua, &snapshot, owner, id),
@@ -4353,6 +4357,9 @@ mod tilemap;
 
 #[path = "lua_water.rs"]
 mod water;
+
+#[path = "lua_force_volume.rs"]
+pub(super) mod force_volume;
 
 #[path = "lua_overlap.rs"]
 mod overlap;

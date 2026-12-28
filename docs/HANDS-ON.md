@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 118 open rows of size `user` in
+This covers all 119 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (102 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (103 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 333 minutes of checks plus
+  grouped so each project is opened once. About 338 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 118 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -762,6 +762,16 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/screen-color 
 - Do: 1. Press **Play** and look at both halves of the Game view, then **Stop**. 2. Select **Outline Camera**. In the Inspector open **Camera → Post-Processing (Own) → Screen Color Shader**. 3. In **WGSL Source** change a colour or a distance by hand and choose **Compile and Apply**, then press **Play** again. 4. Stop, delete a `;` and apply. 5. Choose **Edit → Undo** twice.
 - Works: In Play the left half fades the far pillars into haze by distance and the right half draws outlines and height bands; neither half shows the other's effect. Your change shows in the right half only. The bad edit is refused with a line and column and the last look stays. Each Undo takes back one apply.
 - Fault: Haze or outlines that swim, flicker or sit a pixel off the objects' edges; a seam where the two halves meet; an effect on the wrong half; or an error message that does not help you find the mistake.
+
+## AG. Force Volumes copy (`~/rot-hands-on/force-volumes`, open `fan-and-updraft.scene.json`)
+
+In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/force-volumes ~/rot-hands-on/`.
+
+### AG1. Physics — Nobody has placed a Force Volume by hand or judged how the sample's fan, updraft or slow patch feel in Play (5 min)
+- Open: the copy. Needs an editor installed from main after P5B-250.
+- Do: 1. Press **Play** and watch the blue ball over the vent and the red ball in the slow patch. 2. Click in the Game view and press F; watch the crate. Press **Stop**. 3. Select **Updraft** and look at its box and arrow in the Scene view. In the Inspector's **Force Volume** card, halve the upward **Force** and play again. 4. Stop. Choose **Component → Add Component**, add a **Force Volume** to a new empty object, move it over the crate's path and set a sideways **Force**; play once more.
+- Works: The blue ball hovers and settles without bouncing forever; the red ball sinks slowly and never shoots back up. With the fan on the crate slides past the white mark. With half the force the ball rests lower or drops. Your own volume pushes the crate the way its arrow points.
+- Fault: A body jitters, is flung out, or keeps speeding up inside a volume; the arrow points one way and the push goes another; the fields are hard to understand from their labels and tips; or the box is hard to place in the Scene view.
 
 ## Decisions and things only you can supply
 

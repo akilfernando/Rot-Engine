@@ -1581,6 +1581,13 @@ impl Runtime {
                     },
                     &mut snapshot,
                 );
+                snapshot.truncated |= physics.borrow().debug_force_volumes(
+                    &world.scene,
+                    &world.hierarchy,
+                    &world.world_matrices,
+                    &world.world_rotations,
+                    &mut snapshot,
+                );
             } else {
                 snapshot.sweeps.clear();
             }
@@ -2119,6 +2126,7 @@ impl Engine {
                     | Component::LightProbe(_)
                     | Component::LightProbeVolume(_)
                     | Component::Water(_)
+                    | Component::ForceVolume(_)
                     | Component::Decal(_) => {}
                 }
                 *existing = updated.clone();
@@ -4164,6 +4172,7 @@ impl Engine {
                     }
                     phys_mut.apply_lua_writes(&writes.rigid_bodies);
                     phys_mut.apply_joint_motor_writes(&writes.joint_motors);
+                    phys_mut.apply_force_volume_writes(&writes.force_volumes);
                     phys_mut.apply_vehicle_inputs(&writes.vehicle_inputs);
                     for (id, seconds) in &writes.drops {
                         phys_mut.drop_through(id, *seconds);
@@ -4467,6 +4476,13 @@ impl Engine {
                     .borrow_mut();
                 let water_time = runtime.scene_flow.time() as f32;
                 physics.apply_water(&world_mut.scene, &world_mut.world_matrices, water_time);
+                physics.apply_force_volumes(
+                    &world_mut.scene,
+                    &world_mut.hierarchy,
+                    &world_mut.world_matrices,
+                    &world_mut.world_rotations,
+                    dt,
+                );
                 physics.update_vehicles(dt);
                 physics.step(dt);
                 let mut staged_local: Option<Vec<Transform>> = None;
@@ -6215,6 +6231,7 @@ impl Engine {
                         ));
                     }
                     physics.apply_joint_motor_writes(&writes.joint_motors);
+                    physics.apply_force_volume_writes(&writes.force_volumes);
                     physics.apply_vehicle_inputs(&writes.vehicle_inputs);
                     for (id, seconds) in &writes.drops {
                         physics.drop_through(id, *seconds);
@@ -6223,6 +6240,13 @@ impl Engine {
                 if simulate && physics.has_simulation() {
                     let water_time = runtime.scene_flow.time() as f32;
                     physics.apply_water(&world_mut.scene, &world_mut.world_matrices, water_time);
+                    physics.apply_force_volumes(
+                        &world_mut.scene,
+                        &world_mut.hierarchy,
+                        &world_mut.world_matrices,
+                        &world_mut.world_rotations,
+                        dt,
+                    );
                     physics.update_vehicles(dt);
                     physics.step(dt);
                     let moved = physics.write_back_transforms(

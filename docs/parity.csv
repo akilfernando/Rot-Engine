@@ -268,7 +268,7 @@ Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,done,Ray
 Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,none,
 Physics,Cloth,Cloth component,Chaos Cloth,advanced,none,
 Physics,Breakable objects,,Chaos Destruction,advanced,none,
-Physics,Wind and force volumes,Wind Zone,Physics Volume and fields,advanced,none,
+Physics,Wind and force volumes,Wind Zone,Physics Volume and fields,advanced,partial,Force Volume pushes and drags Dynamic bodies in a box (P5B-250); wind reaches foliage only and has no volume
 Animation,Play an imported clip on a character with loop and speed,Animator and Animation Clip,Animation Sequence,common,done,Animator Clip and Playback Speed; animation.md
 Animation,Preview and scrub a clip in the editor,Animation preview,Animation Editor preview,common,done,Animator Preview with Previous and Next Key
 Animation,Switch clips with a state machine,Animator Controller,Animation Blueprint State Machine,common,done,animation.md

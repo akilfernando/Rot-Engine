@@ -1,5 +1,6 @@
 //! Component owner markers, selected audio ranges and the shapes of
-//! selected zones and Navigation Obstacles in the authored Scene view.
+//! selected zones, Force Volumes and Navigation Obstacles in the authored
+//! Scene view.
 use super::ComponentWorkspace;
 use crate::scene_editor::lighting_viewport;
 use crate::strings::Text;
@@ -122,6 +123,20 @@ pub(super) fn guides(
                 }
                 Component::NavObstacle(obstacle) => {
                     guides.outlines.push((owner, Outline::obstacle(obstacle)));
+                    continue;
+                }
+                // Its box, and an arrow from the middle along the push.
+                Component::ForceVolume(volume) => {
+                    let size = DVec3::from_array(volume.size.map(f64::from));
+                    let center = DVec3::ZERO;
+                    let half = size * 0.5;
+                    guides.outlines.push((owner, Outline::Box { center, half }));
+                    let force = DVec3::from_array(volume.force.map(f64::from));
+                    if force != DVec3::ZERO {
+                        guides
+                            .outlines
+                            .push((owner, Outline::Arrow { half, force }));
+                    }
                     continue;
                 }
                 _ => continue,
@@ -365,6 +380,12 @@ enum Outline {
         radius: f64,
         half_height: f64,
     },
+    /// From the object's origin along `force` in its own axes, turned but
+    /// not scaled by the object, out to the face of a box of `half` size.
+    Arrow {
+        half: DVec3,
+        force: DVec3,
+    },
 }
 
 impl Outline {
@@ -450,7 +471,33 @@ impl Outline {
                 }
                 segments
             }
+            // Drawn in the world by `draw`.
+            Self::Arrow { .. } => Vec::new(),
         }
+    }
+
+    /// An arrow's segments in the world, given the object's world matrix.
+    fn arrow(
+        world: transform_gizmo_egui::math::DMat4,
+        half: DVec3,
+        force: DVec3,
+    ) -> Vec<(DVec3, DVec3)> {
+        let axes = [world.x_axis, world.y_axis, world.z_axis].map(|axis| axis.truncate());
+        let scale = DVec3::new(axes[0].length(), axes[1].length(), axes[2].length());
+        let turn = |local: DVec3| {
+            axes[0].normalize_or_zero() * local.x
+                + axes[1].normalize_or_zero() * local.y
+                + axes[2].normalize_or_zero() * local.z
+        };
+        let along = turn(force).normalize_or_zero();
+        let local = force.normalize_or_zero();
+        // How far the box reaches along the arrow, in the world.
+        let reach = (local.abs() * half * scale).element_sum().max(0.05);
+        let from = world.w_axis.truncate();
+        let to = from + along * reach;
+        let side = along.any_orthonormal_vector() * reach * 0.15;
+        let back = to - along * reach * 0.25;
+        vec![(from, to), (to, back + side), (to, back - side)]
     }
 
     fn draw(
@@ -463,6 +510,14 @@ impl Outline {
     ) {
         let world = transform_gizmo_egui::math::DMat4::from_cols_array(&world);
         let stroke = egui::Stroke::new(1.0, color);
+        if let Self::Arrow { half, force } = *self {
+            for (a, b) in Self::arrow(world, half, force) {
+                if let Some(points) = lighting_viewport::segment(rect, vp, a, b) {
+                    painter.line_segment(points, egui::Stroke::new(2.0, color));
+                }
+            }
+            return;
+        }
         for (a, b) in self.segments() {
             let (a, b) = (world.transform_point3(a), world.transform_point3(b));
             if let Some(points) = lighting_viewport::segment(rect, vp, a, b) {
@@ -712,5 +767,66 @@ mod tests {
                 assert!((0.0..=2.0).contains(&point.y), "{point:?}");
             }
         }
+    }
+    /// A selected Force Volume shows its box and an arrow from the middle
+    /// along its push, turned with the object but not stretched by it.
+    #[test]
+    fn a_force_volume_shows_its_box_and_an_arrow_along_the_push() {
+        use rot_scene::component_scene::ComponentInstance;
+        use rot_scene::force_volume::ForceVolume;
+        let mut scene = scene();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "fan".into(),
+            enabled: true,
+            kind: Component::ForceVolume(ForceVolume {
+                size: [2.0, 4.0, 6.0],
+                force: [5.0, 0.0, 0.0],
+                ..ForceVolume::default()
+            }),
+        });
+        let rows: Vec<_> = (0..scene.objects.len()).map(|index| (index, 0)).collect();
+        let parents: Vec<_> = scene
+            .objects
+            .iter()
+            .map(|object| {
+                object
+                    .parent
+                    .as_ref()
+                    .and_then(|parent| scene.objects.iter().position(|o| &o.id == parent))
+            })
+            .collect();
+        let guides = guides(&scene, &rows, &parents);
+        let shapes: Vec<_> = guides
+            .outlines
+            .iter()
+            .filter(|(owner, _)| *owner == 0)
+            .map(|(_, outline)| outline.clone())
+            .collect();
+        let half = DVec3::new(1.0, 2.0, 3.0);
+        assert_eq!(
+            shapes,
+            [
+                Outline::Box {
+                    center: DVec3::ZERO,
+                    half
+                },
+                Outline::Arrow {
+                    half,
+                    force: DVec3::new(5.0, 0.0, 0.0)
+                }
+            ]
+        );
+        // Turned a quarter about Y and stretched twice along X: the arrow
+        // points along the world's -Z and reaches the stretched face.
+        let world = transform_gizmo_egui::math::DMat4::from_scale_rotation_translation(
+            DVec3::new(2.0, 1.0, 1.0),
+            transform_gizmo_egui::math::DQuat::from_rotation_y(std::f64::consts::FRAC_PI_2),
+            DVec3::new(0.0, 1.0, 0.0),
+        );
+        let segments = Outline::arrow(world, half, DVec3::new(5.0, 0.0, 0.0));
+        assert_eq!(segments.len(), 3);
+        let (from, to) = segments[0];
+        assert!((from - DVec3::new(0.0, 1.0, 0.0)).length() < 1e-9);
+        assert!((to - DVec3::new(0.0, 1.0, -2.0)).length() < 1e-9, "{to:?}");
     }
 }
