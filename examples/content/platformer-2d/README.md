@@ -32,6 +32,11 @@ second up, leads by a quarter second of the runner's speed and looks 1
 unit above it. Its **Level Bounds** keep the whole view inside x -9 to 27
 and y -3.5 to 6.5, so the view stops at both ends of the level.
 
+The project's **Pixel Size** is 455 × 256, one game pixel to each pixel of
+the tile sheet, shown in whole-number steps with bars at any window size.
+**2D Camera** has **Snap to Pixels** on, so the level moves in whole game
+pixels while the camera follows.
+
 **Back Room** has a **Camera Area** over the room with **Room Camera** as
 its camera and **Runner** as its target. Walking in blends to the closer
 fixed view of the room over half a second; walking out blends back to the

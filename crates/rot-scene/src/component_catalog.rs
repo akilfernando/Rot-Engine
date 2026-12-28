@@ -753,6 +753,11 @@ pub fn catalog() -> Value {
         "offset": optional("number", 0, "-10000..10000 world units along the path ahead of the nearest place, with a target."),
         "damping": optional("number", 0, "0..10 seconds to cover 95% of the way to a moving target's place, the short way round a closed path; 0 keeps up at once.")
     });
+    catalog["camera"]["view"]["snap_to_pixels"] = optional(
+        "boolean",
+        false,
+        "transform_orthographic only. Draws from the nearest whole pixel of the project's pixel_size (else the view's pixels) so pixel art moves in whole steps. The camera's position, follow and screen conversions are unchanged.",
+    );
     catalog["camera"]["post_processing"] = optional(
         "string or object",
         "scene",

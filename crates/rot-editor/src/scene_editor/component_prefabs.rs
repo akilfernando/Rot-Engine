@@ -558,6 +558,7 @@ impl ComponentWorkspace {
         self.player_settings = None;
         self.build_scenes_settings = None;
         self.game_view.project_size = None;
+        self.game_view.project_pixel_size = None;
         self.game_view.project_quality = None;
         self.game_view.clear_project_fonts();
         self.startup_settings = None;

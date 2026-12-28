@@ -299,6 +299,7 @@ impl ViewResources {
         receipt.retained(self.generation, self.image_configuration);
         eligible
     }
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn resize(
         &mut self,
@@ -308,6 +309,24 @@ impl ViewResources {
         size: [u32; 2],
         format: wgpu::TextureFormat,
         samples: u32,
+        context: &egui::Context,
+    ) -> bool {
+        self.resize_sampled(shared, device, queue, size, format, samples, false, context)
+    }
+
+    /// [`Self::resize`], with the composite reading the image without
+    /// blending between pixels when `nearest`: a Pixel Size shown in
+    /// whole-number steps.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn resize_sampled(
+        &mut self,
+        shared: &SharedResources,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        size: [u32; 2],
+        format: wgpu::TextureFormat,
+        samples: u32,
+        nearest: bool,
         context: &egui::Context,
     ) -> bool {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -333,7 +352,10 @@ impl ViewResources {
             context.request_repaint();
         }
         if self.target.as_ref().is_some_and(|target| {
-            target.size == size && target.format == format && target.samples == samples
+            target.size == size
+                && target.format == format
+                && target.samples == samples
+                && target.nearest == nearest
         }) {
             return true;
         }
@@ -405,10 +427,15 @@ impl ViewResources {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             samples,
         );
+        let filter = if nearest {
+            wgpu::FilterMode::Nearest
+        } else {
+            wgpu::FilterMode::Linear
+        };
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("scene sampling"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: filter,
+            min_filter: filter,
             ..Default::default()
         });
         self.post.invalidate_views();
@@ -460,6 +487,7 @@ impl ViewResources {
             size,
             format,
             samples,
+            nearest,
         });
         self.target_allocations += 1;
         true

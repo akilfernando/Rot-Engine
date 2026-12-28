@@ -774,7 +774,23 @@ pub struct PlayerWindow {
         skip_serializing_if = "rot_scene::localization::LocalizationSettings::is_default"
     )]
     pub localization: rot_scene::localization::LocalizationSettings,
+    /// The size in pixels a pixel art game is drawn at, shown at the largest
+    /// whole-number multiple that fits the window. None draws at the
+    /// window's own size.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_player_value"
+    )]
+    pub pixel_size: Option<PlayerWindowSize>,
 }
+
+/// The smallest and largest Pixel Size edges, in pixels.
+pub const MIN_PIXEL_SIZE: PlayerWindowSize = PlayerWindowSize {
+    width: 16,
+    height: 16,
+};
+pub const MAX_PIXEL_SIZE: PlayerWindowSize = MAX_WINDOW_SIZE;
 
 fn present_player_value<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
@@ -830,7 +846,25 @@ impl PlayerWindow {
                 ));
             }
         }
+        if let Some(size) = self.pixel_size {
+            if !(MIN_PIXEL_SIZE.width..=MAX_PIXEL_SIZE.width).contains(&size.width)
+                || !(MIN_PIXEL_SIZE.height..=MAX_PIXEL_SIZE.height).contains(&size.height)
+            {
+                return Err(format!(
+                    "Pixel size must be {}–{} wide and {}–{} high in pixels.",
+                    MIN_PIXEL_SIZE.width,
+                    MAX_PIXEL_SIZE.width,
+                    MIN_PIXEL_SIZE.height,
+                    MAX_PIXEL_SIZE.height
+                ));
+            }
+        }
         Ok(())
+    }
+
+    /// The Pixel Size as width and height, when one is set.
+    pub fn pixel_size(&self) -> Option<[u32; 2]> {
+        self.pixel_size.map(|size| [size.width, size.height])
     }
 
     pub fn effective_title(&self, default_title: &str) -> String {

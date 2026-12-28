@@ -292,3 +292,118 @@ fn views_are_measured_from_the_gameplay_cameras_content() {
     }
     assert!(ScreenView::resolve(None, ScreenTarget::Texture { size: [4, 4] }, None).is_some());
 }
+
+/// A 2D camera facing -Z with a view 18 units high: 0.1 units per pixel
+/// when drawn 320 × 180.
+fn flat(eye: [f32; 3]) -> TransformCameraPose {
+    TransformCameraPose {
+        eye,
+        forward: [0., 0., -1.],
+        up: [0., 1., 0.],
+        projection: TransformProjection::Orthographic { vertical_size: 18. },
+        aspect_ratio: None,
+        clip: None,
+    }
+}
+
+#[test]
+fn snap_to_pixels_moves_the_drawn_view_in_whole_pixels() {
+    let unit = 0.1_f64;
+    let drawn = [320, 180];
+    let mut last = None;
+    // A quarter of a pixel at a time: the drawn view moves one whole pixel
+    // every fourth step and never by part of one.
+    for step in 0..40 {
+        let x = 3.0 + step as f32 * 0.025;
+        let camera = flat([x, -1.234, 7.0]);
+        let snapped = snap_to_pixels(camera, drawn);
+        assert_eq!(camera.eye[0], x, "the pose given is not changed");
+        let pixels = [0, 1].map(|axis| f64::from(snapped.eye[axis]) / unit);
+        for (axis, value) in pixels.iter().enumerate() {
+            assert!((value - value.round()).abs() < 1e-3, "axis {axis}: {value}");
+            let off = (f64::from(snapped.eye[axis]) - f64::from(camera.eye[axis])).abs();
+            assert!(off <= unit * 0.5 + 1e-6, "moved {off} on axis {axis}");
+        }
+        assert_eq!(snapped.eye[2], 7.0, "depth is kept");
+        let column = pixels[0].round() as i64;
+        if let Some(last) = last {
+            assert!(
+                column - last == 0 || column - last == 1,
+                "{last} to {column}"
+            );
+        }
+        last = Some(column);
+    }
+    assert_eq!(last, Some(40), "ten pixels in forty quarter steps");
+    // An odd number of pixels puts the grid half a pixel over, so pixel
+    // edges still fall on whole-pixel world positions.
+    let odd = TransformCameraPose {
+        projection: TransformProjection::Orthographic {
+            vertical_size: 18.1,
+        },
+        ..flat([0.31, 0.01, 0.0])
+    };
+    let odd = snap_to_pixels(odd, [321, 181]);
+    assert!((f64::from(odd.eye[0]) - 0.35).abs() < 1e-6, "{:?}", odd.eye);
+    assert!((f64::from(odd.eye[1]) - 0.05).abs() < 1e-6, "{:?}", odd.eye);
+    // A perspective view, or no pixels, draws where it is.
+    assert_eq!(snap_to_pixels(perspective(), drawn), perspective());
+    assert_eq!(
+        snap_to_pixels(flat([0.33, 0.0, 0.0]), [0, 180]).eye[0],
+        0.33
+    );
+    // A turned view rounds along its own axes.
+    let turned = snap_to_pixels(orthographic(), [400, 240]);
+    let unit = 12.0 / 240.0;
+    let forward = DVec3::from_array(turned.forward.map(f64::from));
+    let right = forward
+        .cross(DVec3::from_array(turned.up.map(f64::from)))
+        .normalize();
+    let up = right.cross(forward);
+    let eye = DVec3::from_array(turned.eye.map(f64::from));
+    for along in [right, up] {
+        let at = eye.dot(along) / unit;
+        assert!((at - at.round()).abs() < 1e-3, "{at}");
+    }
+    let depth = |pose: TransformCameraPose| DVec3::from_array(pose.eye.map(f64::from)).dot(forward);
+    assert!((depth(turned) - depth(orthographic())).abs() < 1e-5);
+}
+
+#[test]
+fn a_damped_follow_of_a_still_target_settles_without_flicker() {
+    use crate::camera_follow_2d::CameraFollow2d;
+    use glam::DVec2;
+    let follow = CameraFollow2d {
+        damping: [0.4, 0.6],
+        ..CameraFollow2d::new("player".into())
+    };
+    let drawn = [320, 180];
+    let target = DVec2::new(10.37, -2.04);
+    let mut centre = DVec2::ZERO;
+    let mut shown = Vec::new();
+    for _ in 0..600 {
+        centre = follow.step(centre, follow.goal(target, DVec2::ZERO), 1.0 / 60.0, None);
+        // The runtime keeps the camera's position in f32.
+        let eye = [centre.x as f32, centre.y as f32, 10.0];
+        let drawn_eye = snap_to_pixels(flat(eye), drawn).eye;
+        let pixel = [0, 1].map(|axis| (f64::from(drawn_eye[axis]) / 0.1).round() as i64);
+        if shown.last() != Some(&pixel) {
+            shown.push(pixel);
+        }
+    }
+    // Every drawn position is new: it never steps back to one it left.
+    for (index, pixel) in shown.iter().enumerate() {
+        assert!(
+            !shown[..index].contains(pixel),
+            "the view returned to {pixel:?}: {shown:?}"
+        );
+    }
+    // It ends on the target's pixel and stays there.
+    assert_eq!(shown.last(), Some(&[104, -20]), "{shown:?}");
+    let settled = snap_to_pixels(flat([centre.x as f32, centre.y as f32, 10.0]), drawn);
+    for _ in 0..600 {
+        centre = follow.step(centre, follow.goal(target, DVec2::ZERO), 1.0 / 60.0, None);
+        let again = snap_to_pixels(flat([centre.x as f32, centre.y as f32, 10.0]), drawn);
+        assert_eq!(again.eye, settled.eye, "still target, still view");
+    }
+}

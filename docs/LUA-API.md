@@ -1896,7 +1896,9 @@ same space, measured from the active camera's corner, so its pixels can lie
 right of or below the active picture. A render texture camera answers in the
 texture's own pixels and needs no window. Render Scale does not change the
 answers. During a blend, `host.active_camera()` is the destination, and its
-answers are the destination's view, not the mixed picture on screen. Headless
+answers are the destination's view, not the mixed picture on screen. With a
+project **Pixel Size** the pixels are the game's own, not the screen's, and
+**Snap to Pixels** does not change the answers. Headless
 runs, Play Checks and supplied input have no Game view; the answers are
 `nil` there, except for render texture cameras.
 

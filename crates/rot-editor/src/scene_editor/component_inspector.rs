@@ -2912,6 +2912,20 @@ pub(super) fn transform_camera_fields(ui: &mut egui::Ui, view: &mut CameraView) 
                 f32::MIN_POSITIVE..=f32::MAX,
                 Text::CameraClipHint,
             );
+            ui_kit::property_row_with_label(ui, Text::CameraSnapToPixels.plain(), |ui, label| {
+                let response = ui
+                    .checkbox(&mut lens.snap_to_pixels, "")
+                    .labelled_by(label)
+                    .on_hover_text(Text::CameraSnapToPixelsHint.plain());
+                #[cfg(test)]
+                super::component_field::remember_test_field(
+                    ui,
+                    Text::CameraSnapToPixels,
+                    response.id,
+                );
+                #[cfg(not(test))]
+                let _ = response;
+            });
             submit
         }
     }

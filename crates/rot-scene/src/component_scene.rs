@@ -248,6 +248,11 @@ pub struct TransformOrthographic {
     /// Ride a Path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<crate::camera_path::CameraPath>,
+    /// Draw from a position rounded to whole drawn pixels, so sprites and
+    /// tiles do not shimmer as the view scrolls. Drawing only: the camera's
+    /// position, what scripts read and what is saved are unchanged.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub snap_to_pixels: bool,
 }
 
 impl TransformOrthographic {
@@ -260,6 +265,7 @@ impl TransformOrthographic {
             look_at: None,
             follow: None,
             path: None,
+            snap_to_pixels: false,
         }
     }
 }
