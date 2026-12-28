@@ -321,7 +321,8 @@ fn tilemap_cells_probe_with_animated_tiles() {
     for (shown, tile) in [(None, 5), (Some(0), 5), (Some(1), 6), (Some(2), 7)] {
         let image = harness.draw(&animated_frame(&painted, shown), &textures, true);
         for (x, y, cell) in painted {
-            let expected = TILES[usize::from(if cell == 1 { tile } else { cell }) - 1].map(i32::from);
+            let expected =
+                TILES[usize::from(if cell == 1 { tile } else { cell }) - 1].map(i32::from);
             let (px, py) = centre(x, y);
             for (dx, dy) in [(0.0, 0.0), (-0.35, -0.35), (0.35, 0.35)] {
                 let found = harness.pixel(&image, px + dx, py + dy);
@@ -408,7 +409,11 @@ fn tilemap_animated_cost_probe() {
             .collect();
         report.push(format!(
             "{}: plan and mesh build median {:.2} ms, draw median {:.2} ms (each with readback)",
-            if animated { "every cell animated" } else { "no animated tile" },
+            if animated {
+                "every cell animated"
+            } else {
+                "no animated tile"
+            },
             median(builds),
             median(samples)
         ));
