@@ -70,6 +70,12 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-245](briefs/P5B-245.md) | Visual scripting: edit a Visual Script as boxes and wires | Play | in review — Codex draft PR #276 |
 | [P5B-247](briefs/P5B-247.md) | Lighting: baked lighting for each texel of a surface | Play | in progress — Opus helper, 2026-12-28 |
 | [P5B-248](briefs/P5B-248.md) | Editor shell: pop the Scene and Game views out into their own windows | Play | in progress — Opus helper, 2026-12-28 |
+| [P5B-249](briefs/P5B-249.md) | Audio: duck one bus under another; switch the whole mix at once | Play | ready |
+| [P5B-250](briefs/P5B-250.md) | Physics: a volume that pushes the bodies inside it | Play | ready |
+| [P5B-251](briefs/P5B-251.md) | Networking: test with a slow connection; a server with no window | Play | ready |
+| [P5B-252](briefs/P5B-252.md) | Animation: turn a head toward a target; plant feet on the ground | Play | ready |
+| [P5B-253](briefs/P5B-253.md) | Game UI: mixed styles in one text; a text that sizes its box | Play | ready |
+| [P5B-254](briefs/P5B-254.md) | Profiling: name a stretch of script time; type a command into a running game | Play | ready |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 
