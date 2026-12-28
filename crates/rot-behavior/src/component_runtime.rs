@@ -6440,14 +6440,13 @@ impl Engine {
             runtime.draw_frame = draw;
         }
         // Groups move after everything that moves their members, and before
-        // anything that reads where a target is.
-        let span = self.system_span(System::Transforms);
+        // anything that reads where a target is. Like the cameras below, they
+        // have no profiler span: Transforms records once, before physics.
         world_mut.place_target_groups(&mut runtime.draw_frame)?;
         // Members scripts added or removed count from the next tick.
         if let Some(writes) = writes.as_ref() {
             world_mut.target_groups.commit(&writes.target_groups);
         }
-        drop(span);
         // Areas test the positions this tick committed; their switch wins
         // over a script's, which applies beneath a holding area.
         let area_switch = world_mut
