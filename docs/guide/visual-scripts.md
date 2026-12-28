@@ -203,7 +203,7 @@ any value and shows it as text, as **Log** does. **Target** works as for
 | Toggle | Interactable, Is On |
 | Input Field | Interactable, Text |
 | Dropdown | Interactable |
-| Rect Transform | Opacity (0..1), Position X (-1000000..1000000), Position Y (-1000000..1000000), Width (-1000000..1000000), Height (-1000000..1000000) |
+| Rect Transform | Clip Children, Opacity (0..1), Position X (-1000000..1000000), Position Y (-1000000..1000000), Width (-1000000..1000000), Height (-1000000..1000000) |
 | Nav Agent | Speed (0..1000) |
 | Navigation Area | Blocked, Cost (0.1..100), Enabled |
 | Navigation Obstacle | Enabled |

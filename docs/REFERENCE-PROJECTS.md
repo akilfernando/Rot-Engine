@@ -73,7 +73,7 @@ had none before.
 | `content/two-players` | `two_players_sample_moves_each_player_with_its_own_pad_and_replays_the_same`, `two_players_sample_reads_two_pads_from_one_native_frame` | Saved Play Check: `two_players_saved_check_passes_on_current_content` (`rot-editor`). Slots: `pads_tests.rs` (`rot-scene`), `lua_gamepad_tests.rs` (`rot-behavior`). Two real pads: manual |
 | `content/vehicle` | ★ `vehicle_sample_buggy_drives_over_the_bumps_and_ramp_to_the_finish` | Runtime: `vehicle_tests.rs` and `vehicle_engine_tests.rs` (`rot-behavior`; the buggy's top speed in `the_sample_buggy_reaches_the_top_speed_its_engine_sets`). Wheel look, keys/gamepad and gearbox feel, engine sound: manual |
 | `content/ui-input` | `input_sample_greets_the_typed_name_and_welcomes_on_enter` | |
-| `content/ui-layout` | `layout_sample_stacks_its_menu_and_its_icons` | |
+| `content/ui-layout` | `layout_sample_stacks_its_menu_and_its_icons`; `window_sample_cuts_its_children_and_their_clicks_at_its_edge` | |
 | `content/ui-scroll` | `scroll_sample_lists_twelve_saves_in_a_box_that_shows_five` | |
 | `content/ui-slider` | ★ `ui_slider_sample_shows_and_applies_the_music_volume` | |
 | `content/ui-toggle` | `toggle_sample_mutes_and_restores_sound` | |

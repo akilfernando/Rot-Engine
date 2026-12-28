@@ -447,7 +447,9 @@ pub fn catalog() -> Value {
             "anchor_max": optional("vec2", [0.5; 2], "Upper-right corner normalized to the parent rectangle. Each axis lies in 0..1 and min <= max."),
             "offset_min": optional("vec2", [-100, -30], "Lower-left offset in reference pixels, +X right and +Y up."),
             "offset_max": optional("vec2", [100, 30], "Upper-right offset in reference pixels, +X right and +Y up."),
-            "opacity": optional("number", 1, "0..1. Multiplies the alpha of this element and its descendants. At 0 they take no pointer input and focus skips them.")
+            "opacity": optional("number", 1, "0..1. Multiplies the alpha of this element and its descendants. At 0 they take no pointer input and focus skips them."),
+            "clip_children": optional("boolean", false, "Its descendants are drawn and take the pointer only inside this rectangle. Nested clips intersect, with each other and with scrolling Layout Groups. A control cut away entirely takes no focus."),
+            "follow": optional("object or null", Value::Null, "Only on an element directly under a Canvas: {object, offset, hide_behind_camera}. Its anchor point is placed each frame where the object's world position plus offset (vec3, world units, default 0) appears on screen; anchors, offsets and size still apply from there. hide_behind_camera defaults to true. A missing or disabled object hides it.")
         },
         "ui_text": {
             "text": optional("string", "Text", "UTF-8 text, up to 16 KiB. Requires an enabled Rect Transform under a Canvas to draw."),
@@ -1259,6 +1261,8 @@ mod tests {
             Component::UiCanvas(Default::default()),
             Component::UiRect(crate::game_ui::UiRect {
                 opacity: 0.5,
+                clip_children: true,
+                follow: Some(crate::game_ui::follow::UiFollow::new("cart")),
                 ..Default::default()
             }),
             Component::UiText(crate::game_ui::UiText {

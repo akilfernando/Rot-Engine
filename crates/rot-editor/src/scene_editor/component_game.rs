@@ -840,6 +840,25 @@ impl ComponentWorkspace {
                 fitted_canvas = true;
             }
         }
+        // Followed elements sit over their objects, except in Edit Canvas,
+        // which shows and edits where they are authored.
+        if let Some(follow) = draw
+            .and_then(SceneDrawFrame::ui_follow)
+            .filter(|_| !designing)
+        {
+            if let Some(shown) = canvas.as_ref() {
+                canvas = Some(rot_app::follow_on(
+                    shown,
+                    follow,
+                    camera
+                        .or_else(|| draw.and_then(SceneDrawFrame::camera_pose))
+                        .as_ref(),
+                    content,
+                    split,
+                ));
+                fitted_canvas = true;
+            }
+        }
         let mut hud_owns = false;
         let mut keep_game_keyboard = false;
         if let Some(frame) = frame.as_ref().filter(|_| {

@@ -207,8 +207,9 @@ impl UiFrame {
                                 size[axis] = value;
                             }
                         }
-                        let (rect, next) = group.place(offsets[parent], &sized(size));
+                        let (mut rect, next) = group.place(offsets[parent], &sized(size));
                         offsets[parent] = next;
+                        rect.clip_children = current.clip_children;
                         rect
                     }
                     (None, Some(target)) => {

@@ -1656,7 +1656,7 @@ pub(super) fn components(
                 if driven_by_layout {
                     ui.label(egui::RichText::new(Text::UiLayoutDriven.plain()).weak());
                 }
-                component_game_ui::rect_fields(ui, value, fitted_axes)
+                component_game_ui::rect_fields(ui, value, fitted_axes, &draft_id, scene_objects)
             }
             Component::UiText(value) => component_game_ui::text_fields(ui, value),
             Component::UiImage(value) => component_game_ui::image_fields(ui, value, assets),

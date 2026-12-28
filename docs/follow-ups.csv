@@ -1124,3 +1124,9 @@ Cameras,left out,"Confine To has no Scene view handles for the box, and cannot u
 Cameras,left out,"Fit Group does not change the Third Person Follow arm length or an orbit's distance; only a 2D follow's size and a Look At's field of view",P5B-262,small,open
 Cameras,flaw,"After host.save.restore a damped camera view eases from where it was, over about 2 seconds, instead of showing the saved view at once",P5B-262,small,open
 Cameras,left out,"There are no Scene view handles for a 2D follow's bounds or the Camera Area box; the bounds are drawn since P5B-262",P5B-206,small,open
+Game UI,not verified,"Nobody has looked at a clipped panel, or watched a bar or name follow a moving object, by hand: only tests, injected events and captures",P5B-264,user,open
+Game UI,left out,"Follow has no Scale With Distance: a followed bar keeps its pixel size however far its object is",P5B-264,small,open
+Game UI,left out,"With Hide If Behind off, a followed element whose object is behind the camera waits at its authored place; none can be kept at the screen edge",P5B-264,small,open
+Game UI,flaw,"With Pixel Size and a Snap to Pixels camera, a followed element uses the unsnapped camera and can sit up to one drawn pixel off its object",P5B-264,small,open
+Game UI,left out,Follow cannot be keyed on a Timeline or set by a Visual Script node; a script sets it,P5B-264,small,open
+Game UI,left out,"No Canvas is drawn as a surface in the world: a followed element is flat on the screen and walls do not hide it",P5B-264,package,open

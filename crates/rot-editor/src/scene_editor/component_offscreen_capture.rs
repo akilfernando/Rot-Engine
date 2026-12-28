@@ -311,7 +311,9 @@ impl ComponentWorkspace {
         }
         let mut paint = |painter: &egui::Painter, content: egui::Rect| {
             if let Some(canvas) = canvas {
-                let fitted = ui_painter.fit(painter.ctx(), canvas, frame.draw.ui_fit(), content);
+                let camera = camera.or_else(|| frame.draw.camera_pose());
+                let fitted =
+                    ui_painter.place_with(painter.ctx(), &frame.draw, camera.as_ref(), content);
                 ui_painter.paint(
                     painter,
                     content,

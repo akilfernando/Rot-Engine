@@ -567,7 +567,13 @@ pub(super) fn show(
                             | Component::Path(_)
                             | Component::TargetGroup(_) => {}
                             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
-                            Component::UiRect(value) => component_game_ui::rect_fields(ui, value, fitted_axes),
+                            Component::UiRect(value) => component_game_ui::rect_fields(
+                                ui,
+                                value,
+                                fitted_axes,
+                                &live.id,
+                                frame.component_scene.as_deref().map_or(&[], |scene| scene.objects.as_slice()),
+                            ),
                             Component::UiText(value) => component_game_ui::text_fields(ui, value),
                             Component::UiImage(value) => component_game_ui::image_play_fields(ui, value),
                             Component::UiButton(value) => component_game_ui::button_fields(ui, value),

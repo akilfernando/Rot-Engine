@@ -729,6 +729,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("offset_min", &[T::UiPosX, T::UiPosY, T::UiWidth, T::UiHeight, T::UiLeft, T::UiBottom]),
             f("offset_max", &[T::UiPosX, T::UiPosY, T::UiWidth, T::UiHeight, T::UiRight, T::UiTop]),
             f("opacity", &[T::UiOpacity]),
+            f("clip_children", &[T::UiClipChildren]),
+            f("follow", &[T::UiFollow]),
         ],
     },
     Entry {
