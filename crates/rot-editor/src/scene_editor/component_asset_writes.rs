@@ -369,7 +369,7 @@ impl ComponentWorkspace {
                     "Inspect the project assets again.",
                 ));
             }
-            if self.asset_import.is_some()
+            if self.asset_worker_busy()
                 || self.ai_asset_write.is_some()
                 || self.ai_visual_script_write.is_some()
                 || self.terrain_reply.is_some()
@@ -515,7 +515,7 @@ impl ComponentWorkspace {
         }
         if self.ai_asset_write.is_some()
             || self.ai_visual_script_write.is_some()
-            || self.asset_import.is_some()
+            || self.asset_worker_busy()
         {
             return Err(failed("asset_busy", "An asset operation is running."));
         }
@@ -825,7 +825,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn sound_settings_busy(&self) -> bool {
-        self.ai_asset_write.is_some()
+        self.ai_asset_write.is_some() || self.asset_batch.is_some()
     }
 
     pub(super) fn asset_publish_pending(&self) -> bool {

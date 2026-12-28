@@ -76,6 +76,10 @@ pub use mutations::{
     PreparedAsset,
 };
 pub use project_files::{
+    label_key, normalize_labels, ImportEdit, ImportValue, PublishedImports, MAX_IMPORT_EDITS,
+    MAX_LABELS, MAX_LABEL_BYTES,
+};
+pub use project_files::{
     project_move_recovery_name, publish_project_material, publish_project_prefab,
     verify_project_material, verify_project_material_sidecar, verify_project_prefab,
     verify_project_prefab_read_only, verify_project_prefab_sidecar, watched_project_source,

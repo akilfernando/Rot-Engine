@@ -36,6 +36,8 @@ pub const MAX_PROJECT_SIDECAR_BYTES: usize = 4096;
 
 #[path = "project_clips.rs"]
 mod clips;
+#[path = "project_edits.rs"]
+mod edits;
 #[path = "project_materials.rs"]
 mod materials;
 #[path = "project_prefabs.rs"]
@@ -47,6 +49,10 @@ pub use clips::{
     PhysicsMaterialFile, TimelineFile, ANIMATION_CLIP_EXTENSION, MATERIAL_FUNCTION_EXTENSION,
     MAX_ANIMATION_CLIP_BYTES, MAX_MATERIAL_FUNCTION_BYTES, MAX_PHYSICS_MATERIAL_BYTES,
     MAX_TIMELINE_FILE_BYTES, PHYSICS_MATERIAL_EXTENSION, TIMELINE_FILE_EXTENSION,
+};
+pub use edits::{
+    label_key, normalize_labels, ImportEdit, ImportValue, PublishedImports, MAX_IMPORT_EDITS,
+    MAX_LABELS, MAX_LABEL_BYTES,
 };
 pub use materials::{
     publish_project_material, verify_project_material, verify_project_material_sidecar,
@@ -119,6 +125,10 @@ struct Metadata {
     /// A model's edited humanoid bones over the automatic map.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     humanoid: crate::humanoid::HumanoidMap,
+    /// The creator's labels: sorted, compared without case, and left out
+    /// when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    labels: Vec<String>,
 }
 
 fn is_default_value<T: Default + PartialEq>(value: &T) -> bool {
@@ -126,6 +136,16 @@ fn is_default_value<T: Default + PartialEq>(value: &T) -> bool {
 }
 
 impl Metadata {
+    /// Whether this entry holds the same settings as `other`. Labels change
+    /// nothing about how a file imports, so guards leave them out.
+    fn same_import(&self, other: &Self) -> bool {
+        let unlabelled = |entry: &Self| Self {
+            labels: Vec::new(),
+            ..entry.clone()
+        };
+        unlabelled(self) == unlabelled(other)
+    }
+
     fn sound_settings(&self) -> SoundImportSettings {
         SoundImportSettings {
             load_type: self.sound_load_type,
@@ -203,6 +223,7 @@ impl Importer {
             lods: Vec::new(),
             retarget_from: Vec::new(),
             humanoid: BTreeMap::new(),
+            labels: Vec::new(),
         }
     }
 }
@@ -1286,7 +1307,13 @@ impl AssetStore {
     ) -> Result<(), AssetError> {
         let mut entries = self.registered_interpretations(source);
         if entries.is_empty() {
-            return Ok(());
+            return self.duplicate_labels(source, target, active);
+        }
+        // The catalog holds the accepted settings; labels are only in the file.
+        for old in self.sidecar_entries(source) {
+            if let Some(entry) = entries.iter_mut().find(|entry| entry.id == old.id) {
+                entry.labels = old.labels;
+            }
         }
         let hash = digest(target.as_bytes());
         let mut candidates = (1..)
@@ -1323,6 +1350,7 @@ impl AssetStore {
                 lods: Vec::new(),
                 retarget_from: Vec::new(),
                 humanoid: BTreeMap::new(),
+                labels: Vec::new(),
             })
             .chain(
                 self.registry
@@ -1679,6 +1707,7 @@ impl AssetStore {
                         lods: entry.lods.clone(),
                         retarget_from: entry.retarget_from.clone(),
                         humanoid: entry.humanoid.clone(),
+                        labels: entry.labels.clone(),
                         ..requested.clone()
                     } == *entry
                 }
@@ -1863,6 +1892,11 @@ fn existing_metadata(path: &Path) -> Result<Option<Vec<Metadata>>, AssetError> {
     }
 }
 
+/// Whether a sidecar holds only `entry`, whatever its labels.
+fn is_only_import(entries: Option<&[Metadata]>, entry: &Metadata) -> bool {
+    matches!(entries, Some([only]) if only.same_import(entry))
+}
+
 fn load_metadata(path: &Path) -> Result<Vec<Metadata>, AssetError> {
     parse_metadata(&read_bounded(path, MAX_PROJECT_SIDECAR_BYTES)?)
 }
@@ -1871,7 +1905,7 @@ fn parse_metadata(bytes: &[u8]) -> Result<Vec<Metadata>, AssetError> {
     if bytes.len() > MAX_PROJECT_SIDECAR_BYTES {
         return Err(error("The asset sidecar exceeds its size limit."));
     }
-    let imports = match serde_json::from_slice(bytes)? {
+    let mut imports = match serde_json::from_slice(bytes)? {
         Sidecar::Single(metadata) => vec![metadata],
         Sidecar::Multiple(list) => list.imports,
     };
@@ -1886,6 +1920,11 @@ fn parse_metadata(bytes: &[u8]) -> Result<Vec<Metadata>, AssetError> {
                 "Duplicate sidecar asset ID {}.",
                 metadata.id
             )));
+        }
+    }
+    for metadata in &mut imports {
+        if !metadata.labels.is_empty() {
+            metadata.labels = edits::checked_labels(&metadata.labels)?;
         }
     }
     Ok(imports)
@@ -1904,6 +1943,24 @@ pub(super) fn parse_sidecar_for_test(bytes: &[u8]) -> Result<Vec<u8>, AssetError
     Ok(bytes)
 }
 
+/// The bytes of a sidecar as the editor writes it. A file over the cap could
+/// not be read back, so it is refused before anything is written.
+fn encode_metadata(metadata: &[Metadata]) -> Result<Vec<u8>, AssetError> {
+    let mut bytes = match metadata {
+        [entry] => serde_json::to_vec_pretty(entry)?,
+        entries => serde_json::to_vec_pretty(&ImportList {
+            imports: entries.to_vec(),
+        })?,
+    };
+    bytes.push(b'\n');
+    if bytes.len() > MAX_PROJECT_SIDECAR_BYTES {
+        return Err(error(format!(
+            "The asset's .rotmeta file would be over its {MAX_PROJECT_SIDECAR_BYTES} byte limit."
+        )));
+    }
+    Ok(bytes)
+}
+
 fn write_metadata(
     path: &Path,
     previous: Option<&[Metadata]>,
@@ -1912,13 +1969,7 @@ fn write_metadata(
     let parent = path
         .parent()
         .ok_or_else(|| error("Missing asset directory."))?;
-    let mut bytes = match metadata {
-        [entry] => serde_json::to_vec_pretty(entry)?,
-        entries => serde_json::to_vec_pretty(&ImportList {
-            imports: entries.to_vec(),
-        })?,
-    };
-    bytes.push(b'\n');
+    let bytes = encode_metadata(metadata)?;
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     file.write_all(&bytes)?;
     file.as_file().sync_all()?;
@@ -2164,6 +2215,7 @@ mod tests {
             lods: Vec::new(),
             retarget_from: Vec::new(),
             humanoid: BTreeMap::new(),
+            labels: Vec::new(),
         };
         write_metadata(&duplicate, None, &[metadata]).unwrap();
         let before = fs::read(root.path().join(REGISTRY)).unwrap();
@@ -2226,6 +2278,7 @@ mod tests {
             lods: Vec::new(),
             retarget_from: Vec::new(),
             humanoid: BTreeMap::new(),
+            labels: Vec::new(),
         };
         write_metadata(&sidecar_path(&obj), None, std::slice::from_ref(&first)).unwrap();
         let before = fs::read(root.join(REGISTRY)).unwrap();

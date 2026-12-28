@@ -267,7 +267,7 @@ impl ComponentWorkspace {
             return true;
         }
         #[cfg(any(target_os = "linux", windows))]
-        return !(self.asset_import.is_some() || self.asset_publish_pending())
+        return !(self.asset_worker_busy() || self.asset_publish_pending())
             || self.manual_script_create_publishing();
         #[cfg(not(any(target_os = "linux", windows)))]
         true

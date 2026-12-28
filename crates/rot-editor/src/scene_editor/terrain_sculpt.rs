@@ -528,7 +528,7 @@ impl ComponentWorkspace {
             let (root, revision) = (store.root().to_owned(), store.revision());
             self.terrain_tool.sync(&root, revision);
         }
-        let busy = blocked || self.asset_import.is_some() || self.ai_asset_write.is_some();
+        let busy = blocked || self.asset_worker_busy() || self.ai_asset_write.is_some();
         let problem = self.asset_import_error.clone();
         let layers = self.paint_layer_names();
         let bar = self

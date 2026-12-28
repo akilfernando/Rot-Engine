@@ -127,6 +127,42 @@ object and bone keeps the axes it had in the source tool.
   a bone is missing, a weight or bind matrix is broken, a vertex has no
   weights, or the mesh has more than one skin.
 
+## Label assets and find them
+
+On Linux or Windows, select an asset in **Assets**. Under **Labels** in the
+Inspector, type a label such as `enemy` and press Enter, or click one of the
+suggestions, which are the labels the project already uses. The **×** beside
+a label removes it. Each change is one step in **Edit → Undo** and does not
+import the asset again.
+
+An asset can have 8 labels of up to 32 bytes: 32 plain letters, fewer in
+scripts whose letters take more than one byte. Labels ignore case, so
+`Enemy` and `enemy` are the same label, and keep the spelling you typed
+first. Spaces are fine inside a label; quotes are not.
+
+Once the project has labels, a **Label** filter appears beside **Type**. It
+shows every asset with the chosen label, from all folders. The search field
+does the same with `label:enemy`. Put a label with a space in quotes:
+`label:"red brick"`. Search text, several `label:` terms and both filters
+work together. `label:` on its own finds everything that has a label.
+
+Labels are kept in the asset's `.rotmeta` file, sorted, and follow the asset
+when you move, rename, duplicate or package it. You can edit them there:
+
+```json
+{ "id": "asset-0f3a", "labels": ["enemy", "red brick"] }
+```
+
+Rot reads them in any order. A label that is empty, too long or listed twice
+makes the file fail to import with a message that names the label; the last
+good import stays available. A `.rotmeta` file is at most 4,096 bytes, and a
+label that would take it past that is refused.
+
+**Older editors.** An editor from before labels refuses a `.rotmeta` file
+that has them, and shows the asset as failing to import. Update every copy
+of Rot that opens the project before you add labels. A file whose labels
+are all removed reads in older editors again.
+
 ## Set a texture's size, filter and edges
 
 Select a texture in **Assets**. The **Inspector** shows its

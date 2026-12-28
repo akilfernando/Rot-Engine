@@ -25,7 +25,7 @@ use std::io::Write;
 use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     mpsc::{self, Receiver, SyncSender},
     Arc, Mutex,
 };
@@ -80,7 +80,11 @@ pub(super) struct Snapshot {
     pub(super) materials: Vec<MaterialFile>,
     /// Animation Clip and Timeline files.
     pub(super) clips: Vec<AnimationClipFile>,
+    pub(super) labels: AssetLabels,
 }
+
+/// Each labelled asset's labels, by asset ID.
+pub(super) type AssetLabels = Arc<std::collections::BTreeMap<String, Vec<String>>>;
 
 type Update = Result<Snapshot, String>;
 type Mailbox = Arc<Mutex<Option<Update>>>;
@@ -129,6 +133,26 @@ struct ImportBatch {
     folder: PathBuf,
     files: Vec<PathBuf>,
     result: SyncSender<ImportResult>,
+}
+
+/// How far a batch of import edits is, for the status bar.
+#[derive(Default)]
+pub(super) struct ImportProgress {
+    pub(super) done: AtomicUsize,
+}
+
+pub(super) struct ImportEditsFailure {
+    pub(super) message: String,
+    pub(super) cancelled: bool,
+}
+
+pub(super) type ImportEditsResult = Result<(), ImportEditsFailure>;
+
+struct ImportEditsJob {
+    edits: Vec<rot_assets::ImportEdit>,
+    cancel: Arc<AtomicBool>,
+    progress: Arc<ImportProgress>,
+    result: SyncSender<ImportEditsResult>,
 }
 
 pub(super) struct PublishedAsset {
@@ -311,6 +335,7 @@ enum Job {
     #[cfg(windows)]
     MoveAsset(Box<MoveRequest>, SyncSender<ImportResult>),
     AssetWrite(Box<AssetJob>),
+    ImportEdits(ImportEditsJob),
     VisualScriptWrite(VisualScriptWrite, SyncSender<VisualScriptResult>),
     ReviewedScriptWrite(ReviewedScriptWrite, SyncSender<ReviewedScriptWriteResult>),
     #[cfg(windows)]
@@ -396,6 +421,24 @@ impl ProjectAssets {
             cancel,
             folder,
             files,
+            result,
+        }))?;
+        Ok(reply)
+    }
+
+    /// Change many sidecars as one, then import each changed file again.
+    /// A cancel or a failure leaves every file as it was.
+    pub(super) fn edit_imports(
+        &self,
+        edits: Vec<rot_assets::ImportEdit>,
+        cancel: Arc<AtomicBool>,
+        progress: Arc<ImportProgress>,
+    ) -> Result<Receiver<ImportEditsResult>, String> {
+        let (result, reply) = mpsc::sync_channel(1);
+        self.submit(Job::ImportEdits(ImportEditsJob {
+            edits,
+            cancel,
+            progress,
             result,
         }))?;
         Ok(reply)
@@ -595,6 +638,53 @@ impl ProjectAssets {
     }
 }
 
+/// What the asset store says of a batch stopped between files.
+const CANCELLED: &str = "Cancelled.";
+
+/// Write every sidecar of a batch, then import the changed files one at a
+/// time. A cancel or a failed import puts every sidecar back.
+fn apply_import_edits(
+    store: &mut AssetStore,
+    job: &ImportEditsJob,
+    keep: &(dyn Fn() -> bool + Sync),
+    context: &Context,
+) -> ImportEditsResult {
+    let failed = |message: String| ImportEditsFailure {
+        // A file that could not be put back is a failure to report.
+        cancelled: message == CANCELLED,
+        message,
+    };
+    let published = store
+        .publish_import_edits(&job.edits, keep)
+        .map_err(|error| failed(error.to_string()))?;
+    // A label is not an import setting.
+    if job
+        .edits
+        .iter()
+        .all(|edit| matches!(edit.after, rot_assets::ImportValue::Labels(_)))
+    {
+        return Ok(());
+    }
+    for (index, source) in published.sources().enumerate() {
+        let imported = if keep() {
+            store
+                .reimport_project_source(source, keep)
+                .map_err(|error| error.to_string())
+        } else {
+            Err(CANCELLED.to_owned())
+        };
+        if let Err(mut message) = imported {
+            if let Err(error) = store.restore_import_edits(&published) {
+                message = format!("{message} {error}");
+            }
+            return Err(failed(message));
+        }
+        job.progress.done.store(index + 1, Ordering::Release);
+        context.request_repaint();
+    }
+    Ok(())
+}
+
 /// Wait for changes under Assets. Changes to editor scripts are counted
 /// for the editor, which reloads them; they are not asset changes.
 fn wait(
@@ -641,6 +731,8 @@ fn run(
     let mut store = AssetStore::open(&root).map_err(|err| err.to_string())?;
     let mut paths = BTreeSet::new();
     let mut delivered = None;
+    let mut labels = AssetLabels::default();
+    let mut delivered_labels = AssetLabels::default();
     #[cfg(windows)]
     let mut delivered_folders = Arc::default();
     let mut watcher = match watcher {
@@ -653,6 +745,7 @@ fn run(
             issues.extend(material_issues);
             let (clips, clip_issues) = read_motion_files(&store);
             issues.extend(clip_issues);
+            let labels = Arc::new(store.read_project_labels());
             let warning = Some(format!("Couldn't watch Assets: {error}"));
             send(Ok(Snapshot {
                 store,
@@ -664,6 +757,7 @@ fn run(
                 prefabs,
                 materials,
                 clips,
+                labels,
             }));
             return Ok(());
         }
@@ -699,6 +793,7 @@ fn run(
         #[cfg(windows)]
         let mut material_result = None;
         let mut reflection_write = None;
+        let mut import_edits = None;
         let mut reimport = None;
         let mut moved = None;
         #[cfg(target_os = "linux")]
@@ -950,6 +1045,14 @@ fn run(
                 }
                 reflection_write = Some((reply, outcome));
             }
+            Ok(Job::ImportEdits(job)) => {
+                let keep = || active() && !job.cancel.load(Ordering::Acquire);
+                let outcome = apply_import_edits(&mut store, &job, &keep, _context);
+                // One scan for the whole batch: it confirms the new files, or
+                // imports the old settings again after a cancel.
+                paths.extend(job.edits.iter().map(|edit| PathBuf::from(&edit.source)));
+                import_edits = Some((job.result, outcome));
+            }
             Ok(Job::AssetWrite(job)) => {
                 let outcome = finish_asset_write(
                     &mut store,
@@ -968,6 +1071,7 @@ fn run(
             || visual_script_write.is_some()
             || reviewed_source_write.is_some()
             || reflection_write.is_some()
+            || import_edits.is_some()
             || import.is_some();
         #[cfg(windows)]
         let operation_pending =
@@ -1012,6 +1116,7 @@ fn run(
                     (materials, material_issues)
                 };
             issues.extend(material_issues);
+            labels = Arc::new(store.read_project_labels());
             (issues, prefabs, materials, clips)
         } else {
             delivered.as_ref().map_or_else(
@@ -1063,26 +1168,29 @@ fn run(
                 || prefabs.iter().any(|item| matches(&item.id, &item.source));
             (id, path, hash, authored)
         });
-        if delivered.as_ref().is_none_or(
-            |(
-                previous,
-                previous_issues,
-                previous_warning,
-                previous_folders,
-                previous_prefabs,
-                previous_materials,
-                previous_clips,
-            )| {
-                previous != &state
-                    || previous_issues != &issues
-                    || previous_warning != &warning
-                    || folders_replaced
-                    || previous_folders != &folders
-                    || previous_prefabs != &prefabs
-                    || previous_materials != &materials
-                    || previous_clips != &clips
-            },
-        ) {
+        let labels_changed = labels != delivered_labels;
+        if labels_changed
+            || delivered.as_ref().is_none_or(
+                |(
+                    previous,
+                    previous_issues,
+                    previous_warning,
+                    previous_folders,
+                    previous_prefabs,
+                    previous_materials,
+                    previous_clips,
+                )| {
+                    previous != &state
+                        || previous_issues != &issues
+                        || previous_warning != &warning
+                        || folders_replaced
+                        || previous_folders != &folders
+                        || previous_prefabs != &prefabs
+                        || previous_materials != &materials
+                        || previous_clips != &clips
+                },
+            )
+        {
             send(Ok(Snapshot {
                 store: store.project_snapshot(),
                 issues: issues.clone(),
@@ -1093,7 +1201,9 @@ fn run(
                 prefabs: prefabs.clone(),
                 materials: materials.clone(),
                 clips: clips.clone(),
+                labels: labels.clone(),
             }));
+            delivered_labels = labels.clone();
             #[cfg(windows)]
             {
                 delivered_folders = folder_ids;
@@ -1231,6 +1341,10 @@ fn run(
         #[cfg(windows)]
         if let Some((reply, result)) = material_result {
             let _ = reply.try_send(result);
+            _context.request_repaint();
+        }
+        if let Some((result, outcome)) = import_edits {
+            let _ = result.try_send(outcome);
             _context.request_repaint();
         }
         if let Some((reply, outcome)) = reflection_write {

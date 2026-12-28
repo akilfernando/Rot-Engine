@@ -8,7 +8,9 @@ use super::super::agent_panel::{
 use super::super::asset_inspection::{import_issue_text, ImportIssue};
 use super::super::asset_thumbnails::{Recipe, TextureRevisions, Thumbnails};
 use super::super::assets_browser::asset_glyph;
+use super::super::project_assets::AssetLabels;
 use super::super::version_control::{FileStatus, Status as VersionControl};
+use super::component_asset_labels::{LabelDraft, LabelNames, Query};
 use super::{ComponentWorkspace, Geometry, Transform};
 use crate::ui_kit::tokens::{SPACE_L, SPACE_XS};
 use crate::{editor_theme, strings::Text};
@@ -372,6 +374,13 @@ pub(in crate::scene_editor) struct Browser {
     folder: PathBuf,
     query: String,
     type_filter: Option<Text>,
+    /// Each asset's labels, and the labels in use.
+    pub(super) labels: AssetLabels,
+    pub(super) label_names: LabelNames,
+    /// The label the filter shows, as labels compare.
+    pub(super) label_filter: Option<String>,
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+    pub(super) label_draft: LabelDraft,
     pub(super) catalog: Option<AssetStateIdentity>,
     folders: Vec<PathBuf>,
     #[cfg(windows)]
@@ -451,6 +460,10 @@ impl Default for Browser {
             folder: "Assets".into(),
             query: String::new(),
             type_filter: None,
+            labels: AssetLabels::default(),
+            label_names: LabelNames::new(),
+            label_filter: None,
+            label_draft: LabelDraft::default(),
             catalog: None,
             folders: vec![PathBuf::new(), "Assets".into()],
             #[cfg(windows)]
@@ -1070,12 +1083,51 @@ impl Browser {
         self.filter_with_selection(preserve_selection);
     }
 
+    /// The files Assets shows, in order.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn visible_sources(&self) -> Vec<String> {
+        self.visible
+            .iter()
+            .map(|&index| self.rows[index].source.clone())
+            .collect()
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn search_for(&mut self, text: &str) {
+        self.query = text.to_owned();
+        self.filter();
+    }
+
+    /// The search field and the Label filter together.
+    fn search(&self) -> Query {
+        Query::parse(&self.query).with_filter(self.label_filter.as_deref())
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn selected_ids(&self) -> Vec<String> {
+        self.selected.iter().cloned().collect()
+    }
+
+    /// Whether every asset in `ids` has a settings file to keep labels in.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn can_label(&self, ids: &[String]) -> bool {
+        ids.iter().all(|id| {
+            self.by_id.get(id).is_some_and(|&index| {
+                let row = &self.rows[index];
+                row.registered
+                    && row.status != AssetStatus::Missing
+                    && row.source.starts_with("Assets/")
+                    && !self.ambiguous_agent_assets.contains(id)
+            })
+        })
+    }
+
     fn filter(&mut self) {
         self.filter_with_selection(false);
     }
 
     fn filter_with_selection(&mut self, preserve_selection: bool) {
-        let query = self.query.trim().to_lowercase();
+        let query = self.search();
         self.visible = self
             .rows
             .iter()
@@ -1087,7 +1139,7 @@ impl Browser {
                 }) && if query.is_empty() {
                     row.folder == self.folder
                 } else {
-                    row.searchable.contains(&query)
+                    query.matches(&row.searchable, self.labels_of(&row.id))
                 }
             })
             .map(|(index, _)| index)
@@ -1113,6 +1165,7 @@ impl Browser {
         self.folder.clone_from(&row.folder);
         self.query.clear();
         self.type_filter = None;
+        self.label_filter = None;
         self.focus_search = false;
         self.open = true;
         self.selected = Some(id.to_owned());
@@ -1271,6 +1324,14 @@ impl Browser {
                     preserve_selection = false;
                 }
             });
+            if !self.label_names.is_empty() {
+                let prior = self.label_filter.clone();
+                self.label_filter_combo(ui);
+                if prior != self.label_filter {
+                    filter_changed = true;
+                    preserve_selection = false;
+                }
+            }
             // In a narrow dock the slider starts a new row instead of clipping.
             if ui.available_size_before_wrap().x < 205.0 {
                 ui.end_row();
@@ -1285,6 +1346,7 @@ impl Browser {
         ui.separator();
         let mut selected = None;
         let mut place = None;
+        let showing_folder = self.query.is_empty() && self.label_filter.is_none();
         egui::Panel::left("v23_asset_folders")
             .default_size(150.0)
             .size_range(85.0..=240.0)
@@ -1301,7 +1363,7 @@ impl Browser {
                                 let row = ui
                                     .add(
                                         egui::Button::selectable(
-                                            self.query.is_empty() && *folder == self.folder,
+                                            showing_folder && *folder == self.folder,
                                             folder_name(folder),
                                         )
                                         .truncate(),
@@ -1423,6 +1485,7 @@ impl Browser {
         if let Some(folder) = opened_folder {
             self.folder = folder;
             self.query.clear();
+            self.label_filter = None;
             filter_changed = true;
             preserve_selection = false;
         }
@@ -1439,7 +1502,7 @@ impl Browser {
                 Text::ImportingAssets
             } else if failed && self.catalog.is_none() {
                 Text::AssetsUnavailable
-            } else if !self.query.trim().is_empty() || self.type_filter.is_some() {
+            } else if !self.search().is_empty() || self.type_filter.is_some() {
                 Text::NoMatchingAssets
             } else if self.folder == Path::new("Assets") && self.rows.is_empty() {
                 Text::EmptyAssets
@@ -1640,6 +1703,48 @@ impl Browser {
         );
         thumbnails.finish(ui.ctx(), meshes, textures);
         (selected, place)
+    }
+
+    /// The Label filter beside Type, shown once the project has labels.
+    fn label_filter_combo(&mut self, ui: &mut egui::Ui) {
+        const SALT: &str = "asset_label_filter";
+        if ui.available_size_before_wrap().x < 150.0 {
+            ui.end_row();
+        }
+        ui.horizontal(|ui| {
+            let label = ui.label(Text::Label.plain());
+            let focus = crate::scene_editor::combo_focus::ComboFocus::capture(ui, SALT);
+            let shown = self
+                .label_filter
+                .as_ref()
+                .and_then(|key| self.label_names.get(key))
+                .map_or(Text::AssetAllLabels.plain(), |(name, _)| name.as_str());
+            let mut chosen = false;
+            let filter = &mut self.label_filter;
+            let names = &self.label_names;
+            let combo = egui::ComboBox::from_id_salt(SALT)
+                .selected_text(shown)
+                .width(90.0)
+                .truncate()
+                .show_ui(ui, |ui| {
+                    chosen |= ui
+                        .selectable_value(filter, None, Text::AssetAllLabels.plain())
+                        .clicked();
+                    for (key, (name, _)) in names {
+                        chosen |= ui
+                            .selectable_value(filter, Some(key.clone()), name)
+                            .clicked();
+                    }
+                    if chosen {
+                        ui.close();
+                    }
+                });
+            focus.restore(ui, &combo.response, chosen);
+            combo
+                .response
+                .labelled_by(label.id)
+                .on_hover_text(Text::AssetLabelFilterTip.plain());
+        });
     }
 
     pub(super) fn hide_thumbnails(&mut self) {
