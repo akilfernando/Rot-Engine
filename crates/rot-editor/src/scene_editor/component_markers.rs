@@ -1,6 +1,6 @@
-//! Component owner markers, selected audio ranges and the shapes of
-//! selected zones, Force Volumes and Navigation Obstacles in the authored
-//! Scene view.
+//! Component owner markers, selected audio ranges, the shapes of
+//! selected zones, Force Volumes and Navigation Obstacles, and every
+//! enabled Path's line in the authored Scene view.
 use super::ComponentWorkspace;
 use crate::scene_editor::lighting_viewport;
 use crate::strings::Text;
@@ -51,6 +51,16 @@ pub(super) struct Guides {
     /// Audio Reverb Zones, Post Process Volume boxes and Navigation
     /// Obstacles, outlined while their object is selected.
     outlines: Vec<(usize, Outline)>,
+    /// Enabled Paths, drawn whether or not their object is selected.
+    paths: Vec<PathGuide>,
+}
+
+/// One Path: its object, its points' objects and the measured line.
+struct PathGuide {
+    owner: usize,
+    points: Vec<usize>,
+    path: rot_scene::path::Path,
+    cache: rot_scene::path::PathCache,
 }
 
 impl Guides {
@@ -72,6 +82,7 @@ pub(super) fn guides(
         icons: Vec::new(),
         audio_ranges: Vec::new(),
         outlines: Vec::new(),
+        paths: Vec::new(),
     };
     for &(owner, _) in rows {
         let object = &scene.objects[owner];
@@ -139,10 +150,23 @@ pub(super) fn guides(
                     }
                     continue;
                 }
+                // Its points are found once every object's switch is known.
+                Component::Path(path) => {
+                    guides.paths.push(PathGuide {
+                        owner,
+                        points: Vec::new(),
+                        path: *path,
+                        cache: Default::default(),
+                    });
+                    continue;
+                }
                 _ => continue,
             };
             guides.icons.push(Guide { owner, slot, kind });
         }
+    }
+    for guide in &mut guides.paths {
+        guide.points = rot_scene::path::point_indices(guide.owner, parents, &enabled);
     }
     guides
 }
@@ -189,7 +213,7 @@ impl ComponentWorkspace {
         let show_icons = guides.shown(kinds).next().is_some();
         let show_ranges = !(guides.audio_ranges.is_empty() && guides.outlines.is_empty())
             && !self.selection.is_empty();
-        if !show_icons && !show_ranges {
+        if !show_icons && !show_ranges && guides.paths.is_empty() {
             return None;
         }
         let scene = self.session.scene();
@@ -207,6 +231,44 @@ impl ComponentWorkspace {
             let world = transients.get(&owner).unwrap_or(&self.preview_world[owner]);
             DVec3::from_array(world.w_axis.truncate().to_array())
         };
+        for guide in &guides.paths {
+            let flags = self
+                .view_flags
+                .get(guide.owner)
+                .copied()
+                .unwrap_or_default();
+            if flags.hidden {
+                continue;
+            }
+            let selected = self.selection.contains(&scene.objects[guide.owner].id)
+                || guide
+                    .points
+                    .iter()
+                    .any(|point| self.selection.contains(&scene.objects[*point].id));
+            let color = if flags.locked {
+                colors.secondary.gamma_multiply(0.55)
+            } else if selected {
+                colors.accent
+            } else {
+                colors.text
+            };
+            let points = guide.points.iter().map(|&point| origin(point));
+            let drawn = draw_path(&painter, rect, vp, guide, points.clone(), color);
+            #[cfg(test)]
+            {
+                let points = points.map(|point| glam::DVec3::from_array(point.to_array()));
+                let line: Vec<[f64; 3]> = guide
+                    .cache
+                    .table_of(points, guide.path)
+                    .map(|table| table.polyline().map(|point| point.to_array()).collect())
+                    .unwrap_or_default();
+                ui.ctx().data_mut(|data| {
+                    let key = egui::Id::unique(DRAWN_PATH).with(guide.owner);
+                    data.insert_temp(key, (drawn, line));
+                });
+            }
+            let _ = drawn;
+        }
         if show_ranges {
             for &(owner, [near, far]) in &guides.audio_ranges {
                 let flags = self.view_flags.get(owner).copied().unwrap_or_default();
@@ -526,6 +588,54 @@ impl Outline {
         }
     }
 }
+
+/// Where tests read, for a Path's owner, how many segments were last drawn
+/// and the measured line.
+#[cfg(test)]
+pub(super) const DRAWN_PATH: &str = "drawn-path";
+
+/// A Path's line with a dark edge so it shows on any ground, and a dot at
+/// each point. Returns how many segments were drawn.
+fn draw_path(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    vp: transform_gizmo_egui::math::DMat4,
+    guide: &PathGuide,
+    points: impl Iterator<Item = DVec3> + Clone,
+    color: egui::Color32,
+) -> usize {
+    let points = points.map(|point| glam::DVec3::from_array(point.to_array()));
+    let Some(table) = guide.cache.table_of(points, guide.path) else {
+        return 0;
+    };
+    let edge = egui::Stroke::new(4.0, egui::Color32::from_black_alpha(140));
+    let line = egui::Stroke::new(2.0, color);
+    let world = |point: glam::DVec3| DVec3::from_array(point.to_array());
+    let mut drawn = 0;
+    let mut samples = table.polyline().map(world);
+    let Some(mut previous) = samples.next() else {
+        return 0;
+    };
+    for next in samples {
+        if let Some(segment) = lighting_viewport::segment(rect, vp, previous, next) {
+            painter.line_segment(segment, edge);
+            painter.line_segment(segment, line);
+            drawn += 1;
+        }
+        previous = next;
+    }
+    for &point in table.points() {
+        if let Some((at, _)) = lighting_viewport::project(rect, vp, world(point)) {
+            painter.circle_filled(at, 4.0, egui::Color32::from_black_alpha(140));
+            painter.circle_filled(at, 2.5, color);
+        }
+    }
+    drawn
+}
+
+#[cfg(test)]
+#[path = "path_scene_view_tests.rs"]
+mod path_view;
 
 fn range_sphere(
     painter: &egui::Painter,

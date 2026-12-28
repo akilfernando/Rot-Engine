@@ -113,6 +113,8 @@ pub struct CameraLensOverride {
     pub far: Option<f32>,
     /// An orthographic camera's vertical size.
     pub size: Option<f32>,
+    /// A camera on a Path: its Position along the path.
+    pub path_position: Option<f32>,
 }
 
 /// The ranges camera lens overrides are held to.
@@ -1087,6 +1089,8 @@ enum RuntimeCamera {
         look_target: Option<usize>,
         /// The object a 2D follow keeps in view.
         follow_target: Option<usize>,
+        /// Its Path part, in the plan's path cameras.
+        path: Option<usize>,
     },
     Orbit {
         view: PlayerView,
@@ -1143,6 +1147,8 @@ pub struct ChaseCameraSample {
     pub look: ChaseLook,
     /// Where a 2D follow's view and target were, for the next tick.
     pub follow: Option<crate::camera_follow_2d::FollowTrack>,
+    /// Where a camera on a Path was along it, for the next tick.
+    pub path: Option<crate::camera_path::PathTrack>,
 }
 
 /// Samples are sorted by camera ID before being attached to a frame.
@@ -1202,6 +1208,9 @@ pub struct ComponentDrawPlan {
     chase_cameras: Vec<PlannedChaseCamera>,
     look_at_cameras: Vec<PlannedLookAt>,
     follow_cameras: Vec<PlannedFollow2d>,
+    /// Paths and the cameras riding them; empty in a scene without one.
+    paths: Vec<crate::camera_path::PlannedPath>,
+    path_cameras: Vec<crate::camera_path::PlannedPathCamera>,
     active_camera: ActiveSelection,
     primary_viewport: Option<([f32; 4], i32)>,
     camera_outputs: Vec<PlannedCameraOutput>,
@@ -1353,6 +1362,7 @@ impl ComponentDrawPlan {
         let mut chase_cameras = Vec::new();
         let mut look_at_cameras = Vec::new();
         let mut follow_cameras = Vec::new();
+        let (paths, path_cameras) = crate::camera_path::plan(scene, hierarchy, indices);
         let mut has_camera_outputs = false;
         let mut draw_owners = Vec::new();
         let mut draw_locals = Vec::new();
@@ -1427,6 +1437,9 @@ impl ComponentDrawPlan {
                                 lens: lens.clone(),
                                 look_target,
                                 follow_target,
+                                path: path_cameras
+                                    .iter()
+                                    .position(|camera| *camera.id == *component.id),
                             }
                         }
                         CameraView::Orbit(view) => RuntimeCamera::Orbit {
@@ -1697,6 +1710,7 @@ impl ComponentDrawPlan {
                     | Component::PostProcessVolume(_)
                     | Component::CameraArea(_)
                     | Component::ForceVolume(_)
+                    | Component::Path(_)
                     | Component::Script { .. } => {}
                 }
             }
@@ -1779,6 +1793,8 @@ impl ComponentDrawPlan {
             chase_cameras,
             look_at_cameras,
             follow_cameras,
+            paths,
+            path_cameras,
             active_camera,
             primary_viewport,
             camera_outputs,
@@ -1913,6 +1929,14 @@ impl ComponentDrawPlan {
         &self.follow_cameras
     }
 
+    pub fn path_cameras(&self) -> &[crate::camera_path::PlannedPathCamera] {
+        &self.path_cameras
+    }
+
+    pub fn paths(&self) -> &[crate::camera_path::PlannedPath] {
+        &self.paths
+    }
+
     /// The owner and lens of a Transform camera, for a Look At camera whose
     /// target was destroyed and which keeps its last direction.
     /// Whether the plan has a camera with this component ID.
@@ -1944,6 +1968,7 @@ impl ComponentDrawPlan {
                 lens,
                 look_target,
                 follow_target,
+                path,
             }) => {
                 let rotation = lens
                     .look_at()
@@ -1969,6 +1994,31 @@ impl ComponentDrawPlan {
                     }
                     _ => world[*owner_index],
                 };
+                // Outside Play a camera on a Path is at its goal at once.
+                let fixed = overrides.and_then(|o| o.camera_lenses.get(id)?.path_position);
+                let (placed, rotation) = path
+                    .and_then(|index| {
+                        let camera = &self.path_cameras[index];
+                        let table = self.paths[camera.path?].table(world)?;
+                        let track = camera.settings.stopped(
+                            &table,
+                            camera.target.as_ref().map(|t| world[t.1].w_axis.truncate()),
+                            fixed.unwrap_or(camera.settings.position),
+                        );
+                        let (eye, along) =
+                            crate::camera_path::pose_at(&table, track.distance, rotation);
+                        let mut placed = placed;
+                        placed.w_axis = eye.extend(1.0);
+                        let aimed = lens.look_at().zip(*look_target).and_then(|(look, target)| {
+                            crate::camera_look_at::aim(
+                                eye,
+                                look.aim_point(world[target].w_axis.truncate(), rotations[target]),
+                                along,
+                            )
+                        });
+                        Some((placed, aimed.unwrap_or(along)))
+                    })
+                    .unwrap_or((placed, rotation));
                 let mut pose = lens.resolve_pose(placed, rotation)?;
                 if let Some(fov) = fov {
                     if !matches!(lens, TransformLens::Perspective(_))

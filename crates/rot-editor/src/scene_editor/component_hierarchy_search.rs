@@ -94,6 +94,7 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::PostProcessVolume,
         A::CameraArea,
         A::ForceVolume,
+        A::Path,
     ]
     .into_iter()
     .map(|kind| kind.instance(String::new()).kind)

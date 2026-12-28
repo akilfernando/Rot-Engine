@@ -103,8 +103,9 @@ pub(super) fn fields(
             Some(follow) => follow.target = target,
             None => lens.follow = Some(CameraFollow2d::new(target)),
         }
-        // Look At and Follow do not go together.
+        // Look At and Follow do not go together, nor Follow and a Path.
         lens.look_at = None;
+        lens.path = None;
         changed = true;
     }
     if changed {

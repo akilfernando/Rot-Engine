@@ -384,6 +384,9 @@ mod nav_obstacle_mcp_tests;
 #[cfg(test)]
 #[path = "particle_preview_tests.rs"]
 mod particle_preview_tests;
+#[cfg(test)]
+#[path = "path_mcp_tests.rs"]
+mod path_mcp_tests;
 #[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "play_players_play_tests.rs"]
 mod play_players_play_tests;

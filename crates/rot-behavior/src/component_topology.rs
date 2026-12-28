@@ -291,6 +291,7 @@ impl ObjectSession {
                     | Component::Tilemap(_)
                     | Component::Water(_)
                     | Component::ForceVolume(_)
+                    | Component::Path(_)
                     | Component::Decal(_) => continue,
                 };
                 return Err(format!(
@@ -688,6 +689,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::LightProbeVolume(_)
                     | Component::Water(_)
                     | Component::ForceVolume(_)
+                | Component::Path(_)
                 | Component::Decal(_)
                 | Component::CharacterController { .. } => {}
             }

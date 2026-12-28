@@ -97,7 +97,8 @@ pub(super) fn view_fields(
             let lens = component_inspector::transform_camera_fields(ui, view);
             let look = look_at_fields(ui, view, references);
             let follow = super::component_follow_2d::fields(ui, view, references);
-            look || follow || lens
+            let path = super::component_path::camera_fields(ui, view, references);
+            look || follow || lens || path
         }
         CameraView::ThirdPersonFollow(view) => {
             let follow = follow_fields(ui, view);

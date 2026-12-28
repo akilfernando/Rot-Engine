@@ -332,6 +332,14 @@ pub const RUNTIME_FIELDS: &[RuntimeField] = &[
         CameraLens,
     ),
     entry(
+        CAMERA,
+        ("view.path.position", "Path Position"),
+        Number,
+        ("path_position", method("set_path_position")),
+        Some((-1000000.0, 1000000.0)),
+        CameraLens,
+    ),
+    entry(
         SPRITE,
         ("frame", "Frame"),
         Whole,

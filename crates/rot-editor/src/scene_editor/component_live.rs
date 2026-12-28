@@ -289,6 +289,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::CameraArea(_), Component::CameraArea(_))
             | (Component::ForceVolume(_), Component::ForceVolume(_))
             | (Component::AnimationPlayer(_), Component::AnimationPlayer(_))
+            | (Component::Path(_), Component::Path(_))
             | (Component::UiCanvas(_), Component::UiCanvas(_))
             | (Component::UiRect(_), Component::UiRect(_))
             | (Component::UiText(_), Component::UiText(_))
@@ -546,7 +547,8 @@ pub(super) fn show(
                             | Component::PostProcessVolume(_)
                             | Component::CameraArea(_)
                             | Component::ForceVolume(_)
-                            | Component::AnimationPlayer(_) => {}
+                            | Component::AnimationPlayer(_)
+                            | Component::Path(_) => {}
                             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
                             Component::UiRect(value) => component_game_ui::rect_fields(ui, value),
                             Component::UiText(value) => component_game_ui::text_fields(ui, value),

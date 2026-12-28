@@ -120,6 +120,7 @@ pub(super) fn merge_lenses(
         entry.near = lens.near.or(entry.near);
         entry.far = lens.far.or(entry.far);
         entry.size = lens.size.or(entry.size);
+        entry.path_position = lens.path_position.or(entry.path_position);
     }
 }
 

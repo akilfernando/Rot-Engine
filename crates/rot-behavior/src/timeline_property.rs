@@ -117,6 +117,7 @@ impl Present<'_> {
                 number(lens.and_then(|lens| match field {
                     "view.clip.near" => lens.near,
                     "view.clip.far" => lens.far,
+                    "view.path.position" => lens.path_position,
                     _ => lens.size,
                 }))
             }
@@ -348,6 +349,7 @@ impl PropertyWrites {
             entry.near = entry.near.or(lens.near);
             entry.far = entry.far.or(lens.far);
             entry.size = entry.size.or(lens.size);
+            entry.path_position = entry.path_position.or(lens.path_position);
         }
         for (id, ui) in std::mem::take(&mut self.ui) {
             let entry = writes.ui.entry(id).or_default();
