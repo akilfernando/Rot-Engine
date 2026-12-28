@@ -250,6 +250,7 @@ impl ObjectSession {
                     Component::TwoBoneIk(_) => "TwoBoneIk",
                     Component::LookAt(_) => "LookAt",
                     Component::CameraArea(_) => "CameraArea",
+                    Component::TargetGroup(_) => "TargetGroup",
                     Component::Vehicle(_) => "Vehicle",
                     Component::CharacterController { .. } => "CharacterController",
                     Component::MeshRenderer { .. }
@@ -615,6 +616,10 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                     if view.follow_2d_target().is_some_and(|id| !live.contains(id)) {
                         view.clear_follow_2d();
                     }
+                    // A destroyed box frees the camera.
+                    if view.confine_object().is_some_and(|id| !live.contains(id)) {
+                        *view.confine_mut() = None;
+                    }
                     gameplay_camera_present |= scene.gameplay_camera.as_deref() == Some(component.id.as_str());
                 }
                 Component::Joint { connected_body, .. } => {
@@ -698,6 +703,8 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                     | Component::Water(_)
                     | Component::ForceVolume(_)
                 | Component::Path(_)
+                // The runtime list leaves out a destroyed member by itself.
+                | Component::TargetGroup(_)
                 | Component::Decal(_)
                 | Component::CharacterController { .. } => {}
             }

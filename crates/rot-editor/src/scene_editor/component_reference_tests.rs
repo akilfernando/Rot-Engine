@@ -167,7 +167,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
         fields: &[
             f("priority", &[T::CameraPriority]),
             f("output", &[T::CameraOutput, T::CameraOutputPrimary, T::CameraOutputOrder, T::CameraOutputExcludeObject]),
-            f("view", &[T::CameraMode, T::CameraProjection, T::CameraVerticalFov, T::CameraNearClip, T::CameraFarClip, T::CameraVerticalSize, T::CameraTarget, T::CameraPivotHeight, T::CameraArmDistance, T::CameraElevation, T::CameraProbeRadius, T::CameraRecoverySpeed, T::CameraPlayerLook, T::CameraLookAt, T::CameraLookAtOffset, T::CameraLookAtDamping, T::CameraFollowTarget, T::CameraFollowOffset, T::CameraDeadZone, T::CameraFollowDamping, T::CameraLookAhead, T::CameraFollowBounds, T::CameraBoundsMin, T::CameraBoundsMax, T::CameraPath, T::CameraPathPosition, T::CameraPathTarget, T::CameraPathOffset, T::CameraPathDamping]),
+            f("view", &[T::CameraMode, T::CameraProjection, T::CameraVerticalFov, T::CameraNearClip, T::CameraFarClip, T::CameraVerticalSize, T::CameraTarget, T::CameraPivotHeight, T::CameraArmDistance, T::CameraElevation, T::CameraProbeRadius, T::CameraRecoverySpeed, T::CameraPlayerLook, T::CameraLookAt, T::CameraLookAtOffset, T::CameraLookAtDamping, T::CameraFollowTarget, T::CameraFollowOffset, T::CameraDeadZone, T::CameraFollowDamping, T::CameraLookAhead, T::CameraFollowBounds, T::CameraBoundsMin, T::CameraBoundsMax, T::CameraFitGroup, T::CameraFitMin, T::CameraFitMax, T::CameraFitMargin, T::CameraFitDamping, T::CameraConfineTo, T::CameraConfineSize, T::CameraPath, T::CameraPathPosition, T::CameraPathTarget, T::CameraPathOffset, T::CameraPathDamping]),
             f("post_processing", &[T::ScenePost, T::CameraPostScene, T::CameraPostOff, T::CameraPostOwn, T::PostVolumeOverride]),
             f("hidden_layers", &[T::CameraCullingLayers]),
         ],
@@ -554,6 +554,14 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "target_group",
+        headers: &[],
+        purpose: "Stands for several objects: in Play its object moves to their weighted centre, for a camera to name.",
+        fields: &[
+            f("members", &[T::TargetGroupAdd, T::TargetGroupObject, T::TargetGroupWeight, T::TargetGroupRadius, T::TargetGroupRemove]),
+        ],
+    },
+    Entry {
         key: "tilemap",
         headers: &[],
         purpose: "Draws a grid of tiles from a tile sheet, painted in the Scene view, with optional collision.",
@@ -864,6 +872,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::CameraArea,
         A::AnimationPlayer,
         A::Path,
+        A::TargetGroup,
     ]
     .into_iter()
     .map(|add| add.instance("sample".into()).kind)

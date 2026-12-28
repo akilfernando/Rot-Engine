@@ -67,6 +67,7 @@ impl ComponentWorld {
             && self.draw_plan.look_at_cameras().is_empty()
             && self.draw_plan.follow_cameras().is_empty()
             && self.draw_plan.path_cameras().is_empty()
+            && self.draw_plan.confined_cameras().is_empty()
             && draw.chase_camera_samples().is_none()
             && previous.is_none()
         {
@@ -156,6 +157,12 @@ impl ComponentWorld {
         self.publish_path_cameras(&mut samples, previous.map(|samples| &samples[..]), fixed_dt);
         self.publish_follow_cameras(&mut samples, previous.map(|samples| &samples[..]), fixed_dt);
         self.publish_look_at_cameras(&mut samples, previous.map(|samples| &samples[..]), fixed_dt);
+        // Last, after everything that moves a camera: hold confined ones
+        // inside their boxes.
+        let boxes = self.confine_cameras(&mut samples);
+        if !boxes.is_empty() || draw.camera_confines().is_some() {
+            draw.set_camera_confines(boxes.into());
+        }
         samples.sort_unstable_by(|a, b| a.id.cmp(&b.id));
         if let Some(previous) = previous.filter(|previous| previous.as_ref() == samples) {
             draw.set_chase_camera_samples(Arc::clone(previous));

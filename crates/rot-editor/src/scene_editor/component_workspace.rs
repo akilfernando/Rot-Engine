@@ -421,6 +421,9 @@ mod script_hint_tests;
 #[path = "script_layout_tests.rs"]
 mod script_layout_tests;
 #[cfg(test)]
+#[path = "target_group_mcp_tests.rs"]
+mod target_group_mcp_tests;
+#[cfg(test)]
 #[path = "typed_command_play_tests.rs"]
 mod typed_command_play_tests;
 

@@ -241,6 +241,9 @@ pub struct SceneDrawFrame {
     wind_override: Option<crate::wind::Wind>,
     /// Shake added to cameras' drawn views; poses above stay steady.
     camera_shakes: Option<Arc<[crate::camera_shake::CameraShakeSample]>>,
+    /// Confined cameras' boxes, sorted by camera, that hold the drawn view,
+    /// shake and all.
+    camera_confines: Option<Arc<[crate::camera_confine::ConfineBox]>>,
     /// Shapes scripts drew with `host.debug`, shown while the game runs.
     debug_shapes: Option<Arc<crate::debug_draw::DebugShapes>>,
     /// Objects' layers, resolved with project settings and run-time
@@ -275,6 +278,7 @@ impl SceneDrawFrame {
             post_override: None,
             wind_override: None,
             camera_shakes: None,
+            camera_confines: None,
             debug_shapes: None,
             object_layers: None,
         }
@@ -307,6 +311,7 @@ impl SceneDrawFrame {
             post_override: None,
             wind_override: None,
             camera_shakes: None,
+            camera_confines: None,
             debug_shapes: None,
             object_layers: None,
         }
@@ -588,6 +593,16 @@ impl SceneDrawFrame {
         self.camera_shakes.as_ref()
     }
 
+    /// The boxes confined cameras are held inside this tick, sorted by
+    /// camera ID.
+    pub fn set_camera_confines(&mut self, boxes: Arc<[crate::camera_confine::ConfineBox]>) {
+        self.camera_confines = (!boxes.is_empty()).then_some(boxes);
+    }
+
+    pub fn camera_confines(&self) -> Option<&Arc<[crate::camera_confine::ConfineBox]>> {
+        self.camera_confines.as_ref()
+    }
+
     /// A camera's pose as drawn: with its shake, if it has one.
     pub fn shaken_pose(&self, id: &str, pose: TransformCameraPose) -> TransformCameraPose {
         let shake = self.camera_shakes.as_deref().and_then(|shakes| {
@@ -596,10 +611,21 @@ impl SceneDrawFrame {
                 .ok()
                 .map(|index| &shakes[index].shake)
         });
-        match shake {
-            Some(shake) => crate::camera_shake::apply(pose, shake),
-            None => pose,
+        let Some(shake) = shake else {
+            return pose;
+        };
+        let mut shaken = crate::camera_shake::apply(pose, shake);
+        // A confined camera's shake stays inside its box too.
+        if let Some(held) = self.camera_confines.as_deref().and_then(|boxes| {
+            boxes
+                .binary_search_by(|held| held.id.as_ref().cmp(id))
+                .ok()
+                .map(|index| &boxes[index])
+        }) {
+            let eye = glam::DVec3::from_array(shaken.eye.map(f64::from));
+            shaken.eye = held.confine.clamp(eye, held.matrix).as_vec3().to_array();
         }
+        shaken
     }
 
     /// The active camera's pose as drawn, with its shake. During a blend
@@ -1124,7 +1150,8 @@ pub fn draw_matrix(transform: &Transform) -> Mat4 {
 enum RuntimeCamera {
     Transform {
         owner_index: usize,
-        lens: TransformLens,
+        /// Boxed: a lens with its follow, look and path is large.
+        lens: Box<TransformLens>,
         /// The object Look At aims at, when it has one in the scene.
         look_target: Option<usize>,
         /// The object a 2D follow keeps in view.
@@ -1147,6 +1174,30 @@ pub struct PlannedChaseCamera {
     pub target_index: usize,
     pub enabled: bool,
     pub view: ThirdPersonFollowView,
+}
+
+/// What a confined camera keeps looking at when its box holds it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ConfineAim {
+    /// Nothing: it keeps its turn.
+    Keep,
+    /// Its Look At target, by index in the plan's Look At cameras.
+    LookAt(usize),
+    /// An orbit's anchor, this far ahead of the eye.
+    Orbit(f64),
+    /// The Third Person Follow pivot, the arm's length ahead of the eye.
+    Arm,
+}
+
+/// A camera whose position is held inside an object's box in Play.
+#[derive(Clone, Debug)]
+pub struct PlannedConfine {
+    pub id: Arc<str>,
+    pub owner_index: usize,
+    pub enabled: bool,
+    pub box_index: usize,
+    pub confine: crate::camera_confine::CameraConfine,
+    pub aim: ConfineAim,
 }
 
 /// A Transform camera with Look At and a target in the scene.
@@ -1249,6 +1300,8 @@ pub struct ComponentDrawPlan {
     chase_cameras: Vec<PlannedChaseCamera>,
     look_at_cameras: Vec<PlannedLookAt>,
     follow_cameras: Vec<PlannedFollow2d>,
+    /// Cameras held inside a box; empty in a scene without one.
+    confined_cameras: Vec<PlannedConfine>,
     /// Paths and the cameras riding them; empty in a scene without one.
     paths: Vec<crate::camera_path::PlannedPath>,
     path_cameras: Vec<crate::camera_path::PlannedPathCamera>,
@@ -1405,6 +1458,7 @@ impl ComponentDrawPlan {
         let mut chase_cameras = Vec::new();
         let mut look_at_cameras = Vec::new();
         let mut follow_cameras = Vec::new();
+        let mut confined_cameras = Vec::new();
         let (paths, path_cameras) = crate::camera_path::plan(scene, hierarchy, indices);
         let mut has_camera_outputs = false;
         let mut draw_owners = Vec::new();
@@ -1477,7 +1531,7 @@ impl ComponentDrawPlan {
                             }
                             RuntimeCamera::Transform {
                                 owner_index: index,
-                                lens: lens.clone(),
+                                lens: Box::new(lens.clone()),
                                 look_target,
                                 follow_target,
                                 path: path_cameras
@@ -1508,6 +1562,29 @@ impl ComponentDrawPlan {
                             RuntimeCamera::Chase(slot)
                         }
                     };
+                    if let Some(confine) = view.confine() {
+                        if let Some(&box_index) = indices.get(confine.object.as_str()) {
+                            let id = component.id.as_str();
+                            let aim = match view {
+                                CameraView::Transform(_) => look_at_cameras
+                                    .iter()
+                                    .position(|look| *look.id == *id)
+                                    .map_or(ConfineAim::Keep, ConfineAim::LookAt),
+                                CameraView::Orbit(view) => {
+                                    ConfineAim::Orbit(f64::from(view.distance))
+                                }
+                                CameraView::ThirdPersonFollow(_) => ConfineAim::Arm,
+                            };
+                            confined_cameras.push(PlannedConfine {
+                                id: Arc::from(id),
+                                owner_index: index,
+                                enabled: component.enabled,
+                                box_index,
+                                confine: confine.clone(),
+                                aim,
+                            });
+                        }
+                    }
                     cameras.insert(component.id.clone(), camera);
                 }
             }
@@ -1755,6 +1832,7 @@ impl ComponentDrawPlan {
                     | Component::CameraArea(_)
                     | Component::ForceVolume(_)
                     | Component::Path(_)
+                    | Component::TargetGroup(_)
                     | Component::Script { .. } => {}
                 }
             }
@@ -1839,6 +1917,7 @@ impl ComponentDrawPlan {
             chase_cameras,
             look_at_cameras,
             follow_cameras,
+            confined_cameras,
             paths,
             path_cameras,
             active_camera,
@@ -1990,6 +2069,10 @@ impl ComponentDrawPlan {
         &self.follow_cameras
     }
 
+    pub fn confined_cameras(&self) -> &[PlannedConfine] {
+        &self.confined_cameras
+    }
+
     pub fn path_cameras(&self) -> &[crate::camera_path::PlannedPathCamera] {
         &self.path_cameras
     }
@@ -2009,7 +2092,7 @@ impl ComponentDrawPlan {
         match self.cameras.get(id)? {
             RuntimeCamera::Transform {
                 owner_index, lens, ..
-            } => Some((*owner_index, lens)),
+            } => Some((*owner_index, &**lens)),
             RuntimeCamera::Orbit { .. } | RuntimeCamera::Chase(_) => None,
         }
     }
@@ -2031,6 +2114,7 @@ impl ComponentDrawPlan {
                 follow_target,
                 path,
             }) => {
+                let lens: &TransformLens = lens;
                 let rotation = lens
                     .look_at()
                     .zip(*look_target)

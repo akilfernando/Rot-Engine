@@ -39,6 +39,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "script",
     "skin",
     "sprite_renderer",
+    "target_group",
     "tilemap",
     "timeline",
     "trail_renderer",
@@ -216,6 +217,14 @@ fn path_entry() -> Value {
     json!({
         "smooth": optional("boolean", path.smooth, "true: a curve through every point. false: straight lines between them. The points are not a field: they are the object's enabled direct children in Hierarchy order, at their world positions, at most 1000; move, add, duplicate, delete or reorder them as objects. Fewer than two points draws nothing and a camera on it holds still."),
         "closed": optional("boolean", path.closed, "true: the last point joins the first.")
+    })
+}
+
+/// The Target Group. Kept apart so the catalog's other entries stay as
+/// they were.
+fn target_group_entry() -> Value {
+    json!({
+        "members": optional("array", json!([]), "At most 16 of {object: object ID, weight?: 0..100 default 1, radius?: 0..10000 world units default 1}, no object twice and not the group's own object. Each fixed tick in Play the group's object moves to the weighted centre of the members that are in the scene, enabled and weigh more than 0; with none it stays where it was. Name the group's object as a camera's target. The object must have no parent and no rigid_body, collider or character_controller. Its moved position is not saved into the scene. Lua TargetGroup:add, :remove and :members change the list for the Play session.")
     })
 }
 
@@ -739,12 +748,17 @@ pub fn catalog() -> Value {
     catalog["camera"]["view"]["look_at"] = optional(
         "object or null",
         Value::Null,
-        "Transform views only. {target: object ID, offset?: vec3 in the target's own axes within ±10000 default [0,0,0], damping?: 0..10 seconds default 0}. The camera keeps its position and turns toward target + offset every tick, upright; damping turns 95% of the way in that many seconds. A destroyed target leaves the last direction. Omit or null for none.",
+        "Transform views only. {target: object ID, offset?: vec3 in the target's own axes within ±10000 default [0,0,0], damping?: 0..10 seconds default 0}. The camera keeps its position and turns toward target + offset every tick, upright; damping turns 95% of the way in that many seconds. A destroyed target leaves the last direction. On transform_perspective, fit?: {min, max: 10..120 degrees, min at or below max, margin?: 0..10000 world units default 0, damping?: 0..10 seconds default 0} changes the field of view each tick, when target holds a target_group, to keep every member and its radius plus margin in view; a Lua set_fov or Timeline value wins. Omit or null for none.",
     );
     catalog["camera"]["view"]["follow"] = optional(
         "object or null",
         Value::Null,
-        "transform_orthographic only; not with look_at. 2D follow: {target: object ID, offset?: [right, up] within ±10000, dead_zone?: [width, height] 0..10000, damping?: [right, up] 0..10 seconds, look_ahead?: 0..10 seconds, bounds?: {min:[x,y], max:[x,y]} within ±10000, min below max}, all defaulting to 0 or none. Each fixed tick in Play the camera slides along its own right and up axes, keeping its depth and turn, so that target + offset + look_ahead times the target's velocity stays inside the dead zone around the view's centre; damping covers 95% of the remaining move in that many seconds. bounds keep the whole view inside using vertical_size and aspect_ratio; without aspect_ratio (Viewport Adaptive) they keep only the centre inside. Stopped, the view is centred on the target at once. A destroyed target leaves the view where it was. Omit or null for none.",
+        "transform_orthographic only; not with look_at. 2D follow: {target: object ID, offset?: [right, up] within ±10000, dead_zone?: [width, height] 0..10000, damping?: [right, up] 0..10 seconds, look_ahead?: 0..10 seconds, bounds?: {min:[x,y], max:[x,y]} within ±10000, min below max}, all defaulting to 0 or none. Each fixed tick in Play the camera slides along its own right and up axes, keeping its depth and turn, so that target + offset + look_ahead times the target's velocity stays inside the dead zone around the view's centre; damping covers 95% of the remaining move in that many seconds. bounds keep the whole view inside using vertical_size and aspect_ratio; without aspect_ratio (Viewport Adaptive) they keep only the centre inside. Stopped, the view is centred on the target at once. A destroyed target leaves the view where it was. fit?: {min, max: 0.01..10000, min at or below max, margin?: 0..10000 default 0, damping?: 0..10 seconds default 0} changes vertical_size each tick, when target holds a target_group, to keep every member and its radius plus margin in view, at most what bounds hold; a Lua set_orthographic_size or Timeline value wins. Omit or null for none.",
+    );
+    catalog["camera"]["view"]["confine"] = optional(
+        "object or null",
+        Value::Null,
+        "Any view. {object: object ID in the scene, size: [width, height, depth] 0..100000}. In Play the camera's position is held inside that box, centred on the object and turned and scaled with it, after follow, path, look_at, the Third Person Follow arm and shake; a camera that looks at a target, orbit anchor or pivot keeps looking at it. Stopped views are not held. Omit or null for none.",
     );
     catalog["camera"]["view"]["path"] = json!({
         "object": required("ID", "Transform views only; not with follow. The object holding the path component. Omit path, or set it null, for none."),
@@ -786,6 +800,7 @@ pub fn catalog() -> Value {
     catalog["camera_area"] = camera_area_entry();
     catalog["force_volume"] = force_volume_entry();
     catalog["path"] = path_entry();
+    catalog["target_group"] = target_group_entry();
     catalog["nav_obstacle"] = nav_obstacle_entry();
     catalog["animation_player"] = animation_player_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
@@ -900,6 +915,7 @@ mod tests {
             Component::ForceVolume(_) => "force_volume",
             Component::AnimationPlayer(_) => "animation_player",
             Component::Path(_) => "path",
+            Component::TargetGroup(_) => "target_group",
         };
         ComponentInstance {
             id: id.into(),
@@ -1218,6 +1234,13 @@ mod tests {
             Component::Path(crate::path::Path {
                 smooth: false,
                 closed: true,
+            }),
+            Component::TargetGroup(crate::target_group::TargetGroup {
+                members: vec![crate::target_group::GroupMember {
+                    object: "runner".into(),
+                    weight: 2.0,
+                    radius: 0.5,
+                }],
             }),
             Component::PostProcessVolume(crate::post_volume::PostProcessVolume {
                 global: true,

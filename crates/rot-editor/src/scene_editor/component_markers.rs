@@ -53,6 +53,75 @@ pub(super) struct Guides {
     outlines: Vec<(usize, Outline)>,
     /// Enabled Paths, drawn whether or not their object is selected.
     paths: Vec<PathGuide>,
+    /// Shapes a camera names, drawn while the camera's object is selected.
+    linked: Vec<Linked>,
+}
+
+/// A shape that belongs to a camera but is placed by another object.
+#[derive(Clone, Debug, PartialEq)]
+enum Linked {
+    /// Confine To: the box, in the box object's space.
+    Confine {
+        camera: usize,
+        object: usize,
+        half: DVec3,
+    },
+    /// A 2D follow's Level Bounds: a rectangle on the camera's right and up
+    /// axes, at the depth of its target, or one unit ahead without one.
+    Bounds {
+        camera: usize,
+        target: Option<usize>,
+        min: [f64; 2],
+        max: [f64; 2],
+    },
+}
+
+impl Linked {
+    fn camera(&self) -> usize {
+        match *self {
+            Self::Confine { camera, .. } | Self::Bounds { camera, .. } => camera,
+        }
+    }
+
+    /// The outline and the world matrix to draw it with, from objects'
+    /// world matrices, as column arrays.
+    fn place(&self, world: impl Fn(usize) -> [f64; 16]) -> (Outline, [f64; 16]) {
+        use transform_gizmo_egui::math::{DMat4, DQuat};
+        let world = |index| DMat4::from_cols_array(&world(index));
+        match *self {
+            Self::Confine { object, half, .. } => (
+                Outline::Box {
+                    center: DVec3::ZERO,
+                    half,
+                },
+                world(object).to_cols_array(),
+            ),
+            Self::Bounds {
+                camera,
+                target,
+                min,
+                max,
+            } => {
+                let (_, rotation, eye) = world(camera).to_scale_rotation_translation();
+                let rotation = rotation.normalize();
+                let forward = rotation * -DVec3::Z;
+                let depth = target.map_or(eye.dot(forward) + 1.0, |target| {
+                    world(target).w_axis.truncate().dot(forward)
+                });
+                let centre = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
+                (
+                    Outline::Box {
+                        center: DVec3::new(centre[0], centre[1], -depth),
+                        half: DVec3::new((max[0] - min[0]) * 0.5, (max[1] - min[1]) * 0.5, 0.0),
+                    },
+                    DMat4::from_quat(DQuat::from_xyzw(
+                        rotation.x, rotation.y, rotation.z, rotation.w,
+                    ))
+                    .to_cols_array(),
+                )
+            }
+        }
+    }
 }
 
 /// One Path: its object, its points' objects and the measured line.
@@ -83,7 +152,9 @@ pub(super) fn guides(
         audio_ranges: Vec::new(),
         outlines: Vec::new(),
         paths: Vec::new(),
+        linked: Vec::new(),
     };
+    let index_of = |id: &str| scene.objects.iter().position(|object| object.id == id);
     for &(owner, _) in rows {
         let object = &scene.objects[owner];
         enabled[owner] = object.enabled && parents[owner].is_none_or(|id| enabled[id]);
@@ -93,6 +164,31 @@ pub(super) fn guides(
         for (slot, component) in object.components.iter().enumerate() {
             if !component.enabled {
                 continue;
+            }
+            if let Component::Camera { view, .. } = &component.kind {
+                if let Some((confine, object)) = view
+                    .confine()
+                    .and_then(|confine| Some((confine, index_of(&confine.object)?)))
+                {
+                    guides.linked.push(Linked::Confine {
+                        camera: owner,
+                        object,
+                        half: DVec3::from_array(confine.size.map(f64::from)) * 0.5,
+                    });
+                }
+                if let rot_scene::component_scene::CameraView::Transform(lens) = view {
+                    if let Some((follow, bounds)) = lens
+                        .follow()
+                        .and_then(|follow| Some((follow, follow.bounds?)))
+                    {
+                        guides.linked.push(Linked::Bounds {
+                            camera: owner,
+                            target: index_of(&follow.target),
+                            min: bounds.min.map(f64::from),
+                            max: bounds.max.map(f64::from),
+                        });
+                    }
+                }
             }
             let kind = match &component.kind {
                 Component::Camera { .. } => Kind::Camera,
@@ -215,7 +311,9 @@ impl ComponentWorkspace {
         let guides = &self.component_markers;
         let kinds = self.workspace.prefs.scene_icons;
         let show_icons = guides.shown(kinds).next().is_some();
-        let show_ranges = !(guides.audio_ranges.is_empty() && guides.outlines.is_empty())
+        let show_ranges = !(guides.audio_ranges.is_empty()
+            && guides.outlines.is_empty()
+            && guides.linked.is_empty())
             && !self.selection.is_empty();
         if !show_icons && !show_ranges && guides.paths.is_empty() {
             return None;
@@ -301,6 +399,21 @@ impl ComponentWorkspace {
                         .to_cols_array();
                     outline.draw(&painter, rect, vp, world, color);
                 }
+            }
+            for linked in &guides.linked {
+                let camera = linked.camera();
+                let flags = self.view_flags.get(camera).copied().unwrap_or_default();
+                if flags.hidden || !self.selection.contains(&scene.objects[camera].id) {
+                    continue;
+                }
+                let (outline, world) = linked.place(|index| {
+                    transients
+                        .get(&index)
+                        .unwrap_or(&self.preview_world[index])
+                        .to_cols_array()
+                });
+                let color = colors.accent.gamma_multiply(0.75);
+                outline.draw(&painter, rect, vp, world, color);
             }
         }
         if !show_icons {
@@ -1048,5 +1161,88 @@ mod tests {
         let (origin, tip) = segments[segments.len() - 1];
         assert_eq!(origin, DVec3::ZERO);
         assert!((tip - forward * 1.2).length() < 1e-12);
+    }
+
+    /// A camera's Confine To box is drawn in the box object's space and its
+    /// 2D follow's Level Bounds on its own right and up axes at the
+    /// target's depth, both only for the camera.
+    #[test]
+    fn a_selected_camera_shows_its_confine_box_and_follow_bounds() {
+        use rot_scene::camera_confine::CameraConfine;
+        use rot_scene::camera_follow_2d::{CameraFollow2d, FollowBounds};
+        use rot_scene::component_scene::{
+            CameraView, ComponentInstance, OrthographicClip, TransformLens, TransformOrthographic,
+        };
+        use transform_gizmo_egui::math::DMat4;
+        let mut scene = scene();
+        let box_id = scene.objects[1].id.clone();
+        let target_id = scene.objects[2].id.clone();
+        let mut lens = TransformOrthographic::new(
+            6.0,
+            Some(2.0),
+            OrthographicClip {
+                near: 0.1,
+                far: 100.0,
+            },
+        );
+        let mut follow = CameraFollow2d::new(target_id);
+        follow.bounds = Some(FollowBounds {
+            min: [-4.0, -1.0],
+            max: [8.0, 3.0],
+        });
+        lens.follow = Some(follow);
+        lens.confine = Some(Box::new(CameraConfine {
+            object: box_id,
+            size: [2.0, 4.0, 6.0],
+        }));
+        scene.objects[0].components = vec![ComponentInstance {
+            id: "side".into(),
+            enabled: true,
+            kind: Component::Camera {
+                view: CameraView::Transform(TransformLens::Orthographic(lens)),
+                priority: 0,
+                output: None,
+                post_processing: Default::default(),
+                hidden_layers: 0,
+            },
+        }];
+        let rows: Vec<_> = (0..scene.objects.len()).map(|index| (index, 0)).collect();
+        let parents = vec![None; scene.objects.len()];
+        let guides = guides(&scene, &rows, &parents);
+        assert_eq!(guides.linked.len(), 2, "{:?}", guides.linked);
+        assert!(guides.linked.iter().all(|linked| linked.camera() == 0));
+        // The camera at z 10 facing -Z, the box at x 5, the target at z -2.
+        let world = |index: usize| {
+            match index {
+                0 => DMat4::from_translation(DVec3::new(0.0, 0.0, 10.0)),
+                1 => DMat4::from_translation(DVec3::new(5.0, 0.0, 0.0)),
+                _ => DMat4::from_translation(DVec3::new(0.0, 0.0, -2.0)),
+            }
+            .to_cols_array()
+        };
+        let (confine, at) = guides.linked[0].place(world);
+        assert_eq!(
+            confine,
+            Outline::Box {
+                center: DVec3::ZERO,
+                half: DVec3::new(1.0, 2.0, 3.0)
+            }
+        );
+        assert_eq!(at, world(1));
+        let (bounds, at) = guides.linked[1].place(world);
+        let at = DMat4::from_cols_array(&at);
+        let corners: Vec<_> = bounds
+            .segments()
+            .into_iter()
+            .flat_map(|(a, b)| [at.transform_point3(a), at.transform_point3(b)])
+            .collect();
+        assert!(
+            corners.iter().all(|point| {
+                (point.x == -4.0 || point.x == 8.0)
+                    && (point.y == -1.0 || point.y == 3.0)
+                    && (point.z + 2.0).abs() < 1e-9
+            }),
+            "{corners:?}"
+        );
     }
 }

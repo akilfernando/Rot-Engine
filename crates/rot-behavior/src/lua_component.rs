@@ -3202,6 +3202,9 @@ pub(super) struct CallbackWrites {
     /// Tilemap cells scripts set this tick, by component ID, in order:
     /// `(layer, x, y, tile)`. At most `lua_tilemap::MAX_SCRIPT_TILES` in all.
     pub(super) tiles: BTreeMap<String, Vec<(usize, u32, u32, u16)>>,
+    /// Target Group member changes scripts made, by component ID, in call
+    /// order; they count from the next tick.
+    pub(super) target_groups: Vec<(String, crate::target_group::GroupCommand)>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -3255,6 +3258,8 @@ pub(super) struct CallbackSnapshot {
     two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
     look_at: Arc<crate::look_at::Shared>,
     blackboards: Arc<crate::behavior_tree::Boards>,
+    /// Target Groups' members as the tick began, by component ID.
+    target_groups: Arc<crate::target_group::GroupMembers>,
     /// The blackboard of the tree whose Script Task or Script Check is
     /// running, by component ID; that tree reads and sets it directly.
     pub(super) tree_board: RefCell<Option<(String, Vec<Option<crate::behavior_tree::Value>>)>>,
@@ -3494,6 +3499,8 @@ pub(super) struct CallbackContext<'a> {
     pub(super) look_at: Arc<crate::look_at::Shared>,
     /// Committed Behavior Tree blackboards, by component ID.
     pub(super) blackboards: Arc<crate::behavior_tree::Boards>,
+    /// Target Groups' members as the tick began, by component ID.
+    pub(super) target_groups: Arc<crate::target_group::GroupMembers>,
     pub(super) events: Option<Rc<RefCell<EventBus>>>,
     pub(super) coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     pub(super) host_per_slot: Option<Rc<Vec<Option<Table>>>>,
@@ -3539,6 +3546,7 @@ impl CurrentCallback {
             two_bone_ik_weights: ctx.two_bone_ik_weights,
             look_at: ctx.look_at,
             blackboards: ctx.blackboards,
+            target_groups: ctx.target_groups,
             tree_board: RefCell::default(),
             events: ctx.events,
             coroutines: ctx.coroutines,
@@ -3826,7 +3834,8 @@ impl CurrentCallback {
             || !writes.vehicle_inputs.is_empty()
             || !writes.animators_enabled.is_empty()
             || !writes.drops.is_empty()
-            || !writes.tiles.is_empty();
+            || !writes.tiles.is_empty()
+            || !writes.target_groups.is_empty();
         has_other.then_some(writes)
     }
 
@@ -4391,6 +4400,7 @@ impl UserData for ObjectHandle {
                     b"Water" => water::component(lua, &snapshot, owner, id),
                     b"ForceVolume" => force_volume::component(lua, &snapshot, owner, id),
                     b"Path" => path::component(lua, &snapshot, owner, id),
+                    b"TargetGroup" => target_group::component(lua, &snapshot, owner, id),
                     b"TwoBoneIk" => two_bone_ik::component(lua, &snapshot, owner, id),
                     b"LookAt" => look_at::component(lua, &snapshot, owner, id),
                     b"BehaviorTree" => behavior_tree::component(lua, &snapshot, owner, id),
@@ -4437,6 +4447,9 @@ pub(super) mod force_volume;
 
 #[path = "lua_path.rs"]
 pub(super) mod path;
+
+#[path = "lua_target_group.rs"]
+pub(super) mod target_group;
 
 #[path = "lua_overlap.rs"]
 mod overlap;

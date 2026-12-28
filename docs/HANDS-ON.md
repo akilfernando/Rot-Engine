@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 134 open rows of size `user` in
+This covers all 135 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (116 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (117 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 396 minutes of checks plus
+  grouped so each project is opened once. About 400 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 134 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, O2, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, O2, O3, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -612,6 +612,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/camera-tools ~/rot-
 - Do: 1. Select **Camera Rail** in the Hierarchy and find its red line through five points in the Scene view. 2. Select **Rail Point 3** and move it with the Move tool. 3. Duplicate **Rail Point 5** and move the copy further along; then drag it above **Rail Point 1** in the Hierarchy. Undo both. 4. On **Camera Rail**, untick **Smooth**, then tick **Closed**; set them back. 5. Press **Play** and watch the small view at the top left of the Game view as the cart moves. Press **Stop**.
 - Works: The line follows a moved point at once and passes through every point. A new point lengthens the line; reordering a point reroutes it. Without **Smooth** the line is straight between points; **Closed** joins the ends. In Play the small view slides along the rail beside the cart, eases to a stop when the cart stops, and keeps looking at the cart.
 - Fault: A line that lags behind its points or is hard to see against the ground, a camera that jumps along the rail, overshoots, jitters or leaves the line, or rows on the **Dolly** camera's card that do not make clear which is the path and which the target.
+
+### O3. Cameras — Nobody has watched a camera frame a moving group or stop at a box by hand; checks are tests and captures (4 min)
+- Open: the copy, `group-and-box.scene.json`; take a fresh copy if yours is older than P5B-262. Needs an editor installed from main after P5B-262.
+- Do: 1. Select **Main Camera** and look at the box in the Scene view and at **Fit Group** and **Confine To** in its **Camera** card. Select **Pair** and look at its **Target Group** card. 2. Press **Play**, open the **Game** view and watch one whole walk, about 24 seconds, in the main view and in the small top view. Press **Stop**. 3. Clear **Fit Group** on **Main Camera** and play again. Undo. 4. Set **Confine To** to None and play again. Undo.
+- Works: The view widens smoothly as the characters part and narrows as they meet, with Red, Blue and, while it is in the group, Green all in sight. The camera stops at the back of the box while they walk on, keeps looking at them, and leaves the face smoothly on the way back. The small view resizes to fit them too. Without **Fit Group** the characters leave the sides of the view; without **Confine To** the camera follows them past the box. After Stop, **Pair** is where it was.
+- Fault: A view that pumps in and out or jumps when Green joins or leaves, a character cut off for more than a moment, a camera outside the box, a jerk where it meets or leaves the face, or the scene marked changed by playing.
 
 ## P. Nested Prefabs copy (`~/rot-hands-on/nested-prefabs`, open `market.scene.json`)
 

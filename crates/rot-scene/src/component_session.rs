@@ -1603,6 +1603,9 @@ impl ComponentSession {
                             for target in view.path_objects_mut() {
                                 remap(target);
                             }
+                            if let Some(target) = view.confine_object_mut() {
+                                remap(target);
+                            }
                         }
                         Component::Script { binding, .. } => {
                             if let BindingTarget::Object(id) | BindingTarget::Group(id) =
@@ -1644,6 +1647,11 @@ impl ComponentSession {
                             )
                             .for_each(remap),
                         Component::LookAt(look) => look.target.iter_mut().for_each(remap),
+                        // A copied group lists the copied members.
+                        Component::TargetGroup(group) => group
+                            .members
+                            .iter_mut()
+                            .for_each(|member| remap(&mut member.object)),
                         // A copied area shows the copied camera when both
                         // were copied together.
                         Component::CameraArea(area) => {
@@ -3359,6 +3367,7 @@ mod tests {
                         pitch: 0.,
                         distance: 5.,
                         vertical_fov_degrees: 45.,
+                        confine: None,
                     }),
                     post_processing: Default::default(),
                     hidden_layers: 0,
@@ -3492,6 +3501,7 @@ mod tests {
             pitch: 0.12,
             distance: 9.,
             vertical_fov_degrees: 45.,
+            confine: None,
         };
         let camera = ObjectNode {
             tags: Vec::new(),

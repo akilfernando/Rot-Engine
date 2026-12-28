@@ -73,6 +73,7 @@ pub(super) enum AddComponent {
     ForceVolume,
     AnimationPlayer,
     Path,
+    TargetGroup,
 }
 
 impl AddComponent {
@@ -87,6 +88,7 @@ impl AddComponent {
             Self::ForceVolume => Text::ForceVolume,
             Self::AnimationPlayer => Text::AnimationPlayer,
             Self::Path => Text::PathComponent,
+            Self::TargetGroup => Text::TargetGroupComponent,
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
             Self::Tilemap => Text::Tilemap,
@@ -146,6 +148,7 @@ impl AddComponent {
                 Self::ForceVolume => Component::ForceVolume(Default::default()),
                 Self::AnimationPlayer => Component::AnimationPlayer(Default::default()),
                 Self::Path => Component::Path(Default::default()),
+                Self::TargetGroup => Component::TargetGroup(Default::default()),
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
                 Self::Tilemap => Component::Tilemap(Default::default()),
@@ -467,6 +470,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::ForceVolume(_) => Text::ForceVolume,
         Component::AnimationPlayer(_) => Text::AnimationPlayer,
         Component::Path(_) => Text::PathComponent,
+        Component::TargetGroup(_) => Text::TargetGroupComponent,
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
         Component::Tilemap(_) => Text::Tilemap,
@@ -720,6 +724,7 @@ pub(super) fn components(
                 | Component::ForceVolume(_)
                 | Component::AnimationPlayer(_)
                 | Component::Path(_)
+                | Component::TargetGroup(_)
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
                 | Component::Tilemap(_)
@@ -1560,6 +1565,13 @@ pub(super) fn components(
             Component::Path(path) => {
                 super::component_path::fields(ui, path, &draft_id, scene_objects);
             }
+            Component::TargetGroup(group) => super::component_target_group::fields(
+                ui,
+                group,
+                &draft_id,
+                &component.id,
+                scene_objects,
+            ),
             Component::CameraArea(area) => super::component_camera_area::fields(
                 ui,
                 area,
@@ -2762,13 +2774,21 @@ pub(super) fn camera_priority_field(ui: &mut egui::Ui, priority: &mut i32) -> bo
 }
 
 /// Switch a Transform camera between perspective and orthographic, keeping
-/// its aspect ratio, clip planes, Look At and Path.
+/// its aspect ratio, clip planes, Look At, Path and Confine To. Fit Group on
+/// Look At is for perspective only, so it goes.
 pub(super) fn switch_projection(view: &mut CameraView) {
     let CameraView::Transform(lens) = view else {
         return;
     };
-    let look_at = lens.look_at().cloned();
+    let mut look_at = lens.look_at().cloned();
     let path = lens.path().cloned();
+    let confine = view.confine_mut().take();
+    let CameraView::Transform(lens) = view else {
+        return;
+    };
+    if let (Some(look), TransformLens::Perspective(_)) = (&mut look_at, &*lens) {
+        look.fit = None;
+    }
     *view = match lens {
         TransformLens::Perspective(lens) => {
             CameraView::Transform(TransformLens::Orthographic(TransformOrthographic::new(
@@ -2799,6 +2819,7 @@ pub(super) fn switch_projection(view: &mut CameraView) {
         *lens.look_at_mut() = look_at;
         *lens.path_mut() = path;
     }
+    *view.confine_mut() = confine;
 }
 
 pub(super) fn transform_camera_fields(ui: &mut egui::Ui, view: &mut CameraView) -> bool {
