@@ -127,6 +127,7 @@ impl Present<'_> {
                     (_, "color") => ui.and_then(|ui| ui.color).map(TimelineValue::Rgba),
                     (_, "fill") => number(ui.and_then(|ui| ui.fill)),
                     (_, "interactable") => toggle(ui.and_then(|ui| ui.interactable)),
+                    (_, "clip_children") => toggle(ui.and_then(|ui| ui.clip_children)),
                     (_, "rich_text") => toggle(ui.and_then(|ui| ui.rich_text)),
                     (Component::UiSlider(slider), "value") => {
                         number(ui.and_then(|ui| ui.value).map(|value| slider.clamp(value)))
@@ -365,6 +366,7 @@ impl PropertyWrites {
             entry.fill = entry.fill.or(ui.fill);
             entry.interactable = entry.interactable.or(ui.interactable);
             entry.rich_text = entry.rich_text.or(ui.rich_text);
+            entry.clip_children = entry.clip_children.or(ui.clip_children);
             entry.value = entry.value.or(ui.value);
             entry.anchored = entry.anchored.or(ui.anchored);
             entry.size = entry.size.or(ui.size);

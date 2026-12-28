@@ -127,6 +127,7 @@ A value can be `{ "component": type, "field": name, "target": ... }`: a property
 | `ui_input_field` (Input Field) | `interactable` (Interactable) | Boolean | — | `UiInputField.interactable`, `:set_interactable(value)` |
 | `ui_input_field` (Input Field) | `text` (Text) | text | — | `UiInputField.text`, `:set_text(value)` |
 | `ui_dropdown` (Dropdown) | `interactable` (Interactable) | Boolean | — | `UiDropdown.interactable`, `:set_interactable(value)` |
+| `ui_rect` (Rect Transform) | `clip_children` (Clip Children) | Boolean | — | `UiRect.clip_children`, `:set_clip_children(value)` |
 | `ui_rect` (Rect Transform) | `opacity` (Opacity) | number | 0..1 | `UiRect.opacity`, `:set_opacity(value)` |
 | `ui_rect` (Rect Transform) | `position.x` (Position X) | number | -1000000..1000000 | `UiRect.x`, `:set_x(value)` |
 | `ui_rect` (Rect Transform) | `position.y` (Position Y) | number | -1000000..1000000 | `UiRect.y`, `:set_y(value)` |

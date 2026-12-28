@@ -446,6 +446,14 @@ pub const RUNTIME_FIELDS: &[RuntimeField] = &[
     ),
     entry(
         UI_RECT,
+        ("clip_children", "Clip Children"),
+        Toggle,
+        ("clip_children", method("set_clip_children")),
+        None,
+        UiOverride,
+    ),
+    entry(
+        UI_RECT,
         ("opacity", "Opacity"),
         Number,
         ("opacity", method("set_opacity")),
@@ -639,6 +647,7 @@ pub const NOT_FIELDS: &[(&str, &str, &str)] = &[
         "counts from 1 where the file counts from 0",
     ),
     ("UiDropdown", "set_options", "a list of options"),
+    ("UiRect", "set_follow", "an object and an offset"),
     ("UiRect", "set_position", "two numbers"),
     ("UiRect", "set_size", "two numbers"),
     (

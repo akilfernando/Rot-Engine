@@ -1111,4 +1111,4 @@ Game UI,not verified,"Nobody has looked at a clipped panel, or watched a bar or 
 Game UI,left out,"Follow has no Scale With Distance: a followed bar keeps its pixel size however far its object is",P5B-264,small,open
 Game UI,left out,"With Hide Behind Camera off, a followed element whose object is behind the camera waits at its authored place; none can be kept at the screen edge",P5B-264,small,open
 Game UI,flaw,"With Pixel Size and a Snap to Pixels camera, a followed element uses the unsnapped camera and can sit up to one drawn pixel off its object",P5B-264,small,open
-Game UI,left out,"Clip Children and Follow cannot be keyed on a Timeline or set by a Visual Script node; Lua sets them",P5B-264,small,open
+Game UI,left out,Follow cannot be keyed on a Timeline or set by a Visual Script node; a script sets it,P5B-264,small,open
