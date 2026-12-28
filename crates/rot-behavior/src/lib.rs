@@ -77,6 +77,7 @@ pub use scene_flow::{saved_window, SceneLoad, SceneRequest, SceneSession, SCENE_
 mod runtime_camera;
 mod runtime_camera_area;
 mod runtime_chase_camera;
+mod runtime_confine;
 mod runtime_culling;
 mod runtime_follow_2d;
 mod runtime_look_at;
@@ -3006,6 +3007,7 @@ mod input_tests {
                 pitch: 0.,
                 distance: 5.,
                 vertical_fov_degrees: 45.,
+                confine: None,
             }),
             post_processing: Default::default(),
             hidden_layers: 0,

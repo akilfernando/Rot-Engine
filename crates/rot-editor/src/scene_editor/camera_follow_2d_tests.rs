@@ -295,3 +295,58 @@ fn fit_group_rows_are_one_undo_step_each() {
         assert_eq!(rig.editor.session.scene(), expected);
     }
 }
+
+/// Confine To on a camera: picking the box's object and changing its
+/// size are one Undo step each and survive save and reopen.
+#[test]
+fn confine_rows_are_one_undo_step_each() {
+    let mut rig = follow_rig();
+    let before = rig.editor.session.scene().clone();
+    let room = before.objects[1].id.clone();
+    let confine = |rig: &Rig| match &rig.editor.session.scene().objects[0].components[0].kind {
+        Component::Camera { view, .. } => view.confine().cloned(),
+        _ => unreachable!(),
+    };
+    assert!(component_field::test_field(&rig.ctx, Text::CameraConfineSize).is_none());
+    let id = component_field::test_field(&rig.ctx, Text::CameraConfineTo);
+    focus(&mut rig, id);
+    rig.key(egui::Key::Enter);
+    let id = component_field::test_field(&rig.ctx, Text::ScriptSearchReferences);
+    focus(&mut rig, id);
+    rig.frame(vec![egui::Event::Text("runner".into())]);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let picked = confine(&rig).expect("confined");
+    assert_eq!(picked.object, room);
+    assert_eq!(picked.size, [20.0, 10.0, 20.0]);
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::CameraConfineTo.plain())
+    );
+    let confined = rig.editor.session.scene().clone();
+
+    rig.type_in(Text::CameraConfineSize, "30");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    // One axis of the three took the typed width.
+    let size = confine(&rig).unwrap().size;
+    let changed: Vec<_> = (0..3)
+        .filter(|&axis| size[axis] != picked.size[axis])
+        .collect();
+    assert_eq!(changed.len(), 1, "{size:?}");
+    assert_eq!(size[changed[0]], 30.0);
+    assert_eq!(rig.editor.session.history_position(), (2, 2));
+
+    assert!(rig.editor.save());
+    let saved = std::fs::read_to_string(&rig.editor.path).unwrap();
+    assert!(saved.contains("\"confine\""), "{saved}");
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        rig.editor.session.scene()
+    );
+    for expected in [&confined, &before] {
+        rig.editor.command(Action::Undo);
+        assert_eq!(rig.editor.session.scene(), expected);
+    }
+}

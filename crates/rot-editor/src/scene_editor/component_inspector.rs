@@ -2762,13 +2762,21 @@ pub(super) fn camera_priority_field(ui: &mut egui::Ui, priority: &mut i32) -> bo
 }
 
 /// Switch a Transform camera between perspective and orthographic, keeping
-/// its aspect ratio, clip planes, Look At and Path.
+/// its aspect ratio, clip planes, Look At, Path and Confine To. Fit Group on
+/// Look At is for perspective only, so it goes.
 pub(super) fn switch_projection(view: &mut CameraView) {
     let CameraView::Transform(lens) = view else {
         return;
     };
-    let look_at = lens.look_at().cloned();
+    let mut look_at = lens.look_at().cloned();
     let path = lens.path().cloned();
+    let confine = view.confine_mut().take();
+    let CameraView::Transform(lens) = view else {
+        return;
+    };
+    if let (Some(look), TransformLens::Perspective(_)) = (&mut look_at, &*lens) {
+        look.fit = None;
+    }
     *view = match lens {
         TransformLens::Perspective(lens) => {
             CameraView::Transform(TransformLens::Orthographic(TransformOrthographic::new(
@@ -2799,6 +2807,7 @@ pub(super) fn switch_projection(view: &mut CameraView) {
         *lens.look_at_mut() = look_at;
         *lens.path_mut() = path;
     }
+    *view.confine_mut() = confine;
 }
 
 pub(super) fn transform_camera_fields(ui: &mut egui::Ui, view: &mut CameraView) -> bool {

@@ -27,6 +27,7 @@ mod component_build;
 pub(crate) use component_build::{build_project_with, installed_player, ProjectBuild};
 mod component_camera_area;
 mod component_chase_camera;
+mod component_confine;
 mod component_field;
 mod component_follow_2d;
 mod component_force_volume;

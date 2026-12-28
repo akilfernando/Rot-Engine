@@ -347,6 +347,7 @@ fn fixed_shot(
         pitch: state.pitch,
         distance: state.distance,
         vertical_fov_degrees: 45.,
+        confine: None,
     };
     let refused = Text::CameraCaptureBounds.plain();
     view.validate_settings().map_err(|_| refused)?;
@@ -1263,6 +1264,7 @@ mod tests {
                     pitch: 0.4,
                     distance: 6.0,
                     vertical_fov_degrees: 45.0,
+                    confine: None,
                 }
                 .into(),
                 post_processing: Default::default(),

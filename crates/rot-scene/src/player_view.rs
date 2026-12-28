@@ -21,6 +21,10 @@ pub struct PlayerView {
     pub pitch: f32,
     pub distance: f32,
     pub vertical_fov_degrees: f32,
+    /// Keep the camera's position inside an object's box in Play. Boxed,
+    /// as most cameras have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confine: Option<Box<crate::camera_confine::CameraConfine>>,
 }
 
 /// A committed camera observation, containing no viewport or renderer state.
@@ -253,6 +257,7 @@ mod tests {
             pitch: 0.,
             distance: 6.,
             vertical_fov_degrees: 60.,
+            confine: None,
         }
     }
 

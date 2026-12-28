@@ -755,6 +755,11 @@ pub fn catalog() -> Value {
         Value::Null,
         "transform_orthographic only; not with look_at. 2D follow: {target: object ID, offset?: [right, up] within ±10000, dead_zone?: [width, height] 0..10000, damping?: [right, up] 0..10 seconds, look_ahead?: 0..10 seconds, bounds?: {min:[x,y], max:[x,y]} within ±10000, min below max}, all defaulting to 0 or none. Each fixed tick in Play the camera slides along its own right and up axes, keeping its depth and turn, so that target + offset + look_ahead times the target's velocity stays inside the dead zone around the view's centre; damping covers 95% of the remaining move in that many seconds. bounds keep the whole view inside using vertical_size and aspect_ratio; without aspect_ratio (Viewport Adaptive) they keep only the centre inside. Stopped, the view is centred on the target at once. A destroyed target leaves the view where it was. fit?: {min, max: 0.01..10000, min at or below max, margin?: 0..10000 default 0, damping?: 0..10 seconds default 0} changes vertical_size each tick, when target holds a target_group, to keep every member and its radius plus margin in view, at most what bounds hold; a Lua set_orthographic_size or Timeline value wins. Omit or null for none.",
     );
+    catalog["camera"]["view"]["confine"] = optional(
+        "object or null",
+        Value::Null,
+        "Any view. {object: object ID in the scene, size: [width, height, depth] 0..100000}. In Play the camera's position is held inside that box, centred on the object and turned and scaled with it, after follow, path, look_at, the Third Person Follow arm and shake; a camera that looks at a target, orbit anchor or pivot keeps looking at it. Stopped views are not held. Omit or null for none.",
+    );
     catalog["camera"]["view"]["path"] = json!({
         "object": required("ID", "Transform views only; not with follow. The object holding the path component. Omit path, or set it null, for none."),
         "position": optional("number", 0, "-1000000..1000000 world units along the path from its first point, where the camera sits without a target; a closed path wraps it, an open one holds it to its ends. Lua Camera:set_path_position(d) and Timeline property tracks (view.path.position) set it in Play."),

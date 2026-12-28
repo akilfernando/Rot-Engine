@@ -50,10 +50,10 @@ pub use rot_assets::humanoid;
 mod draw_frame;
 pub use draw_frame::{
     chase_sample, draw_matrix, raise_camera_priorities, ActiveCamera, CameraBlend,
-    CameraLensOverride, ChaseCameraSample, ComponentDrawPlan, HierarchyDraw, LightRuntimeOverride,
-    MeshLodRows, MeshRuntimeOverride, PlannedChaseCamera, PlannedFollow2d, PlannedLookAt,
-    RuntimeVisualOverrides, SceneDrawFrame, DEFAULT_CLIP, FAR_CLIP, LIGHT_RANGE,
-    MAX_SCRIPT_MATERIAL_COPIES, NEAR_CLIP, ORTHOGRAPHIC_SIZE, SPOT_ANGLE,
+    CameraLensOverride, ChaseCameraSample, ComponentDrawPlan, ConfineAim, HierarchyDraw,
+    LightRuntimeOverride, MeshLodRows, MeshRuntimeOverride, PlannedChaseCamera, PlannedConfine,
+    PlannedFollow2d, PlannedLookAt, RuntimeVisualOverrides, SceneDrawFrame, DEFAULT_CLIP, FAR_CLIP,
+    LIGHT_RANGE, MAX_SCRIPT_MATERIAL_COPIES, NEAR_CLIP, ORTHOGRAPHIC_SIZE, SPOT_ANGLE,
 };
 mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};
@@ -122,6 +122,7 @@ pub use baked_lighting::{
     BakedLighting, BakedLightmap, BakedRenderer, BakedSpan, StaticRow, StaticRows,
     StaticRowsBuilder,
 };
+pub mod camera_confine;
 pub mod camera_fit;
 pub mod sprite;
 pub mod sprite_clip;

@@ -253,6 +253,10 @@ pub struct TransformOrthographic {
     /// position, what scripts read and what is saved are unchanged.
     #[serde(default, skip_serializing_if = "is_false")]
     pub snap_to_pixels: bool,
+    /// Keep the camera's position inside an object's box in Play. Boxed,
+    /// as most cameras have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confine: Option<Box<crate::camera_confine::CameraConfine>>,
 }
 
 impl TransformOrthographic {
@@ -266,6 +270,7 @@ impl TransformOrthographic {
             follow: None,
             path: None,
             snap_to_pixels: false,
+            confine: None,
         }
     }
 }
@@ -323,6 +328,10 @@ pub struct TransformPerspective {
     /// Ride a Path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<crate::camera_path::CameraPath>,
+    /// Keep the camera's position inside an object's box in Play. Boxed,
+    /// as most cameras have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confine: Option<Box<crate::camera_confine::CameraConfine>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -468,6 +477,7 @@ impl CameraView {
             clip,
             look_at: None,
             path: None,
+            confine: None,
         }))
     }
 
@@ -544,6 +554,36 @@ impl CameraView {
         };
         path.into_iter()
             .flat_map(|path| std::iter::once(&mut path.object).chain(path.target.as_mut()))
+    }
+
+    /// The box the camera's position is held inside in Play, if any.
+    pub fn confine(&self) -> Option<&crate::camera_confine::CameraConfine> {
+        match self {
+            Self::Transform(TransformLens::Perspective(lens)) => lens.confine.as_deref(),
+            Self::Transform(TransformLens::Orthographic(lens)) => lens.confine.as_deref(),
+            Self::Orbit(view) => view.confine.as_deref(),
+            Self::ThirdPersonFollow(view) => view.confine.as_deref(),
+        }
+    }
+
+    pub fn confine_mut(&mut self) -> &mut Option<Box<crate::camera_confine::CameraConfine>> {
+        match self {
+            Self::Transform(TransformLens::Perspective(lens)) => &mut lens.confine,
+            Self::Transform(TransformLens::Orthographic(lens)) => &mut lens.confine,
+            Self::Orbit(view) => &mut view.confine,
+            Self::ThirdPersonFollow(view) => &mut view.confine,
+        }
+    }
+
+    /// The object whose box holds the camera, if any.
+    pub fn confine_object(&self) -> Option<&str> {
+        self.confine().map(|confine| confine.object.as_str())
+    }
+
+    pub fn confine_object_mut(&mut self) -> Option<&mut String> {
+        self.confine_mut()
+            .as_mut()
+            .map(|confine| &mut confine.object)
     }
 
     /// Clears a 2D follow; the camera stays where it was authored.
@@ -1072,6 +1112,15 @@ impl ComponentScene {
                                 "camera {} references a missing follow target",
                                 component.id
                             )));
+                        }
+                        if let Some(confine) = view.confine() {
+                            confine.validate(&component.id)?;
+                            if !object_indices.contains_key(confine.object.as_str()) {
+                                return Err(SceneError::Invalid(format!(
+                                    "Camera {} Confine To object {} is missing.",
+                                    component.id, confine.object
+                                )));
+                            }
                         }
                         if let CameraView::Transform(lens) = view {
                             if let Some(look) = lens.look_at() {
@@ -4729,6 +4778,7 @@ mod tests {
             pitch: 0.2,
             distance: 6.,
             vertical_fov_degrees: 60.,
+            confine: None,
         };
         scene.player_view = Some(view.clone());
 
