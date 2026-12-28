@@ -7,43 +7,48 @@
   "functions": [
     {
       "name": "show_presses",
+      "canvas_position": [536, 0],
       "inputs": [{ "name": "count", "type": "number" }],
       "actions": [
-        { "do": "set_scale", "value": [{ "calc": "add", "args": [{ "calc": "multiply", "args": [{ "input": "count" }, 0.25] }, 0.5] }, 0.5, 0.5] },
-        { "do": "set_component_property", "component": "mesh_renderer", "field": "tint", "value": [0.25, { "calc": "add", "args": [{ "calc": "multiply", "args": [{ "input": "count" }, 0.15] }, 0.55] }, 0.85] },
-        { "do": "set_component_property", "component": "light", "field": "intensity", "value": { "calc": "add", "args": [{ "calc": "multiply", "args": [{ "input": "count" }, 0.25] }, 0.85] }, "target": "sun" }
+        { "do": "set_scale", "canvas_position": [536, 80], "value": [{ "calc": "add", "args": [{ "calc": "multiply", "args": [{ "input": "count" }, 0.25] }, 0.5] }, 0.5, 0.5] },
+        { "do": "set_component_property", "canvas_position": [536, 160], "component": "mesh_renderer", "field": "tint", "value": [0.25, { "calc": "add", "args": [{ "calc": "multiply", "args": [{ "input": "count" }, 0.15] }, 0.55] }, 0.85] },
+        { "do": "set_component_property", "canvas_position": [536, 240], "component": "light", "field": "intensity", "value": { "calc": "add", "args": [{ "calc": "multiply", "args": [{ "input": "count" }, 0.25] }, 0.85] }, "target": "sun" }
       ]
     }
   ],
   "events": [
     {
       "on": "start",
+      "canvas_position": [268, 0],
       "actions": [
-        { "do": "run_function", "function": "show_presses", "inputs": [{ "name": "count", "value": { "game": "presses", "type": "number" } }] }
+        { "do": "run_function", "canvas_position": [268, 80], "function": "show_presses", "inputs": [{ "name": "count", "value": { "game": "presses", "type": "number" } }] }
       ]
     },
     {
       "on": "button_pressed",
+      "canvas_position": [0, 0],
       "action": "press",
       "actions": [
-        { "do": "add_game_variable", "game": "presses", "value": 1 },
-        { "do": "log", "message": { "game": "presses", "type": "number" } },
-        { "do": "run_function", "function": "show_presses", "inputs": [{ "name": "count", "value": { "game": "presses", "type": "number" } }] },
+        { "do": "add_game_variable", "canvas_position": [0, 80], "game": "presses", "value": 1 },
+        { "do": "log", "canvas_position": [0, 160], "message": { "game": "presses", "type": "number" } },
+        { "do": "run_function", "canvas_position": [0, 240], "function": "show_presses", "inputs": [{ "name": "count", "value": { "game": "presses", "type": "number" } }] },
         {
           "do": "if",
+          "canvas_position": [0, 320],
           "condition": { "left": { "game": "presses", "type": "number" }, "op": "==", "right": 3 },
           "then": [
-            { "do": "log", "message": "Door open" },
+            { "do": "log", "canvas_position": [268, 320], "message": "Door open" },
             {
               "do": "repeat",
+              "canvas_position": [268, 400],
               "times": 10,
               "actions": [
-                { "do": "move", "by": [0, { "calc": "divide", "args": [{ "var": "lift" }, 10] }, 0], "per_second": false, "target": "door" },
-                { "do": "wait", "seconds": 0.05 }
+                { "do": "move", "canvas_position": [536, 400], "by": [0, { "calc": "divide", "args": [{ "var": "lift" }, 10] }, 0], "per_second": false, "target": "door" },
+                { "do": "wait", "canvas_position": [536, 480], "seconds": 0.05 }
               ]
             },
-            { "do": "wait", "seconds": 1 },
-            { "do": "load_scene", "scene": "tally.scene.json" }
+            { "do": "wait", "canvas_position": [268, 480], "seconds": 1 },
+            { "do": "load_scene", "canvas_position": [268, 560], "scene": "tally.scene.json" }
           ]
         }
       ]

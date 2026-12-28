@@ -2847,6 +2847,7 @@ impl ComponentWorkspace {
             && self.open_path.is_none()
             && self.scene_picker.is_none()
             && self.new_scene.is_none()
+            && self.visual_script.is_none()
             && !self.surface_edit_pending()
             && self.project_settings.is_none()
             && self.collider_tool.mode().is_none()

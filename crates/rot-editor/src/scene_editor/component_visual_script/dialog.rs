@@ -63,7 +63,11 @@ impl Editor {
                 };
                 // Feedback can appear while Tab is moving focus. Keep its
                 // allocations inside the header so the fields and footer keep their IDs.
-                ui.scope(|ui| header(ui, &self.file, message, usable.y * 0.2));
+                let graph = self.graph.active;
+                ui.scope(|ui| {
+                    let switch = (self.draft.is_ok() && !confirm).then_some(&mut self.graph);
+                    header(ui, &self.file, message, usable.y * 0.2, switch);
+                });
 
                 // The footer fits on one row at the supported window sizes.
                 let body_height =
@@ -80,6 +84,17 @@ impl Editor {
                     );
                 } else {
                     match &mut self.draft {
+                        Ok(draft) if graph => {
+                            self.graph.show(
+                                ui,
+                                body_height,
+                                draft,
+                                &self.inputs,
+                                &self.games,
+                                &self.owners,
+                            );
+                            self.body_focus = ui.memory(|memory| memory.focused());
+                        }
                         Ok(draft) => {
                             let scroll = egui::ScrollArea::both()
                                 .id_salt("fields")
@@ -177,7 +192,39 @@ impl Editor {
     }
 }
 
-fn header(ui: &mut egui::Ui, file: &str, message: Option<&str>, feedback_height: f32) {
+fn header(
+    ui: &mut egui::Ui,
+    file: &str,
+    message: Option<&str>,
+    feedback_height: f32,
+    graph: Option<&mut super::graph::Graph>,
+) {
+    if let Some(graph) = graph {
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - graph.toolbar_width()).max(CONTROL_HEIGHT);
+            ui.allocate_ui_with_layout(
+                egui::vec2(width, CONTROL_HEIGHT),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| title(ui, file),
+            );
+            graph.toolbar(ui);
+        });
+    } else {
+        title(ui, file);
+    }
+    ui.add_space(SPACE_XS);
+    if let Some(message) = message {
+        let color = ui_kit::colors(ui).error;
+        wrapped_message(
+            ui,
+            "validation",
+            feedback_height,
+            egui::RichText::new(message).color(color),
+        );
+    }
+}
+
+fn title(ui: &mut egui::Ui, file: &str) {
     let mut title = egui::text::LayoutJob::simple(
         file.to_owned(),
         ui_kit::semibold(TEXT_DIALOG_TITLE),
@@ -191,17 +238,6 @@ fn header(ui: &mut egui::Ui, file: &str, message: Option<&str>, feedback_height:
     #[cfg(test)]
     super::remember(ui, "title", title.id);
     let _ = title;
-    ui.add_space(SPACE_XS);
-
-    if let Some(message) = message {
-        let color = ui_kit::colors(ui).error;
-        wrapped_message(
-            ui,
-            "validation",
-            feedback_height,
-            egui::RichText::new(message).color(color),
-        );
-    }
 }
 
 fn wrapped_message(ui: &mut egui::Ui, id: &str, height: f32, text: egui::RichText) {
@@ -277,7 +313,7 @@ fn footer(
     })
 }
 
-fn reveal_focus(
+pub(super) fn reveal_focus(
     ui: &egui::Ui,
     previous: &mut Option<egui::Id>,
     previous_clip_size: &mut egui::Vec2,
