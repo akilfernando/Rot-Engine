@@ -1130,3 +1130,11 @@ Game UI,left out,"With Hide If Behind off, a followed element whose object is be
 Game UI,flaw,"With Pixel Size and a Snap to Pixels camera, a followed element uses the unsnapped camera and can sit up to one drawn pixel off its object",P5B-264,small,open
 Game UI,left out,Follow cannot be keyed on a Timeline or set by a Visual Script node; a script sets it,P5B-264,small,open
 Game UI,left out,"No Canvas is drawn as a surface in the world: a followed element is flat on the screen and walls do not hide it",P5B-264,package,open
+Timeline and cinematics,not verified,"Nobody has watched or scrubbed a fade, an effect start or a nested Timeline by hand; tests and injected editor events only",P5B-263,user,open
+Timeline and cinematics,left out,host.screen.fade was left out: a fade comes only from a Timeline's Fades list,P5B-263,small,open
+Timeline and cinematics,left out,The stopped Timeline preview draws fades but not Effects or Timelines played inside; those show in Play only,P5B-263,small,open
+Timeline and cinematics,left out,"A Timeline can be played inside only one other; a second driver, and a chain over 8 deep, is refused only at Play with a warning",P5B-263,small,open
+Timeline and cinematics,left out,"The Timelines picker lists every other Timeline, including ones that would play this one back; such a pick is refused when checked",P5B-263,small,open
+Timeline and cinematics,not verified,"Save and load mid-fade and mid-child were tested as a script seeking the Timeline on load; Rot saves no Timeline state of its own",P5B-263,small,open
+Timeline and cinematics,not verified,"The Fades, Effects and Timelines sheet rows were not seen in a screenshot: injected wheel events did not scroll the pane's sheet",P5B-263,small,done
+Timeline and cinematics,left out,"A seek while a Timeline is paused starts no effect; it starts when playback goes on",P5B-263,small,open

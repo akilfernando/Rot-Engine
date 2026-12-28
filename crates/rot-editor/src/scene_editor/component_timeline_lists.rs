@@ -1,6 +1,7 @@
 //! Inspector lists under a Timeline's Events: objects switched on for a
-//! stretch of time, sounds played, camera cuts, Animator states started and
-//! model clips played, each with Add and Remove.
+//! stretch of time, sounds played, camera cuts, Animator states started,
+//! model clips played, screen fades, Particle Systems played and other
+//! Timelines played, each with Add and Remove.
 use crate::scene_editor::combo_focus::ComboFocus;
 use crate::scene_editor::component_field;
 use crate::{strings::Text, ui_kit};
@@ -8,8 +9,10 @@ use eframe::egui;
 use rot_scene::component_scene::{Component, ObjectNode};
 use rot_scene::timeline::{
     Timeline, TimelineActivation, TimelineAnimation, TimelineAudio, TimelineCameraCut,
-    TimelineClip, MAX_TIMELINE_CLIP_SPEED, MAX_TIMELINE_DURATION, MAX_TIMELINE_ENTRIES,
+    TimelineClip, TimelineEase, MAX_TIMELINE_CLIP_SPEED, MAX_TIMELINE_DURATION,
+    MAX_TIMELINE_ENTRIES,
 };
+use rot_scene::timeline_cues::{FadeDirection, TimelineEffect, TimelineFade, TimelineNested};
 use rot_scene::{AnimatorStateMachine, MAX_TRANSITION_DURATION_SECS};
 
 /// What a picker offers: an ID and the name shown for it.
@@ -74,11 +77,22 @@ fn machine<'a>(objects: &'a [ObjectNode], animator: &str) -> Option<&'a Animator
 }
 
 fn picker(ui: &mut egui::Ui, label: Text, salt: String, choices: &[Choice], value: &mut String) {
-    picker_or_missing(ui, label, salt, choices, value, None);
+    picker_or_missing(ui, label, salt, choices, value, None, None);
+}
+
+/// A picker with a hover tip.
+fn tipped_picker(
+    ui: &mut egui::Ui,
+    (label, tip): (Text, Text),
+    salt: String,
+    choices: &[Choice],
+    value: &mut String,
+) {
+    picker_or_missing(ui, label, salt, choices, value, None, Some(tip));
 }
 
 /// A picker whose value, when `missing` names why, shows in the warning
-/// colour with that reason as its tooltip.
+/// colour with that reason as its tooltip; otherwise `tip` is.
 fn picker_or_missing(
     ui: &mut egui::Ui,
     label: Text,
@@ -86,6 +100,7 @@ fn picker_or_missing(
     choices: &[Choice],
     value: &mut String,
     missing: Option<String>,
+    tip: Option<Text>,
 ) {
     ui_kit::property_row_with_label(ui, label.plain(), |ui, label| {
         let focus = ComboFocus::capture(ui, &salt);
@@ -115,6 +130,8 @@ fn picker_or_missing(
         let response = response.response.labelled_by(label);
         if let Some(reason) = missing {
             response.on_hover_text(reason);
+        } else if let Some(tip) = tip {
+            response.on_hover_text(tip.plain());
         }
     });
 }
@@ -394,6 +411,7 @@ pub(super) fn timeline_lists(
                 &choices,
                 &mut entry.state,
                 missing,
+                None,
             );
             seconds(ui, Text::TimelineCueTime, &mut entry.time, 0.0..=duration);
             seconds(
@@ -406,6 +424,7 @@ pub(super) fn timeline_lists(
     );
 
     clip_list(ui, component_id, value, objects, assets);
+    cue_lists(ui, component_id, value, objects);
 }
 
 /// A sound's Trim: off plays it once in full; on gives it a Length, a Clip
@@ -532,6 +551,7 @@ fn clip_list(
                 &choices,
                 &mut entry.clip,
                 missing,
+                None,
             );
             seconds(
                 ui,
@@ -561,6 +581,235 @@ fn clip_list(
                 )
                 .labelled_by(id);
             });
+        },
+    );
+}
+
+/// A seconds field with a hover tip.
+fn timed(
+    ui: &mut egui::Ui,
+    label: Text,
+    tip: Text,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+) {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+        component_field::number_with_suffix(ui, value, label, 0.05, range, " s")
+            .labelled_by(id)
+            .on_hover_text(tip.plain());
+    });
+}
+
+/// Start and an optional End: off runs to the Timeline's end. End stays
+/// after Start, and Start before the Timeline's end.
+fn start_and_end(
+    ui: &mut egui::Ui,
+    (start, end): (&mut f32, &mut Option<f32>),
+    duration: f32,
+    end_help: Text,
+) {
+    let latest = end.unwrap_or(duration);
+    timed(
+        ui,
+        Text::TimelineActivationStart,
+        Text::TimelineEntryStartHelp,
+        start,
+        0.0..=(latest - 0.01).max(0.0),
+    );
+    let mut ends = end.is_some();
+    ui_kit::property_row_with_label(ui, Text::TimelineSetEnd.plain(), |ui, id| {
+        let response = ui.checkbox(&mut ends, "").on_hover_text(end_help.plain());
+        if response.changed() {
+            *end = ends.then_some(duration);
+        }
+        response.labelled_by(id);
+    });
+    if let Some(end) = end.as_mut() {
+        let soonest = (*start + 0.01).min(duration);
+        timed(
+            ui,
+            Text::TimelineActivationEnd,
+            end_help,
+            end,
+            soonest..=duration,
+        );
+    }
+}
+
+/// A choice among fixed values, each with its label.
+fn choose<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    (label, tip): (Text, Text),
+    salt: String,
+    options: &[(T, Text)],
+    value: &mut T,
+) {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+        let focus = ComboFocus::capture(ui, &salt);
+        let mut selected = false;
+        let shown = options
+            .iter()
+            .find(|(each, _)| each == value)
+            .map_or("", |(_, text)| text.plain());
+        let response = egui::ComboBox::from_id_salt(&salt)
+            .width(ui.available_width())
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for (each, text) in options {
+                    if ui.selectable_label(each == value, text.plain()).clicked() {
+                        *value = *each;
+                        selected = true;
+                        ui.close();
+                    }
+                }
+            });
+        focus.restore(ui, &response.response, selected);
+        response.response.labelled_by(id).on_hover_text(tip.plain());
+    });
+}
+
+/// The Fades, Effects and Timelines lists.
+fn cue_lists(ui: &mut egui::Ui, component_id: &str, value: &mut Timeline, objects: &[ObjectNode]) {
+    let duration = value.duration;
+    // A new fade fades out over the first second, or the whole Timeline.
+    let new_fade =
+        (duration > 0.0).then(|| TimelineFade::black(0.0, duration.min(1.0), FadeDirection::Out));
+    list(
+        ui,
+        Text::TimelineFades,
+        format!("timeline_fades_{component_id}"),
+        &mut value.fades,
+        (
+            Text::TimelineAddFade,
+            Text::TimelineAddFadeHelp,
+            Text::TimelineAddFadeHelp,
+        ),
+        Text::TimelineRemoveFade,
+        new_fade,
+        |ui, index, fade| {
+            let salt = format!("timeline_fade_{component_id}_{index}");
+            choose(
+                ui,
+                (Text::TimelineFadeDirection, Text::TimelineFadeDirectionHelp),
+                format!("{salt}_direction"),
+                &[
+                    (FadeDirection::Out, Text::TimelineFadeDirectionOut),
+                    (FadeDirection::In, Text::TimelineFadeDirectionIn),
+                ],
+                &mut fade.direction,
+            );
+            let end = fade.end;
+            timed(
+                ui,
+                Text::TimelineActivationStart,
+                Text::TimelineEntryStartHelp,
+                &mut fade.start,
+                0.0..=(end - 0.01).max(0.0),
+            );
+            let start = fade.start;
+            timed(
+                ui,
+                Text::TimelineActivationEnd,
+                Text::TimelineFadeEndHelp,
+                &mut fade.end,
+                (start + 0.01).min(duration)..=duration,
+            );
+            ui_kit::property_row_with_label(ui, Text::TimelineFadeColor.plain(), |ui, id| {
+                ui.color_edit_button_rgb(&mut fade.color)
+                    .labelled_by(id)
+                    .on_hover_text(Text::TimelineFadeColorHelp.plain());
+            });
+            choose(
+                ui,
+                (Text::TimelineEase, Text::TimelineFadeEaseHelp),
+                format!("{salt}_ease"),
+                &[
+                    (TimelineEase::Linear, Text::TimelineEaseLinear),
+                    (TimelineEase::Smooth, Text::TimelineEaseSmooth),
+                    (TimelineEase::EaseIn, Text::CurveEaseIn),
+                    (TimelineEase::EaseOut, Text::CurveEaseOut),
+                    (TimelineEase::Step, Text::TimelineEaseStep),
+                ],
+                &mut fade.ease,
+            );
+        },
+    );
+
+    let systems = components_of(objects, |kind| matches!(kind, Component::ParticleSystem(_)));
+    let new_effect = systems.first().map(|(id, _)| TimelineEffect {
+        system: id.clone(),
+        start: 0.0,
+        end: None,
+    });
+    list(
+        ui,
+        Text::TimelineEffects,
+        format!("timeline_effects_{component_id}"),
+        &mut value.effects,
+        (
+            Text::TimelineAddEffect,
+            Text::TimelineAddEffectHelp,
+            Text::TimelineAddEffectNone,
+        ),
+        Text::TimelineRemoveEffect,
+        new_effect,
+        |ui, index, effect| {
+            let salt = format!("timeline_effect_{component_id}_{index}");
+            tipped_picker(
+                ui,
+                (Text::TimelineEffectSystem, Text::TimelineEffectSystemHelp),
+                salt,
+                &systems,
+                &mut effect.system,
+            );
+            start_and_end(
+                ui,
+                (&mut effect.start, &mut effect.end),
+                duration,
+                Text::TimelineEffectEndHelp,
+            );
+        },
+    );
+
+    let others: Vec<Choice> = components_of(objects, |kind| matches!(kind, Component::Timeline(_)))
+        .into_iter()
+        .filter(|(id, _)| id != component_id)
+        .collect();
+    let new_nested = others.first().map(|(id, _)| TimelineNested {
+        timeline: id.clone(),
+        start: 0.0,
+        end: None,
+    });
+    list(
+        ui,
+        Text::TimelineNested,
+        format!("timeline_nested_{component_id}"),
+        &mut value.timelines,
+        (
+            Text::TimelineAddNested,
+            Text::TimelineAddNestedHelp,
+            Text::TimelineAddNestedNone,
+        ),
+        Text::TimelineRemoveNested,
+        new_nested,
+        |ui, index, entry| {
+            let salt = format!("timeline_nested_{component_id}_{index}");
+            tipped_picker(
+                ui,
+                (
+                    Text::TimelineNestedTimeline,
+                    Text::TimelineNestedTimelineHelp,
+                ),
+                salt,
+                &others,
+                &mut entry.timeline,
+            );
+            start_and_end(
+                ui,
+                (&mut entry.start, &mut entry.end),
+                duration,
+                Text::TimelineNestedEndHelp,
+            );
         },
     );
 }
@@ -826,6 +1075,160 @@ mod tests {
         editor.command(Action::Undo);
         assert_eq!(editor.session.scene(), &whole, "one Undo step");
         editor.command(Action::Redo);
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+    }
+
+    #[test]
+    fn mcp_edits_fades_effects_and_timelines_and_refuses_a_loop() {
+        use crate::scene_editor::component_workspace::ComponentWorkspace;
+        use crate::workspace::Action;
+        use rot_scene::component_scene::{ComponentScene, ComponentSession};
+        use rot_scene::{Scene, Session};
+        use serde_json::json;
+
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("cues")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let call = |editor: &mut ComponentWorkspace, op: &str, mut args: serde_json::Value| {
+            args["expected_session_token"] = json!("session");
+            args["expected_revision"] = json!(editor.session.revision().to_string());
+            let reply = editor.ai_command("session", op, &args);
+            if reply["ok"] != true {
+                eprintln!("{op}: {reply}");
+            }
+            reply["ok"] == true
+        };
+        let timeline = |id: &str, lists: serde_json::Value| {
+            let mut component = json!({"id":id, "enabled":true, "type":"timeline", "duration":4});
+            component
+                .as_object_mut()
+                .unwrap()
+                .extend(lists.as_object().unwrap().clone());
+            component
+        };
+        for id in ["director", "sparks", "inner"] {
+            assert!(call(
+                &mut editor,
+                "scene_create",
+                json!({"object_id":id, "name":id})
+            ));
+        }
+        for (object, component) in [
+            (
+                "sparks",
+                json!({"id":"sparks-system", "enabled":true, "type":"particle_system"}),
+            ),
+            ("inner", timeline("inner-timeline", json!({}))),
+            ("director", timeline("director-timeline", json!({}))),
+        ] {
+            assert!(call(
+                &mut editor,
+                "scene_components_edit",
+                json!({"edits":[{"operation":"add", "object_id":object, "component":component}]}),
+            ));
+        }
+        let replace = |object: &str, id: &str, lists: serde_json::Value| {
+            json!({"edits":[{"operation":"replace", "object_id":object,
+                "component":timeline(id, lists)}]})
+        };
+        let stored = |editor: &ComponentWorkspace, id: &str| {
+            editor
+                .session
+                .scene()
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .find_map(|component| match &component.kind {
+                    Component::Timeline(timeline) if component.id == id => Some(timeline.clone()),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let mut lists = json!({});
+        for (list, entry) in [
+            (
+                "fades",
+                json!({"start":1, "end":2, "direction":"out", "color":[1, 1, 1]}),
+            ),
+            ("effects", json!({"system":"sparks-system", "start":0.5})),
+            (
+                "timelines",
+                json!({"timeline":"inner-timeline", "start":1, "end":3}),
+            ),
+        ] {
+            let before = editor.session.scene().clone();
+            lists[list] = json!([entry]);
+            assert!(
+                call(
+                    &mut editor,
+                    "scene_components_edit",
+                    replace("director", "director-timeline", lists.clone())
+                ),
+                "{list}"
+            );
+            assert_ne!(editor.session.scene(), &before);
+            editor.command(Action::Undo);
+            assert_eq!(editor.session.scene(), &before, "{list}: one Undo step");
+            editor.command(Action::Redo);
+        }
+        let made = stored(&editor, "director-timeline");
+        assert_eq!(made.fades[0].color, [1.0; 3]);
+        assert_eq!(made.effects[0].end, None, "an effect runs to the end");
+        assert_eq!(made.timelines[0].end, Some(3.0));
+
+        // The inner Timeline cannot play the director back, nor a Timeline
+        // itself; a fade with a Curve and a missing system are refused.
+        let revision = editor.session.revision();
+        let back = json!({"timelines":[{"timeline":"director-timeline", "start":0}]});
+        assert!(!call(
+            &mut editor,
+            "scene_components_edit",
+            replace("inner", "inner-timeline", back)
+        ));
+        let itself = json!({"timelines":[{"timeline":"inner-timeline", "start":0}]});
+        assert!(!call(
+            &mut editor,
+            "scene_components_edit",
+            replace("inner", "inner-timeline", itself)
+        ));
+        for invalid in [
+            json!({"fades":[{"start":1, "end":2, "ease":"curve"}]}),
+            json!({"fades":[{"start":2, "end":2}]}),
+            json!({"effects":[{"system":"inner-timeline", "start":0}]}),
+            json!({"effects":[{"system":"sparks-system", "start":4}]}),
+        ] {
+            assert!(
+                !call(
+                    &mut editor,
+                    "scene_components_edit",
+                    replace("director", "director-timeline", invalid.clone())
+                ),
+                "{invalid}"
+            );
+        }
+        assert_eq!(editor.session.revision(), revision);
+
+        // Deleting the sparks takes the effect, as one Undo step.
+        let whole = editor.session.scene().clone();
+        assert!(call(
+            &mut editor,
+            "scene_delete",
+            json!({"object_id":"sparks"})
+        ));
+        let left = stored(&editor, "director-timeline");
+        assert!(left.effects.is_empty());
+        assert_eq!((left.fades.len(), left.timelines.len()), (1, 1));
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &whole, "one Undo step");
         assert!(editor.save());
         assert_eq!(
             ComponentSession::open(&path).unwrap().scene(),

@@ -1057,6 +1057,16 @@ pub(crate) fn multiply_color(color: [f32; 4], tint: [f32; 4]) -> [f32; 4] {
 /// The tint behind selected Input Field text: Unity's default selection colour.
 pub(crate) const SELECTION: [f32; 4] = [168.0 / 255.0, 206.0 / 255.0, 1.0, 192.0 / 255.0];
 
+/// Paint a Timeline's screen fade over `picture`, the whole game picture.
+/// Call it after the Game UI and the HUD so it covers them; nothing is
+/// painted while the picture is clear.
+pub fn paint_screen_fade(painter: &Painter, picture: Rect, fade: Option<[f32; 4]>) {
+    let Some(fade) = fade.filter(|fade| fade[3] > 0.0) else {
+        return;
+    };
+    painter.rect_filled(picture, 0.0, rgba(fade.map(|v| v.clamp(0.0, 1.0))));
+}
+
 pub(crate) fn rgba(value: [f32; 4]) -> Color32 {
     let [r, g, b, a] = value.map(|v| (v * 255.0).round() as u8);
     Color32::from_rgba_unmultiplied(r, g, b, a)

@@ -149,6 +149,8 @@ pub struct TimelinePreview {
     /// The Timeline's clips, and those of them that pose.
     clip_entries: Vec<TimelineClip>,
     clips: Vec<PreviewClip>,
+    /// The Timeline's fades, drawn over the Game view's picture.
+    fades: Vec<crate::timeline_cues::TimelineFade>,
 }
 
 struct Transforms {
@@ -392,6 +394,7 @@ impl TimelinePreview {
             keyed_cameras: Vec::new(),
             clip_entries: timeline.clips.clone(),
             clips: Vec::new(),
+            fades: timeline.fades.clone(),
         };
         let plan = ComponentDrawPlan::new(
             scene,
@@ -516,6 +519,7 @@ impl TimelinePreview {
             )?
         };
         self.show_sprite_frames(&mut frame, seconds as f32);
+        frame.set_screen_fade(crate::timeline_cues::fade_at(&self.fades, seconds));
         let mut shot = TimelineShot {
             seconds,
             active_camera_id: frame

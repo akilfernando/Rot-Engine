@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 136 open rows of size `user` in
+This covers all 137 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (118 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (119 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 405 minutes of checks plus
+  grouped so each project is opened once. About 410 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 136 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, O2, O3, O4, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, K6, O2, O3, O4, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -503,6 +503,12 @@ menu, Space closes it.
 - Do: 1. Select **Director** and choose **Open in Timeline**. Press **Next Key** twice (2.50 s). 2. Choose **New Track**, type `range`, and pick **Range** under **Lamp · Light**; hover the dimmed **Range** under **Sun · Light**. 3. Press Ctrl+Z, then Ctrl+Y. 4. Choose **Record**, select **Lamp** and set its Light's **Range** to `2`. 5. Select **Director** again and drag the Playhead between 0 s and 2.5 s, watching the Scene view near the lamp.
 - Works: The menu lists fields under each object and component, and typing narrows it. The dimmed row says why it cannot be keyed. A **Lamp · range** row appears with a key at 2.50 s and its value beside the name; one Ctrl+Z removes the track. While recording, the Range change adds or updates the key at the Playhead in the same Undo step. Dragging the Playhead changes how far the lamp's light reaches.
 - Fault: The menu misses the field or picks another, the dimmed row gives no reason, Record adds no key or needs two Ctrl+Z, or the light does not change as the Playhead moves.
+
+### K6. Timeline and cinematics — Nobody has watched or scrubbed a fade, an effect start or a nested Timeline by hand; tests and injected editor events only (5 min)
+- Open: Timeline copy; take a fresh copy if yours is older than P5B-263. Needs an editor installed from main after P5B-263.
+- Do: 1. Press **Play** in the **Game** view and watch the first two seconds. Press **Stop**. 2. Select **Director**, choose **Open in Timeline**, then **Show Game**. Drag the Playhead slowly from 0 s to 1 s and back. 3. Scroll the pane down to **Fades** and drag the right end of the **In** bar to about 2 s. Press Ctrl+Z. 4. Add an empty object with a **Timeline** component and a track that moves **Post A**. On **Director**, open **Timelines**, choose **Add Timeline** and pick the new object. Play, then undo your changes.
+- Works: The whole picture, title included, comes up from black in one second, then sparks fly from the front post for a second and die out on their own. The Playhead shows the same fade while stopped, without sparks. A dragged bar changes the length in one Undo step. The added Timeline moves the post in time with **Director**.
+- Fault: A flash of the full picture before the fade, a title that stays bright, sparks that never stop or start at the wrong time, a bar that needs two undos, or the added Timeline playing out of step.
 
 ## L. Particle copy (`~/rot-hands-on/particle-collision`, open `brazier.scene.json`)
 

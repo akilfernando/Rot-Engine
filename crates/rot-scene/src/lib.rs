@@ -130,6 +130,7 @@ pub mod sprite_slice;
 pub mod target_group;
 pub mod tilemap;
 pub mod timeline;
+pub mod timeline_cues;
 pub mod timeline_preview;
 pub mod timeline_property;
 pub mod timeline_record;

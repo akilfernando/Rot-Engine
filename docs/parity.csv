@@ -476,10 +476,10 @@ Timeline and cinematics,Fire events that scripts receive,Signal Track,Event Trac
 Timeline and cinematics,"Play, pause, stop and seek from script",PlayableDirector.Play,Level Sequence Player Play,common,done,Timeline API in LUA-API.md
 Timeline and cinematics,Loop a sequence or hold its last frame,Wrap Mode,Loop and When Finished,common,done,Loop flag; a one-shot stops on its last key
 Timeline and cinematics,Reuse one sequence in several scenes,Timeline asset,Level Sequence asset,common,done,A .timeline.json file bound per scene by slots; the Timeline pane and Record edit its keys (P5B-192 and 230)
-Timeline and cinematics,Start a particle effect at a set time,Control Track,Niagara Track,advanced,partial,An Activation or an event that calls ParticleSystem:play; particle fields are not keyable; P5B-263 planned
-Timeline and cinematics,Nest one sequence inside another,Control Track with a nested Timeline,Subsequence Track,advanced,none,P5B-263 planned
+Timeline and cinematics,Start a particle effect at a set time,Control Track,Niagara Track,advanced,done,An Effects list starts and stops a Particle System at set times (P5B-263); shows in Play only
+Timeline and cinematics,Nest one sequence inside another,Control Track with a nested Timeline,Subsequence Track,advanced,done,A Timelines list plays another Timeline inside this one at its own speed (P5B-263)
 Timeline and cinematics,Render a sequence to video,Recorder,Movie Render Queue,advanced,none,
-Timeline and cinematics,Fade the screen in and out,,Fade Track,advanced,partial,A Timeline key on a full-screen Image's Opacity fades the screen; no fade track of its own; P5B-263 planned
+Timeline and cinematics,Fade the screen in and out,,Fade Track,advanced,done,A Fades list covers the picture and Game UI with a colour in or out (P5B-263)
 Build and platforms,Choose the scenes and settings that go into a build,Build Profiles,Project Settings Packaging,common,done,Project Settings > Build; play-and-build.md
 Build and platforms,Build a runnable desktop game,Build,Package Project,common,done,File > Build; folder or archive
 Build and platforms,Build and launch the game in one step,Build And Run,Launch,common,done,File > Build and Run

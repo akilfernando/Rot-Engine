@@ -194,7 +194,7 @@ pub(crate) struct PropertyWrites {
     pub(crate) audio: Vec<AudioCommand>,
     priorities: BTreeMap<String, i32>,
     cameras_enabled: BTreeMap<String, bool>,
-    particles: Vec<crate::particles::Command>,
+    pub(crate) particles: Vec<crate::particles::Command>,
     nav: Vec<(String, NavCommand)>,
     areas: Vec<(String, AreaCommand)>,
     timelines: Vec<(String, TimelineCommand)>,

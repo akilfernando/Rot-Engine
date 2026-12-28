@@ -443,6 +443,17 @@ impl ComponentWorld {
                 .is_some_and(|p| p.borrow().has_simulation())
     }
 
+    /// Lay the Timelines' screen fade on the draw frame, after a tick.
+    fn publish_fade(&self, frame: &mut rot_scene::SceneDrawFrame) {
+        frame.set_screen_fade(self.timeline.screen_fade(&self.scene, |owner| {
+            self.visual_overrides
+                .object_enabled
+                .get(&owner)
+                .copied()
+                .unwrap_or(self.hierarchy.effectively_enabled[owner])
+        }));
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn publish_particles(
         &mut self,
@@ -2730,6 +2741,7 @@ impl Engine {
         runtime
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
+        world_mut.publish_fade(&mut runtime.draw_frame);
         runtime
             .draw_frame
             .set_ui_strings(runtime.scene_flow.ui_strings());
@@ -3283,6 +3295,11 @@ impl Engine {
         runtime
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
+        runtime
+            .component_world
+            .as_ref()
+            .expect("component reload")
+            .publish_fade(&mut runtime.draw_frame);
         runtime
             .draw_frame
             .set_ui_strings(runtime.scene_flow.ui_strings());
@@ -4328,6 +4345,7 @@ impl Engine {
             runtime
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
+            world.publish_fade(&mut runtime.draw_frame);
             runtime
                 .draw_frame
                 .set_ui_strings(runtime.scene_flow.ui_strings());
@@ -4541,6 +4559,7 @@ impl Engine {
             runtime
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
+            world_mut.publish_fade(&mut runtime.draw_frame);
             runtime
                 .draw_frame
                 .set_ui_strings(runtime.scene_flow.ui_strings());
@@ -4697,6 +4716,7 @@ impl Engine {
             runtime
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
+            world_mut.publish_fade(&mut runtime.draw_frame);
             runtime
                 .draw_frame
                 .set_ui_strings(runtime.scene_flow.ui_strings());
@@ -6533,6 +6553,7 @@ impl Engine {
         runtime
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
+        world_mut.publish_fade(&mut runtime.draw_frame);
         runtime
             .draw_frame
             .set_ui_strings(runtime.scene_flow.ui_strings());
