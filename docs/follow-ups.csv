@@ -1073,3 +1073,7 @@ Cameras,left out,"Path points are moved one by one with the Move tool; there are
 Cameras,flaw,"Path damping runs on the unscaled tick, as Look At and 2D follow do, so a slower time scale does not slow the camera (the helper's choice)",P5B-255,small,open
 Cameras,left out,"Only cameras ride a Path; moving other objects along one needs a script with Path:position_at, and there is no Path for Nav Agents or Timeline position tracks",P5B-255,package,open
 Cameras,not verified,"P5B-255 cost (about 214 us a tick for one camera on a 64-point smooth path) is from a debug build under heavy load; no quiet or release figure",P5B-255,small,open
+Scene view,not verified,"Nobody has saved and gone back to a Scene view, or measured a distance, by hand; only tests and injected events have",P5B-259,user,open
+Scene view,flaw,"An older editor that rewrites scene-views/<hash>.json keeps hidden and locked objects but drops the remembered camera and saved views",P5B-259,small,open
+Scene view,left out,"Measure offers no vertex snap during Play; points sit on the running game's surfaces only",P5B-259,small,open
+Scene view,left out,"The camera is written on scene switch, close, quit and a second after the view stops; a crash in that second keeps the previous camera",P5B-259,small,open
