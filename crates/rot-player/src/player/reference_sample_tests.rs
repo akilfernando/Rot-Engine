@@ -1823,13 +1823,49 @@ struct HarborRender {
     commands: Vec<(u64, rot_scene::component_audio::AudioCommand)>,
     /// The Audio Reverb Zone's reverb for SFX at the listener, each tick.
     zone: Vec<Option<f32>>,
+    /// A hash of the game's state after each tick: every transform, the
+    /// sound commands and cues, and each bus's level, volume and fade.
+    states: Vec<u64>,
 }
 
 fn render_harbor(seconds: f64) -> HarborRender {
+    render_harbor_with(seconds, |_| {}, true)
+}
+
+/// The game's state after a tick, hashed: what scripts, saves and other
+/// players can see. The mixer's authored effects, Ducks among them, are
+/// left out; their levels are not.
+fn state_hash(game: &rot_behavior::Runtime) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    format!("{:?}", game.component_transforms()).hash(&mut hasher);
+    if let Some(batch) = game.audio_batch() {
+        format!("{:?}{:?}", batch.commands, batch.cues).hash(&mut hasher);
+    }
+    let mixer = game.audio_mixer();
+    for bus in &mixer.settings.buses {
+        format!("{} {} {}", bus.id, bus.volume, mixer.level(&bus.id)).hash(&mut hasher);
+    }
+    format!("{:?} {}", mixer.fades, mixer.paused).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Harbor Bell with its mixer changed by `audio`, rendered offline as the
+/// player feeds its output, or with no output at all when `sound` is false.
+fn render_harbor_with(
+    seconds: f64,
+    audio: impl FnOnce(&mut rot_scene::audio_mixer::AudioMixerSettings),
+    sound: bool,
+) -> HarborRender {
     use rot_app::audio::{Output, OutputStatus, OFFLINE_SAMPLE_RATE};
     let sounds = harbor_sounds();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/harbor-bell");
+    let mut settings = project_audio(&example).unwrap();
+    audio(&mut settings);
+    settings.validate().unwrap();
     let mut run = play_with("harbor-bell", "harbor-bell.scene.json", |app| {
-        app.set_sounds(sounds.clone())
+        app.set_sounds(sounds.clone());
+        app.set_audio_settings(settings);
     });
     let mut output = Output::offline(sounds);
     let per_tick = (f64::from(OFFLINE_SAMPLE_RATE) * DT.as_secs_f64()) as usize;
@@ -1837,32 +1873,20 @@ fn render_harbor(seconds: f64) -> HarborRender {
         samples: Vec::new(),
         commands: Vec::new(),
         zone: Vec::new(),
+        states: Vec::new(),
     };
     for tick in 0..=ticks(seconds) {
         if tick > 0 {
             run.step().unwrap();
         }
         let game = game(&run);
+        rendered.states.push(state_hash(game));
         // The player's own wiring, as in `live_step_committed`.
         let frame = game.draw_frame();
-        output.frame(frame, std::time::Instant::now());
-        output.set_mixer(
-            game.audio_mixer(),
-            game.ui_session().paused || game.time_scale() == 0.0,
-        );
-        output.pause(false);
         if let Some(batch) = game.audio_batch() {
             rendered
                 .commands
                 .extend(batch.commands.iter().map(|command| (tick, command.clone())));
-            output.consume_frame(
-                batch.commit_revision,
-                &batch.commands,
-                batch
-                    .cues
-                    .iter()
-                    .map(|cue| (cue.asset_id.as_str(), cue.gain, cue.pan, cue.position)),
-            );
         }
         let listener = frame.audio_listener(std::time::Instant::now());
         let zones = frame.audio().map_or(&[][..], |audio| &audio.zones);
@@ -1875,12 +1899,78 @@ fn render_harbor(seconds: f64) -> HarborRender {
             .get("sfx")
             .copied(),
         );
+        if !sound {
+            continue;
+        }
+        output.frame(frame, std::time::Instant::now());
+        output.set_mixer(
+            game.audio_mixer(),
+            game.ui_session().paused || game.time_scale() == 0.0,
+        );
+        output.pause(false);
+        if let Some(batch) = game.audio_batch() {
+            output.consume_frame(
+                batch.commit_revision,
+                &batch.commands,
+                batch
+                    .cues
+                    .iter()
+                    .map(|cue| (cue.asset_id.as_str(), cue.gain, cue.pan, cue.position)),
+            );
+        }
         rendered.samples.extend(output.render(per_tick));
     }
-    assert_ne!(output.status(), OutputStatus::Unavailable);
+    if sound {
+        assert_ne!(output.status(), OutputStatus::Unavailable);
+    }
     // The player's own output stays closed: the host is not running.
     assert_eq!(run.app_mut().audio.status(), OutputStatus::Idle);
     rendered
+}
+
+#[test]
+fn harbor_bell_plays_the_same_ticks_with_or_without_a_duck_and_with_no_sound() {
+    // Music ducks under SFX: the footsteps hold the music down.
+    let ducked = render_harbor_with(
+        4.0,
+        |audio| {
+            let music = audio
+                .buses
+                .iter_mut()
+                .find(|bus| bus.id == "music")
+                .unwrap();
+            music.duck = Some(rot_scene::audio_mixer::BusDuck::under("sfx"));
+        },
+        true,
+    );
+    let plain = render_harbor_with(4.0, |_| {}, true);
+    let silent = render_harbor_with(
+        4.0,
+        |audio| {
+            let music = audio
+                .buses
+                .iter_mut()
+                .find(|bus| bus.id == "music")
+                .unwrap();
+            music.duck = Some(rot_scene::audio_mixer::BusDuck::under("sfx"));
+        },
+        false,
+    );
+    let differing = ducked
+        .samples
+        .iter()
+        .zip(&plain.samples)
+        .filter(|(a, b)| a.to_bits() != b.to_bits())
+        .count();
+    eprintln!(
+        "duck: {} ticks hashed, {differing} of {} samples differ with the Duck",
+        ducked.states.len(),
+        ducked.samples.len()
+    );
+    assert!(differing > 0, "the Duck is heard");
+    assert_eq!(ducked.states, plain.states, "the Duck changes no state");
+    assert_eq!(ducked.states, silent.states, "nor does having no sound");
+    assert!(silent.samples.is_empty());
 }
 
 #[test]

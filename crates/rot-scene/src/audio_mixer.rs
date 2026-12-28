@@ -57,6 +57,10 @@ pub struct AudioBus {
     /// A compressor. `None` is none. Master may have one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compressor: Option<BusCompressor>,
+    /// Lowers this bus while another bus is loud. `None` is none. Master
+    /// may not have one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duck: Option<BusDuck>,
 }
 
 fn is_zero(value: &f32) -> bool {
@@ -119,6 +123,7 @@ impl AudioBus {
             echo_feedback_db: DEFAULT_ECHO_FEEDBACK_DB,
             eq: None,
             compressor: None,
+            duck: None,
         }
     }
 
@@ -295,6 +300,79 @@ impl BusCompressor {
     }
 }
 
+/// Duck thresholds, in decibels below full scale.
+pub const DUCK_THRESHOLD_RANGE: std::ops::RangeInclusive<f32> = -60.0..=0.0;
+/// How far a duck may lower its bus, in decibels.
+pub const DUCK_AMOUNT_RANGE: std::ops::RangeInclusive<f32> = 0.0..=40.0;
+pub const DUCK_ATTACK_RANGE: std::ops::RangeInclusive<f32> = 1.0..=2_000.0;
+pub const DUCK_RELEASE_RANGE: std::ops::RangeInclusive<f32> = 1.0..=10_000.0;
+
+/// Lowers a bus while another bus is louder than a threshold, as for music
+/// under a voice line, and lets it back up afterwards. It changes only what
+/// is heard: nothing a script or a save reads.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BusDuck {
+    /// The ID of the bus listened to.
+    pub listen_to: String,
+    /// The listened bus's level above which this bus drops, in dB.
+    #[serde(default = "default_duck_threshold")]
+    pub threshold_db: f32,
+    /// How far this bus drops, in decibels.
+    #[serde(default = "default_duck_amount")]
+    pub amount_db: f32,
+    /// How long the drop takes, in milliseconds.
+    #[serde(default = "default_duck_attack")]
+    pub attack_ms: f32,
+    /// How long the return takes once the listened bus is quiet, in ms.
+    #[serde(default = "default_duck_release")]
+    pub release_ms: f32,
+}
+
+pub const DEFAULT_DUCK_THRESHOLD_DB: f32 = -30.0;
+pub const DEFAULT_DUCK_AMOUNT_DB: f32 = 10.0;
+pub const DEFAULT_DUCK_ATTACK_MS: f32 = 50.0;
+pub const DEFAULT_DUCK_RELEASE_MS: f32 = 500.0;
+
+fn default_duck_threshold() -> f32 {
+    DEFAULT_DUCK_THRESHOLD_DB
+}
+fn default_duck_amount() -> f32 {
+    DEFAULT_DUCK_AMOUNT_DB
+}
+fn default_duck_attack() -> f32 {
+    DEFAULT_DUCK_ATTACK_MS
+}
+fn default_duck_release() -> f32 {
+    DEFAULT_DUCK_RELEASE_MS
+}
+
+impl BusDuck {
+    /// A duck under `listen_to` with the default settings.
+    pub fn under(listen_to: impl Into<String>) -> Self {
+        Self {
+            listen_to: listen_to.into(),
+            threshold_db: DEFAULT_DUCK_THRESHOLD_DB,
+            amount_db: DEFAULT_DUCK_AMOUNT_DB,
+            attack_ms: DEFAULT_DUCK_ATTACK_MS,
+            release_ms: DEFAULT_DUCK_RELEASE_MS,
+        }
+    }
+
+    /// Why these settings are refused, without the bus name or a full stop.
+    pub fn validate(&self) -> Result<(), String> {
+        check(
+            self.threshold_db,
+            DUCK_THRESHOLD_RANGE,
+            "duck threshold",
+            " dB",
+        )?;
+        check(self.amount_db, DUCK_AMOUNT_RANGE, "duck amount", " dB")?;
+        check(self.attack_ms, DUCK_ATTACK_RANGE, "duck attack", " ms")?;
+        check(self.release_ms, DUCK_RELEASE_RANGE, "duck release", " ms")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AudioMixerSettings {
@@ -437,10 +515,16 @@ impl AudioMixerSettings {
                     "Master cannot have an echo; add it to the other buses.".into(),
                 ));
             }
+            if bus.duck.is_some() && bus.id == MASTER_BUS {
+                return Err(SceneError::Invalid(
+                    "Master cannot duck; duck the other buses.".into(),
+                ));
+            }
             for problem in [
                 Some(bus.validate_tuning()),
                 bus.eq.as_ref().map(BusEq::validate),
                 bus.compressor.as_ref().map(BusCompressor::validate),
+                bus.duck.as_ref().map(BusDuck::validate),
             ]
             .into_iter()
             .flatten()
@@ -460,6 +544,68 @@ impl AudioMixerSettings {
             return Err(SceneError::Invalid(
                 "The audio mixer requires Master.".into(),
             ));
+        }
+        self.validate_ducks()
+    }
+
+    /// The bus a bus ducks under, by ID.
+    fn ducked_under(&self, id: &str) -> Option<&AudioBus> {
+        let listened = &self
+            .buses
+            .iter()
+            .find(|bus| bus.id == id)?
+            .duck
+            .as_ref()?
+            .listen_to;
+        self.buses.iter().find(|bus| &bus.id == listened)
+    }
+
+    /// Each Duck listens to another bus that exists and is not Master, and
+    /// no buses duck under each other in a ring.
+    fn validate_ducks(&self) -> Result<(), SceneError> {
+        for bus in &self.buses {
+            let Some(duck) = &bus.duck else { continue };
+            let name = &bus.name;
+            if duck.listen_to == bus.id {
+                return Err(SceneError::Invalid(format!(
+                    "Audio bus {name:?} cannot duck under itself."
+                )));
+            }
+            if duck.listen_to == MASTER_BUS {
+                return Err(SceneError::Invalid(format!(
+                    "Audio bus {name:?} cannot duck under Master, which carries it."
+                )));
+            }
+            if !self.buses.iter().any(|other| other.id == duck.listen_to) {
+                return Err(SceneError::Invalid(format!(
+                    "Audio bus {name:?} ducks under {:?}, which does not exist.",
+                    duck.listen_to
+                )));
+            }
+            // Each bus ducks under at most one other, so following the
+            // chain either ends or comes back round.
+            let mut ring = vec![name.as_str()];
+            let mut next = self.ducked_under(&bus.id);
+            while let Some(listened) = next {
+                if listened.id == bus.id {
+                    let last = ring.pop().unwrap_or_default();
+                    let names = ring
+                        .iter()
+                        .map(|name| format!("{name:?}"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return Err(SceneError::Invalid(format!(
+                        "Audio buses {names} and {last:?} duck under each other in a ring."
+                    )));
+                }
+                if ring.len() > self.buses.len() {
+                    // A ring further along the chain; it is reported from
+                    // one of its own buses.
+                    break;
+                }
+                ring.push(&listened.name);
+                next = self.ducked_under(&listened.id);
+            }
         }
         Ok(())
     }
@@ -503,6 +649,107 @@ mod tests {
                 DEFAULT_ECHO_FEEDBACK_DB
             ]
         );
+    }
+
+    /// The default mixer with a Voice bus, `change` applied and validated.
+    fn with_voice(change: impl FnOnce(&mut AudioMixerSettings)) -> Result<(), String> {
+        let mut settings = AudioMixerSettings::default();
+        settings.buses.push(AudioBus::new("voice", "Voice"));
+        change(&mut settings);
+        settings.validate().map_err(|error| error.to_string())
+    }
+
+    fn duck(settings: &mut AudioMixerSettings, bus: &str, under: &str) {
+        let bus = settings.buses.iter_mut().find(|b| b.id == bus).unwrap();
+        bus.duck = Some(BusDuck::under(under));
+    }
+
+    #[test]
+    fn a_duck_is_optional_ranged_and_saved_with_its_settings() {
+        let mut settings = AudioMixerSettings::default();
+        settings.buses.push(AudioBus::new("voice", "Voice"));
+        duck(&mut settings, MUSIC_BUS, "voice");
+        settings.validate().unwrap();
+        let text = serde_json::to_string(&settings).unwrap();
+        assert!(
+            text.contains(
+                r#""duck":{"listen_to":"voice","threshold_db":-30.0,"amount_db":10.0,"attack_ms":50.0,"release_ms":500.0}"#
+            ),
+            "{text}"
+        );
+        assert_eq!(
+            serde_json::from_str::<AudioMixerSettings>(&text).unwrap(),
+            settings
+        );
+        // A file may give only the bus; the rest are the defaults.
+        let partial: BusDuck = serde_json::from_str(r#"{"listen_to":"voice"}"#).unwrap();
+        assert_eq!(partial, BusDuck::under("voice"));
+        assert!(serde_json::from_str::<BusDuck>(r#"{"threshold_db":-20}"#).is_err());
+        assert!(serde_json::from_str::<BusDuck>(r#"{"listen_to":"v","ratio":2}"#).is_err());
+        let out_of_range: [fn(&mut BusDuck); 6] = [
+            |duck| duck.threshold_db = 1.0,
+            |duck| duck.amount_db = -1.0,
+            |duck| duck.amount_db = 41.0,
+            |duck| duck.attack_ms = 0.0,
+            |duck| duck.release_ms = 10_001.0,
+            |duck| duck.release_ms = f32::NAN,
+        ];
+        for change in out_of_range {
+            let error = with_voice(|settings| {
+                duck(settings, MUSIC_BUS, "voice");
+                change(settings.buses[1].duck.as_mut().unwrap());
+            })
+            .unwrap_err();
+            assert!(error.contains("Audio bus \"Music\" duck "), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_duck_under_itself_master_a_ring_or_a_missing_bus_is_refused() {
+        let refused = |change: fn(&mut AudioMixerSettings)| with_voice(change).unwrap_err();
+        assert_eq!(
+            refused(|settings| duck(settings, MUSIC_BUS, MUSIC_BUS)),
+            "invalid scene: Audio bus \"Music\" cannot duck under itself."
+        );
+        assert_eq!(
+            refused(|settings| duck(settings, MUSIC_BUS, MASTER_BUS)),
+            "invalid scene: Audio bus \"Music\" cannot duck under Master, which carries it."
+        );
+        assert_eq!(
+            refused(|settings| duck(settings, MASTER_BUS, "voice")),
+            "invalid scene: Master cannot duck; duck the other buses."
+        );
+        assert_eq!(
+            refused(|settings| {
+                duck(settings, MUSIC_BUS, "voice");
+                duck(settings, "voice", MUSIC_BUS);
+            }),
+            "invalid scene: Audio buses \"Music\" and \"Voice\" duck under each other in a ring."
+        );
+        assert_eq!(
+            refused(|settings| {
+                duck(settings, MUSIC_BUS, "voice");
+                duck(settings, "voice", SFX_BUS);
+                duck(settings, SFX_BUS, MUSIC_BUS);
+            }),
+            "invalid scene: Audio buses \"Music\", \"Voice\" and \"SFX\" duck under each other in a ring."
+        );
+        // Removing the listened bus leaves a Duck under nothing: refused, so
+        // the bus cannot be removed while another ducks under it.
+        assert_eq!(
+            refused(|settings| {
+                duck(settings, MUSIC_BUS, "voice");
+                settings.buses.retain(|bus| bus.id != "voice");
+            }),
+            "invalid scene: Audio bus \"Music\" ducks under \"voice\", which does not exist."
+        );
+        // A chain is not a ring, and renaming the listened bus keeps it.
+        with_voice(|settings| {
+            duck(settings, MUSIC_BUS, "voice");
+            duck(settings, SFX_BUS, MUSIC_BUS);
+            settings.buses[4].name = "Dialogue".into();
+        })
+        .unwrap();
     }
 
     #[test]

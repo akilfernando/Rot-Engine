@@ -1,6 +1,10 @@
 use super::bus_effects::{
     BusEqBuilder, BusEqHandle, CompressorBuilder, CompressorHandle, EchoBuilder, EchoHandle,
 };
+use super::duck::{
+    DuckBuilder, DuckHandle, DuckLevels, DuckSettings, LevelFollowerBuilder, LevelFollowerHandle,
+    DUCK_SLOTS,
+};
 use super::gain::{BusGainBuilder, Curve, GainSound, LevelControl};
 use super::meter::{BusMeterBuilder, Peak};
 use super::BusMonitor;
@@ -355,6 +359,10 @@ struct BusHandles {
     reverb: ReverbHandle,
     /// The compressor, off when the bus has none.
     compressor: CompressorHandle,
+    /// The Duck, off when the bus has none.
+    duck: DuckHandle,
+    /// Writes the bus's level for the buses that duck under it.
+    follower: LevelFollowerHandle,
 }
 
 struct BusTrack {
@@ -372,6 +380,8 @@ struct BusTrack {
     meter: Arc<Peak>,
     /// The largest reduction its compressor made since the last read, in dB.
     reduction: Arc<Peak>,
+    /// How far its Duck held it down since the last read, in dB.
+    ducked: Arc<Peak>,
 }
 
 /// How long a bus takes to reach a plain new volume, so it does not click.
@@ -471,8 +481,9 @@ fn echo_seconds(ms: f32) -> f64 {
 fn bus_track_builder(
     gain: &Arc<LevelControl>,
     monitor: &Arc<LevelControl>,
-    [meter, reduction]: [&Arc<Peak>; 2],
+    [meter, reduction, ducked]: [&Arc<Peak>; 3],
     effects: BusEffects,
+    (levels, wiring): (&Arc<DuckLevels>, DuckWiring),
 ) -> (TrackBuilder, BusHandles) {
     let low_pass = effects.low_pass;
     let high_pass = effects.high_pass;
@@ -514,9 +525,22 @@ fn bus_track_builder(
         compressor: effects.compressor,
         reduction: Arc::clone(reduction),
     });
+    // The Duck after the effects, so a reverb or echo tail drops with the
+    // bus and the compressor does not make up what the Duck takes away.
+    let duck = builder.add_effect(DuckBuilder {
+        levels: Arc::clone(levels),
+        settings: wiring.duck,
+        held: Arc::clone(ducked),
+    });
     // After the effects, so the bus volume and its fades scale what they
-    // give; then Mute and Solo, and the meter last.
+    // give. The level other buses duck under is read after the volume and
+    // this bus's own Duck, as it is heard, and before Mute and Solo, which
+    // a built game never has. Then Mute and Solo, and the meter last.
     builder.add_effect(BusGainBuilder(Arc::clone(gain)));
+    let follower = builder.add_effect(LevelFollowerBuilder {
+        levels: Arc::clone(levels),
+        slot: wiring.follower,
+    });
     builder.add_effect(BusGainBuilder(Arc::clone(monitor)));
     builder.add_effect(BusMeterBuilder(Arc::clone(meter)));
     (
@@ -528,6 +552,8 @@ fn bus_track_builder(
             echo,
             reverb,
             compressor,
+            duck,
+            follower,
         },
     )
 }
@@ -539,9 +565,9 @@ impl BusTrack {
         volume: BusVolume,
         effects: BusEffects,
         paused: bool,
-        monitor: (Arc<LevelControl>, bool, [Arc<Peak>; 2]),
+        monitor: (Arc<LevelControl>, bool, [Arc<Peak>; 3]),
     ) -> Self {
-        let (monitor, heard, [meter, reduction]) = monitor;
+        let (monitor, heard, [meter, reduction, ducked]) = monitor;
         let mut bus = Self {
             track,
             handles,
@@ -553,6 +579,7 @@ impl BusTrack {
             heard,
             meter,
             reduction,
+            ducked,
         };
         bus.configure(effects, paused);
         bus
@@ -756,6 +783,54 @@ fn bus_target(mixer: &AudioMixerState, id: &str) -> (f32, f32, Option<BusFade>) 
     }
 }
 
+/// Where a bus track's follower writes and what its Duck reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct DuckWiring {
+    /// The slot for this bus's level, while another bus ducks under it.
+    follower: Option<u32>,
+    /// This bus's Duck, reading the slot of the bus it ducks under.
+    duck: Option<DuckSettings>,
+}
+
+/// The slot that holds a bus's level, taken the first time it is needed.
+/// With every slot taken, a bus has none and nothing ducks under it.
+fn duck_slot(slots: &mut BTreeMap<String, u32>, id: &str) -> Option<u32> {
+    if let Some(slot) = slots.get(id) {
+        return Some(*slot);
+    }
+    let slot = u32::try_from(slots.len())
+        .ok()
+        .filter(|slot| (*slot as usize) < DUCK_SLOTS)?;
+    slots.insert(id.to_owned(), slot);
+    Some(slot)
+}
+
+/// A bus track's Duck wiring under `mixer`. Master's track never ducks and
+/// is never listened to; a Duck under a bus the mixer does not have is off.
+fn duck_wiring(mixer: &AudioMixerState, slots: &mut BTreeMap<String, u32>, id: &str) -> DuckWiring {
+    if id == MASTER_BUS {
+        return DuckWiring::default();
+    }
+    let buses = &mixer.settings.buses;
+    let listened = buses
+        .iter()
+        .any(|bus| bus.id != id && bus.duck.as_ref().is_some_and(|duck| duck.listen_to == id));
+    let duck = buses
+        .iter()
+        .find(|bus| bus.id == id)
+        .and_then(|bus| bus.duck.as_ref())
+        .filter(|duck| {
+            duck.listen_to != id
+                && duck.listen_to != MASTER_BUS
+                && buses.iter().any(|bus| bus.id == duck.listen_to)
+        });
+    DuckWiring {
+        follower: if listened { duck_slot(slots, id) } else { None },
+        duck: duck
+            .and_then(|duck| Some(DuckSettings::new(duck_slot(slots, &duck.listen_to)?, duck))),
+    }
+}
+
 fn bus_paused(hard_paused: bool, game_paused: bool, bus: &str) -> bool {
     hard_paused || (game_paused && bus != UI_BUS)
 }
@@ -791,6 +866,9 @@ pub(super) struct Device<B: Backend = OutputStream> {
     mixer: Arc<AudioMixerState>,
     hard_paused: bool,
     game_paused: bool,
+    /// The levels buses duck under, and the slot each listened bus has.
+    duck_levels: Arc<DuckLevels>,
+    duck_slots: BTreeMap<String, u32>,
 }
 
 impl Device<OutputStream> {
@@ -869,6 +947,8 @@ impl<B: Backend> Device<B> {
             mixer: Arc::default(),
             hard_paused: false,
             game_paused: false,
+            duck_levels: DuckLevels::new(),
+            duck_slots: BTreeMap::new(),
         })
     }
 
@@ -929,6 +1009,11 @@ impl<B: Backend> Device<B> {
                 zoned_effects(mixer, &self.zones, id),
                 bus_paused(hard_paused, game_paused, id),
             );
+            if changed {
+                let wiring = duck_wiring(mixer, &mut self.duck_slots, id);
+                bus.handles.duck.set(wiring.duck);
+                bus.handles.follower.set(wiring.follower);
+            }
         }
     }
 
@@ -996,6 +1081,23 @@ impl<B: Backend> Device<B> {
         reductions
     }
 
+    /// How far each Duck held its bus down since the last read, in
+    /// decibels, by bus ID: each bus with a Duck and a track. Reading starts
+    /// each over.
+    pub(super) fn ducks(&self) -> BTreeMap<String, f32> {
+        self.buses
+            .iter()
+            .filter(|(id, _)| {
+                self.mixer
+                    .settings
+                    .buses
+                    .iter()
+                    .any(|bus| &bus.id == *id && bus.duck.is_some())
+            })
+            .map(|(id, bus)| (id.clone(), bus.ducked.take()))
+            .collect()
+    }
+
     /// Each zoned bus's reverb for the frame and listener now.
     fn zone_reverbs(&self) -> BTreeMap<String, f32> {
         let zones = self.frame.as_deref().map_or(&[][..], |frame| &frame.zones);
@@ -1032,8 +1134,15 @@ impl<B: Backend> Device<B> {
         let monitor = LevelControl::new(if heard { 1.0 } else { 0.0 });
         let meter = Peak::new();
         let reduction = Peak::new();
-        let (builder, handles) =
-            bus_track_builder(&volume.gain, &monitor, [&meter, &reduction], effects);
+        let ducked = Peak::new();
+        let wiring = duck_wiring(&self.mixer, &mut self.duck_slots, id);
+        let (builder, handles) = bus_track_builder(
+            &volume.gain,
+            &monitor,
+            [&meter, &reduction, &ducked],
+            effects,
+            (&self.duck_levels, wiring),
+        );
         let Ok(track) = self.manager.add_sub_track(builder) else {
             return false;
         };
@@ -1046,7 +1155,7 @@ impl<B: Backend> Device<B> {
                 volume,
                 effects,
                 paused,
-                (monitor, heard, [meter, reduction]),
+                (monitor, heard, [meter, reduction, ducked]),
             ),
         );
         true
@@ -2120,6 +2229,8 @@ mod tests {
     mod start;
 
     mod effects;
+
+    mod duck;
 
     mod carry;
 }
