@@ -96,7 +96,7 @@ fn the_stopped_game_view_shows_the_chosen_language_and_project_start_the_authore
     let french = [
         "Jouer",
         "Bienvenue, {name}",
-        "{count, plural, =0 {Aucune pièce} one {# pièce} other {# pièces}}",
+        "{count, plural, =0 {Aucune pièce} one {{count, number} pièce} other {{count, number} pièces}}",
     ];
     assert_eq!(stopped(&mut editor), french);
     // The strings the Game view gives its own Canvas, which Edit Canvas
@@ -271,7 +271,7 @@ fn play_starts_in_the_preview_language_over_the_saved_choice_and_saves_nothing()
 const LONG: [&str; 3] = [
     "[Pĺåý~~]",
     "[Ŵéĺćömé,~~~~ {name}]",
-    "[{count, plural, =0 {Ńö ćöîńš ýéť~~~~~} one {# ćöîń~~} other {# ćöîńš~~~}}]",
+    "[{count, plural, =0 {Ńö ćöîńš ýéť~~~~~} one {{count, number} ćöîń~~} other {{count, number} ćöîńš~~~}}]",
 ];
 
 #[test]
@@ -400,7 +400,10 @@ fn play_in_test_long_text_fills_values_reports_the_base_language_and_saves_nothi
     let mut epoch = 0;
     let (language, shown) = play_once(&mut editor, &ctx, &mut epoch);
     assert_eq!(language, "en");
-    assert_eq!(shown, ["[Pĺåý~~]", "[Ŵéĺćömé,~~~~ Ada]", "[2 ćöîńš~~~]"]);
+    assert_eq!(
+        shown,
+        ["[Pĺåý~~]", "[Ŵéĺćömé,~~~~ Ada]", "[1,250 ćöîńš~~~]"]
+    );
     // The script read the base language and its lengthened string.
     assert!(
         editor
@@ -423,6 +426,6 @@ fn play_in_test_long_text_fills_values_reports_the_base_language_and_saves_nothi
     editor.set_preview_choice(PreviewChoice::ProjectStart);
     let (language, shown) = play_once(&mut editor, &ctx, &mut epoch);
     assert_eq!(language, "en");
-    assert_eq!(shown, ["Play", "Welcome, Ada", "2 coins"]);
+    assert_eq!(shown, ["Play", "Welcome, Ada", "1,250 coins"]);
     assert_eq!(project_bytes(&root), before);
 }

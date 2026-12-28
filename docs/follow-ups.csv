@@ -1079,3 +1079,10 @@ Cameras,not verified,"P5B-255 cost (about 214 us a tick for one camera on a 64-p
 2D,flaw,"Picking a frame in the Tile Palette also arms Paint Tiles, as any palette click does",P5B-256,small,open
 2D,not verified,"Animated tile cost figures are debug builds under load 16 to 30 on the Intel GPU; no release or quiet figure",P5B-256,small,open
 2D,not verified,"Two networked games show the same tile frame only as far as their game times agree; frame selection adds nothing to the net session and was not run over a network",P5B-256,small,open
+Localization,not verified,"Nobody looked at a menu in Test: Long Text, read the formatted numbers as a native reader or used the Check list by hand; the number marks are a helper's table needing a native check",P5B-261,user,open
+Localization,flaw,"French, Swedish and others group with a no-break space where custom uses a narrow one (U+202F), which the built-in font lacks",P5B-261,small,open
+Localization,left out,"Numbers use Western digits and an ASCII minus in every language (Arabic included); a duration uses : everywhere, though Finnish writes a period",P5B-261,small,open
+Localization,left out,"A template place cannot fix decimals ({x, number} shows up to 3); dates, times of day, currencies and calendars are not written",P5B-261,package,open
+Localization,left out,The Check list does not read prefab files or strings typed in Lua; Test: Long Text lengthens only table strings,P5B-261,small,open
+Localization,flaw,"The Check list reads the open scene on the frame when it changes, unlike the build scan; a scene of thousands of Texts may hitch once per edit",P5B-261,small,open
+Localization,left out,"Test: Long Text uses only accents the built-in font draws, but does not fall back to plain letters for a Game Font that lacks them; those show boxes",P5B-261,small,open
