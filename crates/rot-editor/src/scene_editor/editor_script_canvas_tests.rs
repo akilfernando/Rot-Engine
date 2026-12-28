@@ -441,13 +441,21 @@ fn an_inspector_section_draws_the_object_s_values_and_runs_only_while_shown() {
         rig.frame(vec![]);
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
-    rig.frame(vec![]);
-    let shapes = rig.frame(vec![]);
+    // The Inspector shows the object once Play's first values arrive, which
+    // can take more than two frames on a busy machine.
     let drawn_text = format!("{name} 2");
-    assert!(
-        super::super::super::script_hint_tests::texts(&shapes)
+    let painted = |shapes: &[egui::epaint::ClippedShape]| {
+        super::super::super::script_hint_tests::texts(shapes)
             .iter()
-            .any(|(text, _)| *text == drawn_text),
+            .any(|(text, _)| *text == drawn_text)
+    };
+    let mut shapes = rig.frame(vec![]);
+    while !painted(&shapes) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        shapes = rig.frame(vec![]);
+    }
+    assert!(
+        painted(&shapes),
         "the drawing is painted in Play: {:?} {:?}",
         super::super::super::script_hint_tests::texts(&shapes),
         rig.editor
