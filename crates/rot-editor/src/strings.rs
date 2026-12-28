@@ -242,6 +242,7 @@ editor_text! {
     HierarchyTypeFilterTip => "Show only objects that have a component of this type",
     HierarchyRuntimeTag => "Runtime",
     HierarchyRuntimeTip => "The game created this object while it runs. It goes when Play stops.",
+    ComponentAddedInPlayTip => "A script added this component. It goes when Play stops.",
     HierarchyRuntimeRefused => "The game created this object. Stop Play to change the scene.",
     HierarchyRuntimeMore => "{count} more objects the game created",
     HierarchyRuntimeMoreTip => "The Hierarchy lists the first 2,000. Search finds the others.",

@@ -48,6 +48,8 @@ The editor's Play and the shipped player run the same runtime.
   prefab IDs and their dependencies for Play, Play Checks and Build.
   `component_topology.rs` materializes each instance and
   `component_population.rs` stages its runtime scripts and animation.
+  `component_changes.rs` adds and removes single components in the same
+  rebuild; `rot-scene/src/component_edit.rs` checks each one by scene rules.
 - **Audio:** Audio Source transport and one-shot commands commit in
   `rot-behavior`. Draw frames carry world-space emitters and the listener.
   Editor Play and the player deliver committed commands to the shared

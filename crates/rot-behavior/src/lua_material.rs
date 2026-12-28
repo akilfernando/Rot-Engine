@@ -54,7 +54,7 @@ fn handle_index(
     handle: &MeshRendererHandle,
     method: &str,
 ) -> mlua::Result<usize> {
-    handle.index_in(snapshot).ok_or_else(|| {
+    handle.index_in(snapshot)?.ok_or_else(|| {
         mlua::Error::runtime(format!(
             "{method} requires a MeshRenderer from the current Play session"
         ))
@@ -347,7 +347,7 @@ fn read_value(lua: &Lua, material: &OpaqueMaterial, name: &str) -> mlua::Result<
 pub(super) fn add_fields<F: UserDataFields<MeshRendererHandle>>(fields: &mut F) {
     fields.add_field_method_get("material", |lua, handle| {
         let snapshot = current_callback(lua)?;
-        Ok(handle.index_in(&snapshot).and_then(|index| {
+        Ok(handle.index_in(&snapshot)?.and_then(|index| {
             committed_material(&snapshot, &snapshot.lookup.meshes[index]).map(str::to_owned)
         }))
     });

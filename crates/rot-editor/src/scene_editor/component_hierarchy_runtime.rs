@@ -60,6 +60,9 @@ pub(super) struct RuntimeRows {
     ids: HashMap<String, usize>,
     /// Every runtime object's index, in running-scene order.
     all: Vec<usize>,
+    /// Authored objects a script gave a component or took one from: the
+    /// authored index, then the index in the running scene.
+    changed: HashMap<usize, usize>,
     pub(super) shown: Vec<Shown>,
     /// Runtime objects past [`MAX_SHOWN`].
     pub(super) hidden: usize,
@@ -115,6 +118,7 @@ impl RuntimeRows {
         self.key = Some((layout.revision, layout.layout));
         self.ids.clear();
         self.all.clear();
+        self.changed.clear();
         self.shown.clear();
         self.hidden = 0;
         self.display.clear();
@@ -132,9 +136,18 @@ impl RuntimeRows {
             return true;
         };
         for (index, object) in scene.objects.iter().enumerate() {
-            if !self.authored.contains_key(&object.id) {
+            let Some(&authored) = self.authored.get(&object.id) else {
                 self.ids.insert(object.id.clone(), index);
                 self.all.push(index);
+                continue;
+            };
+            let parts = &object.components;
+            if parts.len() != layout.objects[authored].components.len()
+                || parts
+                    .iter()
+                    .any(|part| rot_behavior::is_added_component(&part.id))
+            {
+                self.changed.insert(authored, index);
             }
         }
         if show && !self.all.is_empty() {
@@ -248,6 +261,13 @@ impl RuntimeRows {
     /// Values shown and the game has some.
     pub(super) fn listing(&self) -> bool {
         self.show && !self.all.is_empty()
+    }
+
+    /// The running copy of the authored object at `index`, when Play Values
+    /// are shown and a script changed which components it has.
+    pub(super) fn changed(&self, index: usize) -> Option<&ObjectNode> {
+        let &live = self.changed.get(&index).filter(|_| self.show)?;
+        self.scene.as_ref()?.objects.get(live)
     }
 
     pub(super) fn scene(&self) -> Option<&Arc<ComponentScene>> {

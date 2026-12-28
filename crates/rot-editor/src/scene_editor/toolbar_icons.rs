@@ -2,7 +2,7 @@
 use crate::strings::Text;
 use eframe::egui;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Icon {
     Select,
     Move,

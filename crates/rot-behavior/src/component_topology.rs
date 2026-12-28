@@ -4,10 +4,13 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
+use rot_scene::component_edit::CarriedAssets;
 use rot_scene::component_scene::{
     CameraView, Component, ComponentScene, ObjectHierarchy, ObjectNode, RuntimePrefabInstance,
 };
 use rot_scene::{PropertyValue, Transform};
+
+use crate::component_changes::{ComponentChanges, ADDED_PREFIX};
 
 /// Separate limits for queued and committed runtime objects plus components.
 /// Authored population is outside this budget. Static templates stay bounded
@@ -34,6 +37,10 @@ pub(super) struct ObjectSession {
     /// Roots `host.spawn` queued this session, by object ID. A root a
     /// failed tick queued stays listed; its ID is never used again.
     spawned: RefCell<HashMap<String, SpawnOrigin>>,
+    /// The assets an added component can name, found on first use.
+    carried: OnceCell<CarriedAssets>,
+    /// The meshes Play holds, to tell whether one can take a texture.
+    pub(super) meshes: crate::CollisionMeshes,
 }
 
 impl ObjectSession {
@@ -52,6 +59,63 @@ impl ObjectSession {
             children: OnceCell::new(),
             reserved: OnceCell::new(),
             spawned: RefCell::default(),
+            carried: OnceCell::new(),
+            meshes: Default::default(),
+        }
+    }
+
+    pub(super) fn with_meshes(self, meshes: crate::CollisionMeshes) -> Self {
+        Self { meshes, ..self }
+    }
+
+    pub(super) fn carried_assets(&self) -> &CarriedAssets {
+        self.carried
+            .get_or_init(|| CarriedAssets::of(&self.authored.borrow()))
+    }
+
+    /// An ID for a component a script adds: no authored, spawned or earlier
+    /// added component has it.
+    pub(super) fn next_added_id(&self) -> Result<String, String> {
+        loop {
+            let nonce = self.next_id.get();
+            self.next_id
+                .set(nonce.checked_add(1).ok_or("runtime object IDs exhausted")?);
+            let id = format!("{ADDED_PREFIX}{nonce}");
+            if !self.reserve_ids().contains(&id) {
+                return Ok(id);
+            }
+        }
+    }
+
+    /// Objects and components in `scene` that scripts made, which
+    /// [`MAX_RUNTIME_ROWS`] limits.
+    pub(super) fn runtime_rows(&self, scene: &ComponentScene) -> usize {
+        scene
+            .objects
+            .iter()
+            .map(|object| self.object_runtime_rows(object))
+            .sum()
+    }
+
+    /// Whether the scene Play started with gave `object` this component.
+    pub(super) fn is_authored(&self, object: &str, component: &str) -> bool {
+        self.authored_indices.get(object).is_some_and(|&index| {
+            self.authored.borrow().objects[index]
+                .components
+                .iter()
+                .any(|authored| authored.id == component)
+        })
+    }
+
+    fn object_runtime_rows(&self, object: &ObjectNode) -> usize {
+        if self.authored_indices.contains_key(&object.id) {
+            object
+                .components
+                .iter()
+                .filter(|component| component.id.starts_with(ADDED_PREFIX))
+                .count()
+        } else {
+            1 + object.components.len()
         }
     }
 
@@ -114,7 +178,19 @@ impl ObjectSession {
         let authored = Arc::make_mut(&mut authored);
         for object in &scene.objects {
             if let Some(&index) = self.authored_indices.get(&object.id) {
-                authored.objects[index].clone_from(object);
+                // A template keeps the components it was authored with,
+                // whatever scripts added to or removed from this object.
+                let template = &mut authored.objects[index];
+                let mut components = std::mem::take(&mut template.components);
+                for component in &mut components {
+                    if let Some(live) = object.components.iter().find(|c| c.id == component.id) {
+                        component.clone_from(live);
+                    }
+                }
+                *template = ObjectNode {
+                    components,
+                    ..object.clone()
+                };
             }
         }
     }
@@ -383,6 +459,7 @@ pub(super) struct TopologyEdits {
     destroyed: HashSet<String>,
     attributed: usize,
     queued_rows: usize,
+    pub(super) changes: ComponentChanges,
 }
 
 pub(super) struct Population {
@@ -390,11 +467,21 @@ pub(super) struct Population {
     pub(super) local: Vec<Transform>,
     /// The originating callback for each appended subtree, in scene order.
     pub(super) origins: Vec<(Range<usize>, String)>,
+    /// The script whose component changes these are; empty without any.
+    pub(super) changed_by: String,
 }
 
 impl TopologyEdits {
     pub(super) fn is_empty(&self) -> bool {
-        self.spawns.is_empty() && self.destroyed.is_empty()
+        self.spawns.is_empty() && self.destroyed.is_empty() && self.changes.is_empty()
+    }
+
+    /// A part of an object spawned this tick.
+    pub(super) fn pending_object(&self, id: &str) -> Option<&ObjectNode> {
+        self.spawns
+            .iter()
+            .flat_map(|spawn| &spawn.objects)
+            .find(|object| object.id == id)
     }
 
     pub(super) fn is_pending(&self, id: &str) -> bool {
@@ -402,7 +489,7 @@ impl TopologyEdits {
     }
 
     pub(super) fn remaining_queue_rows(&self) -> usize {
-        MAX_RUNTIME_ROWS - self.queued_rows
+        MAX_RUNTIME_ROWS.saturating_sub(self.queued_rows + self.changes.rows())
     }
 
     pub(super) fn spawn(&mut self, objects: Vec<ObjectNode>) {
@@ -493,12 +580,10 @@ impl TopologyEdits {
             .objects
             .iter()
             .enumerate()
-            .filter(|(index, object)| {
-                session.template_index(&object.id).is_none()
-                    && !removed.get(*index).copied().unwrap_or(false)
-            })
-            .map(|(_, object)| 1 + object.components.len())
+            .filter(|(index, _)| !removed.get(*index).copied().unwrap_or(false))
+            .map(|(_, object)| session.object_runtime_rows(object))
             .sum::<usize>();
+        let changes = self.changes;
         for Spawn {
             objects,
             binding,
@@ -535,7 +620,14 @@ impl TopologyEdits {
                 prefabs.push(prefab);
             }
         }
-        if removed_count == 0 && additions.is_empty() {
+        live_rows += changes.rows();
+        if !changes.is_empty() && live_rows > MAX_RUNTIME_ROWS {
+            return Err((
+                changes.binding,
+                format!("runtime population permits at most {MAX_RUNTIME_ROWS} spawned objects and components combined"),
+            ));
+        }
+        if removed_count == 0 && additions.is_empty() && changes.is_empty() {
             return Ok(None);
         }
 
@@ -560,10 +652,13 @@ impl TopologyEdits {
         if removed_count > 0 {
             sever_destroyed_references(&mut scene);
         }
+        let changed_by = changes.binding.clone();
+        changes.apply(&mut scene);
         Ok(Some(Population {
             scene,
             local: kept,
             origins,
+            changed_by,
         }))
     }
 }
@@ -581,6 +676,13 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
             .values()
             .all(|part| live.contains(&part.object))
     });
+    let components = || scene.objects.iter().flat_map(|object| &object.components);
+    let live_components: HashSet<_> =
+        if components().any(|component| matches!(component.kind, Component::Timeline(_))) {
+            components().map(|component| component.id.clone()).collect()
+        } else {
+            HashSet::new()
+        };
     let mut gameplay_camera_present = scene.gameplay_camera.is_none();
     for object in &mut scene.objects {
         object.components.retain_mut(|component| {
@@ -600,10 +702,16 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::AiController(_)
                 | Component::BehaviorTree(_)
                 | Component::NetSync(_)
-                | Component::Timeline(_)
                 | Component::UiLayout(_)
                     | Component::UiImage(_)
                     | Component::Tilemap(_) => {}
+                // Tracks and moments that name what was destroyed are over.
+                Component::Timeline(timeline) => {
+                    timeline.drop_references(
+                        |id| !live.contains(id),
+                        |id| !live_components.contains(id),
+                    );
+                }
                 Component::Camera { view, .. } => {
                     if view.followed_target().is_some_and(|id| !live.contains(id)) {
                         return false;

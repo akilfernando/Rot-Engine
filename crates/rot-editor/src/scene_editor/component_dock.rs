@@ -1804,7 +1804,9 @@ impl ComponentWorkspace {
                             egui::vec2(ICON, ROW_HEIGHT),
                             egui::Sense::hover(),
                         );
-                        Icon::for_object(object).paint(
+                        // In Play, by the components it has now.
+                        let shown = self.runtime_rows.changed(index).unwrap_or(object);
+                        Icon::for_object(shown).paint(
                             ui.painter(),
                             icon_rect.center(),
                             egui::Stroke::new(1.2, editor_theme::colors(ui).secondary),

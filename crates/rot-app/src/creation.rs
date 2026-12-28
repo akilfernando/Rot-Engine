@@ -1796,6 +1796,57 @@ mod tests {
         );
     }
 
+    /// What `Object:add_component` lets a script name is what a build
+    /// packages, whether or not the object that names it is drawn.
+    #[test]
+    fn everything_an_added_component_can_name_is_packaged() {
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("kit")).unwrap()).unwrap();
+        scene.materials.insert(
+            "brick".into(),
+            OpaqueMaterial {
+                base_color_texture: Some("brick-image".into()),
+                ..Default::default()
+            },
+        );
+        let rows = [
+            serde_json::json!({"type": "mesh_renderer", "tint": [1, 1, 1, 1], "material": "brick",
+                "geometry": {"type": "imported", "asset": "rock"}}),
+            serde_json::json!({"type": "sprite_renderer", "texture": "logo"}),
+            serde_json::json!({"type": "particle_system", "texture": "smoke"}),
+            serde_json::json!({"type": "tilemap", "texture": "tiles"}),
+            serde_json::json!({"type": "decal", "texture": "crack",
+                "normal_texture": "crack-normal"}),
+            serde_json::json!({"type": "audio_source", "clip": "hum"}),
+        ];
+        for mut part in rows {
+            let id = part["type"].as_str().unwrap().to_owned();
+            part["id"] = format!("{id}-part").into();
+            part["enabled"] = false.into();
+            scene.objects.push(
+                serde_json::from_value(serde_json::json!({"id": id, "name": id, "enabled": false,
+                    "parent": null, "components": [part], "transform": {"translation": [0, 0, 0],
+                        "rotation": [0, 0, 0], "scale": [1, 1, 1]}}))
+                .unwrap(),
+            );
+        }
+        let packaged = DrawDependencies::from_components(&scene).unwrap();
+        let carried = rot_scene::component_edit::CarriedAssets::of(&scene);
+        let role = |ids: &BTreeSet<String>, role| {
+            assert!(!ids.is_empty());
+            for id in ids {
+                assert_eq!(packaged.texture_roles.get(id), Some(&role), "{id}");
+            }
+        };
+        assert_eq!(carried.meshes, packaged.meshes);
+        role(&carried.pictures, TextureRole::BaseColor);
+        role(&carried.normal_maps, TextureRole::Data);
+        role(&["brick-image".into()].into(), TextureRole::BaseColor);
+        assert!(carried.materials.contains("brick"));
+        assert_eq!(carried.sounds, scene.sound_asset_references().assets);
+        assert!(carried.sounds.contains("hum"));
+    }
+
     #[test]
     fn a_lookup_table_is_a_linear_data_dependency() {
         let mut scene =

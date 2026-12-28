@@ -246,7 +246,7 @@ Scripting,Edit a script and see the change without restarting Play,Recompile And
 Scripting,See script errors with the line and open the file there,Console stack trace,Output Log,common,done,Console Open Source and external editor arguments
 Scripting,Pause on a breakpoint and inspect variables,Visual Studio or Rider debugger,Blueprint Debugger,common,done,Window → Script Debugger; scripting.md
 Scripting,Get code completion for the engine API in an external editor,IDE IntelliSense,Visual Studio IntelliSense,common,partial,Lua Completion Files writes .luarc.json and annotations; never loaded in a language server (P5B-150)
-Scripting,Add or remove components while the game runs,AddComponent,Add Component node,advanced,none,P5B-268 planned
+Scripting,Add or remove components while the game runs,AddComponent,Add Component node,advanced,done,Object:add_component and remove_component cover 13 kinds such as Light and Collider (P5B-268)
 Scripting,Write performance-critical code in a compiled language,C# with Burst,C++,advanced,none,Lua only
 Physics,"Dynamic, kinematic and static bodies with mass, damping and gravity",Rigidbody,Simulate Physics,common,done,
 Physics,"Box, sphere, capsule and mesh colliders",Collider components,Simple and complex collision,common,done,
