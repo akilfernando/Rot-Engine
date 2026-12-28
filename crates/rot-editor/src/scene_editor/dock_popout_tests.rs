@@ -65,6 +65,21 @@ struct Windows {
     places: HashMap<egui::ViewportId, egui::Pos2>,
     /// The builder each window was last shown with.
     builders: HashMap<egui::ViewportId, egui::ViewportBuilder>,
+    /// Every command sent to each popped-out window, from any pass.
+    commands: HashMap<egui::ViewportId, Vec<egui::ViewportCommand>>,
+}
+
+impl Windows {
+    fn record(&mut self, output: &egui::FullOutput) {
+        for (id, viewport) in &output.viewport_output {
+            if *id != egui::ViewportId::ROOT {
+                self.commands
+                    .entry(*id)
+                    .or_default()
+                    .extend(viewport.commands.iter().cloned());
+            }
+        }
+    }
 }
 
 /// Size of every popped-out window in the tests.
@@ -125,7 +140,9 @@ fn install(ctx: &egui::Context) -> Rc<RefCell<Windows>> {
             },
         );
         output.textures_delta.clear();
-        shared.borrow_mut().nodes.insert(id, nodes(&output));
+        let mut windows = shared.borrow_mut();
+        windows.record(&output);
+        windows.nodes.insert(id, nodes(&output));
     });
     windows
 }
@@ -157,6 +174,7 @@ fn pass(
         },
     );
     output.textures_delta.clear();
+    windows.borrow_mut().record(&output);
     nodes(&output)
 }
 
@@ -304,7 +322,7 @@ fn closing_the_window_returns_the_pane_to_the_same_parent() {
 }
 
 #[test]
-fn pop_out_is_off_for_scene_game_and_agent() {
+fn pop_out_is_off_for_the_agent_pane() {
     let mut rig = Rig::new();
     let mut editor = rig.editor();
     let windows = install(&rig.ctx);
@@ -314,7 +332,8 @@ fn pop_out_is_off_for_scene_game_and_agent() {
         editor.command(Action::ToggleAgent);
         settle_windows(&mut rig, &mut editor, &windows);
     }
-    let mut kept = vec![Pane::Game];
+    #[allow(unused_mut)]
+    let mut kept: Vec<Pane> = Vec::new();
     #[cfg(any(target_os = "linux", windows))]
     kept.push(Pane::Agent);
     for pane in kept {
@@ -1246,4 +1265,227 @@ fn a_shortcut_goes_to_the_window_that_has_focus() {
     );
     pass(&mut rig, &mut editor, &windows, true, vec![]);
     assert!(matches!(editor.transform_tool.tool, Tool::Scale));
+}
+
+// --- P5B-248: the Game view in its own window --------------------------
+
+/// Logs each Space press it sees and asks for the cursor grab.
+const PROBE: &str = r#"
+return {
+    on_update = function(transform, properties, dt, host)
+        host.set_cursor_locked(true)
+        if host.key_pressed("space") then
+            host.log("space reached the game")
+        end
+    end,
+}
+"#;
+
+/// Main-window passes, unfocused, until `done` or five seconds pass.
+fn until(
+    rig: &mut Rig,
+    editor: &mut ComponentWorkspace,
+    windows: &Rc<RefCell<Windows>>,
+    what: &str,
+    done: impl Fn(&ComponentWorkspace, &Windows) -> bool,
+) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !done(editor, &windows.borrow()) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{what}: {}",
+            editor.runtime.status
+        );
+        unfocused(rig, editor, windows, 1);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+fn grabs(windows: &Windows) -> Vec<egui::CursorGrab> {
+    windows
+        .commands
+        .get(&viewport_id(Pane::Game))
+        .into_iter()
+        .flatten()
+        .filter_map(|command| match command {
+            egui::ViewportCommand::CursorGrab(grab) => Some(*grab),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn play_in_a_popped_out_game_window_takes_its_keys_and_the_pointer_lock_ends_on_stop() {
+    use rot_scene::input::{ActionDefinition, ActionKind, InputKey};
+    let mut rig = Rig::new();
+    std::fs::write(rig.dir.path().join("probe.lua"), PROBE).unwrap();
+    let mut scene =
+        ComponentScene::from_legacy(&rot_scene::Session::new(rot_scene::Scene::demo()).unwrap())
+            .unwrap();
+    scene.actions.insert(
+        "jump".into(),
+        ActionDefinition {
+            set: None,
+            interaction: None,
+            processors: Default::default(),
+            label: None,
+            kind: ActionKind::Button {
+                keys: vec![InputKey::Space],
+                mouse_buttons: vec![],
+                gamepad_buttons: vec![],
+            },
+        },
+    );
+    let holder = scene.objects[0].id.clone();
+    scene.objects[0].components.push(
+        serde_json::from_value(serde_json::json!({
+            "id": "probe-script", "enabled": true, "type": "script", "source_kind": "asset",
+            "binding": {"object_id": holder, "enabled": true, "source_id": "probe",
+                "properties": {}}
+        }))
+        .unwrap(),
+    );
+    let mut editor = rig.editor_with(scene);
+    let mut store = rot_assets::AssetStore::open(rig.dir.path()).unwrap();
+    store.import("probe", "probe.lua").unwrap();
+    editor.assets = Some(store);
+    editor.workspace.prefs.maximize_on_play = true;
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    let scene_tile = parent_of(&editor, Pane::Scene);
+    editor.pop_out(Pane::Game);
+    let game = viewport_id(Pane::Game);
+    windows.borrow_mut().focused.insert(game);
+    unfocused(&mut rig, &mut editor, &windows, 3);
+    assert!(editor.popped.contains(Pane::Game));
+    assert!(!tile_visible(&editor, Pane::Game));
+
+    // Ctrl+P in the Game view's window starts Play there.
+    windows
+        .borrow_mut()
+        .events
+        .insert(game, key(egui::Key::P, ctrl()));
+    until(
+        &mut rig,
+        &mut editor,
+        &windows,
+        "Play and the keyboard lease",
+        |editor, _| editor.runtime.is_playing() && editor.runtime.game_keyboard_focus().is_some(),
+    );
+    assert!(
+        windows.borrow().shown.iter().any(|(id, _)| *id == game),
+        "the Game view draws in its window"
+    );
+    // Maximize on Play leaves the main window's dock as it was.
+    assert!(editor.game_view.maximized.is_none());
+    assert!(tile_visible(&editor, Pane::Scene));
+    assert_eq!(parent_of(&editor, Pane::Scene), scene_tile);
+    assert!(editor
+        .drawn_tree()
+        .is_some_and(|tree| tile_of(tree, Pane::Scene).is_some()));
+
+    // Its keys reach the script, though the main window has no focus.
+    windows
+        .borrow_mut()
+        .events
+        .insert(game, key(egui::Key::Space, egui::Modifiers::NONE));
+    until(
+        &mut rig,
+        &mut editor,
+        &windows,
+        "the script's log",
+        |editor, _| {
+            editor
+                .console
+                .entries()
+                .any(|entry| entry.text.contains("space reached the game"))
+        },
+    );
+    // The script's grab goes to the Game view's window.
+    until(&mut rig, &mut editor, &windows, "the grab", |_, windows| {
+        grabs(windows).contains(&egui::CursorGrab::Locked)
+    });
+    assert!(editor.runtime.input_cursor_locked());
+
+    // Stop from the main window releases it there.
+    editor.command(Action::Play);
+    until(&mut rig, &mut editor, &windows, "Stop", |editor, _| {
+        !editor.runtime.in_play_mode()
+    });
+    until(
+        &mut rig,
+        &mut editor,
+        &windows,
+        "the release",
+        |_, windows| grabs(windows).last() == Some(&egui::CursorGrab::None),
+    );
+    assert!(!editor.runtime.input_cursor_locked());
+    assert!(editor.runtime.game_keyboard_focus().is_none());
+    assert!(editor.popped.contains(Pane::Game), "still in its window");
+}
+
+#[test]
+fn popped_out_scene_and_game_views_come_back_after_a_restart_and_dock_back_on_close() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    let scene_parent = parent_of(&editor, Pane::Scene);
+    let game_parent = parent_of(&editor, Pane::Game);
+    editor.pop_out(Pane::Scene);
+    editor.pop_out(Pane::Game);
+    for _ in 0..45 {
+        pass(&mut rig, &mut editor, &windows, true, vec![]);
+    }
+    assert_eq!(
+        read_layout(&rig)["popped"],
+        serde_json::json!([
+            {"pane": "Scene", "size": [420.0, 600.0]},
+            {"pane": "Game", "size": [420.0, 600.0]},
+        ])
+    );
+    drop(editor);
+
+    let mut reopened = rig.editor();
+    settle_windows(&mut rig, &mut reopened, &windows);
+    let shown: Vec<_> = windows.borrow().shown.iter().map(|(id, _)| *id).collect();
+    assert_eq!(shown, [viewport_id(Pane::Scene), viewport_id(Pane::Game)]);
+    assert!(!tile_visible(&reopened, Pane::Scene));
+    assert!(!tile_visible(&reopened, Pane::Game));
+    assert!(reopened
+        .test_view_rect(rot_render::ViewKey::Scene)
+        .is_some());
+
+    for (pane, parent) in [(Pane::Scene, scene_parent), (Pane::Game, game_parent)] {
+        windows.borrow_mut().close.insert(viewport_id(pane));
+        settle_windows(&mut rig, &mut reopened, &windows);
+        assert!(!reopened.popped.contains(pane), "{pane:?}");
+        assert!(tile_visible(&reopened, pane), "{pane:?}");
+        assert_eq!(parent_of(&reopened, pane), parent, "{pane:?}");
+    }
+    assert!(windows.borrow().shown.is_empty());
+    assert!(!reopened.game_in_own_window(&rig.ctx));
+}
+
+#[test]
+fn without_native_windows_the_scene_and_game_views_pop_out_into_egui_windows() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor_with(cube_and_floor());
+    let windows = install(&rig.ctx);
+    rig.ctx.set_embed_viewports(true);
+    settle_windows(&mut rig, &mut editor, &windows);
+    editor.pop_out(Pane::Scene);
+    editor.pop_out(Pane::Game);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(windows.borrow().shown.is_empty(), "no native window");
+    assert!(!tile_visible(&editor, Pane::Scene));
+    assert!(!tile_visible(&editor, Pane::Game));
+    assert!(editor.pane_drawn(Pane::Scene));
+    // The Scene view draws in its egui window, in the main window.
+    let rect = editor.test_view_rect(rot_render::ViewKey::Scene).unwrap();
+    assert!(
+        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0)).contains_rect(rect)
+    );
+    // The game's input stays with the main window.
+    assert!(!editor.game_in_own_window(&rig.ctx));
 }

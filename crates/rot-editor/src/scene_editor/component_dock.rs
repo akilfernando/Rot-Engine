@@ -1027,7 +1027,10 @@ impl ComponentWorkspace {
         if !ui.input(|input| input.pointer.any_down()) {
             self.flush_layout();
         }
-        self.game_view.finish_canvas_frame(frame_id);
+        // A Game view in its own window finishes its frame there.
+        if !self.game_in_own_window(ui.ctx()) {
+            self.game_view.finish_canvas_frame(frame_id);
+        }
         std::mem::take(&mut self.painted_viewports)
     }
 

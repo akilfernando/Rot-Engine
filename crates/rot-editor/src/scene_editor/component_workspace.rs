@@ -6170,24 +6170,33 @@ impl ComponentWorkspace {
             self.collider_tool.cancel();
         }
         let transform_active = self.viewport_edit_active();
+        // A Game view in its own window takes its input, focus and cursor
+        // grab there, in that window's pass.
+        let game_window = self.game_in_own_window(&ctx);
+        if !game_window {
+            self.runtime.set_input_window(&ctx, false);
+        }
         if blocked
             || asset_dialog
             || self.project_settings.is_some()
             || ctx.input(|input| {
-                !input.focused
+                !game_window
+                    && (!input.focused
+                        || input
+                            .events
+                            .iter()
+                            .any(|event| matches!(event, egui::Event::WindowFocused(false))))
                     || input.key_pressed(egui::Key::Escape)
-                    || input
-                        .events
-                        .iter()
-                        .any(|event| matches!(event, egui::Event::WindowFocused(false)))
             })
         {
             self.runtime.cancel_native_hud_activation();
         }
-        self.runtime.input_begin(
-            &ctx,
-            blocked || asset_dialog || self.project_settings.is_some(),
-        );
+        if !game_window {
+            self.runtime.input_begin(
+                &ctx,
+                blocked || asset_dialog || self.project_settings.is_some(),
+            );
+        }
         if !blocked && !asset_dialog && self.active_console() {
             self.console.search_shortcut(&ctx);
         }

@@ -86,7 +86,7 @@ pub(in crate::scene_editor) struct PoppedInput {
 }
 
 impl PoppedPanes {
-    pub(super) fn contains(&self, pane: Pane) -> bool {
+    pub(in crate::scene_editor::component_workspace) fn contains(&self, pane: Pane) -> bool {
         self.panes.iter().any(|popped| popped.pane == pane)
     }
 
@@ -209,7 +209,6 @@ pub(super) fn read_popped(value: &serde_json::Value) -> (Vec<PoppedPane>, usize)
 /// The Agent pane stays in the main window for now.
 pub(super) fn can_pop_out(pane: Pane) -> bool {
     match pane {
-        Pane::Game => false,
         #[cfg(any(target_os = "linux", windows))]
         Pane::Agent => false,
         _ => true,
@@ -334,6 +333,11 @@ impl ComponentWorkspace {
 
     /// Each popped-out pane's window, drawn during the main window's pass
     /// after the dock. A window not shown in a pass closes.
+    /// The Game view is shown in a window of its own.
+    pub(in crate::scene_editor) fn game_in_own_window(&self, ctx: &egui::Context) -> bool {
+        self.popped.contains(Pane::Game) && !ctx.embed_viewports()
+    }
+
     pub(in crate::scene_editor::component_workspace) fn popped_panes_ui(
         &mut self,
         ctx: &egui::Context,
@@ -406,6 +410,25 @@ impl ComponentWorkspace {
         if pane != Pane::Scene {
             self.hold_asset_drop_released_outside(&ctx);
         }
+        if pane == Pane::Game {
+            // The game's input lease, as the main window's pass does for a
+            // docked Game view: before this window's shortcuts.
+            self.runtime.set_input_window(&ctx, true);
+            let runtime_blocked = blocked || env.asset_dialog || self.project_settings.is_some();
+            if runtime_blocked
+                || ctx.input(|input| {
+                    !input.focused
+                        || input.key_pressed(egui::Key::Escape)
+                        || input
+                            .events
+                            .iter()
+                            .any(|event| matches!(event, egui::Event::WindowFocused(false)))
+                })
+            {
+                self.runtime.cancel_native_hud_activation();
+            }
+            self.runtime.input_begin(&ctx, runtime_blocked);
+        }
         rot_app::rot_set_clipboard_key_routing(&ctx, false);
         crate::focus::track_focus(&ctx);
         if ctx.input(|input| input.viewport().close_requested()) {
@@ -474,6 +497,10 @@ impl ComponentWorkspace {
                     self.draw_popped_pane(ui, pane, env, view);
                 });
             });
+        if pane == Pane::Game {
+            self.game_view
+                .finish_canvas_frame(ctx.cumulative_frame_nr());
+        }
         input.focused |= focused;
         if focused {
             input.focused_pane = Some(pane);
