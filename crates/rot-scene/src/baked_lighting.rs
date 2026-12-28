@@ -1,8 +1,10 @@
-//! Indirect light baked into the vertices of static Mesh Renderers.
+//! Indirect light baked into static Mesh Renderers.
 //!
 //! A scene's `baked_lighting` names one generated `.hdr` texture that holds
 //! one RGB texel per baked vertex, in the units of the surface shader's sky
-//! `irr` term, and where each static renderer's vertices start in it.
+//! `irr` term, and where each static renderer's vertices start in it. After
+//! the vertices come lightmaps: a rectangle of texels for each renderer that
+//! has one, stored row by row from its `offset`.
 use crate::SceneError;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Arc};
@@ -11,6 +13,23 @@ use std::{collections::HashMap, sync::Arc};
 pub const MAX_BAKED_RENDERERS: usize = 65_536;
 /// Most texels one bake holds: a 4096 by 4096 texture.
 pub const MAX_BAKED_TEXELS: u64 = 4096 * 4096;
+/// Most lightmap texels one bake writes: 32 MiB on the GPU.
+pub const MAX_LIGHTMAP_TEXELS: u64 = 4096 * 1024;
+/// Texels per Metre when the scene sets none.
+pub const DEFAULT_TEXELS_PER_METRE: u32 = 8;
+/// The Texels per Metre a scene may set.
+pub const TEXELS_PER_METRE_RANGE: std::ops::RangeInclusive<u32> = 1..=64;
+
+pub fn validate_texels_per_metre(value: Option<u32>) -> Result<(), SceneError> {
+    match value {
+        Some(value) if !TEXELS_PER_METRE_RANGE.contains(&value) => Err(invalid(format!(
+            "lightmap_texels_per_metre must be {} to {}",
+            TEXELS_PER_METRE_RANGE.start(),
+            TEXELS_PER_METRE_RANGE.end()
+        ))),
+        _ => Ok(()),
+    }
+}
 
 /// The scene's baked indirect light.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,8 +40,16 @@ pub struct BakedLighting {
     /// Hex SHA-256 of what the bake read: static transforms, meshes,
     /// materials, lights and sky. A different value means out of date.
     pub inputs: String,
+    /// The lightmap layout version the entries' lightmaps were laid out
+    /// with; 0 when no entry has one.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub layout: u32,
     /// The renderers the texture holds, in texture order.
     pub renderers: Vec<BakedRenderer>,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 /// Where one static Mesh Renderer's vertices are in the texture.
@@ -36,7 +63,25 @@ pub struct BakedRenderer {
     pub vertices: u32,
     /// The texel of its first vertex.
     pub offset: u32,
+    /// Its lightmap, when its mesh has flat charts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lightmap: Option<BakedLightmap>,
 }
+
+/// Where one renderer's lightmap is in the texture.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BakedLightmap {
+    /// The texel of its first row.
+    pub offset: u32,
+    pub width: u32,
+    pub height: u32,
+    /// Texels along each of the mesh's axes, which the layout was made for.
+    pub density: [f32; 3],
+}
+
+// Validated finite.
+impl Eq for BakedLightmap {}
 
 fn invalid(message: impl Into<String>) -> SceneError {
     SceneError::Invalid(message.into())
@@ -78,6 +123,24 @@ impl BakedLighting {
                     renderer.component
                 )));
             }
+            if let Some(map) = &renderer.lightmap {
+                let end = u64::from(map.offset) + u64::from(map.width) * u64::from(map.height);
+                if map.width == 0
+                    || map.height == 0
+                    || map.width > 4096
+                    || map.height > 4096
+                    || end > MAX_BAKED_TEXELS
+                    || !map
+                        .density
+                        .iter()
+                        .all(|value| value.is_finite() && *value > 0.0 && *value <= 1.0e6)
+                {
+                    return Err(invalid(format!(
+                        "baked_lighting lightmap for {} is outside the texture",
+                        renderer.component
+                    )));
+                }
+            }
         }
         Ok(())
     }
@@ -86,7 +149,14 @@ impl BakedLighting {
     pub fn texels(&self) -> u64 {
         self.renderers
             .iter()
-            .map(|renderer| u64::from(renderer.offset) + u64::from(renderer.vertices))
+            .flat_map(|renderer| {
+                let map = renderer.lightmap.map(|map| {
+                    u64::from(map.offset) + u64::from(map.width) * u64::from(map.height)
+                });
+                [u64::from(renderer.offset) + u64::from(renderer.vertices)]
+                    .into_iter()
+                    .chain(map)
+            })
             .max()
             .unwrap_or(0)
     }
@@ -97,6 +167,8 @@ impl BakedLighting {
 pub struct BakedSpan {
     pub offset: u32,
     pub vertices: u32,
+    /// Its lightmap, laid out with [`StaticRows::layout`].
+    pub lightmap: Option<BakedLightmap>,
 }
 
 /// One static Mesh Renderer's draw row.
@@ -110,6 +182,7 @@ pub struct StaticRow {
 #[derive(Debug, PartialEq, Eq)]
 struct StaticTable {
     texture: Option<Arc<str>>,
+    layout: u32,
     rows: Vec<Option<StaticRow>>,
 }
 
@@ -130,6 +203,11 @@ impl StaticRows {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_none()
+    }
+
+    /// The lightmap layout version of the bake's lightmaps.
+    pub fn layout(&self) -> u32 {
+        self.0.as_deref().map_or(0, |table| table.layout)
     }
 
     /// Whether any row has baked light to draw.
@@ -157,6 +235,7 @@ impl StaticRows {
         }
         Self(Some(Arc::new(StaticTable {
             texture: table.texture.clone(),
+            layout: table.layout,
             rows,
         })))
     }
@@ -166,6 +245,7 @@ impl StaticRows {
 pub struct StaticRowsBuilder<'a> {
     entries: HashMap<&'a str, BakedSpan>,
     texture: Option<Arc<str>>,
+    layout: u32,
     rows: Vec<Option<StaticRow>>,
 }
 
@@ -183,6 +263,7 @@ impl<'a> StaticRowsBuilder<'a> {
                                 BakedSpan {
                                     offset: renderer.offset,
                                     vertices: renderer.vertices,
+                                    lightmap: renderer.lightmap,
                                 },
                             )
                         })
@@ -190,6 +271,7 @@ impl<'a> StaticRowsBuilder<'a> {
                 })
                 .unwrap_or_default(),
             texture: baked.map(|baked| Arc::from(baked.texture.as_str())),
+            layout: baked.map_or(0, |baked| baked.layout),
             rows: Vec::new(),
         }
     }
@@ -209,6 +291,7 @@ impl<'a> StaticRowsBuilder<'a> {
         StaticRows((!self.rows.is_empty()).then(|| {
             Arc::new(StaticTable {
                 texture: self.texture,
+                layout: self.layout,
                 rows: self.rows,
             })
         }))
@@ -229,14 +312,17 @@ mod tests {
                     mesh: "builtin:cube".into(),
                     vertices: 24,
                     offset: 0,
+                    lightmap: None,
                 },
                 BakedRenderer {
                     component: "wall-mesh".into(),
                     mesh: "0123456789abcdef".into(),
                     vertices: 8,
                     offset: 24,
+                    lightmap: None,
                 },
             ],
+            layout: 0,
         }
     }
 
@@ -267,7 +353,8 @@ mod tests {
             rows.row(2).unwrap().baked,
             Some(BakedSpan {
                 offset: 24,
-                vertices: 8
+                vertices: 8,
+                lightmap: None,
             })
         );
         let kept = rows.kept(&[2, 1]);
@@ -304,6 +391,7 @@ mod tests {
             mesh: "builtin:cube".into(),
             vertices: 24,
             offset: 32,
+            lightmap: None,
         });
         let plain = scene(None);
         let mut written = Vec::new();
@@ -321,7 +409,8 @@ mod tests {
             rows.row(0).unwrap().baked,
             Some(BakedSpan {
                 offset: 0,
-                vertices: 24
+                vertices: 24,
+                lightmap: None,
             })
         );
         // Only static renderers take their entries; a moving one has none.
@@ -353,5 +442,76 @@ mod tests {
         invalid.inputs.clear();
         assert!(session.set_baked_lighting(undone, Some(invalid)).is_err());
         assert_eq!(session.revision(), undone);
+    }
+
+    #[test]
+    fn baked_lightmaps_validate_count_and_texels_per_metre_is_one_undo_step() {
+        use crate::component_scene::ComponentSession;
+        let mut baked = bake();
+        baked.layout = 1;
+        baked.renderers[1].lightmap = Some(BakedLightmap {
+            offset: 32,
+            width: 10,
+            height: 4,
+            density: [4.0, 0.5, 2.0],
+        });
+        baked.validate().unwrap();
+        assert_eq!(baked.texels(), 72);
+        let written = serde_json::to_string(&baked).unwrap();
+        assert!(
+            written.contains(
+                r#""lightmap":{"offset":32,"width":10,"height":4,"density":[4.0,0.5,2.0]}"#
+            ),
+            "{written}"
+        );
+        assert_eq!(
+            serde_json::from_str::<BakedLighting>(&written).unwrap(),
+            baked
+        );
+        // A bake from before lightmaps reads with none.
+        let old = r#"{"texture":"t","inputs":"0000000000000000000000000000000000000000000000000000000000000000","renderers":[{"component":"c","mesh":"m","vertices":4,"offset":0}]}"#;
+        let old: BakedLighting = serde_json::from_str(old).unwrap();
+        assert_eq!((old.layout, old.renderers[0].lightmap), (0, None));
+        for broken in [
+            BakedLightmap {
+                offset: u32::MAX,
+                width: 10,
+                height: 4,
+                density: [1.0; 3],
+            },
+            BakedLightmap {
+                offset: 0,
+                width: 0,
+                height: 4,
+                density: [1.0; 3],
+            },
+            BakedLightmap {
+                offset: 0,
+                width: 1,
+                height: 4,
+                density: [f32::NAN, 1.0, 1.0],
+            },
+        ] {
+            let mut bad = baked.clone();
+            bad.renderers[0].lightmap = Some(broken);
+            assert!(bad.validate().is_err(), "{broken:?}");
+        }
+
+        let mut session = ComponentSession::new(scene(None)).unwrap();
+        assert_eq!(session.scene().texels_per_metre(), DEFAULT_TEXELS_PER_METRE);
+        assert!(session.set_lightmap_texels_per_metre(0, Some(0)).is_err());
+        assert!(session.set_lightmap_texels_per_metre(0, Some(65)).is_err());
+        let revision = session.set_lightmap_texels_per_metre(0, Some(16)).unwrap();
+        assert_eq!(revision, 1);
+        assert_eq!(session.scene().texels_per_metre(), 16);
+        let mut written = Vec::new();
+        session.scene().write_json(&mut written).unwrap();
+        assert!(String::from_utf8_lossy(&written).contains(r#""lightmap_texels_per_metre": 16"#));
+        let undone = session.undo(revision).unwrap();
+        assert_eq!(session.scene().lightmap_texels_per_metre, None);
+        assert_eq!(
+            session.set_lightmap_texels_per_metre(undone, None).unwrap(),
+            undone
+        );
     }
 }

@@ -374,6 +374,7 @@ enum SceneChange {
     ShadowDistance(Option<f32>),
     Wind(Option<crate::wind::Wind>),
     BakedLighting(Option<crate::baked_lighting::BakedLighting>),
+    LightmapTexelsPerMetre(Option<u32>),
 }
 
 impl SceneChange {
@@ -472,6 +473,10 @@ impl SceneChange {
             Self::BakedLighting(value) => {
                 Self::BakedLighting(std::mem::replace(&mut scene.baked_lighting, value))
             }
+            Self::LightmapTexelsPerMetre(value) => Self::LightmapTexelsPerMetre(std::mem::replace(
+                &mut scene.lightmap_texels_per_metre,
+                value,
+            )),
             Self::Material { id, value } => {
                 let previous = match value {
                     Some(material) => scene.materials.insert(id.clone(), material),
@@ -1158,6 +1163,21 @@ impl ComponentSession {
             return Ok(self.revision);
         }
         self.commit([SceneChange::BakedLighting(baked)])
+    }
+
+    /// Set the lighting bake's Texels per Metre, or None for the default,
+    /// as one reversible authoring edit.
+    pub fn set_lightmap_texels_per_metre(
+        &mut self,
+        expected: u64,
+        value: Option<u32>,
+    ) -> Result<u64, SceneError> {
+        self.check_revision(expected)?;
+        crate::baked_lighting::validate_texels_per_metre(value)?;
+        if value == self.scene.lightmap_texels_per_metre {
+            return Ok(self.revision);
+        }
+        self.commit([SceneChange::LightmapTexelsPerMetre(value)])
     }
 
     /// Sync one already-referenced material in the scene with an updated asset

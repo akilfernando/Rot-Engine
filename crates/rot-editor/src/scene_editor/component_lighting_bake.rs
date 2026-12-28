@@ -58,6 +58,10 @@ struct Traced {
     renderers: Vec<BakedRenderer>,
     inputs: String,
     vertices: usize,
+    /// Lightmap texels, and receiving renderers left per-vertex.
+    texels: u64,
+    per_vertex: usize,
+    texels_per_metre: u32,
     seconds: f64,
 }
 
@@ -119,12 +123,19 @@ pub(super) struct Freshness {
     digests: Arc<Mutex<MeshDigests>>,
     /// Entries already reported, by texture and component.
     warned: BTreeSet<(String, String)>,
+    /// Tools → Bake Lighting shows the bake's size: check even without a
+    /// bake. Set each frame the menu draws.
+    size_wanted: bool,
+    /// The lightmap texels a bake would write, from the check of `checked`.
+    texels: Option<u64>,
 }
 
 struct Checked {
     inputs: String,
     mismatched: Vec<String>,
     stale_volumes: bool,
+    /// The lightmap texels a bake would write now.
+    texels: u64,
 }
 
 /// Whether the scene has a Light Probe Volume with a bake to check.
@@ -181,22 +192,53 @@ fn trace(
         textures,
         &|id| terrains.contains(id),
         &mut digests.lock().unwrap_or_else(PoisonError::into_inner),
+        scene.texels_per_metre(),
     );
     let vertices = collected.receiving_vertices();
     if vertices == 0 {
         return Err(Text::BakeLightingNone.plain().into());
     }
-    total.store(vertices, Ordering::Relaxed);
+    let lightmaps = collected.lightmaps();
+    if lightmaps.texels > rot_scene::baked_lighting::MAX_LIGHTMAP_TEXELS {
+        return Err(too_large(lightmaps.texels));
+    }
+    total.store(collected.work(&lightmaps), Ordering::Relaxed);
     let baked = collected
-        .bake(threads(), cancel, done)
+        .bake(lightmaps, threads(), cancel, done)
         .map_err(|_| Text::BakeLightingCancelled.plain().to_owned())?;
     Ok(Traced {
         hdr: baked.hdr,
         renderers: baked.renderers,
         inputs: baked.inputs,
         vertices: baked.vertices,
+        texels: baked.texels,
+        per_vertex: baked.per_vertex,
+        texels_per_metre: baked.texels_per_metre,
         seconds: start.elapsed().as_secs_f64(),
     })
+}
+
+/// A number with thousands separated by commas.
+pub(super) fn grouped(value: u64) -> String {
+    let digits = value.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+fn too_large(texels: u64) -> String {
+    Text::BakeLightingTooLarge
+        .plain()
+        .replace("{texels}", &grouped(texels))
+        .replace(
+            "{limit}",
+            &grouped(rot_scene::baked_lighting::MAX_LIGHTMAP_TEXELS),
+        )
 }
 
 /// What a bake of `scene` would read now, the stored entries whose meshes
@@ -218,7 +260,9 @@ fn check(
         textures,
         &|id| terrains.contains(id),
         &mut digests,
+        scene.texels_per_metre(),
     );
+    let texels = collected.lightmaps().texels;
     let world = scene.world_matrices().ok()?;
     let stale_volumes = scene.objects.iter().zip(&world).any(|(object, world)| {
         object
@@ -245,6 +289,7 @@ fn check(
                 .collect()
         }),
         stale_volumes,
+        texels,
     };
     drop(collected);
     digests.trim();
@@ -594,6 +639,9 @@ impl ComponentWorkspace {
                         "source": published.source,
                         "renderers": traced.renderers.len(),
                         "vertices": traced.vertices,
+                        "texels_per_metre": traced.texels_per_metre,
+                        "lightmap_texels": traced.texels,
+                        "per_vertex_renderers": traced.per_vertex,
                         "seconds": (traced.seconds * 100.0).round() / 100.0,
                         "changed": revision != pin.revision,
                     }))
@@ -665,10 +713,19 @@ impl ComponentWorkspace {
         if self.session.revision() != pin.revision {
             return Err(fail("stale_revision", Text::BakeLightingChanged.plain()));
         }
+        let lightmaps = traced
+            .renderers
+            .iter()
+            .any(|renderer| renderer.lightmap.is_some());
         let baked = BakedLighting {
             texture: published.id.clone(),
             inputs: traced.inputs.clone(),
             renderers: traced.renderers.clone(),
+            layout: if lightmaps {
+                rot_render::lightmap_layout::LAYOUT_VERSION
+            } else {
+                0
+            },
         };
         let next = self
             .session
@@ -702,7 +759,8 @@ impl ComponentWorkspace {
                 let message = Text::BakeLightingDone
                     .plain()
                     .replace("{renderers}", &traced.renderers.len().to_string())
-                    .replace("{vertices}", &traced.vertices.to_string());
+                    .replace("{texels}", &grouped(traced.texels))
+                    .replace("{per_vertex}", &traced.per_vertex.to_string());
                 self.console
                     .push(Level::Info, Text::BakeLightingSource.plain(), message);
             }
@@ -724,12 +782,14 @@ impl ComponentWorkspace {
     /// scene and asset change. Warn once about entries the renderer drops.
     fn poll_lighting_freshness(&mut self, ctx: &egui::Context) {
         let baked = self.session.scene().baked_lighting.clone();
-        if baked.is_none() && !has_baked_volume(self.session.scene()) {
+        let size_wanted = std::mem::take(&mut self.lighting_freshness.size_wanted);
+        if baked.is_none() && !has_baked_volume(self.session.scene()) && !size_wanted {
             let freshness = &mut self.lighting_freshness;
             freshness.checked = None;
             freshness.out_of_date = false;
             freshness.volumes_out_of_date = false;
             freshness.pending = None;
+            freshness.texels = None;
             return;
         }
         let key = self.freshness_key();
@@ -744,6 +804,7 @@ impl ComponentWorkspace {
                             .as_ref()
                             .is_some_and(|baked| result.inputs != baked.inputs);
                         self.lighting_freshness.volumes_out_of_date = result.stale_volumes;
+                        self.lighting_freshness.texels = Some(result.texels);
                         let texture = baked.as_ref().map_or("", |baked| baked.texture.as_str());
                         for component in result.mismatched {
                             let warned = (texture.to_owned(), component.clone());
@@ -793,6 +854,78 @@ impl ComponentWorkspace {
         } else {
             // Try again on the next change rather than every frame.
             self.lighting_freshness.checked = Some(key);
+        }
+    }
+
+    /// Texels per Metre and the size of the next bake, under Tools → Bake
+    /// Lighting. A changed value is one Undo step when the drag or edit ends.
+    pub(super) fn lighting_bake_settings(&mut self, ui: &mut egui::Ui, blocked: bool) {
+        use rot_scene::baked_lighting::{MAX_LIGHTMAP_TEXELS, TEXELS_PER_METRE_RANGE};
+        self.lighting_freshness.size_wanted = true;
+        let current = self.session.scene().texels_per_metre();
+        let memory = egui::Id::unique("lighting-bake-texels-per-metre-draft");
+        let mut value = ui
+            .data(|data| data.get_temp::<u32>(memory))
+            .unwrap_or(current);
+        let editable = !blocked && self.lighting_bake.is_none() && !self.runtime.in_play_mode();
+        let response = ui
+            .add_enabled_ui(editable, |ui| {
+                ui.horizontal(|ui| {
+                    let label = ui.label(Text::BakeLightingTexelsPerMetre.plain());
+                    ui.add(
+                        egui::DragValue::new(&mut value)
+                            .range(TEXELS_PER_METRE_RANGE)
+                            .speed(0.1),
+                    )
+                    .labelled_by(label.id)
+                    .on_hover_text(Text::BakeLightingTexelsPerMetreTip.plain())
+                })
+                .inner
+            })
+            .inner;
+        if response.changed() {
+            ui.data_mut(|data| data.insert_temp(memory, value));
+        }
+        if response.drag_stopped() || response.lost_focus() {
+            ui.data_mut(|data| data.remove::<u32>(memory));
+            if value != current {
+                self.set_texels_per_metre(value);
+            }
+        }
+        let checked = self.lighting_freshness.checked == Some(self.freshness_key());
+        let size = match self.lighting_freshness.texels.filter(|_| checked) {
+            Some(texels) => Text::BakeLightingSize
+                .plain()
+                .replace("{texels}", &grouped(texels)),
+            None => Text::BakeLightingSizePending.plain().to_owned(),
+        };
+        let tip = Text::BakeLightingSizeTip
+            .plain()
+            .replace("{limit}", &grouped(MAX_LIGHTMAP_TEXELS));
+        let over = self
+            .lighting_freshness
+            .texels
+            .is_some_and(|texels| checked && texels > MAX_LIGHTMAP_TEXELS);
+        if over {
+            crate::ui_kit::status_warning(ui, &size).on_hover_text(tip);
+        } else {
+            ui.weak(size).on_hover_text(tip);
+        }
+    }
+
+    /// Set the scene's Texels per Metre as one Undo step.
+    pub(super) fn set_texels_per_metre(&mut self, value: u32) {
+        let stored =
+            (value != rot_scene::baked_lighting::DEFAULT_TEXELS_PER_METRE).then_some(value);
+        let revision = self.session.revision();
+        match self.session.set_lightmap_texels_per_metre(revision, stored) {
+            Ok(next) if next != revision => {
+                self.session
+                    .label_edit(revision, Text::BakeLightingTexelsPerMetre.plain());
+                self.refresh();
+            }
+            Ok(_) => {}
+            Err(error) => self.error = Some(error.to_string()),
         }
     }
 
@@ -979,6 +1112,9 @@ mod tests {
         assert_eq!(response["ok"], true, "{response}");
         assert_eq!(response["result"]["renderers"], 2);
         assert_eq!(response["result"]["vertices"], 48);
+        assert_eq!(response["result"]["texels_per_metre"], 8);
+        assert_eq!(response["result"]["per_vertex_renderers"], 0);
+        assert!(response["result"]["lightmap_texels"].as_u64().unwrap() > 0);
         let baked = editor.session.scene().baked_lighting.clone().unwrap();
         assert_eq!(baked.texture, response["result"]["texture"]);
         let components: Vec<_> = baked
@@ -987,6 +1123,8 @@ mod tests {
             .map(|r| r.component.as_str())
             .collect();
         assert_eq!(components, ["floor-mesh", "wall-mesh"]);
+        assert_eq!(baked.layout, rot_render::lightmap_layout::LAYOUT_VERSION);
+        assert!(baked.renderers.iter().all(|r| r.lightmap.is_some()));
         assert_eq!(editor.session.revision(), 1);
         assert_eq!(
             editor.session.history_label(true),
@@ -1134,5 +1272,79 @@ mod tests {
             editor.start_lighting_bake(&ctx, None).unwrap_err().0,
             "nothing_static"
         );
+    }
+
+    /// Wait for the check of the current scene, with Tools → Bake Lighting
+    /// open; the size it found.
+    fn size(editor: &mut ComponentWorkspace, ctx: &egui::Context) -> u64 {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            editor.lighting_freshness.size_wanted = true;
+            editor.poll_lighting_freshness(ctx);
+            if editor.lighting_freshness.checked == Some(editor.freshness_key()) {
+                return editor.lighting_freshness.texels.expect("a size");
+            }
+            assert!(Instant::now() < deadline, "the size check did not finish");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn texels_per_metre_sizes_the_bake_marks_it_out_of_date_and_refuses_too_many() {
+        let (_project, mut editor, ctx) = workspace("lighting-texels-");
+        // The size shows before any bake.
+        let at_eight = size(&mut editor, &ctx);
+        assert!(at_eight > 0);
+        editor.set_texels_per_metre(16);
+        assert_eq!(editor.session.scene().lightmap_texels_per_metre, Some(16));
+        assert_eq!(
+            editor.session.history_label(true),
+            Some(Text::BakeLightingTexelsPerMetre.plain())
+        );
+        let at_sixteen = size(&mut editor, &ctx);
+        // Each 1 metre face goes from 8 to 16 texels a side, plus its border.
+        assert!(at_sixteen > at_eight * 2, "{at_sixteen} {at_eight}");
+
+        // A bake at 16 is current; changing the setting puts it out of date.
+        editor.bake_lighting(&ctx);
+        poll(&mut editor, &ctx);
+        assert_eq!(editor.error, None);
+        assert!(fresh(&mut editor, &ctx));
+        editor.set_texels_per_metre(4);
+        assert!(!fresh(&mut editor, &ctx), "a new setting is out of date");
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene().texels_per_metre(), 16);
+        assert!(
+            fresh(&mut editor, &ctx),
+            "Undo restores the setting the bake read"
+        );
+        // The default stores nothing.
+        editor.set_texels_per_metre(8);
+        assert_eq!(editor.session.scene().lightmap_texels_per_metre, None);
+
+        // Two 15 metre slabs at the most texels refuse with the figure.
+        let revision = editor.session.revision();
+        let mut wall = editor.session.scene().objects[1].clone();
+        wall.transform.scale = [15.0, 1.0, 15.0];
+        editor.session.put_object(revision, wall).unwrap();
+        let revision = editor.session.revision();
+        let mut floor = editor.session.scene().objects[0].clone();
+        floor.transform.scale = [15.0, 1.0, 15.0];
+        editor.session.put_object(revision, floor).unwrap();
+        editor.refresh();
+        editor.set_texels_per_metre(64);
+        let texels = size(&mut editor, &ctx);
+        assert!(
+            texels > rot_scene::baked_lighting::MAX_LIGHTMAP_TEXELS,
+            "{texels}"
+        );
+        let revision = editor.session.revision();
+        editor.bake_lighting(&ctx);
+        poll(&mut editor, &ctx);
+        assert_eq!(editor.error, Some(too_large(texels)));
+        assert!(editor.error.as_deref().unwrap().contains(&grouped(texels)));
+        assert_eq!(editor.session.revision(), revision, "nothing is stored");
+        assert_eq!(grouped(4_194_304), "4,194,304");
+        assert_eq!(grouped(512), "512");
     }
 }

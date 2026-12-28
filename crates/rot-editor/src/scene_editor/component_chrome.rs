@@ -338,6 +338,7 @@ impl ComponentWorkspace {
                             self.menu_action(ui, Action::BakeLightProbes);
                             self.menu_action(ui, Action::BakeLighting);
                         });
+                        self.lighting_bake_settings(ui, blocked);
                     }
                 });
                 editor_theme::text_menu(ui, Text::ComponentWindowMenu.plain(), |ui| {

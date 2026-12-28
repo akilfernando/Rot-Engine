@@ -623,8 +623,10 @@ impl LightingGpu {
                     },
                     count: None,
                 },
-                // Baked lighting: the first texel per instance and the values,
-                // read by the vertex stage of static scenery.
+                // Baked lighting: rows per instance and lightmap, read by the
+                // vertex stage of static scenery, and the values, which the
+                // fragment stage also reads to blend lightmap texels: the
+                // eighth storage buffer of that stage, wgpu's default limit.
                 wgpu::BindGroupLayoutEntry {
                     binding: 13,
                     visibility: wgpu::ShaderStages::VERTEX,
@@ -637,7 +639,7 @@ impl LightingGpu {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 14,
-                    visibility: wgpu::ShaderStages::VERTEX,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Storage { read_only: true },
                         has_dynamic_offset: false,

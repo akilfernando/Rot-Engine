@@ -1,10 +1,12 @@
 //! What a lighting bake reads from a scene frame, the hash that tells when
 //! it is out of date, and the texture it writes.
 use crate::bake_lighting::{self, Cancelled, Input, Light, Response, Sky, Spot, Surface};
+use crate::lightmap_layout::{self, Layout};
 use glam::{Mat3, Mat4, Vec3};
 use rot_assets::{Mesh, Texture, TextureFormat};
 use rot_scene::{
-    BakedRenderer, CastShadows, LightKind, Lighting, MaterialResponse, Object, SceneDrawFrame,
+    BakedLightmap, BakedRenderer, CastShadows, LightKind, Lighting, MaterialResponse, Object,
+    SceneDrawFrame,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -110,7 +112,18 @@ pub struct Collected<'a> {
     pieces: Vec<Piece<'a>>,
     lights: Vec<Light>,
     sky: Option<Sky>,
+    texels_per_metre: u32,
     inputs: String,
+}
+
+/// Each receiving piece's lightmap layout, before a bake traces it.
+pub struct Lightmaps {
+    /// One per piece; None for a piece without a lightmap.
+    layouts: Vec<Option<Layout>>,
+    /// Lightmap texels all the layouts hold.
+    pub texels: u64,
+    /// Receiving pieces whose mesh keeps the per-vertex bake only.
+    pub per_vertex: usize,
 }
 
 /// What a finished bake writes.
@@ -126,16 +139,22 @@ pub struct Baked {
     /// Buried vertices moved out, and those that took their neighbours'.
     pub nudged: usize,
     pub rejected: usize,
+    /// Lightmap texels after the vertices.
+    pub texels: u64,
+    /// Receiving renderers whose mesh keeps the per-vertex bake only.
+    pub per_vertex: usize,
+    pub texels_per_metre: u32,
 }
 
-/// Collect the static renderers of a frame. `excluded` names meshes that
-/// never bake, such as terrains.
+/// Collect the static renderers of a frame, to bake at `texels_per_metre`.
+/// `excluded` names meshes that never bake, such as terrains.
 pub fn collect<'a>(
     frame: &'a SceneDrawFrame,
     meshes: &'a BTreeMap<String, Arc<Mesh>>,
     textures: &'a BTreeMap<String, Arc<Texture>>,
     excluded: &dyn Fn(&str) -> bool,
     digests: &mut MeshDigests,
+    texels_per_metre: u32,
 ) -> Collected<'a> {
     let draw = crate::DrawScene::from_frame(frame);
     let scene = draw.scene;
@@ -245,11 +264,12 @@ pub fn collect<'a>(
             image.as_ref(),
         ))
     });
-    let inputs = inputs_hash(&pieces, &lights, sky.as_ref());
+    let inputs = inputs_hash(&pieces, &lights, sky.as_ref(), texels_per_metre);
     Collected {
         pieces,
         lights,
         sky,
+        texels_per_metre,
         inputs,
     }
 }
@@ -307,15 +327,22 @@ fn collect_lights(lighting: &Lighting) -> Vec<Light> {
         .collect()
 }
 
-fn inputs_hash(pieces: &[Piece<'_>], lights: &[Light], sky: Option<&Sky>) -> String {
+fn inputs_hash(
+    pieces: &[Piece<'_>],
+    lights: &[Light],
+    sky: Option<&Sky>,
+    texels_per_metre: u32,
+) -> String {
     let mut hasher = Sha256::new();
     let floats = |hasher: &mut Sha256, values: &[f32]| {
         for value in values {
             hasher.update(value.to_bits().to_le_bytes());
         }
     };
-    hasher.update(b"rot baked lighting 1");
+    hasher.update(b"rot baked lighting 2");
     hasher.update((bake_lighting::RAYS as u32).to_le_bytes());
+    hasher.update(lightmap_layout::LAYOUT_VERSION.to_le_bytes());
+    hasher.update(texels_per_metre.to_le_bytes());
     hasher.update((pieces.len() as u64).to_le_bytes());
     for piece in pieces {
         hasher.update((piece.component.len() as u32).to_le_bytes());
@@ -493,9 +520,44 @@ impl Collected<'_> {
             .collect()
     }
 
-    /// Bake the static renderers and encode the texture.
+    /// Lay out a lightmap for each receiving piece whose mesh has flat
+    /// charts, at the collected Texels per Metre.
+    pub fn lightmaps(&self) -> Lightmaps {
+        let mut texels = 0;
+        let mut per_vertex = 0;
+        let layouts = self
+            .pieces
+            .iter()
+            .map(|piece| {
+                if !piece.receives {
+                    return None;
+                }
+                let density = lightmap_layout::density(piece.matrix, self.texels_per_metre as f32);
+                let layout = lightmap_layout::layout(piece.mesh.as_ref(), density).ok();
+                match &layout {
+                    Some(layout) => texels += layout.texels(),
+                    None => per_vertex += 1,
+                }
+                layout
+            })
+            .collect();
+        Lightmaps {
+            layouts,
+            texels,
+            per_vertex,
+        }
+    }
+
+    /// What [`Self::bake`] counts up to: vertices and lightmap texels.
+    pub fn work(&self, lightmaps: &Lightmaps) -> usize {
+        self.receiving_vertices() + lightmaps.texels as usize
+    }
+
+    /// Bake the static renderers and encode the texture: each receiving
+    /// vertex, then each texel of `lightmaps`.
     pub fn bake(
         &self,
+        lightmaps: Lightmaps,
         threads: NonZeroUsize,
         cancel: &AtomicBool,
         progress: &AtomicUsize,
@@ -505,27 +567,59 @@ impl Collected<'_> {
             lights: self.lights.clone(),
             sky: self.sky,
         };
-        let traced = bake_lighting::trace(&input, threads, cancel, progress)?;
-        let renderers = traced
+        let Lightmaps {
+            layouts,
+            texels,
+            per_vertex,
+        } = lightmaps;
+        let traced =
+            bake_lighting::trace_with_lightmaps(&input, &layouts, threads, cancel, progress)?;
+        drop(input);
+        let vertices: usize = traced
             .spans
             .iter()
-            .map(|&(index, offset)| {
-                let piece = &self.pieces[index];
-                BakedRenderer {
-                    component: piece.component.to_string(),
-                    mesh: piece.digest.to_string(),
-                    vertices: piece.mesh.as_ref().vertices.len() as u32,
-                    offset: offset as u32,
-                }
-            })
-            .collect();
+            .map(|&(index, _)| self.pieces[index].mesh.as_ref().vertices.len())
+            .sum();
+        let renderers =
+            traced
+                .spans
+                .iter()
+                .map(|&(index, offset)| {
+                    let piece = &self.pieces[index];
+                    let lightmap = traced.maps.iter().find(|(map, _)| *map == index).and_then(
+                        |&(_, offset)| {
+                            let layout = layouts[index].as_ref()?;
+                            Some(BakedLightmap {
+                                offset: offset as u32,
+                                width: layout.width,
+                                height: layout.height,
+                                density: lightmap_layout::density(
+                                    piece.matrix,
+                                    self.texels_per_metre as f32,
+                                ),
+                            })
+                        },
+                    );
+                    BakedRenderer {
+                        component: piece.component.to_string(),
+                        mesh: piece.digest.to_string(),
+                        vertices: piece.mesh.as_ref().vertices.len() as u32,
+                        offset: offset as u32,
+                        lightmap,
+                    }
+                })
+                .collect();
+        drop(layouts);
         Ok(Baked {
             hdr: encode_hdr(&traced.values),
             renderers,
             inputs: self.inputs.clone(),
-            vertices: traced.values.len(),
+            vertices,
             nudged: traced.nudged,
             rejected: traced.rejected,
+            texels,
+            per_vertex,
+            texels_per_metre: self.texels_per_metre,
         })
     }
 }

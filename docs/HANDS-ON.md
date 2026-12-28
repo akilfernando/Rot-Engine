@@ -641,11 +641,11 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot
 
 ## U. Beacon Workshop copy (`~/rot-hands-on/beacon-workshop`, open `workshop.scene.json`)
 
-### U1. Lighting and shadows — Nobody has judged baked lighting by eye; Beacon Workshop has two driven Scene view screenshots and the GPU probe compares pixels only (5 min)
-- Open: the copy. Needs an editor installed from main after P5B-202.
-- Do: 1. Look at the room in the Scene view: the corners, the underside of the window divider and the floor beside the furnace window. 2. Enable **Panel Shutter** and read the Scene view. 3. Choose **Tools → Bake Lighting** and wait for it to finish, then **Tools → Bake All Light Probes**. 4. Compare the room, then choose **Edit → Undo** until the shutter is disabled and the stored lighting is back. 5. **Play** and roll the cart into the kiln room.
+### U1. Lighting and shadows — Nobody has judged a per-texel bake of a room by eye for seams, light leaks under walls or blockiness; the probes compare pixels only (6 min)
+- Open: the copy. Needs an editor installed from main after P5B-247.
+- Do: 1. Look at the room in the Scene view from close up: the corners, where each wall meets the floor, the underside of the window divider, the shadow edges on the floor and the floor beside the furnace window. Under **Tools**, read **Texels per Metre** and the size line beside it. 2. Enable **Panel Shutter** and read the Scene view. 3. Choose **Tools → Bake Lighting** and wait for it to finish, then **Tools → Bake All Light Probes**. 4. Compare the room, then choose **Edit → Undo** until the shutter is disabled and the stored lighting is back. 5. **Play** and roll the cart into the kiln room.
 - Works: Corners and the faces against the floor are darker than open faces, and fittings near the furnace window pick up its amber. With the shutter enabled the Scene view says *Baked lighting: Out of date*; after baking the amber is gone. Undo brings the stored lighting back. In Play the room looks as it did in the Scene view and the cart's light matches the room around it.
-- Fault: The room looks blotchy or striped, a wall is black or glows, the out-of-date notice does not appear or does not clear, Undo does not restore the lighting, or Play looks different from the Scene view.
+- Fault: A dark or bright line where two pieces meet or along the edge of a face, light showing under a wall, shadow edges that look like stair steps at the default density, the room looks blotchy or striped, a wall is black or glows, the out-of-date notice does not appear or does not clear, Undo does not restore the lighting, or Play looks different from the Scene view.
 
 ### U2. Lighting and shadows — Nobody has watched the cart warm and dim across the Beacon Workshop kiln room by eye (4 min)
 - Open: the copy, copied again from main after P5B-229 (the sample gained **Kiln Light Probe Volume**), with an editor installed from that main. Use the **Game** tab.
