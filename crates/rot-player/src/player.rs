@@ -1648,11 +1648,9 @@ impl Application for PlayerApp {
             tick: runtime.tick(),
             ..runtime.ui_session().clone()
         };
-        // Fitted Texts size their rectangles before anything is hit.
-        let fitted = frame.ui().and_then(|canvas| {
-            self.ui_painter
-                .fit(ui.ctx(), canvas, frame.ui_fit(), screen)
-        });
+        // Fitted Texts size their rectangles, and followed elements move
+        // over their objects, before anything is hit.
+        let fitted = self.ui_painter.place(ui.ctx(), frame, screen);
         let input = self.ui_navigation.interact(
             ui,
             screen,
@@ -1712,9 +1710,7 @@ impl Application for PlayerApp {
         }
         if let Some(canvas) = frame.ui() {
             let screen = canvas_rect(frame, rect, painter.ctx());
-            let fitted = self
-                .ui_painter
-                .fit(painter.ctx(), canvas, frame.ui_fit(), screen);
+            let fitted = self.ui_painter.place(painter.ctx(), frame, screen);
             self.ui_painter.paint_with_navigation(
                 painter,
                 screen,

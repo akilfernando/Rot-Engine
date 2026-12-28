@@ -18,6 +18,8 @@ pub mod game_fonts;
 mod game_ui;
 pub use game_ui::{CanvasGeometry, CanvasRowGeometry};
 mod game_ui_dropdown_paint;
+mod game_ui_follow;
+pub use game_ui_follow::{follow_on, game_ui_camera};
 mod game_ui_navigation;
 mod game_ui_sliced;
 mod game_ui_text;

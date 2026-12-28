@@ -897,6 +897,22 @@ fn has_visual_writes(writes: &CallbackWrites) -> bool {
         || !writes.cameras.lenses.is_empty()
 }
 
+/// Whether a script's Game UI Follow differs between two override sets.
+fn ui_follow_changed(
+    next: &BTreeMap<String, rot_scene::game_ui::UiOverride>,
+    before: &BTreeMap<String, rot_scene::game_ui::UiOverride>,
+) -> bool {
+    let follows = |map: &BTreeMap<String, rot_scene::game_ui::UiOverride>| {
+        map.iter()
+            .filter(|(_, entry)| entry.follow.is_some())
+            .map(|(id, entry)| (id.clone(), entry.follow.clone()))
+            .collect::<Vec<_>>()
+    };
+    (next.values().any(|entry| entry.follow.is_some())
+        || before.values().any(|entry| entry.follow.is_some()))
+        && follows(next) != follows(before)
+}
+
 /// The overrides after a tick's writes. Without a lookup (no scripts) the
 /// writes come only from Timelines, which checked their components when
 /// Play read them.
@@ -1004,6 +1020,12 @@ fn build_trial_overrides(
             }
             if changes.rich_text.is_some() {
                 entry.rich_text = changes.rich_text;
+            }
+            if changes.clip_children.is_some() {
+                entry.clip_children = changes.clip_children;
+            }
+            if changes.follow.is_some() {
+                entry.follow.clone_from(&changes.follow);
             }
             if let Some(tweens) = changes.tweens {
                 entry.tweens = (tweens.running() > 0).then_some(tweens);
@@ -2115,6 +2137,12 @@ impl Engine {
                                         if let Some(tweens) = &mut entry.tweens {
                                             overrides_changed |= tweens.opacity.take().is_some();
                                         }
+                                    }
+                                    if before.clip_children != after.clip_children {
+                                        overrides_changed |= entry.clip_children.take().is_some();
+                                    }
+                                    if before.follow != after.follow {
+                                        overrides_changed |= entry.follow.take().is_some();
                                     }
                                     if entry.tweens.is_some_and(|tweens| tweens.running() == 0) {
                                         entry.tweens = None;
@@ -6040,9 +6068,11 @@ impl Engine {
                 None
             };
 
-            let mesh_tint_changed = trial_overrides_owned
-                .as_ref()
-                .is_some_and(|next| next.meshes != world.visual_overrides.meshes);
+            // A script's Game UI Follow needs the world positions, as a tint does.
+            let mesh_tint_changed = trial_overrides_owned.as_ref().is_some_and(|next| {
+                next.meshes != world.visual_overrides.meshes
+                    || ui_follow_changed(&next.ui, &world.visual_overrides.ui)
+            });
             let staged_frames =
                 if rebuilt.is_none() && (staged_transforms.is_some() || mesh_tint_changed) {
                     Some(

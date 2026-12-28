@@ -223,6 +223,8 @@ pub struct SceneDrawFrame {
     ui: Option<crate::game_ui::UiFrame>,
     /// Present when a Text in the Canvas sizes its rectangle.
     ui_fit: Option<Arc<crate::game_ui::fit::UiFitPlan>>,
+    /// Present when a Canvas element follows an object this frame.
+    ui_follow: Option<Arc<crate::game_ui::follow::UiFollowFrame>>,
     audio: Option<Arc<crate::component_audio::AudioFrame>>,
     /// What the tick worked out from how sources and the listener moved;
     /// present while a source uses it.
@@ -266,6 +268,7 @@ impl SceneDrawFrame {
             camera_blend: None,
             ui: None,
             ui_fit: None,
+            ui_follow: None,
             audio: None,
             audio_motion: None,
             particles: None,
@@ -298,6 +301,7 @@ impl SceneDrawFrame {
             camera_blend: None,
             ui: None,
             ui_fit: None,
+            ui_follow: None,
             audio: None,
             audio_motion: None,
             particles: None,
@@ -454,6 +458,21 @@ impl SceneDrawFrame {
     /// none when no Text does. See [`crate::game_ui::UiFrame::fit`].
     pub fn ui_fit(&self) -> Option<&Arc<crate::game_ui::fit::UiFitPlan>> {
         self.ui_fit.as_ref()
+    }
+
+    /// Where each element that follows an object has its point in the
+    /// world this frame; none when nothing follows. See
+    /// [`crate::game_ui::follow`].
+    pub fn ui_follow(&self) -> Option<&Arc<crate::game_ui::follow::UiFollowFrame>> {
+        self.ui_follow.as_ref()
+    }
+
+    fn with_ui_follow(
+        mut self,
+        follow: Option<Arc<crate::game_ui::follow::UiFollowFrame>>,
+    ) -> Self {
+        self.ui_follow = follow;
+        self
     }
 
     fn with_ui(
@@ -1260,6 +1279,7 @@ pub struct ComponentDrawPlan {
     light_budget_exceeded: bool,
     ui: Option<Arc<crate::game_ui::UiDrawPlan>>,
     ui_fit: Option<Arc<crate::game_ui::fit::UiFitPlan>>,
+    ui_follow: Option<Arc<crate::game_ui::follow::UiFollowPlan>>,
     audio: Option<crate::component_audio::AudioPlan>,
     /// Authored Sorting Orders; none when every sprite's is 0.
     sprites: Option<Arc<crate::sprite::SpriteFrame>>,
@@ -1853,6 +1873,9 @@ impl ComponentDrawPlan {
             ui_fit: ui
                 .as_ref()
                 .and_then(|plan| crate::game_ui::fit::UiFitPlan::new(scene, plan)),
+            ui_follow: ui.as_ref().and_then(|plan| {
+                crate::game_ui::follow::UiFollowPlan::new(scene, hierarchy, plan).map(Arc::new)
+            }),
             ui,
             audio: crate::component_audio::AudioPlan::new(scene, hierarchy),
             sprites: crate::sprite::SpriteFrame::with_material_orders(
@@ -2429,6 +2452,11 @@ impl ComponentDrawPlan {
             )
             .with_ui(self.ui.as_ref(), self.ui_fit.as_ref())
             .with_ui_overrides(&overrides.ui)
+            .with_ui_follow(
+                self.ui_follow
+                    .as_ref()
+                    .and_then(|plan| plan.frame(world, Some(effective), &overrides.ui)),
+            )
             .with_sprites(self.sprites.clone())
             .with_meshes(&self.meshes),
             world,
@@ -2524,6 +2552,11 @@ impl ComponentDrawPlan {
                     .map(|plan| plan.frame(world, rotations, None)),
             )
             .with_ui(self.ui.as_ref(), self.ui_fit.as_ref())
+            .with_ui_follow(
+                self.ui_follow
+                    .as_ref()
+                    .and_then(|plan| plan.frame(world, None, &BTreeMap::new())),
+            )
             .with_sprites(self.sprites.clone())
             .with_meshes(&self.meshes),
             world,

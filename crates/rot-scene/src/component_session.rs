@@ -1644,6 +1644,11 @@ impl ComponentSession {
                             )
                             .for_each(remap),
                         Component::LookAt(look) => look.target.iter_mut().for_each(remap),
+                        Component::UiRect(rect) => {
+                            if let Some(follow) = &mut rect.follow {
+                                remap(&mut follow.object);
+                            }
+                        }
                         // A copied area shows the copied camera when both
                         // were copied together.
                         Component::CameraArea(area) => {

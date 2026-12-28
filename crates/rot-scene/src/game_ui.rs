@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 #[path = "game_ui_fit.rs"]
 pub mod fit;
+#[path = "game_ui_follow.rs"]
+pub mod follow;
 #[path = "game_ui_rich.rs"]
 pub mod rich;
 
@@ -47,6 +49,10 @@ pub struct UiRect {
     /// viewport.
     #[serde(skip_serializing_if = "is_false")]
     pub clip_children: bool,
+    /// On a top-level element: each frame its anchor point is placed where
+    /// this object appears on screen. Its size and children are unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follow: Option<follow::UiFollow>,
 }
 
 fn is_one(value: &f32) -> bool {
@@ -62,6 +68,7 @@ impl Default for UiRect {
             offset_max: [100.0, 30.0],
             opacity: 1.0,
             clip_children: false,
+            follow: None,
         }
     }
 }
@@ -78,6 +85,9 @@ impl std::fmt::Debug for UiRect {
             .field("opacity", &self.opacity);
         if self.clip_children {
             out.field("clip_children", &self.clip_children);
+        }
+        if let Some(follow) = &self.follow {
+            out.field("follow", follow);
         }
         out.finish()
     }
@@ -1056,19 +1066,26 @@ pub(crate) fn validate_ui(
                 0,
                 canvas_allowed && (1.0..=16384.0).contains(&value.reference_height),
             ),
-            Component::UiRect(value) => (
-                1,
-                (0.0..=1.0).contains(&value.opacity)
-                    && (0..2).all(|axis| {
-                        (0.0..=value.anchor_max[axis]).contains(&value.anchor_min[axis])
-                            && (0.0..=1.0).contains(&value.anchor_max[axis])
-                    })
-                    && value
-                        .offset_min
-                        .iter()
-                        .chain(&value.offset_max)
-                        .all(|v| (-1e6..=1e6).contains(v)),
-            ),
+            Component::UiRect(value) => {
+                if let Some(follow) = &value.follow {
+                    // A missing object is not refused: the element hides,
+                    // as it does when its object is destroyed in Play.
+                    follow.validate(&item.id)?;
+                }
+                (
+                    1,
+                    (0.0..=1.0).contains(&value.opacity)
+                        && (0..2).all(|axis| {
+                            (0.0..=value.anchor_max[axis]).contains(&value.anchor_min[axis])
+                                && (0.0..=1.0).contains(&value.anchor_max[axis])
+                        })
+                        && value
+                            .offset_min
+                            .iter()
+                            .chain(&value.offset_max)
+                            .all(|v| (-1e6..=1e6).contains(v)),
+                )
+            }
             Component::UiText(value) => (2, value.is_valid()),
             Component::UiImage(value) => {
                 if let Some(id) = &value.texture {
@@ -1213,6 +1230,9 @@ pub struct UiOverride {
     pub rich_text: Option<bool>,
     /// A Rect Transform's Clip Children, from `set_clip_children`.
     pub clip_children: Option<bool>,
+    /// A Rect Transform's Follow from `set_follow`; `Some(None)` after
+    /// `clear_follow`.
+    pub follow: Option<Option<follow::UiFollow>>,
 }
 
 #[derive(Clone, Debug)]
