@@ -1443,6 +1443,8 @@ pub(super) struct Module {
     /// `on_load(transform, properties, data, host)`: what `on_save`
     /// returned, handed back by `host.save.restore`.
     on_load: Option<Function>,
+    /// `on_save_edited(slot, host)`: a save's check value did not match.
+    pub(super) on_save_edited: Option<Function>,
     pub(super) host: Table,
     pub(super) props: Table,
     /// What other scripts reach through `Script:call` and `Script.properties`.
@@ -1929,6 +1931,8 @@ pub(super) struct EventBus {
     dispatched_this_tick: usize,
     /// `host.commands` handlers, which go with their script as listeners do.
     pub(super) commands: crate::component_runtime::component_commands::Registry,
+    /// The `host.save.on_upgrade` function, which goes the same way.
+    pub(super) save_upgrade: crate::save_upgrade::Registered,
 }
 
 impl EventBus {
@@ -1951,6 +1955,7 @@ impl EventBus {
     pub(super) fn merge_from(&mut self, trial: Self) {
         self.next_id = self.next_id.max(trial.next_id);
         self.commands.merge_from(trial.commands);
+        self.save_upgrade.merge_from(trial.save_upgrade);
         for (name, subs) in trial.subscriptions {
             self.total += subs.len();
             self.subscriptions.entry(name).or_default().extend(subs);
@@ -2009,6 +2014,7 @@ impl EventBus {
 
     pub(super) fn prune_module(&mut self, module_index: usize) {
         self.commands.prune_module(module_index);
+        self.save_upgrade.prune_module(module_index);
         self.subscriptions.retain(|_, list| {
             let before = list.len();
             list.retain(|item| item.module_index != module_index);
@@ -6869,6 +6875,7 @@ impl Engine {
             let on_carry: Option<Function> = module.raw_get("on_carry")?;
             let on_save: Option<Function> = module.raw_get("on_save")?;
             let on_load: Option<Function> = module.raw_get("on_load")?;
+            let on_save_edited: Option<Function> = module.raw_get("on_save_edited")?;
             let functions = script_calls::offered_functions(&self.lua, module)?;
             if start.is_none()
                 && on_enable.is_none()
@@ -6890,6 +6897,7 @@ impl Engine {
                 && on_carry.is_none()
                 && on_save.is_none()
                 && on_load.is_none()
+                && on_save_edited.is_none()
                 && functions.is_none()
             {
                 return Ok(None);
@@ -6930,6 +6938,7 @@ impl Engine {
                 on_late_update,
                 on_carry,
                 on_load,
+                on_save_edited,
                 host,
                 props,
                 call,

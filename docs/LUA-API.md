@@ -85,6 +85,7 @@ Return a table with at least one callback or a `functions` table of functions ot
 | `on_particle_hit(transform, properties, hit, host)` | Runs on scripts on a Particle System's object for each hit of one of its particles on a solid collider. `hit` is `{position, normal, object, object_id}`. See [Particle System](#particle-system). |
 | `on_save()` | Runs when `host.save.objects` saves this script's object; returns a table to save, or nil. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
 | `on_load(transform, properties, data, host)` | Runs at the start of the tick after `host.save.restore` with the table `on_save` returned. |
+| `on_save_edited(slot, host)` | Runs once for a save slot whose file was changed outside the game. See [Noticing edited saves](#noticing-edited-saves). |
 
 `on_late_update` is Unity's `LateUpdate`. In it, `Object.transform`,
 `Object.world_transform` and `host.self` read the local poses that
@@ -763,6 +764,10 @@ survive restarting the game.
 | `host.save.slots()` | Return existing slot names in sorted order. |
 | `host.save.objects(key, objects)` | Stage the state of a list of objects, or of every object with a tag when `objects` is text, under `key`. Returns how many it saved. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
 | `host.save.restore(key)` | Put back the objects saved under `key`. Returns `false` when nothing is saved there. |
+| `host.save.on_upgrade(fn)` | Register `fn(slot, from_version)` to update saves from an older Save Version. See [Upgrading old saves](#upgrading-old-saves). |
+| `host.save.version(slot?)` | The Save Version a slot is at: the number in its file, or the project's for a new or upgraded slot. The default slot when no name is given. |
+| `host.save.flush()` | Wait up to 5 seconds until everything earlier ticks saved is on disk, and return whether it is. Changes made in this tick are not included. Returns `true` without save files, as in a Play Check. |
+| `host.save.edited(slot?)` | Whether a slot's file was changed outside the game, while **Notice Edited Saves** is on. See [Noticing edited saves](#noticing-edited-saves). |
 
 Values can be booleans, finite numbers, UTF-8 strings, or plain nested
 tables. Each table uses either string keys or consecutive integer keys
@@ -770,10 +775,125 @@ starting at 1. Slot names use 1–64 ASCII letters, digits, hyphens or
 underscores. Names are case-insensitive and OS device names are reserved.
 Each slot can hold up to 16 MiB of serialized data.
 
-A callback can read its staged changes immediately. Accepted changes are
-written at the end of the tick and on quit. The engine reserves
+A callback can read its staged changes immediately. Accepted changes go
+to a writer thread at the end of the tick, so a large save on a slow disk
+does not hold the game up. A slot changed again before it is written is
+written once, with the latest contents. Quitting, stopping Play and loading
+another scene wait until everything is written. `host.save.flush()` waits
+too, for what earlier ticks saved: call it on a later tick than the change,
+for example before telling the player it is safe to switch off. It waits at
+most 5 seconds and returns whether all of it is on disk. Do not let the
+game's rules depend on the answer, since it comes from the disk. A write
+that fails is reported in the Console and tried again. The engine reserves
 `rot.settings` in the default slot for input binding overrides and mixer
 gains. Editor Play keeps its own save data under the project.
+
+### Upgrading old saves
+
+**Edit → Project Settings → Player → Save Version** is a whole number
+that starts at 1. Each slot records the number of the game that wrote it,
+and a save from before the setting existed counts as 1. When a new
+release stores its progress differently, raise the number and register a
+function that updates what is there:
+
+```lua
+local Progress = {}
+
+function Progress.on_start(transform, properties, host)
+    host.save.on_upgrade(function(slot, from_version)
+        local save = host.save.slot(slot)
+        if from_version < 2 then
+            -- Version 1 kept the best time in seconds.
+            local seconds = save.get("best_time")
+            if seconds then
+                save.set("best_time_ms", math.floor(seconds * 1000))
+            end
+            save.delete("best_time")
+        end
+        if from_version < 3 then
+            save.set("coins", save.get("coins", 0))
+        end
+    end)
+end
+
+return Progress
+```
+
+The function runs in the tick that first reads or changes an older slot,
+inside that `get`, `set`, `delete`, `objects` or `restore` call, as the
+script that registered it. It uses the ordinary calls on the slot, which
+do not start it again. When it returns, the slot is at the project's
+version and is written with that tick, so it runs once for each slot. The
+file from before the upgrade is kept as the slot's `.json.bak` until the
+next write. The same file always gives the same result, since the
+function is part of the tick.
+
+- Register it in `on_start` of a script that starts before anything reads
+  a save. The latest function registered counts, and it goes with its
+  script, so every scene that may be the first to read a slot needs it.
+- An error takes back everything the function saved and is raised from
+  the call that read the slot. The file stays as it was and the Console
+  says so. Like any script error it stops the game unless the script
+  catches it with `pcall`; the next read, or the next run, tries again.
+- An older slot read with no function registered keeps its number, and
+  the Console says so once.
+- A slot from a higher version is read as it is, and the function is not
+  called. `host.save.version(slot)` returns its number, so a game can
+  refuse to go on. A change the game makes keeps that number.
+- `host.save.clear()` needs no upgrade: the slot starts again at the
+  project's version. `host.save.slots()` and engine settings such as bus
+  volumes do not upgrade a slot either.
+- Objects saved with `host.save.objects` have a version of their own,
+  which this leaves alone.
+- Play Checks and recorded checks run without save files, so nothing in
+  them is old and `host.save.version()` returns 1. In a network session
+  each game upgrades its own saves, and nothing about them is sent.
+
+A slot at Save Version 1 is written exactly as before the setting
+existed. A slot above 1 is written in a newer file format. A game or
+editor from before the setting treats such a file as damaged: it opens the
+`.json.bak` if that is still in the old format, and otherwise starts empty
+and sets the file aside.
+
+### Noticing edited saves
+
+Turn on **Notice Edited Saves** in **Edit → Project Settings → Player**
+and each write adds a check value over the slot's data. When a slot's
+file no longer matches its check value, the slot still loads as it is,
+`host.save.edited(slot)` returns true for the rest of the run, and each
+script that defines `on_save_edited(slot, host)` is called once at the
+start of the next tick:
+
+```lua
+function Progress.on_save_edited(slot, host)
+    host.log("Someone changed the " .. slot .. " save")
+    host.save.slot(slot).set("ranked", false)
+end
+```
+
+This notices casual edits and is not security. The key ships inside the
+game, so a determined player can work out the check value, and removing
+the check value from the file passes as a save made without one. Never
+trust a save for anything that affects other players.
+
+- **Save Key** is optional text mixed into the key along with the game's
+  name, which is the project folder's name. Changing the key, or renaming
+  the folder and carrying the saves over, makes every older save count as
+  edited, so choose it before the first release.
+- A file with no check value is not edited. The next write adds one.
+- The next write by the game makes a file that matches again, so the next
+  run is not told. To remember an edit, save a value of your own, as
+  above.
+- The callback goes to active scripts on enabled objects, once for each
+  slot in a run, also across scene loads. If no script in the scene
+  defines it, it waits for a scene that has one. The default slot is read
+  when the game starts, since it holds the engine's settings; a named slot
+  is read when a script first uses it.
+- Editor Play does the same with its own saves. Without save files, as in
+  a Play Check, nothing is edited.
+
+A slot with a check value is written in the newer file format described
+above, even at Save Version 1.
 
 ### Saving the objects in a level
 
@@ -1231,6 +1351,10 @@ load return every renderer to its saved material.
 | `host.save.slots()` | Return a sorted array of save slot names. |
 | `host.save.objects(key, objects)` | Stage the state of a list of objects, or of every object with a tag, under `key`. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
 | `host.save.restore(key)` | Put the objects saved under `key` back; `false` when nothing is saved there. |
+| `host.save.on_upgrade(fn)` | Register `fn(slot, from_version)`, which updates a slot from an older Save Version before its first use. See [Upgrading old saves](#upgrading-old-saves). |
+| `host.save.version(slot?)` | The Save Version a slot is at. |
+| `host.save.flush()` | Wait up to 5 seconds for what earlier ticks saved to be on disk; `false` when some of it is not. |
+| `host.save.edited(slot?)` | Whether a slot's file was changed outside the game. See [Noticing edited saves](#noticing-edited-saves). |
 
 Keys and strings must be UTF-8. Save values can contain booleans, finite
 numbers, strings, and nested plain tables. Use string keys for records or

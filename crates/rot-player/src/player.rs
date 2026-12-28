@@ -606,6 +606,8 @@ impl PlayerApp {
             .run_epoch
             .checked_add(1)
             .ok_or("Runtime identity exhausted")?;
+        // The old scene's saves are on disk before the new one starts.
+        self.finish_saves();
         let mut candidate =
             Self::with_content(target.title, target.prepared, target.content, self.fixed_dt)?;
         candidate.save_publication = SavePublication::Candidate;
@@ -687,7 +689,7 @@ impl PlayerApp {
         self.save_publication = SavePublication::Discard;
         candidate.save_publication = SavePublication::Accepted;
         *self = candidate;
-        self.flush_saves();
+        self.queue_saves();
         Ok(())
     }
 
@@ -1256,16 +1258,22 @@ impl PlayerApp {
             .inspect_err(|_| self.save_publication = SavePublication::Discard)
     }
 
-    fn flush_saves(&self) {
+    /// Hand an accepted tick's saves to the writer thread.
+    fn queue_saves(&self) {
         if self.save_publication == SavePublication::Accepted {
             if let Some(runtime) = &self.runtime {
-                for warning in runtime.flush_saves() {
-                    eprintln!("[Save] {warning}");
-                    crate::log_file::line(
-                        crate::log_file::Level::Warning,
-                        &format!("[Save] {warning}"),
-                    );
-                }
+                runtime.queue_saves().into_iter().for_each(warn_save);
+            }
+        }
+    }
+
+    /// Wait until every accepted save is written.
+    fn finish_saves(&self) {
+        if let Some(runtime) = &self.runtime {
+            if self.save_publication == SavePublication::Accepted {
+                runtime.finish_saves(warn_save);
+            } else {
+                runtime.settle_saves(warn_save);
             }
         }
     }
@@ -1278,9 +1286,17 @@ impl PlayerApp {
                 eprintln!("{error}");
                 crate::log_file::line(crate::log_file::Level::Error, &error.to_string());
             }
-            self.flush_saves();
         }
+        self.finish_saves();
     }
+}
+
+fn warn_save(warning: String) {
+    eprintln!("[Save] {warning}");
+    crate::log_file::line(
+        crate::log_file::Level::Warning,
+        &format!("[Save] {warning}"),
+    );
 }
 
 impl Drop for PlayerApp {
@@ -1335,8 +1351,8 @@ impl Application for PlayerApp {
         if let Some(runtime) = &mut self.runtime {
             runtime.remember_window(change);
         }
-        // Outside a tick, so written now rather than with the next tick.
-        self.flush_saves();
+        // Outside a tick, so handed over now rather than with the next tick.
+        self.queue_saves();
     }
 
     fn set_window_state(&mut self, state: rot_scene::window_settings::WindowState) {
@@ -1527,7 +1543,7 @@ impl Application for PlayerApp {
         if self.save_publication != SavePublication::Candidate {
             self.save_publication = SavePublication::Accepted;
         }
-        self.flush_saves();
+        self.queue_saves();
         Ok(())
     }
 
@@ -1559,7 +1575,7 @@ impl Application for PlayerApp {
             net.apply(commands);
         }
         let runtime = self.runtime.as_ref().expect("checked above");
-        self.flush_saves();
+        self.queue_saves();
         self.audio
             .frame(runtime.draw_frame(), std::time::Instant::now());
         self.audio.set_mixer(
