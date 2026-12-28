@@ -6,6 +6,8 @@
 //! to scripts. The choice lasts for the session and writes nothing to the
 //! project, the table or the play save.
 use super::*;
+use rot_scene::game_ui::UiFrame;
+use rot_scene::input::{ActionPrompts, InputDevice, SessionBindings};
 use rot_scene::localization::pseudo;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -149,6 +151,23 @@ impl ComponentWorkspace {
                 frame.set_ui_strings((&strings, &language));
             }
         }
+        if let Some(prompts) = frame.ui().map(|canvas| self.preview_prompts(canvas)) {
+            frame.set_ui_prompts(&prompts);
+        }
+    }
+
+    /// What a stopped Canvas's `{action:jump}` places show: the authored
+    /// bindings on the keyboard and mouse, as Play starts.
+    pub(in crate::scene_editor) fn preview_prompts(&self, canvas: &UiFrame) -> Arc<ActionPrompts> {
+        if !canvas.has_prompts() {
+            return Arc::default();
+        }
+        Arc::new(ActionPrompts::new(
+            &SessionBindings::new(self.input_action_map.clone()),
+            InputDevice::Keyboard,
+            self.runtime.input_settings().gamepad_labels,
+            &|key| canvas.strings.get(key).cloned(),
+        ))
     }
 }
 

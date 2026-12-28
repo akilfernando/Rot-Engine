@@ -109,6 +109,32 @@ Localization**. The table, the starting and fallback languages, switching
 language from a script, plurals and fonts for other scripts are on the
 [Translate the game](localization.md) page.
 
+## Show the button to press
+
+Type `{action:jump}` in a Text, with an Input Action's ID in place of
+`jump`, to show what the player presses for it. `Press {action:jump} to
+jump` reads `Press Space to jump`, and `Press South to jump` from the moment
+the player picks up a gamepad. It changes back when they touch the keyboard
+or mouse, and it follows a control the player rebinds. No script is needed.
+
+- It works in a **Localization Key**'s string too, so each language puts the
+  place where its grammar wants it, and in **Rich Text**:
+  `<b>{action:jump}</b>`. A Text with **Fit Width** or **Fit Height**
+  resizes with the name.
+- An action with several controls on the device shows the first one. An axis
+  shows its keys, such as `W/A/S/D`, or its stick.
+- The place must be typed exactly so, with no spaces. One that names no
+  Input Action shows as typed, and **Check** in **Edit → Project Settings… →
+  Localization** lists it.
+- To show the characters `{action:jump}` themselves, type
+  `\{action:jump\}`.
+- While stopped, the Game view shows the keyboard and mouse names.
+
+**Gamepad Labels** in **Edit → Project Settings… → Input Actions** names
+gamepad buttons the way one maker does. See
+[Set up input](input.md#show-the-control-for-the-device-in-use) for the names,
+translating them and the device in use.
+
 ## Let the player type
 
 Choose **Object → UI → Input Field** for a name, a seed or a search box.
@@ -362,6 +388,8 @@ view's language to German to see its button grow with its longer label.
 - Scrolling has no inertia or overscroll. Below 6 units of trailing
   padding the scroll bar covers the children; the Inspector warns.
 - A script cannot turn every Toggle of a group off.
+- `{action:jump}` is filled in a Text only, not in a Dropdown's options or an
+  Input Field's placeholder, and shows a name, not a picture of the button.
 - A Dropdown chooses one option; there is no multiple choice, search or
   images in the list.
 - A Sliced Image does not tile its edges or middle, and has no pixels-per-

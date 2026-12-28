@@ -50,6 +50,9 @@ impl Engine {
                 }),
                 UiInput::Menu => runtime.ui_session.menu_enabled,
                 UiInput::BindingChange => devices.binding_change.is_some(),
+                UiInput::DeviceChange => devices
+                    .device
+                    .is_some_and(|device| device != runtime.input_device()),
                 UiInput::CancelCapture => true,
             };
         if !accepted {
@@ -112,7 +115,7 @@ pub(super) fn invoke(
             ("ui_scrolled", Some(owner.as_str()))
         }
         UiInput::Menu => ("ui_menu", None),
-        UiInput::BindingChange => return Ok(()),
+        UiInput::BindingChange | UiInput::DeviceChange => return Ok(()),
         UiInput::CancelCapture => ("binding_capture_cancelled", None),
     };
     // The changed control first, then each toggle its group switched off:

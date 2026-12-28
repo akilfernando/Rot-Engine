@@ -74,12 +74,16 @@ pub const AXIS_CAPTURE_THRESHOLD: f32 = 0.55;
 #[serde(default, deny_unknown_fields)]
 pub struct InputSettings {
     pub gamepad_dead_zone: f32,
+    /// The names prompts use for gamepad buttons.
+    #[serde(skip_serializing_if = "super::GamepadLabels::is_default")]
+    pub gamepad_labels: super::GamepadLabels,
 }
 
 impl Default for InputSettings {
     fn default() -> Self {
         Self {
             gamepad_dead_zone: 0.15,
+            gamepad_labels: super::GamepadLabels::Neutral,
         }
     }
 }

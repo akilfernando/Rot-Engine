@@ -250,6 +250,7 @@ impl NativeActionInput {
             egui_winit::rot_modifier_events(ctx).to_vec(),
             crate::game_ui_navigation::text_captured(ctx),
         );
+        let menu = crate::game_ui_device::take(ctx);
         ctx.input(|input| {
             let grabbed = std::mem::take(&mut self.grabbed_events);
             let mut grabbed_events = grabbed.iter().peekable();
@@ -268,7 +269,7 @@ impl NativeActionInput {
                     merged.extend(event);
                 }
             }
-            let frame = if grabbed.is_empty() {
+            let mut frame = if grabbed.is_empty() {
                 self.events(
                     input.events.iter(),
                     &modifiers,
@@ -287,6 +288,7 @@ impl NativeActionInput {
             };
             self.grabbed_events = grabbed;
             self.grabbed_events.clear();
+            frame.menu = menu;
             frame
         })
     }

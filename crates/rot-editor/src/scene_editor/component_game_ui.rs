@@ -679,7 +679,7 @@ pub(in crate::scene_editor) fn text_fields(ui: &mut egui::Ui, value: &mut UiText
                 .desired_width(width)
         })
         .labelled_by(label)
-        .on_hover_text(Text::UiCaption.plain());
+        .on_hover_text(Text::UiCaptionHint.plain());
     });
     ui_kit::property_row_with_label(ui, Text::UiLocalizationKey.plain(), |ui, label| {
         let width = ui.available_width();

@@ -566,6 +566,11 @@ impl Runtime {
         self.gamepad_connected = connected;
     }
 
+    /// The device the player last used, as the last accepted tick saw it.
+    pub fn input_device(&self) -> rot_scene::input::InputDevice {
+        self.scene_flow.input_device()
+    }
+
     pub fn cursor_settings(&self) -> CursorSettings {
         self.cursor
     }
@@ -2506,9 +2511,13 @@ pub(crate) fn action_button_in(
         Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis2d, not a button; read it with host.axis2d"
         ))),
-        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_) | ActionValue::Commands { .. }) => {
-            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
-        }
+        None
+        | Some(
+            ActionValue::Keys(_)
+            | ActionValue::Pads(_)
+            | ActionValue::Commands { .. }
+            | ActionValue::Device { .. },
+        ) => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
     }
 }
 
@@ -2562,9 +2571,13 @@ pub(crate) fn action_axis2d_in(
         Some(ActionValue::Axis1d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis1d, not an axis2d; read it with host.axis"
         ))),
-        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_) | ActionValue::Commands { .. }) => {
-            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
-        }
+        None
+        | Some(
+            ActionValue::Keys(_)
+            | ActionValue::Pads(_)
+            | ActionValue::Commands { .. }
+            | ActionValue::Device { .. },
+        ) => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
     }
 }
 
@@ -2589,9 +2602,13 @@ pub(crate) fn action_axis_in(
         Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis2d, not an axis1d; read it with host.axis2d"
         ))),
-        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_) | ActionValue::Commands { .. }) => {
-            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
-        }
+        None
+        | Some(
+            ActionValue::Keys(_)
+            | ActionValue::Pads(_)
+            | ActionValue::Commands { .. }
+            | ActionValue::Device { .. },
+        ) => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
     }
 }
 fn transform_table(lua: &Lua, transform: &Transform) -> mlua::Result<Table> {

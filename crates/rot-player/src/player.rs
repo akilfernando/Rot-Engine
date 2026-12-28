@@ -39,6 +39,8 @@ mod decal_sample_tests;
 mod force_volume_sample_tests;
 mod hud_controls;
 #[cfg(test)]
+mod input_device_tests;
+#[cfg(test)]
 mod input_modes_sample_tests;
 mod kept;
 #[cfg(test)]
@@ -1019,6 +1021,7 @@ impl PlayerApp {
                                 ActionValue::Keys(keys) => keys.describe(),
                                 ActionValue::Pads(pads) => pads.describe(),
                                 ActionValue::Commands { lines } => lines.join(" · "),
+                                ActionValue::Device { device } => device.id().to_owned(),
                             };
                             ui.label(text);
                         }
@@ -1457,7 +1460,8 @@ impl Application for PlayerApp {
             let mut session = SceneSession::new(entries, file)
                 .with_audio_settings(self.audio_settings.clone())
                 .with_physics_settings(self.physics_settings.clone())
-                .with_game_variables(&self.game_variables);
+                .with_game_variables(&self.game_variables)
+                .with_gamepad_labels(self.input_settings.gamepad_labels);
             if let Some(table) = &self.string_table {
                 session = session.with_string_table(table.clone()).with_localization(
                     &self.localization,
@@ -1669,6 +1673,7 @@ impl Application for PlayerApp {
                     binding_change: None,
                     mouse_motion: [0.0; 3],
                     game_screen: self.game_screen,
+                    device: None,
                 },
             )?;
         }
@@ -1792,6 +1797,26 @@ impl Application for PlayerApp {
             let devices = self.action_keys.take_devices();
             if devices.binding_change.is_some() {
                 self.dispatch_game_ui(rot_scene::game_ui::UiInput::BindingChange, devices)?;
+            }
+        }
+        // Prompts in a paused menu follow the player too; a game that ticks
+        // reads the device from its next frame.
+        if self.game_ui_session().is_some_and(|ui| ui.paused) {
+            let device = self.action_keys.input_device();
+            if self
+                .runtime
+                .as_ref()
+                .is_some_and(|runtime| runtime.input_device() != device)
+            {
+                self.dispatch_game_ui(
+                    rot_scene::game_ui::UiInput::DeviceChange,
+                    rot_scene::input::InputDevices {
+                        gamepad_connected: self.gamepad_connected,
+                        game_screen: self.game_screen,
+                        device: Some(device),
+                        ..Default::default()
+                    },
+                )?;
             }
         }
         Ok(())

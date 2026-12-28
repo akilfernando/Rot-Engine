@@ -823,6 +823,8 @@ mod component_ui;
 mod component_animation_events;
 #[path = "component_commands.rs"]
 pub(crate) mod component_commands;
+#[path = "component_input_device.rs"]
+pub(crate) mod component_input_device;
 #[path = "component_net_messages.rs"]
 mod component_net_messages;
 #[path = "component_object_loads.rs"]
@@ -2742,9 +2744,7 @@ impl Engine {
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
         world_mut.publish_fade(&mut runtime.draw_frame);
-        runtime
-            .draw_frame
-            .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.publish_ui_text();
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
@@ -2926,7 +2926,8 @@ impl Engine {
                 .with_devices(
                     Arc::clone(&runtime.input_bindings),
                     runtime.gamepad_connected,
-                ),
+                )
+                .with_input_device(runtime.input_device()),
         );
         self.begin()?;
         self.begin_debug(
@@ -3300,9 +3301,7 @@ impl Engine {
             .as_ref()
             .expect("component reload")
             .publish_fade(&mut runtime.draw_frame);
-        runtime
-            .draw_frame
-            .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.publish_ui_text();
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         if let Some(commit_revision) = next_effect_commit {
             let commands = runtime.source_audio.commit(
@@ -3331,9 +3330,7 @@ impl Engine {
         }
         runtime.scene_flow.commit(scene_writes);
         // A language set in this pass shows in the frame it produced.
-        runtime
-            .draw_frame
-            .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.publish_ui_text();
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         globals.commit(staged_globals);
         Ok(true)
@@ -3666,7 +3663,8 @@ impl Engine {
                             &error.to_string(),
                         )
                     })?
-                    .with_devices(Arc::clone(&input_bindings), gamepad_connected),
+                    .with_devices(Arc::clone(&input_bindings), gamepad_connected)
+                    .with_input_device(scene_flow.input_device()),
             );
             self.begin()?;
             self.begin_debug(0, 0, 0, 0, true);
@@ -4346,9 +4344,7 @@ impl Engine {
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
             world.publish_fade(&mut runtime.draw_frame);
-            runtime
-                .draw_frame
-                .set_ui_strings(runtime.scene_flow.ui_strings());
+            runtime.publish_ui_text();
             runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         }
         // A kept source whose clip this scene lacks stops, with a warning.
@@ -4417,9 +4413,14 @@ impl Engine {
         ui_event: Option<&rot_scene::game_ui::UiInput>,
     ) -> Result<(), Diagnostic> {
         let calls = script_calls(runtime);
-        let result = self.step_component_pass(runtime, input, mouse_position, devices, ui_event);
+        let device = component_input_device::in_use(runtime, input, devices, ui_event.is_none());
+        let result =
+            self.step_component_pass(runtime, input, mouse_position, devices, device, ui_event);
         settle_calls(runtime, calls, result.is_err());
         if result.is_ok() {
+            runtime.scene_flow.set_input_device(device);
+            // A switch or a rebinding shows in the frame it was made in.
+            runtime.publish_ui_text();
             self.collect_carried(runtime);
         }
         result
@@ -4431,6 +4432,7 @@ impl Engine {
         input: &ActionFrame,
         mouse_position: Option<MousePosition>,
         devices: &InputDevices,
+        device: rot_scene::input::InputDevice,
         ui_event: Option<&rot_scene::game_ui::UiInput>,
     ) -> Result<(), Diagnostic> {
         use crate::system_profile::System;
@@ -4476,7 +4478,8 @@ impl Engine {
             .with_mouse_position(mouse_position)
             .with_mouse_motion(devices.mouse_motion)
             .with_game_screen(devices.game_screen)
-            .with_devices(Arc::clone(&binding_view), devices.gamepad_connected);
+            .with_devices(Arc::clone(&binding_view), devices.gamepad_connected)
+            .with_input_device(device);
         // Processors shape the recorded values once, before control sets.
         taken.apply_processors(actions);
         let validated = Rc::new(interactions.step(
@@ -5211,6 +5214,22 @@ impl Engine {
                 .dispatch_net(|name| component_ui::mark_event_attempt(modules, name, next))
                 .map_err(|error| self.error(error, Phase::Update, DiagnosticCode::Runtime))?;
         }
+        // The player picked up the other device.
+        let mut had_device_writes = false;
+        if device != runtime.input_device() {
+            if let (Some(modules), Some(callback)) = (modules.as_deref_mut(), callback.as_ref()) {
+                had_device_writes = component_input_device::dispatch(
+                    self,
+                    device,
+                    world,
+                    &runtime.authoring,
+                    modules,
+                    callback,
+                    next,
+                    &mut staged_transforms,
+                )?;
+            }
+        }
         // What `host.save.restore` staged reaches its objects' scripts
         // first, after spawned scripts start.
         let mut had_load_writes = false;
@@ -5253,7 +5272,7 @@ impl Engine {
                 )?;
             }
         }
-        had_net_message_writes |= had_load_writes | had_command_writes;
+        had_net_message_writes |= had_load_writes | had_command_writes | had_device_writes;
         if let (Some(event), Some(modules), Some(callback)) =
             (ui_event, modules.as_deref_mut(), callback.as_ref())
         {
@@ -6661,9 +6680,7 @@ impl Engine {
             runtime.scene_flow.net.push(sends);
         }
         // A language set in this pass shows in the frame it produced.
-        runtime
-            .draw_frame
-            .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.publish_ui_text();
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         if let Some(globals) = globals {
             globals.commit(staged_globals);

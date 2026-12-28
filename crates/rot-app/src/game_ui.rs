@@ -1494,6 +1494,7 @@ mod tests {
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         };
         let textures = TextureMap::from([(
             "pixel".into(),
@@ -1618,6 +1619,7 @@ mod tests {
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         };
         let screen = rect([0.0, 0.0], [200.0, 100.0]);
         let ctx = egui::Context::default();
@@ -1809,6 +1811,7 @@ mod tests {
             overrides: Arc::new(overrides.clone()),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         };
         // The Game content starts at 100, 50 in points; two pixels a point.
         let screen = rect([100.0, 50.0], [740.0, 410.0]);

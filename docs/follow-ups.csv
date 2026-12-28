@@ -1139,3 +1139,14 @@ Timeline and cinematics,not verified,"Save and load mid-fade and mid-child were 
 Timeline and cinematics,not verified,"The Fades, Effects and Timelines sheet rows were not seen in a screenshot: injected wheel events did not scroll the pane's sheet",P5B-263,small,done
 Timeline and cinematics,left out,"A seek while a Timeline is paused starts no effect; it starts when playback goes on",P5B-263,small,open
 Assets and import,not verified,"The Windows CI check that moves a prefab back to Assets once timed out waiting for the folder list to open (PR #291); cause not found, and its labels were not saved",P5B-262,small,open
+Input,not verified,Nobody has switched between a real keyboard and a real gamepad and watched a prompt change; tests inject the input,P5B-265,user,open
+Input,not verified,"The 24-pixel mouse and 0.15 stick thresholds were chosen by reasoning, not tried with a real drifting stick or a desk bump",P5B-265,hardware,open
+Input,left out,Pictures of buttons in prompts; {action:id} shows a name only,P5B-265,package,open
+Input,left out,"Detecting a gamepad's make: gilrs gives a name and sometimes a USB vendor ID, not a make; Gamepad Labels is one project choice",P5B-265,small,open
+Input,left out,{action:id} places in Dropdown options and an Input Field's placeholder show as typed,P5B-265,small,open
+Input,left out,A player cannot choose Gamepad Labels in the game: scripts read the project's choice only,P5B-265,small,open
+Input,left out,Gamepad Labels and Gamepad Dead Zone cannot be set through MCP; behavior_inspect reports them,P5B-265,small,open
+Input,left out,"Play Checks run with Neutral labels and no string table, so a script that branches on host.binding_prompt text can differ",P5B-265,small,open
+Input,left out,Prompts in a Text follow the main player; a Text cannot show gamepad slot 2's prompt without a script,P5B-265,small,open
+Game view and Play,flaw,"A key pressed while the game worker holds the input lock is refused as Busy and the Game view loses control until clicked; seen once in a loaded gate; a test pins no retry (P4-08b)",P5B-265,small,open
+Editor shell,flaw,Flaky under load: manual_script_starter_cancels_native_close_until_both_worker_and_recovery_finish failed once; its held recovery step gives up after 10 s,P5B-265,small,open

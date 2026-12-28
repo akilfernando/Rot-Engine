@@ -3011,6 +3011,7 @@ mod tests {
         assert_eq!(first.input_settings().unwrap(), default);
         let setting = InputSettings {
             gamepad_dead_zone: 0.41,
+            ..InputSettings::default()
         };
         first.replace_input_settings(default, setting).unwrap();
         assert!(

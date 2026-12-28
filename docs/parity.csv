@@ -120,8 +120,8 @@ Assets and import,Share a folder of assets with another project,Export Package,M
 Assets and import,Get ready-made assets from a store,Asset Store,Fab,common,none,
 Assets and import,Load assets on demand at runtime by address,Addressables,Asset Manager,advanced,none,Assets reach scripts only through Script properties
 Assets and import,Import a second UV set for lightmaps or detail,UV2 and Generate Lightmap UVs,Lightmap UV channel,advanced,none,
-Assets and import,Apply one set of import settings to many files,Presets,Bulk Edit via Property Matrix,advanced,none,
-Assets and import,Tag assets with labels to group and filter them,Asset Labels,Collections,advanced,none,
+Assets and import,Apply one set of import settings to many files,Presets,Bulk Edit via Property Matrix,advanced,none,P5B-271 planned
+Assets and import,Tag assets with labels to group and filter them,Asset Labels,Collections,advanced,none,P5B-271 planned
 Prefabs,Save an object tree as a reusable asset,Prefab asset,Blueprint class from selected actors,common,done,"Save as Prefab in the Object menu, the palette and the Hierarchy menu"
 Prefabs,Place linked instances that follow the asset,Prefab instance,Blueprint actor instance,common,done,Refresh on scene switch is repaired in P5B-118
 Prefabs,Edit the asset in isolation,Prefab Mode,Blueprint Editor,common,done,P5B-75
@@ -133,8 +133,8 @@ Prefabs,Create instances from script at runtime,Instantiate,SpawnActor,common,do
 Prefabs,Tell instances and overridden objects apart in the Hierarchy,Blue icons and override marks,Outliner type column,common,done,"Italic names with Prefab, Nested Prefab, Missing Prefab and Changed text tags; no icon (P5B-145)"
 Prefabs,Find every scene and object that uses a prefab,Find References In Scene,Reference Viewer,common,done,"Find Uses names each instance by scene, prefab and Hierarchy path (P5B-145)"
 Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,partial,Components added or removed on an instance are overrides; added or removed children need Unpack
-Prefabs,Swap the asset an instance comes from,Replace Prefab,Replace Selected Actors With,advanced,none,
-Prefabs,Apply an override to a chosen level of a nested chain,Apply to base or variant,,advanced,none,
+Prefabs,Swap the asset an instance comes from,Replace Prefab,Replace Selected Actors With,advanced,none,P5B-270 planned
+Prefabs,Apply an override to a chosen level of a nested chain,Apply to base or variant,,advanced,none,P5B-270 planned
 Materials,Create a material and assign it to an object,Material asset,Material asset,common,done,Assets > Create > Material; guide/assets.md
 Materials,"Give a surface color, metal, roughness and normal maps",Lit shader (Standard),Material Editor PBR inputs,common,done,Six maps; guide/assets.md
 Materials,Make a surface see-through or cut out,Surface Type and Alpha Clipping,Blend Mode Translucent and Masked,common,done,"Opaque, Mask and Blend alpha modes"
@@ -169,8 +169,8 @@ Shaders,Write a full-screen effect shader,Fullscreen Shader Graph,Post Process M
 Shaders,See a node's output while building the graph,Node previews,Node previews,common,done,Node Preview shows the selected node as an image with its range; no swatch on each card (P5B-191)
 Shaders,See compile errors and apply changes live,Shader compile errors,Apply and Stats,common,done,Compile and Apply keeps the last good shader; guide/look.md
 Shaders,Reuse a group of nodes across materials,Sub Graph,Material Function,common,done,Function files with named inputs and one output; a function may use others up to three deep (P5B-215)
-Shaders,Set one shader value for every material at once,Shader.SetGlobalFloat,Material Parameter Collection,advanced,none,
-Shaders,Switch shader features on or off per material,Keywords,Static Switch Parameter,advanced,none,
+Shaders,Set one shader value for every material at once,Shader.SetGlobalFloat,Material Parameter Collection,advanced,none,P5B-272 planned
+Shaders,Switch shader features on or off per material,Keywords,Static Switch Parameter,advanced,none,P5B-272 planned
 Shaders,Write a custom lighting model,Custom lighting in Shader Graph,Custom shading model,advanced,none,
 Shaders,Run general GPU work in a compute shader,Compute Shader,Compute shader (RDG),advanced,none,
 Lighting and shadows,Light the scene with a sun,Directional Light,Directional Light,common,done,guide/look.md
@@ -222,7 +222,7 @@ Rendering at scale,Generate lower-detail meshes automatically,Mesh LOD,LOD auto-
 Rendering at scale,Combine static meshes to cut draw calls,Static Batching,Merge Actors,common,none,Not built: a 16-mesh kit had at most 0.06 ms CPU to gain over instancing (P5B-196)
 Rendering at scale,Render at a lower resolution and upscale,Render Scale,Screen Percentage,common,done,Render Scale 0.5 to 1 with a bilinear upscale; UI stays full resolution (P5B-135)
 Rendering at scale,Offer players low to high graphics settings,Quality Settings,Scalability Settings,common,done,"Levels set AA, render scale, Sun shadow size and LOD bias; host.quality; choice saved (P5B-135)"
-Rendering at scale,Fade smoothly between LOD levels,LOD Cross Fade,Dithered LOD Transition,advanced,none,
+Rendering at scale,Fade smoothly between LOD levels,LOD Cross Fade,Dithered LOD Transition,advanced,none,P5B-273 planned
 Rendering at scale,Stream texture detail by distance to save memory,Mipmap Streaming,Texture Streaming,advanced,none,
 Rendering at scale,Load parts of a large world by distance,Scene streaming,World Partition,advanced,none,
 Rendering at scale,Draw very dense geometry without hand-made LODs,,Nanite,advanced,none,
@@ -267,7 +267,7 @@ Physics,A ragdoll from a rigged character,Ragdoll Wizard,Physics Asset,common,do
 Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,done,Ray-cast wheels with an engine torque curve and up to 8 gears and a handbrake (P5B-115 and 224)
 Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,none,
 Physics,Cloth,Cloth component,Chaos Cloth,advanced,none,
-Physics,Breakable objects,,Chaos Destruction,advanced,none,
+Physics,Breakable objects,,Chaos Destruction,advanced,none,P5B-275 planned
 Physics,Wind and force volumes,Wind Zone,Physics Volume and fields,advanced,partial,Force Volume pushes and drags Dynamic bodies in a box (P5B-250); wind reaches foliage only and has no volume
 Animation,Play an imported clip on a character with loop and speed,Animator and Animation Clip,Animation Sequence,common,done,Animator Clip and Playback Speed; animation.md
 Animation,Preview and scrub a clip in the editor,Animation preview,Animation Editor preview,common,done,Animator Preview with Previous and Next Key
@@ -288,7 +288,7 @@ Animation,Keyframe an object's properties into a reusable clip,Animation window,
 Animation,Bend an arm or leg to reach a target,Two Bone IK Constraint,Two Bone IK node,common,done,P5B-109
 Animation,Plant feet on uneven ground,Foot IK,Foot Placement node,advanced,done,Stick to Ground on Two Bone IK finds the ground and lowers the hips (P5B-252); no foot locking
 Animation,Turn the head toward a target,Multi-Aim Constraint,Look At node,advanced,done,Look At turns a bone to a target within limits with a neck share (P5B-252); not seen by a person
-Animation,Animate faces with blend shapes,Blend Shapes,Morph Targets,advanced,none,Import omits morph target weights
+Animation,Animate faces with blend shapes,Blend Shapes,Morph Targets,advanced,none,Import omits morph target weights; P5B-274 planned
 Animation,Group states into nested state machines,Sub-State Machine,Nested State Machine,advanced,none,
 Audio,Import sound files and preview them,AudioClip,Sound Wave,common,done,"WAV, OGG, MP3, FLAC; scripting.md"
 Audio,Play a sound from an object,Audio Source,Audio Component,common,done,
@@ -328,7 +328,7 @@ Input,Switch control sets between gameplay and menus,Action Maps,Input Mapping C
 Input,Support several gamepads for local multiplayer,PlayerInputManager,Create Local Player,common,partial,Four slots with host.gamepad(n); supplied frames only: two real pads never connected (P5B-182)
 Input,Rumble the gamepad,Gamepad.SetMotorSpeeds,Force Feedback Effect,common,partial,host.gamepad_rumble in built games; not in the editor's Play view; untried on a real controller (P5B-134)
 Input,Record input and replay it for tests,Input test fixture,,advanced,done,Play Checks replay input frames
-Input,Switch on-screen prompts when the player changes device,PlayerInput controls changed,Common Input,advanced,none,P5B-265 planned
+Input,Switch on-screen prompts when the player changes device,PlayerInput controls changed,Common Input,advanced,done,A Text place {action:id} names the control for the device in use (P5B-265); names only and no pictures
 Input,Read touch input,Touch,Touch events,advanced,none,
 Game UI,Put a screen overlay for a HUD and menus over the game,Canvas (Screen Space),Widget Blueprint added to viewport,common,done,UiCanvas in game_ui.rs; guide scripting.md Build a game HUD
 Game UI,Anchor elements to screen edges or stretch them with the screen,Rect Transform anchors,Anchors,common,done,UiRect anchor presets
@@ -439,9 +439,9 @@ Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,
 "Terrain, foliage, water",Float objects on the water,Water height search with a script,Buoyancy component,common,done,Lift at nine points of a body's box so bodies tilt with waves and right themselves (P5B-97 and 220)
 "Terrain, foliage, water",Read the water height from a script,WaterSurface.ProjectPointOnWaterSurface,Get Water Surface Info,common,done,Water:height_at in LUA-API.md
 "Terrain, foliage, water",Build a large world from terrain tiles with LOD,Terrain neighbours and Pixel Error,World Partition and Landscape LOD,advanced,none,follow-ups: grid capped at 257 × 257 with no chunks or LOD
-"Terrain, foliage, water",Cut holes in the terrain for caves,Paint Holes,Visibility tool,advanced,none,
+"Terrain, foliage, water",Cut holes in the terrain for caves,Paint Holes,Visibility tool,advanced,none,P5B-277 planned
 "Terrain, foliage, water","Shape terrain with stamps, noise and erosion",Terrain Tools package,Landscape Noise and Erosion tools,advanced,none,
-"Terrain, foliage, water",Lay a road or river along a spline,Splines package,Landscape Splines and Water Body River,advanced,none,
+"Terrain, foliage, water",Lay a road or river along a spline,Splines package,Landscape Splines and Water Body River,advanced,none,P5B-277 planned
 "Terrain, foliage, water",See underwater fog and a waterline,HDRP Underwater,Water post process volume,advanced,none,
 Navigation and AI,Build walkable ground for pathfinding from the level,NavMesh Surface bake,Nav Mesh Bounds Volume,common,done,Built from fixed colliders when an agent first asks for a path
 Navigation and AI,See the walkable area in the editor,NavMesh display,Show Navigation,common,done,Walkable Ground overlay (P5B-69)
@@ -499,7 +499,7 @@ Build and platforms,Read the shipped game's log file,Player.log,Saved/Logs,commo
 Build and platforms,Ship for Android,Android Build Support,Android packaging,common,none,
 Build and platforms,Ship for iOS,iOS Build Support,iOS packaging,advanced,none,
 Build and platforms,Ship for the web browser,Web build,,advanced,none,
-Build and platforms,Keep several saved build configurations,Build Profiles,Project Launcher profiles,advanced,none,Open follow-up
+Build and platforms,Keep several saved build configurations,Build Profiles,Project Launcher profiles,advanced,none,Open follow-up; P5B-276 planned
 Build and platforms,Ship downloadable content or patches,Addressables,Pak chunks and DLC,advanced,none,
 Profiling and debugging,"Read logs, warnings and errors in a console",Console,Output Log,common,done,
 Profiling and debugging,Filter the console by severity and search it,Console filters,Output Log filters,common,done,console.rs
@@ -561,7 +561,7 @@ Extensibility,Install and update packages from a registry or store,Package Manag
 Extensibility,Write a native plugin in a compiled language,Native plugins,C++ plugins and modules,advanced,none,
 Extensibility,Run code when assets are imported,AssetPostprocessor,Interchange pipelines,advanced,none,
 Extensibility,Run code before or after a build,IPreprocessBuildWithReport,,advanced,none,
-Extensibility,Run editor code from the command line without a window,-batchmode -executeMethod,Commandlets,advanced,none,rot-editor --test runs Play Checks only
+Extensibility,Run editor code from the command line without a window,-batchmode -executeMethod,Commandlets,advanced,none,rot-editor --test runs Play Checks only; P5B-276 planned
 Networking,Host a session or join one by address,NetworkManager StartHost and StartClient,Listen server and open command,common,done,host.net.host and join over TCP; networking.md
 Networking,React when players join or leave,OnClientConnectedCallback,PostLogin and Logout,common,done,net_peer_joined and net_peer_left events
 Networking,Replicate an object's position and rotation,NetworkTransform,Replicate Movement,common,done,Net Sync component (P5B-72)
@@ -621,8 +621,8 @@ Visual scripting,Send custom events between scripts,Custom Event and Trigger Cus
 Visual scripting,Read and set other components' properties,Get and Set Member nodes,Get and Set component variables,common,done,35 fields on 21 components from one table of what scripts can set (P5B-232); no Collider or vector fields
 Visual scripting,Edit logic as connected nodes on a canvas,Script Graph editor,Blueprint Editor graph,common,partial,Event and action lists; follow-ups: node canvas left out
 Visual scripting,Make reusable functions or subgraphs,Subgraph,Functions and Macros,common,done,"Functions with typed inputs in one file; no return values or sharing between files (P5B-189)"
-Visual scripting,Call code written in the scripting language,Invoke Member nodes,BlueprintCallable functions,advanced,none,
-Visual scripting,Step through a running script with breakpoints,Live graph debugging,Blueprint Debugger breakpoints,advanced,none,follow-ups: breakpoints on actions left out
+Visual scripting,Call code written in the scripting language,Invoke Member nodes,BlueprintCallable functions,advanced,none,P5B-279 planned
+Visual scripting,Step through a running script with breakpoints,Live graph debugging,Blueprint Debugger breakpoints,advanced,none,follow-ups: breakpoints on actions left out; P5B-279 planned
 Visual scripting,Build a state machine visually,State Graph,State Tree,advanced,none,
 Localization,Keep the game's translations in a table of keys,String Table,String Table,common,done,strings.csv; LUA-API.md Localization
 Localization,Add a language to the game,Locale,Localization Dashboard cultures,common,done,Add Language in Project Settings > Localization
@@ -638,8 +638,8 @@ Localization,Insert numbers and names into a translated sentence,Smart Strings,F
 Localization,Translate plural forms correctly,Smart Strings plural,FText plural forms,common,done,"{count, plural, one {...} other {...}}; rules for 22 languages (P5B-140)"
 Localization,"Show Chinese, Japanese, Korean and other non-Latin text",TMP font fallback,Composite Font,common,done,"Game Fonts list of project font files, packed into builds; no font is bundled (P5B-140)"
 Localization,Preview a language in the editor,Localization Scene Controls,Preview Language,common,done,Game view Language menu; places and plurals show as written while stopped (P5B-184)
-Localization,"Swap images, sounds or other assets per language",Asset Table,Localized assets,advanced,none,
+Localization,"Swap images, sounds or other assets per language",Asset Table,Localized assets,advanced,none,P5B-278 planned
 Localization,Find all text that needs translation automatically,,Gather Text,advanced,done,The Check list shows Text with no key or a missing key and untranslated cells (P5B-261); not prefabs or Lua
-Localization,Format numbers and dates for each language,,FText::AsNumber and AsDate,advanced,partial,Numbers percents and durations by language in places and host.locale.number (P5B-261); no dates or currency
+Localization,Format numbers and dates for each language,,FText::AsNumber and AsDate,advanced,partial,Numbers percents and durations by language in places and host.locale.number; P5B-278 planned
 Localization,Show right-to-left languages such as Arabic,,Bidirectional text,advanced,none,
 Localization,Test layouts with fake long translations,Pseudo-Localization,Pseudo-localization,advanced,done,Language menu Test: Long Text lengthens and accents the base language as a preview (P5B-261)

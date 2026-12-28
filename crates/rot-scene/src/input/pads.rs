@@ -524,5 +524,8 @@ pub(super) fn at_rest(value: &ActionValue) -> ActionValue {
         ActionValue::Keys(_) => ActionValue::Keys(Default::default()),
         ActionValue::Pads(_) => ActionValue::Pads(Default::default()),
         ActionValue::Commands { .. } => ActionValue::Commands { lines: Vec::new() },
+        ActionValue::Device { .. } => ActionValue::Device {
+            device: Default::default(),
+        },
     }
 }

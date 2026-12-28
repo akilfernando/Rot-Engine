@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 137 open rows of size `user` in
+This covers all 138 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (119 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (120 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 410 minutes of checks plus
+  grouped so each project is opened once. About 414 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 137 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, K6, O2, O3, O4, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, I5, K6, O2, O3, O4, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -452,6 +452,12 @@ menu, Space closes it.
 - Do: 1. Open [Set up input](guide/input.md) and follow "Add an action and bind controls" in this project: add a Button, press **Add Key**, use **Capture** and press a key, then **Apply Action**. Undo it with Ctrl+Z. 2. Open [Translate the game](guide/localization.md) and follow "Add languages and keys" in a copy of `examples/content/localization`: **Add Language**, **Add Key**, type one translation.
 - Works: Every bold name in the steps is on screen where the page says, in that order, and each step does what the page says.
 - Fault: A control named in a step is missing, named differently or somewhere else, or a step does something other than the page says. Say which step.
+
+### I5. Input — Nobody has switched between a real keyboard and a real gamepad and watched a prompt change; tests inject the input (4 min)
+- Open: Input Modes copy; take a fresh copy if yours is older than P5B-265. Needs a gamepad and an editor installed from main after P5B-265.
+- Do: 1. Press **Play**, click the **Game** view and read the line at the bottom. 2. Press the lowest face button on the gamepad, then walk with the left stick. Press a key. Nudge the desk so the mouse barely moves, then move the mouse properly. 3. Leave the gamepad on the desk for a minute without touching it. Press **Stop**. 4. Open **Project Settings**, **Input Actions**, set **Gamepad Labels** to match your gamepad and repeat step 2. Undo.
+- Works: It reads W/A/S/D, Space and E for the keyboard, and changes to Left Stick, South and West at the first use of the gamepad, then back at the first key or real mouse movement. A small nudge or a resting gamepad changes nothing. With your gamepad's labels the names match what is printed on it.
+- Fault: The line flickers between the two, changes with nobody touching anything, needs a second press, or names the wrong button.
 
 ## J. Graded Look copy (`~/rot-hands-on/graded-look`, open `graded.scene.json`)
 

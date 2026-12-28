@@ -184,6 +184,11 @@ The editor's Play and the shipped player run the same runtime.
   rumble, and every pad feeds one of four slots. The accumulator resolves
   each slot's actions into the frame's `$pads` entry, which recordings and
   Play Checks keep; `host.gamepad(n)` is `rot-behavior/src/lua_gamepad.rs`.
+- **The device in use** (Keyboard and Mouse, or Gamepad) is decided in the
+  accumulator (`rot-scene/src/input/device.rs`) from physical events, with
+  thresholds, and rides in the frame's `$device` entry while it is a gamepad.
+  `rot-app/src/game_ui_device.rs` adds the events Canvas navigation took. A
+  paused game gets it through `UiInput::DeviceChange`.
 - **One tick** is `Engine::step_with_input` (`rot-behavior/src/lib.rs`), which
   calls `step_component_with_input` (`component_runtime.rs`). The tick is
   fixed, 1/60 s by default. In order: input snapshot, physics events from the

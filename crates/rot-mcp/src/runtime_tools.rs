@@ -144,11 +144,20 @@ fn valid_commands(value: &Value) -> bool {
     }
 }
 
+/// The `$device` entry: which device `host.input_device` reads this tick.
+fn valid_device(value: &Value) -> bool {
+    matches!(
+        serde_json::from_value::<rot_scene::input::ActionValue>(value.clone()),
+        Ok(rot_scene::input::ActionValue::Device { .. })
+    )
+}
+
 fn special(id: &str) -> bool {
     [
         rot_scene::input::RAW_KEYS_ID,
         rot_scene::input::PADS_ID,
         rot_scene::input::COMMANDS_ID,
+        rot_scene::input::DEVICE_ID,
     ]
     .contains(&id)
 }
@@ -158,10 +167,12 @@ fn valid_input_frame(value: &Value) -> bool {
         let raw = frame.get(rot_scene::input::RAW_KEYS_ID);
         let pads = frame.get(rot_scene::input::PADS_ID);
         let commands = frame.get(rot_scene::input::COMMANDS_ID);
+        let device = frame.get(rot_scene::input::DEVICE_ID);
         frame.keys().filter(|id| !special(id)).count() <= rot_scene::input::MAX_ACTIONS
             && raw.is_none_or(valid_raw_keys)
             && pads.is_none_or(valid_pads)
             && commands.is_none_or(valid_commands)
+            && device.is_none_or(valid_device)
             && frame
                 .iter()
                 .filter(|(id, _)| !special(id))
@@ -232,6 +243,18 @@ pub(super) fn step_hint(args: &Map<String, Value>) -> Option<String> {
             concat!(
                 r#"Typed commands use {"$commands":{"type":"commands","lines":["help"]}}: "#,
                 "up to 16 lines of at most 256 bytes. Replies show in the editor Console."
+            )
+            .into(),
+        );
+    }
+    if frame
+        .get("$device")
+        .is_some_and(|device| !valid_device(device))
+    {
+        return Some(
+            concat!(
+                r#"The device in use is {"$device":{"type":"device","device":"gamepad"}}, "#,
+                r#"or "keyboard", which a frame without it means."#
             )
             .into(),
         );
@@ -683,6 +706,26 @@ mod tests {
             assert!(!valid("behavior_runtime_step", &args), "{args}");
             assert!(super::step_hint(args.as_object().unwrap())
                 .is_some_and(|hint| hint.contains("$pads")));
+        }
+    }
+
+    #[test]
+    fn a_supplied_step_may_name_the_device_in_use() {
+        let mut args = json!({"expected_session_token":"session","expected_revision":"3",
+            "expected_run_id":"1:2:3","expected_tick":"4","expected_map_identity":"ab".repeat(32),
+            "expected_input_epoch":"1"});
+        for device in ["gamepad", "keyboard"] {
+            args["input_frame"] = json!({"$device":{"type":"device","device":device}});
+            assert!(valid("behavior_runtime_step", &args), "{args}");
+        }
+        for frame in [
+            json!({"$device":{"type":"device","device":"touch"}}),
+            json!({"$device":"gamepad"}),
+        ] {
+            args["input_frame"] = frame;
+            assert!(!valid("behavior_runtime_step", &args), "{args}");
+            assert!(super::step_hint(args.as_object().unwrap())
+                .is_some_and(|hint| hint.contains("$device")));
         }
     }
 
