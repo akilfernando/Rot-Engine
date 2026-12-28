@@ -126,6 +126,11 @@ mod component_hierarchy_branch;
 mod component_hierarchy_runtime;
 #[path = "component_hierarchy_search.rs"]
 mod component_hierarchy_search;
+#[path = "component_hierarchy_sort.rs"]
+mod component_hierarchy_sort;
+#[cfg(test)]
+#[path = "component_hierarchy_sort_tests.rs"]
+mod component_hierarchy_sort_tests;
 
 #[path = "component_frame_debugger.rs"]
 mod component_frame_debugger;
@@ -323,8 +328,13 @@ mod lighting_bake;
 #[path = "component_model_placement.rs"]
 mod model_placement;
 
+#[cfg(test)]
+#[path = "component_inspector_search_tests.rs"]
+mod component_inspector_search_tests;
 #[path = "component_inspector_lock.rs"]
 mod inspector_lock;
+#[path = "component_inspector_search.rs"]
+mod inspector_search;
 #[path = "lua_completion.rs"]
 pub(super) mod lua_completion;
 #[path = "prefab_marks.rs"]
@@ -534,6 +544,7 @@ fn hierarchy_drop(
     target: Option<&str>,
     revision: u64,
     selection: &HashSet<String>,
+    by_name: bool,
 ) -> Option<(String, HierarchyDestination)> {
     let drag = row.dnd_hover_payload::<HierarchyDrag>()?;
     if drag.revision != revision
@@ -548,7 +559,16 @@ fn hierarchy_drop(
         .input(|input| input.pointer.interact_pos())
         .map_or(rect.center().y, |pos| pos.y);
     let edge = rect.height() * 0.25;
+    let near_edge = pointer_y < rect.top() + edge || pointer_y > rect.bottom() - edge;
     let before = match target {
+        // Sorted by name, a place between rows means nothing in the scene:
+        // the drop parents to the row instead.
+        Some(_) if by_name => {
+            if near_edge {
+                row.show_tooltip_text(Text::HierarchySortedDropTip.plain());
+            }
+            None
+        }
         Some(_) if pointer_y < rect.top() + edge => Some(true),
         Some(_) if pointer_y > rect.bottom() - edge => Some(false),
         _ => None,
@@ -577,7 +597,17 @@ fn sibling_move_items(
     objects: &[ObjectNode],
     index: usize,
     selection: &HashSet<String>,
+    by_name: bool,
 ) -> Option<HierarchyDestination> {
+    if by_name {
+        // Move Up and Move Down change scene order, which a sorted list
+        // does not show.
+        for label in [Text::ComponentMoveUp, Text::ComponentMoveDown] {
+            ui.add_enabled(false, egui::Button::new(label.plain()))
+                .on_disabled_hover_text(Text::HierarchySortedMoveTip.plain());
+        }
+        return None;
+    }
     let parent = &objects[index].parent;
     let mut first = index;
     let mut last = index;
@@ -794,7 +824,11 @@ pub(super) struct ComponentWorkspace {
     collider_fit: Option<component_collider_fit::Picker>,
     collider_fit_feedback: Option<(u64, String, Text)>,
     rows: Vec<(usize, usize)>,
+    /// The rows in Name order while the Hierarchy is sorted by name.
+    hierarchy_name_order: Option<component_hierarchy_sort::NameOrder>,
     collapsed_objects: HashSet<String>,
+    /// Full rows in display order: the open rows, sorted when by name.
+    /// `None` is every row in scene order.
     visible_rows: Option<Vec<usize>>,
     hierarchy_focus: Option<(usize, bool)>,
     /// When Animate Materials was ticked in the Scene view; `None` is off.
@@ -806,6 +840,8 @@ pub(super) struct ComponentWorkspace {
     hierarchy_rename: Option<HierarchyRename>,
     hierarchy_name_click: Option<egui::Id>,
     hierarchy_search: component_hierarchy_search::Search,
+    /// The Inspector's search field (P5B-260). Kept across selections.
+    inspector_search: inspector_search::InspectorSearch,
     hierarchy_search_index: component_hierarchy_search::SearchIndex,
     hierarchy_search_reveal: Option<String>,
     /// Objects only the running game has, as Hierarchy rows in Play.
@@ -1169,6 +1205,7 @@ impl ComponentWorkspace {
             collider_fit_feedback: None,
             rows,
             collapsed_objects: HashSet::new(),
+            hierarchy_name_order: None,
             visible_rows: None,
             hierarchy_focus: None,
             animate_materials: None,
@@ -1178,6 +1215,7 @@ impl ComponentWorkspace {
             hierarchy_rename: None,
             hierarchy_name_click: None,
             hierarchy_search: Default::default(),
+            inspector_search: Default::default(),
             hierarchy_search_index: Default::default(),
             runtime_rows: Default::default(),
             held_logs: Default::default(),
@@ -2534,17 +2572,57 @@ impl ComponentWorkspace {
         (0..self.visible_row_count()).find(|&row| self.row_at(row).0 == index)
     }
 
+    /// Whether the Hierarchy lists siblings by name.
+    pub(super) fn hierarchy_by_name(&self) -> bool {
+        self.workspace.prefs.hierarchy_by_name
+    }
+
+    /// Rebuild the Name order if the choice or the scene changed since it
+    /// was built; true if the displayed rows changed. Quiet frames compare a
+    /// flag and a revision.
+    fn sync_hierarchy_order(&mut self) -> bool {
+        let wanted = self.hierarchy_by_name().then(|| self.session.revision());
+        if self
+            .hierarchy_name_order
+            .as_ref()
+            .map(|order| order.revision)
+            == wanted
+        {
+            return false;
+        }
+        self.refresh_disclosure();
+        true
+    }
+
     fn refresh_disclosure(&mut self) {
         self.hierarchy_layout += 1;
+        self.hierarchy_name_order = self.hierarchy_by_name().then(|| {
+            let revision = self.session.revision();
+            match self.hierarchy_name_order.take() {
+                Some(order) if order.revision == revision => order,
+                _ => component_hierarchy_sort::NameOrder::build(
+                    revision,
+                    &self.session.scene().objects,
+                    &self.rows,
+                    &self.parents,
+                ),
+            }
+        });
+        let order = self.hierarchy_name_order.as_ref().map(|order| &order.rows);
         if self.collapsed_objects.is_empty() {
-            self.visible_rows = None;
+            self.visible_rows = order.cloned();
             return;
         }
         let mut hidden_below = None;
         let visible = self.visible_rows.get_or_insert_default();
         visible.clear();
         let objects = &self.session.scene().objects;
-        for (row, &(index, depth)) in self.rows.iter().enumerate() {
+        let display: Box<dyn Iterator<Item = usize> + '_> = match order {
+            Some(order) => Box::new(order.iter().copied()),
+            None => Box::new(0..self.rows.len()),
+        };
+        for row in display {
+            let (index, depth) = self.rows[row];
             if hidden_below.is_some_and(|parent_depth| depth > parent_depth) {
                 continue;
             }
@@ -2554,6 +2632,59 @@ impl ComponentWorkspace {
                 .contains(&objects[index].id)
                 .then_some(depth);
         }
+    }
+
+    /// Scene Order or Name, in the Hierarchy's header.
+    pub(super) fn hierarchy_sort_control(&mut self, ui: &mut egui::Ui) {
+        let by_name = self.hierarchy_by_name();
+        let shown = if by_name {
+            Text::HierarchySortName
+        } else {
+            Text::HierarchySortSceneOrder
+        }
+        .plain();
+        let focus = super::combo_focus::ComboFocus::capture(ui, "hierarchy_sort");
+        let mut chosen = None;
+        let combo = egui::ComboBox::from_id_salt("hierarchy_sort")
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for (value, text) in [
+                    (false, Text::HierarchySortSceneOrder),
+                    (true, Text::HierarchySortName),
+                ] {
+                    if ui
+                        .selectable_label(by_name == value, text.plain())
+                        .clicked()
+                    {
+                        chosen = Some(value);
+                        ui.close();
+                    }
+                }
+            });
+        focus.restore(ui, &combo.response, chosen.is_some());
+        crate::ui_kit::name_control(
+            &combo.response,
+            egui::Role::ComboBox,
+            Text::HierarchySort.plain(),
+            Some(shown),
+        );
+        combo.response.on_hover_text(Text::HierarchySortTip.plain());
+        if let Some(by_name) = chosen {
+            self.set_hierarchy_by_name(by_name);
+        }
+    }
+
+    /// Remember the Hierarchy's order in the editor's settings. The scene
+    /// is not touched.
+    pub(super) fn set_hierarchy_by_name(&mut self, by_name: bool) {
+        if self.workspace.prefs.hierarchy_by_name == by_name {
+            return;
+        }
+        self.workspace.prefs.hierarchy_by_name = by_name;
+        self.workspace.changed();
+        self.workspace.flush();
+        self.hierarchy_rename = None;
+        self.refresh_disclosure();
     }
 
     fn toggle_disclosure(&mut self, index: usize) {
@@ -2772,6 +2903,8 @@ impl ComponentWorkspace {
         }
         self.rebuild_draft();
         (self.rows, self.parents) = hierarchy_rows(&self.session.scene().objects);
+        // The rows changed: a Name order built from the old rows is stale.
+        self.hierarchy_name_order = None;
         self.prefab_marks.invalidate();
         self.hierarchy_focus = None;
         self.hierarchy_rename = None;
@@ -3655,6 +3788,7 @@ impl ComponentWorkspace {
         scrub_suppressed: bool,
         focused: bool,
         escape_pressed: bool,
+        panel: egui::Rect,
     ) {
         let (locked, count) = (self.inspector_lock.is_some(), self.inspected().len());
         let lock_clicked = ui
@@ -3664,9 +3798,14 @@ impl ComponentWorkspace {
                     "{count} {}",
                     Text::ComponentObjectsSelected.plain()
                 ));
+                let width = inspector_search::InspectorSearch::width(ui.available_width());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    self.inspector_search.show(ui, panel, width);
+                });
                 clicked
             })
             .inner;
+        self.inspector_search.note(ui);
         self.inspector_lock_clicked |= lock_clicked;
         let layer_changed = self.show_multi_object_layer(ui, blocked);
         let edit = self
@@ -4405,6 +4544,11 @@ impl ComponentWorkspace {
             }
             Action::FindObjects => {
                 self.hierarchy_search.focus_requested = true;
+                return Handled::Done;
+            }
+            Action::FindProperties => {
+                self.show_pane(Pane::Inspector, false);
+                self.inspector_search.focus_requested = true;
                 return Handled::Done;
             }
             Action::PlaceSelectionOnGround => {
@@ -6433,6 +6577,7 @@ impl ComponentWorkspace {
                             | Action::Measure
                             | Action::FindObjects
                             | Action::FindContent
+                            | Action::FindProperties
                             | Action::ToggleScene
                             | Action::ToggleGame
                             | Action::SplitSceneAndGame

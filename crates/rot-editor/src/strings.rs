@@ -4803,6 +4803,16 @@ editor_text! {
     CameraPathOffsetHint => "Distance along the path ahead of the place nearest the target.",
     CameraPathDamping => "Path Damping",
     CameraPathDampingHint => "Seconds to cover most of the way when the target moves. 0 keeps up.",
+    // Hierarchy order and Inspector search (P5B-260)
+    HierarchySort => "Hierarchy Order",
+    HierarchySortSceneOrder => "Scene Order",
+    HierarchySortName => "Name",
+    HierarchySortTip => "List objects in scene order, or A to Z under each parent",
+    HierarchySortedMoveTip => "Sorted by name. Switch to Scene Order to reorder.",
+    HierarchySortedDropTip => "Sorted by name: drop onto an object to parent it.",
+    InspectorSearch => "Search Inspector",
+    InspectorSearchTip => "Show only properties whose names contain this text",
+    InspectorSearchEmpty => "No matching properties.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

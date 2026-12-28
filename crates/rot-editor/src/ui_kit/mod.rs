@@ -7,6 +7,7 @@
 // Panels adopt the remaining controls as they are rebuilt (S-04 onward).
 #![allow(dead_code)]
 use crate::strings::Text;
+pub mod filter;
 pub mod motif;
 pub mod palette;
 pub mod tokens;
@@ -366,7 +367,7 @@ pub fn property_row_with_label_width<R>(
     column: f32,
     add_contents: impl FnOnce(&mut egui::Ui, egui::Id) -> R,
 ) -> R {
-    ui.horizontal(|ui| {
+    property_row_frame(ui, label, |ui| {
         ui.set_min_height(ROW_HEIGHT);
         let text = label;
         let label = ui.allocate_ui_with_layout(
@@ -384,7 +385,19 @@ pub fn property_row_with_label_width<R>(
         drop(row);
         inner
     })
-    .inner
+}
+
+/// A property row's horizontal layout, or the Inspector search hiding it.
+fn property_row_frame<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    row: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    if filter::visibility(ui, label) == Some(false) {
+        filter::hidden(ui, egui::Layout::left_to_right(egui::Align::Center), row)
+    } else {
+        ui.horizontal(row).inner
+    }
 }
 
 /// A property row whose label scrubs the number beside it when dragged left
@@ -397,7 +410,7 @@ pub fn property_row_scrub<R>(
     add_contents: impl FnOnce(&mut egui::Ui, egui::Id, Scrub) -> R,
 ) -> R {
     let column = label_column(ui);
-    ui.horizontal(|ui| {
+    property_row_frame(ui, label, |ui| {
         ui.set_min_height(ROW_HEIGHT);
         let scrub = ui.allocate_ui_with_layout(
             egui::vec2(column, ROW_HEIGHT),
@@ -438,7 +451,6 @@ pub fn property_row_scrub<R>(
         drop(row);
         inner
     })
-    .inner
 }
 
 fn row_tip_id() -> egui::Id {
@@ -596,12 +608,15 @@ pub fn vector_row(ui: &mut egui::Ui, label: &str, mut cell: impl FnMut(&mut egui
         });
     };
     if ui.available_width() < label_column(ui) + spacing + axes_min {
-        let tip = take_row_tip(ui);
-        let response = ui.label(label);
-        if let Some(tip) = tip {
-            response.on_hover_text(tip);
-        }
-        axes(ui);
+        // Narrow: the label above its axes, as one row for the search.
+        filter::row(ui, label, |ui| {
+            let tip = take_row_tip(ui);
+            let response = ui.label(label);
+            if let Some(tip) = tip {
+                response.on_hover_text(tip);
+            }
+            axes(ui);
+        });
     } else {
         property_row(ui, label, axes);
     }
@@ -687,6 +702,12 @@ pub fn reference_field(
         (target, picker)
     })
     .inner
+}
+
+/// A check box whose own text is its label, as one Inspector row: the
+/// search shows or hides it by that text.
+pub fn checkbox_row(ui: &mut egui::Ui, value: &mut bool, label: &str) -> egui::Response {
+    filter::row(ui, label, |ui| ui.checkbox(value, label))
 }
 
 /// A search box with a clear button. Escape clears the text, then a second

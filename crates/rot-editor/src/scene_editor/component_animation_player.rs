@@ -75,8 +75,12 @@ pub(in crate::scene_editor) fn settings(
             component_field::note(ui, Text::AnimationPlayerClip);
         }
     });
-    ui.checkbox(&mut player.play_on_start, Text::TimelinePlayOnStart.plain());
-    ui.checkbox(&mut player.looping, Text::TimelineLoop.plain());
+    crate::ui_kit::checkbox_row(
+        ui,
+        &mut player.play_on_start,
+        Text::TimelinePlayOnStart.plain(),
+    );
+    crate::ui_kit::checkbox_row(ui, &mut player.looping, Text::TimelineLoop.plain());
     ui_kit::property_row_with_label(ui, Text::NavSpeed.plain(), |ui, id| {
         component_field::number(
             ui,

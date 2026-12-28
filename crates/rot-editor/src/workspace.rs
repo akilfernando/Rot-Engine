@@ -210,6 +210,7 @@ pub(super) enum Action {
     Quit,
     FindObjects,
     FindContent,
+    FindProperties,
     Rename,
     SelectAll,
     FocusRuntime,
@@ -353,7 +354,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 153 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 154 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -385,6 +386,7 @@ impl Action {
         Self::Quit,
         Self::FindObjects,
         Self::FindContent,
+        Self::FindProperties,
         Self::Rename,
         Self::SelectAll,
         Self::FocusRuntime,
@@ -548,6 +550,7 @@ impl Action {
             Self::Quit => Text::LabelQuit.plain(),
             Self::FindObjects => Text::LabelFindObjects.plain(),
             Self::FindContent => Text::AssetSearch.plain(),
+            Self::FindProperties => Text::InspectorSearch.plain(),
             Self::Rename => Text::AssetRename.plain(),
             Self::SelectAll => Text::LabelSelectAll.plain(),
             Self::FocusRuntime => Text::LabelFocusRuntime.plain(),
@@ -711,6 +714,7 @@ impl Action {
             Self::Quit => "Close window",
             Self::FindObjects => "Search objects",
             Self::FindContent => "Search Content",
+            Self::FindProperties => "Search Inspector",
             Self::Rename => "Rename active object",
             Self::SelectAll => "Select all scene objects",
             Self::FocusRuntime => "Focus runtime controls",
@@ -1085,6 +1089,9 @@ pub(super) struct Preferences {
     /// The Connection beside Players, for each project folder that is not
     /// Good, newest first.
     pub play_connections: Vec<(PathBuf, crate::play_connection::Connection)>,
+    /// The Hierarchy lists siblings by name instead of in scene order.
+    /// Display only (P5B-260).
+    pub hierarchy_by_name: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -1121,6 +1128,7 @@ impl Default for Preferences {
             (Action::Quit, Key::Q, true, false),
             (Action::FindObjects, Key::F, true, false),
             (Action::FindContent, Key::F, true, true),
+            (Action::FindProperties, Key::I, true, false),
             (Action::Rename, Key::F2, false, false),
             (Action::SelectAll, Key::A, true, false),
             (Action::FocusRuntime, Key::G, true, true),
@@ -1170,6 +1178,7 @@ impl Default for Preferences {
             play_players: Vec::new(),
             mute_extra_players: true,
             play_connections: Vec::new(),
+            hierarchy_by_name: false,
             scale: 1.0,
             movement_speed: 4.0,
             recent: Vec::new(),
@@ -1356,6 +1365,11 @@ impl Preferences {
         if let Some(connections) = crate::play_connection::json(&self.play_connections) {
             value["play_connections"] = connections;
         }
+        // Written only when changed, so an editor from before the key still
+        // reads a file that keeps scene order.
+        if self.hierarchy_by_name {
+            value["hierarchy_sort"] = json!("name");
+        }
         value
     }
     fn json_without_icon_kinds(&self) -> Value {
@@ -1418,18 +1432,19 @@ impl Preferences {
             "play_players",
             "mute_extra_players",
             "play_connections",
+            "hierarchy_sort",
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
         // style, animate_rot_logo, Scene and Game view preferences and
         // show_version_control, reload_editor_scripts_on_save,
         // hidden_scene_icons, game_resolution, mute_game_audio, script_gizmos,
-        // play_players, mute_extra_players and play_connections are
-        // optional later fields. themed_wording
+        // play_players, mute_extra_players, play_connections and
+        // hierarchy_sort are optional later fields. themed_wording
         // is accepted and ignored: files saved before wording became the
         // same in every style still carry it. So is cameras: the Scene
         // view camera now lives in each scene's `scene-views` file.
-        if !(keys.len() - 23..=keys.len()).contains(&map.len())
+        if !(keys.len() - 24..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -1669,6 +1684,11 @@ impl Preferences {
             play_connections: v
                 .get("play_connections")
                 .map_or(Ok(Vec::new()), crate::play_connection::parse)?,
+            hierarchy_by_name: match v.get("hierarchy_sort").map(Value::as_str) {
+                None | Some(Some("scene")) => false,
+                Some(Some("name")) => true,
+                Some(_) => return Err("Invalid Hierarchy sort preference.".into()),
+            },
             scale: number("ui_scale", 0.75, 2.0)?,
             movement_speed: number("movement_speed", 0.05, 1000.0)?,
             recent,
@@ -2950,6 +2970,35 @@ mod tests {
         };
         let saved = serde_json::to_vec(&prefs.json()).unwrap();
         assert!(!Preferences::parse(&saved).unwrap().script_gizmos);
+    }
+
+    /// The Hierarchy's order (P5B-260): files from before the key load as
+    /// Scene Order, which is not written, so older editors still read them.
+    #[test]
+    fn hierarchy_sort_preference_defaults_to_scene_order_and_roundtrips_name() {
+        let defaults = Preferences::default();
+        assert!(defaults.json().get("hierarchy_sort").is_none());
+        let parsed = Preferences::parse(&serde_json::to_vec(&defaults.json()).unwrap()).unwrap();
+        assert!(!parsed.hierarchy_by_name);
+        let by_name = Preferences {
+            hierarchy_by_name: true,
+            ..Default::default()
+        };
+        assert_eq!(by_name.json()["hierarchy_sort"], json!("name"));
+        let saved = serde_json::to_vec(&by_name.json()).unwrap();
+        assert!(Preferences::parse(&saved).unwrap().hierarchy_by_name);
+        for (value, ok) in [
+            (json!("scene"), true),
+            (json!("type"), false),
+            (json!(1), false),
+        ] {
+            let mut file = defaults.json();
+            file["hierarchy_sort"] = value;
+            assert_eq!(
+                Preferences::parse(&serde_json::to_vec(&file).unwrap()).is_ok(),
+                ok
+            );
+        }
     }
 
     #[test]
