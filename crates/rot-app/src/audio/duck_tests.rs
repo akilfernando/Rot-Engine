@@ -94,8 +94,8 @@ fn a_loud_listened_bus_drops_the_ducked_bus_by_the_amount_within_the_attack_and_
         "duck: gain {:.4} at the attack, {ducked:.4} expected",
         gain[down]
     );
-    for at in down..end {
-        assert!((gain[at] - ducked).abs() < 1e-4, "{at}: {}", gain[at]);
+    for (at, gain) in gain.iter().enumerate().take(end).skip(down) {
+        assert!((gain - ducked).abs() < 1e-4, "{at}: {gain}");
     }
     // After the voice it comes back within the release time, then is exact.
     let mid_release = gain[end + BLOCK + frames(200.0)];
