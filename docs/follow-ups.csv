@@ -705,13 +705,13 @@ Shaders,not verified,Dark spots where Normal From Height tilts steeply (Strength
 Shaders,not verified,"No human walkthrough of the Normals group, the puddle or the cobbles; only injected ui_drive input on the Intel adapter and in-process tests",P5B-204,user,open
 Shaders,not verified,"GPU checks for the noise, Normal From Height and the Normal output ran on the Intel adapter only; the NVIDIA driver here reports a library version mismatch",P5B-204,small,open
 Shaders,not verified,The puddle's drifting ripples were not watched moving; the screenshots are stills with Animate Materials off,P5B-204,small,open
-Lighting and shadows,not verified,"Nobody has judged baked lighting by eye; Beacon Workshop has two driven Scene view screenshots and the GPU probe compares pixels only",P5B-202,user,open
+Lighting and shadows,not verified,"Nobody judged the per-vertex bake by eye; P5B-247 bakes flat faces per texel instead, and its own user row asks for the by-eye check",P5B-202,user,done
 Lighting and shadows,left out,"A lighting bake reads each material texture as one mean colour and ignores metallic and occlusion textures, so a patterned wall bounces its average",P5B-202,small,open
 Lighting and shadows,left out,MCP scene inspection does not say whether baked lighting is out of date; only the Scene view shows it,P5B-202,small,open
 Lighting and shadows,not verified,"The out-of-date check rebuilds the scene's frame on a worker after each change while a bake exists; it was never timed on a large scene",P5B-202,small,open
 Lighting and shadows,flaw,"Bake Lighting shows progress and Cancel Bake only over the Scene view; with the Scene view closed there is no progress or way to cancel",P5B-202,small,open
 Lighting and shadows,left out,"Lighting bakes only the open scene: additive scene parts and prefab stages cannot bake, and a part's scenery does not block or bounce light",P5B-202,small,open
-Lighting and shadows,left out,"Beacon Workshop's kiln Light Probe predates the room's lighting bake; rebaking it after lowers its values 2-8%, but its export test helper ignores baked lighting",P5B-202,small,open
+Lighting and shadows,left out,"Beacon Workshop's kiln Light Probe was rebaked in the editor after the room's P5B-247 lightmap bake, but its export test helper still ignores baked lighting",P5B-202,small,open
 Post-processing,left out,"Motion blur stays within a moving object's outline: no tile-max dilation, so the blur does not spread over the background beside it",P5B-203,package,open
 Post-processing,left out,"No motion vectors for transparent objects, sprites, water, particles, Foliage wind or materials that move vertices, and no TAA reactive mask",P5B-203,package,open
 Post-processing,left out,"No teleport or camera-cut API: an object jump under 10 m a tick blurs for one frame, and a camera jump is not detected",P5B-203,small,open
@@ -982,3 +982,8 @@ Rendering at scale,not verified,"Swaying Foliage is now never hidden by occlusio
 Rendering at scale,not verified,"The P5B-243 wall-piece benchmark ran on Intel Iris Xe under load (load average 15 to 18); not repeated quiet or on the NVIDIA GPU",P5B-243,small,open
 Rendering at scale,left out,"The P5B-243 brief asked for the coarsest level of detail to be stamped; the helper stamps the drawn level because a coarser one can stick out past it",P5B-243,small,open
 Rendering at scale,not verified,"Mesh occluders keep corner positions and neighbours for each mesh of at most 256 triangles: 16,788 bytes for 19 sample OBJs; not measured on a large project",P5B-243,small,open
+Lighting and shadows,not verified,"Nobody has judged a per-texel bake of a room by eye for seams, light leaks under walls or blockiness; the probes compare pixels only",P5B-247,user,open
+Lighting and shadows,left out,"Rounded meshes whose triangles share vertices (spheres, cylinder sides, smooth imported props) keep the per-vertex bake; no chart splitting",P5B-247,package,open
+Lighting and shadows,left out,"MCP cannot set Texels per Metre; scene_lighting_bake only reports it, and an agent changes it through the scene file",P5B-247,small,open
+Lighting and shadows,not verified,"Charts are not checked for folding over themselves; a flat chart whose triangles overlap in its plane would share texels",P5B-247,small,open
+Lighting and shadows,not verified,"Each frame recopies every drawn lightmap's vertex coordinates into the rows buffer; not timed on a scene with many large meshes",P5B-247,small,open
