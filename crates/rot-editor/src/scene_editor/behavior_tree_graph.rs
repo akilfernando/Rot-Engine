@@ -178,6 +178,7 @@ pub(in crate::scene_editor) fn summary(node: &BtNode) -> String {
             Some(value) => format!("{key} = {}", value_text(value)),
             None => Text::BtGraphClear.plain().replace("{key}", key),
         },
+        BtNode::ScriptTask { function } | BtNode::ScriptCheck { function } => function.clone(),
     }
 }
 

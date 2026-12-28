@@ -212,6 +212,8 @@ pub(in crate::scene_editor) fn node_label(node: &BtNode) -> Text {
         BtNode::MoveTo { .. } => Text::AiMoveTo,
         BtNode::Wait { .. } => Text::AiWait,
         BtNode::SetBlackboard { .. } => Text::BtSetBlackboard,
+        BtNode::ScriptTask { .. } => Text::BtScriptTask,
+        BtNode::ScriptCheck { .. } => Text::BtScriptCheck,
     }
 }
 
@@ -238,6 +240,7 @@ pub(in crate::scene_editor) fn node_options(context: &Context<'_>) -> Vec<Text> 
     if !context.keys.is_empty() {
         options.push(Text::BtSetBlackboard);
     }
+    options.extend([Text::BtScriptCheck, Text::BtScriptTask]);
     options
 }
 
@@ -280,6 +283,13 @@ fn replacement(choice: Text, old: &mut BtNode, context: &Context<'_>) -> BtNode 
                 key: key.name,
             }
         }
+        // A script node keeps the function the other kind named.
+        Text::BtScriptTask => BtNode::ScriptTask {
+            function: function_of(old).unwrap_or("task").to_owned(),
+        },
+        Text::BtScriptCheck => BtNode::ScriptCheck {
+            function: function_of(old).unwrap_or("check").to_owned(),
+        },
         _ => BtNode::Wait { seconds: 1.0 },
     }
 }
@@ -432,7 +442,36 @@ fn node_fields(ui: &mut egui::Ui, node: &mut BtNode, context: &Context<'_>) {
                 value_field(ui, value);
             }
         }
+        BtNode::ScriptTask { function } => function_field(ui, function, Text::BtFunctionTaskTip),
+        BtNode::ScriptCheck { function } => {
+            function_field(ui, function, Text::BtFunctionCheckTip);
+        }
     }
+}
+
+/// The function a Script Task or Script Check names.
+fn function_of(node: &BtNode) -> Option<&str> {
+    match node {
+        BtNode::ScriptTask { function } | BtNode::ScriptCheck { function } => Some(function),
+        _ => None,
+    }
+}
+
+fn function_field(ui: &mut egui::Ui, function: &mut String, tip: Text) {
+    let property = Text::BtFunction;
+    ui_kit::property_row_with_label(ui, property.plain(), |ui, label| {
+        let before = function.clone();
+        let width = visible_field_width(ui);
+        let response = component_field::text(ui, function, |edit| edit.desired_width(width))
+            .labelled_by(label)
+            .on_hover_text(tip.plain());
+        crate::editor_theme::paint_focus_ring(ui, &response);
+        #[cfg(test)]
+        component_field::remember_test_field(ui, property, response.id);
+        if *function != before {
+            component_field::note(ui, property);
+        }
+    });
 }
 
 fn value_field(ui: &mut egui::Ui, value: &mut BlackboardValue) {

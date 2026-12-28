@@ -414,6 +414,94 @@ fn call(
     copy_values(lua, &snapshot, &results)
 }
 
+/// The function a Script Task or Script Check calls: the first started,
+/// enabled Script on `owner` that offers `name`, in component order.
+pub(super) struct TreeFunction {
+    index: usize,
+    target: Rc<CallTarget>,
+    function: Function,
+    binding_id: String,
+    source_id: String,
+    owner_id: String,
+}
+
+pub(super) fn tree_function(
+    snapshot: &CallbackSnapshot,
+    owner: usize,
+    name: &str,
+) -> mlua::Result<Option<TreeFunction>> {
+    let Some(calls) = snapshot.calls.as_ref() else {
+        return Ok(None);
+    };
+    let object = &snapshot.lookup.scene.objects[owner];
+    for component in &object.components {
+        let Component::Script { binding, .. } = &component.kind else {
+            continue;
+        };
+        if !component.enabled || !binding.enabled {
+            continue;
+        }
+        let Some(index) = snapshot.lookup.slot_index(&component.id) else {
+            continue;
+        };
+        let Some(target) = calls.ready(index).filter(|target| target.started.get()) else {
+            continue;
+        };
+        let function = target
+            .functions
+            .as_ref()
+            .map(|functions| functions.raw_get::<Option<Function>>(name))
+            .transpose()?
+            .flatten();
+        if let Some(function) = function {
+            return Ok(Some(TreeFunction {
+                index,
+                target,
+                function,
+                binding_id: component.id.clone(),
+                source_id: binding.source_id.clone(),
+                owner_id: object.id.clone(),
+            }));
+        }
+    }
+    Ok(None)
+}
+
+/// Call a tree node's function as its own script, with `(props, host,
+/// ...args)`, and return its first result.
+pub(super) fn call_tree_function(
+    lua: &Lua,
+    snapshot: &CallbackSnapshot,
+    found: &TreeFunction,
+    name: &str,
+    args: impl IntoIterator<Item = Value>,
+) -> mlua::Result<Value> {
+    if let Some(calls) = &snapshot.calls {
+        calls.note_ran(found.index);
+    }
+    let _slot = push_slot_override(snapshot, found.index);
+    let _debug = crate::debug::CalledScript::enter(lua, |phase| crate::debug::Context {
+        source_id: found.source_id.clone(),
+        source_hash: found.target.source_hash.borrow().clone(),
+        binding_id: found.binding_id.clone(),
+        object_id: Some(found.owner_id.clone()),
+        phase,
+    });
+    let mut values = MultiValue::new();
+    values.push_back(Value::Table(found.target.props.borrow().clone()));
+    values.push_back(Value::Table(found.target.host.clone()));
+    values.extend(args);
+    let results: MultiValue = snapshot.profile(
+        found.index,
+        Profile::Call,
+        &found.function,
+        None,
+        Some(name),
+        || found.function.call(values),
+    )?;
+    Ok(results.into_iter().next().unwrap_or(Value::Nil))
+}
+
 /// A value read through `Script.properties`: data and handles as they are,
 /// tables as copies, and functions and coroutines as nil.
 fn copy_out(lua: &Lua, value: Value, depth: usize) -> mlua::Result<Value> {

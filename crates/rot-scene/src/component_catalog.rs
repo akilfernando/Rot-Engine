@@ -524,7 +524,7 @@ pub fn catalog() -> Value {
     });
     catalog["behavior_tree"] = json!({
         "blackboard": optional("array", json!([]), "Up to 256 keys {name,type,value?}. Types number, boolean, text, vector ([x,y,z]) or object (an object ID). Unique ID-style names."),
-        "root": optional("node", crate::behavior_tree::BehaviorTree::default().root, "Up to 256 nodes, depth 32, named by path like root.children[0]. {type:selector|sequence,children:[..]} (not empty); conditions {type:target_within,tag,distance}, {type:can_see,tag,distance,store?} (object key), {type:blackboard_is_set,key}; tasks {type:move_to_tag,tag}, {type:move_to,key} (object or vector key), {type:wait,seconds}, {type:set_blackboard,key,value?} (no value clears). Requires a Nav Agent; not with an AI Controller.")
+        "root": optional("node", crate::behavior_tree::BehaviorTree::default().root, "Up to 256 nodes, depth 32, named by path like root.children[0]. {type:selector|sequence,children:[..]} (not empty); conditions {type:target_within,tag,distance}, {type:can_see,tag,distance,store?} (object key), {type:blackboard_is_set,key}, {type:script_check,function}; tasks {type:move_to_tag,tag}, {type:move_to,key} (object or vector key), {type:wait,seconds}, {type:set_blackboard,key,value?} (no value clears), {type:script_task,function}. A script node calls a function in a Script's functions table on this object: a check returns true or false, a task \"running\", \"success\" or \"failure\". Requires a Nav Agent; not with an AI Controller.")
     });
     let particle = crate::particles::ParticleSystem::default();
     let sprite = crate::sprite::SpriteRenderer::default();
