@@ -4,7 +4,7 @@ mod agent_panel;
 mod ai_indicator;
 mod asset_commands;
 mod asset_inspection;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod asset_packages;
 mod asset_thumbnails;
 mod assets_browser;

@@ -130,6 +130,18 @@ jobs:
         shell: bash
         run: cargo check --workspace --locked
 
+      - name: Round-trip asset packages on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: bash
+        run: |
+          set -o pipefail
+          log=$(mktemp)
+          cargo test -p rot-editor --locked -- asset_packages::tests:: asset_package_commands_ | tee "$log"
+          grep -Fq 'a_folder_round_trips_into_another_project_with_its_ids ... ok' "$log"
+          grep -Fq 'nonportable_member_names_are_refused_before_publication ... ok' "$log"
+          grep -Fq 'case_only_folder_clashes_preserve_existing_content ... ok' "$log"
+          grep -Fq 'asset_package_commands_respect_an_active_job_and_recover_on_cancel ... ok' "$log"
+
       - name: Run scene persistence on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: bash

@@ -75,6 +75,33 @@ fn imported_ids(store: &AssetStore) -> (String, String) {
 }
 
 #[test]
+fn asset_package_commands_respect_an_active_job_and_recover_on_cancel() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scene.json");
+    fs::create_dir(dir.path().join("Assets")).unwrap();
+    ComponentScene::from_legacy(&Session::new(Scene::empty("packages")).unwrap())
+        .unwrap()
+        .save_new(&path)
+        .unwrap();
+    let ctx = egui::Context::default();
+    let mut editor = workspace(&path);
+    let (sender, job) = mpsc::channel();
+    editor.package_job = Some(job);
+    for action in [Action::ExportPackage, Action::ImportPackage] {
+        assert!(matches!(editor.command(action), Handled::NeedsContext));
+        editor.command_from_ui(&ctx, action);
+        assert_eq!(
+            editor.asset_import_error.take().as_deref(),
+            Some(Text::PackageBusy.plain())
+        );
+        assert!(!editor.can_pick_asset_files());
+    }
+    drop(sender);
+    until(&mut editor, &ctx, |editor| editor.package_job.is_none());
+    assert!(editor.can_pick_asset_files());
+}
+
+#[test]
 fn dropped_file_event_imports_into_the_open_workspace() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("Basic 3D Étude");

@@ -311,11 +311,14 @@ or asset changes, run the search again.
    sounds, scripts, materials and prefabs, and the references between
    them still work, because the package carries each asset's identity.
 
-A package can be imported into a project once: a second copy would give
-two assets the same identity, so it is refused, as is a package whose
-folder name is already taken in **Assets**. Rename the folder in one of
-them first. Assets the folder uses from outside it are not packaged;
-keep what belongs together in one folder. On Linux only for now.
+Packages work on Linux and Windows. Use names that work on both systems.
+For example, rename `NUL.wav` or a folder ending in a dot before exporting.
+If **Assets** already contains `Props`, importing `props` also counts as
+a name conflict. Rename one of the folders first.
+
+Import each package only once. Rot refuses a second copy of an asset
+with the same identity, even if you rename its folder. A package leaves
+out assets referenced outside the folder, so keep related files together.
 
 ## Choose how sound is packaged
 

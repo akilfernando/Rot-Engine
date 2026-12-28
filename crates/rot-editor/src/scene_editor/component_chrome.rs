@@ -108,7 +108,7 @@ impl ComponentWorkspace {
                     ui.add_enabled_ui(!blocked && self.can_pick_asset_files(), |ui| {
                         self.menu_action(ui, Action::ImportAsset);
                     });
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     ui.add_enabled_ui(
                         !blocked
                             && self.package_job.is_none()
