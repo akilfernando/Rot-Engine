@@ -293,6 +293,13 @@ the Scene view.
 - Below these is one row for each post-processing value, with the Scene
   Display labels. Tick a row's **Override** checkbox to set that value
   inside the volume. Values left unticked keep the scene's own.
+- **Screen Color Shader**, below the rows, gives the volume a shader of
+  its own, written and applied as in Scene Display. While the camera is
+  inside the box, or anywhere for a Global volume, it replaces the scene's
+  shader. Inside several volumes with one, the highest **Priority** wins
+  (a local volume over a Global one at the same Priority). The shader
+  switches at the box's edge: it does not blend or fade with **Blend
+  Distance** or **Weight**, though a Weight of 0 turns it off.
 
 Numbers blend by distance and Weight. An effect a volume turns on, such as
 **Bloom**, fades in from no strength; one it turns off fades out. The
@@ -309,7 +316,8 @@ the scene's settings and over values a script set with `host.post.set`.
 AI apps add a volume with `scene_components_edit` as type
 `post_process_volume`, with `overrides` shaped like `post_process`, for
 example `{"grading": {"saturation": 0.2}}`; a name or value that is not
-allowed is refused by name.
+allowed is refused by name. `overrides` may also hold `screen_color`, the
+volume's WGSL source, checked as `scene_display_set` checks the scene's.
 
 Open the [post volumes sample](../../examples/content/post-volumes/courtyard.scene.json)
 as a project and enter Play. The camera walks from a sunlit courtyard into
@@ -328,14 +336,18 @@ split screen, or a cutscene camera.
 - **Own** shows the same rows as a Post Process Volume. Tick a row's
   **Override** checkbox to set that value for this camera. Unticked values
   still follow the scene and the volumes the camera stands in.
+- Under **Own**, **Screen Color Shader** gives the camera a shader of its
+  own in place of the scene's and any volume's. Without one, the camera
+  draws the scene's shader, or that of the volume it is in. **Off** draws
+  no shader.
 
 Each view is finished in this order: the scene's settings, then values a
 script set, then the volumes at the camera, then the camera's own ticked
 values at full strength. **Anti-Aliasing** and the **Lookup Table** image
 are set for the whole scene. A render texture camera does not draw
-**Lookup Strength**, **Film Grain**, **Chromatic Aberration** or
-**Motion Blur**; the
-Inspector names any of these you tick on such a camera.
+**Lookup Strength**, **Film Grain**, **Chromatic Aberration**,
+**Motion Blur** or a Screen Color Shader; the
+Inspector names any of these you set on such a camera.
 
 The choice applies in the Game view, each split-screen view, each render
 texture, Camera Preview (for the selected camera), Play and a built game.
@@ -345,7 +357,7 @@ the camera ticks also holds against `host.post.set` fades.
 
 AI apps set `post_processing` on a `camera` through `scene_components_edit`:
 `"off"`, or `{"own": {"grading": {"saturation": 0}}}` shaped like a
-volume's `overrides`. An anti-aliasing or lookup texture value is refused
+volume's `overrides`, with the camera's own shader in `own.screen_color`. An anti-aliasing or lookup texture value is refused
 by name. A `replace` that leaves `post_processing` out keeps it; send
 `"scene"` to go back.
 
@@ -373,6 +385,23 @@ Scene view. Call `scene_color(uv)` to read the tonemapped scene at another
 point, for a blur or an outline. A point past the edge reads the edge
 pixel. A shader may call `scene_color` at most 16 times.
 
+Call `scene_depth(uv)` for the distance in metres from the camera to
+what is drawn at a point, along the camera's view direction, and
+`scene_position(uv)` for its world position. Use them for distance fog,
+an outline where the distance jumps, or bands across the ground. The sky
+reads the camera's far distance: **Far Clip**, or 100,000 m for a camera
+with no far limit. Both work with anti-aliasing, at any render scale,
+with an orthographic camera and on Legacy SDR. `scene_color`,
+`scene_depth` and `scene_position` may be called 16 times in all; a
+shader that reads depth and calls them more is refused at the
+seventeenth call. Only a shader that reads depth makes the view keep its
+depth for it, so other shaders cost what they did before.
+
+A camera or a Post Process Volume can have a shader of its own: see
+[Post Process Volumes](#post-process-volumes) and
+[A camera's own post-processing](#a-cameras-own-post-processing). A
+render texture draws no Screen Color Shader.
+
 Choose **Compile and Apply** or press Ctrl+Enter in the source field.
 Enter inserts a new line and Tab moves to the next control. A compiler
 error keeps the last applied look. Press Escape to discard a pending
@@ -389,6 +418,14 @@ Open `outline.scene.json` in the same project for an outline: the shader
 reads `scene_color` two pixels to each side, draws a line where the
 brightness changes, and pulses it with `time`. Tick **Animate Materials**
 to see it pulse in the Scene view; the Game view pulses in Play.
+
+Open `depth.scene.json` in the same project for depth. The Game view is
+split in two. The left camera draws the scene's shader, which fades the
+far pillars into haze with `scene_depth`. The right camera, **Outline
+Camera**, has a shader of its own under **Post-Processing → Own → Screen
+Color Shader**. It darkens the scene, draws a cyan line where the
+distance jumps and marks height bands with `scene_position`. The Scene
+view in Edit draws the scene's shader only.
 
 ## Reflect a room with a Reflection Probe
 

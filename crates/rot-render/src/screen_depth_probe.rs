@@ -323,3 +323,137 @@ fn screen_depth_gpu_probe() {
         report.join("; ")
     );
 }
+
+/// Frame time at 1920x1080 in the Game view with no Screen Color Shader,
+/// with one that reads only `scene_color` and with one that reads depth
+/// five times, at one sample and at 4x MSAA. Each frame is waited on, so a
+/// figure is the CPU's encode plus the GPU's work. Prints each case's
+/// median and range; asserts nothing about the times. Run it on the Intel
+/// adapter:
+/// `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json cargo test -p rot-render --lib screen_depth_cost_timing -- --ignored --nocapture`.
+#[test]
+#[ignore = "frame timing of a depth-reading Screen Color Shader at 1080p"]
+fn screen_depth_cost_timing() {
+    let size = [1920, 1080];
+    let harness = Harness::new(size, 4);
+    let info = harness.render.adapter.get_info();
+    eprintln!(
+        "screen depth cost adapter: {} ({:?}), {} build",
+        info.name,
+        info.driver,
+        if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        }
+    );
+    let colour = prepare_screen_color(
+        &harness.render,
+        "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> { return scene_color(uv).bgr; }",
+    )
+    .unwrap();
+    let depth = prepare_screen_color(
+        &harness.render,
+        "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+    let s = vec2<f32>(0.002, 0.0);
+    let t = vec2<f32>(0.0, 0.003);
+    let d = scene_depth(uv);
+    let jump = abs(scene_depth(uv - s) - d) + abs(scene_depth(uv + s) - d)
+        + abs(scene_depth(uv - t) - d) + abs(scene_depth(uv + t) - d);
+    return mix(rgb, vec3<f32>(0.6, 0.7, 0.8), clamp(d / 60.0 + jump, 0.0, 1.0));
+}",
+    )
+    .unwrap();
+    assert!(depth.uses_depth() && !colour.uses_depth());
+    let hdr = DisplayProfile::SurfaceHdr {
+        exposure_stops: 0.0,
+    };
+    let cases: Vec<(&str, AntiAliasing, Option<&PreparedScreenColor>)> = vec![
+        ("1x none", AntiAliasing::Off, None),
+        ("1x scene_color", AntiAliasing::Off, Some(&colour)),
+        ("1x depth", AntiAliasing::Off, Some(&depth)),
+        ("4x none", AntiAliasing::Msaa4x, None),
+        ("4x scene_color", AntiAliasing::Msaa4x, Some(&colour)),
+        ("4x depth", AntiAliasing::Msaa4x, Some(&depth)),
+    ];
+    let (runs, frames) = (5, 30);
+    let mut results: Vec<Vec<f64>> = vec![Vec::new(); cases.len()];
+    // Interleave the cases so a change in the machine's load reaches each.
+    for _ in 0..runs {
+        for (index, (_, anti_aliasing, effect)) in cases.iter().enumerate() {
+            let frame = scene(hdr, *anti_aliasing, false);
+            let draw_once = || {
+                let mut receipt = FrameReceipt::default();
+                let started = std::time::Instant::now();
+                harness.composite(false, |ui| {
+                    egui::CentralPanel::no_frame().show(ui, |ui| {
+                        let mut navigation = NavigationOptions {
+                            view_key: ViewKey::Game,
+                            show_controls: false,
+                            player_view: true,
+                            screen_color: effect.cloned(),
+                            ..Default::default()
+                        };
+                        let mut surface =
+                            allocate_viewport(ui, frame.scene(), &[], &mut navigation);
+                        surface.set_transform_camera(Some(camera(false)));
+                        receipt = render_viewport_draw_frame(
+                            ui,
+                            &frame,
+                            &[],
+                            &BTreeMap::new(),
+                            &BTreeMap::new(),
+                            &mut navigation,
+                            surface,
+                        )
+                        .receipt;
+                    });
+                });
+                harness
+                    .render
+                    .device
+                    .poll(wgpu::PollType::wait_indefinitely())
+                    .unwrap();
+                (
+                    receipt.is_fresh_painted(),
+                    started.elapsed().as_secs_f64() * 1e6,
+                )
+            };
+            // Until the view paints fresh images with this case's pipelines.
+            let mut settled = 0;
+            for _ in 0..200 {
+                maintain_assets(&harness.render, &harness.context).unwrap();
+                if draw_once().0 {
+                    settled += 1;
+                    if settled == 3 {
+                        break;
+                    }
+                }
+            }
+            assert_eq!(settled, 3, "the Game view settled");
+            let mut times: Vec<f64> = (0..frames)
+                .filter_map(|_| {
+                    let (fresh, us) = draw_once();
+                    fresh.then_some(us)
+                })
+                .collect();
+            times.sort_by(f64::total_cmp);
+            if let Some(median) = times.get(times.len() / 2) {
+                results[index].push(*median);
+            }
+        }
+    }
+    eprintln!(
+        "screen depth cost, frame time at 1920x1080, median of {frames} frames per run, {runs} runs (load average {}):",
+        super::decal_sample_probe::load_average()
+    );
+    for ((name, _, _), medians) in cases.iter().zip(&mut results) {
+        medians.sort_by(f64::total_cmp);
+        let middle = medians.get(medians.len() / 2).copied().unwrap_or(f64::NAN);
+        eprintln!(
+            "  {name:<16} median {middle:>9.1} us, runs {:.1}..{:.1} us",
+            medians.first().copied().unwrap_or(f64::NAN),
+            medians.last().copied().unwrap_or(f64::NAN)
+        );
+    }
+}

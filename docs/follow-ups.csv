@@ -973,3 +973,10 @@ Shaders,flaw,"Recursion through two helpers is reported at the first helper Naga
 Shaders,not verified,"Material shader cost on Intel Iris Xe at 1080p under load: scene pass 0.98 ms plain and 3.0 12.4 46.5 187 ms at cost 1.5k 6.2k 24.7k 98.8k; the 4,096 limit is about 7.6 ms",P5B-237,small,open
 Shaders,not verified,"The new shader statements were never translated to HLSL: Windows CI draws through Vulkan (SwiftShader); no editor screenshot was taken for P5B-237",P5B-237,small,open
 Shaders,flaw,"while loop switch and const are refused by scanning the source for the word because Naga lowers them to the same IR as for; the loop bound itself is proved on the IR",P5B-237,small,open
+Shaders,not verified,"Nobody has written a depth-reading Screen Color Shader by hand or judged a camera's or volume's own shader by eye",P5B-238,user,open
+Shaders,left out,"A render texture camera draws no Screen Color Shader, its own or the scene's; the Inspector names it",P5B-238,small,open
+Shaders,left out,"A volume's Screen Color Shader switches at the box edge; Blend Distance and Weight do not fade it",P5B-238,package,open
+Shaders,flaw,"The Scene view in Edit draws only the scene's and volumes' shaders, not a camera's own; the Game view and Camera Preview do",P5B-238,small,open
+Shaders,flaw,"Under MSAA scene_depth reads sample 0 of the depth, so an edge pixel reads one surface rather than a blend",P5B-238,small,open
+Shaders,flaw,"A camera's or volume's shader that is still compiling draws no shader for those frames rather than the scene's",P5B-238,small,open
+Shaders,not verified,"Depth-reading Screen Color Shader at 1080p on Iris Xe, debug, load 4.9: frame 4.7 ms none, 4.4 scene_color, 6.9 depth; 4x MSAA 6.1, 5.7, 11.8 ms. Not timed in release",P5B-238,small,open

@@ -2080,6 +2080,24 @@ mod depth_tests {
     }
 
     #[test]
+    fn the_depth_sample_scene_and_its_second_camera_read_depth() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/screen-color/depth.scene.json");
+        let scene = rot_scene::component_scene::ComponentScene::open(&path).unwrap();
+        let fog = scene.screen_color.as_deref().unwrap();
+        assert!(checked(fog).unwrap().depth);
+        let frame =
+            rot_scene::ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default())
+                .unwrap();
+        let own = frame_screen_colors(&frame);
+        assert_eq!(own.len(), 1, "the outline camera's own shader");
+        let outline = checked(&own[0]).unwrap();
+        assert!(outline.depth);
+        assert_eq!(outline.function.matches("rot_scene_depth(").count(), 5);
+        assert_eq!(outline.function.matches("rot_scene_position(").count(), 1);
+    }
+
+    #[test]
     fn composed_depth_modules_are_valid_wgsl_with_and_without_post_effects() {
         let function = checked(&format!(
             "{SIGNATURE} {{ return scene_color(uv) * scene_depth(uv) + scene_position(uv); }}"

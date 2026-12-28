@@ -487,6 +487,69 @@ fn screen_color_sample_outline_reads_neighbours_and_time_then_switches() {
 }
 
 #[test]
+fn screen_color_sample_depth_view_fogs_by_distance_and_outlines_in_its_second_camera() {
+    use rot_app::creation::{BuildScene, SceneCatalog};
+    use rot_scene::camera_post::CameraPostProcessing;
+    use rot_scene::component_scene::Component;
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/screen-color");
+    let catalog = SceneCatalog::new(vec![
+        BuildScene {
+            scene_id: "depth-preview".into(),
+            file: "depth.scene.json".into(),
+            manifest: "app.json".into(),
+        },
+        BuildScene {
+            scene_id: "stock-preview".into(),
+            file: "stock.scene.json".into(),
+            manifest: "scenes/1/app.json".into(),
+        },
+    ])
+    .unwrap();
+    let root = rot_app::ResourceRoot::new(example.canonicalize().unwrap()).unwrap();
+    let mut run = play_with("screen-color", "depth.scene.json", |app| {
+        app.set_catalog(root, catalog)
+    });
+    step(&mut run, 1);
+    // The scene's shader fogs by distance; the second camera draws its own
+    // outline from depth. rot-render's sample test checks both compile.
+    let scene = game(&run).component_scene().unwrap();
+    let fog = scene.screen_color.as_deref().expect("the scene's shader");
+    assert!(fog.contains("scene_depth(uv)"), "{fog}");
+    let own: Vec<_> = scene
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .filter_map(|component| match &component.kind {
+            Component::Camera {
+                post_processing: CameraPostProcessing::Own(own),
+                ..
+            } => own
+                .screen_color()
+                .map(|source| (component.id.as_str(), source.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(own.len(), 1, "one camera has a shader of its own");
+    let (camera, outline) = &own[0];
+    assert_eq!(*camera, "outline-camera-camera");
+    assert!(outline.contains("scene_position(uv)"), "{outline}");
+    // Both cameras draw side by side, and the frame carries the outline
+    // camera's choice for its view.
+    let frame = game(&run).draw_frame();
+    assert!(frame.has_screen_camera_outputs());
+    let looks = frame.hierarchy().unwrap().camera_looks();
+    assert!(matches!(
+        rot_scene::camera_post::look_of(looks, "outline-camera-camera"),
+        Some(CameraPostProcessing::Own(own)) if own.screen_color() == Some(outline)
+    ));
+    run.app_mut()
+        .dispatch_game_ui(UiInput::Click("switch".into()), Default::default())
+        .unwrap();
+    run.app_mut().collect_scene_request();
+    assert_eq!(run.app().queued_load.as_deref(), Some("stock.scene.json"));
+}
+
+#[test]
 fn beacon_workshop_sample_rolls_the_cart_into_the_kiln_room() {
     // The kiln's baked Light Probe, as the built game draws it.
     let kiln_light = |run: &Run, point: [f32; 3]| {
