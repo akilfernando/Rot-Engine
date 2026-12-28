@@ -26,6 +26,7 @@ struct Rig {
     editor: ComponentWorkspace,
     ctx: egui::Context,
     nodes: Vec<(egui::accesskit::NodeId, egui::accesskit::Node)>,
+    patience: Duration,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -36,6 +37,11 @@ enum Pane {
 
 impl Rig {
     fn new(files: &[(&str, Vec<u8>)]) -> Self {
+        Self::patient(files, WAIT)
+    }
+
+    /// A project whose steps may each take up to `patience`.
+    fn patient(files: &[(&str, Vec<u8>)], patience: Duration) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("scene.json");
         ComponentScene::from_legacy(
@@ -62,6 +68,7 @@ impl Rig {
             editor,
             ctx,
             nodes: Vec::new(),
+            patience,
         };
         rig.until("the first import", |editor| editor.assets.is_some());
         rig
@@ -86,7 +93,7 @@ impl Rig {
     }
 
     fn until(&mut self, what: &str, done: impl Fn(&ComponentWorkspace) -> bool) {
-        let limit = Instant::now() + WAIT;
+        let limit = Instant::now() + self.patience;
         loop {
             self.poll();
             if done(&self.editor) {
@@ -128,6 +135,9 @@ impl Rig {
             },
             |ui| match pane {
                 Pane::Assets => editor.assets_panel(ui, false),
+                Pane::Details if editor.asset_browser.has_several() => {
+                    editor.several_assets_inspector(ui, false)
+                }
                 Pane::Details => editor.asset_label_controls(ui, false),
             },
         );
@@ -560,4 +570,389 @@ fn labels_go_on_every_selected_asset_as_one_step() {
     assert!(rig.labels("Assets/b.png").is_empty());
     rig.undo(true);
     assert_eq!(rig.sidecars(), plain);
+}
+
+impl Rig {
+    fn sidecar(&self, source: &str) -> std::path::PathBuf {
+        self.dir.path().join(format!("{source}.rotmeta"))
+    }
+
+    fn max_sizes(&self) -> BTreeMap<String, Option<u32>> {
+        self.editor
+            .assets
+            .as_ref()
+            .unwrap()
+            .infos()
+            .map(|info| (info.source.clone(), info.texture_settings.max_size))
+            .collect()
+    }
+
+    fn select_all(&mut self) {
+        self.frame(Pane::Assets, Vec::new());
+        self.editor.asset_browser.select_all_shown();
+    }
+
+    /// Open one of the Inspector's combos and pick `option`.
+    fn pick(&mut self, field: &str, option: &str) {
+        self.click(Pane::Details, field, egui::Modifiers::NONE);
+        self.click(Pane::Details, option, egui::Modifiers::NONE);
+    }
+
+    /// Two batches back to back would race; each test starts one itself.
+    fn change_max_size(&mut self, size: u32) {
+        let edits = self
+            .editor
+            .assets
+            .as_ref()
+            .unwrap()
+            .infos()
+            .map(|info| ImportEdit {
+                id: info.id.clone(),
+                source: info.source.clone(),
+                before: ImportValue::Texture(info.texture_settings),
+                after: ImportValue::Texture(rot_assets::TextureImportSettings {
+                    max_size: Some(size),
+                    ..info.texture_settings
+                }),
+            })
+            .collect();
+        self.editor
+            .queue_import_edits(Text::AssetImportSettings, edits);
+    }
+}
+
+#[test]
+fn a_mixed_setting_shows_mixed_and_a_choice_changes_only_that_setting() {
+    let mut rig = Rig::textures(3);
+    let one = "Assets/wall001.png";
+    let id = rig.id(one);
+    let own = rot_assets::TextureImportSettings {
+        max_size: Some(32),
+        filter: rot_assets::TextureFilterMode::Pixel,
+        ..Default::default()
+    };
+    rig.editor.queue_texture_settings(id.clone(), own);
+    rig.until("the first setting", |editor| {
+        !editor.sound_settings_busy()
+            && editor
+                .assets
+                .as_ref()
+                .and_then(|store| store.asset_info(&id))
+                .is_some_and(|info| info.texture_settings == own)
+    });
+    let before = rig.sidecars();
+    rig.select_all();
+    rig.frame(Pane::Details, Vec::new());
+    let mixed = rig
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.value() == Some("Mixed"))
+        .count();
+    // Max Size and Filter differ; Compression and Edges do not.
+    assert_eq!(mixed, 2, "{:?}", rig.nodes);
+
+    let steps = rig.editor.session.history_position().0;
+    rig.pick("Max Size", "64");
+    rig.settle();
+    assert_eq!(rig.editor.asset_import_error, None);
+    assert!(rig.max_sizes().values().all(|size| *size == Some(64)));
+    let store = rig.editor.assets.as_ref().unwrap();
+    // The other settings stay each texture's own.
+    assert_eq!(
+        store.asset_info(&id).unwrap().texture_settings.filter,
+        rot_assets::TextureFilterMode::Pixel
+    );
+    assert_eq!(store.texture(&id).unwrap().width, 64);
+    assert_eq!(rig.editor.session.history_position().0, steps + 1);
+
+    rig.undo(true);
+    assert_eq!(rig.sidecars(), before);
+    assert_eq!(rig.max_sizes()[one], Some(32));
+    assert_eq!(rig.max_sizes()["Assets/wall000.png"], None);
+    rig.undo(false);
+    assert!(rig.max_sizes().values().all(|size| *size == Some(64)));
+}
+
+#[test]
+fn sounds_change_together_and_mixed_kinds_offer_only_labels() {
+    // A tenth of a second of silence, 16-bit mono at 8 kHz.
+    let wav = {
+        let data = vec![0u8; 1600];
+        let mut bytes = b"RIFF".to_vec();
+        bytes.extend((36 + data.len() as u32).to_le_bytes());
+        bytes.extend(b"WAVEfmt ");
+        bytes.extend(16u32.to_le_bytes());
+        bytes.extend([1, 0, 1, 0]);
+        bytes.extend(8000u32.to_le_bytes());
+        bytes.extend(16000u32.to_le_bytes());
+        bytes.extend([2, 0, 16, 0]);
+        bytes.extend(b"data");
+        bytes.extend((data.len() as u32).to_le_bytes());
+        bytes.extend(data);
+        bytes
+    };
+    let mut rig = Rig::new(&[
+        ("Assets/hit.wav", wav.clone()),
+        ("Assets/step.wav", wav),
+        ("Assets/wall.png", png(1, 4)),
+    ]);
+    rig.select_all();
+    assert!(rig.find(Pane::Details, "Load Type").is_none());
+    assert!(rig.find(Pane::Details, "Max Size").is_none());
+    assert!(rig.find(Pane::Details, "Add Label").is_some());
+
+    rig.editor.asset_browser.search_for(".wav");
+    rig.select_all();
+    rig.pick("Compression", "FLAC");
+    rig.settle();
+    rig.pick("Load Type", "Streaming");
+    rig.settle();
+    let store = rig.editor.assets.as_ref().unwrap();
+    for info in store
+        .infos()
+        .filter(|info| info.kind == rot_assets::AssetKind::Sound)
+    {
+        let settings = info.sound_settings();
+        assert_eq!(settings.encoding, rot_assets::SoundEncoding::FlacHigh);
+        assert_eq!(
+            settings.load_type,
+            Some(rot_assets::SoundLoadType::Streaming)
+        );
+    }
+    rig.undo(true);
+    rig.undo(true);
+    assert!(rig
+        .editor
+        .assets
+        .as_ref()
+        .unwrap()
+        .infos()
+        .all(|info| info.sound_settings() == rot_assets::SoundImportSettings::default()));
+}
+
+#[test]
+fn two_hundred_textures_are_one_step_and_undo_as_one() {
+    let mut rig = Rig::textures(200);
+    let before = rig.sidecars();
+    let started = Instant::now();
+    rig.change_max_size(32);
+    let queued = started.elapsed();
+    rig.settle();
+    let done = started.elapsed();
+    assert_eq!(rig.editor.asset_import_error, None);
+    assert!(rig.max_sizes().values().all(|size| *size == Some(32)));
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+    let undo = Instant::now();
+    rig.undo(true);
+    eprintln!(
+        "200 textures: UI thread {queued:?}, done after {done:?}, undone after {:?}",
+        undo.elapsed()
+    );
+    assert_eq!(rig.sidecars(), before);
+    assert!(rig.max_sizes().values().all(Option::is_none));
+    // History takes several steps in one go, too.
+    rig.undo(false);
+    rig.change_max_size(64);
+    rig.settle();
+    assert_eq!(rig.editor.session.history_position(), (2, 2));
+    rig.editor.navigate_history(0);
+    rig.until("both steps", |editor| {
+        !editor.asset_worker_busy() && editor.session.history_position().0 == 0
+    });
+    assert_eq!(rig.sidecars(), before);
+}
+
+#[test]
+fn a_file_changed_since_refuses_the_change_and_its_undo_as_one() {
+    let mut rig = Rig::textures(12);
+    let sidecar = rig.sidecar("Assets/wall007.png");
+    let original = fs::read(&sidecar).unwrap();
+    // The editor still shows what the file held a moment ago.
+    let id = rig.id("Assets/wall007.png");
+    let edited = format!(r#"{{"id":"{id}","texture_edges":"clamp"}}"#);
+    let edits: Vec<_> = rig
+        .editor
+        .assets
+        .as_ref()
+        .unwrap()
+        .infos()
+        .map(|info| ImportEdit {
+            id: info.id.clone(),
+            source: info.source.clone(),
+            before: ImportValue::Texture(info.texture_settings),
+            after: ImportValue::Texture(rot_assets::TextureImportSettings {
+                max_size: Some(32),
+                ..info.texture_settings
+            }),
+        })
+        .collect();
+    fs::write(&sidecar, &edited).unwrap();
+    let before = rig.sidecars();
+    rig.editor
+        .queue_import_edits(Text::AssetImportSettings, edits);
+    rig.settle();
+    let error = rig.editor.asset_import_error.clone().unwrap();
+    assert!(error.contains("Assets/wall007.png"), "{error}");
+    assert_eq!(rig.sidecars(), before);
+    assert_eq!(rig.editor.session.history_position(), (0, 0));
+
+    fs::write(&sidecar, original).unwrap();
+    rig.until("the file to be read again", |editor| {
+        editor
+            .assets
+            .as_ref()
+            .and_then(|store| store.asset_info(&id))
+            .is_some_and(|info| info.texture_settings.is_default())
+    });
+    rig.change_max_size(32);
+    rig.settle();
+    assert_eq!(rig.editor.asset_import_error, None);
+    fs::write(&sidecar, &edited).unwrap();
+    let before = rig.sidecars();
+    rig.editor.command(crate::workspace::Action::Undo);
+    rig.settle();
+    let error = rig.editor.error.clone().unwrap();
+    assert!(error.contains("Assets/wall007.png"), "{error}");
+    assert_eq!(rig.sidecars(), before);
+    // The step is still there to undo once the file is put right.
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+}
+
+#[test]
+fn a_cancel_puts_every_file_back_and_adds_no_step() {
+    let mut rig = Rig::textures(60);
+    let before = rig.sidecars();
+    rig.change_max_size(32);
+    // Cancel once some of the files have been imported again.
+    let limit = Instant::now() + WAIT;
+    loop {
+        let pending = rig.editor.asset_batch.as_ref().unwrap();
+        if pending.progress.done.load(Ordering::Acquire) >= 3 {
+            assert!(pending.status().ends_with("of 60"), "{}", pending.status());
+            pending.cancel.store(true, Ordering::Release);
+            break;
+        }
+        assert!(Instant::now() < limit, "the batch never started");
+        std::thread::yield_now();
+    }
+    rig.settle();
+    assert_eq!(rig.sidecars(), before);
+    assert_eq!(rig.editor.asset_import_error, None);
+    assert_eq!(rig.editor.session.history_position(), (0, 0));
+    assert!(rig.max_sizes().values().all(Option::is_none));
+}
+
+#[test]
+fn an_edit_made_during_an_undo_leaves_history_and_files_in_step() {
+    let mut rig = Rig::textures(8);
+    let before = rig.sidecars();
+    rig.change_max_size(32);
+    rig.settle();
+    let changed = rig.sidecars();
+    rig.editor.command(crate::workspace::Action::Undo);
+    assert!(rig.editor.asset_worker_busy());
+    // A scene edit lands while the worker puts the files back.
+    let revision = rig.editor.session.revision();
+    rig.editor
+        .session
+        .label_edit(revision, "nothing to label yet");
+    rig.editor
+        .session
+        .edit_project_player(
+            revision,
+            "Other",
+            ProjectPlayerEdit {
+                before: b"{}".to_vec().into(),
+                after: b"{\"other\":1}".to_vec().into(),
+            },
+            || Ok(()),
+        )
+        .unwrap();
+    rig.settle();
+    assert_eq!(rig.editor.error, None);
+    assert_eq!(rig.sidecars(), before);
+    // The files changed back as a step of their own, which undoes.
+    assert_eq!(rig.editor.session.history_position(), (3, 3));
+    rig.undo(true);
+    assert_eq!(rig.sidecars(), changed);
+}
+
+/// Set `TMPDIR` to a folder on the disk to measure. Nothing is asserted
+/// about time: the figures depend on the machine and its load.
+#[test]
+#[ignore = "timing; run with --ignored --nocapture"]
+fn benchmark_a_bulk_change_and_a_pane_of_five_thousand_assets() {
+    let small = (0..4800).map(|index| (format!("small{index:04}"), (index % 256) as u8, 4));
+    let walls = (0..200).map(|index| (format!("wall{index:03}"), 9, 512));
+    let files: Vec<_> = small
+        .chain(walls)
+        .map(|(name, shade, edge)| (format!("Assets/{name}.png"), png(shade, edge)))
+        .collect();
+    let files: Vec<_> = files
+        .iter()
+        .map(|(source, bytes)| (source.as_str(), bytes.clone()))
+        .collect();
+    let open = Instant::now();
+    let mut rig = Rig::patient(&files, Duration::from_secs(1800));
+    eprintln!("5,000 assets imported in {:?}", open.elapsed());
+    let median = |rig: &mut Rig, pane: Pane| {
+        for _ in 0..10 {
+            rig.frame(pane, Vec::new());
+        }
+        let mut times: Vec<_> = (0..101)
+            .map(|_| {
+                let start = Instant::now();
+                rig.frame(pane, Vec::new());
+                start.elapsed()
+            })
+            .collect();
+        times.sort();
+        (times[50], times[95])
+    };
+    let none = median(&mut rig, Pane::Assets);
+    let mut labels: Vec<_> = rig
+        .editor
+        .assets
+        .as_ref()
+        .unwrap()
+        .infos()
+        .map(|info| ImportEdit {
+            id: info.id.clone(),
+            source: info.source.clone(),
+            before: ImportValue::Labels(Vec::new()),
+            after: ImportValue::Labels(vec!["bench".into()]),
+        })
+        .collect();
+    labels.sort_by(|a, b| a.source.cmp(&b.source));
+    let start = Instant::now();
+    rig.editor.queue_import_edits(Text::AssetLabels, labels);
+    rig.settle();
+    eprintln!("5,000 labels in {:?}", start.elapsed());
+    rig.select_all();
+    eprintln!(
+        "pane, median and 95th of 101 frames: one or none {none:?}, all selected {:?}, \
+         Inspector {:?}",
+        median(&mut rig, Pane::Assets),
+        median(&mut rig, Pane::Details),
+    );
+    rig.editor.asset_browser.search_for("wall");
+    rig.select_all();
+    let start = Instant::now();
+    rig.pick("Max Size", "256");
+    let started = start.elapsed();
+    let mut slowest = Duration::ZERO;
+    while rig.editor.asset_worker_busy() {
+        let frame = Instant::now();
+        rig.poll();
+        rig.frame(Pane::Assets, Vec::new());
+        slowest = slowest.max(frame.elapsed());
+    }
+    let done = start.elapsed();
+    let undo = Instant::now();
+    rig.undo(true);
+    eprintln!(
+        "200 textures of 512 pixels: started in {started:?}, done in {done:?}, slowest frame \
+         meanwhile {slowest:?}, undone in {:?}",
+        undo.elapsed()
+    );
 }

@@ -312,6 +312,7 @@ editor_text! {
     AssetSearchTip => "Find by name, folder, kind or ID, or type label:enemy",
     AssetsSelected => "{count} assets selected",
     AssetSelectOne => "Select one asset to move, place or manage its file.",
+    AssetsNotReady => "Some of these did not import. Fix or deselect them first.",
     AssetLabels => "Labels",
     AssetLabelAdd => "Add Label",
     AssetLabelAddButton => "Add",

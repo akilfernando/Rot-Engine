@@ -177,7 +177,7 @@ Linux and Windows it also shows their labels. A label only some of them have
 shows as `enemy · 3 of 40`. **×** removes it from all of them, and its
 suggestion adds it to the rest. That is one step in **Edit → Undo**.
 
-Only labels work on several assets at once. To drag, place, move, rename,
+To drag, place, move, rename,
 duplicate or delete an asset, or to find its uses, select just that one:
 with several selected, these do nothing and the menu says so.
 
@@ -230,6 +230,27 @@ and check the file in the Inspector. A second edit may have arrived during
 import. Your first change may already be on disk. If the setting is right,
 keep it. Otherwise, fix any import error and apply the setting again. An
 unconfirmed change adds no Undo step.
+
+## Change several textures or sounds at once
+
+On Linux or Windows, [select several](#select-several-assets) textures, or
+several sounds. The Inspector shows the import settings they share, and
+**Mixed** where they differ. Choose a value, such as **Max Size** 512, to
+set it on all of them. Their other settings stay as they are. Models and
+selections of mixed kinds have labels only.
+
+- Every file is written, or none is. If one was changed on disk since the
+  editor read it, cannot be written or no longer imports with the new
+  value, the files already written are put back and a message names it.
+- The status bar shows how many are done, and you can go on working.
+  **Cancel Change** stops between files and puts every file back as it was.
+- The change is one step in **Edit → Undo**. Undo gives each asset its own
+  old values back. It is refused as a whole if one of the files has changed
+  since.
+- If the editor or the computer stops in the middle, every `.rotmeta` file
+  is whole, but some have the new value and some the old one, and there is
+  no Undo step. Select the assets again: **Mixed** shows a setting that was
+  left half done. Choosing the value again finishes it.
 
 ## Scale a model at import
 
