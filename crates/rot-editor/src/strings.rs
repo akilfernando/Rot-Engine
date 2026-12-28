@@ -4716,6 +4716,9 @@ editor_text! {
     ViewMissing => "There is no saved view {n}.",
     ViewInPrefabMode => "Leave Prefab Mode to use the scene's saved views.",
     ViewSaveFailed => "Couldn't save the view: {error}",
+    Measure => "Measure",
+    MeasureHint => "Click two points to read the distance between them.",
+    MeasureDistance => "Distance",
     // Play From Scene View (P5B-183)
     PlayFromSceneView => "Play From Scene View",
     PlayFromSceneViewHint => "Start Play with the player where the Scene view is looking.",

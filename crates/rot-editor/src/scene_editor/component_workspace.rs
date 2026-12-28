@@ -819,6 +819,8 @@ pub(super) struct ComponentWorkspace {
     scene_view: SceneViewState,
     /// The remembered Scene view camera and saved views (P5B-259).
     saved_views: scene_saved_views::SavedViews,
+    /// Tools → Measure (P5B-259).
+    measure: component_collider::scene_measure::MeasureTool,
     view_flags: Vec<ViewFlags>,
     isolation: Option<scene_isolation::Isolation>,
     selection: HashSet<String>,
@@ -1184,6 +1186,7 @@ impl ComponentWorkspace {
             parents,
             scene_view: SceneViewState::default(),
             saved_views: Default::default(),
+            measure: Default::default(),
             view_flags: Vec::new(),
             isolation: None,
             palette: None,
@@ -4124,15 +4127,18 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::PaintFoliage => {
+                self.measure.exit();
                 self.tile_tool.exit();
                 self.toggle_foliage_tool();
                 return Handled::Done;
             }
             Action::PaintTiles | Action::EraseTiles => {
+                self.measure.exit();
                 self.toggle_tile_tool(action == Action::EraseTiles);
                 return Handled::Done;
             }
             Action::SculptTerrain => {
+                self.measure.exit();
                 self.tile_tool.exit();
                 self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
@@ -4147,6 +4153,7 @@ impl ComponentWorkspace {
             #[cfg(not(target_os = "linux"))]
             Action::CreateTerrain => return Handled::Package("not available on this platform"),
             Action::SelectTool => {
+                self.measure.exit();
                 self.tile_tool.exit();
                 self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
@@ -4160,6 +4167,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Move | Action::Rotate | Action::Scale => {
+                self.measure.exit();
                 self.tile_tool.exit();
                 self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
@@ -4175,6 +4183,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::SnapSelectionToSurface => {
+                self.measure.exit();
                 if self.transform_tool.surface_armed {
                     self.transform_tool.cancel_surface();
                 } else if self.can_snap_to_surface() {
@@ -4191,6 +4200,11 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::SnapVertexToVertex => {
+                // While measuring, the vertex snap key snaps the points.
+                if self.measure.active() {
+                    self.measure.toggle_vertex();
+                    return Handled::Done;
+                }
                 if self.transform_tool.vertex_armed {
                     self.transform_tool.cancel_surface();
                 } else if self.can_snap_to_surface() {
@@ -4444,6 +4458,20 @@ impl ComponentWorkspace {
             }
             Action::SaveView => {
                 self.begin_save_view();
+                return Handled::Done;
+            }
+            Action::Measure => {
+                if self.measure.active() {
+                    self.measure.exit();
+                } else {
+                    self.tile_tool.exit();
+                    self.foliage_tool.exit();
+                    #[cfg(target_os = "linux")]
+                    self.terrain_tool.exit();
+                    self.transform_tool.cancel_surface();
+                    self.collider_tool.exit();
+                    self.measure.enter();
+                }
                 return Handled::Done;
             }
             Action::GoToView1 | Action::GoToView2 | Action::GoToView3 | Action::GoToView4 => {
@@ -5056,10 +5084,13 @@ impl ComponentWorkspace {
                         ui,
                         &self.workspace,
                         &mut tool,
-                        tools_enabled,
-                        surface_tool_enabled,
-                        sculpt_tool_enabled,
-                        tiles_tool_enabled,
+                        component_chrome::ToolMenuEnabled {
+                            tools: tools_enabled,
+                            surface: surface_tool_enabled,
+                            sculpt: sculpt_tool_enabled,
+                            tiles: tiles_tool_enabled,
+                            measure: !blocked,
+                        },
                     );
                 },
                 diagnostics: &mut |ui| {
@@ -5108,8 +5139,11 @@ impl ComponentWorkspace {
             self.scene_clipboard_focus = true;
         }
         self.viewport_aspect = rect.is_positive().then(|| rect.width() / rect.height());
+        // Measure owns a plain primary press, so it starts no box selection.
         surface.input_owned = self.viewport_edit_active()
-            || (self.transform_tool.surface_armed || self.transform_tool.vertex_owns_press())
+            || (self.transform_tool.surface_armed
+                || self.transform_tool.vertex_owns_press()
+                || self.measure.active())
                 && ui.input(|input| {
                     input.pointer.primary_down()
                         && viewport_transform::surface_primary_is_plain(input)
@@ -5319,12 +5353,14 @@ impl ComponentWorkspace {
             || self.palette.is_some()
             || self.runtime.in_play_mode()
             || self.current_animation_preview().is_some();
+        // Measure only reads: handles, gizmos and icons take no click.
+        let measuring = self.measure.active();
         let marker = editing
             .then(|| {
                 self.draw_component_markers(
                     ui,
                     &interaction,
-                    !edit_blocked && !self.authored_edit_pending(),
+                    !edit_blocked && !measuring && !self.authored_edit_pending(),
                 )
             })
             .flatten();
@@ -5360,7 +5396,7 @@ impl ComponentWorkspace {
         let (moving, collider_hovered, handle_hovered) = self.scene_pointer_tools(
             ui,
             &interaction,
-            edit_blocked,
+            edit_blocked || measuring,
             gizmos_shown,
             editing,
             frame.as_ref(),
@@ -5373,6 +5409,8 @@ impl ComponentWorkspace {
             sculpting || (!moving && self.draw_foliage_tool(ui, &interaction, edit_blocked));
         let sculpting =
             sculpting || (!moving && self.draw_tile_tool(ui, &interaction, edit_blocked));
+        let sculpting =
+            sculpting || (!moving && self.draw_measure(ui, &interaction, blocked, frame.as_ref()));
         let marker_owner = marker
             .filter(|_| {
                 !moving
@@ -6392,6 +6430,7 @@ impl ComponentWorkspace {
                             | Action::GoToView2
                             | Action::GoToView3
                             | Action::GoToView4
+                            | Action::Measure
                             | Action::FindObjects
                             | Action::FindContent
                             | Action::ToggleScene

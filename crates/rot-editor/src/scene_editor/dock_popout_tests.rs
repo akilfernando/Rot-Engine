@@ -1572,3 +1572,171 @@ fn saved_views_save_and_move_the_popped_out_scene_view() {
     assert_eq!(editor.navigation.camera, Some(side));
     assert!(!editor.session.is_dirty());
 }
+
+/// A click at `point` in the popped-out Scene view: press, then release.
+fn click_view(
+    rig: &mut Rig,
+    editor: &mut ComponentWorkspace,
+    windows: &Rc<RefCell<Windows>>,
+    point: egui::Pos2,
+) {
+    send(rig, editor, windows, vec![egui::Event::PointerMoved(point)]);
+    send(rig, editor, windows, vec![button(point, true)]);
+    send(rig, editor, windows, vec![button(point, false)]);
+    unfocused(rig, editor, windows, 1);
+}
+
+/// P5B-259: Measure reads two surface points and changes nothing.
+#[test]
+fn measure_reads_two_surface_points_and_changes_nothing() {
+    let mut rig = Rig::new();
+    let (mut editor, windows) = popped_scene(&mut rig, cube_and_floor());
+    editor.select(Some("floor".into()));
+    editor.command(Action::Move);
+    editor.command(Action::Measure);
+    assert!(editor.measure.active());
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    let rect = scene_rect(&editor);
+    let matrices = OVERHEAD.matrices(rect.width() / rect.height()).unwrap();
+    let before = editor.session.scene().clone();
+    let expected = |editor: &ComponentWorkspace, point| {
+        let hit = editor
+            .preview
+            .as_ref()
+            .unwrap()
+            .surface_at(&editor.meshes, matrices, rect, point, |_| false)
+            .unwrap();
+        glam::DVec3::from_array(hit.surface.position)
+    };
+    let on_cube = on_screen(rect, [0.0; 3]);
+    let on_floor = on_screen(rect, [1.5, -1.0, 1.0]);
+    let (a, b) = (expected(&editor, on_cube), expected(&editor, on_floor));
+    assert!(a.y > 0.2, "the cube's top: {a}");
+    assert!(
+        b.y < -0.7 && b.y > -1.2 && (b.x - 1.5).abs() < 0.2,
+        "the floor: {b}"
+    );
+    click_view(&mut rig, &mut editor, &windows, on_cube);
+    click_view(&mut rig, &mut editor, &windows, on_floor);
+    assert_eq!(editor.measure.points(), [a, b]);
+    let (distance, parts) = component_collider::scene_measure::measurement(a, b);
+    assert_eq!(distance, format!("{:.2}", (b - a).length()));
+    assert!(parts.starts_with("X 1."), "{parts}");
+    // A third click starts again.
+    click_view(&mut rig, &mut editor, &windows, on_floor);
+    assert_eq!(editor.measure.points(), [b]);
+    // Nothing was selected, moved or changed, and the camera still zooms.
+    assert_eq!(editor.selection, HashSet::from(["floor".to_owned()]));
+    assert_eq!(editor.session.scene(), &before);
+    assert_eq!(editor.session.revision(), 0);
+    assert!(!editor.session.is_dirty());
+    send(
+        &mut rig,
+        &mut editor,
+        &windows,
+        vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, 2.0),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+        }],
+    );
+    unfocused(&mut rig, &mut editor, &windows, 1);
+    assert!(editor.navigation.camera.unwrap().distance < OVERHEAD.distance);
+    // Escape leaves the tool and forgets the measurement.
+    send(
+        &mut rig,
+        &mut editor,
+        &windows,
+        key(egui::Key::Escape, egui::Modifiers::NONE),
+    );
+    assert!(!editor.measure.active());
+    assert!(editor.measure.points().is_empty());
+    assert_eq!(editor.session.scene(), &before);
+}
+
+#[test]
+fn measure_snaps_to_a_vertex_with_the_vertex_snap_key_and_leaves_with_a_tool() {
+    let mut rig = Rig::new();
+    let (mut editor, windows) = popped_scene(&mut rig, cube_and_floor());
+    editor.command(Action::Measure);
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    // Shift+V, Snap Vertex to Vertex, snaps the points while measuring.
+    send(
+        &mut rig,
+        &mut editor,
+        &windows,
+        key(egui::Key::V, egui::Modifiers::SHIFT),
+    );
+    assert!(editor.measure.vertex());
+    assert!(!editor.transform_tool.vertex_armed);
+    let rect = scene_rect(&editor);
+    let matrices = OVERHEAD.matrices(rect.width() / rect.height()).unwrap();
+    let corner = |editor: &mut ComponentWorkspace, point| {
+        let mut cache = rot_render::VertexCache::default();
+        let hit = editor
+            .preview
+            .as_ref()
+            .unwrap()
+            .vertex_at(
+                &editor.meshes,
+                matrices,
+                rect,
+                point,
+                12.0,
+                |_| true,
+                &mut cache,
+            )
+            .unwrap();
+        glam::DVec3::from_array(hit.position)
+    };
+    // Near, not on, the cube's top corner.
+    let near = on_screen(rect, [0.5, 0.5, 0.5]) + egui::vec2(4.0, 3.0);
+    let snapped = corner(&mut editor, near);
+    assert!(
+        (snapped.x.abs() - snapped.z.abs()).abs() < 1e-6 && snapped.x.abs() > 0.1,
+        "a corner: {snapped}"
+    );
+    click_view(&mut rig, &mut editor, &windows, near);
+    assert_eq!(editor.measure.points(), [snapped]);
+    // Choosing another tool leaves Measure.
+    editor.command(Action::Rotate);
+    assert!(!editor.measure.active());
+    assert!(editor.measure.points().is_empty());
+}
+
+#[test]
+fn measure_on_empty_ground_uses_the_view_plane_only_when_orthographic() {
+    let mut rig = Rig::new();
+    let mut only_cube = cube_and_floor();
+    only_cube.objects.retain(|object| object.id == "cube");
+    let (mut editor, windows) = popped_scene(&mut rig, only_cube);
+    editor.command(Action::Measure);
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    let rect = scene_rect(&editor);
+    let empty = on_screen(rect, [1.2, 0.0, 0.9]);
+    assert!(rect.contains(empty));
+    // Perspective: nothing under the pointer, no point.
+    click_view(&mut rig, &mut editor, &windows, empty);
+    assert!(editor.measure.points().is_empty());
+    // Orthographic: the point on the view's plane through the target.
+    let flat = rot_render::CameraState {
+        orthographic: true,
+        ..OVERHEAD
+    };
+    editor.navigation.camera = Some(flat);
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    click_view(&mut rig, &mut editor, &windows, empty);
+    let [point] = editor.measure.points() else {
+        panic!("one point: {:?}", editor.measure.points());
+    };
+    let (view, _) = flat.matrices(1.0).unwrap();
+    let forward = -glam::DVec3::new(
+        f64::from(view[0][2]),
+        f64::from(view[1][2]),
+        f64::from(view[2][2]),
+    );
+    assert!(point.dot(forward).abs() < 1e-4, "on the plane: {point}");
+    assert!(point.x > 0.6, "{point}");
+}

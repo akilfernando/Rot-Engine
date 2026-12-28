@@ -1044,15 +1044,28 @@ fn script_fault_origin<'a>(
     })
 }
 
+/// Which groups of the viewport's Tools menu can be chosen now.
+pub(super) struct ToolMenuEnabled {
+    pub tools: bool,
+    pub surface: bool,
+    pub sculpt: bool,
+    pub tiles: bool,
+    pub measure: bool,
+}
+
 pub(super) fn viewport_tool_menu(
     ui: &mut egui::Ui,
     workspace: &Workspace,
     tool: &mut Option<Action>,
-    enabled: bool,
-    surface_enabled: bool,
-    sculpt_enabled: bool,
-    tiles_enabled: bool,
+    enabled: ToolMenuEnabled,
 ) {
+    let ToolMenuEnabled {
+        tools: enabled,
+        surface: surface_enabled,
+        sculpt: sculpt_enabled,
+        tiles: tiles_enabled,
+        measure: measure_enabled,
+    } = enabled;
     let menu = ui.menu_button(Text::ViewportTools.plain(), |ui| {
         for (_, action) in TOOL_ACTIONS {
             if action_menu_item(ui, workspace, action, enabled) {
@@ -1073,6 +1086,18 @@ pub(super) fn viewport_tool_menu(
             if action_menu_item(ui, workspace, action, tiles_enabled) {
                 *tool = Some(action);
             }
+        }
+        ui.separator();
+        let measure = ui
+            .add_enabled(
+                measure_enabled,
+                egui::Button::new(Action::Measure.label())
+                    .shortcut_text(workspace.shortcut_hint(Action::Measure)),
+            )
+            .on_hover_text(Text::MeasureHint.plain());
+        if measure.clicked() {
+            *tool = Some(Action::Measure);
+            ui.close();
         }
     });
     menu.response.on_hover_text(Text::ViewportToolsTip.plain());
