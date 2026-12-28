@@ -925,6 +925,7 @@ impl RuntimeUi {
             return Err(self.status.clone());
         }
         if operation == Operation::Reset {
+            self.rumble_from_editor = false;
             self.restart_play = false;
             if opens_play {
                 self.play_view_from_editor = false;

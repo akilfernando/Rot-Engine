@@ -5,7 +5,7 @@ pub use rot_render::{
     player_view_projection, transform_camera_output_projection, transform_camera_projection,
 };
 mod gamepad;
-pub use gamepad::Gamepads;
+pub use gamepad::{rumble_allowed, Gamepads};
 mod rumble;
 pub use rumble::{RumbleControl, RumbleOutput, RumbleStop};
 mod native_actions;

@@ -265,6 +265,7 @@ fn install_scene(
     kept: Option<rot_behavior::KeptArrival>,
 ) -> Option<Event> {
     let key = execution.key?;
+    shared.rumble.invalidate();
     let verify = || {
         if let (Some(observation), Some(runtime)) = (&route.observation, &execution.runtime) {
             observation.refresh_route_inputs(runtime.physics_settings())?;

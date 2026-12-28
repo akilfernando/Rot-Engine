@@ -743,7 +743,6 @@ pub(super) struct ComponentWorkspace {
     /// What the last Sorting Layers change did, when it needs saying.
     sorting_notice: Option<String>,
     input_settings_observation: Option<Result<super::project_startup::Observation, String>>,
-    gamepads: rot_app::Gamepads,
     gamepad_poll_frame: Option<u64>,
     start_action_choice: String,
     start_target: Option<(super::project_startup::ScenePin, String)>,
@@ -1188,7 +1187,6 @@ impl ComponentWorkspace {
             physics_error: None,
             sorting_notice: None,
             input_settings_observation: None,
-            gamepads: Default::default(),
             gamepad_poll_frame: None,
             start_action_choice: String::new(),
             start_target: None,
@@ -5493,7 +5491,7 @@ impl ComponentWorkspace {
             return;
         }
         self.gamepad_poll_frame = Some(frame);
-        let gamepad = self.gamepads.poll();
+        let gamepad = self.runtime.poll_gamepad(ctx);
         if capture {
             self.input_actions.observe_gamepad(&gamepad);
         }
