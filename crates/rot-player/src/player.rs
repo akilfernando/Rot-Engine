@@ -1460,7 +1460,8 @@ impl Application for PlayerApp {
             let mut session = SceneSession::new(entries, file)
                 .with_audio_settings(self.audio_settings.clone())
                 .with_physics_settings(self.physics_settings.clone())
-                .with_game_variables(&self.game_variables);
+                .with_game_variables(&self.game_variables)
+                .with_gamepad_labels(self.input_settings.gamepad_labels);
             if let Some(table) = &self.string_table {
                 session = session.with_string_table(table.clone()).with_localization(
                     &self.localization,

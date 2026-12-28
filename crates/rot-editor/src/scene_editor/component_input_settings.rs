@@ -3,7 +3,11 @@ use super::super::project_startup::ProjectDirectory;
 use super::ComponentWorkspace;
 use crate::{scene_editor::component_field, strings::Text, ui_kit};
 use eframe::egui;
-use rot_scene::{component_scene::ProjectPlayerEdit, input::InputSettings, SceneError};
+use rot_scene::{
+    component_scene::ProjectPlayerEdit,
+    input::{GamepadLabels, InputSettings},
+    SceneError,
+};
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
@@ -14,6 +18,26 @@ mod tests;
 #[serde(deny_unknown_fields)]
 pub(super) struct InputProfile {
     pub input: InputSettings,
+}
+
+/// The names prompts use for gamepad buttons.
+fn gamepad_labels(ui: &mut egui::Ui, labels: &mut GamepadLabels) {
+    ui_kit::property_row_with_label(ui, Text::GamepadLabels.plain(), |ui, label| {
+        let response = egui::ComboBox::from_id_salt("gamepad-labels")
+            .selected_text(labels.label())
+            .show_ui(ui, |ui| {
+                for choice in GamepadLabels::ALL {
+                    ui.selectable_value(labels, choice, choice.label());
+                }
+            })
+            .response
+            .labelled_by(label)
+            .on_hover_text(Text::GamepadLabelsHelp.plain());
+        #[cfg(test)]
+        component_field::remember_test_field(ui, Text::GamepadLabels, response.id);
+        #[cfg(not(test))]
+        let _ = response;
+    });
 }
 
 impl ComponentWorkspace {
@@ -70,10 +94,16 @@ impl ComponentWorkspace {
                         .on_hover_text(Text::GamepadDeadZoneHelp.plain());
                     });
             });
+            gamepad_labels(ui, &mut input.gamepad_labels);
         });
         if input == before {
             return;
         }
+        let label = if input.gamepad_labels == before.gamepad_labels {
+            Text::GamepadDeadZone
+        } else {
+            Text::GamepadLabels
+        };
         let encode = |input| {
             serde_json::to_vec(&InputProfile { input })
                 .map(Into::into)
@@ -84,18 +114,14 @@ impl ComponentWorkspace {
                 before: encode(before)?,
                 after: encode(input)?,
             };
-            self.session.edit_project_player(
-                self.session.revision(),
-                Text::GamepadDeadZone.plain(),
-                edit,
-                || {
+            self.session
+                .edit_project_player(self.session.revision(), label.plain(), edit, || {
                     observed
                         .as_ref()
                         .map_err(|error| SceneError::Invalid(error.clone()))?
                         .replace_input_settings(before, input)
                         .map_err(SceneError::Invalid)
-                },
-            )
+                })
         })();
         match publish {
             Ok(_) => {

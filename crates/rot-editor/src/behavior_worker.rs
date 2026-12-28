@@ -2486,6 +2486,11 @@ fn process(
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
                 .clone();
+            let gamepad_labels = shared
+                .input_settings
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .gamepad_labels;
             let pending_physics = shared.take_physics_settings(key);
             let physics_revision = pending_physics.as_ref().map(|pending| pending.revision);
             let physics = pending_physics.map_or(physics, |pending| Arc::new(pending.settings));
@@ -2532,7 +2537,8 @@ fn process(
                     },
                 )
                 .with_audio_settings(settings)
-                .with_shared_physics_settings(physics);
+                .with_shared_physics_settings(physics)
+                .with_gamepad_labels(gamepad_labels);
             let (result, captured) = script_profile::measure(shared, &mut engine, |engine| {
                 engine.reset_component_with_session(
                     &scene,

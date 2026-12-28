@@ -1,18 +1,18 @@
 //! The device in use through the real tick: `host.input_device`,
 //! `on_input_device_changed` and what a recorded check replays.
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use rot_scene::component_scene::ComponentScene;
 use rot_scene::game_ui::UiInput;
 use rot_scene::input::{
-    ActionFrame, GamepadButton, GamepadEvent, GamepadFrame, InputDevice, InputDevices, InputKey,
-    KeyEventAccumulator, PadSlotFrame,
+    ActionFrame, GamepadButton, GamepadEvent, GamepadFrame, GamepadLabels, InputDevice,
+    InputDevices, InputKey, KeyEventAccumulator, PadSlotFrame,
 };
 use serde_json::json;
 
 use crate::lua_component_tests::{attach_file_script, empty_component_scene, simple_object};
 use crate::play_check::{self, CheckIdentity, PlayCheck};
-use crate::{Engine, Limits, Runtime};
+use crate::{Engine, Limits, Runtime, SceneSession};
 
 /// One object: x counts switches to the gamepad, y switches back, and z
 /// counts the ticks `host.input_device()` returned "gamepad".
@@ -245,4 +245,44 @@ fn two_players_have_their_own_devices() {
     let input = keys.take_snapshot().into_frame();
     engine.step_with_input(&mut runtime, &input).unwrap();
     assert_eq!(counts(&runtime), [1.0, 0.0, 1.0]);
+}
+
+#[test]
+fn a_script_reads_the_prompt_for_the_device_in_use() {
+    let mut scene = scene(
+        r#"
+      if h.frame() == 1 then
+        assert(h.binding_prompt("jump") == "Space")
+        assert(h.binding_prompt("jump", 1) == "Cross", "a slot is a gamepad")
+        assert(h.binding_prompt("steer") == "Links/D", "the project's own word")
+        assert(h.binding_prompt("fire") == "Left Mouse")
+      else
+        assert(h.binding_prompt("jump") == "Cross")
+        assert(h.binding_prompt("steer") == "Left Stick X")
+        assert(h.binding_prompt("fire") == "Left Mouse", "it has no pad button")
+      end
+      assert(h.binding_prompt("none") == nil)
+      local ok, why = pcall(h.binding_prompt, "jmup")
+      assert(not ok and tostring(why):find("unknown input action 'jmup'", 1, true))
+      ok, why = pcall(h.binding_prompt, "jump", 5)
+      assert(not ok and tostring(why):find("host.binding_prompt takes", 1, true))"#,
+    );
+    let more = json!({
+        "fire": {"kind":{"type":"button","keys":[],"mouse_buttons":["left"]}},
+        "none": {"kind":{"type":"button","keys":[]}},
+        "steer": {"kind":{"type":"axis1d","negative":["a"],"positive":["d"],"gamepad":"left_x"}}
+    });
+    let more: rot_scene::input::ActionMap = serde_json::from_value(more).unwrap();
+    scene.actions.extend(more);
+    let table = rot_scene::localization::StringTable::parse("key,en\ninput.key.a,Links\n").unwrap();
+    let session = SceneSession::new(Vec::new(), "device".into())
+        .with_string_table(Arc::new(table))
+        .with_gamepad_labels(GamepadLabels::PlayStation);
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component_with_session(&scene, 0, true, session)
+        .unwrap();
+    let idle = ActionFrame::default();
+    engine.step_with_input(&mut runtime, &idle).unwrap();
+    engine.step_with_input(&mut runtime, &gamepad()).unwrap();
 }

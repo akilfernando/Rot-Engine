@@ -13,6 +13,8 @@ mod commands;
 pub use commands::*;
 mod device;
 pub use device::*;
+mod prompts;
+pub use prompts::*;
 mod rebinding;
 pub use rebinding::*;
 mod project_actions;
@@ -1700,6 +1702,7 @@ pub(crate) fn resolve(
         .dead_zone
         .map_or(project, |gamepad_dead_zone| InputSettings {
             gamepad_dead_zone,
+            ..project
         });
     let held = sources.held;
     let pad_axis = |axis: GamepadAxis| {
@@ -1813,6 +1816,7 @@ mod tests {
         let mut input = new_latch();
         input.set_settings(InputSettings {
             gamepad_dead_zone: 0.3,
+            ..Default::default()
         });
         let push = |input: &mut KeyEventAccumulator, events| {
             input.gamepad_frame(&GamepadFrame {
@@ -1979,6 +1983,7 @@ mod tests {
 
         input.set_settings(InputSettings {
             gamepad_dead_zone: 0.8,
+            ..Default::default()
         });
         input.binding_command(target("look"));
         for value in [0.4, 0.6, 0.85] {

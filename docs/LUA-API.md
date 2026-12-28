@@ -439,6 +439,7 @@ The editor steps for actions, bindings and rebinding are on the
 | `host.gamepad(n)` | Returns the Gamepad for slot `n`, from 1 to 4; any other value raises an error that names the range. A pad takes the lowest free slot when it connects and keeps it until it disconnects, so player 2 stays player 2 when player 1's pad leaves. Use it for a game with several players on one machine: `host.button` and the other existing calls read the keyboard, the mouse and the first pad only. A handle reads the current tick whenever it is used. |
 | `host.bindings(action)` | Returns the active source IDs in a 1-based array. Examples include `key:space`, `negative:a`, `mouse:x`, and `gamepad:south`. Authored Button slots start with keys, mouse buttons, then gamepad buttons. Axis slots start with negative keys, then positive keys, the mouse axis, and the gamepad axis. |
 | `host.binding_names(action)` | Returns a display name for each slot of `host.bindings(action)`, in the same order, such as `Space`, `Left Mouse`, `Mouse X` or `Gamepad South`. English only. An unknown action raises an error. |
+| `host.binding_prompt(action [, slot])` | Returns what to call the action's control on the device in use, such as `Space` or `South`, after rebinding. With a gamepad slot from 1 to 4 it returns the gamepad's. `nil` when nothing is bound; an unknown action raises an error. See [Prompt names](#prompt-names). |
 | `host.capture_binding(action, slot)` | Arms capture for a 1-based source slot. Use the next slot after the current array to add a source. Buttons accept a key, mouse button, or gamepad button. Axes accept a key, mouse motion or wheel, or gamepad axis. A new axis key uses the original slot's direction when replacing a key and otherwise contributes in the positive direction. Escape, Tab, and F11 are reserved. |
 | `host.reset_bindings()` | Restores the authored map and cancels any ongoing capture for the current Play session. |
 | `host.mouse_position()` | Returns four numbers `x, y, u, v` measured from the top left of the Game content. `x, y` are pixels and `u, v` are normalized to `0..1`. Returns `nil` when no in-view position is available, including neutral or supplied input. While locked, the last in-view position is held. |
@@ -510,6 +511,35 @@ The device is part of each tick's input. While it is a gamepad the frame
 carries `"$device": {"type": "device", "device": "gamepad"}`, which
 recordings and Play Checks keep; a frame without the entry means
 `"keyboard"`. In a network game each player's own game has its own device.
+
+### Prompt names
+
+`host.binding_prompt(action)` names the action's first source on the device
+in use, and changes when the player rebinds it. When the action has no source
+on that device, it names the other device's. An axis on keys names the first
+key of each direction, such as `A/D` or `W/A/S/D`; an axis on a gamepad names
+its stick or trigger, such as `Left Stick`.
+
+A gamepad's names come from **Gamepad Labels** in **Edit → Project Settings… →
+Input Actions**. Rot does not detect the make of a gamepad.
+
+| Position | Neutral | Xbox | PlayStation | Nintendo |
+| --- | --- | --- | --- | --- |
+| Lower face button | South | A | Cross | B |
+| Right face button | East | B | Circle | A |
+| Left face button | West | X | Square | Y |
+| Upper face button | North | Y | Triangle | X |
+| Shoulders | Left Shoulder, Right Shoulder | LB, RB | L1, R1 | L, R |
+| Triggers | Left Trigger, Right Trigger | LT, RT | L2, R2 | ZL, ZR |
+| Stick clicks | Left Stick Click, Right Stick Click | LS, RS | L3, R3 | Left Stick Click, Right Stick Click |
+| Start | Start | Menu | Options | Plus |
+| Select | Select | View | Create | Minus |
+
+The D-pad and sticks have the same names in every set. The names are English.
+A project's string table can replace any of them: the key is `input.` and the
+source's ID with a dot, such as `input.key.space`, `input.mouse.left`,
+`input.gamepad.south`, `input.gamepad.left_trigger` or `input.stick.left`.
+A string in the table is used for every label set.
 
 ### Several gamepads
 

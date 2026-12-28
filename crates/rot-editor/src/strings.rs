@@ -3101,6 +3101,8 @@ editor_text! {
     MouseButtons => "Mouse Buttons",
     GamepadDeadZone => "Gamepad Dead Zone",
     GamepadDeadZoneHelp => "Ignore stick or trigger movement near its resting position.",
+    GamepadLabels => "Gamepad Labels",
+    GamepadLabelsHelp => "Names for gamepad buttons in prompts, such as South, A, Cross or B.",
     GamepadButtons => "Gamepad Buttons",
     GamepadAxis => "Gamepad Axis",
     PressKeyOrGamepad => "Press a Key or Use a Gamepad",

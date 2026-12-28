@@ -562,7 +562,8 @@ impl BuildRequest {
         let frame = if self.run_lifecycle {
             let mut session = rot_behavior::SceneSession::new(Vec::new(), scene.scene().id.clone())
                 .with_audio_settings(manifest.audio.clone())
-                .with_physics_settings(manifest.physics.clone());
+                .with_physics_settings(manifest.physics.clone())
+                .with_gamepad_labels(manifest.input.gamepad_labels);
             if let Some((_, table)) = &self.strings {
                 session = session.with_string_table(table.clone()).with_localization(
                     &manifest.player.localization,

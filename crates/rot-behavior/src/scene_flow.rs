@@ -109,6 +109,8 @@ pub struct SceneSession {
     shake_scale: f64,
     /// The device the player last used; a scene change keeps it.
     input_device: rot_scene::input::InputDevice,
+    /// The project's names for gamepad buttons in prompts.
+    gamepad_labels: rot_scene::input::GamepadLabels,
     /// The game window as the host last reported it (`host.window`).
     window: window::WindowSession,
     /// The network session a scene the host chose continues.
@@ -160,6 +162,7 @@ impl SceneSession {
             quality: Quality::default(),
             shake_scale: 1.0,
             input_device: Default::default(),
+            gamepad_labels: Default::default(),
             window: Default::default(),
             net: None,
             kept: None,
@@ -278,6 +281,12 @@ impl SceneSession {
         if (0.0..=1.0).contains(&scale) {
             self.shake_scale = scale;
         }
+        self
+    }
+
+    /// Name gamepad buttons in prompts as the project chose.
+    pub fn with_gamepad_labels(mut self, labels: rot_scene::input::GamepadLabels) -> Self {
+        self.gamepad_labels = labels;
         self
     }
 
@@ -427,6 +436,7 @@ impl SceneFlow {
             quality: self.session.quality,
             shake_scale: self.session.shake_scale,
             input_device: self.session.input_device,
+            gamepad_labels: self.session.gamepad_labels,
             window: self.session.window,
             net: None,
             kept: None,
@@ -520,6 +530,7 @@ impl SceneFlow {
             locale: self.session.locale.clone(),
             quality: self.session.quality,
             shake_scale: self.session.shake_scale,
+            gamepad_labels: self.session.gamepad_labels,
             window: self.session.window,
             net: self.net.view(),
             post: Rc::clone(&self.post),
@@ -861,6 +872,7 @@ pub(super) struct SceneCallback {
     locale: Arc<Locale>,
     quality: Quality,
     shake_scale: f64,
+    pub(super) gamepad_labels: rot_scene::input::GamepadLabels,
     window: window::WindowSession,
     net: crate::net::NetView,
     post: Rc<crate::lua_post::PostState>,

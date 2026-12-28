@@ -1,4 +1,5 @@
-//! The device in use for scripts: `host.input_device` and the
+//! The device in use for scripts: `host.input_device`, the prompt names
+//! that go with it (`host.binding_prompt`) and the
 //! `on_input_device_changed` callback.
 use mlua::{Lua, Table, Value};
 use rot_scene::input::{InputDevice, MAX_GAMEPADS};
@@ -39,6 +40,29 @@ pub(crate) fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
                     .then_some(InputDevice::Gamepad),
             };
             Ok(device.map(InputDevice::id))
+        })?,
+    )?;
+    host.raw_set(
+        "binding_prompt",
+        lua.create_function(|lua, (action, slot): (LuaString, Value)| {
+            let slot = slot_argument("binding_prompt", slot)?;
+            let snapshot = current_callback(lua)?;
+            let action = action.to_str()?;
+            let bindings = snapshot
+                .input
+                .binding_view()
+                .filter(|bindings| bindings.actions().contains_key(action.as_ref()))
+                .ok_or_else(|| mlua::Error::runtime(format!("unknown input action '{action}'")))?;
+            let device = match slot {
+                None => snapshot.input.input_device(),
+                Some(_) => InputDevice::Gamepad,
+            };
+            Ok(bindings.prompt(
+                action.as_ref(),
+                device,
+                snapshot.scene.gamepad_labels,
+                &|key| snapshot.scene.locale_text(key),
+            ))
         })?,
     )
 }

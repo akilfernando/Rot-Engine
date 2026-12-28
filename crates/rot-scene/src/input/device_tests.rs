@@ -81,6 +81,7 @@ fn sticks_and_triggers_select_the_gamepad_only_past_the_dead_zone() {
         let mut input = input();
         input.set_settings(InputSettings {
             gamepad_dead_zone: dead_zone,
+            ..Default::default()
         });
         pad(&mut input, events);
         input.input_device()
