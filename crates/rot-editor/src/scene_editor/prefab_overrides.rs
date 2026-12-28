@@ -94,7 +94,7 @@ fn field(property: &PrefabProperty) -> String {
 }
 
 /// `kind.range` reads `Range`; `shape.half_extents` reads `Half Extents`.
-fn field_name(path: &str) -> String {
+pub(super) fn field_name(path: &str) -> String {
     let last = path.rsplit('.').next().unwrap_or(path);
     last.split('_')
         .filter(|word| !word.is_empty())

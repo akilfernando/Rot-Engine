@@ -5,10 +5,16 @@ mod ai_activity;
 mod bulk_tests;
 #[path = "component_session_history.rs"]
 mod history_runs;
+#[path = "component_prefab_chain.rs"]
+mod prefab_chain;
+#[path = "component_prefab_swap.rs"]
+mod prefab_swap;
+pub use prefab_swap::{PrefabChange, PrefabDrop, PrefabDropChange};
 
+use super::references::{visit, Named};
 use super::{
     prefab::Materialization, Component, ComponentScene, ObjectHierarchy, ObjectNode,
-    PrefabInstance, PrefabLibrary, PrefabProperty, PrefabSource, ResolvedPrefab,
+    PrefabInstance, PrefabLibrary, PrefabProperty, PrefabSource,
 };
 use crate::input;
 use crate::{
@@ -125,7 +131,7 @@ impl SavedComponentPin {
                     ));
                 }
             }
-            draft.prefab_changes(updates, false)?
+            draft.prefab_changes(updates, LinkAs::Same)?
         };
         if !changes.is_empty() {
             draft.commit_with_file(changes, None, no_prefab_publisher)?;
@@ -300,6 +306,51 @@ impl ProjectFileEdit {
         }
         self
     }
+}
+
+/// Write `files` in order and return the path each was written at. When one
+/// fails, put back those already written, newest first, so the scene, its
+/// history and the files stay in step.
+fn publish_files(
+    files: &[PrefabFileEdit],
+    mut publish: impl FnMut(&PrefabFileEdit) -> Result<String, SceneError>,
+) -> Result<Vec<String>, SceneError> {
+    let mut paths: Vec<String> = Vec::with_capacity(files.len());
+    for edit in files {
+        match publish(edit) {
+            Ok(path) => paths.push(path),
+            Err(error) => {
+                let mut stuck = Vec::new();
+                for (done, path) in files.iter().zip(&paths).rev() {
+                    let mut back = done.clone().inverse();
+                    back.path_hint.clone_from(path);
+                    if publish(&back).is_err() {
+                        stuck.push(path.as_str());
+                    }
+                }
+                if stuck.is_empty() {
+                    return Err(error);
+                }
+                return Err(SceneError::Invalid(format!(
+                    "{error} These files could not be put back: {}.",
+                    stuck.join(", ")
+                )));
+            }
+        }
+    }
+    Ok(paths)
+}
+
+/// What `prefab_changes` links an instance's objects as.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LinkAs {
+    /// A placed copy, or a refresh of one.
+    Same,
+    /// The selection a prefab was just made from.
+    Original,
+    /// A copy that takes another prefab. It may find a material it had
+    /// before, kept because an object outside it uses it.
+    Another,
 }
 
 /// One guarded side effect grouped with its scene transaction. The editor
@@ -1574,8 +1625,8 @@ impl ComponentSession {
                 );
             }
         }
-        let remap = |id: &mut String| {
-            if let Some(copy_id) = result.object_ids.get(id) {
+        let remap = |ids: &BTreeMap<String, String>, id: &mut String| {
+            if let Some(copy_id) = ids.get(id) {
                 id.clone_from(copy_id);
             }
         };
@@ -1585,99 +1636,18 @@ impl ComponentSession {
                 let mut copy = object.clone();
                 copy.id.clone_from(&result.object_ids[&object.id]);
                 if let Some(parent) = &mut copy.parent {
-                    remap(parent);
+                    remap(&result.object_ids, parent);
                 }
                 for component in &mut copy.components {
                     component.id = result.component_ids[&component.id].clone();
-                    match &mut component.kind {
-                        Component::Camera { view, .. } => {
-                            if let Some(target) = view.followed_target_mut() {
-                                remap(target);
-                            }
-                            if let Some(target) = view.look_at_target_mut() {
-                                remap(target);
-                            }
-                            if let Some(target) = view.follow_2d_target_mut() {
-                                remap(target);
-                            }
-                            for target in view.path_objects_mut() {
-                                remap(target);
-                            }
-                            if let Some(target) = view.confine_object_mut() {
-                                remap(target);
-                            }
-                        }
-                        Component::Script { binding, .. } => {
-                            if let BindingTarget::Object(id) | BindingTarget::Group(id) =
-                                &mut binding.target
-                            {
-                                remap(id);
-                            }
-                            for value in binding.properties.values_mut() {
-                                value.object_ids_mut().for_each(remap);
-                            }
-                        }
-                        Component::Animator {
-                            binding,
-                            root_motion,
-                            ..
-                        } => {
-                            binding.targets.values_mut().for_each(remap);
-                            if let Some(id) =
-                                root_motion.as_mut().and_then(|root| root.target.as_mut())
-                            {
-                                remap(id);
-                            }
-                        }
-                        Component::Skin { joints, .. } => {
-                            joints.iter_mut().for_each(remap);
-                        }
-                        Component::Joint {
-                            connected_body: Some(id),
-                            ..
-                        } => remap(id),
-                        Component::TwoBoneIk(ik) => ik
-                            .target
-                            .iter_mut()
-                            .chain(ik.pole.iter_mut())
-                            .chain(
-                                ik.stick_to_ground
-                                    .iter_mut()
-                                    .flat_map(|ground| ground.hips.iter_mut()),
-                            )
-                            .for_each(remap),
-                        Component::LookAt(look) => look.target.iter_mut().for_each(remap),
-                        // A copied group lists the copied members.
-                        Component::TargetGroup(group) => group
-                            .members
-                            .iter_mut()
-                            .for_each(|member| remap(&mut member.object)),
-                        Component::UiRect(rect) => {
-                            if let Some(follow) = &mut rect.follow {
-                                remap(&mut follow.object);
-                            }
-                        }
-                        // A copied area shows the copied camera when both
-                        // were copied together.
-                        Component::CameraArea(area) => {
-                            area.target.iter_mut().for_each(remap);
-                            if let Some(copy) = area
-                                .camera
-                                .as_ref()
-                                .and_then(|id| result.component_ids.get(id))
-                            {
-                                area.camera = Some(copy.clone());
-                            }
-                        }
-                        Component::Vehicle(vehicle) => {
-                            crate::vehicle::wheel_objects_mut(vehicle).for_each(remap)
-                        }
-                        Component::ParticleSystem(system) => system
-                            .sub_emitters
-                            .iter_mut()
-                            .for_each(|sub| remap(&mut sub.target)),
-                        _ => {}
+                    // A copied Timeline keeps driving the objects it named.
+                    if matches!(component.kind, Component::Timeline(_)) {
+                        continue;
                     }
+                    visit(&mut component.kind, &mut |named| match named {
+                        Named::Object(id) => remap(&result.object_ids, id),
+                        Named::Component(id) => remap(&result.component_ids, id),
+                    });
                 }
                 copy
             })
@@ -2086,7 +2056,7 @@ impl ComponentSession {
         let flat = &resolved.source;
         let instance = flat.new_instance(root, asset.clone(), resolved.hash.clone(), true);
         let materialized = flat.materialize(root, instance, &current, None)?;
-        let mut changes = self.prefab_changes(vec![(root, materialized)], true)?;
+        let mut changes = self.prefab_changes(vec![(root, materialized)], LinkAs::Original)?;
         changes.extend(
             source
                 .scene()
@@ -2134,7 +2104,7 @@ impl ComponentSession {
         let instance = source.new_instance(root, asset, hash, false);
         let materialized =
             source.materialize(root, instance, &current, Some((transform, parent)))?;
-        let changes = self.prefab_changes(vec![(root, materialized)], false)?;
+        let changes = self.prefab_changes(vec![(root, materialized)], LinkAs::Same)?;
         self.commit_with_file(changes, None, no_prefab_publisher)
     }
 
@@ -2207,7 +2177,7 @@ impl ComponentSession {
             let after = edit.after.clone().expect("prefab draft bytes");
             library.check_save(&edit.asset, Arc::clone(&after))?;
             let library = library.with_file(&edit.asset, &edit.path_hint, after);
-            let (changes, _, dropped) = self.prefab_refresh_library(&library, &edit.asset, None)?;
+            let (changes, dropped) = self.prefab_refresh_library(&library, &[&edit.asset], None)?;
             self.commit_with_file(changes, Some(edit), publish)?;
             self.prefab_drops.extend(dropped);
         } else {
@@ -2231,7 +2201,7 @@ impl ComponentSession {
         instance.take_override(object, property)?;
         let current = self.prefab_objects();
         let materialized = source.materialize(root, instance, &current, None)?;
-        let changes = self.prefab_changes(vec![(root, materialized)], false)?;
+        let changes = self.prefab_changes(vec![(root, materialized)], LinkAs::Same)?;
         self.commit_with_file(changes, None, no_prefab_publisher)
     }
 
@@ -2351,9 +2321,7 @@ impl ComponentSession {
             self.prefab_refresh_changes(&asset, &digest, &edited, Some((root, instance)))?
         } else {
             let library = library.with_file(&asset, &path_hint, Arc::clone(&bytes));
-            let (changes, _, dropped) =
-                self.prefab_refresh_library(&library, &asset, Some((root, instance)))?;
-            (changes, dropped)
+            self.prefab_refresh_library(&library, &[&asset], Some((root, instance)))?
         };
         let revision = self.commit_with_file(
             changes,
@@ -2438,45 +2406,40 @@ impl ComponentSession {
         std::mem::take(&mut self.prefab_drops)
     }
 
-    /// Refresh `edited`'s instances and every instance of another prefab
-    /// that contains it. Prefabs the library cannot resolve stay as they are.
+    /// Refresh the instances of the `edited` prefabs and every instance of
+    /// another prefab that contains one. Prefabs the library cannot resolve
+    /// stay as they are, unless they were edited.
     fn prefab_refresh_library(
         &self,
         library: &PrefabLibrary,
-        edited: &str,
+        edited: &[&str],
         changed: Option<(&str, PrefabInstance)>,
-    ) -> Result<(Vec<SceneChange>, ResolvedPrefab, Vec<String>), SceneError> {
+    ) -> Result<(Vec<SceneChange>, Vec<String>), SceneError> {
         let assets: BTreeSet<&str> = self
             .scene
             .prefabs
             .values()
             .map(|instance| instance.asset.as_str())
-            .chain([edited])
+            .chain(edited.iter().copied())
             .collect();
-        let mut resolved = library.resolve_many(assets);
-        let own = resolved.remove(edited).expect("edited prefab resolved")?;
-        let others: BTreeMap<_, _> = resolved
-            .into_iter()
-            .filter_map(|(asset, result)| {
-                result
-                    .ok()
-                    .filter(|other| other.files.contains(edited))
-                    .map(|other| (asset, other))
-            })
-            .collect();
-        let (changes, dropped) = self.prefab_refresh_matching(
-            |asset| {
-                if asset == edited {
-                    Some((own.hash.as_str(), &own.source))
-                } else {
-                    others
-                        .get(asset)
-                        .map(|other| (other.hash.as_str(), &other.source))
+        let mut current = BTreeMap::new();
+        for (asset, result) in library.resolve_many(assets) {
+            if edited.contains(&asset) {
+                current.insert(asset, result?);
+            } else if let Ok(other) = result {
+                if edited.iter().any(|inner| other.files.contains(*inner)) {
+                    current.insert(asset, other);
                 }
+            }
+        }
+        self.prefab_refresh_matching(
+            |asset| {
+                current
+                    .get(asset)
+                    .map(|own| (own.hash.as_str(), &own.source))
             },
             changed,
-        )?;
-        Ok((changes, own, dropped))
+        )
     }
 
     fn prefab_refresh_changes(
@@ -2523,14 +2486,15 @@ impl ComponentSession {
             .iter()
             .flat_map(|(_, update)| update.dropped.iter().cloned())
             .collect();
-        Ok((self.prefab_changes(updates, false)?, dropped))
+        Ok((self.prefab_changes(updates, LinkAs::Same)?, dropped))
     }
 
     fn prefab_changes(
         &self,
         updates: Vec<(&str, Materialization)>,
-        link_original: bool,
+        link_as: LinkAs,
     ) -> Result<Vec<SceneChange>, SceneError> {
+        let link_original = link_as == LinkAs::Original;
         if updates.is_empty() {
             return Ok(Vec::new());
         }
@@ -2581,9 +2545,11 @@ impl ComponentSession {
             }
             for (id, value) in update.materials {
                 if let Some(previous) = self.scene.materials.get(&id) {
-                    if old.is_none_or(|instance| {
-                        !instance.materials.values().any(|existing| existing == &id)
-                    }) {
+                    if link_as != LinkAs::Another
+                        && old.is_none_or(|instance| {
+                            !instance.materials.values().any(|existing| existing == &id)
+                        })
+                    {
                         return Err(SceneError::Invalid(format!(
                             "Prefab material ID {id} already exists."
                         )));
@@ -2599,9 +2565,11 @@ impl ComponentSession {
             }
             for (id, value) in update.sources {
                 if let Some(previous) = self.scene.sources.get(&id) {
-                    if old.is_none_or(|instance| {
-                        !instance.sources.values().any(|existing| existing == &id)
-                    }) {
+                    if link_as != LinkAs::Another
+                        && old.is_none_or(|instance| {
+                            !instance.sources.values().any(|existing| existing == &id)
+                        })
+                    {
                         return Err(SceneError::Invalid(format!(
                             "Prefab script source ID {id} already exists."
                         )));
@@ -2710,7 +2678,29 @@ impl ComponentSession {
         project: Option<ProjectFileEdit>,
         publish_project: impl FnOnce() -> Result<(), SceneError>,
     ) -> Result<u64, SceneError> {
-        if self.prefab_root.is_some() && (file.is_some() || project.is_some()) {
+        let mut publish = Some(publish);
+        self.commit_with_files(
+            changes,
+            file.into_iter().collect(),
+            |edit| publish.take().map_or(Ok(()), |publish| publish(edit)),
+            project,
+            publish_project,
+        )
+    }
+
+    /// Commit scene changes with any number of prefab files and at most one
+    /// project file as one Undo step. The files are written once the scene
+    /// is known to be valid. When one fails, those already written are put
+    /// back and the scene stays as it was.
+    fn commit_with_files(
+        &mut self,
+        changes: impl IntoIterator<Item = SceneChange>,
+        files: Vec<PrefabFileEdit>,
+        mut publish: impl FnMut(&PrefabFileEdit) -> Result<(), SceneError>,
+        project: Option<ProjectFileEdit>,
+        publish_project: impl FnOnce() -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
+        if self.prefab_root.is_some() && (!files.is_empty() || project.is_some()) {
             return Err(SceneError::Invalid(
                 "Finish editing the prefab first.".into(),
             ));
@@ -2794,7 +2784,12 @@ impl ComponentSession {
             None => self.scene.validate().map(|_| ()),
         };
         if let Err(error) = validity
-            .and_then(|_| file.as_ref().map_or(Ok(()), publish))
+            .and_then(|_| {
+                publish_files(&files, |edit| {
+                    publish(edit).map(|()| edit.path_hint.clone())
+                })
+                .map(|_| ())
+            })
             .and_then(|_| publish_project())
         {
             for change in inverse {
@@ -2802,14 +2797,19 @@ impl ComponentSession {
             }
             return Err(error);
         }
-        let marks_scene_dirty = (file.is_none() && project.is_none()) || !inverse.is_empty();
+        let marks_scene_dirty = (files.is_empty() && project.is_none()) || !inverse.is_empty();
         self.undo.push(HistoryEntry {
             label: None,
             origin: HistoryOrigin::Editor,
             creation_revision: next,
             changes: inverse,
             state: self.state,
-            prefab_files: file.map(PrefabFileEdit::inverse).into_iter().collect(),
+            // Undo writes the opposite edits in reverse order.
+            prefab_files: files
+                .into_iter()
+                .rev()
+                .map(PrefabFileEdit::inverse)
+                .collect(),
             project_file: project.map(ProjectFileEdit::inverse),
         });
         self.redo.clear();
@@ -2983,22 +2983,7 @@ impl ComponentSession {
             (&mut self.redo, &mut self.undo, SceneError::NoRedo)
         };
         let files = &from.last().ok_or(empty)?.prefab_files;
-        let mut resolved_paths = Vec::with_capacity(files.len());
-        for edit in files {
-            match publish(edit) {
-                Ok(path) => resolved_paths.push(path),
-                Err(error) => {
-                    // Put back the files this step already wrote, newest
-                    // first, so history and the files stay in step.
-                    for (done, path) in files.iter().zip(&resolved_paths).rev() {
-                        let mut back = done.clone().inverse();
-                        back.path_hint.clone_from(path);
-                        let _ = publish(&back);
-                    }
-                    return Err(error);
-                }
-            }
-        }
+        let resolved_paths = publish_files(files, &mut publish)?;
         if let Some(edit) = from.last().and_then(|entry| entry.project_file.as_ref()) {
             publish_project(edit)?;
         }

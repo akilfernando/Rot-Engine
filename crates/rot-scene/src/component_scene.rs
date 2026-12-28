@@ -28,8 +28,9 @@ use crate::{
 mod session;
 pub use session::{
     CommittedAiEdit, ComponentSession, DuplicatedObjects, HistoryAction, HistoryOrigin, ObjectClip,
-    PrefabFileEdit, ProjectFileEdit, ProjectMaterialEdit, ProjectPlayerEdit, ProjectStringsEdit,
-    SavedComponentPin, SavedComponentScene,
+    PrefabChange, PrefabDrop, PrefabDropChange, PrefabFileEdit, ProjectFileEdit,
+    ProjectMaterialEdit, ProjectPlayerEdit, ProjectStringsEdit, SavedComponentPin,
+    SavedComponentScene,
 };
 #[cfg(unix)]
 pub use session::{ComponentSave, PreparedComponentSave};
@@ -44,6 +45,8 @@ mod prefab_nesting;
 pub use prefab_nesting::{PrefabLibrary, ResolvedPrefab, MAX_PREFAB_NESTING};
 #[path = "component_prefab_variant.rs"]
 mod prefab_variant;
+#[path = "component_references.rs"]
+mod references;
 #[path = "component_scene_part.rs"]
 mod scene_part;
 pub use scene_part::{

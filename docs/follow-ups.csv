@@ -1158,3 +1158,5 @@ Save data,left out,"The edit check's key uses the project folder's name, as proj
 Save data,left out,"Play Checks and recorded checks run without save files, so they cannot test on_upgrade, edited or on_save_edited",P5B-266,package,open
 Save data,left out,"A game or editor killed by the system can lose saves still queued for the writer thread, normally only the last tick's",P5B-266,small,open
 Save data,left out,"Games built before Save Version treat a newer format save as damaged: they open an old .json.bak or start empty and set the file aside",P5B-266,small,open
+Prefabs,not verified,"Nobody has changed an instance's prefab by hand; checks were tests and injected events",P5B-270,user,open
+Prefabs,left out,"Change Prefab keeps an instance's own name, so a Lantern made a Brazier is still called Lantern until renamed",P5B-270,small,open

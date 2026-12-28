@@ -630,6 +630,36 @@ fixed camera in its back room.
 4. Use **File → Save** to keep your scene changes. Keep the prefab's
    `.prefab` file and its `.rotmeta` file together.
 
+### Change an instance's prefab
+
+Select an instance's root. The **Prefab** row in the Inspector names its
+prefab: pick another one there, or drop a prefab on it from **Assets**. A
+crate becomes a barrel in the same place. With several instances selected,
+the row changes them all in one Undo step.
+
+- The root keeps its ID, name, parent, place in the Hierarchy and
+  Transform, and any tags or layer you changed on it.
+- An object inside carries over when the new prefab has the same object,
+  as a variant of the same base does, or one at the same path of names,
+  such as `Lantern/Flame`. When two objects have that path, neither is
+  matched: Rot does not guess.
+- A matched object keeps your changes, the components you added, and
+  everything that points at it: Joints, Script properties, Timelines,
+  cameras and the rest.
+
+If something cannot carry over, **Change Prefab** lists it and asks first:
+changes to objects or components the new prefab does not have, and fields
+elsewhere in the scene that point at an object that goes. Those fields
+become empty. A field that must point at something, such as a follow
+camera's target, points at the instance's root instead. The Console shows
+the same list afterwards. A renderer that gets another mesh loses its
+baked light until you bake again.
+
+An object that comes with a larger prefab has no row of its own: open that
+prefab and change it there, and its placed copies follow when you save. A prefab
+that contains the open one is refused, and the root of an open Prefab
+Variant keeps its base. Stop Play and finish other edits first.
+
 ### Edit a prefab in isolation
 
 Double-click a prefab in **Assets**, focus its tile and press Enter, or
@@ -663,8 +693,9 @@ new door in the same Undo step. Position, rotation, scale, tint and
 material changes you make to the door inside the house are kept.
 
 Inside the open house, the door's **Prefab** section offers **Revert** and
-**Unpack Prefab Instance…**. **Apply** is not available there: open the
-door prefab to change the door. A prefab cannot contain itself, directly
+**Unpack Prefab Instance…**, and its **Prefab** row changes it to another
+prefab. **Apply** is not available there: open the door prefab to change
+the door. A prefab cannot contain itself, directly
 or through another prefab, and prefabs nest at most eight deep. Saving
 a prefab that would push a prefab containing it past that is refused,
 naming the outer prefab, and nothing is written. If an

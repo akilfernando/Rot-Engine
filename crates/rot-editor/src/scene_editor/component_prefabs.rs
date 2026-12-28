@@ -867,6 +867,16 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn prefab_inspector(&mut self, ui: &mut egui::Ui, blocked: bool) {
+        let linked = self.draft.as_ref().is_some_and(|object| {
+            let mut links = self.session.scene().prefabs.values();
+            links.any(|link| link.parts.values().any(|part| part.object == object.id))
+        });
+        if !linked {
+            return;
+        }
+        ui.separator();
+        ui.strong(Text::Prefab.plain());
+        let row = self.prefab_change_row(ui, blocked);
         let Some(object) = self.draft.as_ref() else {
             return;
         };
@@ -885,8 +895,6 @@ impl ComponentWorkspace {
             return;
         };
         let file = self.prefab_files.get(&link.asset);
-        ui.separator();
-        ui.strong(Text::Prefab.plain());
         // The root of the open Prefab Variant: its link is the variant.
         let variant_root = self.session.prefab_root() == Some(root.as_str());
         if let Some(base) = super::prefab_variants::variant_base_name(self).filter(|_| variant_root)
@@ -931,7 +939,9 @@ impl ComponentWorkspace {
             return;
         }
         if let Some(file) = file {
-            ui.label(prefab_name(&file.source));
+            if !row {
+                ui.label(prefab_name(&file.source));
+            }
             if ui
                 .add_enabled(
                     !blocked && self.can_open_prefab_stage(),
