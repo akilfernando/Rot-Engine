@@ -991,3 +991,8 @@ Navigation and AI,flaw,"Object toggles a Script Task makes during the tree pass 
 Navigation and AI,not verified,"The guard-patrol-tree sample test now bakes the sample script before its Play Check and its scene and resources hashes changed; the guard position did not",P5B-246,small,open
 Navigation and AI,left out,"The behaviour tree graph is its own pane with one selected node and no selectable links; it is read-only in Play (helper choices in P5B-246)",P5B-246,small,open
 Navigation and AI,not verified,"Script Task and Script Check nodes ran in tests and headless through the player Runtime; not in a packaged build and not on Windows beyond CI",P5B-246,small,open
+Audio,not verified,"Nobody has listened to a ducked bus or a snapshot change, in the editor or Harbor Bell; the Duck's attack and release defaults (50 ms, 500 ms) were not judged by ear",P5B-249,user,open
+Audio,left out,"The Duck has no ratio, knee or lookahead and listens to block peaks; it ducks by a whole bus only, and Master cannot duck or be listened to",P5B-249,package,open
+Audio,left out,"Snapshots hold bus volumes only and cannot be blended by weight; scripts cannot read the current snapshot or list snapshot names",P5B-249,small,open
+Audio,left out,How far a Duck holds its bus down is shown only in the Audio Mixer pane; not through MCP or Lua,P5B-249,small,open
+Audio,flaw,"host.audio.set_snapshot writes its targets to the player's saved bus volumes, as fade_bus does, so the next session starts in the last snapshot",P5B-249,user,open

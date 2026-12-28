@@ -84,8 +84,8 @@ act on everything you hear; it has no filters, reverb or echo. Scripts set
 them with `host.audio.set_bus_eq` and `host.audio.set_bus_compressor`.
 
 On every bus the sound passes through High Pass, Low Pass, EQ, Echo,
-Reverb and Compressor, in that order, then the bus volume. Master's EQ and
-compressor come before Master's volume.
+Reverb, Compressor and Duck, in that order, then the bus volume. Master's
+EQ and compressor come before Master's volume.
 
 **Window → Audio Mixer** shows the same buses side by side, Master first,
 each with its volume fader, its effects, **Mute**, **Solo** and a level
@@ -103,6 +103,43 @@ the Game view's **Mute Audio**. In Harbor Bell, solo **Music** to hear the
 pier music without the bell and the footsteps; Music has an EQ that
 lowers its lows and lifts its highs, and Master a compressor whose
 reduction shows under Master's fader while the bell rings.
+
+## Lower music while a voice plays
+
+Choose a bus in **Duck Under** to make this bus drop while that one is
+loud, as Unity's Duck Volume does. Put voice lines on a **Voice** bus and
+set Music's **Duck Under** to **Voice**: while Voice is louder than
+**Threshold** (-30 dB by default), Music drops by **Drop** (10 dB), taking
+**Attack** (50 ms) to go all the way down and **Release** (500 ms) to come
+back once Voice is quiet. It changes only what you hear: scripts read the
+same bus volumes, saves keep the same values, and a game with sound muted
+or no audio device runs the same. A bus cannot duck under itself or
+Master, buses cannot duck under each other in a ring, and a bus cannot be
+removed while another ducks under it; change that bus's **Duck Under**
+first. The Duck listens to the bus after its own volume, so the editor's
+**Mute** and **Solo** do not change it. During Play, **Window → Audio
+Mixer** shows a second bar under a ducked bus's fader with how many
+decibels its Duck is holding it down.
+
+## Switch the whole mix with snapshots
+
+A snapshot stores the volume of every bus under a name, such as **Calm**
+or **Combat**. In **Window → Audio Mixer**, type a name under
+**Snapshots** and choose **Capture** (with no name it is called
+**Snapshot 1**, and capturing an existing name replaces it). **Apply**
+sets the buses to a snapshot's volumes, the name field renames it and
+**Remove** deletes it; each is one Undo step, and none can be changed
+during Play. From a script,
+`host.audio.set_snapshot("Combat", 1.5)` fades every bus to the
+snapshot's volumes over a second and a half, as one `fade_bus` a bus. A
+later `fade_bus` or `set_bus_volume` on one bus takes over that bus. A bus
+added after the snapshot was captured keeps its volume, and a bus removed
+since is passed over.
+
+In Harbor Bell, the bell plays on **Voice** and Music ducks under it by
+9 dB, so the pier music dips while the bell rings and comes back over
+0.8 seconds. Press **B** to ring it again. **M** switches between the
+**Calm** snapshot (Music 0.6, SFX 0.5) and **Lively** (everything at 1).
 
 ## Check reverb during Play
 
@@ -195,13 +232,16 @@ which has no reverb.
 
 ## Limits
 
-- **Reverb** and **Echo** have one amount each: no size, decay, delay or
-  feedback controls. An **Audio Reverb Zone** sets only a bus's **Reverb**
-  amount.
+- An **Audio Reverb Zone** sets only a bus's **Reverb** amount.
+- **Master** has only an EQ and a compressor: no filters, reverb, echo or
+  Duck.
+- A Duck listens to one whole bus, by its loudest sample in each short
+  block; it has no ratio or knee, and a single sound cannot duck on its
+  own.
+- Snapshots hold bus volumes only, not filters, reverb, echo, EQ or
+  compressor settings, and two snapshots cannot be blended by a weight.
 - **Clips** picks evenly at random; there are no weights and no set
   sequence.
 - Fades last at most 600 seconds.
-- There is no equalizer, no effect on the **Master** bus and no mixer
-  snapshots. The **Audio Mixer** cannot change values during Play, its
-  meter shows linear peaks with no decibel scale, and built games have no
-  meter.
+- The **Audio Mixer** cannot change values during Play, its meter shows
+  linear peaks with no decibel scale, and built games have no meter.

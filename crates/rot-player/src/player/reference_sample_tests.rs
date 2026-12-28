@@ -1929,33 +1929,20 @@ fn render_harbor_with(
 }
 
 #[test]
-fn harbor_bell_plays_the_same_ticks_with_or_without_a_duck_and_with_no_sound() {
-    // Music ducks under SFX: the footsteps hold the music down.
-    let ducked = render_harbor_with(
-        4.0,
-        |audio| {
-            let music = audio
-                .buses
-                .iter_mut()
-                .find(|bus| bus.id == "music")
-                .unwrap();
-            music.duck = Some(rot_scene::audio_mixer::BusDuck::under("sfx"));
-        },
-        true,
-    );
-    let plain = render_harbor_with(4.0, |_| {}, true);
-    let silent = render_harbor_with(
-        4.0,
-        |audio| {
-            let music = audio
-                .buses
-                .iter_mut()
-                .find(|bus| bus.id == "music")
-                .unwrap();
-            music.duck = Some(rot_scene::audio_mixer::BusDuck::under("sfx"));
-        },
-        false,
-    );
+fn harbor_bell_plays_the_same_ticks_with_or_without_its_duck_and_with_no_sound() {
+    // Music ducks under Voice, where the bell rings at startup.
+    let no_duck = |audio: &mut rot_scene::audio_mixer::AudioMixerSettings| {
+        let music = audio
+            .buses
+            .iter_mut()
+            .find(|bus| bus.id == "music")
+            .unwrap();
+        assert!(music.duck.is_some(), "the sample's Duck");
+        music.duck = None;
+    };
+    let ducked = render_harbor_with(4.0, |_| {}, true);
+    let plain = render_harbor_with(4.0, no_duck, true);
+    let silent = render_harbor_with(4.0, |_| {}, false);
     let differing = ducked
         .samples
         .iter()
@@ -1971,6 +1958,36 @@ fn harbor_bell_plays_the_same_ticks_with_or_without_a_duck_and_with_no_sound() {
     assert_eq!(ducked.states, plain.states, "the Duck changes no state");
     assert_eq!(ducked.states, silent.states, "nor does having no sound");
     assert!(silent.samples.is_empty());
+}
+
+#[test]
+fn harbor_bell_sample_switches_its_mix_between_two_snapshots_on_a_key() {
+    let mut run = play("harbor-bell", "harbor-bell.scene.json");
+    let levels = |run: &Run| {
+        let mixer = game(run).audio_mixer();
+        ["music", "sfx", "voice"].map(|id| mixer.level(id))
+    };
+    assert_eq!(levels(&run), [1.0, 1.0, 1.0]);
+    // M: Calm, over a second and a half.
+    step_input(&mut run, press("switch_mix"));
+    step(&mut run, ticks(0.75));
+    let half = levels(&run);
+    eprintln!("switch to Calm: half way {half:?}");
+    assert!(half[0] < 0.95 && half[0] > 0.65, "{half:?}");
+    step(&mut run, ticks(1.0));
+    assert_eq!(levels(&run), [0.6, 0.5, 1.0]);
+    // M again: Lively.
+    step_input(&mut run, press("switch_mix"));
+    step(&mut run, ticks(2.0));
+    assert_eq!(levels(&run), [1.0, 1.0, 1.0]);
+    // B rings the bell again, on the Voice bus.
+    use rot_scene::component_audio::SourceAction;
+    step_input(&mut run, press("ring_bell"));
+    let batch = game(&run).audio_batch().unwrap();
+    assert!(batch
+        .commands
+        .iter()
+        .any(|c| c.source_id == "cue-component" && c.action == SourceAction::Play));
 }
 
 #[test]
