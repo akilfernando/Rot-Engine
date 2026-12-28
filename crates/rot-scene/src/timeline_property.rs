@@ -346,6 +346,7 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::Timeline(_) => "timeline",
         Component::Foliage(_) => "foliage",
         Component::TwoBoneIk(_) => "two_bone_ik",
+        Component::LookAt(_) => "look_at",
         Component::Vehicle(_) => "vehicle",
         Component::AudioReverbZone(_) => "audio_reverb_zone",
         Component::PostProcessVolume(_) => "post_process_volume",
@@ -852,6 +853,7 @@ impl DrawnWrites<'_> {
                     (_, "interactable", TimelineValue::Toggle(on)) => {
                         ui.interactable = Some(*on);
                     }
+                    (_, "rich_text", TimelineValue::Toggle(on)) => ui.rich_text = Some(*on),
                     (Component::UiSlider(slider), "value", TimelineValue::Number(value)) => {
                         ui.value = Some(slider.clamp(*value));
                     }

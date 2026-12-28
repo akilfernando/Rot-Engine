@@ -713,7 +713,9 @@ one. The save is one value under `key`, staged and committed like
 For each object a save holds its local position, rotation and scale, its
 enabled switch, a Dynamic Rigid Body's velocity and spin, each Force
 Volume's switch, Force and Drag, and each script's `on_save` table, keyed by the script's file name (`Crate`, then `Crate#2`
-for a second one on the object). It reads the state at the start of the
+for a second one on the object). It also holds the weight, target and
+current turn of each [Look At](#look-at) on the object or below it, so a
+saved character's head carries on turning from where it was. It reads the state at the start of the
 tick, as `Object.transform` does. An authored object is named by its ID. An
 authored object that is gone (or a destroyed handle in the list) is saved
 as destroyed. An object from `host.spawn` is saved by the prefab or
@@ -725,7 +727,8 @@ child, a spawn under another spawned object, and an object from
 A restore checks the whole save first, then:
 
 - listed authored objects get their pose, switch, velocity and Force
-  Volume values;
+  Volume values, and their Look At components their weight, target and
+  turn;
 - a saved spawn that has gone is spawned again, with its switch and, on
   the next tick, its velocity;
 - an object saved as destroyed is destroyed;
@@ -972,7 +975,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `TwoBoneIk`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 | `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
 
 ### Script
@@ -1581,7 +1584,9 @@ Text, colour and fill getters read the last committed frame.
 | `UiText.color` | The current RGBA colour, `{r, g, b, a}` each in 0 to 1, as of the last committed frame. |
 | `UiText:set_text(text)` | Stages up to 16 KiB of UTF-8 text. |
 | `UiText:set_values(values)` | Stages values for the places in the string of the Text's **Localization Key**, shown in each language the game switches to. `nil` shows the string as written. It replaces text from `set_text`, and `set_text` replaces it. A Text without a key raises an error. See [Values in strings](#values-in-strings). |
-| `UiText:set_color(color)` | Stages RGB or RGBA channels in 0 to 1. Omitted alpha keeps its current value. |
+| `UiText:set_color(color)` | Stages RGB or RGBA channels in 0 to 1. Omitted alpha keeps its current value. Runs with their own `<color>` tag keep it. |
+| `UiText.rich_text` | Whether the Text reads tags now: a script's choice, else its **Rich Text**, as of the last committed frame. |
+| `UiText:set_rich_text(on)` | Stages whether the Text reads tags such as `<b>` and `<color=red>`. Off, every `<` is a character. See [Styles in one Text](guide/ui.md#styles-in-one-text). |
 | `UiText:set_screen_position(x, y)` | Stages where the centre of the Text's object goes: pixel `x, y` of the Game content, measured as `host.mouse_position()` and `Camera:world_to_screen` are. The rectangle keeps its size, its children move with it, and it stays there for the rest of Play. Use it to pin a label over a moving object. |
 | `UiImage.fill` | The currently visible fraction from 0 to 1. |
 | `UiImage.color` | The current RGBA colour, `{r, g, b, a}` each in 0 to 1, as of the last committed frame. |
@@ -1591,6 +1596,17 @@ Text, colour and fill getters read the last committed frame.
 
 Call `object:set_enabled(false)` to hide an object and its Canvas descendants.
 When Play ends, the authored values return.
+
+On a Rich Text, `set_text` reads tags in the whole text, so text a player
+typed, such as a name, can restyle the line. Give such text as a value
+instead: values from `set_values` are always drawn as typed, `<` and all.
+`host.locale.format` returns plain text and does not escape its values, so
+pass its result to `set_text` only on a Text with Rich Text off.
+
+A Text with **Fit Width** or **Fit Height** sizes its Rect Transform as it
+is drawn. The fitted size is not game state: `UiRect.size` reads the size
+the scene or a script gave, the same on every machine, and a fitted axis
+ignores `set_size` and `resize_to` while it fits.
 
 ### Canvas buttons and menus
 
@@ -2097,6 +2113,21 @@ does nothing and scripts may move the bones.
 | --- | --- |
 | `TwoBoneIk.weight` | How far the bones reach for the target: `0` keeps the animated pose, `1` reaches it. Reads include a weight set earlier in the same tick. Assign a number in `[0, 1]`; it lasts for the Play session. |
 | `TwoBoneIk.target` | The Object the end bone reaches for, or `nil` when none is set. Read only. |
+
+### Look At
+
+Use `host.find("head"):component("LookAt")` on the bone that carries
+[Look At](guide/animation.md#turn-a-head-toward-a-target). It turns the bone,
+and a share of the turn on its parent, toward the target after animation,
+root motion, scripts and Nav Agents and before Two Bone IK in each tick.
+Scripts cannot set the bone's transform while it is on, nor its parent's
+when the parent shares the turn; `Object:set_transform` on one raises an
+error. Move the target or change it instead.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `LookAt.weight` | How far the bone turns: `0` keeps the animated pose, `1` turns all the way. Reads include a weight set earlier in the same tick. Assign a number in `[0, 1]`; the bone moves to the new turn at its speed. It lasts for the Play session and `host.save.objects` keeps it. |
+| `LookAt.target` | The Object the bone turns toward, or `nil` when none is set. Assign an Object, an object ID or `nil`; not the bone itself, nor its parent when the parent shares the turn. With `nil` the bone turns back to the animated pose at its speed. It lasts for the Play session and `host.save.objects` keeps it. |
 
 ### BehaviorTree
 

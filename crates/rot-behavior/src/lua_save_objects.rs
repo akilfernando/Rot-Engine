@@ -7,7 +7,9 @@
 //! each Force Volume's switch, Force and Drag and the table each script's
 //! `on_save()` returns. An authored object is
 //! named by its ID; a spawned root by what it was spawned from, its parent
-//! and pose, since its ID differs every run. A restore stages transform,
+//! and pose, since its ID differs every run. An object also holds the
+//! weight, target and turn of each Look At on it or below it, so a head
+//! carries on turning from where it was. A restore stages transform,
 //! switch, velocity, spawn and destroy writes in the calling tick; scripts'
 //! `on_load` and a respawned body's velocity follow at the start of the
 //! next tick, once spawned objects exist.
@@ -166,6 +168,70 @@ fn script_keys(scene: &ComponentScene, object: usize) -> Vec<(usize, String)> {
     keys
 }
 
+/// Every Look At in the scene: its object and component ID.
+fn look_ats(snapshot: &CallbackSnapshot) -> Vec<(usize, &str)> {
+    let mut looks = Vec::new();
+    for (index, object) in snapshot.lookup.scene.objects.iter().enumerate() {
+        for component in &object.components {
+            if matches!(component.kind, Component::LookAt(_)) {
+                looks.push((index, component.id.as_str()));
+            }
+        }
+    }
+    looks
+}
+
+/// The weight, target and turn of each Look At on the object at `index` or
+/// below it, as this callback sees them.
+fn look_state(
+    snapshot: &CallbackSnapshot,
+    index: usize,
+    looks: &[(usize, &str)],
+) -> Map<String, Json> {
+    let parents = &snapshot.lookup.parents;
+    let under = |object: usize| {
+        std::iter::successors(Some(object), |&row| parents[row]).any(|row| row == index)
+    };
+    let writes = snapshot.writes.borrow();
+    let mut saved = Map::new();
+    for &(owner, id) in looks.iter().filter(|(owner, _)| under(*owner)) {
+        let Some(Component::LookAt(look)) = snapshot.lookup.scene.objects[owner]
+            .components
+            .iter()
+            .find(|component| component.id == id)
+            .map(|component| &component.kind)
+        else {
+            continue;
+        };
+        let weight = writes
+            .two_bone_ik_weights
+            .get(id)
+            .or_else(|| snapshot.two_bone_ik_weights.get(id))
+            .copied()
+            .unwrap_or(look.weight);
+        let write = writes.look_at.get(id);
+        let target = match write.and_then(|write| write.target.as_ref()) {
+            Some(set) => set.as_ref().map(|(id, _)| id.clone()),
+            None => match snapshot.look_at.targets.get(id) {
+                Some(set) => set.clone(),
+                None => look.target.clone(),
+            },
+        };
+        let aim = write
+            .and_then(|write| write.aim)
+            .or_else(|| snapshot.look_at.aims.get(id).copied())
+            .unwrap_or([0.0, 0.0]);
+        let number =
+            |value: f64| serde_json::Number::from_f64(value).map_or(Json::Null, Json::Number);
+        let mut entry = Map::new();
+        entry.insert("weight".into(), number(f64::from(weight)));
+        entry.insert("target".into(), target.map_or(Json::Null, Json::String));
+        entry.insert("aim".into(), Json::Array(aim.map(number).to_vec()));
+        saved.insert(id.to_owned(), Json::Object(entry));
+    }
+    saved
+}
+
 /// The live state of the object at `index` into `record`, running each of
 /// its scripts' `on_save`.
 fn fill(
@@ -173,6 +239,7 @@ fn fill(
     index: usize,
     record: &mut Map<String, Json>,
     remaining: &mut usize,
+    looks: &[(usize, &str)],
 ) -> mlua::Result<()> {
     let transform = &snapshot.transforms[index];
     record.insert("position".into(), numbers(&transform.translation));
@@ -245,6 +312,12 @@ fn fill(
     if !scripts.is_empty() {
         record.insert("scripts".into(), Json::Object(scripts));
     }
+    if !looks.is_empty() {
+        let state = look_state(snapshot, index, looks);
+        if !state.is_empty() {
+            record.insert("look_at".into(), Json::Object(state));
+        }
+    }
     Ok(())
 }
 
@@ -286,6 +359,7 @@ fn record(
     snapshot: &CallbackSnapshot,
     id: &str,
     remaining: &mut usize,
+    looks: &[(usize, &str)],
 ) -> mlua::Result<Option<Json>> {
     let session = &snapshot.lookup.session;
     let live = snapshot.lookup.ids.get(id).copied();
@@ -293,7 +367,7 @@ fn record(
     if session.template_index(id).is_some() {
         record.insert("id".into(), Json::String(id.to_owned()));
         match live {
-            Some(index) => fill(snapshot, index, &mut record, remaining)?,
+            Some(index) => fill(snapshot, index, &mut record, remaining, looks)?,
             None => {
                 record.insert("destroyed".into(), Json::Bool(true));
             }
@@ -335,7 +409,7 @@ fn record(
         }
         record.insert("parent".into(), Json::String(parent.clone()));
     }
-    fill(snapshot, index, &mut record, remaining)?;
+    fill(snapshot, index, &mut record, remaining, looks)?;
     Ok(Some(Json::Object(record)))
 }
 
@@ -349,8 +423,9 @@ pub(crate) fn save(lua: &Lua, slot: &str, key: String, what: Value) -> mlua::Res
     // is checked on the whole save below.
     let mut remaining = rot_support::save_data::MAX_SAVE_BYTES;
     let mut records = Vec::with_capacity(chosen.ids.len());
+    let looks = look_ats(&snapshot);
     for id in &chosen.ids {
-        if let Some(record) = record(&snapshot, id, &mut remaining)? {
+        if let Some(record) = record(&snapshot, id, &mut remaining, &looks)? {
             records.push(record);
         }
     }
@@ -397,6 +472,7 @@ struct Record {
     velocity: Option<([f32; 3], [f32; 3])>,
     force_volumes: Vec<(String, SavedVolume)>,
     scripts: Vec<(String, Json)>,
+    looks: Vec<(String, SavedLook)>,
 }
 
 /// A Force Volume's saved switch, Force and Drag.
@@ -439,7 +515,57 @@ impl SavedVolume {
     }
 }
 
-const FIELDS: [&str; 14] = [
+/// One Look At's saved weight, target and turn.
+struct SavedLook {
+    weight: f32,
+    target: Option<String>,
+    aim: [f64; 2],
+}
+
+impl SavedLook {
+    fn read(value: &Json) -> Result<Self, String> {
+        let bad = || "a look_at entry needs weight 0..1, target and aim [a, b]".to_owned();
+        let Json::Object(entry) = value else {
+            return Err(bad());
+        };
+        if entry
+            .keys()
+            .any(|key| !matches!(key.as_str(), "weight" | "target" | "aim"))
+        {
+            return Err(bad());
+        }
+        let weight = entry
+            .get("weight")
+            .and_then(Json::as_f64)
+            .filter(|weight| (0.0..=1.0).contains(weight))
+            .ok_or_else(bad)? as f32;
+        let target = match entry.get("target") {
+            Some(Json::Null) => None,
+            Some(Json::String(id)) => Some(id.clone()),
+            _ => return Err(bad()),
+        };
+        let aim = match entry.get("aim") {
+            Some(Json::Array(values)) if values.len() == 2 => {
+                let mut aim = [0.0; 2];
+                for (slot, value) in aim.iter_mut().zip(values) {
+                    *slot = value
+                        .as_f64()
+                        .filter(|value| value.is_finite())
+                        .ok_or_else(bad)?;
+                }
+                aim
+            }
+            _ => return Err(bad()),
+        };
+        Ok(Self {
+            weight,
+            target,
+            aim,
+        })
+    }
+}
+
+const FIELDS: [&str; 15] = [
     "id",
     "destroyed",
     "spawn",
@@ -454,6 +580,7 @@ const FIELDS: [&str; 14] = [
     "spin",
     "force_volumes",
     "scripts",
+    "look_at",
 ];
 
 fn text(record: &Map<String, Json>, field: &str) -> Result<Option<String>, String> {
@@ -527,6 +654,7 @@ impl Record {
                 velocity: None,
                 force_volumes: Vec::new(),
                 scripts: Vec::new(),
+                looks: Vec::new(),
             });
         }
         let pose = match (
@@ -569,6 +697,14 @@ impl Record {
                 .collect::<Result<_, _>>()?,
             Some(_) => return Err("scripts is not a table".into()),
         };
+        let looks = match record.get("look_at") {
+            None => Vec::new(),
+            Some(Json::Object(looks)) => looks
+                .iter()
+                .map(|(id, entry)| Ok((id.clone(), SavedLook::read(entry)?)))
+                .collect::<Result<_, String>>()?,
+            Some(_) => return Err("look_at is not a table".into()),
+        };
         Ok(Self {
             who,
             destroyed,
@@ -577,6 +713,7 @@ impl Record {
             velocity,
             force_volumes,
             scripts,
+            looks,
         })
     }
 }
@@ -646,6 +783,7 @@ struct Set {
     velocity: Option<([f32; 3], [f32; 3])>,
     force_volumes: Vec<(String, SavedVolume)>,
     scripts: Vec<(String, Json)>,
+    looks: Vec<(String, SavedLook)>,
 }
 
 /// `host.save.restore(key)`: put the objects saved under `key` back.
@@ -676,6 +814,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             velocity,
             force_volumes,
             scripts,
+            looks,
         } = record;
         let live = match &who {
             Who::Authored(id) => lookup.ids.get(id).copied(),
@@ -710,6 +849,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
                 velocity,
                 force_volumes,
                 scripts,
+                looks,
             });
             continue;
         }
@@ -827,6 +967,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
         snapshot.topology_dirty.set(true);
     }
     drop(topology);
+    let look_ids = look_ats(&snapshot);
     for set in sets {
         let Set {
             index,
@@ -835,6 +976,7 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
             velocity,
             force_volumes,
             scripts,
+            looks,
         } = set;
         snapshot.stage_object_transform(index, pose);
         snapshot.writes_dirty.set(true);
@@ -865,6 +1007,28 @@ pub(crate) fn restore(lua: &Lua, slot: &str, key: &str) -> mlua::Result<bool> {
                     (id, VolumeCommand::Drag(saved.drag)),
                 ]);
             }
+        }
+        for (id, look) in looks {
+            let known = look_ids.iter().any(|&(_, known)| known == id);
+            if !known {
+                warnings.push(format!(
+                    "host.save.restore: saved Look At \"{id}\" is not in this scene"
+                ));
+                continue;
+            }
+            let target = look.target.and_then(|target| match lookup.ids.get(&target) {
+                Some(&row) => Some((target, row)),
+                None => {
+                    warnings.push(format!(
+                        "host.save.restore: Look At \"{id}\" target \"{target}\" is not in this scene"
+                    ));
+                    None
+                }
+            });
+            writes.two_bone_ik_weights.insert(id.clone(), look.weight);
+            let entry = writes.look_at.entry(id).or_default();
+            entry.target = Some(target);
+            entry.aim = Some(look.aim);
         }
         if !scripts.is_empty() {
             loads.push(ObjectLoad {

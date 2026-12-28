@@ -236,13 +236,61 @@ lacks comes from the rest of the list, then the built-in font. If a font
 is later removed from the list, the Text draws with the default and the
 game's log warns once, naming the Text and the font.
 
+## Styles in one text
+
+Tick a Text's **Rich Text** to style parts of it with tags:
+
+| Tag | Draws |
+| --- | --- |
+| `<b>…</b>` | Bold, with the Text's **Bold Font** |
+| `<i>…</i>` | Italic, with the Text's **Italic Font** |
+| `<color=yellow>…</color>` | A named colour, or `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa` |
+| `<size=150%>…</size>` | A share of the Text's size, from 1% to 1000% |
+
+For example, `Press <color=yellow><b>E</b></color> to open` draws the key
+name yellow and bold. Tags nest and must close in the reverse order they
+opened. A tag that is unknown, unclosed or closed out of order shows the
+whole text as typed, brackets and all, and the Console warns once, naming
+the Text's component and where the mistake is. Write `&lt;` for a literal
+`<`, and `&amp;` for a literal `&` before `lt;`, `gt;` or `amp;`.
+
+**Bold Font** and **Italic Font** list the project's Game Fonts. Without
+a Bold Font, bold text draws in the Text's own font; without an Italic
+Font, italic text is the Text's font slanted. A Localization Key's string
+reads the same tags. Values a script gives with `set_values`, such as a
+player's name, are always drawn as typed and never read as tags. Rich Text
+is off by default, so a `<` in an older Text stays a character.
+
+## Size a box to its text
+
+Tick a Text's **Fit Width** to make its Rect Transform as wide as the text
+on one line, or **Fit Height** to make it as tall as the text. With Wrap on
+and only Fit Height, the width stays the Rect Transform's and the height
+follows the wrapped lines. **Padding X** and **Padding Y** add room on each
+side of a fitted axis. A fitted axis's size fields in the Inspector are
+read only and say why; the Game view and **Edit Canvas** show the fitted
+size. A Layout Group places fitted children by their fitted sizes, so a
+row of labels does not overlap.
+
+To make a button fit its label, put Fit Width on the Text of the button
+itself, or on a child Text with **Size Parent** ticked: the parent then
+takes the child's size, and the child fills it. Size Parent is used only
+when the parent has no Layout Group. The size is measured as the text is
+drawn, with the fonts and language of that frame, so switching language
+resizes the box on the same frame. Open `prompt.scene.json` in the
+[layout sample](../../examples/content/ui-layout/) and switch the Game
+view's language to German to see its button grow with its longer label.
+
 ## Limits
 
 - An **Input Field** is one line: no IME composition, masking, number-only
   mode, Undo inside the field or caret moves from a gamepad. Its selection
   tint and caret colour are fixed.
-- A **Layout Group** has no wrapping, flexible sizes, fit to content or
-  per-child alignment, and a grid has no fixed row count.
+- A **Layout Group** has no wrapping, flexible sizes or per-child
+  alignment, and a grid has no fixed row count.
+- Rich Text has no images, links, underline or strikethrough. Fitting
+  grows a box; it does not shrink the text to fit, and a parent fits one
+  child Text, not several.
 - Scrolling has no inertia or overscroll. Below 6 units of trailing
   padding the scroll bar covers the children; the Inspector warns.
 - A script cannot turn every Toggle of a group off.

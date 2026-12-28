@@ -106,6 +106,7 @@ A value can be `{ "component": type, "field": name, "target": ... }`: a property
 | `ui_image` (Image) | `color` (Color) | [r, g, b] vector | 0..1 | `UiImage.color`, `:set_color(value)` |
 | `ui_image` (Image) | `fill` (Fill) | number | 0..1 | `UiImage.fill`, `:set_fill(value)` |
 | `ui_text` (Text) | `color` (Color) | [r, g, b] vector | 0..1 | `UiText.color`, `:set_color(value)` |
+| `ui_text` (Text) | `rich_text` (Rich Text) | Boolean | — | `UiText.rich_text`, `:set_rich_text(value)` |
 | `ui_text` (Text) | `text` (Text) | text | — | `UiText.text`, `:set_text(value)` |
 | `camera` (Camera) | `enabled` (Enabled) | Boolean | — | `Camera.enabled`, `:set_enabled(value)` |
 | `camera` (Camera) | `priority` (Priority) | whole number | — | `Camera.priority`, `:set_priority(value)` |
@@ -137,6 +138,7 @@ A value can be `{ "component": type, "field": name, "target": ... }`: a property
 | `animation_player` (Animation Player) | `speed` (Speed) | number | 0..100 | `AnimationPlayer.speed`, `:set_speed(value)` |
 | `animator` (Animator) | `enabled` (Enabled) | Boolean | — | `Animator.enabled`, `.enabled = value` |
 | `two_bone_ik` (Two Bone IK) | `weight` (Weight) | number | 0..1 | `TwoBoneIk.weight`, `.weight = value` |
+| `look_at` (Look At) | `weight` (Weight) | number | 0..1 | `LookAt.weight`, `.weight = value` |
 
 ## Actions
 

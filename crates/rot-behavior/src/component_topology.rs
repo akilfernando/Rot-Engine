@@ -248,6 +248,7 @@ impl ObjectSession {
                     Component::Animator { .. } => "Animator",
                     Component::Joint { .. } => "Joint",
                     Component::TwoBoneIk(_) => "TwoBoneIk",
+                    Component::LookAt(_) => "LookAt",
                     Component::CameraArea(_) => "CameraArea",
                     Component::Vehicle(_) => "Vehicle",
                     Component::CharacterController { .. } => "CharacterController",
@@ -633,10 +634,17 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 }
                 Component::TwoBoneIk(ik) => {
                     // A destroyed target or pole leaves the chain as animated.
-                    for id in [&mut ik.target, &mut ik.pole] {
+                    let hips = ik.stick_to_ground.as_mut().map(|ground| &mut ground.hips);
+                    for id in [&mut ik.target, &mut ik.pole].into_iter().chain(hips) {
                         if id.as_ref().is_some_and(|id| !live.contains(id)) {
                             *id = None;
                         }
+                    }
+                }
+                // A destroyed target leaves the bone as animated.
+                Component::LookAt(look) => {
+                    if look.target.as_ref().is_some_and(|id| !live.contains(id)) {
+                        look.target = None;
                     }
                 }
                 Component::Vehicle(vehicle) => {

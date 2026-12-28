@@ -56,6 +56,7 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::LineRenderer,
         A::TrailRenderer,
         A::TwoBoneIk,
+        A::LookAt,
         A::Vehicle,
         A::UiCanvas,
         A::UiRect,

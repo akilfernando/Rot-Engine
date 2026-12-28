@@ -13,6 +13,8 @@ use glam::{DMat4, DQuat, DVec3, EulerRot};
 use rot_scene::component_scene::{Component, ComponentScene, ObjectHierarchy};
 use rot_scene::Transform;
 
+use super::look_at::{self, LookAtRuntime};
+use super::physics::PhysicsState;
 use super::same_transform;
 
 /// Why a script may not move a chain bone.
@@ -122,7 +124,7 @@ pub(crate) fn rotation_of(transform: &Transform) -> DQuat {
     DQuat::from_euler(EulerRot::ZYX, z, y, x)
 }
 
-fn with_rotation(transform: &Transform, rotation: DQuat) -> Transform {
+pub(crate) fn with_rotation(transform: &Transform, rotation: DQuat) -> Transform {
     let (z, y, x) = rotation.normalize().to_euler(EulerRot::ZYX);
     Transform {
         rotation: [x as f32, y as f32, z as f32],
@@ -191,6 +193,18 @@ pub(crate) fn solve_locals(
     }
 }
 
+/// Stick to Ground on one chain, resolved in the running population.
+#[derive(Clone, Debug)]
+struct Ground {
+    reach_up: f64,
+    reach_down: f64,
+    lifted_above: f64,
+    hips: Option<usize>,
+    /// The character the foot belongs to: its origin is the foot's own
+    /// ground, and the ray passes through its colliders.
+    character: usize,
+}
+
 /// One Two Bone IK component in the running population.
 #[derive(Clone, Debug)]
 struct Chain {
@@ -205,6 +219,13 @@ struct Chain {
     /// A bone has an enabled Dynamic Rigid Body: physics poses the chain,
     /// as in a ragdoll, so the chain is not solved and not protected.
     physics: bool,
+    ground: Option<Ground>,
+}
+
+impl Chain {
+    fn active(&self) -> bool {
+        self.enabled && !self.physics
+    }
 }
 
 /// The pose a chain was last solved from and the pose it wrote.
@@ -214,8 +235,19 @@ pub(crate) struct Memory {
     solved: [Transform; 3],
 }
 
-/// Weights scripts have set, by component ID.
+/// The hips' animated pose and the lowered pose written over it.
+#[derive(Clone, Debug, PartialEq)]
+struct Lowered {
+    animated: Transform,
+    solved: Transform,
+}
+
+/// Weights scripts have set, by component ID; Look At weights share it.
 pub(crate) type Weights = BTreeMap<String, f32>;
+
+/// Why a script may not move the hips Stick to Ground lowers.
+pub(crate) const HIPS_PROTECTED: &str =
+    "a Two Bone IK lowers these hips after animation to plant its feet";
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TwoBoneIkRuntime {
@@ -223,14 +255,72 @@ pub(crate) struct TwoBoneIkRuntime {
     chains: Arc<[Chain]>,
     memory: Vec<Option<Memory>>,
     weights: Arc<Weights>,
+    /// Hips lowered for Stick to Ground, by object ID and index.
+    hips: Arc<[(String, usize)]>,
+    lowered: Vec<Option<Lowered>>,
+    looks: LookAtRuntime,
 }
 
 /// One tick's solve, committed with the tick.
 pub(crate) struct Staged {
     memory: Vec<Option<Memory>>,
     weights: Option<Arc<Weights>>,
+    lowered: Vec<Option<Lowered>>,
+    looks: Option<look_at::Staged>,
     /// Whether any chain bone's pose changed.
     pub(crate) moved: bool,
+}
+
+/// What one tick's solve reads besides the poses.
+pub(crate) struct PoseTick<'a> {
+    pub(crate) committed: &'a [Transform],
+    pub(crate) parents: &'a [Option<usize>],
+    /// This tick's script weights.
+    pub(crate) weights: Option<&'a Weights>,
+    /// This tick's script and restore changes to Look At.
+    pub(crate) looks: Option<&'a look_at::Writes>,
+    /// The committed physics world, for Stick to Ground.
+    pub(crate) physics: Option<&'a PhysicsState>,
+    /// Seconds the tick advances; 0 when it does not.
+    pub(crate) dt: f64,
+}
+
+/// Where a chain on the ground puts its end bone this tick.
+#[derive(Clone, Copy, Debug)]
+struct Goal {
+    position: DVec3,
+    rotation: Option<DQuat>,
+    /// How far the foot is below its animated height, times the weight.
+    drop: f64,
+}
+
+/// Whether `object` is `root` or below it.
+fn under(parents: &[Option<usize>], object: usize, root: usize) -> bool {
+    std::iter::successors(Some(object), |&row| parents.get(row).copied().flatten())
+        .any(|row| row == root)
+}
+
+/// The character a chain on the ground belongs to: the highest object
+/// above it with an Animator, Character Controller or Rigid Body, else the
+/// topmost object above it.
+fn character(scene: &ComponentScene, parents: &[Option<usize>], root: usize) -> usize {
+    let mut found = None;
+    let mut top = root;
+    for row in std::iter::successors(Some(root), |&row| parents[row]) {
+        top = row;
+        let body = scene.objects[row].components.iter().any(|component| {
+            matches!(
+                component.kind,
+                Component::Animator { .. }
+                    | Component::CharacterController { .. }
+                    | Component::RigidBody { .. }
+            )
+        });
+        if body {
+            found = Some(row);
+        }
+    }
+    found.unwrap_or(top)
 }
 
 impl TwoBoneIkRuntime {
@@ -245,7 +335,7 @@ impl TwoBoneIkRuntime {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.chains.is_empty()
+        self.chains.is_empty() && self.looks.is_empty()
     }
 
     /// Rebuild the chains for a changed population or authored components.
@@ -284,6 +374,13 @@ impl TwoBoneIkRuntime {
                             )
                     })
                 });
+                let ground = ik.stick_to_ground.as_ref().map(|ground| Ground {
+                    reach_up: f64::from(ground.reach_up),
+                    reach_down: f64::from(ground.reach_down),
+                    lifted_above: f64::from(ground.lifted_above),
+                    hips: find(&ground.hips),
+                    character: character(scene, &hierarchy.parents, bones[0]),
+                });
                 chains.push(Chain {
                     id: component.id.clone(),
                     bones,
@@ -293,6 +390,7 @@ impl TwoBoneIkRuntime {
                     match_rotation: ik.match_rotation,
                     enabled: component.enabled,
                     physics,
+                    ground,
                 });
             }
         }
@@ -311,66 +409,255 @@ impl TwoBoneIkRuntime {
                     .and_then(|memory| (*memory).clone())
             })
             .collect();
-        if self
-            .weights
-            .keys()
-            .any(|id| !chains.iter().any(|chain| &chain.id == id))
-        {
-            Arc::make_mut(&mut self.weights)
-                .retain(|id, _| chains.iter().any(|chain| &chain.id == id));
+        let mut hips: Vec<usize> = chains
+            .iter()
+            .filter_map(|chain| chain.ground.as_ref()?.hips)
+            .collect();
+        hips.sort_by_key(|&row| rank[row]);
+        hips.dedup();
+        let previous: HashMap<&str, &Option<Lowered>> = self
+            .hips
+            .iter()
+            .zip(&self.lowered)
+            .map(|((id, _), lowered)| (id.as_str(), lowered))
+            .collect();
+        self.lowered = hips
+            .iter()
+            .map(|&row| {
+                previous
+                    .get(scene.objects[row].id.as_str())
+                    .and_then(|lowered| (*lowered).clone())
+            })
+            .collect();
+        self.hips = hips
+            .into_iter()
+            .map(|row| (scene.objects[row].id.clone(), row))
+            .collect();
+        self.looks.sync(scene, hierarchy, indices);
+        let known = |id: &String| chains.iter().any(|chain| &chain.id == id) || self.looks.has(id);
+        if self.weights.keys().any(|id| !known(id)) {
+            Arc::make_mut(&mut self.weights).retain(|id, _| known(id));
         }
         self.chains = chains.into();
         self.memory = memory;
     }
 
-    /// An authored edit in Play replaces the weight a script set.
+    /// An authored edit in Play replaces the weight, and a Look At's
+    /// target, a script set.
     pub(crate) fn forget_weight(&mut self, id: &str) {
         if self.weights.contains_key(id) {
             Arc::make_mut(&mut self.weights).remove(id);
         }
+        self.looks.forget_target(id);
     }
 
     pub(crate) fn weights(&self) -> &Arc<Weights> {
         &self.weights
     }
 
-    /// The bones scripts may not move.
-    pub(crate) fn protected(&self) -> impl Iterator<Item = usize> + '_ {
-        self.chains
-            .iter()
-            .filter(|chain| chain.enabled && !chain.physics)
-            .flat_map(|chain| chain.bones)
+    /// What scripts and saves changed on Look At components.
+    pub(crate) fn looks(&self) -> &Arc<look_at::Shared> {
+        self.looks.shared()
     }
 
-    /// Solve every chain over the staged poses. `writes` are this tick's
-    /// script weights; `enabled` says whether an object is active.
+    /// The bones scripts may not move, each with the reason.
+    pub(crate) fn protected(&self) -> impl Iterator<Item = (usize, &'static str)> + '_ {
+        let chains = self
+            .chains
+            .iter()
+            .filter(|chain| chain.active())
+            .flat_map(|chain| chain.bones.map(|bone| (bone, PROTECTED)));
+        let hips = self
+            .chains
+            .iter()
+            .filter(|chain| chain.active())
+            .filter_map(|chain| chain.ground.as_ref()?.hips)
+            .map(|row| (row, HIPS_PROTECTED));
+        let looks = self.looks.protected().map(|row| (row, look_at::PROTECTED));
+        chains.chain(hips).chain(looks)
+    }
+
+    /// Where each chain on the ground puts its end bone, from its pose with
+    /// the last solve taken off, and whether a pose changed. Restores the
+    /// hips and those chains' bones in `staged` and lowers the hips.
+    fn ground_goals(
+        &self,
+        tick: &PoseTick,
+        weights: &Weights,
+        enabled: &impl Fn(usize) -> bool,
+        memory: &mut [Option<Memory>],
+        lowered: &mut [Option<Lowered>],
+        staged: &mut Option<Vec<Transform>>,
+    ) -> (Vec<Option<Goal>>, bool) {
+        let committed = tick.committed;
+        let mut wrote = false;
+        let mut put = |staged: &mut Option<Vec<Transform>>, row: usize, pose: &Transform| {
+            if !same_transform(&staged.as_deref().unwrap_or(committed)[row], pose) {
+                staged.get_or_insert_with(|| committed.to_vec())[row] = pose.clone();
+                wrote = true;
+            }
+        };
+        let held_solve = |staged: &Option<Vec<Transform>>, row: usize, solved: &Transform| {
+            same_transform(&staged.as_deref().unwrap_or(committed)[row], solved)
+        };
+        for ((_, row), held) in self.hips.iter().zip(lowered.iter_mut()) {
+            if let Some(held) = held.take() {
+                if held_solve(staged, *row, &held.solved) {
+                    put(staged, *row, &held.animated);
+                }
+            }
+        }
+        let mut goals = vec![None; self.chains.len()];
+        for ((chain, memory), goal) in self.chains.iter().zip(memory).zip(&mut goals) {
+            let Some(ground) = &chain.ground else {
+                continue;
+            };
+            if !chain.active() || !enabled(chain.bones[2]) {
+                continue;
+            }
+            if let Some(previous) = memory.take() {
+                for (row, (solved, animated)) in chain
+                    .bones
+                    .iter()
+                    .zip(previous.solved.iter().zip(&previous.animated))
+                {
+                    if held_solve(staged, *row, solved) {
+                        put(staged, *row, animated);
+                    }
+                }
+            }
+            let Some(physics) = tick.physics else {
+                continue;
+            };
+            let local = staged.as_deref().unwrap_or(committed);
+            let (foot, foot_rotation) = staged_world(local, tick.parents, chain.bones[2]);
+            let foot = foot.w_axis.truncate();
+            let origin = staged_world(local, tick.parents, ground.character)
+                .0
+                .w_axis
+                .truncate();
+            if foot.y - origin.y > ground.lifted_above {
+                continue;
+            }
+            let top = DVec3::new(foot.x, origin.y + ground.reach_up, foot.z);
+            let skip = |owner: usize| under(tick.parents, owner, ground.character);
+            let Some((distance, normal)) =
+                physics.ground_below(top, ground.reach_up + ground.reach_down, &skip)
+            else {
+                continue;
+            };
+            let offset = ground.reach_up - distance;
+            let weight = weights.get(&chain.id).copied().unwrap_or(chain.weight);
+            let rotation = chain.match_rotation.then(|| {
+                let normal = normal.try_normalize().unwrap_or(DVec3::Y);
+                (DQuat::from_rotation_arc(DVec3::Y, normal) * foot_rotation).normalize()
+            });
+            *goal = Some(Goal {
+                position: foot + DVec3::Y * offset,
+                rotation,
+                drop: (-offset).max(0.0) * f64::from(weight).clamp(0.0, 1.0),
+            });
+        }
+        // Each hips bone goes down by the larger drop of its feet.
+        for ((_, row), held) in self.hips.iter().zip(lowered.iter_mut()) {
+            let drop = self
+                .chains
+                .iter()
+                .zip(&goals)
+                .filter(|(chain, _)| chain.ground.as_ref().and_then(|g| g.hips) == Some(*row))
+                .filter_map(|(_, goal)| goal.map(|goal| goal.drop))
+                .fold(0.0_f64, f64::max);
+            let animated = staged.as_deref().unwrap_or(committed)[*row].clone();
+            let mut solved = animated.clone();
+            if drop > 0.0 {
+                let local = staged.as_deref().unwrap_or(committed);
+                let parent = tick.parents[*row].map_or(DMat4::IDENTITY, |above| {
+                    staged_world(local, tick.parents, above).0
+                });
+                let down = parent.inverse().transform_vector3(DVec3::NEG_Y * drop);
+                if down.is_finite() {
+                    let moved = DVec3::from_array(animated.translation.map(f64::from)) + down;
+                    solved.translation = moved.to_array().map(|value| value as f32);
+                    put(staged, *row, &solved);
+                }
+            }
+            *held = Some(Lowered { animated, solved });
+        }
+        (goals, wrote)
+    }
+
+    /// Turn every Look At, then solve every chain, over the staged poses.
+    /// `enabled` says whether an object is active.
     pub(crate) fn step(
         &self,
-        committed: &[Transform],
-        parents: &[Option<usize>],
-        writes: Option<&Weights>,
+        tick: &PoseTick,
         enabled: impl Fn(usize) -> bool,
         staged: &mut Option<Vec<Transform>>,
     ) -> Staged {
-        let weights = writes.filter(|writes| !writes.is_empty()).map(|writes| {
-            let mut next = (*self.weights).clone();
-            next.extend(
-                writes
-                    .iter()
-                    .filter(|(id, _)| self.chains.iter().any(|chain| &chain.id == *id))
-                    .map(|(id, weight)| (id.clone(), *weight)),
-            );
-            Arc::new(next)
-        });
+        let (committed, parents) = (tick.committed, tick.parents);
+        let weights = tick
+            .weights
+            .filter(|writes| !writes.is_empty())
+            .map(|writes| {
+                let mut next = (*self.weights).clone();
+                next.extend(
+                    writes
+                        .iter()
+                        .filter(|(id, _)| {
+                            self.chains.iter().any(|chain| &chain.id == *id) || self.looks.has(id)
+                        })
+                        .map(|(id, weight)| (id.clone(), *weight)),
+                );
+                Arc::new(next)
+            });
         let current_weights = weights.as_ref().unwrap_or(&self.weights);
+        let looks = (!self.looks.is_empty()).then(|| {
+            self.looks.step(
+                committed,
+                parents,
+                current_weights,
+                tick.looks,
+                tick.dt,
+                &enabled,
+                staged,
+            )
+        });
+        let mut moved = looks.as_ref().is_some_and(|looks| looks.moved);
         let mut memory = self.memory.clone();
-        let mut moved = false;
-        for (chain, memory) in self.chains.iter().zip(&mut memory) {
-            let Some(target) = chain
-                .target
-                .filter(|_| chain.enabled && !chain.physics && enabled(chain.bones[2]))
-            else {
-                continue;
+        let mut lowered = self.lowered.clone();
+        let goals = if self.chains.iter().any(|chain| chain.ground.is_some()) {
+            let (goals, wrote) = self.ground_goals(
+                tick,
+                current_weights,
+                &enabled,
+                &mut memory,
+                &mut lowered,
+                staged,
+            );
+            moved |= wrote;
+            goals
+        } else {
+            Vec::new()
+        };
+        for (index, (chain, memory)) in self.chains.iter().zip(&mut memory).enumerate() {
+            let goal = if chain.ground.is_some() {
+                match goals[index] {
+                    Some(goal) => (goal.position, goal.rotation),
+                    None => continue,
+                }
+            } else {
+                let Some(target) = chain
+                    .target
+                    .filter(|_| chain.active() && enabled(chain.bones[2]))
+                else {
+                    continue;
+                };
+                let local = staged.as_deref().unwrap_or(committed);
+                let (matrix, rotation) = staged_world(local, parents, target);
+                (
+                    matrix.w_axis.truncate(),
+                    chain.match_rotation.then_some(rotation),
+                )
             };
             let local = staged.as_deref().unwrap_or(committed);
             let mut pose = chain.bones.map(|bone| local[bone].clone());
@@ -388,7 +675,6 @@ impl TwoBoneIkRuntime {
                 .map_or((DMat4::IDENTITY, DQuat::IDENTITY), |row| {
                     staged_world(local, parents, row)
                 });
-            let (target_matrix, target_rotation) = staged_world(local, parents, target);
             let pole = chain
                 .pole
                 .map(|pole| staged_world(local, parents, pole).0.w_axis.truncate());
@@ -396,14 +682,7 @@ impl TwoBoneIkRuntime {
                 .get(&chain.id)
                 .copied()
                 .unwrap_or(chain.weight);
-            solve_locals(
-                &mut pose,
-                parent,
-                target_matrix.w_axis.truncate(),
-                chain.match_rotation.then_some(target_rotation),
-                pole,
-                f64::from(weight),
-            );
+            solve_locals(&mut pose, parent, goal.0, goal.1, pole, f64::from(weight));
             for (bone, solved) in chain.bones.iter().zip(&pose) {
                 let current = &staged.as_deref().unwrap_or(committed)[*bone];
                 if !same_transform(current, solved) {
@@ -419,14 +698,20 @@ impl TwoBoneIkRuntime {
         Staged {
             memory,
             weights,
+            lowered,
+            looks,
             moved,
         }
     }
 
     pub(crate) fn commit(&mut self, staged: Staged) {
         self.memory = staged.memory;
+        self.lowered = staged.lowered;
         if let Some(weights) = staged.weights {
             self.weights = weights;
+        }
+        if let Some(looks) = staged.looks {
+            self.looks.commit(looks);
         }
     }
 }

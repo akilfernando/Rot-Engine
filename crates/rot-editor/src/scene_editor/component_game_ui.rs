@@ -436,7 +436,47 @@ pub(in crate::scene_editor) fn apply_preset(value: &mut UiRect, anchors: [[f32; 
     [value.anchor_min, value.anchor_max] = anchors;
 }
 
-pub(in crate::scene_editor) fn rect_fields(ui: &mut egui::Ui, value: &mut UiRect) {
+/// The axes whose size a Text fits: the object's own Text, or a child's
+/// with Size Parent when the object has no Layout Group.
+pub(in crate::scene_editor) fn fitted_axes(
+    object: &ObjectNode,
+    objects: &[ObjectNode],
+) -> [bool; 2] {
+    let text = |object: &ObjectNode| {
+        object
+            .components
+            .iter()
+            .filter(|component| component.enabled)
+            .find_map(|component| match &component.kind {
+                Component::UiText(text) if text.fits() => Some(text.clone()),
+                _ => None,
+            })
+    };
+    let grouped = object
+        .components
+        .iter()
+        .any(|component| component.enabled && matches!(component.kind, Component::UiLayout(_)));
+    let child = (!grouped)
+        .then(|| {
+            objects
+                .iter()
+                .filter(|child| child.enabled && child.parent.as_deref() == Some(&object.id))
+                .filter_map(text)
+                .find(|text| text.fit_parent)
+        })
+        .flatten();
+    text(object)
+        .or(child)
+        .map_or([false; 2], |text| [text.fit_width, text.fit_height])
+}
+
+/// `fitted` axes take their size from a Text: their size fields are read
+/// only, with a note saying why.
+pub(in crate::scene_editor) fn rect_fields(
+    ui: &mut egui::Ui,
+    value: &mut UiRect,
+    fitted: [bool; 2],
+) {
     let mut anchors = [value.anchor_min, value.anchor_max];
     let before = anchors;
     anchor_grid(ui, &mut anchors);
@@ -485,7 +525,15 @@ pub(in crate::scene_editor) fn rect_fields(ui: &mut egui::Ui, value: &mut UiRect
         } else {
             -1e6
         };
-        number(ui, label, &mut coordinates[axis][index], 1.0, min..=1e6);
+        // A stretched axis's two edges both hold its size.
+        let sized = fitted[axis] && (index == 1 || stretch[axis]);
+        ui.add_enabled_ui(!sized, |ui| {
+            number(ui, label, &mut coordinates[axis][index], 1.0, min..=1e6);
+        });
+    }
+    if fitted.contains(&true) {
+        ui.label(egui::RichText::new(Text::UiFitDriven.plain()).weak())
+            .on_hover_text(Text::UiFitDriven.plain());
     }
     for (axis, [first, second]) in coordinates.into_iter().enumerate() {
         if [first, second] != before[axis] {
@@ -571,6 +619,66 @@ pub(in crate::scene_editor) fn text_fields(ui: &mut egui::Ui, value: &mut UiText
             .on_hover_text(Text::UiWrap.plain());
     });
     font_field(ui, &mut value.font);
+    flag(ui, Text::UiRich, Text::UiRichHint, &mut value.rich_text);
+    if value.rich_text {
+        face_field(
+            ui,
+            &mut value.bold_font,
+            (Text::UiBoldFont, Text::UiBoldFontHint),
+            "ui-text-bold-font",
+        );
+        face_field(
+            ui,
+            &mut value.italic_font,
+            (Text::UiItalicFont, Text::UiItalicFontHint),
+            "ui-text-italic-font",
+        );
+    }
+    flag(
+        ui,
+        Text::UiFitWidth,
+        Text::UiFitWidthHint,
+        &mut value.fit_width,
+    );
+    flag(
+        ui,
+        Text::UiFitHeight,
+        Text::UiFitHeightHint,
+        &mut value.fit_height,
+    );
+    if value.fits() {
+        for (label, side) in [Text::UiFitPaddingX, Text::UiFitPaddingY]
+            .into_iter()
+            .zip(&mut value.fit_padding)
+        {
+            ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+                component_field::number(ui, side, label, 1.0, 0.0..=UiText::MAX_FIT_PADDING)
+                    .labelled_by(id)
+                    .on_hover_text(Text::UiFitPaddingHint.plain());
+            });
+        }
+        flag(
+            ui,
+            Text::UiFitParent,
+            Text::UiFitParentHint,
+            &mut value.fit_parent,
+        );
+    }
+}
+
+/// A checkbox row whose change is one Undo step named after it.
+fn flag(ui: &mut egui::Ui, label: Text, hint: Text, value: &mut bool) {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
+        let response = ui
+            .checkbox(value, "")
+            .labelled_by(label_id)
+            .on_hover_text(hint.plain());
+        #[cfg(test)]
+        component_field::remember_test_field(ui, label, response.id);
+        if response.changed() {
+            component_field::note(ui, label);
+        }
+    });
 }
 
 fn font_choices_id() -> egui::Id {
@@ -585,12 +693,17 @@ pub(in crate::scene_editor) fn set_font_choices(ctx: &egui::Context, paths: Vec<
 /// Font: Default first, then each of the project's Game Fonts. A path not
 /// in the list shows as such until another is chosen.
 fn font_field(ui: &mut egui::Ui, font: &mut String) {
+    face_field(ui, font, (Text::UiFont, Text::UiFontHint), "ui-text-font");
+}
+
+/// A Game Font choice under `label`, with `hint` as its tip.
+fn face_field(ui: &mut egui::Ui, font: &mut String, (label, hint): (Text, Text), salt: &str) {
     let choices: Arc<Vec<String>> = ui
         .ctx()
         .data(|data| data.get_temp(font_choices_id()))
         .unwrap_or_default();
-    ui_kit::property_row_with_label(ui, Text::UiFont.plain(), |ui, label_id| {
-        let focus = ComboFocus::capture(ui, "ui-text-font");
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
+        let focus = ComboFocus::capture(ui, salt);
         let caption = if font.is_empty() {
             Text::UiFontDefault.plain().to_owned()
         } else if choices.contains(font) {
@@ -599,7 +712,7 @@ fn font_field(ui: &mut egui::Ui, font: &mut String) {
             Text::UiFontNotListed.plain().replace("{path}", font)
         };
         let mut chosen = false;
-        let response = egui::ComboBox::from_id_salt("ui-text-font")
+        let response = egui::ComboBox::from_id_salt(salt)
             .width(ui.available_width())
             .truncate()
             .selected_text(caption)
@@ -622,10 +735,12 @@ fn font_field(ui: &mut egui::Ui, font: &mut String) {
             })
             .response
             .labelled_by(label_id)
-            .on_hover_text(Text::UiFontHint.plain());
+            .on_hover_text(hint.plain());
+        #[cfg(test)]
+        component_field::remember_test_field(ui, label, response.id);
         focus.restore(ui, &response, chosen);
         if chosen {
-            component_field::note(ui, Text::UiFont);
+            component_field::note(ui, label);
         }
     });
 }
@@ -1501,3 +1616,7 @@ mod tests {
 #[cfg(test)]
 #[path = "component_game_ui_mcp_tests.rs"]
 mod mcp_tests;
+
+#[cfg(test)]
+#[path = "component_game_ui_fit_tests.rs"]
+mod fit_tests;

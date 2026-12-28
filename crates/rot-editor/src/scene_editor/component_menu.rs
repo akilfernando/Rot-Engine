@@ -147,6 +147,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::LineRenderer(_) => AddComponent::LineRenderer,
         Component::TrailRenderer(_) => AddComponent::TrailRenderer,
         Component::TwoBoneIk(_) => AddComponent::TwoBoneIk,
+        Component::LookAt(_) => AddComponent::LookAt,
         Component::Vehicle(_) => AddComponent::Vehicle,
         Component::UiCanvas(_) => AddComponent::UiCanvas,
         Component::UiRect(_) => AddComponent::UiRect,

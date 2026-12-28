@@ -184,6 +184,7 @@ impl ComponentPicker {
                     AddComponent::LineRenderer,
                     AddComponent::TrailRenderer,
                     AddComponent::TwoBoneIk,
+                    AddComponent::LookAt,
                     AddComponent::Vehicle,
                     AddComponent::UiButton,
                     AddComponent::UiSlider,
@@ -303,6 +304,15 @@ impl ComponentPicker {
                                 .components
                                 .iter()
                                 .any(|part| matches!(part.kind, Component::TwoBoneIk(_))))
+                    {
+                        continue;
+                    }
+                    // One Look At per bone.
+                    if matches!(kind, AddComponent::LookAt)
+                        && owner
+                            .components
+                            .iter()
+                            .any(|part| matches!(part.kind, Component::LookAt(_)))
                     {
                         continue;
                     }

@@ -24,6 +24,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "light_probe",
     "light_probe_volume",
     "line_renderer",
+    "look_at",
     "mesh_renderer",
     "nav_agent",
     "nav_area",
@@ -434,7 +435,14 @@ pub fn catalog() -> Value {
             "align_x": optional("enum", "center", "left, center, right"),
             "align_y": optional("enum", "center", "top, center, bottom"),
             "wrap": optional("boolean", true, "Wrap to the Rect Transform's width"),
-            "font": optional("string", "", "Project path of one of the Game Fonts in Project Settings > Localization to draw with first, such as Assets/Fonts/Title.ttf. Empty uses the list in order. A character it lacks comes from the rest of the list, then the built-in font. A path not in the list draws with the default and warns once.")
+            "font": optional("string", "", "Project path of one of the Game Fonts in Project Settings > Localization to draw with first, such as Assets/Fonts/Title.ttf. Empty uses the list in order. A character it lacks comes from the rest of the list, then the built-in font. A path not in the list draws with the default and warns once."),
+            "rich_text": optional("boolean", false, "Read tags in the text: `<b>`, `<i>`, `<color=red>` or `<color=#rrggbb>`, `<size=150%>`, each closed as `</b>`. `&lt;` `&gt;` `&amp;` write `<` `>` `&`. A mistake shows the text as typed and warns once."),
+            "bold_font": optional("string", "", "Game Font for `<b>` runs, as font. Empty draws them in the Text's own font: no bolder weight."),
+            "italic_font": optional("string", "", "Game Font for `<i>` runs, as font. Empty slants the Text's own font."),
+            "fit_width": optional("boolean", false, "The Rect Transform's width follows the measured text on one line plus fit_padding. In a Layout Group that stretches its children, the group's width wins."),
+            "fit_height": optional("boolean", false, "The Rect Transform's height follows the measured text plus fit_padding; with wrap on and fit_width off, the text wraps to the rectangle's width."),
+            "fit_padding": optional("vec2", [0; 2], "Reference units added on each side of a fitted axis: [left and right, top and bottom], 0..1000."),
+            "fit_parent": optional("boolean", false, "The parent's Rect Transform takes the fitted size too, so a button fits its label. Ignored under a Layout Group, and for any but the parent's first such child.")
         },
         "ui_image": {
             "texture": optional("ID or null", Value::Null, "Base Color texture asset ID, or omit for a solid rectangle."),
@@ -614,7 +622,18 @@ pub fn catalog() -> Value {
         "target": optional("ID or null", Value::Null, "Object the end bone reaches for: this object (a hand or foot) is the end, its parent the middle bone (forearm, shin) and its grandparent the upper bone. Solved in Play after animation, root motion, scripts and Nav Agents. Not one of the three bones; null does nothing. Scripts cannot move the three bones while it is on."),
         "pole": optional("ID or null", Value::Null, "Object the middle joint (elbow, knee) bends toward; null keeps the bend of the animated pose. Not one of the three bones."),
         "weight": optional("number", 1.0, "0..1: 0 keeps the animated pose, 1 reaches the target. Lua TwoBoneIk.weight reads and writes it."),
-        "match_rotation": optional("boolean", false, "The end bone also takes the target's world rotation.")
+        "match_rotation": optional("boolean", false, "The end bone also takes the target's world rotation. With stick_to_ground it tilts to the ground's slope instead."),
+        "stick_to_ground": optional("object or null", Value::Null, format!("Place the end bone (a foot) on the ground under its animated position instead of on target, which it then ignores. {{reach_up, reach_down, lifted_above, hips}}, each optional. Each tick a ray from reach_up metres above the character's own ground under the foot (the height of the character's origin: the highest object above the chain with an Animator, Character Controller or Rigid Body, else the topmost) goes down to reach_down below it, ignoring the character's own colliders and sensors; the foot moves up or down by the height of what it meets. reach_up, reach_down: 0..100 m, default {DEFAULT_REACH}. lifted_above: 0..100 m, default {DEFAULT_LIFTED_ABOVE}; a foot the animation holds higher than this above the origin swings free. hips: ID or null, a bone above the chain lowered by the larger drop of the feet naming it before the legs bend. No ground in reach, or no physics in the scene, leaves the animated foot. null or omitted is off.", DEFAULT_REACH = crate::two_bone_ik::DEFAULT_REACH, DEFAULT_LIFTED_ABOVE = crate::two_bone_ik::DEFAULT_LIFTED_ABOVE).as_str())
+    });
+    let look = crate::look_at::LookAt::default();
+    catalog["look_at"] = json!({
+        "target": optional("ID or null", Value::Null, "Object this bone (a head) turns toward, in Play after animation and before Two Bone IK. Not this object; null leaves the animated pose. Lua LookAt.target reads and sets it. Scripts cannot move the bone while it is on."),
+        "forward_axis": optional("enum", look.forward_axis.name(), "z, -z, x, -x, y or -y: the bone's own axis that points the way it faces. Left-right turns are about the bone's +Y, or its +Z when forward is y or -y."),
+        "weight": optional("number", look.weight, "0..1: 0 keeps the animated pose, 1 turns all the way. Lua LookAt.weight reads and writes it."),
+        "left_right_limit": optional("number", look.left_right_limit, "0..180 degrees left or right of the animated pose, in the bone's parent's space. A target past it holds the bone at the limit; one behind keeps the side the bone was turned to."),
+        "up_down_limit": optional("number", look.up_down_limit, "0..90 degrees up or down from the animated pose."),
+        "speed": optional("number", look.speed, "Degrees a second the turn may change by, above 0 up to 100000. Play starts from the animated pose."),
+        "parent_share": optional("number", look.parent_share, "0..1 of the turn the bone's parent (a neck) makes; the bone makes the rest. Above 0 needs a parent, which scripts then cannot move.")
     });
     let vehicle = crate::vehicle::Vehicle::default();
     let wheel = crate::vehicle::Wheel::default();
@@ -845,6 +864,7 @@ mod tests {
             Component::NetSync(_) => "net_sync",
             Component::Timeline(_) => "timeline",
             Component::TwoBoneIk(_) => "two_bone_ik",
+            Component::LookAt(_) => "look_at",
             Component::Vehicle(_) => "vehicle",
             Component::UiLayout(_) => "ui_layout",
             Component::AudioReverbZone(_) => "audio_reverb_zone",
@@ -1088,6 +1108,21 @@ mod tests {
                 pole: Some("elbow".into()),
                 weight: 0.5,
                 match_rotation: true,
+                stick_to_ground: Some(crate::two_bone_ik::StickToGround {
+                    reach_up: 0.3,
+                    reach_down: 0.4,
+                    lifted_above: 0.2,
+                    hips: Some("hips".into()),
+                }),
+            }),
+            Component::LookAt(crate::look_at::LookAt {
+                target: Some("ball".into()),
+                forward_axis: crate::look_at::BoneAxis::NegZ,
+                weight: 0.5,
+                left_right_limit: 60.0,
+                up_down_limit: 30.0,
+                speed: 90.0,
+                parent_share: 0.25,
             }),
             Component::Vehicle(crate::vehicle::Vehicle {
                 max_engine_force: 1.0,
@@ -1165,6 +1200,13 @@ mod tests {
             }),
             Component::UiText(crate::game_ui::UiText {
                 font: "Assets/Fonts/Title.ttf".into(),
+                rich_text: true,
+                bold_font: "Assets/Fonts/Bold.ttf".into(),
+                italic_font: "Assets/Fonts/Italic.ttf".into(),
+                fit_width: true,
+                fit_height: true,
+                fit_padding: [8.0, 4.0],
+                fit_parent: true,
                 ..Default::default()
             }),
             Component::UiImage(crate::game_ui::UiImage {

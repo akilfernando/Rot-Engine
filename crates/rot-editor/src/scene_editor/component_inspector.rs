@@ -33,6 +33,7 @@ pub(super) enum AddComponent {
     LineRenderer,
     TrailRenderer,
     TwoBoneIk,
+    LookAt,
     Vehicle,
     UiCanvas,
     UiRect,
@@ -92,6 +93,7 @@ impl AddComponent {
             Self::LineRenderer => Text::LineRenderer,
             Self::TrailRenderer => Text::TrailRenderer,
             Self::TwoBoneIk => Text::TwoBoneIk,
+            Self::LookAt => Text::LookAt,
             Self::Vehicle => Text::Vehicle,
             Self::UiCanvas => Text::UiCanvas,
             Self::UiRect => Text::UiRect,
@@ -155,6 +157,7 @@ impl AddComponent {
                 Self::LineRenderer => Component::LineRenderer(Default::default()),
                 Self::TrailRenderer => Component::TrailRenderer(Default::default()),
                 Self::TwoBoneIk => Component::TwoBoneIk(Default::default()),
+                Self::LookAt => Component::LookAt(Default::default()),
                 // Added by hand, a car gets an engine and gears; data that
                 // leaves the engine out keeps the constant Max Engine Force.
                 Self::Vehicle => Component::Vehicle(rot_scene::vehicle::Vehicle::with_engine()),
@@ -468,6 +471,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::LineRenderer(_) => Text::LineRenderer,
         Component::TrailRenderer(_) => Text::TrailRenderer,
         Component::TwoBoneIk(_) => Text::TwoBoneIk,
+        Component::LookAt(_) => Text::LookAt,
         Component::Vehicle(_) => Text::Vehicle,
         Component::UiCanvas(_) => Text::UiCanvas,
         Component::UiRect(_) => Text::UiRect,
@@ -677,6 +681,7 @@ pub(super) fn components(
     let collider_body_type = attached_body_type(draft, scene_objects);
     let mut renderer_count = 0;
     let draft_id = draft.id.clone();
+    let fitted_axes = component_game_ui::fitted_axes(draft, scene_objects);
     let _draft_scope = component_field::draft_object(ui, &draft.id, &draft.name);
     for (index, component) in draft.components.iter_mut().enumerate() {
         let label = component_label(&component.kind);
@@ -718,6 +723,7 @@ pub(super) fn components(
                 | Component::LineRenderer(_)
                 | Component::TrailRenderer(_)
                 | Component::TwoBoneIk(_)
+                | Component::LookAt(_)
                 | Component::Vehicle(_)
                 | Component::UiCanvas(_)
                 | Component::UiRect(_)
@@ -1609,6 +1615,9 @@ pub(super) fn components(
                 &component.id,
                 scene_objects,
             ),
+            Component::LookAt(look) => {
+                super::component_look_at::fields(ui, look, &draft_id, &component.id, scene_objects)
+            }
             Component::Vehicle(vehicle) => super::component_vehicle::fields(
                 ui,
                 vehicle,
@@ -1621,7 +1630,7 @@ pub(super) fn components(
                 if driven_by_layout {
                     ui.label(egui::RichText::new(Text::UiLayoutDriven.plain()).weak());
                 }
-                component_game_ui::rect_fields(ui, value)
+                component_game_ui::rect_fields(ui, value, fitted_axes)
             }
             Component::UiText(value) => component_game_ui::text_fields(ui, value),
             Component::UiImage(value) => component_game_ui::image_fields(ui, value, assets),

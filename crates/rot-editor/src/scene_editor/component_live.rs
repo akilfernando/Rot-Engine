@@ -280,6 +280,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::LineRenderer(_), Component::LineRenderer(_))
             | (Component::TrailRenderer(_), Component::TrailRenderer(_))
             | (Component::TwoBoneIk(_), Component::TwoBoneIk(_))
+            | (Component::LookAt(_), Component::LookAt(_))
             | (Component::Vehicle(_), Component::Vehicle(_))
             | (Component::AudioSource(_), Component::AudioSource(_))
             | (Component::AudioListener, Component::AudioListener)
@@ -452,6 +453,13 @@ pub(super) fn show(
             patch_dirty = true;
         }
 
+        let fitted_axes = component_game_ui::fitted_axes(
+            &live,
+            frame
+                .component_scene
+                .as_deref()
+                .map_or(&[], |scene| scene.objects.as_slice()),
+        );
         for component in &mut live.components {
             let comp_id = component.id.clone();
             ui.push_id(("live_component", &comp_id), |ui| {
@@ -469,7 +477,7 @@ pub(super) fn show(
                         | Component::CharacterController { .. }
                         | Component::Skin { .. }
                         | Component::ParticleSystem(_)
-                        | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
+                        | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::LookAt(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::BehaviorTree(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
                 );
                 if !collapsible_open {
@@ -494,7 +502,7 @@ pub(super) fn show(
                                 | Component::CharacterController { .. }
                                 | Component::Skin { .. }
                                 | Component::ParticleSystem(_)
-                                | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
+                                | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::LookAt(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::BehaviorTree(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
                         );
                         if supports_toggle {
@@ -532,6 +540,13 @@ pub(super) fn show(
                                 &comp_id,
                                 frame.component_scene.as_deref().map_or(&[], |scene| scene.objects.as_slice()),
                             ),
+                            Component::LookAt(look) => super::component_look_at::fields(
+                                ui,
+                                look,
+                                &live.id,
+                                &comp_id,
+                                frame.component_scene.as_deref().map_or(&[], |scene| scene.objects.as_slice()),
+                            ),
                             Component::Vehicle(vehicle) => super::component_vehicle::fields(
                                 ui,
                                 vehicle,
@@ -548,7 +563,7 @@ pub(super) fn show(
                             | Component::ForceVolume(_)
                             | Component::AnimationPlayer(_) => {}
                             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
-                            Component::UiRect(value) => component_game_ui::rect_fields(ui, value),
+                            Component::UiRect(value) => component_game_ui::rect_fields(ui, value, fitted_axes),
                             Component::UiText(value) => component_game_ui::text_fields(ui, value),
                             Component::UiImage(value) => component_game_ui::image_play_fields(ui, value),
                             Component::UiButton(value) => component_game_ui::button_fields(ui, value),
