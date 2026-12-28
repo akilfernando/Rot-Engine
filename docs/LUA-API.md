@@ -2086,6 +2086,30 @@ type, raises an error naming the key.
 | `BehaviorTree:get(key)` | The key's value: a number, a Boolean, a string, an `{x, y, z}` table for a vector, an Object for an object key, or `nil` when unset. Reads include a value set earlier in the same tick. |
 | `BehaviorTree:set(key, value)` | Sets the key to a value of its declared type: a finite number, a Boolean, a string of at most 1024 bytes, three finite numbers `{x, y, z}`, or an Object from this Play session. `nil` clears it. |
 
+#### Script Task and Script Check
+
+A tree's **Script Task** and **Script Check** nodes call a function by
+name from the `functions` table of a Script on the tree's own object; the
+first started, enabled Script that offers it is used. The call runs as
+that script, after every script's `on_update` and late update in the
+tick, each time the tree reaches the node.
+
+| Node | Called as | Returns |
+| --- | --- | --- |
+| Script Task | `fn(properties, host, seconds)` | `"running"` to run again next tick, `"success"` or `"failure"`. `seconds` is how long the task has been running: `0` on its first call. |
+| Script Check | `fn(properties, host)` | `true` succeeds and `false` fails. A Sequence checks it again each tick, as it does its other checks. |
+
+Inside the call, `BehaviorTree:get` and `set` on the tree's own handle read
+and change the blackboard as the tree has it at that node; setting another
+tree's key raises an error. Each call has its own instruction budget, as a
+callback has, and shares the tick's budget and memory limit. A missing
+function, an error, running out of memory, the instruction budget, or a
+return value other than those above fails the node. It logs one warning
+naming the node's path, such as `Behavior Tree root.children[1]: aim
+stopped at the instruction limit.`, once for the Play session. Cancelling
+Play, or the whole tick's budget running out, fails the tick as a
+callback would.
+
 ### Vehicle
 
 Use `host.self:component("Vehicle")` on a car that carries a

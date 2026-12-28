@@ -18,6 +18,15 @@ fn project() -> (tempfile::TempDir, ComponentWorkspace) {
         .unwrap();
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/guard-patrol");
     std::fs::copy(sample.join(SCENE), folder.path().join(SCENE)).unwrap();
+    // The guard's Script, which offers the sample's Script Task.
+    std::fs::create_dir_all(folder.path().join("Assets")).unwrap();
+    for file in ["Rounds.lua", "Rounds.lua.rotmeta"] {
+        std::fs::copy(
+            sample.join("Assets").join(file),
+            folder.path().join("Assets").join(file),
+        )
+        .unwrap();
+    }
     let path = folder.path().join(SCENE);
     let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
     editor.adopt_workspace(Workspace::at_for_test(folder.path().join("editor.json")));
@@ -131,7 +140,7 @@ fn behavior_tree_graph_draws_a_box_for_every_sample_node_in_list_order() {
         .map(|(name, _)| name.clone())
         .collect();
     assert_eq!(names, list_order(&root));
-    assert_eq!(names.len(), 9, "{names:?}");
+    assert_eq!(names.len(), 10, "{names:?}");
     // Each box is a named control on the canvas, with a summary line.
     for name in &names {
         assert!(graph.has(name), "{name} in {:?}", graph.labels);
@@ -150,11 +159,12 @@ fn behavior_tree_graph_draws_a_box_for_every_sample_node_in_list_order() {
             "2 children",
             "visitor within 12 → target",
             "target",
-            "4 children",
+            "5 children",
             "north-post",
             "1 s",
             "south-post",
             "1 s",
+            "count_round",
         ]
     );
     // The root is on top; each level is lower and children run left to right.
@@ -326,12 +336,12 @@ fn behavior_tree_graph_adds_moves_reorders_and_deletes_one_undo_step_each() {
             .unwrap()
             .to_vec()
     };
-    assert_eq!(patrol(&editor).len(), 5);
-    assert_eq!(patrol(&editor)[4], wait(1.0));
+    assert_eq!(patrol(&editor).len(), 6);
+    assert_eq!(patrol(&editor)[5], wait(1.0));
     // The new node is selected and its fields show.
     assert_eq!(
         editor.behavior_tree_graph.drawn.fields.as_deref(),
-        Some("root.children[1].children[4]")
+        Some("root.children[1].children[5]")
     );
     history.push(tree(&editor));
 
@@ -346,20 +356,20 @@ fn behavior_tree_graph_adds_moves_reorders_and_deletes_one_undo_step_each() {
     let root = tree(&editor).root;
     assert_eq!(root.children().unwrap().len(), 1);
     assert_eq!(
-        node_at(&root, &[0, 5]),
+        node_at(&root, &[0, 6]),
         Some(&chase),
         "moved with its children"
     );
     assert_eq!(
         editor.behavior_tree_graph.drawn.fields.as_deref(),
-        Some("root.children[0].children[5]")
+        Some("root.children[0].children[6]")
     );
     history.push(tree(&editor));
 
     // A node cannot move into its own child: refused with the reason.
     let start = steps(&editor);
     let from = graph.center(&editor, "root.children[0]");
-    let to = graph.center(&editor, "root.children[0].children[5]");
+    let to = graph.center(&editor, "root.children[0].children[6]");
     graph.drag(&mut editor, from, to);
     assert_eq!(steps(&editor), start, "refused");
     assert_eq!(
@@ -390,15 +400,15 @@ fn behavior_tree_graph_adds_moves_reorders_and_deletes_one_undo_step_each() {
 
     // Delete removes the selected node and its children.
     let start = steps(&editor);
-    let chase_box = graph.center(&editor, "root.children[0].children[5]");
+    let chase_box = graph.center(&editor, "root.children[0].children[6]");
     graph.click(&mut editor, chase_box);
     graph.frame(&mut editor, vec![key(egui::Key::Delete)]);
     graph.frame(&mut editor, vec![]);
     one_step(&editor, start, Text::BtRemoveNode);
     let root = tree(&editor).root;
-    assert_eq!(node_at(&root, &[0]).unwrap().children().unwrap().len(), 5);
+    assert_eq!(node_at(&root, &[0]).unwrap().children().unwrap().len(), 6);
     let can_see = format!(
-        "{} (root.children[0].children[5].children[0])",
+        "{} (root.children[0].children[6].children[0])",
         Text::BtCanSee.plain()
     );
     assert!(!graph.has(&can_see));
@@ -673,7 +683,7 @@ fn behavior_tree_graph_opens_from_the_card_and_stays_in_step_with_the_list() {
     let labels = window.frame(&mut editor, vec![]);
     let names: Vec<_> = labels.iter().map(|(label, _)| label.clone()).collect();
     let root = tree(&editor).root;
-    assert_eq!(list_order(&root).len(), 10);
+    assert_eq!(list_order(&root).len(), 11);
     for name in list_order(&root) {
         assert!(names.contains(&name), "{name} in {names:?}");
     }

@@ -954,3 +954,8 @@ Lighting and shadows,flaw,"In Beacon Workshop the Light Probe Volume changes the
 Lighting and shadows,left out,"P5B-229 shrank the kiln single probe from radius 3.8 to 1.1 so the volume could show (a single probe wins inside its radius); the helper's choice",P5B-229,small,open
 Lighting and shadows,not verified,"The Light Probe Volume bake test uses a stand-in capture, not the GPU; a real bake ran only in the cost measurement and by hand through ui_drive",P5B-229,small,open
 Assets and import,not verified,"sound_undo_checks_which_settings_another_import_occupies failed in Windows CI with a file lock error (os error 33) on PR #271's first run; that change does not touch its path; cause not found",P5B-230,small,open
+Navigation and AI,not verified,Nobody has dragged nodes by hand in the behaviour tree graph or written a Script Task by hand; injected-input tests and ui_drive screenshots only,P5B-246,user,open
+Navigation and AI,left out,"A Script Task or Script Check can set only its own tree's blackboard during the call; setting another tree's key raises an error",P5B-246,small,open
+Navigation and AI,left out,"The Function field is typed by hand; it does not list the functions the object's Scripts offer, and a typo shows only as a Console warning in Play",P5B-246,small,open
+Navigation and AI,left out,"A Script Task pre-empted by a higher branch is not told it stopped; the function is simply not called again",P5B-246,small,open
+Navigation and AI,flaw,"Object toggles a Script Task makes during the tree pass reach Nav Agents at the commit, not in the same AI pass",P5B-246,small,open
