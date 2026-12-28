@@ -6,6 +6,7 @@ use crate::scene_editor::component_workspace::prefab_marks::tests::{
 };
 use crate::workspace::Action;
 use rot_scene::component_scene::ObjectNode;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 const BLUE: &str = "prefab-nested-blue-stall";
@@ -234,4 +235,60 @@ fn the_apply_menu_names_each_prefab_with_what_else_changes() {
         .unwrap();
     draw(click(stall.1.center()), &mut target);
     assert_eq!(chosen.as_deref(), Some(STALL));
+}
+
+fn mcp(editor: &mut ComponentWorkspace, mut args: Value) -> Value {
+    args["expected_session_token"] = json!("scene");
+    args["expected_revision"] = json!(editor.session.revision().to_string());
+    editor.ai_command("scene", "scene_prefab", &args)
+}
+
+#[test]
+fn agents_change_a_prefab_and_apply_to_one_of_apply_to() {
+    let (_folder, mut editor) = sample_editor();
+    let object = change_flame(&mut editor);
+    let facts = editor.override_facts("north-stall").unwrap();
+    let apply_to: Vec<&str> = facts["values"][0]["apply_to"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["prefab_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(apply_to, [LANTERN, STALL, BLUE]);
+    let reply = mcp(
+        &mut editor,
+        json!({"action":"apply","object_id":object.id,"property":"scale","prefab_id":STALL}),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(grown(&editor), ["east-stall", "west-stall", "north-stall"]);
+    // A prefab that does not hold the object is refused.
+    let mut again = flame(&editor, "north-stall");
+    again.transform.scale = [0.9, 0.9, 0.9];
+    put(&mut editor, again.clone());
+    let reply = mcp(
+        &mut editor,
+        json!({"action":"apply","object_id":again.id,"property":"scale",
+            "prefab_id":"prefab-nested-brazier"}),
+    );
+    assert_eq!(reply["ok"], false, "{reply}");
+
+    let before = editor.session.scene().clone();
+    let change = json!({"action":"change","object_ids":["north-stall","east-stall"],
+        "asset_id":"prefab-nested-brazier","preview":true});
+    let reply = mcp(&mut editor, change.clone());
+    assert_eq!(reply["result"]["changed"], false, "{reply}");
+    let dropped = reply["result"]["dropped"].clone();
+    assert_eq!(
+        dropped,
+        json!(["Flame · Scale: this change is dropped."]),
+        "{reply}"
+    );
+    assert_eq!(editor.session.scene(), &before);
+    let mut change = change;
+    change["preview"] = json!(false);
+    let reply = mcp(&mut editor, change);
+    assert_eq!(reply["result"]["changed"], true, "{reply}");
+    assert_eq!(reply["result"]["dropped"], dropped);
+    child_named(&editor, "east-stall", "Bowl");
+    child_named(&editor, "north-stall", "Bowl");
 }

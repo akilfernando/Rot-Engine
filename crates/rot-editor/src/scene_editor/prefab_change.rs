@@ -23,6 +23,12 @@ pub(super) struct Planned {
     pub(super) lost: Vec<String>,
 }
 
+impl Planned {
+    pub(super) fn plan(&self) -> &PrefabChange {
+        &self.plan
+    }
+}
+
 /// Change Prefab waiting for the creator's answer.
 pub(super) struct Draft {
     planned: Planned,

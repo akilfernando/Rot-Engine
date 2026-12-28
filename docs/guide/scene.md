@@ -656,9 +656,9 @@ the same list afterwards. A renderer that gets another mesh loses its
 baked light until you bake again.
 
 An object that comes with a larger prefab has no row of its own: open that
-prefab and change it there, and its placed copies follow when you save. A prefab
-that contains the open one is refused, and the root of an open Prefab
-Variant keeps its base. Stop Play and finish other edits first.
+prefab and change it there, and its placed copies follow when you save. A
+prefab that contains the open one is refused, and the root of an open
+Prefab Variant keeps its base. Stop Play and finish other edits first.
 
 ### Edit a prefab in isolation
 
@@ -695,10 +695,10 @@ material changes you make to the door inside the house are kept.
 Inside the open house, the door's **Prefab** section offers **Revert** and
 **Unpack Prefab Instance…**, and its **Prefab** row changes it to another
 prefab. **Apply** is not available there: open the door prefab to change
-the door, or apply from an instance in a scene. A prefab cannot contain itself, directly
-or through another prefab, and prefabs nest at most eight deep. Saving
-a prefab that would push a prefab containing it past that is refused,
-naming the outer prefab, and nothing is written. If an
+the door, or apply from an instance in a scene. A prefab cannot contain
+itself, directly or through another prefab, and prefabs nest at most
+eight deep. Saving a prefab that would push a prefab containing it past
+that is refused, naming the outer prefab, and nothing is written. If an
 inner prefab file is deleted, the outer prefab keeps the door's saved
 objects and the Console says which prefab is missing.
 
@@ -821,7 +821,13 @@ In an approved AI connection, `scene_inspect` gives an instance object's
 `asset_find_uses` lists a prefab's instances in each file. On a placed
 prefab or in an open variant, `scene_components_edit` `replace`, `add` and
 `remove` record changed fields and added or removed components the same
-way; `scene_prefab` `revert` and `apply` take the other kinds only.
+way; `scene_prefab` `revert` and plain `apply` take the other kinds only.
+`scene_prefab` `change` takes the instance roots as `object_ids` and the
+new prefab's `asset_id`. Its reply lists what was `dropped`; with
+`preview: true` it changes nothing. An override in `prefab_overrides` with
+a choice of prefabs lists them under `apply_to`: pass one's `prefab_id`
+with `apply`, which then takes every kind. The instance's own prefab ID
+works there too.
 
 ## Load another scene beside this one
 

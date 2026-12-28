@@ -380,6 +380,17 @@ impl ComponentWorkspace {
                 if let Some(reason) = row.apply_blocked.as_ref().or(in_stage.as_ref()) {
                     item["apply_unavailable"] = json!(reason);
                 }
+                // A prefab_id for apply, inner first, where there is a choice.
+                if in_stage.is_none() && super::prefab_levels::has_menu(row) {
+                    item["apply_to"] = row
+                        .apply_to
+                        .iter()
+                        .map(|level| {
+                            let name = self.prefab_display_name(&level.asset);
+                            json!({"prefab_id": level.asset, "name": name})
+                        })
+                        .collect();
+                }
                 item
             })
             .collect();

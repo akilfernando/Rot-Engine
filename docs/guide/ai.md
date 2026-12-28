@@ -519,7 +519,13 @@ visit to a prefab starts a fresh conversation.
 
 You can also ask an app to edit a linked object in the scene and apply
 the relevant prefab override. Applying a tint to Coin this way updates
-the shared Coin and its linked instances.
+the shared Coin and its linked instances. When the object comes through
+several prefabs, say which one takes the change: "apply the flame's size
+to the Lantern, not just this stall".
+
+Ask for another prefab in place of one you placed: "turn these three
+crates into barrels". The app can list what would be lost before it
+changes them.
 
 ## Put a prefab inside a prefab
 
