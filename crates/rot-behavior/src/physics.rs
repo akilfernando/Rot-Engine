@@ -322,6 +322,8 @@ pub(crate) struct PhysicsState {
     /// One-way colliders and the bodies dropping through them. See
     /// `physics_one_way.rs`.
     one_way: one_way::OneWayPlatforms,
+    /// See `physics_carry.rs`.
+    carried_contacts: carry::CarriedContacts,
 }
 
 impl Clone for PhysicsState {
@@ -374,6 +376,7 @@ impl Clone for PhysicsState {
             vehicles: self.vehicles.clone(),
             component_to_vehicle: self.component_to_vehicle.clone(),
             one_way: self.one_way.clone(),
+            carried_contacts: self.carried_contacts.clone(),
         }
     }
 }
@@ -1112,6 +1115,7 @@ impl PhysicsState {
             motorized_joints,
             bodies_with_forces: Vec::new(),
             pending_events: Vec::new(),
+            carried_contacts: Default::default(),
             collect_events,
             has_simulation,
             driven_count: 0,
@@ -2143,10 +2147,11 @@ impl PhysicsState {
         if self.collect_events {
             let collector = EventCollector(Mutex::new(Vec::new()));
             self.step_world(&collector);
-            let raw = collector
+            let mut raw = collector
                 .0
                 .into_inner()
                 .expect("single-threaded event collector");
+            self.settle_carried_contacts(&mut raw);
             if !raw.is_empty() {
                 let mut seen = HashSet::with_capacity(raw.len());
                 for (ev, mut contact) in raw {
@@ -2404,6 +2409,8 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
     joint
 }
 
+#[path = "physics_carry.rs"]
+mod carry;
 #[path = "physics_force_volume.rs"]
 pub(crate) mod force_volume;
 #[path = "physics_ground.rs"]

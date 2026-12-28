@@ -205,6 +205,8 @@ struct RebuiltPopulation {
     spawned_animations: Vec<ResolvedComponentAnimation>,
     spawned_animator_states: Vec<RuntimeAnimatorState>,
     spawned_scripts: Option<SpawnedScripts>,
+    /// Scripts added or removed components.
+    components_changed: bool,
 }
 
 impl RebuiltPopulation {
@@ -569,19 +571,23 @@ impl ComponentWorld {
                 session,
             )
             .map_err(|(binding, message)| topology_diagnostic(authoring, &binding, &message))?;
-        let (scene, mut local, origins) = match (population, scene_with_enabled) {
+        let (scene, mut local, origins, changed_by) = match (population, scene_with_enabled) {
             (
                 Some(Population {
                     scene,
                     local,
                     origins,
+                    changed_by,
                 }),
                 _,
-            ) => (scene, local, origins),
-            (None, Some(scene)) => (scene, local.to_vec(), Vec::new()),
+            ) => (scene, local, origins, changed_by),
+            (None, Some(scene)) => (scene, local.to_vec(), Vec::new(), String::new()),
             (None, None) => return Ok(None),
         };
-        let origin = origins.last().map_or("", |(_, binding)| binding.as_str());
+        let components_changed = !changed_by.is_empty();
+        let origin = origins
+            .last()
+            .map_or(changed_by.as_str(), |(_, binding)| binding.as_str());
         let invalid = |error: rot_scene::SceneError| {
             topology_diagnostic(authoring, origin, &error.to_string())
         };
@@ -804,6 +810,7 @@ impl ComponentWorld {
             spawned_animations,
             spawned_animator_states,
             spawned_scripts,
+            components_changed,
         }))
     }
 }
@@ -1909,17 +1916,25 @@ impl Engine {
                 let Some(&index) = world.object_indices.get(object_id) else {
                     continue;
                 };
-                let existing = next_scene.objects[index]
+                let Some(existing) = next_scene.objects[index]
                     .components
                     .iter_mut()
                     .find(|comp| comp.id == updated.id)
-                    .ok_or_else(|| {
-                        diag(
-                            DiagnosticCode::InvalidAuthoring,
-                            Phase::Commit,
-                            &format!("unknown component {} on {object_id}", updated.id),
-                        )
-                    })?;
+                else {
+                    // A script removed it: the authored edit has nothing to
+                    // change until Play starts again.
+                    if modules.as_ref().is_some_and(|modules| {
+                        let session = &modules.lookup.session;
+                        session.is_authored(object_id, &updated.id)
+                    }) {
+                        continue;
+                    }
+                    return Err(diag(
+                        DiagnosticCode::InvalidAuthoring,
+                        Phase::Commit,
+                        &format!("unknown component {} on {object_id}", updated.id),
+                    ));
+                };
                 if std::mem::discriminant(&existing.kind) != std::mem::discriminant(&updated.kind) {
                     return Err(diag(
                         DiagnosticCode::InvalidAuthoring,
@@ -3750,10 +3765,10 @@ impl Engine {
                         .collect(),
                 );
                 let shared = &scene_arc;
-                let session = Rc::new(ObjectSession::new(
-                    Arc::clone(shared),
-                    Arc::clone(&hierarchy),
-                ));
+                let session = Rc::new(
+                    ObjectSession::new(Arc::clone(shared), Arc::clone(&hierarchy))
+                        .with_meshes(Arc::clone(&self.collision_meshes)),
+                );
                 Rc::new(ObjectLookup::new(
                     session,
                     Arc::clone(shared),
@@ -6206,7 +6221,17 @@ impl Engine {
                                 .or(world.layer_overrides.as_deref()),
                         },
                     )
-                    .map(|physics| physics.map(|physics| Rc::new(RefCell::new(physics))))
+                    .map(|physics| {
+                        physics.map(|mut physics| {
+                            if let Some(previous) = prev_physics
+                                .as_ref()
+                                .filter(|_| population.components_changed)
+                            {
+                                physics.carry_contacts(previous);
+                            }
+                            Rc::new(RefCell::new(physics))
+                        })
+                    })
                 })
                 .transpose()?;
             self.check_cancelled()?;

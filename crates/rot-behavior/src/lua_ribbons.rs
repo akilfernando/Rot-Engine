@@ -36,7 +36,10 @@ fn find<'a, T>(
                 .filter(|component| component.id == id)
                 .find_map(|component| pick(&component.kind))
         })
-        .ok_or_else(|| mlua::Error::runtime(format!("{name} is unavailable")))
+        .ok_or_else(|| {
+            component_edits::missing(snapshot, session, owner, id, name)
+                .unwrap_or_else(|| mlua::Error::runtime(format!("{name} is unavailable")))
+        })
 }
 
 fn as_line(component: &Component) -> Option<&LineRenderer> {
@@ -126,6 +129,7 @@ impl UserData for LineHandle {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        component_edits::add_remove(methods);
         methods.add_method("set_points", |lua, handle, points: Table| {
             let snapshot = current_callback(lua)?;
             authored(&snapshot, &handle.session, &handle.owner, &handle.id)?;
@@ -178,6 +182,7 @@ impl UserData for TrailHandle {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        component_edits::add_remove(methods);
         let check = |snapshot: &CallbackSnapshot, handle: &TrailHandle| {
             find(
                 snapshot,

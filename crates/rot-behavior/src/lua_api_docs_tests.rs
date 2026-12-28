@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use mlua::{HookTriggers, VmState};
 
+use super::component_edits::{ColliderHandle, DecalHandle};
 use super::*;
 
 const REFERENCE: &str = include_str!("../../../docs/LUA-API.md");
@@ -156,11 +157,25 @@ fn each_handle(
             )?
         };
     }
+    macro_rules! check_removable {
+        ($handle:ident, $name:literal) => {
+            each(
+                lua.create_userdata($handle {
+                    session: Weak::new(),
+                    id: String::new(),
+                    owner: String::new(),
+                })?,
+                $name,
+            )?
+        };
+    }
     check_handle!(ObjectHandle, "Object");
-    check_handle!(LightHandle, "Light");
-    check_handle!(MeshRendererHandle, "MeshRenderer");
+    check_removable!(LightHandle, "Light");
+    check_removable!(MeshRendererHandle, "MeshRenderer");
+    check_removable!(ColliderHandle, "Collider");
+    check_removable!(DecalHandle, "Decal");
     check_handle!(CameraHandle, "Camera");
-    check_handle!(RigidBodyHandle, "RigidBody");
+    check_removable!(RigidBodyHandle, "RigidBody");
     check_handle!(CharacterControllerHandle, "CharacterController");
     check_handle!(AnimatorHandle, "Animator");
     check_handle!(NavAgentHandle, "NavAgent");

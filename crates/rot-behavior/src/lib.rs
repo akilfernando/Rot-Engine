@@ -85,6 +85,7 @@ mod runtime_path_camera;
 mod runtime_shake;
 mod target_group;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
+mod component_changes;
 mod component_topology;
 mod editor_canvas;
 mod editor_gizmos;
@@ -166,6 +167,11 @@ mod timeline;
 mod timeline_property;
 mod two_bone_ik;
 pub use physics_mesh::{mesh_collider_outline, MeshColliderOutline};
+
+/// Whether a component's ID is one `Object:add_component` gives.
+pub fn is_added_component(id: &str) -> bool {
+    id.starts_with(component_changes::ADDED_PREFIX)
+}
 
 /// Exact current editor/Scene11 export quantum (~60Hz). The public Engine
 /// Limits default retains its original numerical dt for API1 callers.
@@ -2714,6 +2720,8 @@ mod audio_tuning_tests;
 mod carried_tests;
 #[cfg(test)]
 mod component_command_tests;
+#[cfg(test)]
+mod component_edits_tests;
 #[cfg(test)]
 mod debug_step_tests;
 #[cfg(test)]

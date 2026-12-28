@@ -24,7 +24,7 @@ impl LookAtHandle {
         });
         found
             .flatten()
-            .ok_or_else(|| mlua::Error::runtime("LookAt is unavailable"))
+            .ok_or_else(|| component_edits::unavailable(snapshot, self, "LookAt is unavailable"))
     }
 
     /// The target in force: this tick's write, a committed script target,
@@ -141,6 +141,10 @@ impl UserData for LookAtHandle {
             snapshot.writes_dirty.set(true);
             Ok(())
         });
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        component_edits::add_remove(methods);
     }
 }
 

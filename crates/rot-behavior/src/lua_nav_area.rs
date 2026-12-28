@@ -163,9 +163,9 @@ pub(super) fn component(
 /// Play. Navigation reads the change in the same tick, as it does an area's,
 /// and agents whose route it changes find another.
 pub(super) struct NavObstacleHandle {
-    session: Weak<ObjectSession>,
-    id: String,
-    owner: String,
+    pub(super) session: Weak<ObjectSession>,
+    pub(super) id: String,
+    pub(super) owner: String,
 }
 
 impl NavObstacleHandle {
@@ -187,7 +187,9 @@ impl NavObstacleHandle {
             })
             .flatten()
             .ok_or_else(|| {
-                mlua::Error::runtime(
+                component_edits::unavailable(
+                    snapshot,
+                    self,
                     "NavObstacle requires an obstacle from the current Play session",
                 )
             })?;
@@ -222,6 +224,7 @@ impl UserData for NavObstacleHandle {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        component_edits::add_remove(methods);
         methods.add_method("set_enabled", |lua, handle, on: bool| {
             let snapshot = current_callback(lua)?;
             handle.enabled(&snapshot)?;

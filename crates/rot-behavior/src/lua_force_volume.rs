@@ -6,9 +6,9 @@ use rot_scene::force_volume::ForceVolume;
 /// its Force and Drag for this Play. Changes apply at this tick's physics
 /// step and last for the Play session; `host.save.objects` keeps them.
 pub(super) struct ForceVolumeHandle {
-    session: Weak<ObjectSession>,
-    id: String,
-    owner: String,
+    pub(super) session: Weak<ObjectSession>,
+    pub(super) id: String,
+    pub(super) owner: String,
 }
 
 impl ForceVolumeHandle {
@@ -27,7 +27,11 @@ impl ForceVolumeHandle {
                 })
         });
         found.flatten().ok_or_else(|| {
-            mlua::Error::runtime("ForceVolume requires a volume from the current Play session")
+            component_edits::unavailable(
+                snapshot,
+                self,
+                "ForceVolume requires a volume from the current Play session",
+            )
         })
     }
 
@@ -103,6 +107,7 @@ impl UserData for ForceVolumeHandle {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        component_edits::add_remove(methods);
         methods.add_method("set_enabled", |lua, handle, on: bool| {
             handle.stage(lua, VolumeCommand::Enabled(on))
         });
