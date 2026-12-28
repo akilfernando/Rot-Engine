@@ -4256,6 +4256,17 @@ impl ComponentWorkspace {
         if self.refuse_runtime_edit(action) {
             return Handled::Done;
         }
+        // Objects stay selected in the Hierarchy while assets are selected.
+        // With several assets highlighted these must not act on the objects.
+        if self.asset_browser.has_several()
+            && matches!(
+                action,
+                Action::Delete | Action::Duplicate | Action::Cut | Action::Rename
+            )
+        {
+            self.error = Some(Text::AssetsSelectedNoCommand.plain().into());
+            return Handled::Done;
+        }
         match action {
             Action::ClearPlaySaveData => {
                 if self.can_clear_play_save_data() {

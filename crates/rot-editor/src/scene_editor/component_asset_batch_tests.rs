@@ -494,6 +494,10 @@ fn commands_for_one_asset_act_on_none_of_several() {
                 .to_vec(),
         ),
     ]);
+    // An object stays selected in the Hierarchy beside the assets.
+    rig.editor.command(crate::workspace::Action::CreateEmpty);
+    let objects = rig.editor.session.scene().clone();
+    assert_eq!(rig.editor.selection.len(), 1);
     let tile = "Rust.material.json";
     let drag = |rig: &mut Rig| {
         let pos = rig.find(Pane::Assets, tile).unwrap().1.center();
@@ -528,6 +532,18 @@ fn commands_for_one_asset_act_on_none_of_several() {
     assert!(rig.editor.selected_material_file().is_none());
     assert!(rig.editor.asset_browser.selected_agent_asset().is_none());
     assert!(rig.editor.asset_browser.terrain_image().is_none());
+    for action in [
+        crate::workspace::Action::Delete,
+        crate::workspace::Action::Duplicate,
+        crate::workspace::Action::Cut,
+        crate::workspace::Action::Rename,
+    ] {
+        rig.editor.error = None;
+        rig.editor.command(action);
+        assert!(rig.editor.error.is_some(), "{action:?}");
+        assert_eq!(rig.editor.session.scene(), &objects, "{action:?}");
+    }
+    assert_eq!(rig.editor.selection.len(), 1);
     // A drag from one of them carries nothing and keeps them selected.
     let before = rig.selected();
     assert!(!drag(&mut rig));
@@ -828,7 +844,11 @@ fn a_cancel_puts_every_file_back_and_adds_no_step() {
     loop {
         let pending = rig.editor.asset_batch.as_ref().unwrap();
         if pending.progress.done.load(Ordering::Acquire) >= 3 {
-            assert!(pending.status().ends_with("of 60"), "{}", pending.status());
+            assert!(
+                pending.status().ends_with("of 60 files"),
+                "{}",
+                pending.status()
+            );
             pending.cancel.store(true, Ordering::Release);
             break;
         }
@@ -896,73 +916,52 @@ fn benchmark_a_bulk_change_and_a_pane_of_five_thousand_assets() {
         times.sort();
         (times[50], times[95])
     };
-    // The same panes with 20 assets, to tell what the number of them adds.
-    let mut few = Rig::textures(20);
-    few.select_all();
-    eprintln!(
-        "20 assets, all selected: Assets {:?}, Inspector {:?}",
-        median(&mut few, Pane::Assets),
-        median(&mut few, Pane::Details),
-    );
-    let small = (0..4800).map(|index| (format!("small{index:04}"), (index % 256) as u8, 4));
-    let walls = (0..200).map(|index| (format!("wall{index:03}"), 9, 512));
-    let files: Vec<_> = small
-        .chain(walls)
-        .map(|(name, shade, edge)| (format!("Assets/{name}.png"), png(shade, edge)))
-        .collect();
-    let files: Vec<_> = files
-        .iter()
-        .map(|(source, bytes)| (source.as_str(), bytes.clone()))
-        .collect();
-    let open = Instant::now();
-    let mut rig = Rig::patient(&files, Duration::from_secs(1800));
-    eprintln!("5,000 assets imported in {:?}", open.elapsed());
-    let none = median(&mut rig, Pane::Assets);
-    let mut labels: Vec<_> = rig
-        .editor
-        .assets
-        .as_ref()
-        .unwrap()
-        .infos()
-        .map(|info| ImportEdit {
-            id: info.id.clone(),
-            source: info.source.clone(),
-            before: ImportValue::Labels(Vec::new()),
-            after: ImportValue::Labels(vec!["bench".into()]),
-        })
-        .collect();
-    labels.sort_by(|a, b| a.source.cmp(&b.source));
-    let start = Instant::now();
-    rig.editor.queue_import_edits(Text::AssetLabels, labels);
-    rig.settle();
-    eprintln!("5,000 labels in {:?}", start.elapsed());
-    rig.select_all();
-    eprintln!(
-        "pane, median and 95th of 101 frames: one or none {none:?}, all selected {:?}, \
-         Inspector {:?}",
-        median(&mut rig, Pane::Assets),
-        median(&mut rig, Pane::Details),
-    );
-    rig.editor.asset_browser.search_for("wall");
-    rig.select_all();
-    let start = Instant::now();
-    rig.pick("Max Size", "256");
-    let started = start.elapsed();
-    let mut slowest = Duration::ZERO;
-    while rig.editor.asset_worker_busy() {
-        let frame = Instant::now();
-        rig.poll();
-        rig.frame(Pane::Assets, Vec::new());
-        slowest = slowest.max(frame.elapsed());
+    for small in [0, 4800] {
+        let files: Vec<_> = (0..small)
+            .map(|index| (format!("small{index:04}"), (index % 256) as u8, 4))
+            .chain((0..200).map(|index| (format!("wall{index:03}"), 9, 512)))
+            .map(|(name, shade, edge)| (format!("Assets/{name}.png"), png(shade, edge)))
+            .collect();
+        let files: Vec<_> = files
+            .iter()
+            .map(|(source, bytes)| (source.as_str(), bytes.clone()))
+            .collect();
+        let start = Instant::now();
+        let mut rig = Rig::patient(&files, Duration::from_secs(1800));
+        eprintln!("{} assets: imported in {:?}", files.len(), start.elapsed());
+        let one = median(&mut rig, Pane::Assets);
+        rig.select_all();
+        eprintln!(
+            "  frame, median and 95th of 101: Assets {one:?}, all selected {:?}, Inspector {:?}",
+            median(&mut rig, Pane::Assets),
+            median(&mut rig, Pane::Details),
+        );
+        let start = Instant::now();
+        rig.type_label("bench");
+        rig.settle();
+        eprintln!("  one label on all of them in {:?}", start.elapsed());
+
+        rig.editor.asset_browser.search_for("wall");
+        rig.select_all();
+        let start = Instant::now();
+        rig.pick("Max Size", "256");
+        let started = start.elapsed();
+        let mut slowest = Duration::ZERO;
+        while rig.editor.asset_worker_busy() {
+            let frame = Instant::now();
+            rig.poll();
+            rig.frame(Pane::Assets, Vec::new());
+            slowest = slowest.max(frame.elapsed());
+        }
+        let done = start.elapsed();
+        let undo = Instant::now();
+        rig.undo(true);
+        eprintln!(
+            "  200 textures of 512 pixels: started in {started:?}, done in {done:?}, slowest \
+             frame meanwhile {slowest:?}, undone in {:?}",
+            undo.elapsed()
+        );
     }
-    let done = start.elapsed();
-    let undo = Instant::now();
-    rig.undo(true);
-    eprintln!(
-        "200 textures of 512 pixels: started in {started:?}, done in {done:?}, slowest frame \
-         meanwhile {slowest:?}, undone in {:?}",
-        undo.elapsed()
-    );
 }
 
 /// One `asset_texture_settings` request, answered.

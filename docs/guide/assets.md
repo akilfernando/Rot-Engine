@@ -174,12 +174,13 @@ click selects one asset again.
 
 The Inspector then shows how many assets are selected and of what kinds. On
 Linux and Windows it also shows their labels. A label only some of them have
-shows as `enemy · 3 of 40`. **×** removes it from all of them, and its
-suggestion adds it to the rest. That is one step in **Edit → Undo**.
+shows as `enemy · 3 of 40`. The **+** beside it adds it to the rest and the
+**×** removes it from all of them. Either is one step in **Edit → Undo**.
 
-To drag, place, move, rename,
-duplicate or delete an asset, or to find its uses, select just that one:
-with several selected, these do nothing and the menu says so.
+To drag, place, move, rename, duplicate or delete an asset, or to find its
+uses, select just that one: with several selected, these do nothing and the
+menu says so. The **Delete**, **Duplicate**, **Cut** and **Rename** commands
+also leave the scene's objects alone then.
 
 ## Set a texture's size, filter and edges
 
