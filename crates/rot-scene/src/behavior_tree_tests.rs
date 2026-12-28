@@ -245,3 +245,46 @@ fn behavior_tree_without_script_nodes_writes_the_same_bytes() {
     assert!(!serde_json::to_string(&tree).unwrap().contains("script"));
     assert_eq!(serde_json::to_value(&tree).unwrap(), guard_tree());
 }
+
+#[test]
+fn can_see_without_the_new_settings_saves_the_same_bytes() {
+    let old = r#"{"type":"can_see","tag":"visitor","distance":8.0,"store":"target"}"#;
+    let node: BtNode = serde_json::from_str(old).unwrap();
+    assert_eq!(serde_json::to_string(&node).unwrap(), old);
+    // The defaults written out are the same node, and are not saved.
+    let spelled: BtNode = serde_json::from_value(json!({
+        "type": "can_see", "tag": "visitor", "distance": 8.0, "store": "target",
+        "angle": 360.0, "eye_height": 0.0, "target_height": 0.0,
+        "blocking_layers": u32::MAX
+    }))
+    .unwrap();
+    assert_eq!(spelled, node);
+    // The sample scene that uses Can See saves the bytes it was read from.
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/guard-patrol/guard-patrol-tree.scene.json");
+    let bytes = std::fs::read(&path).unwrap();
+    let session = crate::component_scene::ComponentSession::open(&path).unwrap();
+    assert_eq!(session.saved_bytes().unwrap(), bytes);
+}
+
+#[test]
+fn can_see_settings_round_trip_and_are_checked() {
+    let node = json!({"type": "can_see", "tag": "visitor", "distance": 8.0, "angle": 110.0,
+        "eye_height": 1.5, "target_height": -0.25, "blocking_layers": 5});
+    let read: BtNode = serde_json::from_value(node.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&read).unwrap(), node);
+    for (field, value, expected) in [
+        ("angle", 0.0, "root: Angle must be above 0"),
+        ("angle", 361.0, "root: Angle must be above 0"),
+        ("eye_height", 1001.0, "root: Eye and target heights"),
+        ("target_height", -1001.0, "root: Eye and target heights"),
+    ] {
+        let mut bad = node.clone();
+        bad[field] = json!(value);
+        let error = refusal(json!({ "root": bad }));
+        assert!(error.contains(expected), "{error}");
+    }
+    let mut bad = node;
+    bad["blocking_layers"] = json!(-1);
+    assert!(serde_json::from_value::<BtNode>(bad).is_err());
+}

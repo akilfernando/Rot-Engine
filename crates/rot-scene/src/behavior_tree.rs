@@ -134,6 +134,31 @@ fn article(kind: BlackboardType) -> &'static str {
     }
 }
 
+/// A Can See angle that leaves nothing out.
+pub const FULL_ANGLE: f64 = 360.0;
+/// The most an Eye Height or Target Height adds or takes away.
+pub const MAX_HEIGHT_OFFSET: f64 = 1000.0;
+
+fn full_angle() -> f64 {
+    FULL_ANGLE
+}
+
+fn is_full_angle(angle: &f64) -> bool {
+    *angle == FULL_ANGLE
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
+}
+
+fn all_layers() -> u32 {
+    u32::MAX
+}
+
+fn is_all_layers(layers: &u32) -> bool {
+    *layers == u32::MAX
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BtNode {
@@ -156,6 +181,20 @@ pub enum BtNode {
     CanSee {
         tag: String,
         distance: f64,
+        /// Degrees across, centred on the agent's forward (+Z) and measured
+        /// on the ground plane; 360 sees all round.
+        #[serde(default = "full_angle", skip_serializing_if = "is_full_angle")]
+        angle: f64,
+        /// Added to the height of the agent's position, where the ray starts.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        eye_height: f64,
+        /// Added to the height of the target's position, where the ray ends.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        target_height: f64,
+        /// The collision layers whose colliders hide the target, a bit per
+        /// layer.
+        #[serde(default = "all_layers", skip_serializing_if = "is_all_layers")]
+        blocking_layers: u32,
         /// An object key that receives the object seen.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         store: Option<String>,
@@ -376,10 +415,22 @@ fn check_node(
         BtNode::CanSee {
             tag: name,
             distance,
+            angle,
+            eye_height,
+            target_height,
+            blocking_layers: _,
             store,
         } => {
             tag(name)?;
             amount(*distance)?;
+            if !(*angle > 0.0 && *angle <= FULL_ANGLE) {
+                return fail("Angle must be above 0 and at most 360 degrees.".to_owned());
+            }
+            for height in [eye_height, target_height] {
+                if !(-MAX_HEIGHT_OFFSET..=MAX_HEIGHT_OFFSET).contains(height) {
+                    return fail("Eye and target heights must be from -1000 to 1000.".to_owned());
+                }
+            }
             if let Some(store) = store {
                 key(store, &[BlackboardType::Object])?;
             }

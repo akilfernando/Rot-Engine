@@ -22,6 +22,10 @@ use rot_scene::navigation::NavAgent;
 use super::navigation::{ControllerCommand, NavAgentSlot, NavCommand, NavRuntime, NavStatus};
 use super::physics::{PhysicsQueryFilter, PhysicsState};
 
+#[path = "behavior_tree_sight.rs"]
+mod sight;
+use sight::Sight;
+
 const REPATH_DISTANCE: f64 = 0.25;
 const REPATH_INTERVAL: f64 = 0.25;
 
@@ -119,7 +123,7 @@ enum Kind {
     Selector,
     Sequence,
     Within(usize, f64),
-    CanSee(usize, f64, Option<usize>),
+    CanSee(usize, Sight, Option<usize>),
     IsSet(usize),
     MoveToTag(usize),
     MoveTo(usize),
@@ -212,6 +216,8 @@ pub(super) struct TreeTick<'a, E, P> {
     pub(super) tick: NonZeroU64,
     pub(super) enabled: &'a E,
     pub(super) position: &'a P,
+    /// An object's forward, its +Z axis in the world, at any length.
+    pub(super) forward: &'a dyn Fn(usize) -> DVec3,
     pub(super) physics: Option<&'a PhysicsState>,
     pub(super) parents: &'a [Option<usize>],
     pub(super) writes: &'a [BoardWrite],
@@ -275,8 +281,21 @@ impl TreeRuntime {
                     BtNode::CanSee {
                         tag: name,
                         distance,
+                        angle,
+                        eye_height,
+                        target_height,
+                        blocking_layers,
                         store,
-                    } => Kind::CanSee(tag(name), *distance, store.as_deref().map(key)),
+                    } => Kind::CanSee(
+                        tag(name),
+                        Sight::new(
+                            *distance,
+                            *angle,
+                            [*eye_height, *target_height],
+                            *blocking_layers,
+                        ),
+                        store.as_deref().map(key),
+                    ),
                     BtNode::BlackboardIsSet { key: name } => Kind::IsSet(key(name)),
                     BtNode::MoveToTag { tag: name } => Kind::MoveToTag(tag(name)),
                     BtNode::MoveTo { key: name } => Kind::MoveTo(key(name)),
@@ -678,11 +697,11 @@ where
                 .nearest(tag)
                 .filter(|(_, _, squared)| squared.sqrt() <= distance)
                 .map_or(Status::Failure, |_| Status::Success),
-            Kind::CanSee(tag, distance, store) => {
+            Kind::CanSee(tag, sight, store) => {
                 let Some((target, at, squared)) = self.nearest(tag) else {
                     return Status::Failure;
                 };
-                if squared.sqrt() > distance || !self.visible(target, at) {
+                if squared.sqrt() > sight.distance || !self.sees(sight, target, at) {
                     return Status::Failure;
                 }
                 if let Some(key) = store {
@@ -821,39 +840,6 @@ where
         )
     }
 
-    /// One ray from the agent to the target; the agent and its children
-    /// are left out, and the target or its children do not hide it.
-    fn visible(&self, target: usize, at: DVec3) -> bool {
-        let Some(physics) = self.tick.physics else {
-            return true;
-        };
-        let step = at - self.origin;
-        let distance = step.length();
-        if distance <= 1e-6 {
-            return true;
-        }
-        let filter = PhysicsQueryFilter {
-            include_sensors: false,
-            exclude_owner: Some(self.tree.owner),
-            layers: None,
-        };
-        let Ok(Some(hit)) = physics.raycast(
-            self.origin.to_array(),
-            step.to_array(),
-            distance,
-            filter,
-            false,
-        ) else {
-            return true;
-        };
-        let under = |row: usize, root: usize| {
-            std::iter::successors(Some(row), |&row| self.tick.parents[row]).any(|row| row == root)
-        };
-        hit.distance >= distance - 1e-6
-            || under(hit.owner_index, target)
-            || under(hit.owner_index, self.tree.owner)
-    }
-
     fn move_to(&mut self, index: usize, destination: Destination, at: DVec3) -> Status {
         let tick = self.tick;
         let previous = self
@@ -915,3 +901,7 @@ mod tests;
 #[cfg(test)]
 #[path = "behavior_tree_script_tests.rs"]
 mod script_tests;
+
+#[cfg(test)]
+#[path = "behavior_tree_sight_tests.rs"]
+mod sight_tests;

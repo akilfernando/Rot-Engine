@@ -85,6 +85,8 @@ pub(super) struct AiStage {
 pub(super) struct TreeInputs<'a> {
     pub(super) physics: Option<&'a PhysicsState>,
     pub(super) parents: &'a [Option<usize>],
+    /// An object's forward, its +Z axis in the world.
+    pub(super) forward: &'a dyn Fn(usize) -> DVec3,
     pub(super) writes: &'a [BoardWrite],
     /// Runs Script Task and Script Check functions.
     pub(super) scripts: Option<ScriptRunner<'a>>,
@@ -295,6 +297,7 @@ impl AiRuntime {
                     tick,
                     enabled: &enabled,
                     position: &position,
+                    forward: inputs.forward,
                     physics: inputs.physics,
                     parents: inputs.parents,
                     writes: inputs.writes,

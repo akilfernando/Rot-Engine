@@ -57,6 +57,15 @@ pub(super) fn stage_ai(
         }
         point
     };
+    let forward = |owner: usize| {
+        let Some(local) = staged else {
+            return world.world_matrices[owner].transform_vector3(DVec3::Z);
+        };
+        std::iter::successors(Some(owner), |&row| world.hierarchy.parents[row])
+            .fold(DVec3::Z, |axis, row| {
+                local[row].affine_matrix().transform_vector3(axis)
+            })
+    };
     let physics = world.physics.as_ref().map(|physics| physics.borrow());
     world.ai.stage(
         &world.nav,
@@ -67,6 +76,7 @@ pub(super) fn stage_ai(
         crate::ai_controller::TreeInputs {
             physics: physics.as_deref(),
             parents: &world.hierarchy.parents,
+            forward: &forward,
             writes: board_writes,
             scripts,
         },

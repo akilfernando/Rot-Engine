@@ -735,3 +735,21 @@ fn behavior_tree_graph_lights_the_node_play_is_running() {
     editor.command(Action::Play);
     window.frame(&mut editor, vec![]);
 }
+
+#[test]
+fn sense_nodes_say_what_they_do_in_one_line() {
+    for (node, expected) in [
+        (
+            serde_json::json!({"type": "can_see", "tag": "visitor", "distance": 8.0}),
+            "visitor within 8",
+        ),
+        (
+            serde_json::json!({"type": "can_see", "tag": "visitor", "distance": 8.0,
+                "angle": 90.0, "eye_height": 1.5, "store": "target"}),
+            "visitor within 8, 90° → target",
+        ),
+    ] {
+        let node: BtNode = serde_json::from_value(node).unwrap();
+        assert_eq!(summary(&node), expected);
+    }
+}

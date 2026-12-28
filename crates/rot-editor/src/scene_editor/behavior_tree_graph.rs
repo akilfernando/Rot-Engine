@@ -21,7 +21,9 @@ use crate::scene_editor::graph_canvas::{self, Canvas, Event, Hit, Source};
 use crate::{editor_theme, strings::Text, ui_kit, ui_kit::tokens::*};
 use eframe::egui::{self, Pos2, Rect, Vec2};
 use rot_behavior::BehaviorTreeSnapshot;
-use rot_scene::behavior_tree::{BehaviorTree, BlackboardValue, BtNode, MAX_DEPTH, MAX_NODES};
+use rot_scene::behavior_tree::{
+    BehaviorTree, BlackboardValue, BtNode, FULL_ANGLE, MAX_DEPTH, MAX_NODES,
+};
 use rot_scene::component_scene::Component;
 
 /// A node's box, in graph units.
@@ -164,11 +166,23 @@ pub(in crate::scene_editor) fn summary(node: &BtNode) -> String {
         BtNode::CanSee {
             tag,
             distance,
+            angle,
             store,
-        } => match store {
-            Some(key) => format!("{} → {key}", within(tag, *distance)),
-            None => within(tag, *distance),
-        },
+            ..
+        } => {
+            // A cone is named after the distance; all round is not.
+            let cone = if *angle < FULL_ANGLE {
+                Text::BtGraphCone
+                    .plain()
+                    .replace("{angle}", &number(*angle))
+            } else {
+                String::new()
+            };
+            let stored = store
+                .as_ref()
+                .map_or_else(String::new, |key| format!(" → {key}"));
+            format!("{}{cone}{stored}", within(tag, *distance))
+        }
         BtNode::BlackboardIsSet { key } | BtNode::MoveTo { key } => key.clone(),
         BtNode::MoveToTag { tag } => tag.clone(),
         BtNode::Wait { seconds } => Text::BtGraphSeconds
@@ -417,6 +431,7 @@ impl ComponentWorkspace {
             egui::vec2(ui.available_width(), height * 0.6)
         };
         let objects = self.session.scene().objects.clone();
+        let layers = self.physics_settings.clone();
         let tags = Tags {
             objects: &objects,
             owner: &owner,
@@ -427,6 +442,7 @@ impl ComponentWorkspace {
                 tags: &tags,
                 keys: &tree.blackboard,
                 room: true,
+                layers: &layers,
             },
             editable,
             live: live.as_ref(),

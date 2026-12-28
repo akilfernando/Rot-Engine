@@ -462,7 +462,7 @@ Each tick the tree runs from the root:
 | **Selector** | Tries its children from the top and stops at the first that does not fail. A higher child takes over from a lower one that is running. |
 | **Sequence** | Runs its children in order and stops at the first that does not succeed. On the next tick it carries on with the child that was running, and checks the conditions above it again. |
 | **Target Within** | Succeeds when the nearest object with the **Target Tag** is within the **Distance**. |
-| **Can See** | As Target Within, and one ray from the agent to that object hits nothing else first. The agent's own colliders and those of the object and its children do not block it. **Store In** puts the object in an Object key. |
+| **Can See** | As Target Within, and one ray from the agent to that object hits nothing else first. The agent's own colliders and those of the object and its children do not block it. **Angle**, **Eye Height**, **Target Height** and **Blocking Layers** narrow it; see below. **Store In** puts the object in an Object key. |
 | **Blackboard Is Set** | Succeeds when the **Key** has a value. An Object key whose object is inactive counts as unset. |
 | **Move To Tag** | Walks to the nearest object with the tag. It runs until the agent arrives, then succeeds; it fails when there is no such object or no path. |
 | **Move To** | Walks to the object or position in an Object or Vector **Key**, as Move To Tag. |
@@ -470,6 +470,19 @@ Each tick the tree runs from the root:
 | **Set Blackboard** | Sets the **Key** to the **Value**, or clears it with **Clear Key**, and succeeds. |
 | **Script Check** | Calls the **Function** a Script on the same object offers; `true` succeeds and `false` fails. |
 | **Script Task** | Calls the **Function** each tick it runs; it returns `"running"`, `"success"` or `"failure"`. |
+
+**Can See** starts out seeing all round. Lower its **Angle** to give the
+agent a cone that many degrees across, centred on its forward. Forward is
+its +Z axis, the way a Nav Agent faces when it walks. The angle is measured
+on the ground plane, so a target higher or lower is judged by its direction
+alone. A target exactly on the edge is inside, and one straight above or
+below the agent is never left out by the cone. **Eye Height** is added to
+the height of the agent's position, where the ray starts, and **Target
+Height** to the target's, where it ends: with the two at head height a
+target behind a low wall is seen, and with **Target Height** at 0 it is
+hidden. Clear a layer under **Blocking Layers** to see through its
+colliders. While the agent is selected the Scene view outlines what each
+Can See covers, at eye height.
 
 A Move To that loses to a higher branch stops the agent on that tick,
 unless the new branch sends it somewhere else in the same tick. Like an AI

@@ -4,14 +4,16 @@ use super::component_ai_controller::{
     list_actions, number, picker, tag_picker, visible_field_width, ListEdit, Tags,
 };
 use super::component_field;
+use super::component_workspace::component_audio;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::{
     behavior_tree::{
-        BehaviorTree, BlackboardEntry, BlackboardType, BlackboardValue, BtNode, MAX_DEPTH,
-        MAX_KEYS, MAX_NODES,
+        BehaviorTree, BlackboardEntry, BlackboardType, BlackboardValue, BtNode, FULL_ANGLE,
+        MAX_DEPTH, MAX_HEIGHT_OFFSET, MAX_KEYS, MAX_NODES,
     },
     component_scene::ObjectNode,
+    physics_settings::PhysicsSettings,
 };
 
 pub(in crate::scene_editor) fn fields(
@@ -19,6 +21,7 @@ pub(in crate::scene_editor) fn fields(
     tree: &mut BehaviorTree,
     objects: &[ObjectNode],
     owner: &str,
+    layers: &PhysicsSettings,
 ) {
     let tags = Tags { objects, owner };
     blackboard(ui, tree);
@@ -32,6 +35,7 @@ pub(in crate::scene_editor) fn fields(
         tags: &tags,
         keys: &tree.blackboard,
         room: count < MAX_NODES,
+        layers,
     };
     node(ui, &mut tree.root, "root", 1, &context);
 }
@@ -63,6 +67,8 @@ pub(in crate::scene_editor) struct Context<'a> {
     pub(in crate::scene_editor) tags: &'a Tags<'a>,
     pub(in crate::scene_editor) keys: &'a [BlackboardEntry],
     pub(in crate::scene_editor) room: bool,
+    /// The project's collision layers, which Blocking Layers lists.
+    pub(in crate::scene_editor) layers: &'a PhysicsSettings,
 }
 
 impl Context<'_> {
@@ -269,6 +275,10 @@ fn replacement(choice: Text, old: &mut BtNode, context: &Context<'_>) -> BtNode 
         Text::BtCanSee => BtNode::CanSee {
             tag: tag(),
             distance: 10.0,
+            angle: FULL_ANGLE,
+            eye_height: 0.0,
+            target_height: 0.0,
+            blocking_layers: u32::MAX,
             store: None,
         },
         Text::BtBlackboardIsSet => BtNode::BlackboardIsSet { key: key(&[]) },
@@ -375,6 +385,21 @@ fn key_picker(ui: &mut egui::Ui, property: Text, key: &mut String, options: &[&s
     }
 }
 
+/// A number row with its own tip and range.
+fn setting(
+    ui: &mut egui::Ui,
+    property: Text,
+    tip: Text,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+) {
+    ui_kit::property_row_with_label(ui, property.plain(), |ui, label| {
+        component_field::number(ui, value, property, 0.05, range)
+            .labelled_by(label)
+            .on_hover_text(tip.plain());
+    });
+}
+
 fn node_fields(ui: &mut egui::Ui, node: &mut BtNode, context: &Context<'_>) {
     match node {
         BtNode::Selector { .. } | BtNode::Sequence { .. } => {}
@@ -385,10 +410,36 @@ fn node_fields(ui: &mut egui::Ui, node: &mut BtNode, context: &Context<'_>) {
         BtNode::CanSee {
             tag,
             distance,
+            angle,
+            eye_height,
+            target_height,
+            blocking_layers,
             store,
         } => {
             tag_picker(ui, tag, context.tags);
             number(ui, Text::AiDistance, distance);
+            setting(ui, Text::BtAngle, Text::BtAngleTip, angle, 1.0..=FULL_ANGLE);
+            let heights = -MAX_HEIGHT_OFFSET..=MAX_HEIGHT_OFFSET;
+            setting(
+                ui,
+                Text::BtEyeHeight,
+                Text::BtEyeHeightTip,
+                eye_height,
+                heights.clone(),
+            );
+            setting(
+                ui,
+                Text::BtTargetHeight,
+                Text::BtTargetHeightTip,
+                target_height,
+                heights,
+            );
+            component_audio::blocking_layers(
+                ui,
+                blocking_layers,
+                context.layers,
+                Text::BtBlockingLayersTip,
+            );
             let objects = context.keys_of(&[BlackboardType::Object]);
             let none = Text::BtNoStore.plain();
             let selected = store.as_deref().unwrap_or(none);

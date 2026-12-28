@@ -157,7 +157,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
         purpose: "Runs a Nav Agent by a tree of Selector and Sequence nodes over a blackboard, with no script.",
         fields: &[
             f("blackboard", &[T::BtBlackboard, T::BtAddKey]),
-            f("root", &[T::BtTree, T::BtNode, T::BtAddNode, T::BtRemoveNode, T::AiSeconds]),
+            f("root", &[T::BtTree, T::BtNode, T::BtAddNode, T::BtRemoveNode, T::AiSeconds, T::BtAngle, T::BtEyeHeight, T::BtTargetHeight, T::AudioBlockingLayers]),
         ],
     },
     Entry {
