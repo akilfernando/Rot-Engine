@@ -14,6 +14,8 @@ pub struct CpuFrame {
     pub scripts: Vec<ScriptRow>,
     /// Callbacks beyond the rows: microseconds and calls.
     pub other_scripts: (f64, u64),
+    /// Named markers (`host.profile`), each parent before its children.
+    pub markers: Vec<MarkerRow>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -39,6 +41,53 @@ pub struct ScriptRow {
     pub callback: String,
     pub self_us: f64,
     pub calls: u64,
+}
+
+/// A named marker's time under one callback row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MarkerRow {
+    pub script: String,
+    pub callback: String,
+    pub name: String,
+    /// The marker it ran inside, as an index into [`CpuFrame::markers`].
+    pub parent: Option<usize>,
+    /// Whole time inside it, nested markers included.
+    pub total_us: f64,
+    pub calls: u64,
+    /// The longest single call.
+    pub max_us: f64,
+}
+
+impl CpuFrame {
+    /// The markers under `script` and `callback` in tree order, each with
+    /// its depth (0 for a marker directly in the callback).
+    pub fn markers_of<'a>(
+        &'a self,
+        script: &'a str,
+        callback: &'a str,
+    ) -> impl Iterator<Item = (usize, &'a MarkerRow)> + 'a {
+        let mut order = Vec::new();
+        let mut stack: Vec<(usize, usize)> = self
+            .markers
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, m)| m.parent.is_none() && m.script == script && m.callback == callback)
+            .map(|(index, _)| (index, 0))
+            .collect();
+        while let Some((index, depth)) = stack.pop() {
+            order.push((depth, &self.markers[index]));
+            stack.extend(
+                self.markers
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .filter(|(_, m)| m.parent == Some(index))
+                    .map(|(child, _)| (child, depth + 1)),
+            );
+        }
+        order.into_iter()
+    }
 }
 
 /// The system that holds the Lua callback rows.
@@ -186,6 +235,24 @@ fn scripts_ui(ui: &mut egui::Ui, cpu: &CpuFrame) {
             ms(script.self_us),
             script.calls
         ));
+        for (depth, marker) in cpu.markers_of(&script.script, &script.callback) {
+            ui.horizontal(|ui| {
+                ui.add_space(12.0 * (depth + 1) as f32);
+                row(
+                    ui,
+                    &marker.name,
+                    &format!("{} · {}", ms(marker.total_us), marker.calls),
+                )
+            })
+            .inner
+            .on_hover_text(format!(
+                "Marker {}: {} in all, {} calls, longest {}",
+                marker.name,
+                ms(marker.total_us),
+                marker.calls,
+                ms(marker.max_us)
+            ));
+        }
     }
     let (us, calls) = cpu.other_scripts;
     if calls != 0 {
@@ -281,5 +348,32 @@ mod tests {
             cpu.systems(),
             [("Input", 9.0), ("Physics", 50.0), ("Particles", 6.0)]
         );
+    }
+
+    #[test]
+    fn markers_list_under_their_callback_parent_first() {
+        let marker = |name: &str, parent| MarkerRow {
+            script: "a.lua".into(),
+            callback: "on_update".into(),
+            name: name.into(),
+            parent,
+            total_us: 1.0,
+            calls: 1,
+            max_us: 1.0,
+        };
+        let tree = CpuFrame {
+            markers: vec![
+                marker("outer", None),
+                marker("second", None),
+                marker("inner", Some(0)),
+            ],
+            ..Default::default()
+        };
+        let order: Vec<_> = tree
+            .markers_of("a.lua", "on_update")
+            .map(|(depth, m)| (depth, m.name.as_str()))
+            .collect();
+        assert_eq!(order, [(0, "outer"), (1, "inner"), (0, "second")]);
+        assert_eq!(tree.markers_of("b.lua", "on_update").count(), 0);
     }
 }

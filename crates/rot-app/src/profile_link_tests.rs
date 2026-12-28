@@ -24,6 +24,7 @@ fn cpu(id: u64) -> CpuFrame {
             calls: 1,
         }],
         other_scripts: (0.0, 0),
+        markers: Vec::new(),
     }
 }
 
