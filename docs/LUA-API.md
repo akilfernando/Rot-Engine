@@ -541,6 +541,16 @@ source's ID with a dot, such as `input.key.space`, `input.mouse.left`,
 `input.gamepad.south`, `input.gamepad.left_trigger` or `input.stick.left`.
 A string in the table is used for every label set.
 
+A Text shows a prompt with no script: `Press {action:jump} to jump`, in its
+own text, a `set_text` or a Localization Key's string. The place is `{action:`,
+an Input Action's ID and `}`, with no spaces. It is filled when the Text is
+drawn, so it changes in the frame the device changes or a rebinding is
+accepted. On a **Rich Text** a name's `<` and `&` are drawn, not read as tags.
+A place that names no action, or an action with nothing bound, shows as
+written. `\{action:jump\}` shows the place itself. `host.locale.format` and
+a value given with `set_values` never fill one: `format` returns the place as
+written, for the Text that shows its result to fill.
+
 ### Several gamepads
 
 `host.gamepad(n)` returns one of four gamepad slots. Each slot reads every
@@ -1353,7 +1363,8 @@ host.self:component("UiText"):set_values({ name = "Ada", count = 3 })
 ```
 
 A place name is 1 to 64 letters, digits, `_` or `.`, and a string takes at
-most 64 values. Spaces inside the braces are ignored. Write `\{`, `\}` or
+most 64 values. Spaces inside the braces are ignored. `{action:jump}` is not
+a value: see [Prompt names](#prompt-names). Write `\{`, `\}` or
 `\\` for a brace or a backslash; any other backslash is kept. A string with
 values is filled only when values are given, so a cell with braces shows as
 written until a script gives it values. A place with no value is shown as

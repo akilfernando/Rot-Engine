@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 #[path = "game_ui_fit.rs"]
 pub mod fit;
+#[path = "game_ui_prompt.rs"]
+pub mod prompt;
 #[path = "game_ui_rich.rs"]
 pub mod rich;
 
@@ -1485,17 +1487,28 @@ pub struct UiFrame {
     pub strings: Arc<BTreeMap<String, String>>,
     /// The current language, whose rules choose plural forms.
     pub language: Arc<str>,
+    /// What each `{action:jump}` place shows for the device in use.
+    pub prompts: Arc<crate::input::ActionPrompts>,
 }
 
 impl UiFrame {
     /// What a Text shows: a script's own text first, then the current
     /// language's string for its key, filled with the script's values, then
-    /// the authored text.
+    /// the authored text. A place such as `{action:jump}` in any of them
+    /// shows that action's prompt.
     pub fn text<'a>(&'a self, id: &str, value: &'a UiText) -> std::borrow::Cow<'a, str> {
         use std::borrow::Cow;
+        let prompt = |text: &'a str| {
+            // Most Texts have no place and stop here.
+            if prompt::has_place(text) {
+                prompt::fill(text, &self.prompts, self.rich_text(id, value))
+            } else {
+                Cow::Borrowed(text)
+            }
+        };
         let entry = self.overrides.get(id);
         if let Some(text) = entry.and_then(|entry| entry.text.as_deref()) {
-            return Cow::Borrowed(text);
+            return prompt(text);
         }
         if !value.key.is_empty() {
             if let Some(text) = self.strings.get(&value.key) {
@@ -1504,19 +1517,40 @@ impl UiFrame {
                         // A value is data: on a Rich Text its brackets are
                         // drawn, never read as tags.
                         let escaped;
-                        let values = if self.rich_text(id, value) {
+                        let rich_text = self.rich_text(id, value);
+                        let values = if rich_text {
                             escaped = escape_values(values);
                             escaped.as_ref()
                         } else {
                             values
                         };
-                        crate::localization::format::format(text, values, &self.language).text
+                        let prompts = |action: &str| {
+                            prompt::shown(&self.prompts, action, rich_text).map(Cow::into_owned)
+                        };
+                        crate::localization::format::format_with(
+                            text,
+                            values,
+                            &self.language,
+                            &prompts,
+                        )
+                        .text
                     }
-                    _ => Cow::Borrowed(text),
+                    _ => prompt(text),
                 };
             }
         }
-        Cow::Borrowed(&value.text)
+        prompt(&value.text)
+    }
+
+    /// Whether a Text may show a prompt now.
+    pub fn has_prompts(&self) -> bool {
+        let keyed = |value: &UiText| {
+            let text = self.strings.get(&value.key);
+            text.is_some_and(|text| prompt::has_place(text)) || prompt::has_place(&value.text)
+        };
+        let rows = self.plan.layers.iter().flat_map(|layer| &layer.rows);
+        rows.flat_map(|row| &row.elements)
+            .any(|element| matches!(element, UiElement::Text { value, .. } if keyed(value)))
     }
 
     /// Whether a Text reads tags now: a script's choice, else its own.

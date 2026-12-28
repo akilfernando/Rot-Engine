@@ -592,7 +592,7 @@ Draws text in a Game UI, optionally replaced by a translation in Play. Inspector
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
-| Text | `text` | string | UTF-8 text, up to 16 KiB. Requires an enabled Rect Transform under a Canvas to draw. | `"Text"` |
+| Text | `text` | string | UTF-8 text, up to 16 KiB. Requires an enabled Rect Transform under a Canvas to draw. `{action:jump}` shows the key or button for that Input Action on the device in use; `\{action:jump\}` writes it. | `"Text"` |
 | Localization Key | `key` | string | Localization key, up to 128 bytes. In Play, when a script has registered a string for this key in the current language with host.locale, that string is shown in place of text. Empty for none. | `""` |
 | Font Size | `font_size` | number | 1..1024 reference pixels | `24` |
 | Color | `color` | RGBA | Each channel 0..1 | `[1,1,1,1]` |

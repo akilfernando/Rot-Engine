@@ -115,7 +115,7 @@ about 40% longer, accented and in brackets: `Play` becomes `[Pĺåý~~]`.
 Brackets that are cut off, or a `~` hidden past an edge, show a Text too
 small for a longer translation; a Text with no brackets has no key.
 
-- Places, plural forms, `#`, Rich Text tags and escapes stay as they are,
+- Places, prompt places such as `{action:jump}`, plural forms, `#`, Rich Text tags and escapes stay as they are,
   and each plural form is lengthened, so Play fills values as usual:
   `[1,250 ćöîńš~~~]`. A string the formatter rejects shows as written.
 - Play starts in the base language, and `host.locale.language()` returns
@@ -133,6 +133,8 @@ in place of the table:
 - **No key**: a Text or Dropdown option with words and no Localization Key.
   Text with no letters, such as a score's `0`, is left out.
 - **Missing key**: a key a Text uses that the table has no row for.
+- **Unknown action**: a Text or a string with a [prompt place](ui.md#show-the-button-to-press)
+  such as `{action:jump}` that names no Input Action. Choose the row to go to it.
 - **Untranslated**: a key with an empty cell in a language.
 
 The list covers the open scene as it is now, unsaved edits included. **Check

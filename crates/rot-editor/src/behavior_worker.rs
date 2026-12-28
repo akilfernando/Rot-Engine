@@ -6625,4 +6625,109 @@ mod tests {
         release_third.send(()).unwrap();
         close(&mut worker);
     }
+    /// P5B-265: what the Game view publishes in editor Play switches a
+    /// Text's prompt, and so does input while the game's menu pauses it.
+    #[test]
+    fn a_prompt_follows_the_device_in_editor_play_and_in_a_paused_menu() {
+        use rot_scene::game_ui::UiElement;
+        use rot_scene::input::MenuInput;
+        let text = serde_json::json!({"format": "rot-scene", "format_version": 23, "scene": {
+            "id": "prompt", "objects": [
+                {"id": "player", "name": "Player", "enabled": true, "parent": null,
+                    "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]},
+                    "components": [{"id": "script", "enabled": true, "type": "script",
+                        "binding": {"object_id": "player", "source_id": "prompt-script",
+                            "enabled": true, "properties": {}},
+                        "source_kind": "asset"}]},
+                {"id": "canvas", "name": "Canvas", "enabled": true, "parent": null,
+                    "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]},
+                    "components": [
+                        {"id": "canvas-canvas", "enabled": true, "type": "ui_canvas"}]},
+                {"id": "hint", "name": "Hint", "enabled": true, "parent": "canvas",
+                    "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]},
+                    "components": [
+                        {"id": "hint-rect", "enabled": true, "type": "ui_rect"},
+                        {"id": "hint-text", "enabled": true, "type": "ui_text",
+                            "text": "{action:jump}"}]}
+            ]
+        }});
+        let mut scene = ComponentScene::read_json(text.to_string().as_bytes()).unwrap();
+        scene.actions = serde_json::from_value(serde_json::json!({"jump": {"kind":
+            {"type": "button", "keys": ["space"], "gamepad_buttons": ["south"]}}}))
+        .unwrap();
+        let script = r#"return { on_update = function(_, _, _, host)
+          if host.input_device() == "gamepad" then host.ui.pause(true) end
+        end }"#;
+        let file = rot_scene::component_scene::ScriptFile {
+            asset_id: "prompt-script".into(),
+            path: "Assets/prompt.lua".into(),
+            text: script.into(),
+        };
+        scene
+            .bake_script_assets([("prompt-script".to_owned(), file)].into())
+            .unwrap();
+
+        let (mut worker, pulses) = worker(Limits::default());
+        let key = reset_component(&mut worker, &pulses, scene);
+        let until = |worker: &Worker, wanted: &str| {
+            let deadline = Instant::now() + Duration::from_secs(60);
+            loop {
+                let frame = worker.last_good_frame().unwrap();
+                let ui = frame
+                    .draw_frame
+                    .as_ref()
+                    .and_then(|draw| draw.ui())
+                    .unwrap();
+                let rows = &ui.plan.layers[0].rows;
+                let element = rows.iter().find_map(|row| row.elements.first()).unwrap();
+                let UiElement::Text { id, value } = element else {
+                    panic!("a Text");
+                };
+                let shown = ui.text(id, value).into_owned();
+                if shown == wanted {
+                    return frame.tick;
+                }
+                assert!(Instant::now() < deadline, "still {shown}, not {wanted}");
+                let _ = pulses.recv_timeout(Duration::from_millis(20));
+            }
+        };
+        until(&worker, "Space");
+        let meta = worker.current_input_meta(key).unwrap();
+        worker.try_request(Command::Play { key }).unwrap();
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::State {
+                state: State::Playing,
+                ..
+            }
+        ));
+        let lease = worker.claim_input(key, meta.map_identity).unwrap();
+        let south = NativeInputFrame {
+            gamepad: Some(rot_scene::input::GamepadFrame {
+                connected: true,
+                events: vec![rot_scene::input::GamepadEvent::Button(
+                    rot_scene::input::GamepadButton::South,
+                    true,
+                )],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        worker.publish_native_frame(lease, &south).unwrap();
+        let paused = until(&worker, "South");
+        // The script paused the game in that tick; its menu takes a key.
+        let menu = NativeInputFrame {
+            menu: MenuInput {
+                keyboard: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        worker.publish_native_frame(lease, &menu).unwrap();
+        assert_eq!(until(&worker, "Space"), paused, "no tick ran");
+        close(&mut worker);
+    }
 }

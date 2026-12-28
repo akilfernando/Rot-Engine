@@ -339,6 +339,7 @@ pub(super) struct SceneFlow {
     load: load::LoadState,
     /// What `host.save.restore` hands objects at the next tick's start.
     loads: Arc<Vec<lua_save::ObjectLoad>>,
+    prompts: crate::component_runtime::component_input_device::Prompts,
 }
 
 impl Default for SceneFlow {
@@ -370,6 +371,7 @@ impl SceneFlow {
             carry: Default::default(),
             load: Default::default(),
             loads: Arc::default(),
+            prompts: Default::default(),
         }
     }
 
@@ -477,6 +479,19 @@ impl SceneFlow {
     /// The current language's strings, for the Canvas to show.
     pub(super) fn ui_strings(&self) -> (&Arc<BTreeMap<String, String>>, &Arc<str>) {
         (&self.session.locale.current, &self.session.locale.shown)
+    }
+
+    /// What a Text's `{action:jump}` places show now.
+    pub(super) fn ui_prompts(
+        &mut self,
+        bindings: &Arc<SessionBindings>,
+    ) -> &Arc<rot_scene::input::ActionPrompts> {
+        self.prompts.update(
+            bindings,
+            self.session.input_device,
+            self.session.gamepad_labels,
+            &self.session.locale.current,
+        )
     }
 
     /// The language shown now.

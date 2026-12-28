@@ -441,7 +441,7 @@ pub fn catalog() -> Value {
             "opacity": optional("number", 1, "0..1. Multiplies the alpha of this element and its descendants. At 0 they take no pointer input and focus skips them.")
         },
         "ui_text": {
-            "text": optional("string", "Text", "UTF-8 text, up to 16 KiB. Requires an enabled Rect Transform under a Canvas to draw."),
+            "text": optional("string", "Text", "UTF-8 text, up to 16 KiB. Requires an enabled Rect Transform under a Canvas to draw. `{action:jump}` shows the key or button for that Input Action on the device in use; `\\{action:jump\\}` writes it."),
             "key": optional("string", "", "Localization key, up to 128 bytes. In Play, when a script has registered a string for this key in the current language with host.locale, that string is shown in place of text. Empty for none."),
             "font_size": optional("number", 24, "1..1024 reference pixels"),
             "color": optional("RGBA", [1; 4], "Each channel 0..1"),

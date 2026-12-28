@@ -286,3 +286,123 @@ fn a_script_reads_the_prompt_for_the_device_in_use() {
     engine.step_with_input(&mut runtime, &idle).unwrap();
     engine.step_with_input(&mut runtime, &gamepad()).unwrap();
 }
+
+/// A Canvas with one Text on `player`'s scene, and what it shows.
+fn with_text(mut scene: ComponentScene, text: &str, key: &str) -> ComponentScene {
+    let object = |id: &str, parent, components: serde_json::Value| {
+        let mut object = simple_object(id, parent);
+        object.components = serde_json::from_value(components).unwrap();
+        object
+    };
+    scene.objects.push(object(
+        "canvas",
+        None,
+        json!([{"id": "canvas-canvas", "enabled": true, "type": "ui_canvas"}]),
+    ));
+    scene.objects.push(object(
+        "hint",
+        Some("canvas"),
+        json!([{"id": "hint-rect", "enabled": true, "type": "ui_rect"},
+            {"id": "hint-text", "enabled": true, "type": "ui_text", "text": text, "key": key}]),
+    ));
+    scene
+}
+
+fn shown(runtime: &Runtime) -> String {
+    use rot_scene::game_ui::UiElement;
+    let ui = runtime.draw_frame().ui().unwrap();
+    let mut elements = ui.plan.layers.iter().flat_map(|layer| &layer.rows);
+    let element = elements.find_map(|row| row.elements.first()).unwrap();
+    let UiElement::Text { id, value } = element else {
+        panic!("a Text");
+    };
+    ui.text(id, value).into_owned()
+}
+
+#[test]
+fn a_text_changes_its_prompt_in_the_frame_the_device_changes() {
+    let scene = with_text(scene(""), "Press {action:jump} to jump", "");
+    let (mut engine, mut runtime) = start(&scene);
+    assert_eq!(shown(&runtime), "Press Space to jump", "before any tick");
+    let mut step = |frame: &ActionFrame| {
+        engine.step_with_input(&mut runtime, frame).unwrap();
+        shown(&runtime)
+    };
+    assert_eq!(step(&ActionFrame::default()), "Press Space to jump");
+    assert_eq!(step(&gamepad()), "Press South to jump");
+    assert_eq!(step(&gamepad()), "Press South to jump");
+    assert_eq!(step(&ActionFrame::default()), "Press Space to jump");
+    // In a paused menu, with no tick.
+    let pad = InputDevices {
+        device: Some(InputDevice::Gamepad),
+        ..InputDevices::default()
+    };
+    let tick = runtime.tick();
+    engine
+        .dispatch_game_ui(&mut runtime, &UiInput::DeviceChange, &pad)
+        .unwrap();
+    assert_eq!(shown(&runtime), "Press South to jump");
+    assert_eq!(runtime.tick(), tick);
+}
+
+#[test]
+fn a_text_shows_the_rebound_source() {
+    use rot_scene::input::{BindingCommand, CaptureTarget};
+    let scene = with_text(scene(""), "{action:jump}", "");
+    let (mut engine, mut runtime) = start(&scene);
+    let mut keys = KeyEventAccumulator::with_bindings(runtime.input_bindings()).unwrap();
+    keys.binding_command(BindingCommand::Capture(CaptureTarget {
+        action: "jump".into(),
+        slot: 1,
+    }));
+    keys.key_event(InputKey::K, true);
+    let input = keys.take_snapshot().into_frame();
+    let devices = keys.take_devices();
+    assert!(devices.binding_change.is_some());
+    engine
+        .step_with_device_input(&mut runtime, &input, None, &devices)
+        .unwrap();
+    assert_eq!(shown(&runtime), "K");
+}
+
+#[test]
+fn a_localized_prompt_keeps_its_place_and_follows_the_language() {
+    let update = r#"if h.frame() == 2 then h.locale.set("de") end"#;
+    let scene = with_text(scene(update), "authored", "hint");
+    let table = "key,en,de\nhint,Press {action:jump},{action:jump} dr\u{fc}cken\n\
+        input.key.space,,Leertaste\n";
+    let table = rot_scene::localization::StringTable::parse(table).unwrap();
+    let session = SceneSession::new(Vec::new(), "device".into())
+        .with_string_table(Arc::new(table))
+        .with_gamepad_labels(GamepadLabels::Nintendo);
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component_with_session(&scene, 0, true, session)
+        .unwrap();
+    let mut step = |frame: &ActionFrame| {
+        engine.step_with_input(&mut runtime, frame).unwrap();
+        shown(&runtime)
+    };
+    let idle = ActionFrame::default();
+    assert_eq!(step(&idle), "Press Space");
+    assert_eq!(
+        step(&idle),
+        "Leertaste dr\u{fc}cken",
+        "the tick that sets it"
+    );
+    assert_eq!(step(&gamepad()), "B dr\u{fc}cken");
+}
+
+#[test]
+fn a_formatted_string_passes_the_place_through() {
+    let scene = scene(
+        r#"h.locale.add("en", {hint = "{count} left: {action:jump}"})
+      h.locale.set("en")
+      assert(h.locale.format("hint", {count = 2}) == "2 left: {action:jump}")"#,
+    );
+    let (mut engine, mut runtime) = start(&scene);
+    engine
+        .step_with_input(&mut runtime, &ActionFrame::default())
+        .unwrap();
+    assert!(runtime.take_script_logs().is_empty(), "no problem reported");
+}

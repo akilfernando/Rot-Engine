@@ -5,6 +5,8 @@
 //! is the number. A place with a style writes a number for the language:
 //! `{score, number}`, `{share, percent}` or `{left, duration}` (see
 //! [`super::number`]); a plain place writes it as Rust's `{}` does.
+//! `{action:jump}` is the Text's own place for a prompt (see
+//! [`crate::game_ui::prompt`]) and passes through as written.
 //! `\{`, `\}`, `\#` and `\\` write the character itself.
 //! Strings are creator and translator input: a malformed string is shown as
 //! written with one problem, a place with no value is shown as written, and
@@ -105,6 +107,17 @@ pub fn check(template: &str) -> Result<(), String> {
 /// Fill a string's places, choosing plural forms by `language`'s rules. A
 /// malformed string comes back as written.
 pub fn format<'a>(template: &'a str, values: &FormatValues, language: &str) -> Formatted<'a> {
+    format_with(template, values, language, &|_| None)
+}
+
+/// [`format`] for a Text, whose `prompts` give what an `{action:jump}` place
+/// shows; `None` leaves the place as written.
+pub(crate) fn format_with<'a>(
+    template: &'a str,
+    values: &FormatValues,
+    language: &str,
+    prompts: &dyn Fn(&str) -> Option<String>,
+) -> Formatted<'a> {
     if !template.contains(['{', '}', '\\']) {
         return Formatted {
             text: Cow::Borrowed(template),
@@ -122,7 +135,10 @@ pub fn format<'a>(template: &'a str, values: &FormatValues, language: &str) -> F
     };
     let mut out = Output {
         language,
-        ..Output::default()
+        prompts,
+        text: String::new(),
+        problems: Vec::new(),
+        truncated: false,
     };
     out.parts(&parts, values, None);
     let Output {
@@ -158,6 +174,8 @@ pub(super) enum Selector {
 pub(super) enum Part<'a> {
     Text(Cow<'a, str>),
     Value(&'a str),
+    /// `{action:jump}`, by its action ID.
+    Action(&'a str),
     /// `{name, number}` and the other styles.
     Styled {
         name: &'a str,
@@ -171,9 +189,9 @@ pub(super) enum Part<'a> {
     },
 }
 
-#[derive(Default)]
 struct Output<'l> {
     language: &'l str,
+    prompts: &'l dyn Fn(&str) -> Option<String>,
     text: String,
     problems: Vec<String>,
     truncated: bool,
@@ -202,6 +220,10 @@ impl Output<'_> {
             match part {
                 Part::Text(text) => self.push(text),
                 Part::Number => self.push(number.unwrap_or("#")),
+                Part::Action(action) => match (self.prompts)(action) {
+                    Some(prompt) => self.push(&prompt),
+                    None => self.push(&format!("{{action:{action}}}")),
+                },
                 Part::Value(name) => match values.get(*name) {
                     Some(value) => {
                         let mut text = String::new();
@@ -382,8 +404,15 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `{name}`, `{name, style}` or `{name, plural, forms}`.
+    /// `{name}`, `{name, style}`, `{name, plural, forms}` or `{action:id}`.
     fn place(&mut self, depth: usize) -> Result<Part<'a>, String> {
+        let source = self.source;
+        if let Some((action, length)) =
+            crate::game_ui::prompt::action_place(&source[self.position..])
+        {
+            self.position += length;
+            return Ok(Part::Action(action));
+        }
         self.bump();
         self.skip_spaces();
         let name = self.word(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');

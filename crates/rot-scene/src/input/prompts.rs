@@ -29,16 +29,6 @@ impl GamepadLabels {
         *self == Self::default()
     }
 
-    /// The name of this set in Project Settings.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Neutral => "Neutral",
-            Self::Xbox => "Xbox",
-            Self::PlayStation => "PlayStation",
-            Self::Nintendo => "Nintendo",
-        }
-    }
-
     /// The Xbox, PlayStation and Nintendo names, in that order.
     fn pick(self, neutral: &'static str, names: [&'static str; 3]) -> &'static str {
         match self {

@@ -467,6 +467,7 @@ impl SceneDrawFrame {
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         });
         self
     }
@@ -493,6 +494,15 @@ impl SceneDrawFrame {
             }
             if !Arc::ptr_eq(&ui.language, language) {
                 ui.language = Arc::clone(language);
+            }
+        }
+    }
+
+    /// Give the frame's Canvas what its `{action:jump}` places show.
+    pub fn set_ui_prompts(&mut self, prompts: &Arc<crate::input::ActionPrompts>) {
+        if let Some(ui) = &mut self.ui {
+            if !Arc::ptr_eq(&ui.prompts, prompts) {
+                ui.prompts = Arc::clone(prompts);
             }
         }
     }

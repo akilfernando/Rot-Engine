@@ -20,14 +20,23 @@ pub(super) struct InputProfile {
     pub input: InputSettings,
 }
 
+fn label_set(labels: GamepadLabels) -> Text {
+    match labels {
+        GamepadLabels::Neutral => Text::GamepadLabelsNeutral,
+        GamepadLabels::Xbox => Text::GamepadLabelsXbox,
+        GamepadLabels::PlayStation => Text::GamepadLabelsPlayStation,
+        GamepadLabels::Nintendo => Text::GamepadLabelsNintendo,
+    }
+}
+
 /// The names prompts use for gamepad buttons.
 fn gamepad_labels(ui: &mut egui::Ui, labels: &mut GamepadLabels) {
     ui_kit::property_row_with_label(ui, Text::GamepadLabels.plain(), |ui, label| {
         let response = egui::ComboBox::from_id_salt("gamepad-labels")
-            .selected_text(labels.label())
+            .selected_text(label_set(*labels).plain())
             .show_ui(ui, |ui| {
                 for choice in GamepadLabels::ALL {
-                    ui.selectable_value(labels, choice, choice.label());
+                    ui.selectable_value(labels, choice, label_set(choice).plain());
                 }
             })
             .response

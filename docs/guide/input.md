@@ -15,6 +15,8 @@ The project's actions, saved in its `.rot-project.json`, are `move` (a 2D Axis o
 stick), `jump` (Space or South), `dash` (E or West, a Hold of half a
 second) and `confirm` (Space or Enter, for a menu). `walker.lua` in the
 sample reads them. Open **Edit → Input Actions…** to see how each is set up.
+The line at the bottom of its Game view names the controls of the device in
+use, with no script.
 
 ## Add an action and bind controls
 
@@ -184,6 +186,51 @@ The sample's `walker.lua` calls `host.use_only_control_set("walk")` on its
 first update and `"menu"` when the player presses M, so the Space that
 closes the menu is not a jump.
 
+## Show the control for the device in use
+
+Type `{action:jump}` in a Canvas **Text** to show what the player presses for
+`jump`. `Press {action:jump} to jump` reads `Press Space to jump` on the
+keyboard and mouse and `Press South to jump` on a gamepad, and changes in the
+frame the player switches. The [Build game UI](ui.md#show-the-button-to-press)
+page has the details, and the Input Modes sample has a line of them.
+
+The device in use starts as the keyboard and mouse. It changes to:
+
+- the gamepad, when the player presses any button of the first gamepad, or
+  pushes a stick or trigger past **Gamepad Dead Zone** (never less than 0.15);
+- the keyboard and mouse, when they press any key or mouse button, move the
+  mouse 24 pixels within half a second, or turn the wheel half a notch.
+
+Connecting a gamepad, a stick that drifts inside the dead zone and a bumped
+mouse change nothing.
+
+**Gamepad Labels**, under **Gamepad Dead Zone** at the top of the **Input
+Actions** page, chooses how gamepad buttons are named: **Neutral** (South,
+Left Shoulder), **Xbox** (A, LB), **PlayStation** (Cross, L1) or **Nintendo**
+(B, L). Names go by the button's position. It is one choice for the project,
+is included in builds, and does not follow the gamepad that is plugged in.
+The Lua reference lists [every name](../LUA-API.md#prompt-names).
+
+To translate a name, add a string for it in **Localization**, such as
+`input.key.space` or `input.gamepad.south`.
+
+A script reads the device with `host.input_device()`, which returns
+`"keyboard"` or `"gamepad"`, reads a prompt with `host.binding_prompt("jump")`,
+and can act on a switch:
+
+```lua
+return {
+  on_input_device_changed = function(transform, properties, device, host)
+    host.set_cursor_visible(device == "keyboard")
+  end,
+}
+```
+
+The device is part of each tick's recorded input, so a Play Check replays the
+same switches. In a game for several gamepads it is that of the player with
+the keyboard, the mouse and the first gamepad; `host.input_device(2)` tells
+whether anyone holds slot 2.
+
 ## Show a binding and let the player rebind
 
 `host.bindings(action)` returns the current sources, and
@@ -258,8 +305,9 @@ connecting an app.
   on a real controller.
 - Response curves are not available; Invert, Scale and Dead Zone are the
   only shaping.
-- `host.binding_names` gives text only: there are no icons, and no prompts
-  that change when the player changes device.
+- Prompts and `host.binding_names` give names only: there are no pictures of
+  buttons. Rot does not detect the make of a gamepad. Nobody has yet switched
+  between a real keyboard and a real gamepad to watch a prompt change.
 - Touch input is not supported.
 - The Input Actions list does not show an action's interaction or processors;
   open **Edit** to see them.

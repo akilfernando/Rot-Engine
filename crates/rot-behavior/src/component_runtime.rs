@@ -810,7 +810,7 @@ mod component_animation_events;
 #[path = "component_commands.rs"]
 pub(crate) mod component_commands;
 #[path = "component_input_device.rs"]
-mod component_input_device;
+pub(crate) mod component_input_device;
 #[path = "component_net_messages.rs"]
 mod component_net_messages;
 #[path = "component_object_loads.rs"]
@@ -2691,9 +2691,7 @@ impl Engine {
         runtime
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
-        runtime
-            .draw_frame
-            .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.publish_ui_text();
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
@@ -3244,9 +3242,7 @@ impl Engine {
         runtime
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
-        runtime
-            .draw_frame
-            .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.publish_ui_text();
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         if let Some(commit_revision) = next_effect_commit {
             let commands = runtime.source_audio.commit(
@@ -3275,9 +3271,7 @@ impl Engine {
         }
         runtime.scene_flow.commit(scene_writes);
         // A language set in this pass shows in the frame it produced.
-        runtime
-            .draw_frame
-            .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.publish_ui_text();
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         globals.commit(staged_globals);
         Ok(true)
@@ -4282,9 +4276,7 @@ impl Engine {
             runtime
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
-            runtime
-                .draw_frame
-                .set_ui_strings(runtime.scene_flow.ui_strings());
+            runtime.publish_ui_text();
             runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         }
         // A kept source whose clip this scene lacks stops, with a warning.
@@ -4359,6 +4351,8 @@ impl Engine {
         settle_calls(runtime, calls, result.is_err());
         if result.is_ok() {
             runtime.scene_flow.set_input_device(device);
+            // A switch or a rebinding shows in the frame it was made in.
+            runtime.publish_ui_text();
             self.collect_carried(runtime);
         }
         result
@@ -6603,9 +6597,7 @@ impl Engine {
             runtime.scene_flow.net.push(sends);
         }
         // A language set in this pass shows in the frame it produced.
-        runtime
-            .draw_frame
-            .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.publish_ui_text();
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         if let Some(globals) = globals {
             globals.commit(staged_globals);

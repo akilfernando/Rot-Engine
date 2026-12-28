@@ -485,3 +485,43 @@ fn a_rich_size_and_a_wrapped_height_are_measured_as_drawn() {
     assert_eq!(height(2, &mut painter), 1);
     assert!(height(40, &mut painter) > 3);
 }
+
+/// `{action:jump}` in a Text the painter draws and fits: a longer name
+/// widens the box in the very pass that shows it.
+#[test]
+fn a_prompt_is_drawn_and_its_box_fits_it_in_the_same_pass() {
+    use rot_scene::input::{ActionPrompts, GamepadLabels, InputDevice, SessionBindings};
+    let frame = frame_with(UiText {
+        text: "<b>{action:jump}</b> to jump".into(),
+        rich_text: true,
+        fit_width: true,
+        wrap: false,
+        ..UiText::default()
+    });
+    let actions = serde_json::json!({"jump": {"kind": {"type": "button", "keys": ["j"],
+        "gamepad_buttons": ["left_shoulder"]}}});
+    let bindings = SessionBindings::new(serde_json::from_value(actions).unwrap());
+    let ctx = egui::Context::default();
+    let mut painter = GameUiPainter::default();
+    let mut ui = frame.ui().unwrap().clone();
+    let mut shown = |device| {
+        let labels = GamepadLabels::PlayStation;
+        ui.prompts = Arc::new(ActionPrompts::new(&bindings, device, labels, &|_| {
+            // A name with brackets is a name, not a tag.
+            (device == InputDevice::Gamepad).then(|| "<L1 button>".to_owned())
+        }));
+        let (output, fitted) = paint(&ctx, &mut painter, &ui, frame.ui_fit());
+        let galley = &galleys(&output)[0];
+        let width = label_rect(&fitted.unwrap()).size()[0];
+        assert!((width - galley.size().x).abs() < 0.01, "{width}");
+        (galley.text().to_owned(), width)
+    };
+    let (key, narrow) = shown(InputDevice::Keyboard);
+    let (pad, wide) = shown(InputDevice::Gamepad);
+    assert_eq!(
+        (key.as_str(), pad.as_str()),
+        ("J to jump", "<L1 button> to jump")
+    );
+    assert!(wide > narrow, "{narrow} {wide}");
+    assert_eq!(shown(InputDevice::Keyboard), (key, narrow));
+}
