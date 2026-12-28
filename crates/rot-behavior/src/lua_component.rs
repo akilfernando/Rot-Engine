@@ -93,6 +93,9 @@ pub(super) struct ComponentEngineCache {
     assert_fn: Function,
     error_fn: Function,
     pcall_fn: Function,
+    /// `on[1]` is true while a script profile capture runs: `host.profile`
+    /// reads it and does nothing else while it is false.
+    profile_on: Table,
     /// Script file paths by source id, for the messages `pcall` returns.
     pub(super) chunk_paths: Rc<RefCell<HashMap<String, String>>>,
     k_math: LuaString,
@@ -357,6 +360,8 @@ impl ComponentEngineCache {
             .call((co_yield, globals.raw_get::<Function>("type")?))?;
 
         let empty_props = read_only_table(lua, &lua.create_table()?)?;
+        let profile_on = lua.create_table()?;
+        let profile = read_only_table(lua, &crate::script_markers::namespace(lua, &profile_on)?)?;
         let host_tables = [
             build_host_table(
                 lua,
@@ -365,6 +370,7 @@ impl ComponentEngineCache {
                 &wait_fn,
                 &wait_frames_fn,
                 &wait_unscaled_fn,
+                &profile,
             )?,
             build_host_table(
                 lua,
@@ -373,6 +379,7 @@ impl ComponentEngineCache {
                 &wait_fn,
                 &wait_frames_fn,
                 &wait_unscaled_fn,
+                &profile,
             )?,
             build_host_table(
                 lua,
@@ -381,6 +388,7 @@ impl ComponentEngineCache {
                 &wait_fn,
                 &wait_frames_fn,
                 &wait_unscaled_fn,
+                &profile,
             )?,
             build_host_table(
                 lua,
@@ -389,6 +397,7 @@ impl ComponentEngineCache {
                 &wait_fn,
                 &wait_frames_fn,
                 &wait_unscaled_fn,
+                &profile,
             )?,
         ];
 
@@ -432,6 +441,7 @@ impl ComponentEngineCache {
             error_fn: globals.raw_get("error")?,
             chunk_paths: guard.paths.clone(),
             pcall_fn: crate::lua_pcall::create(lua, guard)?,
+            profile_on,
             k_math: lua.create_string("math")?,
             k_table: lua.create_string("table")?,
             k_string: lua.create_string("string")?,
@@ -453,6 +463,12 @@ impl ComponentEngineCache {
             batch_runner,
             transform_scratch: TransformScratch::new(lua)?,
         })
+    }
+
+    /// Whether `host.profile` times markers: on while a capture runs.
+    pub(super) fn set_profiling(&self, on: bool) {
+        // A write to an existing table slot fails only out of memory.
+        let _ = self.profile_on.raw_set(1, on);
     }
 
     pub(super) fn seed_random(&self) -> mlua::Result<()> {
@@ -514,8 +530,10 @@ fn build_host_table(
     wait_fn: &Function,
     wait_frames_fn: &Function,
     wait_unscaled_fn: &Function,
+    profile: &Table,
 ) -> mlua::Result<Table> {
     let host = lua.create_table()?;
+    host.raw_set("profile", profile)?;
     host.raw_set(
         "button",
         lua.create_function(|lua, id: LuaString| {
@@ -1666,12 +1684,17 @@ impl BatchState {
                 })?,
         )?;
         proxy.set_metatable(Some(meta))?;
-        capture.start_batch(self.count);
+        capture.start_batch(self.count, owners.as_deref().unwrap_or_default());
         let result = self.run_with_state(engine, dt, &proxy);
         capture.finish_batch(
             result.is_err() || engine.failure.get().is_some(),
             owners.as_deref().unwrap_or_default(),
         );
+        if let Some(&slot) = self.slot_index_vec.first() {
+            if let Ok(snapshot) = current_callback(&engine.lua) {
+                snapshot.log_profile_warning(Some(slot));
+            }
+        }
         result
     }
 
@@ -3277,6 +3300,26 @@ impl CallbackSnapshot {
 
     fn active_slot(&self) -> &SlotMeta {
         &self.lookup.slots[self.active_slot_index()]
+    }
+
+    /// Show a waiting `host.profile` warning as the script at `slot`'s, or
+    /// the running script's. Only a profiled callback has one.
+    pub(super) fn log_profile_warning(&self, slot: Option<usize>) {
+        let Some(message) = self.capture.as_ref().and_then(|c| c.take_warning()) else {
+            return;
+        };
+        let meta = &self.lookup.slots[slot.unwrap_or_else(|| self.active_slot_index())];
+        let mut logs = self.logs.borrow_mut();
+        if logs.len() < MAX_LOGS_PER_TICK {
+            logs.push(ScriptLog {
+                binding_id: meta.component_id.clone(),
+                object_id: meta.owner_id.clone(),
+                level: ScriptLogLevel::Warning,
+                message,
+                location: None,
+            });
+            self.logs_dirty.set(true);
+        }
     }
 
     pub(super) fn active_binding_id(&self) -> &str {

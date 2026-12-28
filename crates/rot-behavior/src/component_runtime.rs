@@ -3311,6 +3311,7 @@ impl Engine {
         if !session.is_scene_change() {
             // A new Play session, not a scene change: warn afresh.
             self.debug_warned = Rc::default();
+            self.script_profile.new_session();
         }
         let mut scene_flow = super::scene_flow::SceneFlow::new(session);
         scene_flow.seed_kept(scene);

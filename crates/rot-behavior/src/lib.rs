@@ -130,6 +130,7 @@ pub use sandbox_names::sandbox_globals;
 mod lua_window;
 pub mod net;
 mod save_settings;
+mod script_markers;
 pub mod script_profile;
 mod script_properties;
 pub mod system_profile;
@@ -2742,6 +2743,8 @@ mod save_objects_tests;
 mod scene_load_tests;
 #[cfg(test)]
 mod script_group_tests;
+#[cfg(test)]
+mod script_marker_tests;
 #[cfg(test)]
 mod source_fade_tests;
 #[cfg(test)]

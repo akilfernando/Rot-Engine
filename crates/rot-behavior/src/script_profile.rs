@@ -142,8 +142,35 @@ pub struct Report {
     pub rows: Vec<Row>,
     pub other: Totals,
     pub detail_limited: bool,
+    /// Named marker rows (`host.profile`), each under the callback that ran
+    /// it; a nested marker follows its parent and names it by index.
+    pub markers: Vec<MarkerRow>,
     /// Each Play tick the operation ran, with its systems' spans.
     pub ticks: Vec<crate::system_profile::Tick>,
+}
+
+/// A named marker's time under one callback, from `host.profile`.
+#[derive(Clone, Debug)]
+pub struct MarkerRow {
+    pub source_id: String,
+    pub origin: Option<String>,
+    pub callback: Callback,
+    pub event: Option<String>,
+    pub name: String,
+    /// The marker it ran inside, as an index into [`Report::markers`].
+    pub parent: Option<usize>,
+    /// Whole time inside the marker, nested markers included, and calls.
+    pub totals: Totals,
+    /// The longest single call.
+    pub worst: Duration,
+}
+
+/// What a callback interval's markers are counted under.
+#[derive(Clone, Debug)]
+enum Context {
+    Sparse(Key),
+    /// A batched `on_update` slot's source group.
+    Batch(usize),
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -202,6 +229,9 @@ pub(super) struct BatchOwner {
 struct Interval {
     start: Instant,
     children: Duration,
+    callback: Callback,
+    /// Its markers' context, or `u32::MAX` while it has none yet.
+    context: u32,
 }
 
 #[derive(Default)]
@@ -216,20 +246,56 @@ struct Attempt {
     project: Option<Rc<RefCell<crate::lua_modules::ProjectModules>>>,
     hashes: HashMap<String, String>,
     spans: crate::system_profile::Spans,
+    markers: crate::script_markers::Markers,
+    contexts: Vec<Context>,
+    context_index: HashMap<Key, u32>,
+    /// Each batched slot's source group, for its markers.
+    batch_slot_group: Vec<usize>,
+    batch_contexts: HashMap<usize, u32>,
 }
 
 #[derive(Clone, Default)]
 pub(super) struct Capture(Rc<RefCell<Attempt>>);
 
 impl Attempt {
-    fn push(&mut self, start: Instant) {
+    fn push(&mut self, start: Instant, callback: Callback, context: u32) {
         self.stack.push(Interval {
             start,
             children: Duration::ZERO,
+            callback,
+            context,
         });
     }
 
+    fn context_of(&mut self, key: &Key) -> u32 {
+        if let Some(&context) = self.context_index.get(key) {
+            return context;
+        }
+        let context = self.contexts.len() as u32;
+        self.contexts.push(Context::Sparse(key.clone()));
+        self.context_index.insert(key.clone(), context);
+        context
+    }
+
+    fn batch_context(&mut self, slot: usize) -> u32 {
+        let Some(&group) = self.batch_slot_group.get(slot) else {
+            return u32::MAX;
+        };
+        if let Some(&context) = self.batch_contexts.get(&group) {
+            return context;
+        }
+        let context = self.contexts.len() as u32;
+        self.contexts.push(Context::Batch(group));
+        self.batch_contexts.insert(group, context);
+        context
+    }
+
     fn pop(&mut self, end: Instant, failed: bool) -> Totals {
+        let level = self.stack.len();
+        if let Some(top) = self.stack.last() {
+            let callback = top.callback.name();
+            self.markers.end_interval(level, end, callback);
+        }
         let interval = self.stack.pop().expect("matching profiler callback");
         let elapsed = end.saturating_duration_since(interval.start);
         if let Some(parent) = self.stack.last_mut() {
@@ -317,8 +383,12 @@ impl Capture {
         }
         source
     }
-    pub(super) fn start_batch(&self, size: usize) {
+    pub(super) fn start_batch(&self, size: usize, owners: &[BatchOwner]) {
         let mut attempt = self.0.borrow_mut();
+        attempt.batch_slot_group.clear();
+        attempt
+            .batch_slot_group
+            .extend(owners.iter().map(|owner| owner.group));
         attempt
             .batch
             .resize(size.min(MAX_DETAIL), Totals::default());
@@ -329,7 +399,8 @@ impl Capture {
         let now = Instant::now();
         let mut attempt = self.0.borrow_mut();
         attempt.end_batch(now, false);
-        attempt.push(now);
+        let context = attempt.batch_context(index);
+        attempt.push(now, Callback::Update, context);
         attempt.batch_index = Some(index);
     }
 
@@ -363,25 +434,57 @@ impl Capture {
         event: Option<&str>,
         run: impl FnOnce() -> Result<T, E>,
     ) -> Result<T, E> {
-        self.0.borrow_mut().push(Instant::now());
+        let key = Key {
+            source,
+            callback,
+            event: event.map(str::to_owned),
+        };
+        {
+            let mut attempt = self.0.borrow_mut();
+            let context = attempt.context_of(&key);
+            attempt.push(Instant::now(), callback, context);
+        }
         let result = run();
         let end = Instant::now();
         let mut attempt = self.0.borrow_mut();
         let totals = attempt.pop(end, result.is_err());
-        attempt.add_detail(
-            Key {
-                source,
-                callback,
-                event: event.map(str::to_owned),
-            },
-            owner,
-            totals,
-        );
+        attempt.add_detail(key, owner, totals);
         result
+    }
+
+    /// `host.profile` opened a marker in the running callback.
+    pub(super) fn open_marker(&self, name: Option<&str>) {
+        let now = Instant::now();
+        let mut attempt = self.0.borrow_mut();
+        let attempt = &mut *attempt;
+        if let Some(top) = attempt.stack.last() {
+            attempt
+                .markers
+                .open(name, attempt.stack.len(), top.context, now);
+        }
+    }
+
+    /// `host.profile` closed the running callback's innermost marker.
+    pub(super) fn close_marker(&self) {
+        let now = Instant::now();
+        let mut attempt = self.0.borrow_mut();
+        let level = attempt.stack.len();
+        attempt.markers.close(level, now);
+    }
+
+    /// A marker warning waiting to be shown, taken once.
+    pub(super) fn take_warning(&self) -> Option<String> {
+        self.0.borrow_mut().markers.warning.take()
+    }
+
+    /// Start a new Play session: marker names and warnings afresh.
+    pub(super) fn new_session(&self) {
+        self.0.borrow_mut().markers.new_session();
     }
 
     fn report(&self) -> Report {
         let mut attempt = self.0.borrow_mut();
+        let markers = attempt.marker_rows();
         let mut groups: HashMap<Key, Group> = HashMap::new();
         for ((key, owner), totals) in attempt.sparse.drain() {
             let group = groups.entry(key).or_default();
@@ -444,7 +547,8 @@ impl Capture {
             totals: attempt.total,
             rows,
             other,
-            detail_limited: attempt.detail_limited,
+            detail_limited: attempt.detail_limited || markers.1,
+            markers: markers.0,
             ticks: std::mem::take(&mut attempt.spans.ticks),
         };
         attempt.spans = Default::default();
@@ -457,6 +561,63 @@ impl Capture {
 }
 
 impl Attempt {
+    /// The report's marker rows in tree order, each parent before its
+    /// children and siblings slowest first, and whether rows were lost.
+    fn marker_rows(&mut self) -> (Vec<MarkerRow>, bool) {
+        let (rows, limited) = self.markers.take_rows();
+        let contexts = std::mem::take(&mut self.contexts);
+        self.context_index.clear();
+        self.batch_contexts.clear();
+        if rows.is_empty() {
+            return (Vec::new(), limited);
+        }
+        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (index, row) in rows.iter().enumerate() {
+            children
+                .entry(row.key.parent)
+                .or_default()
+                .push(index as u32);
+        }
+        for list in children.values_mut() {
+            list.sort_by(|a, b| {
+                let (a, b) = (&rows[*a as usize], &rows[*b as usize]);
+                (a.key.context, b.totals.time).cmp(&(b.key.context, a.totals.time))
+            });
+        }
+        let mut out = Vec::with_capacity(rows.len());
+        // (row, parent index in out)
+        let mut stack: Vec<(u32, Option<usize>)> = children
+            .get(&u32::MAX)
+            .map(|roots| roots.iter().rev().map(|&row| (row, None)).collect())
+            .unwrap_or_default();
+        while let Some((index, parent)) = stack.pop() {
+            let row = &rows[index as usize];
+            let (source, callback, event) = match contexts.get(row.key.context as usize) {
+                Some(Context::Sparse(key)) => (key.source.clone(), key.callback, key.event.clone()),
+                Some(Context::Batch(group)) => match self.batch_groups.get(*group) {
+                    Some((source, _)) => ((**source).clone(), Callback::Update, None),
+                    None => continue,
+                },
+                None => continue,
+            };
+            let at = out.len();
+            out.push(MarkerRow {
+                source_id: source.id,
+                origin: source.origin,
+                callback,
+                event,
+                name: self.markers.name(row.key.name).to_owned(),
+                parent,
+                totals: row.totals,
+                worst: row.worst,
+            });
+            if let Some(list) = children.get(&index) {
+                stack.extend(list.iter().rev().map(|&child| (child, Some(at))));
+            }
+        }
+        (out, limited)
+    }
+
     fn add_detail(&mut self, key: Key, owner: Owner, totals: Totals) {
         if self.sparse.len() < MAX_DETAIL || self.sparse.contains_key(&(key.clone(), owner.clone()))
         {
@@ -480,11 +641,13 @@ impl Engine {
         debug_assert!(!self.script_profile_active);
         self.script_profile.begin(&self.project_modules);
         self.script_profile_active = true;
+        self.component_cache.set_profiling(true);
     }
 
     pub fn finish_script_profile(&mut self) -> Report {
         debug_assert!(self.script_profile_active);
         self.script_profile_active = false;
+        self.component_cache.set_profiling(false);
         self.script_profile.report()
     }
 
@@ -555,7 +718,7 @@ impl lua_component::CallbackSnapshot {
             line: None,
             hash: None,
         });
-        capture.call(
+        let result = capture.call(
             source,
             Owner {
                 binding_id: meta.component_id.clone(),
@@ -564,7 +727,9 @@ impl lua_component::CallbackSnapshot {
             Callback::Coroutine,
             None,
             run,
-        )
+        );
+        self.log_profile_warning(Some(slot));
+        result
     }
 
     pub(super) fn profile<T, E>(
@@ -580,7 +745,7 @@ impl lua_component::CallbackSnapshot {
             return run();
         };
         let meta = &self.lookup.slots[slot];
-        capture.call(
+        let result = capture.call(
             capture.source(&meta.source_id, hash, function, Some(&self.lookup.scene)),
             Owner {
                 binding_id: meta.component_id.clone(),
@@ -589,7 +754,9 @@ impl lua_component::CallbackSnapshot {
             callback,
             event,
             run,
-        )
+        );
+        self.log_profile_warning(Some(slot));
+        result
     }
 }
 
@@ -602,9 +769,9 @@ mod tests {
         let base = Instant::now();
         let at = |ms| base + Duration::from_millis(ms);
         let mut attempt = Attempt::default();
-        attempt.push(at(0));
-        attempt.push(at(1));
-        attempt.push(at(2));
+        for ms in 0..3 {
+            attempt.push(at(ms), Callback::Update, u32::MAX);
+        }
         let c = attempt.pop(at(5), true);
         let b = attempt.pop(at(8), false);
         let a = attempt.pop(at(10), false);
@@ -636,7 +803,7 @@ mod tests {
                 },
             })
             .collect();
-        capture.start_batch(owners.len());
+        capture.start_batch(owners.len(), &owners);
         {
             let mut attempt = capture.0.borrow_mut();
             for i in 0..owners.len() {
