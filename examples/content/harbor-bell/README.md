@@ -17,6 +17,15 @@ over a metre outside, so the footsteps ring while the Walker is indoors.
 The five new sounds are rendered by the Music Composer from the scores in
 [Music](Music).
 
+**Motorboat** crosses the harbour at 15 m/s behind the pier
+([Boat.lua](Assets/Boat.lua)) and starts again from the far side. Its
+engine ([Motor](Assets/Motor.wav)) has a **Doppler** of 2, so it sounds
+higher as it comes toward the Walker and lower as it goes away; the jump
+back to the start makes no chirp. **Radio** plays
+[Radio](Assets/Radio.wav) from beyond **Sea Wall** with an **Occlusion** of
+1: quiet and dull while the wall is between it and the Walker, and clear
+once the Walker passes the end of the wall on its way to the boathouse.
+
 In **Edit → Project Settings → Audio**, **Music** has an EQ that lowers its
 lows by 4 dB below 200 Hz and lifts its highs by 3 dB above 5000 Hz, and
 **Master** has a compressor (threshold -20 dB, ratio 3, 2 dB makeup) that

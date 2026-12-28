@@ -18,6 +18,10 @@ through buses you set up for the project.
    **Clips** and varies each step's pitch and volume. When it walks in,
    the pier music crossfades into the boathouse music, and the
    **Audio Reverb Zone** on **Boathouse** makes the footsteps ring.
+5. Listen to **Motorboat** as it crosses the harbour: its engine is higher
+   while it comes toward the Walker and lower as it goes away. **Radio**
+   sits behind **Sea Wall**, so it sounds quiet and dull until the Walker
+   passes the end of the wall, about a metre past the bell.
 
 ## Import a sound
 
