@@ -22,7 +22,7 @@
         "enabled": true,
         "parent": null,
         "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
-        "components": [{"id": "cue-component", "enabled": true, "type": "audio_source", "clip": "harbor-bell-cue", "play_on_start": true, "spatial_blend": 0.0, "volume": 0.9}]
+        "components": [{"id": "cue-component", "enabled": true, "type": "audio_source", "clip": "harbor-bell-cue", "bus": "voice", "play_on_start": true, "spatial_blend": 0.0, "volume": 0.9}, {"id": "cue-mix-script", "enabled": true, "type": "script", "source_kind": "asset", "binding": {"object_id": "cue", "source_id": "harbor-mix", "enabled": true, "properties": {}}}]
       },
       {
         "id": "sun",

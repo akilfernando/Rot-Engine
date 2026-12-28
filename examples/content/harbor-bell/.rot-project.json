@@ -1,4 +1,30 @@
 {
+  "actions": {
+    "switch_mix": {
+      "label": "Switch Mix",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "m"
+        ],
+        "gamepad_buttons": [
+          "north"
+        ]
+      }
+    },
+    "ring_bell": {
+      "label": "Ring Bell",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "b"
+        ],
+        "gamepad_buttons": [
+          "south"
+        ]
+      }
+    }
+  },
   "startup_scene": {
     "file": "harbor-bell.scene.json",
     "scene_id": "harbor-bell"
@@ -35,6 +61,13 @@
           "mid_octaves": 1.0,
           "high_hz": 5000.0,
           "high_db": 3.0
+        },
+        "duck": {
+          "listen_to": "voice",
+          "threshold_db": -30.0,
+          "amount_db": 9.0,
+          "attack_ms": 80.0,
+          "release_ms": 800.0
         }
       },
       {
@@ -46,6 +79,33 @@
         "id": "ui",
         "name": "UI",
         "volume": 1.0
+      },
+      {
+        "id": "voice",
+        "name": "Voice",
+        "volume": 1.0
+      }
+    ],
+    "snapshots": [
+      {
+        "name": "Calm",
+        "volumes": {
+          "master": 1.0,
+          "music": 0.6,
+          "sfx": 0.5,
+          "ui": 1.0,
+          "voice": 1.0
+        }
+      },
+      {
+        "name": "Lively",
+        "volumes": {
+          "master": 1.0,
+          "music": 1.0,
+          "sfx": 1.0,
+          "ui": 1.0,
+          "voice": 1.0
+        }
       }
     ]
   }

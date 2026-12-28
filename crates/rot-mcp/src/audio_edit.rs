@@ -1,9 +1,11 @@
-//! The effect actions of `project_audio_edit`, checked before the editor
-//! reads them: reverb and echo with their tuning, and a bus's equaliser and
-//! compressor. The ranges are the project file's.
+//! The effect and snapshot actions of `project_audio_edit`, checked before
+//! the editor reads them: reverb and echo with their tuning, a bus's
+//! equaliser, compressor and Duck, and the mixer's snapshots. The ranges
+//! are the project file's.
 use rot_scene::audio_mixer::{
     COMPRESSOR_ATTACK_RANGE, COMPRESSOR_MAKEUP_RANGE, COMPRESSOR_RATIO_RANGE,
-    COMPRESSOR_RELEASE_RANGE, COMPRESSOR_THRESHOLD_RANGE, ECHO_FEEDBACK_RANGE, ECHO_TIME_RANGE,
+    COMPRESSOR_RELEASE_RANGE, COMPRESSOR_THRESHOLD_RANGE, DUCK_AMOUNT_RANGE, DUCK_ATTACK_RANGE,
+    DUCK_RELEASE_RANGE, DUCK_THRESHOLD_RANGE, ECHO_FEEDBACK_RANGE, ECHO_TIME_RANGE,
     EQ_FREQUENCY_RANGE, EQ_GAIN_RANGE, EQ_WIDTH_RANGE, REVERB_TUNING_RANGE,
 };
 use serde_json::{json, Map, Value};
@@ -51,11 +53,53 @@ fn compressor() -> [Field; 5] {
     ]
 }
 
+fn duck() -> [Field; 4] {
+    [
+        ("threshold_db", DUCK_THRESHOLD_RANGE),
+        ("amount_db", DUCK_AMOUNT_RANGE),
+        ("attack_ms", DUCK_ATTACK_RANGE),
+        ("release_ms", DUCK_RELEASE_RANGE),
+    ]
+}
+
 pub(super) fn is_effect(action: Option<&str>) -> bool {
     matches!(
         action,
-        Some("set_reverb" | "set_echo" | "set_eq" | "set_compressor")
+        Some("set_reverb" | "set_echo" | "set_eq" | "set_compressor" | "set_duck")
     )
+}
+
+/// The snapshot actions, which name a snapshot instead of a bus.
+pub(super) fn is_snapshot(action: Option<&str>) -> bool {
+    matches!(
+        action,
+        Some("capture_snapshot" | "apply_snapshot" | "rename_snapshot" | "remove_snapshot")
+    )
+}
+
+fn snapshot_name(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|name| !name.trim().is_empty() && name.len() <= 128)
+}
+
+/// Whether a snapshot action has exactly its fields: `name`, and
+/// `new_name` to rename.
+pub(super) fn valid_snapshot(action: Option<&str>, edit: &Map<String, Value>) -> bool {
+    let rename = action == Some("rename_snapshot");
+    edit.len() == if rename { 3 } else { 2 }
+        && edit.get("name").is_some_and(snapshot_name)
+        && (!rename || edit.get("new_name").is_some_and(snapshot_name))
+}
+
+/// A Duck's fields: `listen_to`, a bus ID, and the ranged numbers.
+fn valid_duck(object: &Map<String, Value>) -> bool {
+    let listen_ok = object.get("listen_to").is_none_or(|id| {
+        id.as_str()
+            .is_some_and(|id| rot_scene::validate_id(id).is_ok())
+    });
+    listen_ok
+        && (object.keys().all(|key| key == "listen_to") || numbers(object, &duck(), &["listen_to"]))
 }
 
 /// Whether every given field is known and a number in its range, and at
@@ -83,6 +127,14 @@ pub(super) fn valid(action: Option<&str>, edit: &Map<String, Value>) -> bool {
     match action {
         Some("set_reverb") => numbers(edit, &reverb(), &fixed),
         Some("set_echo") => numbers(edit, &echo(), &fixed),
+        Some("set_duck") => {
+            edit.len() == 3
+                && match edit.get("duck") {
+                    Some(Value::Null) => true,
+                    Some(Value::Object(object)) => object.is_empty() || valid_duck(object),
+                    _ => false,
+                }
+        }
         Some(action @ ("set_eq" | "set_compressor")) => {
             let (key, fields): (&str, &[Field]) = if action == "set_eq" {
                 ("eq", &eq())
@@ -121,12 +173,25 @@ fn properties(fields: &[Field]) -> Value {
     )
 }
 
-/// The schemas of the effect actions, for `rot_tools` describe.
-pub(super) fn schemas(id: &Value) -> [Value; 4] {
+/// The schemas of the effect and snapshot actions, for `rot_tools`
+/// describe.
+pub(super) fn schemas(id: &Value) -> [Value; 9] {
     let object = |properties: Value| json!({"type":"object","properties":properties,"additionalProperties":false});
     let mut reverb_fields = properties(&reverb());
     reverb_fields["action"] = json!({"const":"set_reverb"});
     reverb_fields["bus_id"] = id.clone();
+    let mut duck_fields = properties(&duck());
+    duck_fields["listen_to"] = id.clone();
+    let name = json!({"type":"string","minLength":1,"maxLength":128});
+    let snapshot = |action: &str, rename: bool| {
+        let mut fields = json!({"action":{"const":action},"name":name});
+        let mut required = vec!["action", "name"];
+        if rename {
+            fields["new_name"] = name.clone();
+            required.push("new_name");
+        }
+        json!({"type":"object","properties":fields,"required":required,"additionalProperties":false})
+    };
     let mut echo_fields = properties(&echo());
     echo_fields["action"] = json!({"const":"set_echo"});
     echo_fields["bus_id"] = id.clone();
@@ -141,5 +206,13 @@ pub(super) fn schemas(id: &Value) -> [Value; 4] {
             "action":{"const":"set_compressor"},"bus_id":id,
             "compressor":{"oneOf":[{"type":"null"},object(properties(&compressor()))]}
         },"required":["action","bus_id","compressor"],"additionalProperties":false}),
+        json!({"type":"object","properties":{
+            "action":{"const":"set_duck"},"bus_id":id,
+            "duck":{"oneOf":[{"type":"null"},object(duck_fields)]}
+        },"required":["action","bus_id","duck"],"additionalProperties":false}),
+        snapshot("capture_snapshot", false),
+        snapshot("apply_snapshot", false),
+        snapshot("rename_snapshot", true),
+        snapshot("remove_snapshot", false),
     ]
 }

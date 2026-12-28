@@ -2941,6 +2941,13 @@ impl RuntimeUi {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn inject_audio_ducks(&self, ducks: std::collections::BTreeMap<String, f32>) {
+        if let Some(worker) = &self.worker {
+            worker.inject_audio_ducks(ducks);
+        }
+    }
+
     pub(super) fn set_audio_settings(
         &mut self,
         settings: rot_scene::audio_mixer::AudioMixerSettings,

@@ -307,8 +307,8 @@ Audio,Play a random variation of a sound each time,Audio Random Container,Sound 
 Audio,Fade music in and out or crossfade tracks,,"FadeIn, FadeOut",common,done,"fade_in, fade_out, fade_to, host.audio.crossfade and fade_bus, ramped per sample (P5B-151)"
 Audio,See and adjust all groups in a mixer panel,Audio Mixer window,,common,done,"Audio Mixer pane: fader, effects, Mute, Solo and a peak meter per bus (P5B-179); nobody has listened"
 Audio,Change reverb when the player enters an area,Audio Reverb Zone,Audio Volume,common,done,"Audio Reverb Zone: box or sphere with Bus, Reverb, Blend Distance, Priority (P5B-151)"
-Audio,Lower music while dialogue or effects play,Duck Volume,Sidechain compression,advanced,none,
-Audio,Switch whole mix settings at once,Audio Mixer Snapshots,Sound Mix,advanced,none,Follow-ups row (Audio)
+Audio,Lower music while dialogue or effects play,Duck Volume,Sidechain compression,advanced,done,A bus's Duck drops it while a listened bus is loud (P5B-249); never heard by a person; no ratio or knee
+Audio,Switch whole mix settings at once,Audio Mixer Snapshots,Sound Mix,advanced,done,Named snapshots of bus volumes and host.audio.set_snapshot (P5B-249); volumes only; no blend by weight
 Audio,Muffle sounds blocked by walls,,Occlusion (Sound Attenuation),advanced,none,
 Audio,Shift pitch for moving sources,Doppler Level,Doppler effect,advanced,none,
 Audio,Build sounds procedurally or schedule them on the beat,AudioSource.PlayScheduled,MetaSounds and Quartz,advanced,none,

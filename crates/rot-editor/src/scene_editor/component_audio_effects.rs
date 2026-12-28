@@ -1,13 +1,14 @@
 //! A bus's equaliser, compressor and reverb and echo tuning on the Audio
 //! page. Each control commits one edit, so each is one Undo step.
-use super::{AudioEdit, CompressorPatch, EqPatch, EFFECTS_INDENT};
+use super::{AudioEdit, CompressorPatch, DuckPatch, EqPatch, EFFECTS_INDENT};
 use crate::{scene_editor::component_field, strings::Text};
 use eframe::egui;
 use rot_scene::audio_mixer::{
-    AudioBus, BusCompressor, BusEq, COMPRESSOR_ATTACK_RANGE, COMPRESSOR_MAKEUP_RANGE,
+    AudioBus, BusCompressor, BusDuck, BusEq, COMPRESSOR_ATTACK_RANGE, COMPRESSOR_MAKEUP_RANGE,
     COMPRESSOR_RATIO_RANGE, COMPRESSOR_RELEASE_RANGE, COMPRESSOR_THRESHOLD_RANGE,
+    DUCK_AMOUNT_RANGE, DUCK_ATTACK_RANGE, DUCK_RELEASE_RANGE, DUCK_THRESHOLD_RANGE,
     ECHO_FEEDBACK_RANGE, ECHO_TIME_RANGE, EQ_FREQUENCY_RANGE, EQ_GAIN_RANGE, EQ_WIDTH_RANGE,
-    REVERB_TUNING_RANGE,
+    MASTER_BUS, REVERB_TUNING_RANGE,
 };
 
 /// One number field: its short label (if it shows one), the name a screen
@@ -300,6 +301,121 @@ pub(in crate::scene_editor) fn compressor_controls(
             edit = Some(AudioEdit::SetCompressor {
                 bus_id: bus.id.clone(),
                 compressor: Some(CompressorPatch::whole(compressor)),
+            });
+        }
+    });
+    edit
+}
+
+/// The bus this one ducks under, chosen from the others (not Master), and
+/// the Duck's settings while it has one. Each change is one edit.
+pub(in crate::scene_editor) fn duck_controls(
+    ui: &mut egui::Ui,
+    bus: &AudioBus,
+    buses: &[AudioBus],
+) -> Option<AudioEdit> {
+    if bus.id == MASTER_BUS {
+        return None;
+    }
+    let mut edit = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.add_space(EFFECTS_INDENT);
+        ui.label(Text::AudioDuck.plain())
+            .on_hover_text(Text::AudioDuckHelp.plain());
+        let current = bus.duck.as_ref().map(|duck| duck.listen_to.as_str());
+        let shown = current.map_or(Text::AudioDuckNone.plain(), |id| {
+            buses
+                .iter()
+                .find(|other| other.id == id)
+                .map_or(id, |other| other.name.as_str())
+        });
+        let mut chosen = current.map(str::to_owned);
+        let response = egui::ComboBox::from_id_salt("duck-under")
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut chosen, None, Text::AudioDuckNone.plain());
+                for other in buses
+                    .iter()
+                    .filter(|other| other.id != bus.id && other.id != MASTER_BUS)
+                {
+                    ui.selectable_value(&mut chosen, Some(other.id.clone()), &other.name);
+                }
+            })
+            .response;
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::ComboBox, true, Text::AudioDuck.plain())
+        });
+        response.on_hover_text(Text::AudioDuckHelp.plain());
+        if chosen.as_deref() != current {
+            edit = Some(AudioEdit::SetDuck {
+                bus_id: bus.id.clone(),
+                duck: chosen.map(|listen_to| {
+                    DuckPatch::whole(BusDuck {
+                        listen_to,
+                        ..bus.duck.clone().unwrap_or_else(|| BusDuck::under(""))
+                    })
+                }),
+            });
+        }
+        let Some(current) = &bus.duck else {
+            return;
+        };
+        let mut duck = current.clone();
+        let fields = [
+            (
+                Text::AudioThreshold,
+                Text::AudioDuckThresholdName,
+                Text::AudioDuckThresholdHelp,
+                &mut duck.threshold_db,
+                0.5,
+                DUCK_THRESHOLD_RANGE,
+                " dB",
+            ),
+            (
+                Text::AudioDuckAmount,
+                Text::AudioDuckAmountName,
+                Text::AudioDuckAmountHelp,
+                &mut duck.amount_db,
+                0.5,
+                DUCK_AMOUNT_RANGE,
+                " dB",
+            ),
+            (
+                Text::AudioAttack,
+                Text::AudioDuckAttackName,
+                Text::AudioDuckAttackHelp,
+                &mut duck.attack_ms,
+                5.0,
+                DUCK_ATTACK_RANGE,
+                " ms",
+            ),
+            (
+                Text::AudioRelease,
+                Text::AudioDuckReleaseName,
+                Text::AudioDuckReleaseHelp,
+                &mut duck.release_ms,
+                10.0,
+                DUCK_RELEASE_RANGE,
+                " ms",
+            ),
+        ];
+        for (label, name, help, value, step, range, suffix) in fields {
+            let field = Field {
+                label: Some(label),
+                name: name.plain(),
+                help,
+                step,
+                range,
+                suffix,
+            };
+            if let Some(typed) = number(ui, field, *value) {
+                *value = typed;
+            }
+        }
+        if &duck != current && edit.is_none() {
+            edit = Some(AudioEdit::SetDuck {
+                bus_id: bus.id.clone(),
+                duck: Some(DuckPatch::whole(duck)),
             });
         }
     });

@@ -1,23 +1,23 @@
 # Hands-on checklist
 
-This covers all 119 open rows of size `user` in
+This covers all 121 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (103 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (104 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 338 minutes of checks plus
+  grouped so each project is opened once. About 342 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
   [Rows the owner cannot fully finish alone](#rows-the-owner-cannot-fully-finish-alone-on-this-laptop).
-- **Decisions and supplies** (11 rows): a question only you can answer, or
+- **Decisions and supplies** (12 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
   section, [Decisions and things only you can supply](#decisions-and-things-only-you-can-supply).
 
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AG1, D6, T2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -206,6 +206,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: **This plays sound.** 1. Stopped, open **Edit → Project Settings… → Audio**. 2. Press **Play** and listen for 15 s with **Window → Audio Mixer** open. **Stop**. 3. Under **Master**, untick **Compressor**; under **Music**, untick **EQ**. **Play** and listen for 15 s again. **Stop**. 4. Under **SFX**, set **Reverb** to 0.40, then **Size** to 0.90. **Play** and listen to the bell. **Stop**. 5. Set **Echo** to 0.30 and **Time** to 500 ms. **Play** and listen to the bell. **Stop**. Press Ctrl+Z until the settings are back.
 - Works: With the compressor on, the bell does not jump out over the music and Master's strip shows a reduction bar when it rings. Without the EQ the music sounds fuller in the bass and duller on top. A larger **Size** makes the bell ring on for longer. The echo repeats about twice a second. Nothing clicks, pops or distorts.
 - Fault: No audible change from a setting, a harsh or pumping sound, a click when Play starts or a setting changes, or the reduction bar staying empty while the bell rings.
+
+### D6. Audio — Nobody has listened to a ducked bus or a snapshot change, in the editor or Harbor Bell (4 min)
+- Open: the copy. Needs an editor installed from main after P5B-249, and sound on.
+- Do: **This plays sound.** 1. Press **Play** and listen as the bell rings over the music. 2. Click in the Game view and press B to ring the bell again. 3. Press M, wait two seconds, and press M again. Press **Stop**. 4. Choose **Window → Audio Mixer**. In the **Snapshots** list choose **Apply** on each snapshot and watch the faders. 5. On the **Music** strip find **Duck**, raise how far it drops, and play again.
+- Works: The music dips under the bell without a click or a pump and comes back smoothly afterwards. M moves the whole mix between the two snapshots over about a second and a half. In Play the Music strip shows how far it is being held down. A larger drop is clearly quieter.
+- Fault: A click or a jump at the start or end of the dip, music that pumps with each bell stroke, a dip that comes back too soon or too late to sound natural, a snapshot change that jumps instead of fading, or Duck fields you cannot make sense of from their labels and tips.
 
 ## E. 2D platformer copy (`~/rot-hands-on/platformer-2d`, open `platformer.scene.json`)
 
@@ -789,4 +795,5 @@ decided by you.
 - **Assets and import — "The second FBX bind-matrix reading (Transform as the mesh's world matrix)"** (P5B-119). Supply: a skinned character FBX from Maya, 3ds Max or Mixamo (a Mixamo character download is one). Now: that reading is backed only by a file the tests write. Closes when such a file imports with its skin in place.
 - **Assets and import — "FBX curved keys: tangent slopes are read as value per second"** (P5B-123). Supply: an FBX animation with curved (not linear) keys, and one at a frame rate other than 30 fps, from a tool other than Blender, which writes linear keys. Now: the reading has no real file behind it. Closes when such files import and play as in their source tool.
 - **Scripting — "Lua Completion Files were never loaded in a Lua language server"** (P5B-150). Supply: your go-ahead for an agent to install `lua-language-server` (a download) and check the files, or try it yourself: in any project choose **Assets → Create → Lua Completion Files**, open a script in an editor with a Lua language server, and see whether `host.` and `vec3.` complete. Now: the files are written and are valid Lua; nothing has read them.
+- **Audio — "host.audio.set_snapshot writes its targets to the player's saved bus volumes, so the next session starts in the last snapshot"** (P5B-249). Question: should a mix snapshot a script switches to be remembered as the player's volumes for the next session, or should each session start from the project's mix? Now: a helper agent made snapshots behave as `fade_bus` does, so they are remembered. Closes when you choose.
 - **Navigation and AI — "Projects with a collider 2 or more units above ground now get walkable ground under it"** (P5B-193). Question: should a project be able to keep the ground under a high collider (an arch, a canopy, a high shelf) off, so agents do not walk beneath it? Now: a helper agent made navigation find ground on every surface with 2.0 of headroom above it, so walkable ground appears under such colliders in existing projects; single-level samples bake the same ground as before. Closes when you say existing behaviour is fine (the row is dropped) or ask for a setting to keep it off (a package).

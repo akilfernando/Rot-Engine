@@ -13,6 +13,7 @@ use std::{
 
 mod bus_effects;
 mod device;
+mod duck;
 mod gain;
 mod meter;
 mod mixer;
@@ -230,6 +231,13 @@ impl Output {
             .as_ref()
             .map(Sink::reductions)
             .unwrap_or_default()
+    }
+
+    /// How far each Duck held its bus down since the last call, in
+    /// decibels, by bus ID: each bus with a Duck and voices. Reading resets
+    /// them. Empty with no device. Only the Audio Mixer pane reads it.
+    pub fn ducks(&self) -> BTreeMap<String, f32> {
+        self.device.as_ref().map(Sink::ducks).unwrap_or_default()
     }
 
     /// An output that renders into memory at [`OFFLINE_SAMPLE_RATE`] and

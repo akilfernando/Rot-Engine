@@ -1030,3 +1030,10 @@ Physics,flaw,"A switched-off Force Volume draws no box when selected, as other s
 Physics,flaw,"The Inspector cuts the Force Is Acceleration label to ""Force Is Acceler..."" at the default Inspector width; the hover tip shows the full meaning",P5B-250,small,open
 Physics,left out,"The P5B-250 brief said networking rolls back through a clone of the physics state; no rollback exists, so that check was replaced by stepping a clone",P5B-250,small,open
 Physics,flaw,"P5B-250 commit 368289f1 fails component_reference_matches_the_catalog by itself; the reference page lands in the next commit",P5B-250,small,open
+Audio,not verified,"Nobody has listened to a ducked bus or a snapshot change, in the editor or Harbor Bell; the Duck's attack and release defaults (50 ms, 500 ms) were not judged by ear",P5B-249,user,open
+Audio,left out,"The Duck has no ratio, knee or lookahead and listens to block peaks; it ducks by a whole bus only, and Master cannot duck or be listened to",P5B-249,package,open
+Audio,left out,"Snapshots hold bus volumes only and cannot be blended by weight; scripts cannot read the current snapshot or list snapshot names",P5B-249,small,open
+Audio,left out,How far a Duck holds its bus down is shown only in the Audio Mixer pane; not through MCP or Lua,P5B-249,small,open
+Audio,flaw,"host.audio.set_snapshot writes its targets to the player's saved bus volumes, as fade_bus does, so the next session starts in the last snapshot",P5B-249,user,open
+Audio,not verified,"P5B-249: old projects saving the same bytes rests on the new fields being left out when unset; no old project file was written and compared",P5B-249,small,open
+Audio,not verified,"The P5B-249 helper gate failed three times on a behaviour tree graph test that was order-dependent; fixed in the coordinator and gated there",P5B-249,small,open
