@@ -28,6 +28,11 @@ struct StageExit {
 }
 
 impl PrefabStage {
+    /// The parked scene's Scene view camera, which comes back on exit.
+    pub(super) fn host_camera(&self) -> Option<rot_render::CameraState> {
+        self.navigation.camera
+    }
+
     pub(super) fn name(&self) -> &str {
         std::path::Path::new(&self.file.source)
             .file_stem()

@@ -176,6 +176,8 @@ mod play_from_view;
 mod scene_drop;
 #[path = "scene_isolation.rs"]
 mod scene_isolation;
+#[path = "scene_saved_views.rs"]
+mod scene_saved_views;
 #[path = "scene_view_move.rs"]
 mod scene_view_move;
 use component_commands::{Handled, ObjectClipboard};
@@ -815,6 +817,8 @@ pub(super) struct ComponentWorkspace {
     hierarchy_layout: u64,
     parents: Vec<Option<usize>>,
     scene_view: SceneViewState,
+    /// The remembered Scene view camera and saved views (P5B-259).
+    saved_views: scene_saved_views::SavedViews,
     view_flags: Vec<ViewFlags>,
     isolation: Option<scene_isolation::Isolation>,
     selection: HashSet<String>,
@@ -1179,6 +1183,7 @@ impl ComponentWorkspace {
             hierarchy_search_reveal: None,
             parents,
             scene_view: SceneViewState::default(),
+            saved_views: Default::default(),
             view_flags: Vec::new(),
             isolation: None,
             palette: None,
@@ -2346,17 +2351,22 @@ impl ComponentWorkspace {
         workspace.remember(&self.path);
         workspace.flush();
         match workspace.scene_view(&self.path) {
-            Ok(state) if !state.hidden.is_empty() || !state.locked.is_empty() => {
+            Ok(state) => {
+                let flagged = !state.hidden.is_empty() || !state.locked.is_empty();
+                self.restore_view_camera(&state);
                 self.scene_view = state;
-                self.refresh_view();
+                if flagged {
+                    self.refresh_view();
+                }
             }
-            Ok(_) => {}
             Err(error) => self.error = Some(error),
         }
         self.workspace = workspace;
     }
 
+    /// The scene is closing: its Scene view camera is remembered first.
     pub(super) fn take_workspace(&mut self) -> Workspace {
+        self.remember_view_camera();
         std::mem::replace(&mut self.workspace, Workspace::detached())
     }
 
@@ -5351,6 +5361,7 @@ impl ComponentWorkspace {
             self.camera_authoring
                 .submit_scene_view(self.navigation.camera, &interaction);
         }
+        self.settle_view_camera(&ctx);
         if std::mem::take(&mut self.navigation.capture_camera_requested) {
             self.begin_camera_capture();
         }

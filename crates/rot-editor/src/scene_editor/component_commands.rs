@@ -339,6 +339,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn approve_exit(&mut self) {
+        self.remember_view_camera();
         if std::mem::take(&mut self.close_to_hub) {
             self.hub_requested = true;
         } else {
