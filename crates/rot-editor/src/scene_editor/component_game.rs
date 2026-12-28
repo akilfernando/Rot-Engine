@@ -729,7 +729,12 @@ impl ComponentWorkspace {
         let drawn = game_draw_frame(frame.as_ref(), timeline, self.game_view.preview.as_ref()).map(
             |(draw, _)| {
                 let draw = if show_debug_draw {
-                    std::borrow::Cow::Borrowed(draw)
+                    super::component_markers::ai_overlay::with_agents(
+                        std::borrow::Cow::Borrowed(draw),
+                        frame.as_ref(),
+                        &self.selection,
+                        crate::editor_theme::colors(ui),
+                    )
                 } else {
                     draw.without_debug_shapes()
                 };

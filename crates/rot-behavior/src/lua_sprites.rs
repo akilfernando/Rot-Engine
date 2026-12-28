@@ -27,9 +27,9 @@ impl SpriteHandle {
                 })
                 .map(|sprite| (sprite, object.name.as_str()))
         });
-        found
-            .flatten()
-            .ok_or_else(|| mlua::Error::runtime("SpriteRenderer is unavailable"))
+        found.flatten().ok_or_else(|| {
+            component_edits::unavailable(snapshot, self, "SpriteRenderer is unavailable")
+        })
     }
 
     /// The sprite's state at the start of the tick: Play's, or the authored
@@ -113,6 +113,7 @@ impl UserData for SpriteHandle {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        component_edits::add_remove(methods);
         methods.add_method("set_frame", |lua, handle, frame: u32| {
             handle.change(lua, Action::SetFrame(frame))
         });

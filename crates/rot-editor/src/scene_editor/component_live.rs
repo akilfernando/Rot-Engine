@@ -482,16 +482,30 @@ pub(super) fn show(
                         | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::LookAt(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::BehaviorTree(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
                 );
-                if !collapsible_open {
+                // A script added it to this object in Play: shown read-only,
+                // as an object the game created is.
+                let added = rot_behavior::is_added_component(&comp_id)
+                    && authored.is_some_and(|object| {
+                        object.components.iter().all(|part| part.id != comp_id)
+                    });
+                if !collapsible_open && !added {
                     return;
                 }
                 let mut before_comp = component.clone();
                 let mut card = ui_kit::inspector_card(ui).begin(ui);
                 card.content_ui.set_min_width(card.content_ui.available_width());
-                egui::CollapsingHeader::new(egui::RichText::new(heading).strong())
+                let title = if added {
+                    format!("{heading} · {}", Text::HierarchyRuntimeTag.plain())
+                } else {
+                    heading.to_owned()
+                };
+                let header = egui::CollapsingHeader::new(egui::RichText::new(title).strong())
                     .id_salt(("live_header", &component.id))
                     .default_open(true)
                     .show_unindented(&mut card.content_ui, |ui| {
+                        if added {
+                            ui.disable();
+                        }
                         let supports_toggle = matches!(
                             component.kind,
                             Component::Light { .. }
@@ -562,10 +576,12 @@ pub(super) fn show(
                             | Component::AudioReverbZone(_)
                             | Component::PostProcessVolume(_)
                             | Component::CameraArea(_)
-                            | Component::ForceVolume(_)
                             | Component::AnimationPlayer(_)
                             | Component::Path(_)
                             | Component::TargetGroup(_) => {}
+                            Component::ForceVolume(volume) => {
+                                super::component_force_volume::fields(ui, volume);
+                            }
                             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
                             Component::UiRect(value) => component_game_ui::rect_fields(
                                 ui,
@@ -945,6 +961,11 @@ pub(super) fn show(
                             | Component::LightProbeVolume(_) => {}
                         }
                     });
+                if added {
+                    header
+                        .header_response
+                        .on_hover_text(Text::ComponentAddedInPlayTip.plain());
+                }
                 card.end(ui);
                 if let (Component::AudioSource(before), Component::AudioSource(after)) =
                     (&mut before_comp.kind, &mut component.kind)

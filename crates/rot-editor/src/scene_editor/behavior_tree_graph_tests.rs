@@ -550,6 +550,7 @@ fn behavior_tree_graph_lights_the_running_node_from_the_snapshot() {
     let mut graph = Graph::new(&mut editor);
     assert_eq!(editor.behavior_tree_graph.drawn.lit, None);
     let running = |path: &str| BehaviorTreeSnapshot {
+        spots: vec![],
         running: Some(path.to_owned()),
         blackboard: Vec::new(),
     };
@@ -571,6 +572,7 @@ fn behavior_tree_graph_lights_the_running_node_from_the_snapshot() {
         ["root", "root.children[0]", "root.children[0].children[1]"]
     );
     editor.behavior_tree_graph.live = Some(BehaviorTreeSnapshot {
+        spots: vec![],
         running: None,
         blackboard: Vec::new(),
     });
@@ -734,4 +736,38 @@ fn behavior_tree_graph_lights_the_node_play_is_running() {
     }
     editor.command(Action::Play);
     window.frame(&mut editor, vec![]);
+}
+
+#[test]
+fn sense_nodes_say_what_they_do_in_one_line() {
+    for (node, expected) in [
+        (
+            serde_json::json!({"type": "can_see", "tag": "visitor", "distance": 8.0}),
+            "visitor within 8",
+        ),
+        (
+            serde_json::json!({"type": "can_see", "tag": "visitor", "distance": 8.0,
+                "angle": 90.0, "eye_height": 1.5, "store": "target"}),
+            "visitor within 8, 90° → target",
+        ),
+        (serde_json::json!({"type": "heard_noise"}), "any noise, 5 s"),
+        (
+            serde_json::json!({"type": "heard_noise", "tag": "glass", "memory": 2.5,
+                "store": "heard"}),
+            "glass, 2.5 s → heard",
+        ),
+        (
+            serde_json::json!({"type": "find_spot", "store": "cover", "radius": 7.5,
+                "rules": [{"type": "agent_distance"}, {"type": "hidden_from", "tag": "a"}]}),
+            "2 rules within 7.5 → cover",
+        ),
+        (
+            serde_json::json!({"type": "find_spot", "store": "cover",
+                "rules": [{"type": "agent_distance"}]}),
+            "1 rule within 10 → cover",
+        ),
+    ] {
+        let node: BtNode = serde_json::from_value(node).unwrap();
+        assert_eq!(summary(&node), expected);
+    }
 }

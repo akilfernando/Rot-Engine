@@ -462,14 +462,73 @@ Each tick the tree runs from the root:
 | **Selector** | Tries its children from the top and stops at the first that does not fail. A higher child takes over from a lower one that is running. |
 | **Sequence** | Runs its children in order and stops at the first that does not succeed. On the next tick it carries on with the child that was running, and checks the conditions above it again. |
 | **Target Within** | Succeeds when the nearest object with the **Target Tag** is within the **Distance**. |
-| **Can See** | As Target Within, and one ray from the agent to that object hits nothing else first. The agent's own colliders and those of the object and its children do not block it. **Store In** puts the object in an Object key. |
+| **Can See** | As Target Within, and one ray from the agent to that object hits nothing else first. The agent's own colliders and those of the object and its children do not block it. **Angle**, **Eye Height**, **Target Height** and **Blocking Layers** narrow it; see below. **Store In** puts the object in an Object key. |
+| **Heard Noise** | Succeeds when a noise a script made reached the agent this tick or within the last **Memory** seconds. With a **Noise Tag** it hears only noises made with that tag. **Store In** puts where the noise was in a Vector key. |
 | **Blackboard Is Set** | Succeeds when the **Key** has a value. An Object key whose object is inactive counts as unset. |
 | **Move To Tag** | Walks to the nearest object with the tag. It runs until the agent arrives, then succeeds; it fails when there is no such object or no path. |
 | **Move To** | Walks to the object or position in an Object or Vector **Key**, as Move To Tag. |
+| **Find Spot** | Scores points on the ground around the agent by its rules, puts the best in a Vector key and succeeds. It fails when no point passes. |
 | **Wait** | Runs for the **Seconds** of scaled game time, then succeeds. |
 | **Set Blackboard** | Sets the **Key** to the **Value**, or clears it with **Clear Key**, and succeeds. |
 | **Script Check** | Calls the **Function** a Script on the same object offers; `true` succeeds and `false` fails. |
 | **Script Task** | Calls the **Function** each tick it runs; it returns `"running"`, `"success"` or `"failure"`. |
+
+**Can See** starts out seeing all round. Lower its **Angle** to give the
+agent a cone that many degrees across, centred on its forward. Forward is
+its +Z axis, the way a Nav Agent faces when it walks. The angle is measured
+on the ground plane, so a target higher or lower is judged by its direction
+alone. A target exactly on the edge is inside, and one straight above or
+below the agent is never left out by the cone. **Eye Height** is added to
+the height of the agent's position, where the ray starts, and **Target
+Height** to the target's, where it ends: with the two at head height a
+target behind a low wall is seen, and with **Target Height** at 0 it is
+hidden. Clear a layer under **Blocking Layers** to see through its
+colliders. While the agent is selected the Scene view outlines what each
+Can See covers, at eye height.
+
+**Heard Noise** listens for noises scripts make with
+[`host.ai.noise(position, radius[, tag])`](../LUA-API.md#noises-for-behavior-trees),
+such as a thrown stone landing or a footstep. An Audio Source does not make
+one by itself: call `host.ai.noise` where you play the sound if agents
+should hear it. A noise reaches every agent within its radius in a straight
+line, through walls. When several arrive in one tick the agent takes the
+nearest, and a noise in a later tick replaces the one it remembers. Follow
+Heard Noise with a **Move To** on the same Vector key to send the agent to
+look, and make **Memory** long enough for the walk: when it runs out the
+condition fails and the agent goes back to what it was doing.
+
+**Find Spot** picks a place to go, like Unreal's Environment Query System
+with a few fixed tests. Give the blackboard a Vector key, choose it in
+**Store In**, and follow Find Spot with a **Move To** on that key. It looks
+at up to **Points** places spread evenly over a circle of the **Radius**
+around the agent, and leaves out those off the walkable ground or with no
+route from the agent. Each rule gives a place 0 to 1, times its **Weight**,
+and the highest total wins; the place nearer the agent wins a tie.
+
+| Rule | What it scores |
+| --- | --- |
+| **Agent Distance** | How **Near** the agent the place is, or how **Far** from it: 1 for the best of the places left, 0 for the worst. |
+| **Tag Distance** | The same, measured from the nearest object with the tag. |
+| **Hidden From** | 1 when a collider is between the nearest object with the tag and the place. |
+| **Visible To** | 1 when nothing is between them. |
+
+With **Required** ticked, Hidden From and Visible To leave out the places
+that fail them, so no **Weight** is needed. Untick it to have them only
+add to the score. The line runs
+from the object's position to where the agent's position would be at the
+place, so a wall lower than both hides nothing.
+
+Find Spot keeps its answer for the **Interval** and looks again when it is
+reached after that. The searches share the budget
+[path queries](../LUA-API.md#path-queries) have each tick: when it is spent
+the node runs until the next tick with room for the whole search.
+[`host.nav.sample`](../LUA-API.md#path-queries) gives a script the same
+places to score its own way.
+
+In Play, select the agent to see its Can See cones and the places Find Spot
+last looked at, each with its score: the larger green mark is the one it
+stored, and a faint dot without a score failed a rule. The Scene view always draws
+them, and the Game view while its **Debug Draw** is on.
 
 A Move To that loses to a higher branch stops the agent on that tick,
 unless the new branch sends it somewhere else in the same tick. Like an AI
@@ -515,6 +574,9 @@ Open [Guard Patrol Tree](../../examples/content/guard-patrol/guard-patrol-tree.s
 to watch a guard patrol two posts, chase a visitor it can see and go back
 to its posts when the wall hides it. Its last patrol node is a Script
 Task that counts the rounds in the **rounds** key.
+[Guard Senses](../../examples/content/guard-senses/guard-senses.scene.json)
+gives the guard a cone and a noise to investigate, and the visitor a Find
+Spot that hides it behind the wall.
 
 ## Control which layers collide
 

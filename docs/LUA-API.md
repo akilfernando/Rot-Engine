@@ -610,6 +610,7 @@ fresh session.
 | `host.quality` | Read-only namespace for the player's graphics quality. See [Graphics quality](#graphics-quality). |
 | `host.window` | Read-only namespace for the game window's mode, size and vertical sync. See [Window and resolution](#window-and-resolution). |
 | `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
+| `host.ai` | Read-only namespace for making noises Behavior Trees hear. See [Noises for Behavior Trees](#noises-for-behavior-trees). |
 | `host.wind` | Read-only namespace for the scene's Wind while the game runs. See [Wind](#wind). |
 | `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
 | `host.profile` | Read-only namespace for naming a stretch of script time in the Profiler. See [Profile markers](#profile-markers). |
@@ -1219,8 +1220,112 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Path`, `TargetGroup`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Collider`, `Decal`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Path`, `TargetGroup`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:add_component(kind [, fields])` | Adds a component to a live object, or to one spawned this tick, and returns its handle. See [Add and remove components](#add-and-remove-components). |
+| `Object:remove_component(kind [, which])` | Removes the first component of the kind, the one numbered `which` from 1, or the one with that component ID. Raises an error when there is none. |
 | `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
+
+### Add and remove components
+
+A script can give an object a component during Play and take one away:
+
+```lua
+local flame
+return {
+    on_trigger_enter = function(transform, properties, other, host)
+        if flame or not other:has_tag("fire") then return end
+        flame = host.self:add_component("Light", {
+            color = { 1, 0.5, 0.1 }, intensity = 4, kind = { type = "point", range = 6 },
+        })
+    end,
+    on_trigger_exit = function(transform, properties, other, host)
+        if flame and other:has_tag("fire") then
+            flame:remove()
+            flame = nil
+        end
+    end,
+}
+```
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Collider:remove()` | Removes the component when the tick commits. Every kind in the table below has `remove`. |
+| `Decal:remove()` | Removes the component when the tick commits. |
+
+| Kind | Starts with, when `fields` leaves it out |
+| --- | --- |
+| `Light` | White, intensity 1, a point light with range 5. |
+| `MeshRenderer` | A white cube. |
+| `Collider` | A blocker shaped as a box 1 unit wide, high and deep. |
+| `RigidBody` | A Dynamic body with mass 1. |
+| `SpriteRenderer`, `Decal`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `AudioSource`, `ForceVolume`, `LookAt`, `NavObstacle` | What **Add Component** gives in the editor. A Decal shows nothing without a `texture`. |
+
+`fields` has the names the component has in a scene file, plus `enabled`. A
+list is a Lua list, a vector is `{ x, y, z }`, and a field with choices is a
+table with its `type`, such as `shape = { type = "sphere", radius = 0.5 }`.
+An Object can stand where a field takes an object's ID, as in
+`{ target = host.find("player") }`. A wrong name, type or value raises an
+error that names the field.
+
+A Collider and a Decal have no other fields or functions on their handles.
+Every other kind has the handle `Object:component` returns.
+
+**When it happens.** Both calls are checked at once and take effect when the
+tick commits, like `host.spawn`. The new handle works from the next tick;
+reading it sooner raises an error. In one tick destroyed objects go first,
+then spawned objects arrive, then components change in the order the calls
+were made. A component added and removed in one tick is never made. Changes to
+an object destroyed in the same tick are dropped. A copy made by
+`host.spawn(object, pose)` has the components the object was saved with.
+
+**What is refused.** The object must be valid as a scene file holds it: one
+Rigid Body, no Mesh Renderer beside a Decal, and so on. A refused call raises
+an error that gives the rule and changes nothing, so
+[`pcall`](#catching-an-error) can catch it. Scripts, Animators, Skins, Net
+Sync, UI, Cameras, Tilemaps, Foliage, Water, Joints and every other kind
+cannot be added or removed: spawn a prefab that has one, or disable its
+object. A Vehicle's Rigid Body cannot be removed.
+
+**Meshes, textures and sounds.** A component can use only what Play already
+holds, since a build carries nothing else:
+
+- a mesh, texture or sound used by a component in this scene or in a prefab
+  its scripts can spawn, on an enabled object or not;
+- a sound in a `"sound"` property: `{ clip = properties.chime }`;
+- a material in an `"asset"` property: `{ material = properties.gold }`.
+
+Name a mesh or texture by its asset ID, as in
+`geometry = { type = "imported", asset = properties.mesh_id }`. An asset that
+is not held is refused by name. A Physics Material must be one that a Collider
+in the scene uses.
+
+**What a removal ends.** A handle to a removed component raises an error that
+says so. An Audio Source stops. A Trail and a Particle System disappear with
+what they had drawn. When a Rigid Body goes, so do the Joints on its object
+and the Joints connected to it, as when an object is destroyed. A Timeline
+drops the sounds and keys that name the component. Removing a Collider gives
+no `on_collision_exit` or `on_trigger_exit`.
+
+**What other objects keep.** Bodies keep their velocities, sounds, particle
+systems, trails and Animators carry on, and a pair that is touching does not
+enter again.
+
+**Lighting.** A scene with no light and no ambient light is lit evenly. Its
+first Light, added or not, ends that.
+
+**Saves, networks and the editor.** A save does not record added or removed
+components. Save what the script needs from `on_save` and add the component
+again in `on_load`; an object restored during Play keeps the components it has
+then. In a networked game the change is made only in the game whose script
+made it: run the same call on each player's copy. In editor Play the
+Hierarchy icon follows the components an object has now, the Inspector shows
+an added component read-only, and Stop takes it away.
+
+**Limits.** A tick accepts 1,000 adds. Past that `add_component` returns `nil`
+and the Console has one warning. Added components count toward the 100,000
+spawned objects and components a scene can hold. Every tick that adds, removes,
+spawns or destroys rebuilds the scene once, however many changes it makes, so
+make the changes together where you can.
 
 ### Script
 
@@ -1313,6 +1418,7 @@ a call.
 | `Light.spot_angle` | A spot light's outer half-angle in degrees, or `nil` on other lights. |
 | `Light:set_range(range)` | Stages a range in `[0.1, 10000]` on a point or spot light. |
 | `Light:set_spot_angle(degrees)` | Stages a spot light's outer half-angle in `[1, 90]`; its inner angle is held below it. |
+| `Light:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 A Foliage group's object controls all its placements. Use
 `Object:set_enabled(enabled)` to show or hide the group during Play. Paint
@@ -1333,6 +1439,7 @@ and erase stored placements in the [terrain guide](guide/physics.md#paint-foliag
 | `MeshRenderer:set_material_value(name, value)` | Stages a value for this renderer alone: other renderers using the material and the material file are unchanged. Names: `tint` and `emission_color` (`{r, g, b}` in `[0, 1]`), `opacity` (`[0, 1]`, Blend or Mask materials only), `emission_intensity` (`[0, 1000]`), `metallic` and `occlusion_strength` (`[0, 1]`), `roughness` (`[0, 1]`, Nonmetallic surfaces only), `normal_scale` (`[0, 2]`), `uv_tiling` and `uv_offset` (`{x, y}`), and the material's shader or graph parameters by name (a number, or a table of the parameter's 2 to 4 numbers). Other names and wrong types raise an error naming the value and what it accepts. Values stay across a swap and apply to the new material. Maps, the shader and the alpha mode cannot be changed. |
 | `MeshRenderer:material_value(name)` | The value after the last tick: this renderer's own when set, else its material's. |
 | `MeshRenderer:reset_material_values()` | Stages a return to the material's own values. |
+| `MeshRenderer:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 A renderer with its own values draws its own copy of its material, so it
 is no longer batched with renderers that share the material. At most
@@ -1714,6 +1821,7 @@ in a built game.
 | `AudioSource:fade_in(seconds)` | Start the source from silence, or resume it if paused, and raise it to its volume over 0 to 600 seconds. On a playing source the fade starts from the level it has reached. |
 | `AudioSource:fade_out(seconds)` | Lower the source to silence over 0 to 600 seconds, then stop and rewind it. Its volume is kept for the next play. |
 | `AudioSource:fade_to(volume, seconds)` | Move the source to a new volume from 0 to 1 over 0 to 600 seconds. On a stopped source it sets the volume. |
+| `AudioSource:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 A fade changes the level every sample and starts from the level already
 reached, so a new fade, `set_volume`, `play` or `stop` takes over from an
@@ -1741,6 +1849,7 @@ callback commits, and the getter reads the state at callback start.
 | `ParticleSystem:play()` | Start automatic emission from time zero. A playing system keeps its current progress. |
 | `ParticleSystem:stop()` | Stop automatic emission and let existing particles finish their lifetimes. |
 | `ParticleSystem:emit(count)` | Emit an integer number of particles from 0 to 1,000,000, including while automatic emission is stopped. Emission fills only available capacity. |
+| `ParticleSystem:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 The system's Max Particles and the scene-wide safety ceiling of 1,000,000
 live particles apply to both scripted and automatic emission. Emission
@@ -1791,6 +1900,7 @@ of Play; an edit to the component in the Inspector replaces them.
 | `LineRenderer.point_count` | The number of points the line runs through. |
 | `LineRenderer:set_points(points)` | Replace the points with a list of 2 to 256 points, each coordinate within 1,000,000. |
 | `LineRenderer:set_point(index, point)` | Move one point; `index` counts from 1 to `point_count`. |
+| `LineRenderer:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 ### Trail Renderer
 
@@ -1804,6 +1914,7 @@ on the scaled simulation clock and draws only in Play.
 | `TrailRenderer.emitting` | Whether the trail adds points as the object moves. |
 | `TrailRenderer:set_emitting(on)` | Start or stop adding points for the rest of Play; a stopped trail shortens to nothing. An edit to the component in the Inspector resets it. |
 | `TrailRenderer:clear()` | Remove the trail drawn so far. While emitting, a new trail starts from where the object is. |
+| `TrailRenderer:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 Line and Trail Renderer commands share the Particle System limit of 4,096
 commands a tick.
@@ -1825,6 +1936,7 @@ at callback start.
 | `SpriteRenderer:play([name])` | With a name, play that clip from its first frame; the clip already playing goes on. An unknown name is an error naming the clip and the object. Without a name, play the current clip, else the Animation: it resumes, or starts over when it shows another frame or a one-shot finished. With neither it does nothing. |
 | `SpriteRenderer:stop()` | Stop on the current frame. |
 | `SpriteRenderer:set_flip(x, y)` | Mirror the sprite left to right and top to bottom, replacing Flip X and Flip Y. A cut frame mirrors about its pivot. |
+| `SpriteRenderer:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 Clips step on the fixed tick by whole frames and follow the time scale. A
 Loop clip starts over after its last frame, a Ping Pong clip runs back to
@@ -2206,6 +2318,7 @@ viewport cameras shake; Orbit cameras and render texture cameras do not.
 | `RigidBody:add_force(vec3)` | Adds a finite world force for this tick. Calls accumulate. |
 | `RigidBody:add_impulse(vec3)` | Adds a finite world impulse for this tick. Calls accumulate. |
 | `RigidBody:drop_through([seconds])` | Lets the body fall through every one-way platform (a Collider with **One Way**, or a Tilemap's **One Way Tiles**) for `seconds`, above 0 and at most 5, 0.25 when omitted, from the next physics step. A later call replaces the time. |
+| `RigidBody:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 A frozen axis (Freeze Position or Freeze Rotation on the Rigid Body) ignores the matching part of a velocity set by `set_velocity` or `set_angular_velocity`, and of a force or impulse.
 
@@ -2229,6 +2342,7 @@ back.
 | `ForceVolume:set_enabled(enabled)` | Turns the volume on or off. A sleeping body inside wakes when the volume starts pushing it. |
 | `ForceVolume:set_force(x, y, z)` | Sets Force. Each number from -1000000 to 1000000; raises an error naming the range otherwise. |
 | `ForceVolume:set_drag(drag)` | Sets Drag, a number from 0 to 1000; raises an error naming the range otherwise. |
+| `ForceVolume:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 An Inspector edit to Force, Drag or the component's Enabled made in Play
 does not replace a value a script has already set in that session.
@@ -2327,10 +2441,11 @@ change nothing, so they are safe to call every tick.
 
 | Signature | Behavior and limits |
 | --- | --- |
-| `host.nav` | Read-only namespace for the three queries below. |
+| `host.nav` | Read-only namespace for the four queries below. |
 | `host.nav.path(from, to [, options])` | Returns `{status, points, length}`. `status` is `"complete"`, `"partial"` when the search stopped at its limit, or `"unreachable"` when `from` has no ground within 2 units or nothing joins it to `to`. `points` is the start on the ground, then each corner an agent at `from` would walk to, with each Navigation Link's takeoff and landing; a partial path ends at the searched point nearest the goal. `length` is measured across the ground, as `remaining_distance` is. A goal off the ground takes the nearest walkable point within 2 units, as `set_destination` does. |
 | `host.nav.nearest(point, max_distance [, options])` | Returns the walkable point nearest `point`, measured in 3D, within `max_distance` (0 to 50), or `nil`. A point over ground within 0.3 units of its height is kept as it is. |
 | `host.nav.reachable(from, to [, options])` | Returns whether an agent at `from` has a path to `to`. It checks the connected ground and links without searching. |
+| `host.nav.sample(center, radius, count [, options])` | Returns a list of at most `count` (5 to 256) points on the ground within `radius` (above 0, at most 100) of `center` that an agent standing at `center` can reach, spread evenly and nearest first. The same arguments on the same ground give the same list; it is empty with no ground within 2 units of `center`. These are the points a [Find Spot](guide/physics.md#give-an-agent-a-behavior-tree) node scores. |
 
 Points are `{x, y, z}` tables of finite numbers within 1,000,000 of 0.
 `from` is where an agent stands: ground more than 0.3 units above it is not
@@ -2341,10 +2456,10 @@ agent's are used (0.4 and 45 degrees). A bad argument raises an error that
 names it.
 
 One `path` call searches at most 65,536 cells. The queries of one tick share
-a budget of 262,144 cells: cells searched, cells scanned by `nearest` and
-`reachable`, and the cells sampled when a query is the first to need ground
-for an agent size. A call starts while any budget is left; once it is spent,
-later calls that tick return `nil` and the first one shows a warning naming
+a budget of 262,144 cells: cells searched, cells scanned by `nearest`,
+`reachable` and `sample`, and the cells sampled when a query is the first to need ground
+for an agent size. A call starts while any budget is left, but `sample`
+needs room for all its points; once the budget is spent, later calls that tick return `nil` and the first one shows a warning naming
 the script. Queries in `on_start` when Play starts return `nil` with the same
 warning: the ground is read from the first tick. Ground for at most 16 agent
 sizes is kept.
@@ -2388,6 +2503,7 @@ has moved further than its Move Threshold since the ground was last updated.
 | --- | --- |
 | `NavObstacle.enabled` | Whether the obstacle removes ground. Reads include a change made earlier in the same tick. Read only; use `set_enabled`. |
 | `NavObstacle:set_enabled(enabled)` | Turns the obstacle on or off. |
+| `NavObstacle:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 When obstacles change, a walking agent finds a new route only when its way
 ahead no longer passes, when it uses a Navigation Link, or when ground an
@@ -2507,6 +2623,7 @@ error. Move the target or change it instead.
 | --- | --- |
 | `LookAt.weight` | How far the bone turns: `0` keeps the animated pose, `1` turns all the way. Reads include a weight set earlier in the same tick. Assign a number in `[0, 1]`; the bone moves to the new turn at its speed. It lasts for the Play session and `host.save.objects` keeps it. |
 | `LookAt.target` | The Object the bone turns toward, or `nil` when none is set. Assign an Object, an object ID or `nil`; not the bone itself, nor its parent when the parent shares the turn. With `nil` the bone turns back to the animated pose at its speed. It lasts for the Play session and `host.save.objects` keeps it. |
+| `LookAt:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 ### BehaviorTree
 
@@ -2546,6 +2663,26 @@ naming the node's path, such as `Behavior Tree root.children[1]: aim
 stopped at the instruction limit.`, once for the Play session. Cancelling
 Play, or the whole tick's budget running out, fails the tick as a
 callback would.
+
+#### Noises for Behavior Trees
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `host.ai.noise(position, radius[, tag])` | Makes a noise at an `{x, y, z}` world position. Every Behavior Tree whose agent's position is within `radius` (0 to 1,000,000) in a straight line hears it with its **Heard Noise** nodes; walls do not stop it. `tag` is a string of 1 to 128 bytes without surrounding spaces, for nodes that listen for one kind of noise. Bad arguments raise an error naming the argument. |
+
+A noise lasts one tick. Trees run after scripts, so every tree hears it in
+the tick that makes it, wherever its object is in the scene. A noise made
+once the trees are running, in a Script Task or Script Check, or while no
+game time passes, in `on_start` or from a menu at time scale 0, is heard by
+every tree in the next tick that advances the game. An agent also hears the
+noises its own scripts make; give those a tag and listen for another.
+
+A tick takes at most 256 noises; further calls make none and show one
+warning per scene. Noises change the game: the same ticks replay the same.
+Reset, a scene load and Stop drop them, and nothing about them is saved
+except what a tree stored in its blackboard. In a networked session a noise
+is heard only in the running game whose script made it. Playing a sound
+does not make a noise.
 
 ### Vehicle
 

@@ -22,7 +22,11 @@ impl ParticleHandle {
         if exists {
             Ok(())
         } else {
-            Err(mlua::Error::runtime("ParticleSystem is unavailable"))
+            Err(component_edits::unavailable(
+                snapshot,
+                self,
+                "ParticleSystem is unavailable",
+            ))
         }
     }
 
@@ -57,6 +61,7 @@ impl UserData for ParticleHandle {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        component_edits::add_remove(methods);
         methods.add_method("play", |lua, handle, ()| handle.change(lua, Action::Play));
         methods.add_method("stop", |lua, handle, ()| handle.change(lua, Action::Stop));
         methods.add_method("emit", |lua, handle, count: u32| {

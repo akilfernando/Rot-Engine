@@ -48,6 +48,8 @@ The editor's Play and the shipped player run the same runtime.
   prefab IDs and their dependencies for Play, Play Checks and Build.
   `component_topology.rs` materializes each instance and
   `component_population.rs` stages its runtime scripts and animation.
+  `component_changes.rs` adds and removes single components in the same
+  rebuild; `rot-scene/src/component_edit.rs` checks each one by scene rules.
 - **Audio:** Audio Source transport and one-shot commands commit in
   `rot-behavior`. Draw frames carry world-space emitters and the listener.
   Editor Play and the player deliver committed commands to the shared
@@ -98,8 +100,12 @@ The editor's Play and the shipped player run the same runtime.
   and names a node by its index path. `rot-behavior/src/behavior_tree.rs`
   runs inside `AiRuntime` (one Nav Agent command list, staged and committed
   with the AI Controllers) after scripts, so a blackboard value Lua sets
-  (`lua_behavior_tree.rs`) is read in the same tick. The Inspector card is
-  `scene_editor/component_behavior_tree.rs`.
+  (`lua_behavior_tree.rs`) is read in the same tick. Can See's cone and ray
+  are in `behavior_tree_sight.rs`. `hearing.rs` holds the noises
+  `host.ai.noise` makes until the trees run; `behavior_tree_spots.rs` scores
+  the points `navigation_sample.rs` gives, from the tick's navigation query
+  budget. The Inspector card is `scene_editor/component_behavior_tree.rs`;
+  `ai_overlay.rs` draws what a selected agent sees and the spots it scored.
 - **Networking:** `rot-behavior/src/net.rs` keeps the session state, the
   inbox and the committed outbox; `lua_net.rs` is `host.net` and delivers
   events before `on_update`. The engine opens no socket.

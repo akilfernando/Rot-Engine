@@ -301,7 +301,12 @@ fn motion_fields(
                 .on_hover_text(hint.plain());
         });
     }
-    blocking_layers(ui, &mut source.occlusion_layers, layers);
+    blocking_layers(
+        ui,
+        &mut source.occlusion_layers,
+        layers,
+        Text::AudioBlockingLayersHint,
+    );
 }
 
 #[cfg(test)]
@@ -316,11 +321,13 @@ pub(in crate::scene_editor) fn blocking_tick(ctx: &egui::Context, layer: u8) -> 
 }
 
 /// Blocking Layers: one tick for each named project layer, ticked while
-/// its colliders muffle this source, as Culling Layers are on a Camera.
-fn blocking_layers(
+/// its colliders muffle this source or hide a Can See target, as Culling
+/// Layers are on a Camera.
+pub(in crate::scene_editor) fn blocking_layers(
     ui: &mut egui::Ui,
     blocking: &mut u32,
     settings: &rot_scene::physics_settings::PhysicsSettings,
+    hint: Text,
 ) {
     let before = *blocking;
     let text = Text::AudioBlockingLayers;
@@ -338,7 +345,7 @@ fn blocking_layers(
                     })
                     .inner
                     .labelled_by(label)
-                    .on_hover_text(Text::AudioBlockingLayersHint.plain());
+                    .on_hover_text(hint.plain());
                 #[cfg(test)]
                 ui.data_mut(|data| data.insert_temp(blocking_tick_id(layer), tick.id));
                 if tick.changed() {

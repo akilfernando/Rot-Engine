@@ -452,6 +452,82 @@ fn guard_patrol_tree_sample_counts_its_patrol_rounds_in_a_script_task() {
 }
 
 #[test]
+fn guard_senses_sample_sees_by_a_cone_investigates_a_noise_and_hides() {
+    const CHASE: &str = "root.children[0]";
+    const INVESTIGATE: &str = "root.children[1]";
+    let walk = |angle: Option<f64>| {
+        let narrow = |scene: &mut ComponentScene| {
+            let Some(angle) = angle else { return };
+            let guard = scene.objects.iter_mut().find(|o| o.id == "guard").unwrap();
+            let tree = guard.components.iter_mut().find(|c| c.id == "guard-tree");
+            let kind = &mut tree.unwrap().kind;
+            let mut value = serde_json::to_value(&*kind).unwrap();
+            value["root"]["children"][0]["children"][0]["angle"] = angle.into();
+            *kind = serde_json::from_value(value).unwrap();
+        };
+        let mut run = play_edited("guard-senses", "guard-senses.scene.json", narrow, |_| {});
+        let mut path = Vec::new();
+        for _ in 0..ticks(30.0) {
+            run.step().unwrap();
+            let logs = game(&run).script_logs();
+            assert!(logs.is_empty(), "{logs:?}");
+            let states = game(&run).behavior_tree_states();
+            path.push((state_hash(game(&run)), at(&run, "guard"), states));
+        }
+        path
+    };
+    type Walk = Vec<(
+        u64,
+        [f32; 3],
+        std::collections::BTreeMap<String, rot_behavior::BehaviorTreeSnapshot>,
+    )>;
+    // The ticks in which the guard starts on a branch.
+    let begins = |path: &Walk, branch: &str| -> Vec<u64> {
+        let on = |tick: usize| {
+            let running = path[tick].2["guard-tree"].running.as_deref();
+            running.is_some_and(|node| node.starts_with(branch))
+        };
+        (0..path.len())
+            .filter(|&tick| on(tick) && (tick == 0 || !on(tick - 1)))
+            .map(|tick| tick as u64)
+            .collect()
+    };
+    let path: Walk = walk(None);
+    // README: the tile clatters at 6 s, and the guard goes to look.
+    let heard = begins(&path, INVESTIGATE)[0];
+    assert!(
+        (ticks(6.0) - 2..=ticks(6.0) + 2).contains(&heard),
+        "heard at tick {heard}"
+    );
+    // It sees the visitor as it rounds the wall, and loses it again.
+    let chases = begins(&path, CHASE);
+    assert!(
+        (ticks(9.0)..ticks(10.0)).contains(&chases[0]),
+        "chases begin at ticks {chases:?}"
+    );
+    // After the second clatter it reaches the tile.
+    let nearest = path[ticks(20.0) as usize..ticks(28.0) as usize]
+        .iter()
+        .map(|(_, [x, _, z], _)| (x - 6.5).hypot(z - 6.5))
+        .fold(f32::MAX, f32::min);
+    assert!(nearest < 0.5, "it came within {nearest} of the tile");
+    // The visitor scores its places and leaves out those in the guard's sight.
+    let (node, report) = &path[0].2["visitor-tree"].spots[0];
+    assert_eq!(node, "root.children[0]");
+    assert!(report.best.is_some());
+    assert!(report.candidates.iter().any(|spot| spot.score.is_none()));
+    // With a narrower cone it walks past without seeing the visitor.
+    assert!(begins(&walk(Some(90.0)), CHASE).is_empty());
+    let again = walk(None);
+    assert!(
+        path.iter()
+            .zip(&again)
+            .all(|(a, b)| a.0 == b.0 && a.2 == b.2),
+        "a second run is identical"
+    );
+}
+
+#[test]
 fn ui_slider_sample_shows_and_applies_the_music_volume() {
     let mut run = play("ui-slider", "slider.scene.json");
     let music = |run: &Run| {

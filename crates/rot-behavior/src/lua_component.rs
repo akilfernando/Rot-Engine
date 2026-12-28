@@ -1371,6 +1371,7 @@ fn build_host_table(
     host.raw_set("wind", crate::lua_wind::namespace(lua)?)?;
     host.raw_set("debug", crate::lua_debug_draw::namespace(lua)?)?;
     host.raw_set("nav", crate::lua_nav::namespace(lua)?)?;
+    host.raw_set("ai", crate::lua_ai::namespace(lua)?)?;
     host.raw_set("vars", crate::game_vars::namespace(lua)?)?;
     host.raw_set("log_path", crate::lua_debug_draw::log_path(lua)?)?;
 
@@ -2609,6 +2610,7 @@ pub(super) struct ObjectLookup {
     first_joint_indices: HashMap<usize, usize>,
     pub(super) slots: Arc<Vec<SlotMeta>>,
     slot_indices: std::cell::OnceCell<HashMap<String, usize>>,
+    runtime_rows: std::cell::OnceCell<usize>,
 }
 
 #[derive(Debug)]
@@ -3064,6 +3066,7 @@ impl ObjectLookup {
             first_joint_indices,
             slots,
             slot_indices: std::cell::OnceCell::new(),
+            runtime_rows: std::cell::OnceCell::new(),
         }
     }
 
@@ -3079,6 +3082,13 @@ impl ObjectLookup {
             })
             .get(component_id)
             .copied()
+    }
+
+    /// Spawned objects and components and added components in the scene.
+    fn runtime_rows(&self) -> usize {
+        *self
+            .runtime_rows
+            .get_or_init(|| self.session.runtime_rows(&self.scene))
     }
 
     pub(super) fn raw_protections(&self) -> Protections {
@@ -3199,6 +3209,8 @@ pub(super) struct CallbackWrites {
     pub(super) look_at: crate::look_at::Writes,
     /// Blackboard keys scripts set or cleared, in call order.
     pub(super) blackboard: Vec<crate::behavior_tree::BoardWrite>,
+    /// Noises scripts made, in call order.
+    pub(super) noises: Vec<crate::hearing::Noise>,
     /// Throttle, brake and steer scripts gave Vehicles, by component ID.
     pub(super) vehicle_inputs: BTreeMap<String, crate::physics::vehicle::VehicleInputWrite>,
     /// Rigid Body types scripts switched, by component ID; applied with one
@@ -3268,6 +3280,7 @@ pub(super) struct CallbackSnapshot {
     two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
     look_at: Arc<crate::look_at::Shared>,
     blackboards: Arc<crate::behavior_tree::Boards>,
+    pub(super) noise_room: crate::hearing::NoiseRoom,
     /// Target Groups' members as the tick began, by component ID.
     target_groups: Arc<crate::target_group::GroupMembers>,
     /// The blackboard of the tree whose Script Task or Script Check is
@@ -3362,6 +3375,17 @@ impl CallbackSnapshot {
             });
             self.logs_dirty.set(true);
         }
+    }
+
+    /// Stage a noise for the trees; false when the tick has no room for it.
+    pub(super) fn stage_noise(&self, noise: crate::hearing::Noise) -> bool {
+        let mut writes = self.writes.borrow_mut();
+        if !self.noise_room.fits(writes.noises.len()) {
+            return false;
+        }
+        writes.noises.push(noise);
+        self.writes_dirty.set(true);
+        true
     }
 
     pub(super) fn active_binding_id(&self) -> &str {
@@ -3509,6 +3533,8 @@ pub(super) struct CallbackContext<'a> {
     pub(super) look_at: Arc<crate::look_at::Shared>,
     /// Committed Behavior Tree blackboards, by component ID.
     pub(super) blackboards: Arc<crate::behavior_tree::Boards>,
+    /// How many more noises the tick takes.
+    pub(super) noise_room: crate::hearing::NoiseRoom,
     /// Target Groups' members as the tick began, by component ID.
     pub(super) target_groups: Arc<crate::target_group::GroupMembers>,
     pub(super) events: Option<Rc<RefCell<EventBus>>>,
@@ -3556,6 +3582,7 @@ impl CurrentCallback {
             two_bone_ik_weights: ctx.two_bone_ik_weights,
             look_at: ctx.look_at,
             blackboards: ctx.blackboards,
+            noise_room: ctx.noise_room,
             target_groups: ctx.target_groups,
             tree_board: RefCell::default(),
             events: ctx.events,
@@ -3840,6 +3867,7 @@ impl CurrentCallback {
             || !writes.two_bone_ik_weights.is_empty()
             || !writes.look_at.is_empty()
             || !writes.blackboard.is_empty()
+            || !writes.noises.is_empty()
             || !writes.body_types.is_empty()
             || !writes.vehicle_inputs.is_empty()
             || !writes.animators_enabled.is_empty()
@@ -3912,14 +3940,22 @@ impl CurrentCallback {
             .expect("live callback snapshot")
     }
 
-    /// The blackboard writes and object toggles scripts made so far this
-    /// tick, for Behavior Trees staged while scripts can still run.
+    /// The blackboard writes, noises and object toggles scripts made so far
+    /// this tick, for Behavior Trees staged while scripts can still run.
     pub(super) fn tree_inputs(
         &self,
-    ) -> (Vec<crate::behavior_tree::BoardWrite>, BTreeMap<usize, bool>) {
+    ) -> (
+        Vec<crate::behavior_tree::BoardWrite>,
+        Vec<crate::hearing::Noise>,
+        BTreeMap<usize, bool>,
+    ) {
         let snapshot = self.snapshot();
         let writes = snapshot.writes.borrow();
-        (writes.blackboard.clone(), writes.object_enabled.clone())
+        (
+            writes.blackboard.clone(),
+            writes.noises.clone(),
+            writes.object_enabled.clone(),
+        )
     }
 
     /// Run a Script Task's or Script Check's function as its own script,
@@ -4248,6 +4284,7 @@ impl UserData for ObjectHandle {
                         lua.create_userdata(LightHandle {
                             session: Rc::downgrade(&lookup.session),
                             id: lookup.lights[idx].id.clone(),
+                            owner: object.id.clone(),
                         })
                     })
                     .transpose(),
@@ -4262,6 +4299,7 @@ impl UserData for ObjectHandle {
                         lua.create_userdata(MeshRendererHandle {
                             session: Rc::downgrade(&lookup.session),
                             id: lookup.meshes[idx].id.clone(),
+                            owner: object.id.clone(),
                         })
                     })
                     .transpose(),
@@ -4290,6 +4328,7 @@ impl UserData for ObjectHandle {
                         lua.create_userdata(RigidBodyHandle {
                             session: Rc::downgrade(&lookup.session),
                             id: lookup.rigid_bodies[idx].id.clone(),
+                            owner: object.id.clone(),
                         })
                     })
                     .transpose(),
@@ -4400,6 +4439,12 @@ impl UserData for ObjectHandle {
                             })
                             .transpose()
                     }
+                    b"Collider" => {
+                        component_edits::plain_component(lua, &snapshot, owner, "collider", id)
+                    }
+                    b"Decal" => {
+                        component_edits::plain_component(lua, &snapshot, owner, "decal", id)
+                    }
                     b"ParticleSystem" => particles::component(lua, &snapshot, owner, id),
                     b"LineRenderer" => ribbons::line(lua, &snapshot, owner, id),
                     b"TrailRenderer" => ribbons::trail(lua, &snapshot, owner, id),
@@ -4423,6 +4468,8 @@ impl UserData for ObjectHandle {
                 }
             },
         );
+        methods.add_method("add_component", component_edits::add_component);
+        methods.add_method("remove_component", component_edits::remove_component);
         methods.add_method(
             "script",
             |lua, object, (name, id): (LuaString, Option<LuaString>)| {
@@ -4436,6 +4483,8 @@ impl UserData for ObjectHandle {
     }
 }
 
+#[path = "lua_component_edits.rs"]
+pub(crate) mod component_edits;
 #[path = "lua_particles.rs"]
 mod particles;
 #[path = "lua_ribbons.rs"]
@@ -4494,14 +4543,23 @@ mod game_ui;
 struct LightHandle {
     session: Weak<ObjectSession>,
     id: String,
+    owner: String,
 }
 
 impl LightHandle {
-    fn index_in(&self, snapshot: &CallbackSnapshot) -> Option<usize> {
+    /// `None` once the object is gone; an error while the object is there
+    /// and the component is not.
+    fn index_in(&self, snapshot: &CallbackSnapshot) -> mlua::Result<Option<usize>> {
         if !snapshot.owns(&self.session) {
-            return None;
+            return Ok(None);
         }
-        snapshot.lookup.light_indices.get(&self.id).copied()
+        match snapshot.lookup.light_indices.get(&self.id) {
+            Some(&index) => Ok(Some(index)),
+            None => {
+                component_edits::missing(snapshot, &self.session, &self.owner, &self.id, "Light")
+                    .map_or(Ok(None), Err)
+            }
+        }
     }
 }
 
@@ -4510,12 +4568,12 @@ impl UserData for LightHandle {
         fields.add_field_method_get("intensity", |lua, handle| {
             let snapshot = current_callback(lua)?;
             Ok(handle
-                .index_in(&snapshot)
+                .index_in(&snapshot)?
                 .map(|index| snapshot.light_state(&snapshot.lookup.lights[index]).0))
         });
         fields.add_field_method_get("color", |lua, handle| {
             let snapshot = current_callback(lua)?;
-            let Some(index) = handle.index_in(&snapshot) else {
+            let Some(index) = handle.index_in(&snapshot)? else {
                 return Ok(None);
             };
             let rgb = snapshot.light_state(&snapshot.lookup.lights[index]).1;
@@ -4524,12 +4582,12 @@ impl UserData for LightHandle {
         fields.add_field_method_get("enabled", |lua, handle| {
             let snapshot = current_callback(lua)?;
             Ok(handle
-                .index_in(&snapshot)
+                .index_in(&snapshot)?
                 .map(|index| snapshot.light_state(&snapshot.lookup.lights[index]).2))
         });
         fields.add_field_method_get("range", |lua, handle| {
             let snapshot = current_callback(lua)?;
-            Ok(handle.index_in(&snapshot).and_then(|index| {
+            Ok(handle.index_in(&snapshot)?.and_then(|index| {
                 let light = &snapshot.lookup.lights[index];
                 let ov = snapshot.visual_overrides.lights.get(&light.id);
                 light
@@ -4539,7 +4597,7 @@ impl UserData for LightHandle {
         });
         fields.add_field_method_get("spot_angle", |lua, handle| {
             let snapshot = current_callback(lua)?;
-            Ok(handle.index_in(&snapshot).and_then(|index| {
+            Ok(handle.index_in(&snapshot)?.and_then(|index| {
                 let light = &snapshot.lookup.lights[index];
                 let ov = snapshot.visual_overrides.lights.get(&light.id);
                 light
@@ -4550,9 +4608,10 @@ impl UserData for LightHandle {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        component_edits::add_remove(methods);
         methods.add_method("set_intensity", |lua, handle, value: Value| {
             let snapshot = current_callback(lua)?;
-            handle.index_in(&snapshot).ok_or_else(|| {
+            handle.index_in(&snapshot)?.ok_or_else(|| {
                 mlua::Error::runtime("set_intensity requires a Light from the current Play session")
             })?;
             let intensity = match value {
@@ -4574,7 +4633,7 @@ impl UserData for LightHandle {
         });
         methods.add_method("set_color", |lua, handle, table: Table| {
             let snapshot = current_callback(lua)?;
-            handle.index_in(&snapshot).ok_or_else(|| {
+            handle.index_in(&snapshot)?.ok_or_else(|| {
                 mlua::Error::runtime("set_color requires a Light from the current Play session")
             })?;
             let rgb = read_color3(&table)?;
@@ -4590,7 +4649,7 @@ impl UserData for LightHandle {
         });
         methods.add_method("set_range", |lua, handle, range: f64| {
             let snapshot = current_callback(lua)?;
-            let index = handle.index_in(&snapshot).ok_or_else(|| {
+            let index = handle.index_in(&snapshot)?.ok_or_else(|| {
                 mlua::Error::runtime("set_range requires a Light from the current Play session")
             })?;
             if snapshot.lookup.lights[index].authored_range.is_none() {
@@ -4616,7 +4675,7 @@ impl UserData for LightHandle {
         });
         methods.add_method("set_spot_angle", |lua, handle, degrees: f64| {
             let snapshot = current_callback(lua)?;
-            let index = handle.index_in(&snapshot).ok_or_else(|| {
+            let index = handle.index_in(&snapshot)?.ok_or_else(|| {
                 mlua::Error::runtime(
                     "set_spot_angle requires a Light from the current Play session",
                 )
@@ -4642,7 +4701,7 @@ impl UserData for LightHandle {
         });
         methods.add_method("set_enabled", |lua, handle, enabled: bool| {
             let snapshot = current_callback(lua)?;
-            handle.index_in(&snapshot).ok_or_else(|| {
+            handle.index_in(&snapshot)?.ok_or_else(|| {
                 mlua::Error::runtime("set_enabled requires a Light from the current Play session")
             })?;
             snapshot.writes_dirty.set(true);
@@ -4661,14 +4720,27 @@ impl UserData for LightHandle {
 struct MeshRendererHandle {
     session: Weak<ObjectSession>,
     id: String,
+    owner: String,
 }
 
 impl MeshRendererHandle {
-    fn index_in(&self, snapshot: &CallbackSnapshot) -> Option<usize> {
+    /// `None` once the object is gone; an error while the object is there
+    /// and the component is not.
+    fn index_in(&self, snapshot: &CallbackSnapshot) -> mlua::Result<Option<usize>> {
         if !snapshot.owns(&self.session) {
-            return None;
+            return Ok(None);
         }
-        snapshot.lookup.mesh_indices.get(&self.id).copied()
+        match snapshot.lookup.mesh_indices.get(&self.id) {
+            Some(&index) => Ok(Some(index)),
+            None => component_edits::missing(
+                snapshot,
+                &self.session,
+                &self.owner,
+                &self.id,
+                "MeshRenderer",
+            )
+            .map_or(Ok(None), Err),
+        }
     }
 }
 
@@ -4676,7 +4748,7 @@ impl UserData for MeshRendererHandle {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_field_method_get("tint", |lua, handle| {
             let snapshot = current_callback(lua)?;
-            let Some(index) = handle.index_in(&snapshot) else {
+            let Some(index) = handle.index_in(&snapshot)? else {
                 return Ok(None);
             };
             let rgba = snapshot.mesh_state(&snapshot.lookup.meshes[index]).0;
@@ -4685,12 +4757,12 @@ impl UserData for MeshRendererHandle {
         fields.add_field_method_get("enabled", |lua, handle| {
             let snapshot = current_callback(lua)?;
             Ok(handle
-                .index_in(&snapshot)
+                .index_in(&snapshot)?
                 .map(|index| snapshot.mesh_state(&snapshot.lookup.meshes[index]).1))
         });
         fields.add_field_method_get("cast_shadows", |lua, handle| {
             let snapshot = current_callback(lua)?;
-            Ok(handle.index_in(&snapshot).map(|index| {
+            Ok(handle.index_in(&snapshot)?.map(|index| {
                 snapshot
                     .mesh_cast_shadows(&snapshot.lookup.meshes[index])
                     .name()
@@ -4700,9 +4772,10 @@ impl UserData for MeshRendererHandle {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        component_edits::add_remove(methods);
         methods.add_method("set_tint", |lua, handle, table: Table| {
             let snapshot = current_callback(lua)?;
-            let index = handle.index_in(&snapshot).ok_or_else(|| {
+            let index = handle.index_in(&snapshot)?.ok_or_else(|| {
                 mlua::Error::runtime(
                     "set_tint requires a MeshRenderer from the current Play session",
                 )
@@ -4721,7 +4794,7 @@ impl UserData for MeshRendererHandle {
         });
         methods.add_method("set_enabled", |lua, handle, enabled: bool| {
             let snapshot = current_callback(lua)?;
-            handle.index_in(&snapshot).ok_or_else(|| {
+            handle.index_in(&snapshot)?.ok_or_else(|| {
                 mlua::Error::runtime(
                     "set_enabled requires a MeshRenderer from the current Play session",
                 )
@@ -4738,7 +4811,7 @@ impl UserData for MeshRendererHandle {
         });
         methods.add_method("set_cast_shadows", |lua, handle, mode: Value| {
             let snapshot = current_callback(lua)?;
-            handle.index_in(&snapshot).ok_or_else(|| {
+            handle.index_in(&snapshot)?.ok_or_else(|| {
                 mlua::Error::runtime(
                     "set_cast_shadows requires a MeshRenderer from the current Play session",
                 )
@@ -5033,14 +5106,27 @@ impl UserData for CameraHandle {
 struct RigidBodyHandle {
     session: Weak<ObjectSession>,
     id: String,
+    owner: String,
 }
 
 impl RigidBodyHandle {
-    fn index_in(&self, snapshot: &CallbackSnapshot) -> Option<usize> {
+    /// `None` once the object is gone; an error while the object is there
+    /// and the component is not.
+    fn index_in(&self, snapshot: &CallbackSnapshot) -> mlua::Result<Option<usize>> {
         if !snapshot.owns(&self.session) {
-            return None;
+            return Ok(None);
         }
-        snapshot.lookup.rigid_body_indices.get(&self.id).copied()
+        match snapshot.lookup.rigid_body_indices.get(&self.id) {
+            Some(&index) => Ok(Some(index)),
+            None => component_edits::missing(
+                snapshot,
+                &self.session,
+                &self.owner,
+                &self.id,
+                "RigidBody",
+            )
+            .map_or(Ok(None), Err),
+        }
     }
 
     fn current_velocity(&self, snapshot: &CallbackSnapshot) -> [f32; 3] {
@@ -5084,7 +5170,7 @@ impl UserData for RigidBodyHandle {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_field_method_get("body_type", |lua, handle| {
             let snapshot = current_callback(lua)?;
-            Ok(handle.index_in(&snapshot).map(|idx| {
+            Ok(handle.index_in(&snapshot)?.map(|idx| {
                 let staged = snapshot.writes.borrow().body_types.get(&handle.id).copied();
                 match staged.unwrap_or(snapshot.lookup.rigid_bodies[idx].body_type) {
                     RigidBodyType::Dynamic => "dynamic",
@@ -5098,7 +5184,7 @@ impl UserData for RigidBodyHandle {
         // body keeps its velocity.
         fields.add_field_method_set("body_type", |lua, handle, value: LuaString| {
             let snapshot = current_callback(lua)?;
-            let idx = handle.index_in(&snapshot).ok_or_else(|| {
+            let idx = handle.index_in(&snapshot)?.ok_or_else(|| {
                 mlua::Error::runtime("body_type requires a RigidBody from the current Play session")
             })?;
             let body_type = match value.to_str()?.as_ref() {
@@ -5128,7 +5214,7 @@ impl UserData for RigidBodyHandle {
         });
         fields.add_field_method_get("simulated", |lua, handle| {
             let snapshot = current_callback(lua)?;
-            if handle.index_in(&snapshot).is_none() {
+            if handle.index_in(&snapshot)?.is_none() {
                 return Ok(None);
             }
             // False while another game controls this Net Sync Dynamic body.
@@ -5139,36 +5225,36 @@ impl UserData for RigidBodyHandle {
         fields.add_field_method_get("mass", |lua, handle| {
             let snapshot = current_callback(lua)?;
             Ok(handle
-                .index_in(&snapshot)
+                .index_in(&snapshot)?
                 .map(|idx| snapshot.lookup.rigid_bodies[idx].mass))
         });
         fields.add_field_method_get("linear_damping", |lua, handle| {
             let snapshot = current_callback(lua)?;
             Ok(handle
-                .index_in(&snapshot)
+                .index_in(&snapshot)?
                 .map(|idx| snapshot.lookup.rigid_bodies[idx].linear_damping))
         });
         fields.add_field_method_get("angular_damping", |lua, handle| {
             let snapshot = current_callback(lua)?;
             Ok(handle
-                .index_in(&snapshot)
+                .index_in(&snapshot)?
                 .map(|idx| snapshot.lookup.rigid_bodies[idx].angular_damping))
         });
         fields.add_field_method_get("gravity_scale", |lua, handle| {
             let snapshot = current_callback(lua)?;
             Ok(handle
-                .index_in(&snapshot)
+                .index_in(&snapshot)?
                 .map(|idx| snapshot.lookup.rigid_bodies[idx].gravity_scale))
         });
         fields.add_field_method_get("enabled", |lua, handle| {
             let snapshot = current_callback(lua)?;
             Ok(handle
-                .index_in(&snapshot)
+                .index_in(&snapshot)?
                 .map(|idx| snapshot.lookup.rigid_bodies[idx].authored_enabled))
         });
         fields.add_field_method_get("velocity", |lua, handle| {
             let snapshot = current_callback(lua)?;
-            if handle.index_in(&snapshot).is_none() {
+            if handle.index_in(&snapshot)?.is_none() {
                 return Ok(None);
             }
             let vel = handle.current_velocity(&snapshot);
@@ -5176,7 +5262,7 @@ impl UserData for RigidBodyHandle {
         });
         fields.add_field_method_get("angular_velocity", |lua, handle| {
             let snapshot = current_callback(lua)?;
-            if handle.index_in(&snapshot).is_none() {
+            if handle.index_in(&snapshot)?.is_none() {
                 return Ok(None);
             }
             let vel = handle.current_angular_velocity(&snapshot);
@@ -5185,9 +5271,10 @@ impl UserData for RigidBodyHandle {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        component_edits::add_remove(methods);
         methods.add_method("set_velocity", |lua, handle, table: Table| {
             let snapshot = current_callback(lua)?;
-            handle.index_in(&snapshot).ok_or_else(|| {
+            handle.index_in(&snapshot)?.ok_or_else(|| {
                 mlua::Error::runtime(
                     "set_velocity requires a RigidBody from the current Play session",
                 )
@@ -5205,7 +5292,7 @@ impl UserData for RigidBodyHandle {
         });
         methods.add_method("set_angular_velocity", |lua, handle, table: Table| {
             let snapshot = current_callback(lua)?;
-            handle.index_in(&snapshot).ok_or_else(|| {
+            handle.index_in(&snapshot)?.ok_or_else(|| {
                 mlua::Error::runtime(
                     "set_angular_velocity requires a RigidBody from the current Play session",
                 )
@@ -5223,7 +5310,7 @@ impl UserData for RigidBodyHandle {
         });
         methods.add_method("add_force", |lua, handle, table: Table| {
             let snapshot = current_callback(lua)?;
-            handle.index_in(&snapshot).ok_or_else(|| {
+            handle.index_in(&snapshot)?.ok_or_else(|| {
                 mlua::Error::runtime("add_force requires a RigidBody from the current Play session")
             })?;
             let vec = read_physics_vec3(&table, "force")?;
@@ -5238,7 +5325,7 @@ impl UserData for RigidBodyHandle {
         });
         methods.add_method("add_impulse", |lua, handle, table: Table| {
             let snapshot = current_callback(lua)?;
-            handle.index_in(&snapshot).ok_or_else(|| {
+            handle.index_in(&snapshot)?.ok_or_else(|| {
                 mlua::Error::runtime(
                     "add_impulse requires a RigidBody from the current Play session",
                 )
@@ -5255,7 +5342,7 @@ impl UserData for RigidBodyHandle {
         });
         methods.add_method("drop_through", |lua, handle, seconds: Option<f64>| {
             let snapshot = current_callback(lua)?;
-            handle.index_in(&snapshot).ok_or_else(|| {
+            handle.index_in(&snapshot)?.ok_or_else(|| {
                 mlua::Error::runtime(
                     "drop_through requires a RigidBody from the current Play session",
                 )
