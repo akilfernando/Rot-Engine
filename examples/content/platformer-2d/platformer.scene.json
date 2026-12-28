@@ -64,7 +64,8 @@
                     6.5
                   ]
                 }
-              }
+              },
+              "snap_to_pixels": true
             }
           }
         ]

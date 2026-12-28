@@ -1060,3 +1060,11 @@ Game UI,flaw,The Rich Text warning names the Text's component ID rather than its
 Game UI,left out,"Edit Canvas still offers resize handles on a fitted axis; the drag saves a size the fit then overrides",P5B-253,small,open
 Game UI,left out,UiRect.size and get_size read the authored or script size; a script cannot read a Text's fitted size,P5B-253,small,open
 Game UI,not verified,"P5B-253 Rich Text tag names and the Unity colour names are a helper's choice; no creator was asked which syntax they expect",P5B-253,small,open
+2D,not verified,"Nobody has resized a Pixel Size game window by hand, on a scaled display, or watched a Snap to Pixels camera scroll the platformer",P5B-257,user,open
+2D,not verified,Pixel Size and Snap to Pixels on Windows are covered only by hosted CI builds; no Windows window or GPU drew them,P5B-257,small,open
+2D,left out,"TAA with a Pixel Size blends across frames at the game's pixels and can soften moving pixel art; nothing warns or turns it off",P5B-257,small,open
+2D,left out,"Snap to Pixels rounds only the camera; sprites and objects at fractional positions are not snapped, and there is no per-sprite pixel snap",P5B-257,small,open
+2D,left out,"Game UI draws at the screen's resolution over a Pixel Size picture; there is no option to draw the Canvas in game pixels",P5B-257,small,open
+2D,left out,"A window smaller than the Pixel Size shows the picture scaled down and blended; no setting picks crop or a fixed 1x instead",P5B-257,small,open
+2D,not verified,"Pixel Size and Snap to Pixels with split-screen cameras or render texture cameras are not tested; only a single game camera is",P5B-257,small,open
+2D,flaw,"The platformer's runner-sheet.png keeps smooth texture filtering, so at Pixel Size the runner's edges blend inside game pixels; its texture filter could be Pixel",P5B-257,small,open

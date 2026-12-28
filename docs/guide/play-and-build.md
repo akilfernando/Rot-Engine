@@ -17,7 +17,10 @@ to try these steps.
    size as the screen and the pointer in its pixels, and Render Scale still
    applies. A size the graphics device cannot hold draws at the largest
    size that fits, with a line in the Console. With split-screen cameras
-   the views draw at about that resolution.
+   the views draw at about that resolution. When the project sets a
+   **Pixel Size**, the menu also offers it, listed with its size as
+   Pixel Size (320 × 180). It shows the game as the built game does: in whole-number
+   steps with bars (see [Draw pixel art at a fixed size](#draw-pixel-art-at-a-fixed-size)).
 4. In **Edit → Preferences… → General**, turn on **Switch to Game on Play**
    to open the Game view when you start Play from the toolbar or shortcut.
    In **Game**, turn on
@@ -494,7 +497,7 @@ the editor.
    left out. A scene that a built scene loads with `host.load_additive`
    ships inside it and is not named. Set the
    **Display Name**, **Product Version**, **Icon**, initial window size and
-   mode, and **Quality** on the same page. These settings are also available
+   mode, **Pixel Size** and **Quality** on the same page. These settings are also available
    under **Player** and share **Edit → Undo**.
 2. Choose **File → Build…**. If the open scene has unsaved changes, choose
    **Save and Continue** or **Cancel**. **Build and Run** uses the same prompt.
@@ -602,6 +605,37 @@ it runs, and the player's choice is saved like rebinding (see
 [graphics settings sample](../../examples/content/graphics-settings/README.md)).
 A scene with the legacy display profile keeps the anti-aliasing it started
 with until the game restarts.
+
+### Draw pixel art at a fixed size
+
+**Pixel Size**, beside the window size on the **Player** page, draws the
+game at exactly that many pixels, from 16 × 16 to 3840 × 2160, and shows
+the picture at the largest whole-number multiple that fits the window,
+centred, with black bars around it. A 320 × 180 game fills a 1280 × 720
+window at four times its size and a 1920 × 1080 window at six times; in a
+1000 × 700 window it shows at three times, 960 × 540, with bars of 20 and
+80 pixels. Each game pixel is a block of equal screen pixels with no
+blending, also on a display scaled to 125% or 150%, because the multiple
+counts the display's own pixels. Typing one edge sets the other at 16:9;
+clearing either edge turns it off. Leave it empty to draw at the window's
+size as before.
+
+A window smaller than the Pixel Size shows the whole picture scaled down
+to fit, blended, so nothing the game draws or a button is cut off.
+
+Game UI is laid out on the picture and drawn at the screen's resolution,
+so its text stays sharp, and clicks land on what is under the pointer.
+Clicks on the bars reach nothing. Scripts read the Pixel Size as the
+screen size, and `host.input` pointer positions are in its pixels.
+
+With a Pixel Size the scene always draws at full scale: **Render Scale**
+and each level's Render Scale are not used, and the page says so when the
+level the game starts at has one below 1. MSAA and FXAA work on the game's pixels, so an edge is at
+most one blended game pixel; TAA can soften moving pixel art and is best
+left off. Bloom, ambient occlusion and grading are read per game pixel.
+
+For a 2D camera that moves in whole pixels, turn on **Snap to Pixels** on
+its Camera (see [Follow the player with the camera](2d.md#follow-the-player-with-the-camera)).
 
 ### Offer resolution, window mode and vertical sync
 
