@@ -102,6 +102,7 @@ A value can be `{ "component": type, "field": name, "target": ... }`: a property
 | `mesh_renderer` (Mesh Renderer) | `tint` (Tint) | [r, g, b] vector | 0..1 | `MeshRenderer.tint`, `:set_tint(value)` |
 | `audio_source` (Audio Source) | `doppler` (Doppler) | number | 0..5 | `AudioSource.doppler`, `:set_doppler(value)` |
 | `audio_source` (Audio Source) | `looping` (Loop) | Boolean | — | `AudioSource.looping`, `:set_looping(value)` |
+| `audio_source` (Audio Source) | `occlusion` (Occlusion) | number | 0..1 | `AudioSource.occlusion`, `:set_occlusion(value)` |
 | `audio_source` (Audio Source) | `pitch` (Pitch) | number | 0.1..3 | `AudioSource.pitch`, `:set_pitch(value)` |
 | `audio_source` (Audio Source) | `volume` (Volume) | number | 0..1 | `AudioSource.volume`, `:set_volume(value)` |
 | `ui_image` (Image) | `color` (Color) | [r, g, b] vector | 0..1 | `UiImage.color`, `:set_color(value)` |

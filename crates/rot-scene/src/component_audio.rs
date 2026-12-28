@@ -37,6 +37,14 @@ fn is_one(value: &f32) -> bool {
 fn is_fifty(value: &f32) -> bool {
     *value == 50.0
 }
+fn all_layers() -> u32 {
+    u32::MAX
+}
+
+fn is_all_layers(layers: &u32) -> bool {
+    *layers == u32::MAX
+}
+
 fn is_zero(value: &f32) -> bool {
     *value == 0.0
 }
@@ -86,6 +94,13 @@ pub struct AudioSource {
     /// the pitch: 0 is off, 1 is true to life, up to [`MAX_DOPPLER`].
     #[serde(default, skip_serializing_if = "is_zero")]
     pub doppler: f32,
+    /// How much a collider between it and the listener lowers and muffles
+    /// it: 0 is off, 1 is the most.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub occlusion: f32,
+    /// The collision layers whose colliders block it, a bit per layer.
+    #[serde(default = "all_layers", skip_serializing_if = "is_all_layers")]
+    pub occlusion_layers: u32,
 }
 
 impl Default for AudioSource {
@@ -105,6 +120,8 @@ impl Default for AudioSource {
             pitch_variation: 0.0,
             volume_variation: 0.0,
             doppler: 0.0,
+            occlusion: 0.0,
+            occlusion_layers: all_layers(),
         }
     }
 }
@@ -122,6 +139,7 @@ impl AudioSource {
             ("Min Distance", self.min_distance, 0.001, 1e6),
             ("Max Distance", self.max_distance, 0.001, 1e6),
             ("Doppler", self.doppler, 0.0, MAX_DOPPLER),
+            ("Occlusion", self.occlusion, 0.0, 1.0),
         ] {
             if !(min..=max).contains(&value) {
                 return Err(SceneError::Invalid(format!(
@@ -340,16 +358,43 @@ pub struct SourceMotion {
     /// The factor on the playback rate from Doppler, already weighted by
     /// Spatial Blend: 1 when the two are not closing or parting.
     pub doppler: f32,
+    /// How muffled the source is meant to be, 0 to 1: its Occlusion while
+    /// a wall stands between it and the listener, 0 when clear. The
+    /// output eases toward it.
+    pub occlusion: f32,
+    /// Whether the source has an Occlusion, so its voices get a filter.
+    pub occludable: bool,
 }
 
 impl Default for SourceMotion {
     fn default() -> Self {
-        Self { doppler: 1.0 }
+        Self {
+            doppler: 1.0,
+            occlusion: 0.0,
+            occludable: false,
+        }
     }
 }
 
-/// Each sounding Audio Source with a Doppler, by component ID. A draw frame
-/// carries it beside its [`AudioFrame`] only while some source has one.
+/// The longest a wall takes to muffle a source fully, or to clear it.
+pub const OCCLUSION_EASE_SECONDS: f32 = 0.15;
+
+/// How far a fully muffled source is lowered, in decibels.
+pub const OCCLUSION_DECIBELS: f32 = -12.0;
+
+/// The low-pass cutoff of a source with no muffling and of one fully
+/// muffled, in hertz; between, it moves evenly in octaves.
+pub const OCCLUSION_CUTOFF: (f32, f32) = (20_000.0, 500.0);
+
+/// The low-pass cutoff in hertz for `occlusion`, 0 to 1.
+pub fn occlusion_cutoff(occlusion: f32) -> f32 {
+    let (open, closed) = OCCLUSION_CUTOFF;
+    open * (closed / open).powf(occlusion.clamp(0.0, 1.0))
+}
+
+/// Each Audio Source with a Doppler or an Occlusion, by component ID. A
+/// draw frame carries it beside its [`AudioFrame`] only while some source
+/// has one.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AudioMotion {
     pub sources: BTreeMap<String, SourceMotion>,
@@ -506,6 +551,8 @@ pub enum SourceAction {
     /// A script's Doppler for the source, 0 to [`MAX_DOPPLER`]. The runtime
     /// keeps it and carries the shift it makes in [`AudioMotion`].
     SetDoppler(f32),
+    /// Sets how much a wall muffles the source, 0 to 1.
+    SetOcclusion(f32),
     OneShot(f32),
     /// Play a clip and offsets picked from the source's variations.
     PlayVariation(Variation),

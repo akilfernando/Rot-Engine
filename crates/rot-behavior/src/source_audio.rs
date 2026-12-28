@@ -22,6 +22,8 @@ pub(super) struct SourcePlayback {
     pub(super) looping: bool,
     /// The Doppler in force: the authored one, or a script's.
     pub(super) doppler: f32,
+    /// The Occlusion in force: the authored one, or a script's.
+    pub(super) occlusion: f32,
     transport: Transport,
     seconds: f64,
     /// The clip and offsets of the current play.
@@ -74,6 +76,7 @@ impl SourcePlayback {
             pitch: authored.pitch,
             looping: authored.looping,
             doppler: authored.doppler,
+            occlusion: authored.occlusion,
             transport: Transport::Stopped,
             authored: Arc::clone(authored),
             seconds: 0.0,
@@ -346,6 +349,7 @@ impl SourcePlayback {
             | SourceAction::FadeTo { .. }
             | SourceAction::PlayAt { .. } => {}
             SourceAction::SetDoppler(doppler) => self.doppler = doppler,
+            SourceAction::SetOcclusion(occlusion) => self.occlusion = occlusion,
             SourceAction::SetVolume(volume) => self.volume = volume,
             SourceAction::SetPitch(pitch) => self.pitch = pitch,
             SourceAction::SetLooping(looping) => self.looping = looping,
@@ -425,8 +429,13 @@ impl SourceRuntime {
     /// Measure how sources and the listener moved over the tick's `dt`
     /// and put the sound output's shifts in `frame`. Call after
     /// [`Self::commit`], so sources started this tick have their shift.
-    pub(super) fn publish_motion(&mut self, frame: &mut rot_scene::SceneDrawFrame, dt: f64) {
-        self.motion.publish(frame, &self.states, dt);
+    pub(super) fn publish_motion(
+        &mut self,
+        frame: &mut rot_scene::SceneDrawFrame,
+        dt: f64,
+        walls: Option<crate::audio_motion::Walls<'_>>,
+    ) {
+        self.motion.publish(frame, &self.states, dt, walls);
     }
 
     pub(super) fn commit(
@@ -508,6 +517,10 @@ impl SourceRuntime {
                         (
                             previous.doppler != source.doppler,
                             SourceAction::SetDoppler(source.doppler),
+                        ),
+                        (
+                            previous.occlusion != source.occlusion,
+                            SourceAction::SetOcclusion(source.occlusion),
                         ),
                     ] {
                         if changed {

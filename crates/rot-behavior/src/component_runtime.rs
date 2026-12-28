@@ -367,6 +367,22 @@ fn animator_enabled(
     })
 }
 
+impl ComponentWorld {
+    /// What Audio Source occlusion rays read this tick.
+    fn sound_walls<'a>(
+        &'a self,
+        physics: Option<&'a PhysicsState>,
+    ) -> crate::audio_motion::Walls<'a> {
+        crate::audio_motion::Walls {
+            physics,
+            parents: &self.hierarchy.parents,
+            world: &self.world_matrices,
+            object_indices: &self.object_indices,
+            plan: &self.draw_plan,
+        }
+    }
+}
+
 #[cfg(test)]
 impl ComponentWorld {
     /// Whether scripts may not move an object's Transform.
@@ -2682,7 +2698,7 @@ impl Engine {
         );
         runtime
             .source_audio
-            .publish_motion(&mut runtime.draw_frame, 0.0);
+            .publish_motion(&mut runtime.draw_frame, 0.0, None);
         runtime.audio_batch = (!commands.is_empty()).then_some(super::AudioBatch {
             tick: runtime.tick,
             commit_revision: next_commit,
@@ -3237,7 +3253,7 @@ impl Engine {
             runtime.commit_revision = commit_revision;
             runtime
                 .source_audio
-                .publish_motion(&mut runtime.draw_frame, 0.0);
+                .publish_motion(&mut runtime.draw_frame, 0.0, None);
             runtime.audio_batch =
                 (!(positioned.is_empty() && commands.is_empty())).then_some(super::AudioBatch {
                     commit_revision,
@@ -4298,7 +4314,7 @@ impl Engine {
         );
         runtime
             .source_audio
-            .publish_motion(&mut runtime.draw_frame, 0.0);
+            .publish_motion(&mut runtime.draw_frame, 0.0, None);
         if !(commands.is_empty() && reset_cues.is_empty()) {
             runtime.audio_batch = Some(super::AudioBatch {
                 tick: 0,
@@ -4467,9 +4483,13 @@ impl Engine {
                 .draw_frame
                 .set_ui_strings(runtime.scene_flow.ui_strings());
             runtime.scene_flow.publish_post(&mut runtime.draw_frame);
-            runtime
-                .source_audio
-                .publish_motion(&mut runtime.draw_frame, if simulate { dt } else { 0.0 });
+            let physics = world_mut.physics.as_ref().map(|physics| physics.borrow());
+            runtime.source_audio.publish_motion(
+                &mut runtime.draw_frame,
+                if simulate { dt } else { 0.0 },
+                Some(world_mut.sound_walls(physics.as_deref())),
+            );
+            drop(physics);
             runtime.audio_batch = None;
             runtime.query_observations.clear();
             runtime.tick = next;
@@ -4617,6 +4637,13 @@ impl Engine {
                 .draw_frame
                 .set_ui_strings(runtime.scene_flow.ui_strings());
             runtime.scene_flow.publish_post(&mut runtime.draw_frame);
+            let physics = world_mut.physics.as_ref().map(|physics| physics.borrow());
+            runtime.source_audio.publish_motion(
+                &mut runtime.draw_frame,
+                dt,
+                Some(world_mut.sound_walls(physics.as_deref())),
+            );
+            drop(physics);
             runtime.tick = next;
             runtime.scene_flow.advance(dt);
             runtime.scene_flow.end_load_tick();
@@ -6454,10 +6481,15 @@ impl Engine {
                 || runtime.ui_session.paused
                 || runtime.scene_flow.scale() == 0.0,
         );
-        // After the commit, so a source started this tick has its shift.
-        runtime
-            .source_audio
-            .publish_motion(&mut runtime.draw_frame, if simulate { dt } else { 0.0 });
+        // After the commit, so a source started this tick has its shift
+        // and its first ray.
+        let physics = world_mut.physics.as_ref().map(|physics| physics.borrow());
+        runtime.source_audio.publish_motion(
+            &mut runtime.draw_frame,
+            if simulate { dt } else { 0.0 },
+            Some(world_mut.sound_walls(physics.as_deref())),
+        );
+        drop(physics);
         runtime.audio_batch =
             (!(cues.is_empty() && commands.is_empty())).then_some(super::AudioBatch {
                 tick: if advance { next } else { runtime.tick },

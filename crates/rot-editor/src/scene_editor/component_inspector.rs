@@ -1532,6 +1532,7 @@ pub(super) fn components(
                     references,
                     sound_audition,
                     allow_sound_cues,
+                    collision_layers,
                 ) {
                     script_reveal = Some(target);
                 }

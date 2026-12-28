@@ -423,7 +423,7 @@ impl Output {
             | SourceAction::PlayAt { .. } => {}
             // The runtime keeps it; the shift arrives with each frame's
             // `AudioMotion`.
-            SourceAction::SetDoppler(_) => {}
+            SourceAction::SetDoppler(_) | SourceAction::SetOcclusion(_) => {}
             SourceAction::Stop => {
                 self.pending_plays.remove(id);
                 if let Some(device) = &mut self.device {

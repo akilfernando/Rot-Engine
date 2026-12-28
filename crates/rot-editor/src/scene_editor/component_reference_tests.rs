@@ -133,6 +133,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("pitch_variation", &[T::AudioPitchVariation]),
             f("volume_variation", &[T::AudioVolumeVariation]),
             f("doppler", &[T::AudioDoppler]),
+            f("occlusion", &[T::AudioOcclusion]),
+            f("occlusion_layers", &[T::AudioBlockingLayers]),
         ],
     },
     Entry {

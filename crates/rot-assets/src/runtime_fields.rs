@@ -246,6 +246,14 @@ pub const RUNTIME_FIELDS: &[RuntimeField] = &[
     ),
     entry(
         AUDIO_SOURCE,
+        ("occlusion", "Occlusion"),
+        Number,
+        ("occlusion", method("set_occlusion")),
+        Some((0.0, 1.0)),
+        SoundCommand,
+    ),
+    entry(
+        AUDIO_SOURCE,
         ("pitch", "Pitch"),
         Number,
         ("pitch", method("set_pitch")),

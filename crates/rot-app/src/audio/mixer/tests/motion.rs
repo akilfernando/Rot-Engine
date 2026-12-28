@@ -70,7 +70,14 @@ fn frame(blend: f32) -> Arc<AudioFrame> {
 
 fn shifted(doppler: f32) -> Arc<AudioMotion> {
     Arc::new(AudioMotion {
-        sources: [("car-source".to_owned(), SourceMotion { doppler })].into(),
+        sources: [(
+            "car-source".to_owned(),
+            SourceMotion {
+                doppler,
+                ..SourceMotion::default()
+            },
+        )]
+        .into(),
     })
 }
 
@@ -156,7 +163,14 @@ fn no_shift_or_a_shift_of_one_renders_the_same_samples_as_before() {
     };
     let plain = render(None);
     let other = render(Some(Arc::new(AudioMotion {
-        sources: [("someone-else".to_owned(), SourceMotion { doppler: 1.5 })].into(),
+        sources: [(
+            "someone-else".to_owned(),
+            SourceMotion {
+                doppler: 1.5,
+                ..SourceMotion::default()
+            },
+        )]
+        .into(),
     })));
     let one = render(Some(shifted(1.0)));
     assert!(plain.iter().any(|sample| *sample != 0.0));

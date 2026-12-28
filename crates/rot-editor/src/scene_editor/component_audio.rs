@@ -22,6 +22,7 @@ pub(in crate::scene_editor) fn source_fields(
     references: &References<'_>,
     audition: &mut SoundAudition,
     allow_preview: bool,
+    layers: &rot_scene::physics_settings::PhysicsSettings,
 ) -> Option<Reveal> {
     let (chosen, reveal, _) =
         ui_kit::property_row_with_label(ui, Text::AudioClip.plain(), |ui, label| {
@@ -41,7 +42,7 @@ pub(in crate::scene_editor) fn source_fields(
     let reveal = clips_field(ui, source, references).or(reveal);
     bus_field(ui, "source-bus", &mut source.bus, references.audio, true);
     values(ui, source);
-    motion_fields(ui, source);
+    motion_fields(ui, source, layers);
     audition.controls(
         ui,
         Preview::Source {
@@ -270,15 +271,85 @@ pub(in crate::scene_editor) fn values(ui: &mut egui::Ui, source: &mut AudioSourc
     });
 }
 
-/// Doppler: how far motion shifts the pitch. On the edit card only; Play
-/// Values keep to the values a script reads back as it plays.
-fn motion_fields(ui: &mut egui::Ui, source: &mut AudioSource) {
-    let label = Text::AudioDoppler;
-    ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
-        component_field::number(ui, &mut source.doppler, label, 0.05, 0.0..=MAX_DOPPLER)
-            .labelled_by(id)
-            .on_hover_text(Text::AudioDopplerHint.plain());
+/// Doppler, how far motion shifts the pitch, and Occlusion, how much a
+/// wall muffles it, with the layers whose colliders count as walls. On the
+/// edit card only; Play Values keep to the values a script reads back.
+fn motion_fields(
+    ui: &mut egui::Ui,
+    source: &mut AudioSource,
+    layers: &rot_scene::physics_settings::PhysicsSettings,
+) {
+    for (label, hint, value, speed, max) in [
+        (
+            Text::AudioDoppler,
+            Text::AudioDopplerHint,
+            &mut source.doppler,
+            0.05,
+            MAX_DOPPLER,
+        ),
+        (
+            Text::AudioOcclusion,
+            Text::AudioOcclusionHint,
+            &mut source.occlusion,
+            0.01,
+            1.0,
+        ),
+    ] {
+        ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+            component_field::number(ui, value, label, speed, 0.0..=max)
+                .labelled_by(id)
+                .on_hover_text(hint.plain());
+        });
+    }
+    blocking_layers(ui, &mut source.occlusion_layers, layers);
+}
+
+#[cfg(test)]
+fn blocking_tick_id(layer: u8) -> egui::Id {
+    egui::Id::unique("audio-blocking-tick").with(layer)
+}
+
+/// The id of a layer's Blocking Layers tick in the last frame, for tests.
+#[cfg(test)]
+pub(in crate::scene_editor) fn blocking_tick(ctx: &egui::Context, layer: u8) -> Option<egui::Id> {
+    ctx.data(|data| data.get_temp(blocking_tick_id(layer)))
+}
+
+/// Blocking Layers: one tick for each named project layer, ticked while
+/// its colliders muffle this source, as Culling Layers are on a Camera.
+fn blocking_layers(
+    ui: &mut egui::Ui,
+    blocking: &mut u32,
+    settings: &rot_scene::physics_settings::PhysicsSettings,
+) {
+    let before = *blocking;
+    let text = Text::AudioBlockingLayers;
+    ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+        ui.vertical(|ui| {
+            for layer in 0..rot_scene::physics_settings::LAYER_COUNT as u8 {
+                let Some(name) = settings.name(layer) else {
+                    continue;
+                };
+                let bit = 1u32 << layer;
+                let mut blocks = *blocking & bit != 0;
+                let tick = ui
+                    .push_id(("audio-blocking", layer), |ui| {
+                        ui.checkbox(&mut blocks, name)
+                    })
+                    .inner
+                    .labelled_by(label)
+                    .on_hover_text(Text::AudioBlockingLayersHint.plain());
+                #[cfg(test)]
+                ui.data_mut(|data| data.insert_temp(blocking_tick_id(layer), tick.id));
+                if tick.changed() {
+                    *blocking ^= bit;
+                }
+            }
+        });
     });
+    if *blocking != before {
+        component_field::note(ui, text);
+    }
 }
 
 pub(in crate::scene_editor) fn rolloff_label(rolloff: Rolloff) -> Text {

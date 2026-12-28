@@ -198,6 +198,41 @@ that share. The picks follow the same order every time you press Play, so
 a recorded run sounds the same when you play it again. A source without
 these fields saves exactly as before.
 
+## Shift pitch with motion
+
+Set **Doppler** on a spatial **Audio Source** to raise its pitch while it and
+the listener close in and lower it while they part, as a passing car does. 1
+is true to life and higher values exaggerate the shift; 0, the default, turns
+it off. The shift follows each tick's movement along the line between the
+two, glides over a tenth of a second, and stays between half and twice the
+pitch. A source that jumps more than 2.5 metres in one tick at 60 ticks a
+second, such as a respawn, keeps the shift it had, and a source seen for
+the first time has none. Only the spatial share moves, so **Spatial Blend**
+0 leaves the pitch alone.
+
+## Muffle a sound behind a wall
+
+Set **Occlusion** on a spatial **Audio Source** to make it quieter and
+duller while a collider stands between it and the listener. At 1 a blocked
+sound is 12 dB lower and loses the tones above about 500 Hz; smaller values
+do less. The change eases in and out over 0.15 seconds, so walking round a
+corner clears the sound smoothly. **Blocking Layers** picks which collision
+layers count, as **Culling Layers** does on a camera. Sensors never block,
+nor do the listener's object, the source's object, or the Rigid Body
+either one moves with.
+
+Each tick tests at most 32 sources, and only those playing within **Max
+Distance**. With more, the rest wait their turn and keep their last
+result; a source not yet tested plays clear. A source with **Occlusion**
+has its own filter on its spatial share; with **Spatial Blend** below 1 the
+2D share is not muffled. Raising **Occlusion** from 0 while a source plays
+takes effect from its next play.
+
+Doppler and Occlusion only change what you hear: no script, save or Play
+Check sees them, and a game plays the same ticks with them on or off.
+**Preview** on the **Audio Source** plays the clip without either; press
+Play to hear them.
+
 ## Fade and crossfade
 
 From a script, `fade_in(seconds)` starts a source from silence and raises
@@ -243,5 +278,9 @@ which has no reverb.
 - **Clips** picks evenly at random; there are no weights and no set
   sequence.
 - Fades last at most 600 seconds.
+- Occlusion has one amount for every collider: sound does not bend round
+  corners or through doorways, and walls of different materials muffle it
+  the same. Reverb does not change with it.
+- Doppler does not apply to music or other 2D sound.
 - The **Audio Mixer** cannot change values during Play, its meter shows
   linear peaks with no decibel scale, and built games have no meter.

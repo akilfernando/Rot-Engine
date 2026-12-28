@@ -79,6 +79,14 @@ impl UserData for AudioSourceHandle {
                 .get(&handle.id)
                 .map_or(source.doppler, |state| state.doppler))
         });
+        fields.add_field_method_get("occlusion", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let source = handle.source(&snapshot)?;
+            Ok(snapshot
+                .audio_sources
+                .get(&handle.id)
+                .map_or(source.occlusion, |state| state.occlusion))
+        });
         fields.add_field_method_get("looping", |lua, handle| {
             let snapshot = current_callback(lua)?;
             let source = handle.source(&snapshot)?;
@@ -115,6 +123,12 @@ impl UserData for AudioSourceHandle {
             handle.change(
                 lua,
                 SourceAction::SetDoppler(value_in(value, 0.0, MAX_DOPPLER, "doppler")?),
+            )
+        });
+        methods.add_method("set_occlusion", |lua, handle, value: f32| {
+            handle.change(
+                lua,
+                SourceAction::SetOcclusion(value_in(value, 0.0, 1.0, "occlusion")?),
             )
         });
         methods.add_method("set_looping", |lua, handle, value: bool| {
