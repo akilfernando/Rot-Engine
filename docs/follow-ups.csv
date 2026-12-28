@@ -953,7 +953,7 @@ Lighting and shadows,left out,"Light Probe Volume probes are not placed by the s
 Lighting and shadows,flaw,"In Beacon Workshop the Light Probe Volume changes the cart by only a few pixel levels because the sun lights it directly; the sample does not show the feature clearly",P5B-229,small,open
 Lighting and shadows,left out,"P5B-229 shrank the kiln single probe from radius 3.8 to 1.1 so the volume could show (a single probe wins inside its radius); the helper's choice",P5B-229,small,open
 Lighting and shadows,not verified,"The Light Probe Volume bake test uses a stand-in capture, not the GPU; a real bake ran only in the cost measurement and by hand through ui_drive",P5B-229,small,open
-Assets and import,not verified,"sound_undo_checks_which_settings_another_import_occupies failed in Windows CI with a file lock error (os error 33) on PR #271's first run and passed on a rerun; cause not found",P5B-230,small,open
+Assets and import,flaw,"sound_undo_checks_which_settings_another_import_occupies fails now and then in Windows CI (PR #271, #282): the Undo of a sound import returns a file lock error (os error 33); cause not found",P5B-230,small,open
 Profiling and debugging,not verified,Nobody has attached the editor's Profiler to a visible running Development Build by hand; tests drive a headless runtime and the screenshot used injected input,P5B-240,user,open
 Profiling and debugging,not verified,"The Windows named-pipe link of Attach to Running Game was compiled and its tests run only by hosted CI, never on this machine",P5B-240,small,open
 Profiling and debugging,flaw,On Windows the editor does not check the locator file's permissions as Linux does; only the pipe's security and the peer check limit it to the same user,P5B-240,small,open
@@ -982,7 +982,6 @@ Rendering at scale,not verified,"Swaying Foliage is now never hidden by occlusio
 Rendering at scale,not verified,"The P5B-243 wall-piece benchmark ran on Intel Iris Xe under load (load average 15 to 18); not repeated quiet or on the NVIDIA GPU",P5B-243,small,open
 Rendering at scale,left out,"The P5B-243 brief asked for the coarsest level of detail to be stamped; the helper stamps the drawn level because a coarser one can stick out past it",P5B-243,small,open
 Rendering at scale,not verified,"Mesh occluders keep corner positions and neighbours for each mesh of at most 256 triangles: 16,788 bytes for 19 sample OBJs; not measured on a large project",P5B-243,small,open
-Assets and import,not verified,"sound_undo_checks_which_settings_another_import_occupies failed in Windows CI with a file lock error (os error 33) on PR #271's first run; that change does not touch its path; cause not found",P5B-230,small,open
 Navigation and AI,not verified,Nobody has dragged nodes by hand in the behaviour tree graph or written a Script Task by hand; injected-input tests and ui_drive screenshots only,P5B-246,user,open
 Navigation and AI,left out,"A Script Task or Script Check can set only its own tree's blackboard during the call; setting another tree's key raises an error",P5B-246,small,open
 Navigation and AI,left out,"The Function field is typed by hand; it does not list the functions the object's Scripts offer, and a typo shows only as a Console warning in Play",P5B-246,small,open
@@ -1037,3 +1036,12 @@ Audio,left out,How far a Duck holds its bus down is shown only in the Audio Mixe
 Audio,flaw,"host.audio.set_snapshot writes its targets to the player's saved bus volumes, as fade_bus does, so the next session starts in the last snapshot",P5B-249,user,open
 Audio,not verified,"P5B-249: old projects saving the same bytes rests on the new fields being left out when unset; no old project file was written and compared",P5B-249,small,open
 Audio,not verified,"The P5B-249 helper gate failed three times on a behaviour tree graph test that was order-dependent; fixed in the coordinator and gated there",P5B-249,small,open
+Networking,not verified,"Nobody has played a session under the Connection presets to judge how they feel, and the server was never run on a second machine",P5B-251,user,open
+Networking,flaw,"Extra players of editor Play accept the test conditions without being Development Builds, so any build started with --play-player does too",P5B-251,user,open
+Networking,left out,"Ctrl+C ends a --server at once with no handler (no new dependency); only stop or the end of its input stops it in order",P5B-251,small,open
+Networking,flaw,"Under test conditions a client that fails to load the host's scene leaves before its held reason is sent; the host only sees it leave",P5B-251,small,open
+Networking,left out,"A --server whose session ends (host.load_scene, host.net.leave) stops with the reason rather than hosting again",P5B-251,small,open
+Networking,not verified,"The server's no-sound-device check only shows no sound library was loaded in a scene with no sounds; a playing sound on a server was not run",P5B-251,small,open
+Networking,not verified,"The --server stdin stop and the conditions were not run on Windows here; their tests are listed in the Windows CI job",P5B-251,small,open
+Networking,not verified,"The P5B-251 preset numbers (Fair 40 ms, Slow 120 ms with stalls, Poor 250 ms) and the fixed 300 ms stall are a helper's choice, not measured from real connections",P5B-251,small,open
+Networking,not verified,"rot-player --server takes --address, so a creator can host on another interface; only 127.0.0.1 was run, and nothing here checks what is exposed",P5B-251,small,open

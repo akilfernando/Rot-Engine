@@ -1,6 +1,8 @@
-//! The Players choice beside Play and the extra players it starts.
+//! The Players and Connection choices beside Play and the extra players
+//! they start.
 use super::*;
 use crate::console::{Console, Level};
+use crate::play_connection::{Connection, Numbers};
 use crate::scene_editor::extra_players::{self, ExtraPlayers, Launch, Window};
 
 impl ComponentWorkspace {
@@ -11,8 +13,112 @@ impl ComponentWorkspace {
             .map_or(1, |project| self.workspace.play_players(project.root()))
     }
 
-    /// The Players choice: 1 to 4, and Mute Extra Players. Stopped only.
+    /// Connection beside Play for the open project; Good without a project.
+    pub(super) fn play_connection_choice(&self) -> Connection {
+        self.startup_project
+            .as_ref()
+            .map_or(Connection::Good, |project| {
+                self.workspace.play_connection(project.root())
+            })
+    }
+
+    /// The Players and Connection choices, side by side. Stopped only.
     pub(super) fn play_players_control(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            self.players_control(ui);
+            self.connection_control(ui);
+        });
+    }
+
+    /// The Connection choice: Good, the presets, or Custom with its three
+    /// numbers, for the editor's game and every extra player.
+    fn connection_control(&mut self, ui: &mut egui::Ui) {
+        let current = self.play_connection_choice();
+        let label = |connection: Connection| {
+            match connection {
+                Connection::Good => Text::PlayConnectionGood,
+                Connection::Fair => Text::PlayConnectionFair,
+                Connection::Slow => Text::PlayConnectionSlow,
+                Connection::Poor => Text::PlayConnectionPoor,
+                Connection::Custom(_) => Text::PlayConnectionCustom,
+            }
+            .plain()
+        };
+        let tip = |connection: Connection| {
+            if connection == Connection::Good {
+                return Text::PlayConnectionGoodTip.plain().to_owned();
+            }
+            let numbers = connection.numbers();
+            Text::PlayConnectionNumbersTip
+                .plain()
+                .replace("{delay}", &numbers.delay_ms.to_string())
+                .replace("{jitter}", &numbers.jitter_ms.to_string())
+                .replace("{stall}", &numbers.stall_percent.to_string())
+        };
+        let enabled = self.startup_project.is_ok() && !self.runtime.in_play_mode();
+        let mut chosen = current;
+        let response = ui
+            .add_enabled_ui(enabled, |ui| {
+                egui::ComboBox::from_id_salt("play_connection")
+                    .selected_text(label(current))
+                    .width(84.0)
+                    // Tall enough for Custom's numbers without scrolling.
+                    .height(400.0)
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .show_ui(ui, |ui| {
+                        // A preset closes the menu; Custom keeps it open
+                        // for its numbers.
+                        for preset in Connection::PRESETS {
+                            if ui
+                                .selectable_value(&mut chosen, preset, label(preset))
+                                .on_hover_text(tip(preset))
+                                .clicked()
+                            {
+                                ui.close();
+                            }
+                        }
+                        let custom = Connection::Custom(current.numbers());
+                        let picked = matches!(chosen, Connection::Custom(_));
+                        if ui
+                            .selectable_label(picked, label(custom))
+                            .on_hover_text(Text::PlayConnectionCustomTip.plain())
+                            .clicked()
+                            && !picked
+                        {
+                            chosen = custom;
+                        }
+                        // The numbers are always shown, so the menu keeps
+                        // its size; only Custom's can be changed.
+                        ui.separator();
+                        let mut numbers = chosen.numbers();
+                        let editable = matches!(chosen, Connection::Custom(_));
+                        ui.add_enabled_ui(editable, |ui| custom_numbers(ui, &mut numbers));
+                        if editable {
+                            chosen = Connection::Custom(numbers);
+                        }
+                    })
+                    .response
+            })
+            .inner;
+        crate::ui_kit::name_control(
+            &response,
+            egui::Role::ComboBox,
+            Text::PlayConnection.plain(),
+            Some(label(current)),
+        );
+        let hover = format!("{}. {}", Text::PlayConnectionTip.plain(), tip(current));
+        response
+            .on_hover_text(hover.clone())
+            .on_disabled_hover_text(hover);
+        if let Ok(project) = &self.startup_project {
+            if chosen != current {
+                self.workspace.set_play_connection(project.root(), chosen);
+            }
+        }
+    }
+
+    /// The Players choice: 1 to 4, and Mute Extra Players. Stopped only.
+    fn players_control(&mut self, ui: &mut egui::Ui) {
         let current = self.play_players_choice();
         let label = |players: u8| {
             if players == 1 {
@@ -94,6 +200,7 @@ pub(super) fn start(
     console: &mut Console,
     players: u8,
     mute: bool,
+    conditions: Option<rot_app::NetConditions>,
     session: &ComponentSession,
     project: Option<&crate::scene_editor::project_startup::ProjectDirectory>,
     path: &std::path::Path,
@@ -128,6 +235,7 @@ pub(super) fn start(
             players,
             mute,
             window: Window::for_desktop(),
+            conditions,
         };
         let ctx = ctx.clone();
         extra.start(cook, launch, move || ctx.request_repaint())
@@ -135,4 +243,40 @@ pub(super) fn start(
     if let Err(error) = started {
         extra.fail(error);
     }
+}
+
+/// Custom's three numbers, each kept within what the game's network takes.
+fn custom_numbers(ui: &mut egui::Ui, numbers: &mut Numbers) {
+    egui::Grid::new("play_connection_custom")
+        .num_columns(2)
+        .show(ui, |ui| {
+            let rows = [
+                (Text::PlayConnectionDelay, Text::PlayConnectionDelayTip),
+                (Text::PlayConnectionJitter, Text::PlayConnectionJitterTip),
+            ];
+            for ((name, tip), (value, limit)) in rows.into_iter().zip([
+                (&mut numbers.delay_ms, rot_app::MAX_DELAY_MS),
+                (&mut numbers.jitter_ms, rot_app::MAX_JITTER_MS),
+            ]) {
+                ui.label(name.plain()).on_hover_text(tip.plain());
+                let field = ui
+                    .add(egui::DragValue::new(value).range(0..=limit).speed(1.0))
+                    .on_hover_text(tip.plain());
+                crate::ui_kit::name_control(&field, egui::Role::SpinButton, name.plain(), None);
+                ui.end_row();
+            }
+            let (name, tip) = (Text::PlayConnectionStall, Text::PlayConnectionStallTip);
+            ui.label(name.plain()).on_hover_text(tip.plain());
+            let field = ui
+                .add(
+                    egui::DragValue::new(&mut numbers.stall_percent)
+                        .range(0.0..=rot_app::MAX_STALL_PERCENT)
+                        .speed(0.1)
+                        .max_decimals(1),
+                )
+                .on_hover_text(tip.plain());
+            crate::ui_kit::name_control(&field, egui::Role::SpinButton, name.plain(), None);
+            ui.end_row();
+        });
+    *numbers = numbers.clamped();
 }

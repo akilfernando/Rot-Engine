@@ -577,12 +577,12 @@ Networking,Load a new scene for every player together,NetworkSceneManager,Server
 Networking,Replicate animation state,NetworkAnimator,,common,done,Net Sync's Sync Animator; one state machine per object (P5B-154)
 Networking,Find games over the internet through lobbies,Lobby service,Online Subsystem sessions,common,none,
 Networking,Connect players behind home routers through a relay,Relay service,,common,none,No NAT traversal (networking.md)
-Networking,Run a headless dedicated server,Dedicated Server build target,Dedicated server target,advanced,partial,rot-player --headless hosts with no window for at most 10000 ticks then exits; P5B-251 planned
+Networking,Run a headless dedicated server,Dedicated Server build target,Dedicated server target,advanced,done,rot-player --server hosts with no window or devices until stopped (P5B-251); the host is still a player
 Networking,Predict local movement and correct it from the server,Client-side prediction,Character Movement prediction,advanced,none,follow-ups.csv: left out
 Networking,Send fast unreliable traffic,Unreliable RPC delivery,Unreliable RPCs,advanced,none,TCP only; UDP gameplay traffic in follow-ups.csv
 Networking,Encrypt session traffic,Unity Transport DTLS,,advanced,none,follow-ups.csv: left out
 Networking,Limit which objects each player receives,NetworkObject visibility,Net relevancy,advanced,none,
-Networking,Simulate lag and packet loss while testing,Network Simulator,Network Emulation,advanced,none,
+Networking,Simulate lag and packet loss while testing,Network Simulator,Network Emulation,advanced,done,A Connection choice beside Players adds delay jitter and stalls (P5B-251); TCP so no real loss or reordering
 2D,Place a sprite in the scene,Sprite Renderer,Paper2D Sprite Actor,common,done,Object → 2D → Sprite; guide/scene.md
 2D,Cut a sprite sheet into frames,Sprite Editor: Slice,Extract Sprites,common,done,Sprite Editor cuts by grid or alpha islands or by hand; each frame has a pivot (P5B-209)
 2D,Play a frame-by-frame sprite animation,Sprite animation clip,Flipbook,common,done,Named clips loop or ping-pong or play once; play(name) in Lua; a Scene view preview (P5B-209)

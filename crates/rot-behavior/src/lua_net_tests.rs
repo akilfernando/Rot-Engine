@@ -430,3 +430,33 @@ fn play_player_values_are_fixed_numbers_scripts_cannot_set() {
         assert!(message.contains("read-only"), "{write}: {message}");
     }
 }
+
+// P5B-251: `host.net.server` is true only in `rot-player --server`, and no
+// script can change it.
+#[test]
+fn net_server_is_a_fixed_boolean_scripts_cannot_set() {
+    let code = r#"return {
+      on_start = function(_, _, h) h.log(type(h.net.server) .. " " .. tostring(h.net.server)) end,
+      on_update = function(_, _, _, h) h.net.server = false end,
+    }"#;
+    let (_, runtime) = start(code);
+    assert_eq!(logs(&runtime), ["boolean false"]);
+
+    let mut scene = empty_component_scene("net");
+    scene.objects.push(simple_object("peer", None));
+    attach_file_script(
+        &mut scene,
+        "peer",
+        "peer-script",
+        "net",
+        "Assets/net.lua",
+        code,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    engine.set_net_server(true);
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(logs(&runtime), ["boolean true"]);
+    let error = engine.step(&mut runtime).unwrap_err();
+    assert!(format!("{error:?}").contains("read-only"), "{error:?}");
+}
