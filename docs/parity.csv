@@ -39,7 +39,7 @@ Hierarchy,See objects created while the game runs,Hierarchy in Play Mode,Outline
 Hierarchy,Keep very large hierarchies responsive,,,advanced,partial,Rows are virtualized; large production scenes are listed as missing
 Hierarchy,Edit several scenes loaded side by side,Multi-Scene editing,Levels window (sublevels),advanced,none,
 Hierarchy,Organize objects in folders that are not objects,,Outliner folders,advanced,none,
-Hierarchy,Sort the list alphabetically,Alphabetical sorting,Outliner column sort,advanced,none,
+Hierarchy,Sort the list alphabetically,Alphabetical sorting,Outliner column sort,advanced,none,P5B-260 planned
 Inspector,See and edit the selected object's components,Inspector,Details panel,common,done,
 Inspector,Rename an object and set its tags and layer,Inspector header,Details (Tags),common,done,
 Inspector,Turn an object and its children on or off,Active checkbox,,common,done,Object Enabled
@@ -59,7 +59,7 @@ Inspector,"Edit lists, ranges, dropdowns and nested data in script fields","List
 Inspector,Edit one field on several selected objects at once,Multi-object editing,Multi-select Details,common,done,Adds Camera and Sprite and Animator and controllers and shared script values (P5B-221); others Enabled only
 Inspector,Edit a curve value in the Inspector,AnimationCurve field,Curve Float editor,common,done,Script curve property with a key editor; no tangents or zoom or curve assets (P5B-186)
 Inspector,Lock the Inspector to one object or open a second one,Inspector lock,Details lock and Details 2,common,done,Padlock in the Inspector's first row (P5B-181); no second Inspector pane
-Inspector,Search the Inspector for a property by name,,Details search,advanced,none,
+Inspector,Search the Inspector for a property by name,,Details search,advanced,none,P5B-260 planned
 Scene view,"Orbit, pan and zoom the view",Scene view navigation,Viewport navigation,common,done,
 Scene view,Fly through the scene with the mouse and keys,Flythrough mode,Fly mode,common,done,Fly Speed preference
 Scene view,Frame the selected object,Frame Selected (F),Focus (F),common,done,
@@ -77,9 +77,9 @@ Scene view,Show or hide icons and gizmos by type,Gizmos menu,Show flags,common,d
 Scene view,Drag a model or prefab from the assets into the view,Drag and drop,Drag and drop,common,done,"Lands on the surface under the pointer, else the ground, else at the pivot depth (P5B-153)"
 Scene view,Move the selected object or camera to the current view,Align With View,Snap Object to View,common,done,"Move to View, Align with View and Set Game Camera from View (P5B-153)"
 Scene view,Hide everything except the selection,Isolation view,Hide Unselected,common,done,Isolate Selection (Shift+H) with a notice and Exit Isolation; lights keep lighting (P5B-153)
-Scene view,Save and recall view positions,,Bookmarks (Ctrl+number),advanced,none,
+Scene view,Save and recall view positions,,Bookmarks (Ctrl+number),advanced,none,P5B-259 planned
 Scene view,Show several viewports at once,Multiple Scene views,Viewport layouts,advanced,none,
-Scene view,Measure a distance in the view,,Measure (middle-drag),advanced,none,
+Scene view,Measure a distance in the view,,Measure (middle-drag),advanced,none,P5B-259 planned
 Game view and Play,Start and stop the game inside the editor,Play Mode,Play In Editor,common,done,
 Game view and Play,Pause and advance one frame,Pause and Step,Pause and Frame Skip,common,done,guide play-and-build.md
 Game view and Play,Preview the game camera without playing,Game view,Camera preview,common,done,
@@ -309,8 +309,8 @@ Audio,See and adjust all groups in a mixer panel,Audio Mixer window,,common,done
 Audio,Change reverb when the player enters an area,Audio Reverb Zone,Audio Volume,common,done,"Audio Reverb Zone: box or sphere with Bus, Reverb, Blend Distance, Priority (P5B-151)"
 Audio,Lower music while dialogue or effects play,Duck Volume,Sidechain compression,advanced,done,A bus's Duck drops it while a listened bus is loud (P5B-249); never heard by a person; no ratio or knee
 Audio,Switch whole mix settings at once,Audio Mixer Snapshots,Sound Mix,advanced,done,Named snapshots of bus volumes and host.audio.set_snapshot (P5B-249); volumes only; no blend by weight
-Audio,Muffle sounds blocked by walls,,Occlusion (Sound Attenuation),advanced,none,
-Audio,Shift pitch for moving sources,Doppler Level,Doppler effect,advanced,none,
+Audio,Muffle sounds blocked by walls,,Occlusion (Sound Attenuation),advanced,none,P5B-258 planned
+Audio,Shift pitch for moving sources,Doppler Level,Doppler effect,advanced,none,P5B-258 planned
 Audio,Build sounds procedurally or schedule them on the beat,AudioSource.PlayScheduled,MetaSounds and Quartz,advanced,none,
 Input,Define named actions and bind keys and mouse buttons to them,Input Actions,Enhanced Input Actions,common,done,Project Settings → Input Actions: one map for every scene in the project (P5B-194)
 Input,Read mouse movement and scroll wheel,Mouse delta and scroll,Mouse XY 2D-Axis,common,done,Axis actions with sensitivity
@@ -369,7 +369,7 @@ Cameras,Turn a mouse position into a world ray,Camera.ScreenPointToRay,Deproject
 Cameras,Find where a world point appears on screen,Camera.WorldToScreenPoint,Project World to Screen,common,done,Camera:world_to_screen; UiText and UiImage set_screen_position (P5B-141)
 Cameras,Switch cameras when the player enters an area,Cinemachine Trigger Action,,common,done,A Camera Area box shows its camera with a blend while a target is inside (P5B-206)
 Cameras,Keep the camera aimed at a target,Cinemachine Rotation Composer,Lookat Tracking,common,done,Look At with Look At Offset and Look At Damping on Transform cameras (P5B-141)
-Cameras,Move the camera along a rail or path,Cinemachine Spline Dolly,Camera Rig Rail,advanced,none,
+Cameras,Move the camera along a rail or path,Cinemachine Spline Dolly,Camera Rig Rail,advanced,none,P5B-255 planned
 Cameras,Frame a group of targets together,Cinemachine Target Group,,advanced,none,
 Cameras,Keep the camera inside level bounds,Cinemachine Confiner,,advanced,partial,Rectangular bounds for an orthographic follow; no 3D confiner or shaped bounds (P5B-206)
 Scenes and game flow,Choose which scenes ship and which one opens first,Build Settings scene list,Game Default Map,common,done,Scenes in Build in Project Settings; play-and-build.md
@@ -599,11 +599,11 @@ Networking,Simulate lag and packet loss while testing,Network Simulator,Network 
 2D,Stack several tile layers in one map,Tilemap layers under a Grid,Tile Map layers,common,done,Up to 8 named layers in a Tilemap with order and visible and collision switches (P5B-218)
 2D,Set or clear tiles from script,Tilemap.SetTile,Set Tile,common,done,Tilemap:set_cell and set_cells; not saved with the game (P5B-133)
 2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,done,"Rule Tiles: a 4 × 4 block picked by four neighbours; no inner corners, random or animated tiles (P5B-166)"
-2D,Animate tiles,Animated Tile,,advanced,none,
+2D,Animate tiles,Animated Tile,,advanced,none,P5B-256 planned
 2D,Light sprites with 2D lights,Light 2D,,advanced,none,
 2D,Animate a bone-rigged 2D character,2D Animation (Sprite Skin),,advanced,none,
 2D,Pack sprites into an atlas,Sprite Atlas,,advanced,none,
-2D,Keep pixel art crisp at any resolution,Pixel Perfect Camera,,advanced,partial,Pixel texture filter and pixel-sharp Tilemaps; no pixel-perfect camera snapping
+2D,Keep pixel art crisp at any resolution,Pixel Perfect Camera,,advanced,partial,Pixel texture filter and pixel-sharp Tilemaps; no fixed drawn size or camera snap; P5B-257 planned
 Visual scripting,Create a visual script and attach it to an object,Script Graph and Script Machine,Blueprint Class,common,done,guide/visual-scripts.md; P5B-60
 Visual scripting,Run actions on start and every frame,On Start and On Update,Event BeginPlay and Event Tick,common,done,
 Visual scripting,React to triggers and collisions,On Trigger Enter,On Component Begin Overlap,common,done,"Trigger enter and exit, collision enter"
@@ -639,7 +639,7 @@ Localization,Translate plural forms correctly,Smart Strings plural,FText plural 
 Localization,"Show Chinese, Japanese, Korean and other non-Latin text",TMP font fallback,Composite Font,common,done,"Game Fonts list of project font files, packed into builds; no font is bundled (P5B-140)"
 Localization,Preview a language in the editor,Localization Scene Controls,Preview Language,common,done,Game view Language menu; places and plurals show as written while stopped (P5B-184)
 Localization,"Swap images, sounds or other assets per language",Asset Table,Localized assets,advanced,none,
-Localization,Find all text that needs translation automatically,,Gather Text,advanced,none,
-Localization,Format numbers and dates for each language,,FText::AsNumber and AsDate,advanced,none,
+Localization,Find all text that needs translation automatically,,Gather Text,advanced,none,P5B-261 planned
+Localization,Format numbers and dates for each language,,FText::AsNumber and AsDate,advanced,none,P5B-261 planned
 Localization,Show right-to-left languages such as Arabic,,Bidirectional text,advanced,none,
-Localization,Test layouts with fake long translations,Pseudo-Localization,Pseudo-localization,advanced,none,
+Localization,Test layouts with fake long translations,Pseudo-Localization,Pseudo-localization,advanced,none,P5B-261 planned

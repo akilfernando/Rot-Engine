@@ -70,6 +70,13 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-252](briefs/P5B-252.md) | Animation: turn a head toward a target; plant feet on the ground | Play | in progress — Opus helper, 2026-12-28 |
 | [P5B-253](briefs/P5B-253.md) | Game UI: mixed styles in one text; a text that sizes its box | Play | in progress — Opus helper, 2026-12-28 |
 | [P5B-254](briefs/P5B-254.md) | Profiling: name a stretch of script time; type a command into a running game | Play | in progress — Opus helper, 2026-12-28 |
+| [P5B-255](briefs/P5B-255.md) | Cameras: draw a path in the scene and move a camera along it | Play | ready |
+| [P5B-256](briefs/P5B-256.md) | 2D: tiles that animate | Play | ready |
+| [P5B-257](briefs/P5B-257.md) | 2D: pixel art that stays crisp at any window size | Play | ready |
+| [P5B-258](briefs/P5B-258.md) | Audio: pitch that shifts with movement; sounds muffled by walls | Play | ready |
+| [P5B-259](briefs/P5B-259.md) | Scene view: save and recall views; measure a distance | Play | ready |
+| [P5B-260](briefs/P5B-260.md) | Hierarchy: sort by name; Inspector: find a property by name | Play | ready |
+| [P5B-261](briefs/P5B-261.md) | Localization: a test language, numbers by language, a list of untranslated text | Play | ready |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 
