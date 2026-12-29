@@ -157,8 +157,7 @@ fn frame(scene: &ComponentScene) -> SceneDrawFrame {
                 ..Default::default()
             })
             .collect(),
-        looks: Vec::new(),
-        trail_points: Vec::new(),
+        ..Default::default()
     })));
     frame
 }

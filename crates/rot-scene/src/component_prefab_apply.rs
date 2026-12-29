@@ -10,7 +10,7 @@ use super::{
     apply_changes, ComponentSession, PrefabFileEdit, PrefabLibrary, PrefabProperty, PrefabSource,
 };
 use crate::component_scene::{
-    names_scene_ids, Component, ComponentScene, ObjectNode, PrefabPart, MAX_PREFAB_NESTING,
+    names_scene_ids, ComponentScene, ObjectNode, PrefabPart, MAX_PREFAB_NESTING,
 };
 use crate::timeline_property::component_type;
 use crate::SceneError;
@@ -448,7 +448,7 @@ pub(super) fn shown(
     let mut object = scene.objects.iter().find(|item| item.id == object)?.clone();
     let mut materials = BTreeSet::new();
     for component in &mut object.components {
-        if let Component::MeshRenderer { material, .. } = &mut component.kind {
+        if let Some(material) = component.kind.render_material_mut() {
             if let Some(id) = material.take() {
                 let content = serde_json::to_string(&scene.materials.get(&id)?).ok()?;
                 materials.insert(format!("{} {content}", component.id));

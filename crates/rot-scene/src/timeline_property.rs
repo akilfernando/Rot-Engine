@@ -321,6 +321,7 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::Tilemap(_) => "tilemap",
         Component::Water(_) => "water",
         Component::Decal(_) => "decal",
+        Component::LensFlare(_) => "lens_flare",
         Component::LineRenderer(_) => "line_renderer",
         Component::TrailRenderer(_) => "trail_renderer",
         Component::ReflectionProbe(_) => "reflection_probe",
@@ -807,6 +808,7 @@ pub fn drawn(lands: WriteLands) -> bool {
     matches!(
         lands,
         WriteLands::LightOverride
+            | WriteLands::FlareOverride
             | WriteLands::MeshOverride
             | WriteLands::CameraFov
             | WriteLands::CameraLens
@@ -818,6 +820,7 @@ pub fn drawn(lands: WriteLands) -> bool {
 /// a script's setter stages in Play, or the ones the stopped preview draws.
 pub struct DrawnWrites<'a> {
     pub lights: &'a mut BTreeMap<String, crate::LightRuntimeOverride>,
+    pub flares: &'a mut BTreeMap<String, crate::lens_flare::FlareRuntimeOverride>,
     pub meshes: &'a mut BTreeMap<String, crate::MeshRuntimeOverride>,
     pub fovs: &'a mut BTreeMap<String, f32>,
     pub lenses: &'a mut BTreeMap<String, crate::CameraLensOverride>,
@@ -857,6 +860,14 @@ impl DrawnWrites<'_> {
                     ("kind.shape.radius", TimelineValue::Number(radius)) => {
                         light.radius = Some(*radius);
                     }
+                    _ => {}
+                }
+            }
+            (WriteLands::FlareOverride, field, value) => {
+                let flare = self.flares.entry(id()).or_default();
+                match (field, value) {
+                    ("intensity", TimelineValue::Number(value)) => flare.intensity = Some(*value),
+                    ("enabled", TimelineValue::Toggle(on)) => flare.enabled = Some(*on),
                     _ => {}
                 }
             }
@@ -943,6 +954,7 @@ pub fn preview_overrides(
     let mut ui = BTreeMap::new();
     let mut drawn = DrawnWrites {
         lights: &mut overrides.lights,
+        flares: &mut overrides.flares,
         meshes: &mut overrides.meshes,
         fovs: &mut overrides.camera_fovs,
         lenses: &mut overrides.camera_lenses,

@@ -54,6 +54,7 @@ removable! {
     look_at::LookAtHandle => "LookAt",
     ColliderHandle => "Collider",
     DecalHandle => "Decal",
+    lens_flare::LensFlareHandle => "LensFlare",
 }
 
 /// `Object:component("Collider")`: only there to be removed.
@@ -376,6 +377,7 @@ fn component_kind(component: &Component) -> Option<&'static str> {
         Component::Collider { .. } => "collider",
         Component::Decal(_) => "decal",
         Component::ForceVolume(_) => "force_volume",
+        Component::LensFlare(_) => "lens_flare",
         Component::Light { .. } => "light",
         Component::LineRenderer(_) => "line_renderer",
         Component::LookAt(_) => "look_at",
@@ -409,6 +411,7 @@ fn handle(
         Component::Collider { .. } => handle!(ColliderHandle),
         Component::Decal(_) => handle!(DecalHandle),
         Component::ForceVolume(_) => handle!(force_volume::ForceVolumeHandle),
+        Component::LensFlare(_) => handle!(lens_flare::LensFlareHandle),
         Component::Light { .. } => handle!(LightHandle),
         Component::LineRenderer(_) => handle!(ribbons::LineHandle),
         Component::LookAt(_) => handle!(look_at::LookAtHandle),
@@ -422,7 +425,8 @@ fn handle(
     }
 }
 
-/// `Object:component("Collider")` and `Object:component("Decal")`.
+/// `Object:component("Collider")` and the other kinds [`handle`] alone
+/// makes a handle for.
 pub(super) fn plain_component(
     lua: &Lua,
     snapshot: &CallbackSnapshot,
@@ -632,24 +636,18 @@ fn check_assets(snapshot: &CallbackSnapshot, component: &Component) -> Result<()
     if let Some(message) = session.carried_assets().missing(component) {
         return Err(message);
     }
-    match component {
-        Component::MeshRenderer {
-            geometry,
-            material: Some(id),
-            ..
-        } => {
-            let loaded = |material: &&rot_scene::OpaqueMaterial| {
-                !material.has_any_texture() || session.carried_assets().materials.contains(id)
-            };
-            let material = scene.materials.get(id).filter(loaded).ok_or_else(|| {
-                format!(
-                    "\"{id}\" is not a material in this game; assign it to an \"asset\" script \
-                     property so Play and the build include it"
-                )
-            })?;
-            let Geometry::Imported { asset } = geometry else {
-                return Ok(());
-            };
+    // A Mesh Renderer, or a Particle System that Renders As Mesh.
+    if let Some((geometry, Some(id), _)) = component.render_geometry() {
+        let loaded = |material: &&rot_scene::OpaqueMaterial| {
+            !material.has_any_texture() || session.carried_assets().materials.contains(id)
+        };
+        let material = scene.materials.get(id).filter(loaded).ok_or_else(|| {
+            format!(
+                "\"{id}\" is not a material in this game; assign it to an \"asset\" script \
+                 property so Play and the build include it"
+            )
+        })?;
+        if let Geometry::Imported { asset } = geometry {
             let has_uvs = session
                 .meshes
                 .get(asset)
@@ -660,6 +658,8 @@ fn check_assets(snapshot: &CallbackSnapshot, component: &Component) -> Result<()
                 ));
             }
         }
+    }
+    match component {
         Component::Collider {
             material: Some(id), ..
         } if !scene.physics_materials.contains_key(id) => {

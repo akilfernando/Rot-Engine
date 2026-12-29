@@ -1016,14 +1016,16 @@ pub(super) enum SceneIcon {
     DirectionalLight,
     AudioSource,
     AreaLight,
+    LensFlare,
 }
 impl SceneIcon {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Camera,
         Self::PointLight,
         Self::SpotLight,
         Self::AreaLight,
         Self::DirectionalLight,
+        Self::LensFlare,
         Self::AudioSource,
     ];
     /// Stored in `hidden_scene_icons`.
@@ -1035,6 +1037,7 @@ impl SceneIcon {
             Self::AreaLight => "area_light",
             Self::DirectionalLight => "directional_light",
             Self::AudioSource => "audio_source",
+            Self::LensFlare => "lens_flare",
         }
     }
     pub fn label(self) -> Text {
@@ -1045,6 +1048,7 @@ impl SceneIcon {
             Self::AreaLight => Text::LabelCreateAreaLight,
             Self::DirectionalLight => Text::LabelCreateDirectionalLight,
             Self::AudioSource => Text::AudioSource,
+            Self::LensFlare => Text::LensFlare,
         }
     }
     fn bit(self) -> u8 {
@@ -1061,7 +1065,7 @@ impl Default for SceneIcons {
     }
 }
 impl SceneIcons {
-    pub const ALL: Self = Self(0b11_1111);
+    pub const ALL: Self = Self(0b111_1111);
     pub const NONE: Self = Self(0);
     pub fn shows(self, kind: SceneIcon) -> bool {
         self.0 & kind.bit() != 0

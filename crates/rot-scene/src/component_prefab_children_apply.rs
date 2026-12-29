@@ -296,13 +296,10 @@ impl ComponentSession {
                         "{name} names an object outside the prefab, so it can't be applied."
                     )));
                 }
+                if let Some(Some(id)) = component.kind.render_material_mut() {
+                    material(id)?;
+                }
                 match &mut component.kind {
-                    Component::MeshRenderer {
-                        material: Some(id), ..
-                    }
-                    | Component::Foliage(crate::foliage::Foliage {
-                        material: Some(id), ..
-                    }) => material(id)?,
                     Component::Script {
                         source_kind: None, ..
                     } => {

@@ -3215,6 +3215,7 @@ pub(super) struct CallbackWrites {
     pub(super) object_enabled: BTreeMap<usize, bool>,
     pub(super) object_layers: BTreeMap<usize, rot_scene::physics_settings::LayerAssignment>,
     pub(super) lights: BTreeMap<String, LightRuntimeOverride>,
+    pub(super) flares: BTreeMap<String, rot_scene::lens_flare::FlareRuntimeOverride>,
     pub(super) meshes: BTreeMap<String, MeshRuntimeOverride>,
     /// Blend shape weights scripts set.
     pub(super) shapes: crate::animator::shapes::ShapeSet,
@@ -3920,6 +3921,7 @@ impl CurrentCallback {
         let has_other = !writes.object_enabled.is_empty()
             || !writes.object_layers.is_empty()
             || !writes.lights.is_empty()
+            || !writes.flares.is_empty()
             || !writes.meshes.is_empty()
             || !writes.shapes.is_empty()
             || !writes.ui.is_empty()
@@ -4558,6 +4560,9 @@ impl UserData for ObjectHandle {
                     b"Decal" => {
                         component_edits::plain_component(lua, &snapshot, owner, "decal", id)
                     }
+                    b"LensFlare" => {
+                        component_edits::plain_component(lua, &snapshot, owner, "lens_flare", id)
+                    }
                     b"ParticleSystem" => particles::component(lua, &snapshot, owner, id),
                     b"LineRenderer" => ribbons::line(lua, &snapshot, owner, id),
                     b"TrailRenderer" => ribbons::trail(lua, &snapshot, owner, id),
@@ -4666,6 +4671,9 @@ mod menu;
 
 #[path = "lua_area_light.rs"]
 mod area_light;
+
+#[path = "lua_lens_flare.rs"]
+mod lens_flare;
 
 #[path = "lua_game_ui.rs"]
 mod game_ui;

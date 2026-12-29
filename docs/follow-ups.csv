@@ -678,7 +678,7 @@ Shaders,flaw,"material_inspect returns each Function node's stored copy in full,
 Shaders,not verified,"Edit Function from an open prefab stage was not exercised; MCP refuses function create and edit while a stage is open",P5B-199,small,open
 Shaders,not verified,No human walkthrough of the Function card or Edit Function; only injected ui_drive input and in-process tests,P5B-199,user,open
 Shaders,not verified,"An injected ctrl+Z right after Done on the material editor did not undo Edit Function; Edit → Undo did. Keyboard focus after the dialog was not traced",P5B-199,small,open
-Post-processing,left out,"TAA knows only the camera's motion: no velocity vectors or reactive mask, so an object moving under a still camera can trail and particles and transparent surfaces blend like the rest",P5B-201,package,open
+Post-processing,left out,"TAA knows only the camera's motion: no velocity vectors or reactive mask, so an object moving under a still camera can trail and billboard particles and transparent surfaces blend like the rest",P5B-201,package,open
 Post-processing,left out,"TAA is one scene-wide choice: no quality-level or per-camera choice, no sharpening, texture mip bias or upscaling (TSR), and no MSAA with TAA",P5B-201,package,open
 Post-processing,flaw,A viewport_screenshot of the Game view on screen returns the TAA image it shows; only the offscreen_game capture draws FXAA in its place,P5B-201,small,open
 Post-processing,flaw,An offscreen Game view capture between two TAA draws makes the next visible draw blend as a moving frame and settle again over 8 draws,P5B-201,small,open
@@ -713,7 +713,7 @@ Lighting and shadows,flaw,"Bake Lighting shows progress and Cancel Bake only ove
 Lighting and shadows,left out,"Lighting bakes only the open scene: additive scene parts and prefab stages cannot bake, and a part's scenery does not block or bounce light",P5B-202,small,open
 Lighting and shadows,left out,"Beacon Workshop's kiln Light Probe was rebaked in the editor after the room's P5B-247 lightmap bake, but its export test helper still ignores baked lighting",P5B-202,small,open
 Post-processing,left out,"Motion blur stays within a moving object's outline: no tile-max dilation, so the blur does not spread over the background beside it",P5B-203,package,open
-Post-processing,left out,"No motion vectors for transparent objects, sprites, water, particles, Foliage wind or materials that move vertices, and no TAA reactive mask",P5B-203,package,open
+Post-processing,left out,"No motion vectors for transparent objects, sprites, water, billboard particles, Foliage wind or materials that move vertices, and no TAA reactive mask",P5B-203,package,open
 Post-processing,left out,"No teleport or camera-cut API: an object jump under 10 m a tick blurs for one frame, and a camera jump is not detected",P5B-203,small,open
 Post-processing,left out,"No per-renderer Motion Vectors setting; objects dragged in Edit mode draw no vectors, so under TAA in the Game view they trail as before",P5B-203,small,open
 Post-processing,flaw,"Mask materials draw motion vectors without their cutout: a cut-out pixel takes the object's vector where the surface behind is within the depth tolerance",P5B-203,small,open
@@ -1314,3 +1314,17 @@ Hierarchy,not verified,"Removing a collision or sorting layer, or moving or dele
 Hierarchy,not verified,"A foliage or tilemap tool left active while changing scenes was read about but not tried when both scenes share an object ID",P5B-290,small,open
 Scenes and game flow,left out,"References between scenes, and light or navigation baked over several open scenes",P5B-290,package,open
 Scenes and game flow,left out,"Extra players and Play Checks do not load the scenes open beside the active one",P5B-290,small,open
+Particles and effects,left out,"Mesh particles have one material for the whole mesh, no LODs, skins, blend shapes or baked light, and no choice of several meshes in one system",P5B-284,package,open
+Particles and effects,flaw,"Past 10,000 mesh particles the CPU groups and copies each instance every frame: 24.6 ms at 20,000 in a debug build on a loaded laptop; no release figure",P5B-284,package,open
+Particles and effects,flaw,"A mesh particle collides as a ball half its size across, so a mesh that is not about 1 unit wide sinks in or floats, and long shards poke through",P5B-284,small,open
+Particles and effects,flaw,"Mesh particles with a Blend or vertex-moving material write no motion vectors, so Motion Blur and TAA treat them as still",P5B-284,small,open
+Particles and effects,not verified,Mesh particle cost was timed in debug builds on one integrated GPU with other builds running; no discrete GPU was timed,P5B-284,hardware,open
+Particles and effects,not verified,"Render As Mesh and Tumble were checked with injected events and screenshots, not by a person in the editor",P5B-284,user,open
+Post-processing,left out,"Lens Flares are not drawn in Legacy SDR, and a Directional Light's flare not in an orthographic view; the Inspector names only the first",P5B-284,small,open
+Post-processing,flaw,"Glass, water, particles, sprites and world UI write no depth, so a Lens Flare shows at full strength behind smoke or a dark window",P5B-284,package,open
+Post-processing,flaw,"Ambient occlusion is applied to the finished picture, after the Lens Flare, so a flare over a dark corner is dimmed a little",P5B-284,small,open
+Post-processing,left out,"Flares are placed by hand on objects: none come from bright pixels, there are no shared flare assets, and no element fields in Lua or the Timeline",P5B-284,package,open
+Post-processing,flaw,"A flare fades by the share of a disc that shows, facing the view, whatever the shape of the lamp; past 32 sources in a view the rest are not drawn and nothing says so",P5B-284,small,open
+Post-processing,flaw,"A flare begins to fade at 85% of the way to the edge of the view, so a source that leaves the picture takes its flare with it; Unity can keep an off-screen flare",P5B-284,small,open
+Post-processing,not verified,Lens Flare cost was timed in a debug build on one integrated GPU with other builds running; no discrete GPU was timed,P5B-284,hardware,open
+Post-processing,not verified,"Lens Flares judged by eye in a running game, and their Inspector rows used by a person: presets, elements, the fade behind a wall",P5B-284,user,open

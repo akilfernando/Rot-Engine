@@ -299,6 +299,7 @@ fn verify_case(
     resources.insert(r);
     let callback = SceneCallback {
         motion: None,
+        flares: None,
         velocity: None,
         particles: None,
         background: None,

@@ -472,31 +472,40 @@ impl ComponentWorkspace {
         }))
     }
 
-    pub(in crate::scene_editor::component_workspace) fn validate_foliage_mesh_assignment(
+    /// Whether the imported mesh a Foliage or a Render As Mesh Particle
+    /// System newly draws is there; one it drew before may be gone.
+    pub(in crate::scene_editor::component_workspace) fn validate_drawn_mesh(
         &self,
         before: &ObjectNode,
         component: &ComponentInstance,
-        foliage: &Foliage,
         asset_revision: Option<u64>,
     ) -> Result<(), (&'static str, String)> {
-        if let Geometry::Imported { asset } = &foliage.geometry {
-            let retained = before.components.iter().any(|old| {
-                old.id == component.id && matches!(&old.kind, Component::Foliage(old) if old.geometry == foliage.geometry)
-            });
-            if !retained {
-                self.require_component_asset_revision(asset_revision)?;
-                if !self.meshes.contains_key(asset)
-                    || self
-                        .assets
-                        .as_ref()
-                        .and_then(|store| store.asset_info(asset))
-                        .is_some_and(|info| info.status != AssetStatus::Ready)
-                {
-                    return Err((
-                        "mesh_unavailable",
-                        format!("Foliage mesh {asset} is unavailable."),
-                    ));
-                }
+        let name = match &component.kind {
+            Component::Foliage(_) => "Foliage",
+            Component::ParticleSystem(_) => "Particle",
+            _ => return Ok(()),
+        };
+        let Some((Geometry::Imported { asset }, ..)) = component.kind.render_geometry() else {
+            return Ok(());
+        };
+        let retained = before.components.iter().any(|old| {
+            old.id == component.id
+                && matches!(old.kind.render_geometry(),
+                    Some((Geometry::Imported { asset: old }, ..)) if old == asset)
+        });
+        if !retained {
+            self.require_component_asset_revision(asset_revision)?;
+            if !self.meshes.contains_key(asset)
+                || self
+                    .assets
+                    .as_ref()
+                    .and_then(|store| store.asset_info(asset))
+                    .is_some_and(|info| info.status != AssetStatus::Ready)
+            {
+                return Err((
+                    "mesh_unavailable",
+                    format!("{name} mesh {asset} is unavailable."),
+                ));
             }
         }
         Ok(())

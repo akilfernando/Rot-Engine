@@ -44,6 +44,7 @@ mod gpu_workers;
 mod timeline_fields_probe;
 pub use gpu_workers::GpuWorkers;
 pub use lod_memory::LodSwitching;
+mod flares;
 mod ibl_gpu;
 mod instancing;
 #[cfg(test)]
@@ -75,6 +76,7 @@ mod object_motion_probe;
 mod occlusion;
 #[cfg(test)]
 mod occlusion_probe;
+mod particle_meshes;
 #[cfg(test)]
 mod particle_probe;
 mod particles;
@@ -2023,6 +2025,7 @@ struct DrawScene<'a> {
     /// Post Process Volumes; each view resolves them over `post_process`
     /// for its own camera (`post_volumes::for_view`).
     post_volumes: &'a [rot_scene::post_volume::VolumeFrame],
+    flares: &'a [rot_scene::lens_flare::DrawFlare],
     /// Cameras whose Post-processing is not Scene, sorted by ID.
     camera_looks: &'a [rot_scene::camera_post::CameraLook],
     /// The Post-processing choice of the camera this view draws; None for
@@ -2081,6 +2084,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             wind: scene.wind.unwrap_or_default(),
             post_process: scene.post_process.as_ref(),
             post_volumes: &[],
+            flares: &[],
             camera_looks: &[],
             camera_post: None,
             camera_key: 0,
@@ -2139,6 +2143,7 @@ impl<'a> DrawScene<'a> {
             wind: frame.wind(),
             post_process: frame.post_process(),
             post_volumes: prepared.map_or(&[], rot_scene::HierarchyDraw::post_volumes),
+            flares: prepared.map_or(&[], rot_scene::HierarchyDraw::flares),
             camera_looks: prepared.map_or(&[], rot_scene::HierarchyDraw::camera_looks),
             camera_culling: prepared.map_or(&[], rot_scene::HierarchyDraw::camera_culling),
             object_layers: frame.object_layers().map(Arc::as_ref),
@@ -3982,6 +3987,7 @@ fn render_draw_scene_to(
         && output.is_window()
         && scene.objects.is_empty()
         && particles.is_none()
+        && groups.is_empty()
         && draw.ui_world.is_none()
         && draw.debug_shapes.is_none()
         && scene.display.is_legacy()
@@ -4074,6 +4080,13 @@ fn render_draw_scene_to(
                 post
             }),
             motion: draw.motion_frame(navigation),
+            flares: flares::ViewFlares::new(
+                &draw,
+                textures,
+                (view, projection),
+                material_shader::view_time(navigation.shader_time, draw.shader_time),
+                navigation.player_view,
+            ),
             velocity,
             post_extras: post_extras::Input::new(
                 post,
@@ -4411,11 +4424,14 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     let resolved_materials =
         shader_variant::resolved_materials(&scene.materials, draw.shader_values);
     let mut grouped = BTreeMap::new();
+    // Particles drawn as meshes have rows after the plan's.
+    let plan_rows = draw.scene.objects.len();
+    let particle_frame = draw.particles.map(Arc::as_ref);
     // Motion vectors key each row and, like capture, need the row each
     // instance came from.
-    let mut velocity = draw
-        .motion_vectors
-        .then(|| post_velocity::RowsBuilder::new(draw.scene.objects.len()));
+    let mut velocity = draw.motion_vectors.then(|| {
+        post_velocity::RowsBuilder::new(plan_rows + particle_meshes::rows(particle_frame))
+    });
     let track = CAPTURE || velocity.is_some();
     // With no materials every binding is the same, single-sided and opaque.
     // Dropping those constant fields preserves the full key's sort order.
@@ -4438,7 +4454,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             -world_pos.dot(eye_vec)
         }
     };
-    let make_instance = |object: &Object,
+    let make_instance = |mut color: [f32; 4],
                          matrix: Mat4,
                          skin_range: (u32, u32),
                          material: Option<&rot_scene::OpaqueMaterial>,
@@ -4446,7 +4462,6 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                          base_color: [f32; 4],
                          is_selected: bool| {
         let (matrix, normal) = instance_matrices(matrix);
-        let mut color = object.color;
         if is_selected {
             for channel in &mut color[..3] {
                 *channel = (*channel * 0.65 + 0.35).min(1.0);
@@ -4848,7 +4863,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 visible && !selected.is_empty() && selected.contains(&object.id.as_str());
             base_color[3] = if is_selected { 0.35 } else { 0.0 };
             let mut instance = make_instance(
-                object,
+                object.color,
                 matrix,
                 skin_range,
                 material,
@@ -4971,6 +4986,140 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 }
             }
         }
+    }
+    // Particles drawn as meshes: the same groups, batched by system.
+    let skips = |owner: &str| draw.skips(owner);
+    for (system, particles, first_row) in particle_meshes::systems(particle_frame, plan_rows, skips)
+    {
+        let look = &*system.draw;
+        let mesh = look.mesh.as_deref().and_then(|id| meshes.get(id));
+        let key = mesh.and(look.mesh.as_deref());
+        let imported = look.mesh.is_some();
+        let material = look.material.as_ref().and_then(|id| {
+            resolved_materials
+                .get(id.as_str())
+                .or_else(|| scene.materials.get(id))
+        });
+        let alpha_mode = material.map_or(rot_scene::AlphaMode::Opaque, |m| m.alpha_mode);
+        let blend = alpha_mode == rot_scene::AlphaMode::Blend;
+        let casts = look.cast_shadows && !blend;
+        let double_sided = material.is_some_and(|material| material.double_sided);
+        let binding = draw_material_binding(imported, mesh, material);
+        let [r, g, b] = material.map_or([1.0; 3], |material| material.tint);
+        let mut like = make_instance(
+            [1.0; 4],
+            Mat4::IDENTITY,
+            (0, 0),
+            material,
+            &binding,
+            [r, g, b, 0.0],
+            false,
+        );
+        if let (Some(layers), Some(owner)) = (draw.object_layers, system.owner_id.as_deref()) {
+            let flag = &mut like.normal[2][3];
+            *flag = light_layers::tag(*flag, layers.layer_of(owner));
+        }
+        let bounds = match (key, mesh, look.primitive) {
+            (Some(id), Some(mesh), _) => mesh_bounds
+                .entry(id)
+                .or_insert_with(|| frustum::mesh_local_bounds(mesh))
+                .unwrap_or(primitives::CUBE_BOUNDS),
+            (_, _, Some(primitive)) => primitives::builtin_bounds(primitive),
+            _ => primitives::CUBE_BOUNDS,
+        };
+        let vertex_pad = material.map_or(0.0, material_shader::vertex_reach);
+        let velocity_key = particle_meshes::key(system);
+        let mut batch = particle_meshes::Batch::default();
+        for (index, particle) in particles.iter().enumerate() {
+            let row = first_row + index;
+            let model = particle_meshes::matrix(particle);
+            if let Some(velocity) = velocity.as_mut().filter(|_| !blend && vertex_pad == 0.0) {
+                velocity.record_hashed(row, velocity_key, particle.id, model, (0, 0));
+            }
+            let visible = particle_meshes::in_view(frustum.as_ref(), model, bounds, vertex_pad);
+            if visible {
+                triangles += mesh.map_or(12, |mesh| mesh.indices.len() as u64 / 3);
+            } else {
+                culled_objects += 1;
+                if !shadow_enabled || !casts {
+                    continue;
+                }
+            }
+            let instance = particle_meshes::instance(&like, particle, model);
+            if blend {
+                blended.push((
+                    0,
+                    transparent_depth(Vec3::from_array(particle.position)),
+                    row,
+                    key,
+                    look.primitive,
+                    binding,
+                    double_sided,
+                    mesh,
+                    instance,
+                ));
+            } else if visible {
+                batch.visible.push(instance);
+                if track {
+                    batch.visible_rows.push(row);
+                }
+            } else {
+                batch.hidden.push(instance);
+                if track {
+                    batch.hidden_rows.push(row);
+                }
+            }
+        }
+        if batch.is_empty() {
+            continue;
+        }
+        let group_key = (
+            key,
+            look.primitive,
+            binding,
+            double_sided,
+            alpha_mode,
+            casts,
+        );
+        if track {
+            let (visible, hidden) = source_groups
+                .as_mut()
+                .expect("armed draw sources")
+                .entry((None, group_key))
+                .or_default();
+            visible.append(&mut batch.visible_rows);
+            hidden.append(&mut batch.hidden_rows);
+        }
+        let create = || {
+            (
+                make_group(
+                    key,
+                    look.primitive,
+                    binding,
+                    double_sided,
+                    alpha_mode,
+                    mesh,
+                    casts,
+                ),
+                Vec::new(),
+                Vec::new(),
+            )
+        };
+        let entry = if no_materials {
+            unbound_groups
+                .entry((key, look.primitive, casts))
+                .or_insert_with(create)
+        } else {
+            grouped.entry(group_key).or_insert_with(create)
+        };
+        if baked_texels.is_some() {
+            entry.2.resize(
+                entry.0.instances.len() + batch.visible.len(),
+                static_light::Row::NONE,
+            );
+        }
+        entry.0.instances.append(&mut batch.visible);
+        entry.1.append(&mut batch.hidden);
     }
     let mut offset = 0;
     let mut finish_group =
@@ -5148,24 +5297,27 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         let mut used = 0usize;
         let mut sources = Vec::new();
         for index in order {
-            let object = &objects[index];
+            let (owner, material) = match objects.get(index) {
+                Some(object) => (object.id.as_str(), object.material.as_deref()),
+                None => particle_meshes::owner(particle_frame, index - plan_rows).map_or(
+                    ("", None),
+                    |system| {
+                        let owner = system.owner_id.as_deref().unwrap_or_default();
+                        (owner, system.draw.material.as_deref())
+                    },
+                ),
+            };
             used = used.saturating_add(
                 std::mem::size_of::<frame_debugger::InstanceSource>()
-                    + object.id.len()
-                    + object.material.as_ref().map_or(0, String::len),
+                    + owner.len()
+                    + material.map_or(0, str::len),
             );
             if used > 4 * 1024 * 1024 {
                 break;
             }
             sources.push(frame_debugger::InstanceSource {
-                object: intern
-                    .entry(&object.id)
-                    .or_insert_with(|| object.id.as_str().into())
-                    .clone(),
-                material: object
-                    .material
-                    .as_deref()
-                    .map(|id| intern.entry(id).or_insert_with(|| id.into()).clone()),
+                object: intern.entry(owner).or_insert_with(|| owner.into()).clone(),
+                material: material.map(|id| intern.entry(id).or_insert_with(|| id.into()).clone()),
             });
         }
         Some(Arc::from(sources))
@@ -5840,6 +5992,8 @@ struct SharedResources {
     post_extras: Option<post_extras::Shared>,
     /// Made the first time a view runs temporal anti-aliasing.
     taa: Option<post_taa::TaaShared>,
+    /// Made with the first Lens Flare drawn.
+    flares: Option<flares::FlareShared>,
     /// Made the first time a view draws motion vectors.
     velocity: post_velocity::Shared,
     output_format: wgpu::TextureFormat,
@@ -6104,6 +6258,7 @@ impl SharedResources {
             composite,
             post_extras: None,
             taa: None,
+            flares: None,
             velocity: Default::default(),
             output_format: output,
             builtins,
@@ -6804,6 +6959,8 @@ struct SceneCallback {
     /// Where this frame is in game time and which shot it is, while the
     /// host draws motion blur or temporal anti-aliasing in this view.
     motion: Option<post_motion::Frame>,
+    /// The Lens Flares whose sources are in this view.
+    flares: Option<Arc<flares::ViewFlares>>,
     /// Each draw row's key and pose, while the view may draw motion
     /// vectors for motion blur or TAA.
     velocity: Option<Arc<post_velocity::Rows>>,
@@ -7150,7 +7307,11 @@ impl SceneCallback {
         // A Screen Color Shader that calls scene_depth or scene_position
         // keeps the depth for the composite; no other does.
         let effect_depth = effect.is_some_and(PreparedScreenColor::uses_depth);
-        let depth_read = ssao_active || dof_active || motion_active || effect_depth;
+        // How much of a flare's source shows is read from the depth.
+        let flares =
+            (self.flares.as_deref()).filter(|_| applied_hdr && effective_mode == ShadingMode::Lit);
+        let depth_read =
+            ssao_active || dof_active || motion_active || effect_depth || flares.is_some();
         let bloom_intensity =
             if applied_hdr && post.bloom.enabled && effective_mode == ShadingMode::Lit {
                 post.bloom.intensity
@@ -7563,6 +7724,9 @@ impl SceneCallback {
                 .is_some_and(post_velocity::Plan::draws);
         if taa_plan.is_some() && r.taa.is_none() {
             r.taa = Some(post_taa::TaaShared::new(device));
+        }
+        if flares.is_some() && r.flares.is_none() {
+            r.flares = Some(flares::FlareShared::new(device, &r.materials.layout));
         }
         view.lighting
             .ensure_samples(device, &view.ibl, &view.cluster, samples);
@@ -8066,6 +8230,8 @@ impl SceneCallback {
                 Mat4::from_cols_array(&self.camera_projection),
                 effective_post.as_ref(),
                 r.taa.as_ref().zip(taa_plan),
+                (r.flares.as_ref().zip(flares))
+                    .map(|(shared, flares)| (shared, flares, &r.materials)),
                 post_gpu::SceneChange {
                     signature: self.camera,
                     content: effective_post

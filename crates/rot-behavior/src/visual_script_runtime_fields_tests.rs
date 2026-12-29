@@ -27,6 +27,7 @@ pub(crate) fn record(writes: &CallbackWrites) {
         }
     };
     note(!writes.lights.is_empty(), WriteLands::LightOverride);
+    note(!writes.flares.is_empty(), WriteLands::FlareOverride);
     note(!writes.meshes.is_empty(), WriteLands::MeshOverride);
     note(!writes.cameras.fovs.is_empty(), WriteLands::CameraFov);
     note(!writes.cameras.lenses.is_empty(), WriteLands::CameraLens);

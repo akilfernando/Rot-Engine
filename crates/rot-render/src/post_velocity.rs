@@ -143,14 +143,24 @@ impl<'a> RowsBuilder<'a> {
 
     /// Plan row `row` can draw vectors.
     pub fn record(&mut self, row: usize, id: &str, occurrence: u32, model: Mat4, skin: (u32, u32)) {
+        self.record_hashed(row, hash_id(id), occurrence, model, skin);
+    }
+
+    /// [`Self::record`] with the ID's hash, for the many particles of one
+    /// system.
+    pub fn record_hashed(
+        &mut self,
+        row: usize,
+        object: u64,
+        occurrence: u32,
+        model: Mat4,
+        skin: (u32, u32),
+    ) {
         let Some(slot) = self.slots.get_mut(row) else {
             return;
         };
         *slot = self.rows.keys.len() as u32;
-        self.rows.keys.push(Key {
-            object: hash_id(id),
-            occurrence,
-        });
+        self.rows.keys.push(Key { object, occurrence });
         self.rows.models.push(model);
         self.rows.skins.push(skin);
     }

@@ -112,6 +112,7 @@ pub(super) struct PostGpu {
     lens: post_lens::Lens,
     /// Temporal anti-aliasing's history: nothing until TAA is chosen.
     pub taa: super::post_taa::Taa,
+    flares: super::flares::Flares,
     view_generation: u64,
     bound_ssao_live: bool,
     bound_bloom_live: bool,
@@ -439,6 +440,7 @@ impl PostGpu {
             lens_shared: shared.lens.clone(),
             lens: post_lens::Lens::new(device, linear_sampler.clone()),
             taa: Default::default(),
+            flares: Default::default(),
             linear_sampler,
             neutral_ao_view,
             neutral_bloom_view,
@@ -519,6 +521,11 @@ impl PostGpu {
         projection: Mat4,
         post: Option<&rot_scene::PostProcess>,
         taa: Option<(&super::post_taa::TaaShared, super::post_taa::Plan)>,
+        flares: Option<(
+            &super::flares::FlareShared,
+            &super::flares::ViewFlares,
+            &super::material_gpu::MaterialGpu,
+        )>,
         scene: SceneChange,
         velocity: Option<super::post_velocity::Output<'_>>,
         mut debugger: Option<&mut crate::frame_debugger::Builder>,
@@ -767,6 +774,37 @@ impl PostGpu {
             self.view_generation += 1;
         }
         let color_view = self.lens.color().unwrap_or(color_view);
+
+        // --- LENS FLARES, added over the finished scene and before bloom ---
+        if let Some((shared, flares, materials)) = flares {
+            self.flares.run(
+                device,
+                queue,
+                encoder,
+                super::flares::FlareInput {
+                    shared,
+                    flares,
+                    materials,
+                    samples,
+                    depth: depth_view,
+                    color: color_view,
+                },
+                timer,
+            );
+            if let Some(debugger) = debugger.as_deref_mut() {
+                debugger.fullscreen(
+                    device,
+                    encoder,
+                    Pass::Flares,
+                    target_size,
+                    color_view,
+                    Preview::Color,
+                );
+            }
+        } else {
+            // A flare that comes back starts at what shows then.
+            self.flares = Default::default();
+        }
 
         // --- BLOOM ---
         let mut bloom_live = false;
@@ -1076,6 +1114,7 @@ mod tests {
                 .drop_without_applying_deltas();
             let cb = SceneCallback {
                 motion: None,
+                flares: None,
                 velocity: None,
                 particles: None,
                 background: Some(BackgroundColor::new(bg).unwrap()),

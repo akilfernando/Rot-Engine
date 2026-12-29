@@ -923,6 +923,7 @@ impl ComponentScene {
             crate::net_sync::validate_net_sync(&object.id, &object.components)?;
             crate::water::validate_water(&object.id, &object.components)?;
             crate::decal::validate_decal(&object.id, &object.components)?;
+            crate::lens_flare::validate_owner(object)?;
             crate::two_bone_ik::validate_two_bone_ik(
                 owner,
                 &self.objects,
@@ -973,7 +974,16 @@ impl ComponentScene {
                     Component::TargetGroup(_) => {
                         crate::target_group::validate_owner(owner, object, &hierarchy.parents)?
                     }
-                    Component::ParticleSystem(system) => system.validate(&component.id)?,
+                    Component::ParticleSystem(system) => {
+                        system.validate(&component.id)?;
+                        if let Some(mesh) = &system.mesh {
+                            self.validate_render_resources(
+                                &component.id,
+                                &mesh.geometry,
+                                &mesh.material,
+                            )?;
+                        }
+                    }
                     Component::SpriteRenderer(sprite) => sprite.validate(&component.id)?,
                     Component::NavLink(link) => link.validate(&component.id)?,
                     Component::NavArea(area) => area.validate(&component.id)?,
@@ -996,6 +1006,7 @@ impl ComponentScene {
                     | Component::NetSync(_)
                     | Component::Water(_)
                     | Component::Decal(_)
+                    | Component::LensFlare(_)
                     | Component::TwoBoneIk(_)
                     | Component::LookAt(_)
                     | Component::Vehicle(_)
@@ -2825,6 +2836,7 @@ pub enum Component {
     Tilemap(crate::tilemap::Tilemap),
     Water(crate::water::Water),
     Decal(crate::decal::Decal),
+    LensFlare(crate::lens_flare::LensFlare),
     LineRenderer(crate::ribbon::LineRenderer),
     TrailRenderer(crate::ribbon::TrailRenderer),
     ReflectionProbe(crate::ReflectionProbe),
@@ -3124,7 +3136,8 @@ impl Geometry {
 }
 
 impl Component {
-    /// Prototype resources used by geometry components, including Mesh Renderer LODs.
+    /// Prototype resources used by geometry components, including Mesh Renderer LODs
+    /// and what a Particle System draws while it Renders As Mesh.
     pub fn render_geometry(&self) -> Option<(&Geometry, &Option<String>, &[MeshLodLevel])> {
         match self {
             Self::MeshRenderer {
@@ -3134,6 +3147,20 @@ impl Component {
                 ..
             } => Some((geometry, material, lod_levels)),
             Self::Foliage(foliage) => Some((&foliage.geometry, &foliage.material, &[])),
+            Self::ParticleSystem(system) => system
+                .mesh
+                .as_ref()
+                .map(|mesh| (&mesh.geometry, &mesh.material, [].as_slice())),
+            _ => None,
+        }
+    }
+
+    /// The material slot [`Self::render_geometry`] reads.
+    pub fn render_material_mut(&mut self) -> Option<&mut Option<String>> {
+        match self {
+            Self::MeshRenderer { material, .. } => Some(material),
+            Self::Foliage(foliage) => Some(&mut foliage.material),
+            Self::ParticleSystem(system) => system.mesh.as_mut().map(|mesh| &mut mesh.material),
             _ => None,
         }
     }

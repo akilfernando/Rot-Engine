@@ -607,7 +607,7 @@ mod tests {
             } else {
                 Vec::new()
             },
-            trail_points: Vec::new(),
+            ..Default::default()
         }
     }
 
