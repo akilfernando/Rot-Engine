@@ -3647,6 +3647,7 @@ mod tests {
             rows: 9,
             heights: vec![0; 81],
             weights: None,
+            holes: None,
         };
         let file = root.join("Assets/Field.terrain");
         let first = flat.to_bytes().unwrap();
@@ -3752,6 +3753,7 @@ mod tests {
             rows: 9,
             heights: vec![0; 81],
             weights: None,
+            holes: None,
         };
         let file = root.join("Assets/Field.terrain");
         let first = flat.to_bytes().unwrap();

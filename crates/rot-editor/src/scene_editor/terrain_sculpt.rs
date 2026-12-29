@@ -25,7 +25,7 @@ pub(in crate::scene_editor::component_workspace) struct Tool {
     radius: f32,
     /// Units of height for Raise and Lower.
     strength: f32,
-    /// 0 to 1 for Smooth, Flatten and Paint.
+    /// 0 to 1 for Smooth, Flatten and Paint. Hole has no strength.
     blend: f32,
     /// The height Flatten moves toward.
     height: f32,
@@ -81,8 +81,18 @@ fn mode_label(mode: TerrainBrushMode) -> &'static str {
         TerrainBrushMode::Smooth => Text::TerrainSculptSmooth,
         TerrainBrushMode::Flatten => Text::TerrainSculptFlatten,
         TerrainBrushMode::Paint { .. } => Text::TerrainSculptPaint,
+        TerrainBrushMode::Hole { .. } => Text::TerrainSculptHole,
     }
     .plain()
+}
+
+/// What the brush does with the pointer and Shift.
+fn mode_hint(mode: TerrainBrushMode) -> &'static str {
+    if mode.cuts() {
+        Text::TerrainSculptHoleHint.plain()
+    } else {
+        Text::TerrainSculptHint.plain()
+    }
 }
 
 /// The mesh asset an object shows, and the material it shows it with.
@@ -219,12 +229,14 @@ impl Tool {
         Some((self.target.as_ref()?.asset.as_str(), self.preview.as_ref()?))
     }
 
-    /// The brush a click at `center` makes. Shift swaps Raise and Lower.
+    /// The brush a click at `center` makes. Shift swaps Raise and Lower, and
+    /// fills holes instead of cutting them.
     fn brush(&self, center: [f32; 2], invert: bool) -> TerrainBrush {
         let mode = match (self.mode, invert) {
             (TerrainBrushMode::Raise, true) => TerrainBrushMode::Lower,
             (TerrainBrushMode::Lower, true) => TerrainBrushMode::Raise,
             (TerrainBrushMode::Paint { .. }, _) => TerrainBrushMode::Paint { layer: self.layer },
+            (TerrainBrushMode::Hole { .. }, fill) => TerrainBrushMode::Hole { fill },
             (mode, _) => mode,
         };
         TerrainBrush {
@@ -236,6 +248,8 @@ impl Tool {
                 TerrainBrushMode::Smooth
                 | TerrainBrushMode::Flatten
                 | TerrainBrushMode::Paint { .. } => self.blend,
+                // Whole squares: no strength to choose.
+                TerrainBrushMode::Hole { .. } => 1.0,
             },
             height: self.height,
         }
@@ -313,7 +327,7 @@ impl Tool {
                                 }
                             })
                             .response
-                            .on_hover_text(Text::TerrainSculptHint.plain());
+                            .on_hover_text(mode_hint(self.mode));
                         mode.widget_info(|| {
                             egui::WidgetInfo::labeled(
                                 egui::Role::ComboBox,
@@ -329,19 +343,21 @@ impl Tool {
                         );
                         let strength = match self.mode {
                             TerrainBrushMode::Raise | TerrainBrushMode::Lower => {
-                                egui::DragValue::new(&mut self.strength)
-                                    .speed(0.05)
-                                    .range(0.01..=top)
+                                Some((&mut self.strength, 0.05, top))
                             }
                             TerrainBrushMode::Smooth
                             | TerrainBrushMode::Flatten
-                            | TerrainBrushMode::Paint { .. } => {
-                                egui::DragValue::new(&mut self.blend)
-                                    .speed(0.01)
-                                    .range(0.01..=1.0)
-                            }
+                            | TerrainBrushMode::Paint { .. } => Some((&mut self.blend, 0.01, 1.0)),
+                            TerrainBrushMode::Hole { .. } => None,
                         };
-                        ui.add(strength.prefix((Text::TerrainSculptStrength.plain(), " ")));
+                        if let Some((strength, speed, most)) = strength {
+                            ui.add(
+                                egui::DragValue::new(strength)
+                                    .speed(speed)
+                                    .range(0.01..=most)
+                                    .prefix((Text::TerrainSculptStrength.plain(), " ")),
+                            );
+                        }
                         if self.mode.paints() {
                             self.layer_choice(ui, layers);
                         }
@@ -365,7 +381,7 @@ impl Tool {
                     if let Some(problem) = problem {
                         ui.colored_label(editor_theme::colors(ui).warning, problem);
                     } else {
-                        ui.small(Text::TerrainSculptHint.plain());
+                        ui.small(mode_hint(self.mode));
                     }
                 });
                 request
@@ -775,6 +791,13 @@ mod tests {
             (TerrainBrushMode::Paint { layer: 2 }, 0.25)
         );
         assert!(paint.validate().is_ok());
+        // Hole cuts, and fills while Shift is held.
+        tool.mode = TerrainBrushMode::Hole { fill: false };
+        for fill in [false, true] {
+            let hole = tool.brush([0.0, 0.0], fill);
+            assert_eq!(hole.mode, TerrainBrushMode::Hole { fill });
+            assert!(hole.validate().is_ok());
+        }
     }
 
     #[test]
@@ -788,6 +811,7 @@ mod tests {
             rows: 33,
             heights: vec![0; 65 * 33],
             weights: None,
+            holes: None,
         };
         std::fs::write(
             dir.path().join("Assets/Hills.terrain"),
@@ -828,6 +852,7 @@ mod tests {
             rows: 9,
             heights: vec![u16::MAX / 2; 81],
             weights: None,
+            holes: None,
         };
         let tool = Tool {
             target: Some(Target {
@@ -885,6 +910,7 @@ mod tests {
                     rows: 9,
                     heights: vec![u16::MAX / 2; 81],
                     weights: None,
+                    holes: None,
                 }),
                 revision: Some(1),
                 error: None,
@@ -1038,6 +1064,7 @@ mod tests {
             rows: 9,
             heights: vec![0; 81],
             weights: None,
+            holes: None,
         };
         let file = root.join("Assets/Field.terrain");
         let first = flat.to_bytes().unwrap();

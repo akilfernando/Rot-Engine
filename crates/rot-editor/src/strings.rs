@@ -2740,6 +2740,8 @@ editor_text! {
     TerrainSculptSmooth => "Smooth",
     TerrainSculptFlatten => "Flatten",
     TerrainSculptPaint => "Paint",
+    TerrainSculptHole => "Hole",
+    TerrainSculptHoleHint => "Drag to cut holes. Shift fills them. Escape cancels. Edit → Undo reverts.",
     TerrainSculptLayer => "Layer",
     TerrainSculptBaseLayer => "Base Color",
     TerrainSculptNoLayers => "Add Terrain Layers to the terrain's material to paint more than its Base Color.",
