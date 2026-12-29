@@ -72,6 +72,11 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-287](briefs/P5B-287.md) | 2D: lights on sprites, and sprite atlases | Play | ready |
 | [P5B-288](briefs/P5B-288.md) | Terrain: stamps, noise and erosion | Play | in progress — Opus helper, 2026-12-29 |
 | [P5B-290](briefs/P5B-290.md) | Editor: several scenes open together | Play | in progress — Opus helper, 2026-12-29 |
+| [P5B-291](briefs/P5B-291.md) | Lighting: light shafts in fog | Play | ready |
+| [P5B-292](briefs/P5B-292.md) | Materials: depth from a height map, and clear coat | Play | ready |
+| [P5B-293](briefs/P5B-293.md) | Input: touch, and a phone's screen in the Game view | Play | ready |
+| [P5B-294](briefs/P5B-294.md) | 2D: characters that bend on bones | Play | ready |
+| [P5B-295](briefs/P5B-295.md) | Networking: host-decided movement with no wait | Play | ready |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 

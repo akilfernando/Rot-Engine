@@ -1289,3 +1289,4 @@ Audio,left out,"Doppler on the source that sets the beat shifts its pitch but no
 Audio,not verified,"On a real audio device the beat clock ran only muted, in one editor Play; buffer sizes, underruns and drift were not measured there",P5B-286,hardware,open
 Editor shell,flaw,"Preview Sound plays aloud in a driven test window: ROT_EDITOR_MUTE_AUDIO mutes Play only, so the click track was checked offline and not in the editor",P5B-286,small,open
 Audio,flaw,"In a full mixer a sound waiting for its beat holds a voice and can be stolen before it starts, with no message",P5B-286,small,open
+Extensibility,left out,"Scripts that run by themselves on import or around a build: today one runs only when a person chooses it, so the user must agree first",P5B-68,package,open

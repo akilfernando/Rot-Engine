@@ -100,7 +100,7 @@ Game view and Play,Run all play tests and list the failures,Test Runner,Session 
 Game view and Play,Run play tests from the command line or CI,Test Runner batch mode,Automation RunTests,advanced,done,rot-editor --test
 Game view and Play,Run physics without controlling a player,,Simulate,advanced,none,
 Game view and Play,Run several players at once for a networked game,Multiplayer Play Mode,Number of Players,advanced,done,The Players choice beside Play starts 2 to 4 players on one machine (P5B-242)
-Game view and Play,Preview a phone screen and its safe area,Device Simulator,Mobile Previewer,advanced,none,
+Game view and Play,Preview a phone screen and its safe area,Device Simulator,Mobile Previewer,advanced,none,P5B-293 planned
 Assets and import,Bring in a 3D model by copying or dropping it into the project,Model Importer,Import into Content Browser,common,done,"glTF, GLB and OBJ; drag and drop onto the editor; guide/assets.md"
 Assets and import,Import an FBX model with its skeleton and animation,FBX Importer,FBX Import Options,common,partial,"Skins and clips import from Blender exports (P5B-119, 123); no blend shapes; other tools unverified"
 Assets and import,"Import PNG, JPEG, TGA and HDR textures",Texture Importer,Texture import,common,done,No PSD or EXR; guide/assets.md
@@ -150,8 +150,8 @@ Materials,Preview a material on a sample shape while editing it,Material Inspect
 Materials,Change a material's color or values from script at runtime,Material.SetColor,Dynamic Material Instance,common,done,MeshRenderer:set_material_value per object; maps and shader not changeable (P5B-156)
 Materials,Swap an object's material from script,Renderer.material,Set Material,common,done,MeshRenderer:set_material with a material script property (P5B-156)
 Materials,Project a texture onto surfaces as a decal,Decal Projector,Decal Actor,common,done,Colour normal map roughness and metallic decals on opaque surfaces (P5B-105 and 227); not on blended ones
-Materials,"Use clear coat, sheen, transmission or subsurface",Lit shader features (HDRP),Shading Models,advanced,none,KHR_materials_clearcoat is refused on import
-Materials,Add height-map parallax to a surface,Height Map,Bump Offset,advanced,none,
+Materials,"Use clear coat, sheen, transmission or subsurface",Lit shader features (HDRP),Shading Models,advanced,none,glTF clear coat is ignored with a warning or refused if required; P5B-292 planned
+Materials,Add height-map parallax to a surface,Height Map,Bump Offset,advanced,none,P5B-292 planned
 Shaders,Build a custom surface look by wiring nodes,Shader Graph,Material Editor,common,done,"26 node kinds with noise and a Normal output; Float and Color values only (P5B-204)"
 Shaders,Write a surface shader in code,HLSL shader,Custom node,common,done,WGSL with vars branches counted loops and helper functions up to 8 KiB under a cost budget (P5B-237); look.md
 Shaders,Animate a material over time,Time node,Time node,common,done,Time in graph and time argument in WGSL; guide/look.md
@@ -192,7 +192,7 @@ Lighting and shadows,Get real-time bounced light,Realtime Global Illumination,Lu
 Lighting and shadows,Light from a rectangle or disc,Area Light,Rect Light,advanced,none,P5B-280 planned
 Lighting and shadows,Project a pattern through a light,Light Cookie,Light Function,advanced,none,P5B-280 planned
 Lighting and shadows,Limit which objects a light affects,Rendering Layers,Lighting Channels,advanced,done,Affects Layers on a Light; its shadows follow and Lua can set it; bakes and fog ignore it (P5B-269)
-Lighting and shadows,Show light shafts in fog,Volumetric Fog (HDRP),Volumetric Fog,advanced,none,
+Lighting and shadows,Show light shafts in fog,Volumetric Fog (HDRP),Volumetric Fog,advanced,none,P5B-291 planned
 Post-processing,Add bloom around bright areas,Bloom,Bloom,common,done,guide/look.md
 Post-processing,Choose a tonemapper,Tonemapping,Tone Mapper,common,done,Four tonemappers
 Post-processing,Set exposure by hand,Exposure (Fixed),Exposure (Manual),common,done,Exposure (EV) in Scene Display
@@ -329,7 +329,7 @@ Input,Support several gamepads for local multiplayer,PlayerInputManager,Create L
 Input,Rumble the gamepad,Gamepad.SetMotorSpeeds,Force Feedback Effect,common,partial,host.gamepad_rumble in built games; not in the editor's Play view; untried on a real controller (P5B-134)
 Input,Record input and replay it for tests,Input test fixture,,advanced,done,Play Checks replay input frames
 Input,Switch on-screen prompts when the player changes device,PlayerInput controls changed,Common Input,advanced,done,A Text place {action:id} names the control for the device in use (P5B-265); names only and no pictures
-Input,Read touch input,Touch,Touch events,advanced,none,
+Input,Read touch input,Touch,Touch events,advanced,none,P5B-293 planned
 Game UI,Put a screen overlay for a HUD and menus over the game,Canvas (Screen Space),Widget Blueprint added to viewport,common,done,UiCanvas in game_ui.rs; guide scripting.md Build a game HUD
 Game UI,Anchor elements to screen edges or stretch them with the screen,Rect Transform anchors,Anchors,common,done,UiRect anchor presets
 Game UI,Scale the UI with the screen resolution,Canvas Scaler,DPI Scaling,common,done,Reference Height only; no width or match mode
@@ -578,7 +578,7 @@ Networking,Replicate animation state,NetworkAnimator,,common,done,Net Sync's Syn
 Networking,Find games over the internet through lobbies,Lobby service,Online Subsystem sessions,common,none,
 Networking,Connect players behind home routers through a relay,Relay service,,common,none,No NAT traversal (networking.md)
 Networking,Run a headless dedicated server,Dedicated Server build target,Dedicated server target,advanced,done,rot-player --server hosts with no window or devices until stopped (P5B-251); the host is still a player
-Networking,Predict local movement and correct it from the server,Client-side prediction,Character Movement prediction,advanced,none,follow-ups.csv: left out
+Networking,Predict local movement and correct it from the server,Client-side prediction,Character Movement prediction,advanced,none,P5B-295 planned
 Networking,Send fast unreliable traffic,Unreliable RPC delivery,Unreliable RPCs,advanced,done,Poses and unreliable messages by UDP with TCP as fallback; not encrypted; only run on one machine (P5B-289)
 Networking,Encrypt session traffic,Unity Transport DTLS,,advanced,none,follow-ups.csv: left out
 Networking,Limit which objects each player receives,NetworkObject visibility,Net relevancy,advanced,done,Send To Near with a distance; set_visible in Lua; no lower rate far away (P5B-289)
@@ -601,7 +601,7 @@ Networking,Simulate lag and packet loss while testing,Network Simulator,Network 
 2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,done,"Rule Tiles: a 4 × 4 block picked by four neighbours; no inner corners, random or animated tiles (P5B-166)"
 2D,Animate tiles,Animated Tile,,advanced,done,A Tilemap's animated tiles play frames from game time (P5B-256); one speed a tile and no per-cell offset
 2D,Light sprites with 2D lights,Light 2D,,advanced,none,P5B-287 planned
-2D,Animate a bone-rigged 2D character,2D Animation (Sprite Skin),,advanced,none,
+2D,Animate a bone-rigged 2D character,2D Animation (Sprite Skin),,advanced,none,P5B-294 planned
 2D,Pack sprites into an atlas,Sprite Atlas,,advanced,none,P5B-287 planned
 2D,Keep pixel art crisp at any resolution,Pixel Perfect Camera,,advanced,done,Pixel Size draws at a fixed size in whole-number steps and Snap to Pixels rounds the camera (P5B-257)
 Visual scripting,Create a visual script and attach it to an object,Script Graph and Script Machine,Blueprint Class,common,done,guide/visual-scripts.md; P5B-60
