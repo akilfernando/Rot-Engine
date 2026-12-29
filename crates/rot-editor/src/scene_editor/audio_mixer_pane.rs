@@ -44,6 +44,9 @@ pub(in crate::scene_editor) struct MixerPane {
     ducks: BTreeMap<String, f32>,
     /// The name typed for the next Capture.
     snapshot_name: String,
+    /// The bar, beat and tempo the last frame showed.
+    #[cfg(test)]
+    pub(in crate::scene_editor) beat: Option<(i64, i64, f64)>,
     /// What the last frame drew per bus.
     #[cfg(test)]
     pub(in crate::scene_editor) drawn: BTreeMap<String, Drawn>,
@@ -130,8 +133,24 @@ impl ComponentWorkspace {
             .flatten();
         self.audio_mixer.observe(live.as_ref());
         #[cfg(test)]
-        self.audio_mixer.drawn.clear();
+        {
+            self.audio_mixer.drawn.clear();
+            self.audio_mixer.beat = live.as_ref().and_then(|mix| mix.beat);
+        }
         let editable = !blocked && self.input_action_editable();
+        if let Some((bar, beat, tempo)) = live.as_ref().and_then(|mix| mix.beat) {
+            let place = Text::AudioBeatClockPlace
+                .plain()
+                .replace("{bar}", &bar.to_string())
+                .replace("{beat}", &beat.to_string())
+                .replace("{tempo}", &format!("{tempo:.1}"));
+            ui.horizontal(|ui| {
+                ui.strong(Text::AudioBeatClock.plain());
+                ui.label(place)
+            })
+            .response
+            .on_hover_text(Text::AudioBeatClockHelp.plain());
+        }
         let length =
             (ui.available_height() - 120.0).clamp(*FADER_LENGTH.start(), *FADER_LENGTH.end());
         if let Some(error) = &self.error {

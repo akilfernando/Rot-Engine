@@ -311,6 +311,7 @@ mod tests {
         let new_settings = SoundImportSettings {
             load_type: Some(SoundLoadType::Streaming),
             encoding: SoundEncoding::FlacEconomy,
+            beat: None,
         };
         let change = store
             .request_at(

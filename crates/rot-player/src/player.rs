@@ -1554,6 +1554,7 @@ impl Application for PlayerApp {
         let engine = self.engine.as_mut().expect("initialized engine");
         engine.set_clips(self.clips.clips());
         engine.set_sound_durations(rot_app::audio::sound_durations(&self.sounds));
+        engine.set_sound_beats(rot_app::audio::sound_beats(&self.sounds));
         engine.set_collision_meshes(Arc::new(self.content.meshes().clone()));
         let result =
             engine.reset_prepared_component(&self.prepared, self.gamepad_connected, Some(session));
@@ -1627,23 +1628,9 @@ impl Application for PlayerApp {
         }
         let runtime = self.runtime.as_ref().expect("checked above");
         self.queue_saves();
+        let paused = Some(!self.host_running);
         self.audio
-            .frame(runtime.draw_frame(), std::time::Instant::now());
-        self.audio.set_mixer(
-            runtime.audio_mixer(),
-            runtime.ui_session().paused || runtime.time_scale() == 0.0,
-        );
-        self.audio.pause(!self.host_running);
-        if let Some(batch) = runtime.audio_batch() {
-            self.audio.consume_frame(
-                batch.commit_revision,
-                &batch.commands,
-                batch
-                    .cues
-                    .iter()
-                    .map(|cue| (cue.asset_id.as_str(), cue.gain, cue.pan, cue.position)),
-            );
-        }
+            .commit(runtime, std::time::Instant::now(), paused);
     }
 
     fn paused_step_committed(&mut self) {

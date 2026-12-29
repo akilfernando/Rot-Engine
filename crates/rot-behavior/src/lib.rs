@@ -47,7 +47,7 @@ mod sprite_animation;
 pub use particles::{ParticlePreview, PreviewColliders};
 pub use sprite_animation::{SpriteState, SpriteStates};
 mod source_audio;
-pub use source_audio::{AudioSourceSnapshot, SoundDurations};
+pub use source_audio::{AudioSourceSnapshot, SoundBeats, SoundDurations};
 #[cfg(test)]
 mod audio_motion_tests;
 #[cfg(test)]
@@ -849,6 +849,16 @@ impl Runtime {
             .collect()
     }
 
+    /// The scene's beat clock at the last committed tick, for the mixer to
+    /// count by and the Audio Mixer pane to show.
+    pub fn beat_clock(&self) -> Option<&rot_scene::audio_beat::BeatClock> {
+        self.source_audio.beat.clock.as_ref()
+    }
+    /// The Audio Source that sets the beat, by component ID; none for a
+    /// clock a script started.
+    pub fn beat_source(&self) -> Option<&str> {
+        self.source_audio.beat.owner.as_deref()
+    }
     pub fn audio_batch(&self) -> Option<&AudioBatch> {
         self.audio_batch.as_ref()
     }
@@ -910,6 +920,7 @@ pub struct Engine {
     batch_last_cursor: Rc<Cell<usize>>,
     clips: Clips,
     sound_durations: SoundDurations,
+    sound_beats: Arc<SoundBeats>,
     collision_meshes: CollisionMeshes,
     component_cache: Rc<lua_component::ComponentEngineCache>,
     script_profile: script_profile::Capture,
@@ -985,6 +996,12 @@ impl Engine {
 
     pub fn set_sound_durations(&mut self, durations: SoundDurations) {
         self.sound_durations = durations;
+    }
+
+    /// The beat each sound's import settings give it, by sound ID, for
+    /// Audio Sources that set the beat. Read when a scene starts.
+    pub fn set_sound_beats(&mut self, beats: SoundBeats) {
+        self.sound_beats = Arc::new(beats);
     }
 
     /// Supply the accepted clip payloads by resource ID. A scene animation whose
@@ -1103,6 +1120,7 @@ impl Engine {
             tick_count,
             clips: BTreeMap::new(),
             sound_durations: SoundDurations::new(),
+            sound_beats: Arc::default(),
             collision_meshes: Arc::default(),
             failure,
             debugger_armed,

@@ -180,6 +180,7 @@ fn mcp_sets_doppler_occlusion_and_blocking_layers_and_refuses_bad_ranges() {
         json!({"doppler": -1}),
         json!({"occlusion": 1.5}),
         json!({"occlusion_layers": -1}),
+        json!({"sets_beat": 1}),
     ] {
         let refused = call(&mut editor, "scene_components_edit", source(bad.clone()));
         assert_eq!(refused["ok"], false, "{bad}: {refused}");
@@ -188,7 +189,7 @@ fn mcp_sets_doppler_occlusion_and_blocking_layers_and_refuses_bad_ranges() {
     let added = call(
         &mut editor,
         "scene_components_edit",
-        source(json!({"doppler":1.5, "occlusion":0.7, "occlusion_layers":16})),
+        source(json!({"doppler":1.5, "occlusion":0.7, "occlusion_layers":16, "sets_beat":true})),
     );
     assert_eq!(added["ok"], true, "{added}");
     let saved = editor.session.scene().objects[0]
@@ -212,4 +213,5 @@ fn mcp_sets_doppler_occlusion_and_blocking_layers_and_refuses_bad_ranges() {
     assert_eq!(component["doppler"].as_f64(), Some(1.5), "{listed}");
     assert_eq!(component["occlusion"].as_f64().unwrap() as f32, 0.7);
     assert_eq!(component["occlusion_layers"], 16);
+    assert_eq!(component["sets_beat"], true);
 }

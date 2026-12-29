@@ -384,6 +384,7 @@ impl BuildRequest {
             development: self.development,
             texture_settings: BTreeMap::new(),
             language_assets,
+            sound_beats: BTreeMap::new(),
         };
         if let Some(bytes) = icon {
             let name = rot_app::creation::PACKAGED_PLAYER_ICON;
@@ -453,6 +454,9 @@ impl BuildRequest {
                     };
                     (extension, &mut manifest.textures)
                 } else if sound.assets.contains(id) && assets.kind(id) == Some(AssetKind::Sound) {
+                    if let Some(beat) = assets.sound_beat(id) {
+                        manifest.sound_beats.insert(id.into(), beat);
+                    }
                     (
                         if matches!(payload, rot_assets::ExportPayload::CookedSound { .. }) {
                             rot_assets::audio_cook::EXTENSION

@@ -272,8 +272,9 @@ pub(in crate::scene_editor) fn values(ui: &mut egui::Ui, source: &mut AudioSourc
 }
 
 /// Doppler, how far motion shifts the pitch, and Occlusion, how much a
-/// wall muffles it, with the layers whose colliders count as walls. On the
-/// edit card only; Play Values keep to the values a script reads back.
+/// wall muffles it, with the layers whose colliders count as walls. Then
+/// Sets Beat. On the edit card only; Play Values keep to the values a
+/// script reads back.
 fn motion_fields(
     ui: &mut egui::Ui,
     source: &mut AudioSource,
@@ -307,6 +308,18 @@ fn motion_fields(
         layers,
         Text::AudioBlockingLayersHint,
     );
+    let label = Text::AudioSetsBeat;
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
+        let tick = ui
+            .checkbox(&mut source.sets_beat, "")
+            .labelled_by(label_id)
+            .on_hover_text(Text::AudioSetsBeatHint.plain());
+        #[cfg(test)]
+        component_field::remember_test_field(ui, label, tick.id);
+        if tick.changed() {
+            component_field::note(ui, label);
+        }
+    });
 }
 
 #[cfg(test)]

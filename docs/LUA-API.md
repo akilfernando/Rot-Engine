@@ -75,6 +75,7 @@ Return a table with at least one callback or a `functions` table of functions ot
 | `on_submit(transform, properties, host)` | Runs on scripts attached to a Canvas Input Field when a player presses Enter in it. |
 | `on_animation_event(transform, properties, name, host, value)` | Runs on scripts on an Animator's object when playback crosses a named event marker, and on a Timeline's or Animation Player's object when it reaches one of its Events. `value` is the Timeline event's number or text, or `nil` for an event without one and for Animator events; a function taking four arguments still runs. |
 | `on_net_message(transform, properties, message, host)` | Runs on scripts on an object when another game sends it a message with `host.net.send_to`. `message` is `{name, from, data, object}`: the message name, the sender's peer ID, the payload and this object. Runs after `host.on` network events, before `on_update`. |
+| `on_beat(transform, properties, bar, beat, host)` | Runs in the tick after each beat of the scene's [beat clock](#beat-clock), before `on_update`, and once for each beat when a tick has several. `bar` and `beat` count from 1. |
 | `on_update(transform, properties, dt, host)` | Runs each tick with a positive time scale. `dt` is the fixed step in seconds multiplied by time scale. |
 | `on_late_update(transform, properties, dt, host)` | Runs each tick with a positive time scale, after every script's `on_update` and the tick's coroutines, in the same script order. Object reads in it see the poses staged earlier in the tick, so a camera can follow what moved this tick. |
 | `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
@@ -1518,10 +1519,57 @@ survive scene loads and restarts. A new Play session clears the script pause.
 | `host.audio.set_paused(paused)` | Stage a Boolean game-audio pause. The UI bus stays active during game pause. |
 | `host.audio.fade_bus(name, volume, seconds)` | Move a bus to a gain from 0 to 1 over 0 to 600 seconds, from the level it has reached. The target is saved, not a level on the way. A later `set_bus_volume` or `fade_bus` takes over from where the fade got to. The fade counts real time and waits while game audio is paused, except on Master and UI. |
 | `host.audio.set_snapshot(name, seconds)` | Fade every bus to its volume in the project's mixer snapshot `name` over 0 to 600 seconds, as one `fade_bus` a bus: the targets are saved, and a later `set_bus_volume` or `fade_bus` on one bus takes over that bus. A bus added after the snapshot was made keeps its volume; a bus it names that was removed is passed over. An unknown name is an error that lists the snapshot names. A bus's Duck is not part of a snapshot and scripts cannot read how far it holds a bus down. |
-| `host.audio.crossfade(from, to, seconds)` | Fade the Audio Source `from` out and stop it, and fade `to` in, over 0 to 600 seconds. `to` starts from silence if it is stopped, or from its level if it is playing. Both follow equal-power curves, so the total loudness stays level while they cross. `from` and `to` must be different sources. |
+| `host.audio.crossfade(from, to, seconds [, options])` | Fade the Audio Source `from` out and stop it, and fade `to` in, over 0 to 600 seconds. With `{on = "beat"}` or `{on = "bar"}` both begin on the next [beat or bar](#beat-clock), and `to` starts there from its sound's First Beat, whether or not it was playing. `to` starts from silence if it is stopped, or from its level if it is playing. Both follow equal-power curves, so the total loudness stays level while they cross. `from` and `to` must be different sources. |
 
 Unknown bus names and invalid values raise a Lua error. Mixer changes commit
 only when the callback pass succeeds.
+
+### Beat clock
+
+A scene has at most one beat clock. It starts when an Audio Source with
+**Sets Beat** on plays a sound that has a tempo in its import settings, or
+from a script. See [Play sounds on the beat](guide/audio.md#play-sounds-on-the-beat).
+
+| Signature | Behavior |
+| --- | --- |
+| `host.audio.beat()` | Returns the bar, the beat in it and the part of that beat that has passed, from 0 to 1. Bars and beats count from 1; the bar is 0 or less before the first beat. Returns `nil` without a clock. |
+| `host.audio.tempo()` | The clock's beats a minute now, or `nil` without a clock. |
+| `host.audio.start_clock(tempo [, beats_in_bar])` | Start the clock at 20 to 400 beats a minute with 1 to 16 beats in a bar (4 by default), in place of one that runs. Beat 1 of bar 1 is a tenth of a second later, so a sound asked for in the same callback can start on it. |
+| `host.audio.stop_clock()` | Stop the clock. Sounds that wait for a beat are dropped; stops and fades that wait happen now. |
+| `host.audio.set_tempo(tempo)` | Change the clock's tempo from the next beat. Sounds already asked for keep their beat. Does nothing while an Audio Source sets the beat, or waits to: its `set_pitch` changes the tempo. |
+
+`play`, `stop`, `play_one_shot` and `host.audio.crossfade` take
+`{on = "beat"}` or `{on = "bar"}`:
+
+```lua
+return {
+    on_update = function(_, _, _, host)
+        if host.button("drum").pressed then
+            host.self:component("AudioSource"):play_one_shot({ on = "beat" })
+        end
+    end,
+    on_beat = function(_, _, bar, beat, host)
+        if beat == 1 then host.log("Bar " .. bar) end
+    end,
+}
+```
+
+- A request takes the next beat, or first beat of a bar, at least 0.06
+  seconds away. One made later than that, or in the tick of the beat
+  itself, takes the one after. The margin is the same at any tick rate.
+- Without a clock, the option does nothing: the sound plays now.
+- `is_playing` is true while a start waits. A sound that is playing goes on
+  until the beat, where it starts again from its First Beat.
+- A later `play` on the same source replaces one that waits. One shots do
+  not replace each other: each plays.
+- `play`, `stop`, `pause`, `fade_in` and `fade_out` without the option take
+  effect now and drop what the source has waiting. So do disabling or
+  removing the source and changing scene.
+
+What a script reads comes from ticks, so it is the same in a Play Check and
+with no sound device. The clock counts real time: Time Scale does not change
+it, and it waits while game audio is paused (Time Scale 0 included).
+Saves do not keep the clock.
 
 ### Localization
 
@@ -1905,15 +1953,15 @@ in a built game.
 | `AudioSource.looping` | Whether the source repeats. |
 | `AudioSource.doppler` | How much motion toward or away from the listener shifts the pitch, from 0 (off) to 5; 1 is true to life. |
 | `AudioSource.occlusion` | How much a collider between the source and the listener lowers and muffles it, from 0 (off) to 1. |
-| `AudioSource:play()` | Start the assigned clip, or resume a paused source. Calling Play on an already playing source restarts the clip. |
-| `AudioSource:stop()` | Stop and rewind the source. Volume, pitch and loop settings stay in effect. |
+| `AudioSource:play([options])` | Start the assigned clip, or resume a paused source. Calling Play on an already playing source restarts the clip. `{on = "beat"}` or `{on = "bar"}` starts it on the next [beat or bar](#beat-clock), from its First Beat. |
+| `AudioSource:stop([options])` | Stop and rewind the source, now or with `{on = "beat"}` or `{on = "bar"}` on the next [beat or bar](#beat-clock). Volume, pitch and loop settings stay in effect. |
 | `AudioSource:pause()` | Pause the source at its current position. |
 | `AudioSource:set_volume(volume)` | Set linear volume from 0 to 1. |
 | `AudioSource:set_pitch(pitch)` | Set playback rate from 0.1 to 3. |
 | `AudioSource:set_looping(looping)` | Set whether the source repeats. |
 | `AudioSource:set_doppler(doppler)` | Set the Doppler from 0 to 5. The shift itself is worked out each tick for the sound output only; no script reads it. |
 | `AudioSource:set_occlusion(occlusion)` | Set the Occlusion from 0 to 1. Whether a wall is in the way is worked out for the sound output only; no script reads it. |
-| `AudioSource:play_one_shot(volume?)` | Play the assigned clip once alongside the source. The optional volume multiplier is 0 to 1 and defaults to 1. |
+| `AudioSource:play_one_shot([volume] [, options])` | Play the assigned clip once alongside the source. The optional volume multiplier is 0 to 1 and defaults to 1. `options` takes `volume` too, and `on = "beat"` or `on = "bar"` to play on the next [beat or bar](#beat-clock). |
 | `AudioSource:fade_in(seconds)` | Start the source from silence, or resume it if paused, and raise it to its volume over 0 to 600 seconds. On a playing source the fade starts from the level it has reached. |
 | `AudioSource:fade_out(seconds)` | Lower the source to silence over 0 to 600 seconds, then stop and rewind it. Its volume is kept for the next play. |
 | `AudioSource:fade_to(volume, seconds)` | Move the source to a new volume from 0 to 1 over 0 to 600 seconds. On a stopped source it sets the volume. |

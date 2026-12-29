@@ -94,6 +94,8 @@ pub(in crate::scene_editor) struct SoundAudition {
     output: rot_app::audio::Audition,
     target: Option<Target>,
     error: Option<String>,
+    /// Play a click on each beat of a sound that has them.
+    click: bool,
 }
 
 impl SoundAudition {
@@ -165,7 +167,7 @@ impl SoundAudition {
                 let context = ui.ctx().clone();
                 let wake = move || context.request_repaint();
                 let result = match preview {
-                    Preview::Asset => self.output.play(clip.clone(), wake),
+                    Preview::Asset => self.output.play_with_click(clip.clone(), self.click, wake),
                     Preview::Cue(gain) => self.output.play_at_gain(clip.clone(), gain, wake),
                     Preview::Source { gain, pitch } => {
                         self.output.play_source(clip.clone(), gain, pitch, wake)
@@ -346,9 +348,17 @@ impl ComponentWorkspace {
                                 ],
                             ),
                         };
+                        selected.beat = super::component_sound_beat::rows(ui, id, before.beat);
                     });
             });
         });
+        if before.beat.is_some() {
+            ui.checkbox(
+                &mut self.sound_audition.click,
+                Text::SoundClickTrack.plain(),
+            )
+            .on_hover_text(Text::SoundClickTrackHint.plain());
+        }
         self.sound_audition.controls(
             ui,
             Preview::Asset,
@@ -427,6 +437,7 @@ mod tests {
         let requested = SoundImportSettings {
             load_type: Some(SoundLoadType::Streaming),
             encoding: SoundEncoding::FlacBalanced,
+            beat: None,
         };
         let edit = SoundSettingsHistory::edit(store.asset_info(&sound_asset).unwrap(), requested)
             .unwrap()

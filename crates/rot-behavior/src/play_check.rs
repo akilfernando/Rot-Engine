@@ -576,6 +576,8 @@ pub fn component_resource_identity(
 pub struct ComponentResources {
     pub meshes: crate::CollisionMeshes,
     pub sound_durations: crate::SoundDurations,
+    /// The beat each sound's import settings give it.
+    pub sound_beats: crate::SoundBeats,
     pub physics: Arc<PhysicsSettings>,
     /// The project's Game Variables; each run starts at their defaults.
     pub game_variables: Arc<[rot_scene::game_variables::GameVariable]>,
@@ -748,11 +750,15 @@ fn install_scene_load(
         .map_err(SceneLoadFailure::Request)?;
     let mut meshes = target.resources.meshes;
     let mut sound_durations = target.resources.sound_durations;
+    let mut sound_beats = target.resources.sound_beats;
     if kept.is_some() {
         // Kept sources' sounds come with them, as the player adopts the
         // running scene's sounds the destination lacks.
         for (id, seconds) in &source_engine.sound_durations {
             sound_durations.entry(id.clone()).or_insert(*seconds);
+        }
+        for (id, beat) in source_engine.sound_beats.iter() {
+            sound_beats.entry(id.clone()).or_insert(*beat);
         }
         let missing: Vec<_> = source_engine
             .collision_meshes
@@ -776,6 +782,7 @@ fn install_scene_load(
     engine.set_clips(target.clips.clone());
     engine.set_collision_meshes(meshes);
     engine.set_sound_durations(sound_durations);
+    engine.set_sound_beats(sound_beats);
     let next = engine
         .reset_component_with_session(&scene, 0, false, session)
         .map_err(SceneLoadFailure::Reset)?;
@@ -926,6 +933,7 @@ fn run_with_source(
             engine.set_clips(clips.clone());
             engine.set_collision_meshes(resources.meshes);
             engine.set_sound_durations(resources.sound_durations);
+            engine.set_sound_beats(resources.sound_beats);
             let (entries, source_file) = target.as_mut().map_or_else(
                 || (Vec::new(), component_scene.id.clone()),
                 |target| {

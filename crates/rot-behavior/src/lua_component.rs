@@ -1034,6 +1034,7 @@ fn build_host_table(
         })?,
     )?;
     source_audio::add_audio_fades(lua, &audio)?;
+    beat::install(lua, &audio)?;
     host.raw_set("audio", read_only_table(lua, &audio)?)?;
     let locale = lua.create_table()?;
     locale.raw_set(
@@ -1449,6 +1450,8 @@ pub(super) struct Module {
     on_load: Option<Function>,
     /// `on_save_edited(slot, host)`: a save's check value did not match.
     pub(super) on_save_edited: Option<Function>,
+    /// `on_beat(transform, properties, bar, beat, host)`.
+    on_beat: Option<Function>,
     pub(super) host: Table,
     pub(super) props: Table,
     /// What other scripts reach through `Script:call` and `Script.properties`.
@@ -1458,6 +1461,8 @@ pub(super) struct Module {
     pub(super) source_hash: String,
 }
 
+#[path = "lua_beat.rs"]
+mod beat;
 #[path = "lua_breaks.rs"]
 pub(super) mod breaks;
 #[path = "lua_bus_tuning.rs"]
@@ -3288,6 +3293,8 @@ pub(super) struct CallbackSnapshot {
     queries: Rc<QueryInvocation>,
     audio: Option<CueContext>,
     audio_sources: Arc<crate::source_audio::SourceStates>,
+    /// The beat clock where this tick has brought it.
+    beat_clock: Option<rot_scene::audio_beat::BeatClock>,
     playing_particles: Option<Arc<BTreeSet<String>>>,
     ribbon_states: Option<Arc<crate::particles::RibbonStates>>,
     sprite_states: Option<Arc<crate::sprite_animation::SpriteStates>>,
@@ -3537,6 +3544,7 @@ pub(super) struct CallbackContext<'a> {
     pub(super) queries: &'a Rc<QueryInvocation>,
     pub(super) audio: Option<CueContext>,
     pub(super) audio_sources: Arc<crate::source_audio::SourceStates>,
+    pub(super) beat_clock: Option<rot_scene::audio_beat::BeatClock>,
     pub(super) playing_particles: Option<Arc<BTreeSet<String>>>,
     /// Line points scripts set, as committed at the tick's start.
     pub(super) ribbon_states: Option<Arc<crate::particles::RibbonStates>>,
@@ -3590,6 +3598,7 @@ impl CurrentCallback {
             queries: Rc::clone(ctx.queries),
             audio: ctx.audio,
             audio_sources: ctx.audio_sources,
+            beat_clock: ctx.beat_clock,
             playing_particles: ctx.playing_particles,
             ribbon_states: ctx.ribbon_states,
             sprite_states: ctx.sprite_states,
@@ -7059,6 +7068,7 @@ impl Engine {
             let on_save: Option<Function> = module.raw_get("on_save")?;
             let on_load: Option<Function> = module.raw_get("on_load")?;
             let on_save_edited: Option<Function> = module.raw_get("on_save_edited")?;
+            let on_beat: Option<Function> = module.raw_get("on_beat")?;
             let functions = script_calls::offered_functions(&self.lua, module)?;
             if start.is_none()
                 && on_enable.is_none()
@@ -7083,6 +7093,7 @@ impl Engine {
                 && on_save.is_none()
                 && on_load.is_none()
                 && on_save_edited.is_none()
+                && on_beat.is_none()
                 && functions.is_none()
             {
                 return Ok(None);
@@ -7126,6 +7137,7 @@ impl Engine {
                 on_carry,
                 on_load,
                 on_save_edited,
+                on_beat,
                 host,
                 props,
                 call,

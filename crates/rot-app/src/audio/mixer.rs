@@ -1,3 +1,6 @@
+use super::beat::{
+    Buffered, ClockOrder, Cue, CueReader, Ending, Line, LineBuilder, Start, Target, VoiceCue,
+};
 use super::bus_effects::{
     BusEqBuilder, BusEqHandle, CompressorBuilder, CompressorHandle, EchoBuilder, EchoHandle,
 };
@@ -33,6 +36,7 @@ use rot_scene::audio_mixer::{
     DEFAULT_REVERB_SIZE, LOW_PASS_RANGE,
 };
 use rot_scene::{
+    audio_beat::{BeatClock, BeatUnit},
     audio_mixer::{AudioMixerState, BusFade, MASTER_BUS, UI_BUS},
     component_audio::{
         occlusion_cutoff, AudioFrame, AudioMotion, AudioPose, AudioSource, SourceMotion, Variation,
@@ -81,6 +85,10 @@ pub(super) struct VoiceRequest {
     /// Seconds into the clip the voice starts at: a Timeline sound clip's
     /// clip in and the time it has already played.
     pub start_position: f64,
+    /// The beat it waits for: its run of the clock, number and unit.
+    pub at: Option<(u64, i64, BeatUnit)>,
+    /// It goes with the beat clock while one runs.
+    pub follows: bool,
 }
 
 impl VoiceRequest {
@@ -98,7 +106,7 @@ impl VoiceRequest {
     }
 }
 
-struct StreamDecoder(SoundDecoder);
+struct StreamDecoder(SoundDecoder, Arc<Buffered>);
 
 impl Decoder for StreamDecoder {
     type Error = AssetError;
@@ -112,11 +120,14 @@ impl Decoder for StreamDecoder {
     }
 
     fn decode(&mut self) -> Result<Vec<Frame>, Self::Error> {
-        Ok(self
+        self.1.asked();
+        let frames: Vec<_> = self
             .0
             .decode()?
             .map(|[left, right]| Frame::new(left, right))
-            .collect())
+            .collect();
+        self.1.decoded(frames.len());
+        Ok(frames)
     }
 
     fn seek(&mut self, index: usize) -> Result<usize, Self::Error> {
@@ -187,6 +198,7 @@ struct GainedSound {
     factor: Arc<LevelControl>,
     pan: Panning,
     publish: bool,
+    cue: CueReader,
 }
 
 impl SoundData for GainedSound {
@@ -202,6 +214,7 @@ impl SoundData for GainedSound {
                 self.factor,
                 self.pan,
                 self.publish,
+                self.cue,
             )),
             handle,
         ))
@@ -233,23 +246,33 @@ impl VoiceData {
         request: &VoiceRequest,
         gains: &VoiceGains,
         factor: &Arc<LevelControl>,
+        cue: &VoiceCue,
         (start, doppler): (f64, f32),
         pan: Option<f32>,
     ) -> Result<GainedSound, AssetError> {
         let rate = request.rate(doppler);
         let region = request.values.looping.then_some(Region::from(..));
+        let mut stream = None;
         let sound = match self {
             Self::Static(data) => VoiceSound::Static(
                 data.playback_rate(rate)
                     .loop_region(region)
                     .start_position(start),
             ),
-            Self::Streaming(stream) => VoiceSound::Streaming(
-                StreamingSoundData::from_decoder(StreamDecoder(stream.decoder()?))
-                    .playback_rate(rate)
-                    .loop_region(region)
-                    .start_position(start),
-            ),
+            Self::Streaming(source) => {
+                let decoder = source.decoder()?;
+                let metadata = decoder.metadata();
+                let skipped = (start * f64::from(metadata.sample_rate)) as usize;
+                let left = metadata.frame_count.saturating_sub(skipped);
+                let buffered = Buffered::new(left);
+                stream = Some(Arc::clone(&buffered));
+                VoiceSound::Streaming(
+                    StreamingSoundData::from_decoder(StreamDecoder(decoder, buffered))
+                        .playback_rate(rate)
+                        .loop_region(region)
+                        .start_position(start),
+                )
+            }
         };
         Ok(GainedSound {
             sound,
@@ -257,6 +280,7 @@ impl VoiceData {
             factor: Arc::clone(factor),
             pan: Panning(pan.unwrap_or_default()),
             publish: Arc::ptr_eq(factor, &gains.dry),
+            cue: cue.reader(stream),
         })
     }
 }
@@ -309,6 +333,10 @@ struct Voice {
     filter: Option<FilterHandle>,
     /// The muffling last sent to the spatial path, 0 to 1.
     occlusion: f32,
+    /// What it does on the beats of the clock.
+    cue: VoiceCue,
+    /// Paused frame for frame with the clock instead of by Kira.
+    frozen: bool,
 }
 
 impl Voice {
@@ -328,9 +356,17 @@ impl Voice {
         });
     }
 
-    fn pause(&mut self) {
+    fn ended(&self) -> bool {
+        self.dry.state() == PlaybackState::Stopped || self.cue.ended()
+    }
+
+    /// Pause or go on, with the beat clock if it goes with one.
+    fn pause(&mut self, clock: bool) {
         self.gains.level.hold(self.paused);
-        if self.paused {
+        if self.frozen || self.paused && clock && self.cue.follows {
+            self.frozen = self.paused;
+            self.cue.freeze(self.paused);
+        } else if self.paused {
             self.apply(|voice| voice.pause(Tween::default()));
         } else {
             self.apply(|voice| voice.resume(Tween::default()));
@@ -905,11 +941,17 @@ pub(super) struct Device<B: Backend = OutputStream> {
     /// The levels buses duck under, and the slot each listened bus has.
     duck_levels: Arc<DuckLevels>,
     duck_slots: BTreeMap<String, u32>,
+    /// The beat clock in samples.
+    line: Arc<Line>,
+    /// The game's run of the clock and the count it is on the line.
+    clock: Option<(u64, u64)>,
+    epochs: u64,
 }
 
 impl Device<OutputStream> {
     pub(super) fn open(guard: Option<PlaybackGuard>) -> Result<Self, String> {
-        Self::new(guard)
+        let line = Arc::<Line>::default();
+        Self::new((guard, Arc::clone(&line)), line)
     }
 
     pub(super) fn failed(&mut self) -> bool {
@@ -918,8 +960,9 @@ impl Device<OutputStream> {
 }
 
 impl Device<super::offline::Offline> {
-    pub(super) fn new_offline() -> Result<Self, String> {
-        Self::new(())
+    pub(super) fn new_offline(rate: u32) -> Result<Self, String> {
+        let line = Arc::<Line>::default();
+        Self::new((Arc::clone(&line), rate), line)
     }
 
     /// Render interleaved stereo into `samples`.
@@ -929,7 +972,7 @@ impl Device<super::offline::Offline> {
 }
 
 impl<B: Backend> Device<B> {
-    fn new(settings: B::Settings) -> Result<Self, String>
+    fn new(settings: B::Settings, line: Arc<Line>) -> Result<Self, String>
     where
         B::Error: ToString,
         B::Settings: Default,
@@ -951,6 +994,8 @@ impl<B: Backend> Device<B> {
         main_track_builder.add_effect(BusGainBuilder(Arc::clone(&master.gain)));
         main_track_builder.add_effect(BusMeterBuilder(Arc::clone(&master_meter)));
         main_track_builder.add_effect(BusGainBuilder(Arc::clone(&mute)));
+        // Last, so every voice of a block has read the beat before it moves.
+        main_track_builder.add_effect(LineBuilder(Arc::clone(&line)));
         let mut settings = AudioManagerSettings {
             backend_settings: settings,
             main_track_builder,
@@ -986,20 +1031,20 @@ impl<B: Backend> Device<B> {
             game_paused: false,
             duck_levels: DuckLevels::new(),
             duck_slots: BTreeMap::new(),
+            line,
+            clock: None,
+            epochs: 0,
         })
     }
 
     fn reap(&mut self) {
-        self.voices
-            .retain(|voice| voice.dry.state() != PlaybackState::Stopped);
+        self.voices.retain(|voice| !voice.ended());
         self.buses
             .retain(|id, _| self.voices.iter().any(|voice| &voice.request.bus == id));
     }
 
     pub(super) fn has_active_voice(&self) -> bool {
-        self.voices
-            .iter()
-            .any(|voice| voice.dry.state() != PlaybackState::Stopped)
+        self.voices.iter().any(|voice| !voice.ended())
     }
 
     pub(super) fn set_mixer(
@@ -1037,6 +1082,7 @@ impl<B: Backend> Device<B> {
         }
         // Master's fade waits while the host holds every bus.
         self.master.gain.hold(hard_paused);
+        self.line.hold(hard_paused || game_paused);
         self.hard_paused = hard_paused;
         self.game_paused = game_paused;
         for (id, bus) in &mut self.buses {
@@ -1239,6 +1285,7 @@ impl<B: Backend> Device<B> {
                     &voice.request,
                     &voice.gains,
                     &voice.gains.wet,
+                    &voice.cue,
                     (voice.dry.position(), voice.doppler),
                     None,
                 ) {
@@ -1254,7 +1301,7 @@ impl<B: Backend> Device<B> {
                         }
                     }
                 }
-                if voice.paused {
+                if voice.paused && !voice.frozen {
                     if let Some((_, sound)) = &mut voice.spatial {
                         sound.pause(Tween::default());
                     }
@@ -1311,9 +1358,15 @@ impl<B: Backend> Device<B> {
     /// Each source's voice now: its position in seconds in the clip, and
     /// whether it is paused. Read after rendering, as the output plays it.
     pub(super) fn source_positions(&self) -> BTreeMap<String, (f64, bool)> {
-        self.voices
+        // One that waits to take over is behind the one that sounds.
+        let (waiting, sounding): (Vec<_>, Vec<_>) = self
+            .voices
             .iter()
-            .filter(|voice| voice.dry.state() != PlaybackState::Stopped)
+            .filter(|voice| !voice.ended())
+            .partition(|voice| voice.cue.waiting());
+        waiting
+            .into_iter()
+            .chain(sounding)
             .filter_map(|voice| {
                 let id = voice.request.managed.clone()?;
                 Some((id, (voice.dry.position(), voice.paused)))
@@ -1322,43 +1375,151 @@ impl<B: Backend> Device<B> {
     }
 
     pub(super) fn stop_source(&mut self, id: &str) {
-        if let Some(index) = self
-            .voices
-            .iter()
-            .position(|voice| voice.request.managed.as_deref() == Some(id))
-        {
+        // A one shot that has not begun is dropped with its source.
+        let ends = |voice: &Voice| {
+            voice.request.managed.as_deref() == Some(id)
+                || voice.cue.waiting()
+                    && matches!(&voice.request.route, Route::Source(at) if at == id)
+        };
+        while let Some(index) = self.voices.iter().position(ends) {
             self.voices.swap_remove(index).stop();
         }
     }
 
+    /// The beat clock the game counts, and whether this commit starts the
+    /// source that sets it. Call before the commit's commands.
+    pub(super) fn set_clock(&mut self, clock: Option<&BeatClock>, leads: bool) {
+        let Some(clock) = clock else {
+            if self.clock.take().is_some() {
+                self.line.set_clock(None);
+                self.voices.retain_mut(|voice| {
+                    let waits = voice.cue.waiting();
+                    if waits {
+                        voice.stop();
+                    }
+                    !waits
+                });
+            }
+            return;
+        };
+        let epoch = match self.clock {
+            Some((run, epoch)) if run == clock.run => epoch,
+            _ => {
+                self.epochs += 1;
+                self.clock = Some((clock.run, self.epochs));
+                self.epochs
+            }
+        };
+        self.line.set_clock(Some(ClockOrder {
+            epoch,
+            count: clock.count,
+            start: if leads {
+                clock.origin
+            } else {
+                clock.count.position
+            },
+            held: clock.held,
+        }));
+    }
+
+    pub(super) fn line(&self) -> &Arc<Line> {
+        &self.line
+    }
+
+    /// A beat of the game's clock on the line.
+    fn target(&self, (run, beat, on): (u64, i64, BeatUnit)) -> Target {
+        let epoch = self.clock.filter(|(now, _)| *now == run);
+        Target {
+            epoch: epoch.map_or(0, |(_, epoch)| epoch),
+            beat,
+            on,
+        }
+    }
+
+    /// Drop what a source still has waiting for a beat.
+    pub(super) fn cancel_beat(&mut self, id: &str) {
+        self.voices.retain_mut(|voice| {
+            if voice.request.managed.as_deref() != Some(id) {
+                return true;
+            }
+            let waits = voice.cue.waiting();
+            if waits {
+                voice.stop();
+            } else {
+                voice.cue.set_end(None);
+            }
+            !waits
+        });
+    }
+
+    /// Make way for a source's start on a beat: an earlier start that still
+    /// waits is dropped, and what sounds ends there.
+    fn give_way(&mut self, id: &str, at: (u64, i64, BeatUnit)) {
+        let target = self.target(at);
+        self.voices.retain_mut(|voice| {
+            if voice.request.managed.as_deref() != Some(id) {
+                return true;
+            }
+            let waits = voice.cue.waiting();
+            if waits {
+                voice.stop();
+            } else if !voice.cue.ends_before(target) {
+                voice.cue.set_end(Some((target, Ending::Stop)));
+            }
+            !waits
+        });
+    }
+
+    /// End a source on a beat: the voice that plays then.
+    pub(super) fn end_source(&mut self, id: &str, at: (u64, i64, BeatUnit), ending: Ending) {
+        let target = self.target(at);
+        let mut last = None;
+        for (index, voice) in self.voices.iter().enumerate() {
+            if voice.request.managed.as_deref() == Some(id)
+                && (last.is_none() || voice.cue.waiting())
+            {
+                last = Some(index);
+            }
+        }
+        if let Some(index) = last {
+            self.voices[index].cue.set_end(Some((target, ending)));
+        }
+    }
+
     pub(super) fn pause_source(&mut self, id: &str) {
+        let clock = self.clock.is_some();
         if let Some(voice) = self.source(id) {
             voice.paused = true;
-            voice.pause();
+            voice.pause(clock);
         }
     }
 
     pub(super) fn resume_source(&mut self, id: &str) -> bool {
         if let Some(voice) = self.source(id) {
-            if voice.paused && voice.dry.state() != PlaybackState::Stopped {
+            if voice.paused && !voice.ended() {
                 voice.paused = false;
-                voice.pause();
+                voice.pause(false);
                 return true;
             }
         }
         false
     }
 
+    /// A source's voice: the one that sounds before one that waits.
     fn source(&mut self, id: &str) -> Option<&mut Voice> {
         self.voices
             .iter_mut()
-            .find(|voice| voice.request.managed.as_deref() == Some(id))
+            .filter(|voice| voice.request.managed.as_deref() == Some(id))
+            .min_by_key(|voice| voice.cue.waiting())
     }
 
     pub(super) fn set_source(&mut self, id: &str, values: Values) {
         let listener = self.pose;
         let frame = self.frame.clone();
-        if let Some(voice) = self.source(id) {
+        for voice in &mut self.voices {
+            if voice.request.managed.as_deref() != Some(id) {
+                continue;
+            }
             let old = voice.request.values;
             voice.request.values = values;
             if old.volume != values.volume {
@@ -1368,7 +1529,16 @@ impl<B: Backend> Device<B> {
             }
             if old.pitch != values.pitch {
                 let rate = voice.request.rate(voice.doppler);
-                voice.apply(|sound| sound.set_playback_rate(rate, Tween::default()));
+                // With the clock, which takes one block to its new tempo.
+                let tween = Tween {
+                    duration: if voice.cue.follows {
+                        Duration::ZERO
+                    } else {
+                        Tween::default().duration
+                    },
+                    ..Tween::default()
+                };
+                voice.apply(|sound| sound.set_playback_rate(rate, tween));
             }
             if old.looping != values.looping {
                 voice.apply(|sound| sound.set_looping(values.looping));
@@ -1389,6 +1559,16 @@ impl<B: Backend> Device<B> {
         }
     }
 
+    /// Fade in a source's voice that waits for its beat, once it begins.
+    pub(super) fn fade_waiting(&mut self, id: &str, seconds: f32) {
+        for voice in &mut self.voices {
+            if voice.request.managed.as_deref() == Some(id) && voice.cue.waiting() {
+                let level = voice.request.level();
+                voice.gains.level.ramp(level, seconds, Curve::EqualPower);
+            }
+        }
+    }
+
     pub(super) fn play(
         &mut self,
         id: &str,
@@ -1396,6 +1576,9 @@ impl<B: Backend> Device<B> {
         mut request: VoiceRequest,
     ) -> OutputStatus {
         self.reap();
+        if let (Some(id), Some(at)) = (&request.managed, request.at) {
+            self.give_way(&id.clone(), at);
+        }
         if self.voices.len() == MAX_ACTIVE_VOICES {
             let candidate = self
                 .voices
@@ -1414,6 +1597,14 @@ impl<B: Backend> Device<B> {
         if !self.ensure_bus(&request.bus) {
             return OutputStatus::VoiceLimit;
         }
+        let start = match (request.at, self.clock) {
+            (Some(at), _) => Some(Start::On(self.target(at))),
+            (None, Some((_, epoch))) if request.follows && !self.line.begun(epoch) => {
+                Some(Start::With(epoch))
+            }
+            _ => None,
+        };
+        let cue = Cue::voice(&self.line, start, request.follows);
         let bus = self.buses.get_mut(&request.bus).expect("live bus track");
         let data = match clip {
             ResolvedSound::Decoded(clip) => VoiceData::Static(
@@ -1444,11 +1635,11 @@ impl<B: Backend> Device<B> {
         let gains = VoiceGains::new(level, dry, wet);
         let motion = source_motion(&request.route, self.motion.as_deref());
         let start = (request.start_position, motion.doppler);
-        let Ok(dry_sound) = data.sound(&request, &gains, &gains.dry, start, pan) else {
+        let Ok(dry_sound) = data.sound(&request, &gains, &gains.dry, &cue, start, pan) else {
             return OutputStatus::Unavailable;
         };
         let spatial = if spatial_enabled(&request.route, self.frame.as_deref()) {
-            let Ok(wet_sound) = data.sound(&request, &gains, &gains.wet, start, None) else {
+            let Ok(wet_sound) = data.sound(&request, &gains, &gains.wet, &cue, start, None) else {
                 return OutputStatus::Unavailable;
             };
             let occlusion = motion.occludable.then_some(motion.occlusion);
@@ -1494,6 +1685,8 @@ impl<B: Backend> Device<B> {
             },
             filter,
             request,
+            cue,
+            frozen: false,
         });
         OutputStatus::Ready
     }
@@ -1565,14 +1758,21 @@ mod tests {
         component_audio::Emitter,
     };
 
-    struct RecordingBackend(Option<Renderer>);
+    struct RecordingBackend(Option<Renderer>, Arc<Line>);
+
+    impl Device<RecordingBackend> {
+        fn recording() -> Result<Self, String> {
+            let line = Arc::<Line>::default();
+            Self::new(Arc::clone(&line), line)
+        }
+    }
 
     impl Backend for RecordingBackend {
-        type Settings = ();
+        type Settings = Arc<Line>;
         type Error = &'static str;
 
-        fn setup(_: (), _: usize) -> Result<(Self, u32), Self::Error> {
-            Ok((Self(None), 8_000))
+        fn setup(line: Arc<Line>, _: usize) -> Result<(Self, u32), Self::Error> {
+            Ok((Self(None, line), 8_000))
         }
 
         fn start(&mut self, renderer: Renderer) -> Result<(), Self::Error> {
@@ -1584,7 +1784,7 @@ mod tests {
     impl RecordingBackend {
         fn record(&mut self, samples: &mut [f32]) {
             let renderer = self.0.as_mut().unwrap();
-            renderer.on_start_processing();
+            self.1.read(|| renderer.on_start_processing());
             renderer.process(samples, 2);
         }
 
@@ -1607,6 +1807,7 @@ mod tests {
 
     fn clip() -> ResolvedSound {
         ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+            beat: None,
             channels: 2,
             sample_rate: 8_000,
             frames: (0..8_000)
@@ -1617,6 +1818,7 @@ mod tests {
 
     fn channel_tone(channel: usize, period: usize) -> ResolvedSound {
         ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+            beat: None,
             channels: 2,
             sample_rate: 8_000,
             frames: (0..8_000)
@@ -1644,6 +1846,8 @@ mod tests {
             variation: Variation::NONE,
             silent: false,
             start_position: 0.0,
+            at: None,
+            follows: false,
         }
     }
 
@@ -1652,6 +1856,7 @@ mod tests {
         // A tenth of a second of tone on one channel, then silence.
         let burst = |channel: usize| {
             ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+                beat: None,
                 channels: 2,
                 sample_rate: 8_000,
                 frames: (0..800)
@@ -1665,7 +1870,7 @@ mod tests {
         };
         // Energy in the quarter second after the burst has ended.
         let tail_with = |amount: f32| {
-            let mut device = Device::<RecordingBackend>::new(()).unwrap();
+            let mut device = Device::<RecordingBackend>::recording().unwrap();
             let mut mixer = Arc::new(AudioMixerState::default());
             Arc::make_mut(&mut mixer)
                 .settings
@@ -1720,6 +1925,7 @@ mod tests {
         // A tenth of a second of tone on one channel, then silence.
         let burst = |channel: usize| {
             ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+                beat: None,
                 channels: 2,
                 sample_rate: 8_000,
                 frames: (0..800)
@@ -1751,7 +1957,7 @@ mod tests {
         // to 6,080. Returns the energy while it plays, in the gap, in the
         // first repeat, in the next gap and in the second repeat.
         let hear = |amount: f32, clear_after_first: bool| {
-            let mut device = Device::<RecordingBackend>::new(()).unwrap();
+            let mut device = Device::<RecordingBackend>::recording().unwrap();
             let mut mixer = Arc::new(AudioMixerState::default());
             set(&mut mixer, amount);
             device.set_mixer(&mixer, false, false);
@@ -1816,7 +2022,7 @@ mod tests {
                 .high_pass_hz = cutoff;
         }
         let energy_with = |period: usize, cutoff: Option<f32>| {
-            let mut device = Device::<RecordingBackend>::new(()).unwrap();
+            let mut device = Device::<RecordingBackend>::recording().unwrap();
             let mut mixer = Arc::new(AudioMixerState::default());
             set(&mut mixer, cutoff);
             device.set_mixer(&mixer, false, false);
@@ -1873,7 +2079,7 @@ mod tests {
         // The recording runs at 8 kHz: a 3-sample period is 2,667 Hz and an
         // 80-sample period is 100 Hz.
         let energy_with = |period: usize, cutoff: Option<f32>| {
-            let mut device = Device::<RecordingBackend>::new(()).unwrap();
+            let mut device = Device::<RecordingBackend>::recording().unwrap();
             let mut mixer = Arc::new(AudioMixerState::default());
             let music = Arc::make_mut(&mut mixer)
                 .settings
@@ -1942,7 +2148,7 @@ mod tests {
 
     #[test]
     fn recording_buses_fade_on_their_own_and_master_scales_ui() {
-        let mut device = Device::<RecordingBackend>::new(()).unwrap();
+        let mut device = Device::<RecordingBackend>::recording().unwrap();
         assert_eq!(
             device.play(
                 "music",
@@ -1984,7 +2190,7 @@ mod tests {
 
     #[test]
     fn recording_pause_freezes_master_direct_and_allows_only_live_ui() {
-        let mut device = Device::<RecordingBackend>::new(()).unwrap();
+        let mut device = Device::<RecordingBackend>::recording().unwrap();
         let mut mixer = Arc::new(AudioMixerState::default());
         assert_eq!(
             device.play(
@@ -2123,7 +2329,7 @@ mod tests {
             let load_time = start.elapsed();
             let sound = ResolvedSound::Streaming(stream);
             assert_eq!(sound.duration_seconds(), 180.0);
-            let mut device = Device::<RecordingBackend>::new(()).unwrap();
+            let mut device = Device::<RecordingBackend>::recording().unwrap();
             let mut play = |id| {
                 let start = Instant::now();
                 assert_eq!(
@@ -2142,6 +2348,8 @@ mod tests {
                             variation: Variation::NONE,
                             silent: false,
                             start_position: 0.0,
+                            at: None,
+                            follows: false,
                         }
                     ),
                     OutputStatus::Ready
@@ -2204,7 +2412,7 @@ mod tests {
 
     #[test]
     fn recording_backend_pan_and_falloff_follow_render_poses() {
-        let mut device = Device::<RecordingBackend>::new(()).unwrap();
+        let mut device = Device::<RecordingBackend>::recording().unwrap();
         let source = Arc::new(AudioSource {
             spatial_blend: 1.0,
             ..AudioSource::default()
@@ -2245,6 +2453,8 @@ mod tests {
                     variation: Variation::NONE,
                     silent: false,
                     start_position: 0.0,
+                    at: None,
+                    follows: false,
                 }
             ),
             OutputStatus::Ready
@@ -2274,7 +2484,7 @@ mod tests {
 
     #[test]
     fn voice_handoff_at_capacity_steals_the_quietest_eligible_voice() {
-        let mut device = Device::<RecordingBackend>::new(()).unwrap();
+        let mut device = Device::<RecordingBackend>::recording().unwrap();
         let clip = clip();
         let play = |device: &mut Device<RecordingBackend>, name: &str, volume, looping| {
             device.play(
@@ -2292,6 +2502,8 @@ mod tests {
                     variation: Variation::NONE,
                     silent: false,
                     start_position: 0.0,
+                    at: None,
+                    follows: false,
                 },
             )
         };

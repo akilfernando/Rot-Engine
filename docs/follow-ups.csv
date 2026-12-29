@@ -1249,3 +1249,10 @@ Rendering at scale,left out,"Lua and Visual Script cannot read or set Cross-Fade
 Rendering at scale,not verified,"Cross-fade cost was measured in a debug build on a busy machine on Intel; not in release, on NVIDIA or on Windows",P5B-273,hardware,open
 Rendering at scale,flaw,"With TAA the outline of a faded object keeps a trace of the old level's colour: 62 of 255 at the end of a fade, 9 after 40 frames, 0 after 120",P5B-273,small,open
 Rendering at scale,not verified,"Cross-fade was seen slowed down in the editor's Game view only; not in a built player, split screen or a render texture",P5B-273,small,open
+Audio,not verified,"Nobody has listened to the beat clock: hits, a crossfade on a bar, the click track or Tap; tests measure offline renders only",P5B-286,user,open
+Audio,left out,"Visual Script has no beat event and Play Sound no beat option; crossfade and one-shot options have no nodes either",P5B-286,small,open
+Audio,left out,"The Import settings panel for several sounds has no beat rows, and Has a Beat cannot be set for several sounds at once",P5B-286,small,open
+Audio,left out,"MP3 and OGG padding is not trimmed, so such loops drift from the beat at each repeat; the guide says to use WAV or FLAC",P5B-286,small,open
+Audio,left out,"Doppler on the source that sets the beat shifts its pitch but not the clock, and UI-bus music falls out of step in a pause",P5B-286,small,open
+Audio,not verified,"The beat clock was not run against a real audio device: buffer sizes, underruns and the drift correction were checked offline",P5B-286,hardware,open
+Editor shell,flaw,"Preview Sound plays aloud in a driven test window: ROT_EDITOR_MUTE_AUDIO mutes Play only, so the click track was checked offline and not in the editor",P5B-286,small,open

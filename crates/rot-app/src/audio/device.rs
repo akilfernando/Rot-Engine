@@ -1,4 +1,4 @@
-use super::PlaybackGuard;
+use super::{beat::Line, PlaybackGuard};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use kira::backend::{Backend, Renderer};
 use std::sync::{
@@ -12,14 +12,15 @@ pub(super) struct OutputStream {
     format: cpal::SampleFormat,
     pub(super) failed: Arc<AtomicBool>,
     guard: Option<PlaybackGuard>,
+    line: Arc<Line>,
     stream: Option<cpal::Stream>,
 }
 
 impl Backend for OutputStream {
-    type Settings = Option<PlaybackGuard>;
+    type Settings = (Option<PlaybackGuard>, Arc<Line>);
     type Error = String;
 
-    fn setup(guard: Self::Settings, _: usize) -> Result<(Self, u32), String> {
+    fn setup((guard, line): Self::Settings, _: usize) -> Result<(Self, u32), String> {
         let device = rot_support::platform::audio::requested_output()?
             .or_else(|| cpal::default_host().default_output_device())
             .ok_or("no audio output device")?;
@@ -41,6 +42,7 @@ impl Backend for OutputStream {
                 format: supported.sample_format(),
                 failed: Arc::default(),
                 guard,
+                line,
                 stream: None,
             },
             rate,
@@ -85,6 +87,7 @@ impl OutputStream {
         let mut scratch = [0.0; 2048];
         let failed = self.failed.clone();
         let guard = self.guard.take();
+        let line = Arc::clone(&self.line);
         self.device
             .build_output_stream(
                 self.config,
@@ -93,7 +96,7 @@ impl OutputStream {
                         samples.fill(T::EQUILIBRIUM);
                         return;
                     }
-                    renderer.on_start_processing();
+                    line.read(|| renderer.on_start_processing());
                     let samples_per_chunk = scratch.len() / mixed_channels * channels;
                     for chunk in samples.chunks_mut(samples_per_chunk) {
                         let mixed = &mut scratch[..chunk.len() / channels * mixed_channels];

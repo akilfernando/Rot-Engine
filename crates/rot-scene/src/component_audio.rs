@@ -1,4 +1,5 @@
 //! Authored audio settings, committed commands, and render-frame emitter poses.
+use crate::audio_beat::BeatUnit;
 use crate::audio_mixer::SFX_BUS;
 use crate::component_scene::{Component, ComponentScene, ObjectHierarchy, TransformCameraPose};
 use crate::{validate_id, SceneError};
@@ -101,6 +102,10 @@ pub struct AudioSource {
     /// The collision layers whose colliders block it, a bit per layer.
     #[serde(default = "all_layers", skip_serializing_if = "is_all_layers")]
     pub occlusion_layers: u32,
+    /// The scene's beat clock starts with this source and stops with it,
+    /// at the Tempo of the Sound it plays.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub sets_beat: bool,
 }
 
 impl Default for AudioSource {
@@ -122,6 +127,7 @@ impl Default for AudioSource {
             doppler: 0.0,
             occlusion: 0.0,
             occlusion_layers: all_layers(),
+            sets_beat: false,
         }
     }
 }
@@ -587,6 +593,68 @@ pub enum SourceAction {
         fade_in: f32,
         gain: f32,
     },
+    /// A script's request for the next beat or bar. Lowered to `AtBeat`
+    /// when the tick commits, or done at once without a clock.
+    OnBeat(BeatUnit, BeatRequest),
+    /// Start, stop or change the scene's beat clock. It names no source and
+    /// the mixer is not sent it; the clock itself goes with each tick.
+    Clock(ClockRequest),
+    /// Do something on a beat of the clock, in the mixer.
+    AtBeat(AtBeat),
+    /// Drop the start still waiting for a beat. What sounds goes on.
+    CancelBeat,
+}
+
+/// What a script asks for on a beat or bar.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BeatRequest {
+    Play,
+    OneShot(f32),
+    Stop,
+    /// The two halves of a crossfade.
+    FadeIn(f32),
+    FadeOut(f32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClockRequest {
+    Start { tempo: f64, beats_in_bar: u32 },
+    Stop,
+    Tempo(f64),
+}
+
+/// Something for the mixer to do on a beat, numbered from 0. A beat its own
+/// count has passed becomes the next beat, or the next bar.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct AtBeat {
+    /// The run of the clock the beat is counted in.
+    pub run: u64,
+    pub beat: i64,
+    pub on: BeatUnit,
+    #[serde(rename = "do")]
+    pub what: BeatOrder,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BeatOrder {
+    /// Start the source, ending what it plays then. `seconds` is its fade
+    /// in, 0 for none, and `position` where in the clip it starts.
+    Start {
+        pick: Variation,
+        position: f32,
+        fade: f32,
+    },
+    OneShot {
+        gain: f32,
+        pick: Variation,
+        position: f32,
+    },
+    Stop,
+    /// Start a fade to silence, on an equal power curve.
+    FadeOut(f32),
 }
 
 /// A change of level the mixer makes sample by sample, from the level the

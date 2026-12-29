@@ -3,7 +3,7 @@ use super::glb_retarget::validate_retarget_from;
 use super::{
     atomic_write, confined_path, digest, error, read_bounded, validate_id,
     validate_project_relative, validate_registry, AssetError, AssetKind, AssetMutation,
-    AssetStatus, AssetStore, ImportScale, LodRatio, MeshNormalPolicy, SoundEncoding,
+    AssetStatus, AssetStore, ImportScale, LodRatio, MeshNormalPolicy, SoundBeat, SoundEncoding,
     SoundImportSettings, SoundLoadType, TextureCompression, TextureEdgeMode, TextureFilterMode,
     TextureImportSettings, TextureRole, REGISTRY,
 };
@@ -107,6 +107,8 @@ struct Metadata {
     #[serde(default, skip_serializing_if = "SoundEncoding::is_preserve")]
     sound_encoding: SoundEncoding,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    sound_beat: Option<SoundBeat>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     texture_max_size: Option<u32>,
     #[serde(default, skip_serializing_if = "is_default_value")]
     texture_filter: TextureFilterMode,
@@ -150,6 +152,7 @@ impl Metadata {
         SoundImportSettings {
             load_type: self.sound_load_type,
             encoding: self.sound_encoding,
+            beat: self.sound_beat,
         }
     }
 
@@ -215,6 +218,7 @@ impl Importer {
                 .then_some(TextureRole::BaseColor),
             sound_load_type: None,
             sound_encoding: SoundEncoding::PreserveSource,
+            sound_beat: None,
             texture_max_size: None,
             texture_filter: TextureFilterMode::Smooth,
             texture_edges: TextureEdgeMode::Repeat,
@@ -409,6 +413,7 @@ impl AssetStore {
         }
         entry.sound_load_type = replacement.load_type;
         entry.sound_encoding = replacement.encoding;
+        entry.sound_beat = replacement.beat;
         self.verify_sidecar(
             source,
             Importer::Asset(AssetKind::Sound),
@@ -946,7 +951,12 @@ impl AssetStore {
                 }
                 id = format!("{base}-{suffix}");
             }
-            metadata.push(importer.metadata(id));
+            let mut entry = importer.metadata(id);
+            if matches!(importer, Importer::Asset(AssetKind::Sound)) {
+                let path = confined_path(&self.root, source, false)?;
+                entry.sound_beat = crate::music::rendered_beat(&self.root, &path);
+            }
+            metadata.push(entry);
         }
         let previous = self.verify_sidecar(source, importer, &metadata, sidecar_ids)?;
         let path = confined_path(&self.root, source, false)?;
@@ -1342,6 +1352,7 @@ impl AssetStore {
                 texture_role: record.texture_role,
                 sound_load_type: record.sound_load_type,
                 sound_encoding: record.sound_encoding,
+                sound_beat: record.sound_beat,
                 texture_max_size: record.texture_settings.max_size,
                 texture_filter: record.texture_settings.filter,
                 texture_edges: record.texture_settings.edges,
@@ -1683,6 +1694,7 @@ impl AssetStore {
         if let AssetMutation::ImportSound { settings, .. } = mutation {
             requested.sound_load_type = settings.load_type;
             requested.sound_encoding = settings.encoding;
+            requested.sound_beat = settings.beat;
         }
         let path = confined_path(&self.root, source, false)?;
         let sidecar = sidecar_path(&path);
@@ -1865,6 +1877,9 @@ fn settings(
         ));
     }
     metadata.texture_settings().validate()?;
+    if let Some(beat) = &metadata.sound_beat {
+        beat.validate()?;
+    }
     if let Some(scale) = metadata.import_scale {
         scale.validate()?;
     }
@@ -1882,6 +1897,23 @@ pub(super) fn sidecar_path(source: &Path) -> PathBuf {
     let mut path = source.as_os_str().to_os_string();
     path.push(METADATA_EXTENSION);
     path.into()
+}
+
+/// Give every import of a sound rendered from a score the score's beat. The
+/// caller holds the catalog lock.
+pub(crate) fn set_rendered_beat(source: &Path, beat: Option<SoundBeat>) -> Result<(), AssetError> {
+    let path = sidecar_path(source);
+    let Some(previous) = existing_metadata(&path)? else {
+        return Ok(());
+    };
+    let mut entries = previous.clone();
+    for entry in &mut entries {
+        entry.sound_beat = beat;
+    }
+    if entries == previous {
+        return Ok(());
+    }
+    write_metadata(&path, Some(&previous), &entries)
 }
 
 fn existing_metadata(path: &Path) -> Result<Option<Vec<Metadata>>, AssetError> {
@@ -2207,6 +2239,7 @@ mod tests {
             texture_role: None,
             sound_load_type: None,
             sound_encoding: SoundEncoding::PreserveSource,
+            sound_beat: None,
             texture_max_size: None,
             texture_filter: TextureFilterMode::Smooth,
             texture_edges: TextureEdgeMode::Repeat,
@@ -2270,6 +2303,7 @@ mod tests {
             texture_role: None,
             sound_load_type: None,
             sound_encoding: SoundEncoding::PreserveSource,
+            sound_beat: None,
             texture_max_size: None,
             texture_filter: TextureFilterMode::Smooth,
             texture_edges: TextureEdgeMode::Repeat,

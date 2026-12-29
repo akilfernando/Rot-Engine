@@ -49,6 +49,7 @@ mod retarget_import_tests;
 pub mod simplify;
 #[cfg(test)]
 mod simplify_tests;
+pub mod sound_beat;
 pub use audio::{
     decode_sound, decode_sound_source, decode_wav, inspect_sound, sound_extension, AudioClip,
     ResolvedSound, SoundDecoder, SoundEncoding, SoundImportSettings, SoundLoadType, SoundMetadata,
@@ -62,6 +63,7 @@ pub use glb::{
 pub use glb_catalog::{model_resource_paths, self_contained_model_hash};
 pub use glb_lod::{validate_lods, LodRatio, DEFAULT_LOD_RATIOS, MAX_MODEL_LODS};
 pub use probe_panorama::ProbePanoramaSource;
+pub use sound_beat::SoundBeat;
 #[doc(hidden)]
 pub mod fixtures;
 #[cfg(test)]
@@ -420,6 +422,9 @@ pub struct AssetInfo {
     pub sound_load_type: Option<SoundLoadType>,
     #[serde(default, skip_serializing_if = "SoundEncoding::is_preserve")]
     pub sound_encoding: SoundEncoding,
+    /// The sound's tempo, beats in a bar and first beat, when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound_beat: Option<SoundBeat>,
     #[serde(default, skip_serializing_if = "TextureImportSettings::is_default")]
     pub texture_settings: TextureImportSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -440,6 +445,7 @@ impl AssetInfo {
         SoundImportSettings {
             load_type: self.sound_load_type,
             encoding: self.sound_encoding,
+            beat: self.sound_beat,
         }
     }
 }
@@ -478,6 +484,8 @@ struct Record {
     sound_load_type: Option<SoundLoadType>,
     #[serde(default, skip_serializing_if = "SoundEncoding::is_preserve")]
     sound_encoding: SoundEncoding,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sound_beat: Option<SoundBeat>,
     #[serde(default, skip_serializing_if = "TextureImportSettings::is_default")]
     texture_settings: TextureImportSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -490,6 +498,7 @@ impl Record {
         SoundImportSettings {
             load_type: self.sound_load_type,
             encoding: self.sound_encoding,
+            beat: self.sound_beat,
         }
     }
 }
@@ -640,6 +649,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                             texture_role: None,
                             sound_load_type: None,
                             sound_encoding: SoundEncoding::PreserveSource,
+                            sound_beat: None,
                             texture_settings: TextureImportSettings::default(),
                             import_scale: None,
                             source: r.source,
@@ -670,6 +680,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                             kind: r.kind,
                             sound_load_type: None,
                             sound_encoding: SoundEncoding::PreserveSource,
+                            sound_beat: None,
                             texture_settings: TextureImportSettings::default(),
                             import_scale: None,
                             source: r.source,
@@ -699,6 +710,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                                 .then_some(TextureRole::BaseColor),
                             sound_load_type: None,
                             sound_encoding: SoundEncoding::PreserveSource,
+                            sound_beat: None,
                             texture_settings: TextureImportSettings::default(),
                             import_scale: None,
                             source: r.source,
@@ -821,6 +833,8 @@ impl ExportPayload {
 pub struct ResourcePin {
     source_sha256: [u8; 32],
     interpretation: u8,
+    /// Scripts can read a sound's beat, so it is part of the identity.
+    beat: Option<SoundBeat>,
 }
 
 impl ResourcePin {
@@ -832,6 +846,7 @@ impl ResourcePin {
         Self {
             source_sha256,
             interpretation: 5,
+            beat: None,
         }
     }
 
@@ -840,7 +855,13 @@ impl ResourcePin {
         Ok(Self {
             source_sha256: audio::copy_sound_source(file, std::io::sink())?,
             interpretation: 5,
+            beat: None,
         })
+    }
+
+    /// This sound with the beat its import settings give it.
+    pub fn with_beat(self, beat: Option<SoundBeat>) -> Self {
+        Self { beat, ..self }
     }
 
     pub fn source_sha256(self) -> [u8; 32] {
@@ -855,6 +876,7 @@ impl ResourcePin {
         Self {
             source_sha256: Sha256::digest(bytes).into(),
             interpretation: 6,
+            beat: None,
         }
     }
 
@@ -870,6 +892,7 @@ impl ResourcePin {
         Self {
             source_sha256,
             interpretation,
+            beat: None,
         }
     }
 
@@ -890,6 +913,7 @@ impl ResourcePin {
         Self {
             source_sha256,
             interpretation,
+            beat: None,
         }
     }
 }
@@ -902,6 +926,12 @@ pub fn resource_identity(resources: &BTreeMap<String, ResourcePin>) -> String {
         digest.update(id.as_bytes());
         digest.update([resource.interpretation]);
         digest.update(resource.source_sha256);
+        if let Some(beat) = &resource.beat {
+            digest.update(b"beat");
+            digest.update(beat.tempo.to_be_bytes());
+            digest.update(beat.beats_in_bar.to_be_bytes());
+            digest.update(beat.first_beat.to_be_bytes());
+        }
     }
     format!("{:x}", digest.finalize())
 }
@@ -928,6 +958,11 @@ impl ExportSnapshot {
     /// Kind of a selected accepted resource.
     pub fn kind(&self, id: &str) -> Option<AssetKind> {
         self.sources.get(id).map(|source| source.kind)
+    }
+
+    /// The beat a sound's import settings give it.
+    pub fn sound_beat(&self, id: &str) -> Option<SoundBeat> {
+        self.sources.get(id)?.sound_settings.beat
     }
 
     pub fn sound_package_extension(&self, id: &str) -> Option<&str> {
@@ -1007,11 +1042,12 @@ impl ExportSnapshot {
             } else if let Some(role) = self.texture_role(id) {
                 ResourcePin::texture(&bytes, role)
             } else if self.kind(id) == Some(AssetKind::Sound) {
-                ResourcePin::sound(&bytes)
+                ResourcePin::sound(&bytes).with_beat(self.sound_beat(id))
             } else if self.kind(id) == Some(AssetKind::Script) {
                 let pin = ResourcePin {
                     source_sha256: Sha256::digest(&bytes).into(),
                     interpretation: 7,
+                    beat: None,
                 };
                 let path = self.script_path(id).expect("verified script path");
                 script(id, visual_script::script_text(path, &bytes)?);
@@ -1512,8 +1548,15 @@ impl AssetStore {
     pub fn sound_snapshot(&self, id: &str) -> Option<Arc<ResolvedSound>> {
         self.sounds.get(id).cloned()
     }
+    /// The ready sounds, each with the beat its import settings give it.
     pub fn sound_snapshots(&self) -> BTreeMap<String, Arc<ResolvedSound>> {
-        self.sounds.clone()
+        let mut sounds = self.sounds.clone();
+        for (id, sound) in &mut sounds {
+            if let Some(beat) = self.registry.assets.get(id).and_then(|r| r.sound_beat) {
+                *sound = Arc::new(sound.with_beat(Some(beat)));
+            }
+        }
+        sounds
     }
     pub fn texture(&self, id: &str) -> Option<&Texture> {
         self.textures.get(id).map(Arc::as_ref)
@@ -1663,6 +1706,7 @@ impl AssetStore {
             texture_role: record.texture_role,
             sound_load_type: record.sound_load_type,
             sound_encoding: record.sound_encoding,
+            sound_beat: record.sound_beat,
             texture_settings: record.texture_settings,
             import_scale: record.import_scale,
             id: id.into(),
@@ -2741,6 +2785,9 @@ fn validate_registry(registry: &Registry) -> Result<(), AssetError> {
             && record.sound_settings() != SoundImportSettings::default()
         {
             return Err(error("Only sound assets have audio import settings"));
+        }
+        if let Some(beat) = &record.sound_beat {
+            beat.validate()?;
         }
         if !sources.insert((
             &record.source,

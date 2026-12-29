@@ -407,7 +407,11 @@ fn apply_value(
         }
         (ImportValue::Sound(_), ImportValue::Sound(after)) => {
             entry.sound_load_type = after.load_type;
+            if let Some(beat) = &after.beat {
+                beat.validate()?;
+            }
             entry.sound_encoding = after.encoding;
+            entry.sound_beat = after.beat;
         }
         _ => return Err(error("One change cannot replace one kind with another.")),
     }
