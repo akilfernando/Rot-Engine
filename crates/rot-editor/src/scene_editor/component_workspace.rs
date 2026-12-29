@@ -360,6 +360,8 @@ mod inspector_search;
 pub(super) mod lua_completion;
 #[path = "open_scenes.rs"]
 mod open_scenes;
+#[path = "open_scenes_move.rs"]
+mod open_scenes_move;
 #[path = "open_scenes_panel.rs"]
 mod open_scenes_panel;
 #[path = "open_scenes_switch.rs"]
@@ -3479,6 +3481,9 @@ impl ComponentWorkspace {
                 #[cfg(unix)]
                 self.record_save(sequence, _saved);
                 self.error = None;
+                if !self.open_scenes.is_empty() {
+                    self.warn_unsaved_moves();
+                }
                 true
             }
             Err(error) => {
@@ -6588,6 +6593,7 @@ impl ComponentWorkspace {
             || self.clear_play_save_data_pending
             || self.close_pending
             || self.open_scenes.closing.is_some()
+            || self.open_scenes.moving.is_some()
             || self.prefab_stage_exit_pending()
             || self.project_switch.is_some()
             || self.open_path.is_some()
@@ -7260,6 +7266,7 @@ impl ComponentWorkspace {
             }
         }
         self.close_beside_ui(&ctx);
+        self.scene_move_ui(&ctx);
         let route_clipboard_keys = ctx.input(|input| input.focused)
             && !shortcuts_blocked
             && !egui::Popup::is_any_open(&ctx)

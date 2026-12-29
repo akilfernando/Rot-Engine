@@ -975,6 +975,28 @@ project or the editor, opening another scene and building ask once and name
 every unsaved scene. After a crash, Recovery lists each unsaved scene by
 itself. **Save Scene As** replaces only the active scene.
 
+### Move objects to another open scene
+
+Drag an object of the active scene onto another scene's name in the
+Hierarchy, or choose **Move to Scene** in its menu. The selected objects move
+with everything under them, stay in the same place in the world and are at
+the top of the other scene. Prefab instances stay linked and keep their
+changes. An object keeps its ID unless the other scene has that ID already.
+
+One scene cannot refer to objects of another. If something that moves names
+something that stays, or the other way round, the editor lists each such
+reference first. **Move and Empty** moves the objects and empties what is
+listed; **Cancel** changes nothing. A child of a prefab instance moves only
+with the whole instance.
+
+The move is one step in the Undo History of both scenes. Undo in either
+scene puts both back. If one of the two was changed after the move, Undo
+changes nothing and asks you to undo those later changes first. If you close
+the other scene without saving it, Undo brings the objects back here. If it
+was saved, move the objects back by hand. Save both scenes after a move: the
+Console names a scene that still has moved objects to save. **Undo** by an AI
+app does not take back a move.
+
 An AI app always works with the active scene. When you change scenes, it has
 to read the open scene again before its next edit, as with Prefab Mode.
 

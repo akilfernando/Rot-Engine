@@ -27,10 +27,11 @@ use crate::{
 #[path = "component_session.rs"]
 mod session;
 pub use session::{
-    CommittedAiEdit, ComponentSession, DuplicatedObjects, HistoryAction, HistoryOrigin, ObjectClip,
-    PrefabApplyLevel, PrefabChange, PrefabDrop, PrefabDropChange, PrefabFileEdit, ProjectFileEdit,
+    plan_scene_move, step_scene_move, CommittedAiEdit, ComponentSession, Crossing,
+    DuplicatedObjects, HistoryAction, HistoryOrigin, MoveStep, ObjectClip, PrefabApplyLevel,
+    PrefabChange, PrefabDrop, PrefabDropChange, PrefabFileEdit, ProjectFileEdit,
     ProjectMaterialEdit, ProjectPlayerEdit, ProjectStringsEdit, SavedComponentPin,
-    SavedComponentScene,
+    SavedComponentScene, SceneMove,
 };
 #[cfg(unix)]
 pub use session::{ComponentSave, PreparedComponentSave};

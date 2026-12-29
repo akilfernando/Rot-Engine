@@ -22,11 +22,12 @@ pub(in crate::scene_editor) struct Unsaved<'a> {
 impl ComponentWorkspace {
     /// Whether another scene can take this one's place now. Nothing may be
     /// held, half typed, asked or running: those belong to the active scene.
-    fn can_switch_scenes(&self) -> bool {
+    pub(super) fn can_switch_scenes(&self) -> bool {
         self.can_open_prefab_stage()
             && !self.runtime.in_play_mode()
             && !self.close_pending
             && self.open_scenes.closing.is_none()
+            && self.open_scenes.moving.is_none()
             && self.scene_picker.is_none()
             && self.open_path.is_none()
             && self.new_scene.is_none()
@@ -253,6 +254,10 @@ impl ComponentWorkspace {
                 ui.set_width((ctx.content_rect().width() - 2.0 * SPACE_XL).clamp(260.0, 400.0));
                 kit::dialog_heading(ui, Text::ComponentUnsaved.plain());
                 ui.label(self.open_scenes.others[index].file());
+                let session = &self.open_scenes.others[index].document.session;
+                if session.has_unsaved_move() {
+                    ui.label(Text::MoveDiscarded.plain());
+                }
                 if let Some(error) = &closing.error {
                     ui.colored_label(editor_theme::colors(ui).error, error);
                 }

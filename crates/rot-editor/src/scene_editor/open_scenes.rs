@@ -208,7 +208,7 @@ impl OpenScene {
 
     /// Compare the file with the document. A scene without unsaved changes
     /// takes what the file says now; its Undo steps end there.
-    fn look_at_file(&mut self) -> bool {
+    fn look_at_file(&mut self, ended: &mut Vec<ComponentSession>) -> bool {
         let stamp = std::fs::metadata(&self.path)
             .ok()
             .filter(std::fs::Metadata::is_file)
@@ -248,6 +248,7 @@ impl OpenScene {
                 {
                     self.document.agent = old.agent;
                 }
+                ended.push(old.session);
                 // Steps recorded with the old document do not fit this one.
                 self.number = next_number();
                 self.on_disk = OnDisk::Same;
@@ -276,6 +277,8 @@ pub(super) struct OpenScenes {
     pub(super) linked_files_changed: bool,
     /// An unsaved scene the person asked to close.
     pub(super) closing: Option<super::open_scenes_switch::Closing>,
+    /// A move to another open scene that empties references.
+    pub(super) moving: Option<super::open_scenes_move::Moving>,
     /// The new file Save Scene As opens in place of the active scene.
     pub(super) keep_for: Option<String>,
 }
@@ -495,7 +498,12 @@ impl ComponentWorkspace {
     /// Stop showing another scene. Nothing is written.
     pub(super) fn close_beside(&mut self, index: usize) {
         if index < self.open_scenes.others.len() {
-            self.open_scenes.others.remove(index);
+            let gone = self.open_scenes.others.remove(index);
+            Self::end_moves_with(
+                &gone.document.session,
+                &mut self.session,
+                &mut self.open_scenes.others,
+            );
             self.open_scenes_changed();
         }
     }
@@ -636,11 +644,15 @@ impl ComponentWorkspace {
     pub(super) fn look_at_open_files(&mut self) {
         let mut others = std::mem::take(&mut self.open_scenes.others);
         let mut changed = false;
+        let mut ended = Vec::new();
         for scene in &mut others {
-            if scene.look_at_file() {
+            if scene.look_at_file(&mut ended) {
                 changed = true;
                 self.settle_linked_files(&mut scene.document);
             }
+        }
+        for gone in &ended {
+            Self::end_moves_with(gone, &mut self.session, &mut others);
         }
         self.open_scenes.others = others;
         if changed {

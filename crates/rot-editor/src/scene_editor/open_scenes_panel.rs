@@ -13,6 +13,8 @@ enum Clicked {
     Branch(usize, String),
     Close(usize),
     Activate(u64, Option<String>),
+    /// An object of the active scene was dropped on the heading.
+    Take(u64, String),
 }
 
 impl ComponentWorkspace {
@@ -105,10 +107,34 @@ impl ComponentWorkspace {
             Some(Clicked::Activate(number, object)) if !blocked => {
                 self.select_from_panel(ui.ctx(), DeferredSelection::OtherScene(number, object))
             }
-            Some(Clicked::Activate(..)) => {}
+            Some(Clicked::Take(number, object)) if !blocked => {
+                self.move_to_scene(number, Some(&object));
+            }
+            Some(Clicked::Activate(..) | Clicked::Take(..)) => {}
             None => return,
         }
         ui.ctx().request_repaint();
+    }
+
+    /// The Hierarchy menu's list of open scenes to move the selection to.
+    pub(super) fn move_to_scene_menu(&self, ui: &mut egui::Ui, blocked: bool) -> Option<u64> {
+        if self.open_scenes.is_empty() || self.runtime.in_play_mode() {
+            return None;
+        }
+        let mut chosen = None;
+        ui.add_enabled_ui(!blocked, |ui| {
+            ui.menu_button(Text::MoveToScene.plain(), |ui| {
+                for scene in &self.open_scenes.others {
+                    if ui.button(scene.file()).clicked() {
+                        chosen = Some(scene.number());
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .on_hover_text(Text::MoveToSceneTip.plain());
+        });
+        chosen
     }
 
     fn open_scene_heading(
@@ -129,7 +155,7 @@ impl ComponentWorkspace {
         };
         let mut clicked = None;
         ui.push_id(("open_scene", index), |ui| {
-            ui.horizontal(|ui| {
+            let row = ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_XS;
                 if hierarchy_disclosure(ui, file, !scene.expanded).clicked() {
                     clicked = Some(Clicked::Fold(index));
@@ -162,6 +188,25 @@ impl ComponentWorkspace {
                     });
                 });
             });
+            if blocked {
+                return;
+            }
+            let row = ui.interact(
+                row.response.rect,
+                ui.scope_id().with("drop"),
+                egui::Sense::hover(),
+            );
+            if row
+                .dnd_hover_payload::<HierarchyDrag>()
+                .is_some_and(|drag| drag.revision == self.session.revision())
+            {
+                let stroke = egui::Stroke::new(1.0, editor_theme::colors(ui).accent);
+                ui.painter()
+                    .rect_stroke(row.rect, 3.0, stroke, egui::StrokeKind::Inside);
+                if let Some(drag) = row.dnd_release_payload::<HierarchyDrag>() {
+                    clicked = Some(Clicked::Take(scene.number(), drag.object_id.clone()));
+                }
+            }
         });
         clicked
     }

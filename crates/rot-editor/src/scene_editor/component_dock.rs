@@ -1664,6 +1664,7 @@ impl ComponentWorkspace {
         let mut grouped = None;
         let mut grounded = None;
         let mut duplicated = None;
+        let mut to_scene = None;
         let mut prefab = None;
         let mut view_change = None;
         let mut toggle = None;
@@ -2112,6 +2113,9 @@ impl ComponentWorkspace {
                             if action_menu_item(ui, &self.workspace, Action::Duplicate, !blocked) {
                                 duplicated = Some(object.id.clone());
                             }
+                            if let Some(number) = self.move_to_scene_menu(ui, blocked) {
+                                to_scene = Some((number, object.id.clone()));
+                            }
                             if ui
                                 .add(
                                     egui::Button::new(Action::Frame.label())
@@ -2198,6 +2202,8 @@ impl ComponentWorkspace {
             self.group_selection_from_ui(Some(&id));
         } else if let Some(id) = grounded {
             self.ground_from_ui(Some(&id));
+        } else if let Some((number, id)) = to_scene {
+            self.move_to_scene(number, Some(&id));
         } else if let Some(id) = duplicated {
             self.duplicate_from_ui(Some(&id));
         } else if let Some(index) = select_and_frame {
