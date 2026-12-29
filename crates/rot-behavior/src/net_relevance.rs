@@ -32,7 +32,7 @@ use crate::net::{
 use crate::physics::BodyVelocity;
 
 use super::anim::{machines, AnimFull};
-use super::{net_sync_of, rotation_quat, NetSyncRuntime, Ring, Snapshot};
+use super::{mover, net_sync_of, rotation_quat, sync_at, NetSyncRuntime, Ring, Snapshot};
 
 /// How often Near distances are measured again, a second.
 const NEAR_CHECKS: f64 = 5.0;
@@ -203,8 +203,15 @@ impl NetSyncRuntime {
 
     /// After a tick commits: takes over what arrived for objects the same
     /// tick created, which had no slot when its events were read.
-    pub(crate) fn arrive(&mut self, view: &NetView, now: u64) {
+    pub(crate) fn arrive(
+        &mut self,
+        view: &NetView,
+        now: u64,
+        scene: &ComponentScene,
+        indices: &HashMap<String, usize>,
+    ) {
         let state = &view.state;
+        let mover = |id: &str| mover(state, sync_at(scene, indices, id), id);
         let spawned = |object: &str| {
             view.spawns.iter().any(|action| {
                 matches!(action, crate::net::SpawnAction::Spawn { object: made, .. } if made == object)
@@ -221,7 +228,7 @@ impl NetSyncRuntime {
                     objects,
                 } if Some(*from) != state.id => {
                     for pose in objects.iter().filter(|pose| spawned(&pose.object)) {
-                        if state.owner(&pose.object) != Some(*from) {
+                        if mover(&pose.object) != Some(*from) {
                             continue;
                         }
                         if let Some(&slot) = self.index.get(&pose.object) {
@@ -260,16 +267,26 @@ impl NetSyncRuntime {
     }
 
     /// On the host, once a tick commits: the objects not yet reported whose
-    /// Send To is not Everyone, which each other game starts without.
+    /// Send To is not Everyone, which each other game starts without, and
+    /// those whose Host Decides changed.
     pub(crate) fn limits(
         &mut self,
         state: &NetState,
         scene: &ComponentScene,
         indices: &HashMap<String, usize>,
-    ) -> Option<NetCommand> {
+    ) -> Vec<NetCommand> {
         if state.status != NetStatus::Hosting {
-            return None;
+            return Vec::new();
         }
+        let mut decides = Vec::new();
+        for slot in &mut self.slots {
+            let now = sync_at(scene, indices, &slot.id).is_some_and(|sync| sync.host_decides);
+            if now != slot.decides_told && state.owner(&slot.id).is_some() {
+                slot.decides_told = now;
+                decides.push((slot.id.clone(), now));
+            }
+        }
+        let decides = (!decides.is_empty()).then_some(NetCommand::Decides { objects: decides });
         let mut objects = Vec::new();
         for slot in self.slots.iter_mut().filter(|slot| !slot.limit_told) {
             let shared = state.owner(&slot.id).is_some();
@@ -282,7 +299,8 @@ impl NetSyncRuntime {
                 objects.push(slot.id.clone());
             }
         }
-        (!objects.is_empty()).then_some(NetCommand::Limit { objects })
+        let limits = (!objects.is_empty()).then_some(NetCommand::Limit { objects });
+        decides.into_iter().chain(limits).collect()
     }
 
     /// After a tick commits on the host: what to tell the other games about
@@ -502,12 +520,14 @@ impl NetSyncRuntime {
     ) -> Shown {
         let slot = &self.slots[slot];
         let owner = tick.state.owner(&slot.id).unwrap_or(HOST_PEER);
-        let sends_animator = net_sync_of(tick.scene, index).is_some_and(|sync| sync.sync_animator);
+        let sync = net_sync_of(tick.scene, index);
+        let sends_animator = sync.is_some_and(|sync| sync.sync_animator);
+        let decides = sync.is_some_and(|sync| sync.host_decides);
         let newest = slot
             .ring
             .snapshots
             .back()
-            .filter(|_| owner != HOST_PEER && slot.ring.from == owner);
+            .filter(|_| owner != HOST_PEER && !decides && slot.ring.from == owner);
         if let Some(newest) = newest {
             return Shown {
                 from: owner,

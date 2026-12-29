@@ -135,6 +135,7 @@ pub(crate) struct ComponentWorld {
     pub(crate) nav_agents: Arc<[NavAgentSlot]>,
     pub(crate) timeline: TimelineRuntime,
     pub(crate) net_sync: NetSyncRuntime,
+    pub(crate) predict: component_predict::PredictRuntime,
     pub(crate) two_bone_ik: TwoBoneIkRuntime,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
     audio_requests: Option<audio::CueRequests>,
@@ -924,6 +925,8 @@ mod component_net_messages;
 mod component_object_loads;
 #[path = "component_particle_hits.rs"]
 mod component_particle_hits;
+#[path = "component_predict.rs"]
+pub(crate) mod component_predict;
 #[path = "component_save_edits.rs"]
 mod component_save_edits;
 #[path = "component_tree_scripts.rs"]
@@ -4409,6 +4412,7 @@ impl Engine {
                 nav_agents,
                 timeline: TimelineRuntime::default(),
                 net_sync: NetSyncRuntime::default(),
+                predict: Default::default(),
                 two_bone_ik,
                 audio_emitters,
                 audio_requests,
@@ -6095,6 +6099,42 @@ impl Engine {
             }
         }
         drop(span);
+        let mut staged_predict = None;
+        if let (true, Some(modules), Some(callback)) =
+            (simulate, modules.as_deref(), callback.as_ref())
+        {
+            let view = if self.predicts.get() {
+                runtime.scene_flow.net.view()
+            } else {
+                Default::default()
+            };
+            let pass = component_predict::PredictPass {
+                world,
+                authoring: &runtime.authoring,
+                input: &validated,
+                actions: runtime.input_bindings.actions(),
+                now: next,
+                dt,
+                fixed_dt: unscaled_dt,
+                net: &view.state,
+                events: &view.events,
+                debugger_armed,
+            };
+            staged_predict =
+                Some(self.run_predictions(callback, modules, &mut staged_transforms, &pass));
+        }
+        let staged_predict = match staged_predict.transpose() {
+            Ok(stage) => stage.flatten(),
+            Err(err) => {
+                drop(callback.take());
+                if use_batch {
+                    mark_batch_slots_attempted(&mut modules, batch_ran_upto, None, next);
+                }
+                return Err(err);
+            }
+        };
+        // A batched script keeps its own copy of the pose.
+        force_resync |= staged_predict.as_ref().is_some_and(|stage| stage.moved);
         let span = self.system_span(System::LateUpdate);
         if let (Some(modules_ref), Some(cb)) = (
             modules.as_deref_mut().filter(|_| simulate),
@@ -6312,6 +6352,10 @@ impl Engine {
                 },
                 &mut staged_transforms,
                 object_enabled,
+                |object| {
+                    let stage = staged_predict.as_ref().map(|stage| &stage.runtime);
+                    stage.unwrap_or(&world.predict).plays(object)
+                },
             )
         });
         drop(span);
@@ -6919,6 +6963,7 @@ impl Engine {
                     world_mut.net_sync.drive_bodies(
                         &view.state,
                         staged_net_sync.as_ref(),
+                        &world_mut.scene,
                         &world_mut.object_indices,
                         &mut physics,
                     );
@@ -7133,6 +7178,10 @@ impl Engine {
             runtime.scene_flow.begin_game_var_tick();
             runtime.last_step_commit_revision = Some(commit_revision);
         }
+        let session_changed = net_view.as_ref().is_some_and(|view| {
+            let mut events = view.events.iter();
+            events.any(|event| matches!(event, crate::net::NetEvent::Status { .. }))
+        });
         let arrivals = net_view
             .as_ref()
             .filter(|view| net_active && !view.spawns.is_empty())
@@ -7147,6 +7196,21 @@ impl Engine {
         runtime.scene_flow.commit(scene_writes);
         if advance {
             runtime.scene_flow.end_load_tick();
+        }
+        if let Some(stage) = staged_predict {
+            world_mut.predict = stage.runtime;
+            net_warnings.extend(stage.warnings);
+            runtime.scene_flow.net.push(stage.commands);
+            if topology_changed {
+                let kept = &world_mut.object_indices;
+                world_mut.predict.retain(|object| kept.contains_key(object));
+            }
+            runtime
+                .scene_flow
+                .net
+                .set_predicted(world_mut.predict.states(), world_mut.predict.corrections());
+        } else if session_changed {
+            world_mut.predict.end_session();
         }
         if topology_changed {
             let net_sync = &world_mut.net_sync;
@@ -7166,7 +7230,7 @@ impl Engine {
                 &world_mut.scene,
                 &world_mut.object_indices,
             );
-            runtime.scene_flow.net.push(limits.into_iter().collect());
+            runtime.scene_flow.net.push(limits);
         }
         if net_active && advance {
             let joined = staged_net_sync.as_ref().is_some_and(|writes| writes.joined);
@@ -7178,7 +7242,9 @@ impl Engine {
                 world_mut.net_sync.commit_animators(follow);
             }
             if let Some(view) = arrivals {
-                world_mut.net_sync.arrive(&view, next);
+                world_mut
+                    .net_sync
+                    .arrive(&view, next, &world_mut.scene, &world_mut.object_indices);
             }
             // The host's word on who is sent what goes ahead of the poses.
             let limits = world_mut.net_sync.limits(
@@ -7186,7 +7252,7 @@ impl Engine {
                 &world_mut.scene,
                 &world_mut.object_indices,
             );
-            runtime.scene_flow.net.push(limits.into_iter().collect());
+            runtime.scene_flow.net.push(limits);
             let physics = world_mut.physics.as_ref().map(|physics| physics.borrow());
             let relevance = world_mut.net_sync.relevance(
                 &RelevanceTick {

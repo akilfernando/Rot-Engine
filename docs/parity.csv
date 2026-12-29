@@ -578,7 +578,7 @@ Networking,Replicate animation state,NetworkAnimator,,common,done,Net Sync's Syn
 Networking,Find games over the internet through lobbies,Lobby service,Online Subsystem sessions,common,none,
 Networking,Connect players behind home routers through a relay,Relay service,,common,none,No NAT traversal (networking.md)
 Networking,Run a headless dedicated server,Dedicated Server build target,Dedicated server target,advanced,done,rot-player --server hosts with no window or devices until stopped (P5B-251); the host is still a player
-Networking,Predict local movement and correct it from the server,Client-side prediction,Character Movement prediction,advanced,none,P5B-295 planned
+Networking,Predict local movement and correct it from the server,Client-side prediction,Character Movement prediction,advanced,done,Host Decides on Net Sync: on_predict runs at once and is corrected; characters only (P5B-295)
 Networking,Send fast unreliable traffic,Unreliable RPC delivery,Unreliable RPCs,advanced,done,Poses and unreliable messages by UDP with TCP as fallback; not encrypted; only run on one machine (P5B-289)
 Networking,Encrypt session traffic,Unity Transport DTLS,,advanced,none,follow-ups.csv: left out
 Networking,Limit which objects each player receives,NetworkObject visibility,Net relevancy,advanced,done,Send To Near with a distance; set_visible in Lua; no lower rate far away (P5B-289)

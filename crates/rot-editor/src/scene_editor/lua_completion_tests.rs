@@ -55,6 +55,7 @@ fn every_api_row_of_the_lua_reference_is_annotated() {
         "function euler.look(direction, up) end",
         "---@field on_update? fun(transform: RotTransform, properties: table, dt: number, host: RotHost)",
         "---@field on_late_update? fun(transform: RotTransform, properties: table, dt: number, host: RotHost)",
+        "---@field on_predict? fun(state: any, input: any, dt: number, host: RotPredictHost)",
         "function Object:script(",
         "---@class Script\n---@field properties any ",
         "function Script:call(",

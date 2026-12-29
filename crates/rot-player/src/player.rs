@@ -41,6 +41,8 @@ mod decal_sample_tests;
 mod force_volume_sample_tests;
 #[cfg(test)]
 mod hill_road_sample_tests;
+#[cfg(test)]
+mod host_decides_sample_tests;
 mod hud_controls;
 #[cfg(test)]
 mod input_device_tests;

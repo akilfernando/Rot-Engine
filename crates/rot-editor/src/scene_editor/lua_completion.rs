@@ -210,8 +210,9 @@ fn entries(reference: &str) -> Vec<Entry> {
 }
 
 /// The type a callback parameter gets from its name.
-fn callback_type(name: &str) -> &'static str {
+fn callback_type(callback: &str, name: &str) -> &'static str {
     match name {
+        "host" if callback == "on_predict" => "RotPredictHost",
         "transform" => "RotTransform",
         "properties" => "table",
         "host" => "RotHost",
@@ -250,6 +251,10 @@ pub(super) fn annotations() -> String {
         "---@field point number[]\n",
         "---@field normal number[]\n",
         "---@field impulse number\n\n",
+        "---@class RotPredictHost\n",
+        "---@field move fun(state: table, delta: number[]): table?\n",
+        "---@field raycast fun(origin: number[], direction: number[], distance: number): table?\n",
+        "---@field properties table\n\n",
     ));
     // Script callbacks first, as one class with optional function fields.
     out.push_str("---@class RotScript\n---@field properties? table\n");
@@ -259,7 +264,13 @@ pub(super) fn annotations() -> String {
         };
         let typed: Vec<_> = params
             .iter()
-            .map(|param| format!("{}: {}", param.name, callback_type(&param.name)))
+            .map(|param| {
+                format!(
+                    "{}: {}",
+                    param.name,
+                    callback_type(&entry.name, &param.name)
+                )
+            })
             .collect();
         let _ = writeln!(
             out,

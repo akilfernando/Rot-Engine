@@ -12,6 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::component_runtime::component_predict::PredictedStates;
+use crate::net_predict::{PredictInput, PredictState};
+
 /// Message names are 1 to 64 bytes.
 pub const MAX_NAME_BYTES: usize = 64;
 /// Commands a game can stage in one tick.
@@ -185,6 +188,30 @@ pub enum NetCommand {
     Limit {
         objects: Vec<String>,
     },
+    /// The host found objects whose Net Sync has **Host Decides**, or no
+    /// longer has it: where another game says they are counts no more.
+    /// Staged by the engine.
+    Decides {
+        objects: Vec<(String, bool)>,
+    },
+    /// The input this game gave an object it plays and the host decides
+    /// about, in its last ticks up to `number`. Staged by the engine, at
+    /// most [`crate::net_predict::MAX_INPUT_TICKS`]; it may be lost.
+    Input {
+        object: String,
+        number: u64,
+        inputs: Vec<PredictInput>,
+    },
+    /// The host's answer to the peer that plays an object: its state in the
+    /// host's tick `tick`, after input `used`, 0 before the first. Staged by
+    /// the engine; it may be lost.
+    Answer {
+        peer: u32,
+        object: String,
+        tick: u64,
+        used: u64,
+        state: Arc<PredictState>,
+    },
     /// The host lets `peer` see objects again, as they are now. Staged by
     /// the engine; the driver adds the shared values that changed meanwhile.
     Show {
@@ -318,6 +345,22 @@ pub enum NetEvent {
     Hide {
         object: String,
     },
+    /// On the host: what `from` did with an object it plays, in its ticks
+    /// up to `number`. Never delivered to scripts.
+    Input {
+        from: u32,
+        object: String,
+        number: u64,
+        inputs: Vec<Arc<PredictInput>>,
+    },
+    /// The host's word on an object this game plays; see
+    /// [`NetCommand::Answer`]. Never delivered to scripts.
+    Answer {
+        object: String,
+        tick: u64,
+        used: u64,
+        state: Arc<PredictState>,
+    },
     /// `from` spawned a prefab as `object`. Never delivered to scripts.
     Spawn {
         from: u32,
@@ -393,6 +436,8 @@ impl NetEvent {
         matches!(
             self,
             Self::Sync { .. }
+                | Self::Input { .. }
+                | Self::Answer { .. }
                 | Self::Owner { .. }
                 | Self::Anim { .. }
                 | Self::Show(_)
@@ -451,6 +496,9 @@ pub struct NetStats {
     pub path: Option<&'static str>,
     /// Per cent of the UDP datagrams sent here that did not arrive.
     pub loss: Option<f64>,
+    /// How often in the last second the host's answer moved an object this
+    /// game plays; `None` when it plays none with **Host Decides**.
+    pub corrections: Option<u32>,
 }
 
 impl NetStats {
@@ -493,6 +541,9 @@ impl NetStats {
         };
         if let Some(loss) = self.loss {
             row += &format!(" · {loss:.0}% lost");
+        }
+        if let Some(count) = self.corrections {
+            row += &format!(" · {count} corrected/s");
         }
         Some(row)
     }
@@ -550,6 +601,8 @@ pub(crate) struct NetState {
     /// Object messages dropped in this session because this game has no
     /// such object.
     pub(crate) dropped_messages: u64,
+    /// See [`NetStats::corrections`].
+    corrections: Option<u32>,
 }
 
 impl NetState {
@@ -586,6 +639,7 @@ impl NetState {
             ping_ms,
             sent_per_second: self.quality.sent_per_second,
             received_per_second: self.quality.received_per_second,
+            corrections: self.corrections,
         }
     }
 
@@ -850,6 +904,8 @@ impl NetState {
             NetEvent::Message { .. }
             | NetEvent::ObjectMessage { .. }
             | NetEvent::Sync { .. }
+            | NetEvent::Input { .. }
+            | NetEvent::Answer { .. }
             | NetEvent::Anim { .. }
             | NetEvent::LoadScene { .. }
             | NetEvent::SceneReady { .. }
@@ -937,6 +993,8 @@ pub(crate) struct NetView {
     pub(crate) spawns: Arc<[SpawnAction]>,
     /// Peer data this tick ignored, for the Console.
     pub(crate) warnings: Arc<[String]>,
+    /// What the last tick's `on_predict` runs left, by object.
+    pub(crate) predicted: PredictedStates,
     /// How many inbox events this view covers.
     consumed: usize,
     /// Whether `spawns` starts with the backlog of folded events.
@@ -964,9 +1022,19 @@ pub(crate) struct NetSession {
     /// The scene a committed tick heard the host choose, for the game to
     /// load; see [`crate::Runtime::take_scene_request`].
     load: Option<String>,
+    predicted: PredictedStates,
 }
 
 impl NetSession {
+    /// What a committed tick's `on_predict` runs left, and the corrections
+    /// of the last second.
+    pub(crate) fn set_predicted(&mut self, predicted: PredictedStates, corrections: Option<u32>) {
+        self.predicted = predicted;
+        if self.state.corrections != corrections {
+            Arc::make_mut(&mut self.state).corrections = corrections;
+        }
+    }
+
     /// The session of a scene the host chose, continuing `state`'s.
     pub(crate) fn continuing(state: &NetState) -> Self {
         Self {
@@ -1094,6 +1162,7 @@ impl NetSession {
         if self.inbox.is_empty() && self.backlog.is_empty() {
             return NetView {
                 state: Arc::clone(&self.state),
+                predicted: Arc::clone(&self.predicted),
                 ..NetView::default()
             };
         }
@@ -1137,6 +1206,7 @@ impl NetSession {
             },
             spawns: actions.into(),
             warnings: warnings.into(),
+            predicted: Arc::clone(&self.predicted),
             consumed,
             backlog: !self.backlog.is_empty(),
         }
