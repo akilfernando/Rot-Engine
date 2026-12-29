@@ -225,7 +225,11 @@ impl super::ComponentWorkspace {
     ) {
         let mut sequences = BTreeMap::new();
         files.retain(|file| {
-            let read = if file
+            let read = if file.source.ends_with(rot_assets::SPRITE_ATLAS_EXTENSION) {
+                rot_assets::SpriteAtlas::read_json(&file.bytes)
+                    .map(|_| ())
+                    .map_err(|error| SceneError::Invalid(error.to_string()))
+            } else if file
                 .source
                 .ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION)
             {
@@ -265,6 +269,10 @@ impl super::ComponentWorkspace {
             file.source
                 .ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION)
         };
+        let is_atlas = |file: &&rot_assets::AnimationClipFile| {
+            file.source.ends_with(rot_assets::SPRITE_ATLAS_EXTENSION)
+        };
+        self.adopt_sprite_atlases(files.iter().filter(is_atlas).cloned().collect());
         self.adopt_material_functions(files.iter().filter(is_function).cloned().collect());
         self.adopt_physics_materials(files.iter().filter(is_physics).cloned().collect());
         self.animation_clip_files = files
@@ -273,6 +281,7 @@ impl super::ComponentWorkspace {
                 !file.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
                     && !is_function(file)
                     && !is_physics(file)
+                    && !is_atlas(file)
             })
             .map(|file| (file.id.clone(), file.clone()))
             .collect();

@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [2D lights and sprite atlases](2026-12-30-2d-lights-and-sprite-atlases.md) records how P5B-287 lights sprites without the 3D surface shader and packs pictures into pages that stand in for them.
 - [Terrain shapes](2026-12-29-terrain-shapes.md) records how P5B-288 makes noise, stamps and erosion the same on every machine, and how the preview works.
 - [Several scenes open together](2026-12-29-several-scenes-open.md) records how P5B-290 keeps one active scene, moves objects between scenes and plays them together.
 - [Particle meshes and lens flares](2026-12-29-particle-meshes-and-lens-flares.md) records how P5B-284 draws particles as meshes and finds how much of a flare's source shows.

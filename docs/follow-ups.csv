@@ -1332,3 +1332,9 @@ Post-processing,not verified,"Lens Flares judged by eye in a running game, and t
 2D,left out,"Lit sprites have no normal maps, so a Light 2D has no direction; blend styles, freeform shapes and light textures are not there either",P5B-287,package,open
 2D,flaw,"Past 64 Point Light 2Ds in a view, or 8 sets of them, lights are dropped or merged and nothing on screen says so",P5B-287,small,open
 2D,not verified,"Light 2D with Pixel Size was reasoned about, not probed: the light texture takes the size of the scaled view",P5B-287,small,open
+2D,not verified,"Nobody has lit a level with Light 2D or made a Sprite Atlas by hand; open examples/content/torch-cellar, drag a light's radius grip and change Padding",P5B-287,user,open
+2D,flaw,"A packed sprite drawn smaller than one part in its Padding (a quarter at 4 px) reads a level that is too large and can shimmer",P5B-287,small,open
+2D,left out,"Game UI images, particles, decals and flares do not draw from Sprite Atlas pages; each reads its own texture",P5B-287,small,open
+2D,left out,"Sprite Atlas packing does not turn or trim pictures, so thin ones and ones with see-through edges leave room unused",P5B-287,small,open
+2D,left out,"A script that calls add_component keeps every packed picture in a build beside the page, whatever it adds",P5B-287,small,open
+2D,not verified,"Light 2D and Sprite Atlas cost was timed in debug builds on one integrated GPU under load; no release build or discrete GPU was timed",P5B-287,hardware,open

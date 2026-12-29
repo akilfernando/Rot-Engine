@@ -28,6 +28,18 @@ impl PlayerApp {
             }
         }
         let mut textures = target.content.loaded_textures().clone();
+        let atlases = match self.content.atlases() {
+            None => target.content.atlases().cloned(),
+            Some(own) => {
+                let mut atlases = target.content.atlases().map(|map| (**map).clone());
+                let missing =
+                    (needs.sprite_textures.iter()).filter(|id| !textures.contains_key(*id));
+                atlases
+                    .get_or_insert_with(Default::default)
+                    .extend_from(own, missing);
+                atlases.filter(|map| !map.is_empty()).map(Arc::new)
+            }
+        };
         let mut wanted: Vec<_> = needs.texture_roles.into_keys().collect();
         self.with_language_assets(&mut wanted);
         for id in &wanted {
@@ -49,8 +61,12 @@ impl PlayerApp {
         let clips = RuntimeScene::from_components(Box::new(prepared.scene().as_ref().clone()))?
             .active_animation_clip_ids()?;
         target.clips.adopt_missing(&self.clips, &clips);
-        target.content =
-            Content::from_component_frame(prepared.initial_frame().clone(), meshes, textures)?;
+        target.content = Content::from_packed_frame(
+            prepared.initial_frame().clone(),
+            meshes,
+            textures,
+            atlases,
+        )?;
         target.prepared = prepared;
         Ok(arrival)
     }

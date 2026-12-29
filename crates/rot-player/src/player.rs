@@ -88,6 +88,8 @@ mod timeline_files_sample_tests;
 #[cfg(test)]
 mod timeline_sample_tests;
 #[cfg(test)]
+mod torch_cellar_sample_tests;
+#[cfg(test)]
 mod two_players_sample_tests;
 #[cfg(test)]
 mod ui_input_sample_tests;
@@ -150,6 +152,7 @@ impl StartTarget {
         let meshes = manifest.load_meshes(&resources)?;
         done();
         let textures = manifest.load_textures(&resources)?;
+        let atlases = manifest.load_atlases(&resources, &textures)?;
         done();
         let sounds = manifest.load_sounds(&resources)?;
         done();
@@ -157,8 +160,12 @@ impl StartTarget {
         done();
         let prepared = PreparedComponentScene::new(Arc::from(runtime_scene.into_scene()), 0)
             .map_err(|error| error.to_string())?;
-        let content =
-            Content::from_component_frame(prepared.initial_frame().clone(), meshes, textures)?;
+        let content = Content::from_packed_frame(
+            prepared.initial_frame().clone(),
+            meshes,
+            textures,
+            atlases,
+        )?;
         done();
         Ok(Self {
             file: match route {
@@ -289,10 +296,26 @@ impl PlayerApp {
         textures: TextureMap,
         fixed_dt: Duration,
     ) -> Result<Self, String> {
+        Self::from_packed_scene(title, scene, meshes, textures, None, fixed_dt)
+    }
+
+    /// [`Self::from_component_scene`] with a build's atlas pages.
+    pub fn from_packed_scene(
+        title: String,
+        scene: Box<ComponentScene>,
+        meshes: MeshMap,
+        textures: TextureMap,
+        atlases: Option<Arc<rot_assets::AtlasMap>>,
+        fixed_dt: Duration,
+    ) -> Result<Self, String> {
         let prepared =
             PreparedComponentScene::new(Arc::from(scene), 0).map_err(|error| error.to_string())?;
-        let content =
-            Content::from_component_frame(prepared.initial_frame().clone(), meshes, textures)?;
+        let content = Content::from_packed_frame(
+            prepared.initial_frame().clone(),
+            meshes,
+            textures,
+            atlases,
+        )?;
         Self::with_content(title, prepared, content, fixed_dt)
     }
 

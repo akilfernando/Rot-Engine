@@ -2326,6 +2326,7 @@ impl ComponentWorkspace {
                     self.asset_label_controls(ui, blocked);
                     self.sound_audition_controls(ui, blocked);
                     self.physics_material_inspector(ui, blocked);
+                    self.sprite_atlas_inspector(ui, blocked);
                     self.texture_import_controls(ui, blocked);
                     #[cfg(any(target_os = "linux", windows))]
                     self.import_scale_controls(ui, blocked);

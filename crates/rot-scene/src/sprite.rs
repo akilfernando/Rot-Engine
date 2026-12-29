@@ -592,6 +592,12 @@ impl SpriteRenderer {
     }
 }
 
+/// Whether a material in a draw plan is a Sprite Renderer's or a Tilemap's,
+/// which show one picture inside its edges and can take it from an atlas.
+pub fn draws_picture(material_id: &str) -> bool {
+    material_id.starts_with("sprite.") || material_id.starts_with("tilemap.")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

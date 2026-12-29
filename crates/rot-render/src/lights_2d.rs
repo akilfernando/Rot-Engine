@@ -624,5 +624,8 @@ pub(super) fn render(
 mod tests;
 
 #[cfg(test)]
+#[path = "atlas_probe.rs"]
+mod atlas_probe;
+#[cfg(test)]
 #[path = "lights_2d_probe.rs"]
 mod probe;

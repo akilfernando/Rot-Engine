@@ -13,8 +13,9 @@ use rot_scene::component_scene::{
 use rot_scene::sprite::SpriteRenderer;
 use rot_scene::tilemap::Tilemap;
 
-const SIZE: [u32; 2] = [256, 192];
-const FLAT: TransformProjection = TransformProjection::Orthographic { vertical_size: 3.0 };
+pub(super) const SIZE: [u32; 2] = [256, 192];
+pub(super) const FLAT: TransformProjection =
+    TransformProjection::Orthographic { vertical_size: 3.0 };
 const HDR: rot_scene::DisplayProfile = rot_scene::DisplayProfile::SurfaceHdr {
     exposure_stops: 0.0,
 };
@@ -50,7 +51,7 @@ fn picture() -> Arc<rot_assets::Texture> {
     Arc::new(texture)
 }
 
-fn pose(projection: TransformProjection) -> TransformCameraPose {
+pub(super) fn pose(projection: TransformProjection) -> TransformCameraPose {
     TransformCameraPose {
         eye: [0.0, 0.0, 5.0],
         forward: [0.0, 0.0, -1.0],
@@ -65,20 +66,22 @@ fn pose(projection: TransformProjection) -> TransformCameraPose {
 }
 
 #[derive(Clone)]
-struct Shot {
+pub(super) struct Shot {
     /// None draws the scene's own cameras.
-    camera: Option<TransformCameraPose>,
-    render_scale: f64,
-    shading: ShadingMode,
-    receipt: Option<profiler::Receipt>,
+    pub(super) camera: Option<TransformCameraPose>,
+    pub(super) render_scale: f64,
+    pub(super) shading: ShadingMode,
+    pub(super) receipt: Option<profiler::Receipt>,
+    pub(super) atlases: Option<Arc<rot_assets::AtlasMap>>,
 }
 
-fn shot() -> Shot {
+pub(super) fn shot() -> Shot {
     Shot {
         camera: Some(pose(FLAT)),
         render_scale: 1.0,
         shading: ShadingMode::Lit,
         receipt: None,
+        atlases: None,
     }
 }
 
@@ -91,7 +94,7 @@ fn draw(harness: &Harness, scene: &ComponentScene, shot: &Shot) -> Vec<u8> {
     draw_frame(harness, &frame, &textures, shot)
 }
 
-fn draw_frame(
+pub(super) fn draw_frame(
     harness: &Harness,
     frame: &rot_scene::SceneDrawFrame,
     textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
@@ -108,6 +111,7 @@ fn draw_frame(
                     player_view: true,
                     shading_mode: shot.shading,
                     profiler: shot.receipt.clone(),
+                    atlases: shot.atlases.clone(),
                     ..Default::default()
                 };
                 if shot.render_scale != 1.0 {
@@ -176,7 +180,7 @@ fn near(found: [f32; 3], expected: [f32; 3]) {
     assert!(off.fold(0.0, f32::max) < 0.02, "{found:?} for {expected:?}");
 }
 
-fn metrics(harness: &Harness) -> Metrics {
+pub(super) fn metrics(harness: &Harness) -> Metrics {
     view_metrics(&harness.render, ViewKey::Game)
         .unwrap()
         .lock()

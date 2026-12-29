@@ -711,6 +711,7 @@ impl ComponentPreview {
             snaps_to_pixels: false,
             ui_world: self.ui_world.as_ref(),
             world_ui: None,
+            atlases: None,
         }
     }
 
@@ -2179,6 +2180,7 @@ mod tests {
             snaps_to_pixels: false,
             ui_world: None,
             world_ui: None,
+            atlases: None,
         };
         let meshes = BTreeMap::new();
         let camera = super::super::Camera::fit_objects(draw.objects(), &meshes, 1.0).unwrap();

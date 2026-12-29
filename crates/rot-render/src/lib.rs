@@ -1670,6 +1670,9 @@ pub struct NavigationOptions {
     /// Paints the frame's Canvases in the world. Without it they are not
     /// drawn.
     pub world_ui: Option<world_ui::WorldUi>,
+    /// The project's packed pictures: sprites and tilemaps draw from these
+    /// pages instead of the textures they name.
+    pub atlases: Option<Arc<rot_assets::AtlasMap>>,
 }
 
 impl NavigationOptions {
@@ -1726,6 +1729,7 @@ impl Default for NavigationOptions {
             fixed_resolution: None,
             pixel_perfect: false,
             world_ui: None,
+            atlases: None,
         }
     }
 }
@@ -2057,6 +2061,8 @@ struct DrawScene<'a> {
     /// Canvases in the world, and what paints them.
     ui_world: Option<&'a Arc<rot_scene::game_ui::world::UiWorldFrame>>,
     world_ui: Option<&'a world_ui::WorldUi>,
+    /// Pages that hold pictures of sprites and tilemaps.
+    atlases: Option<&'a rot_assets::AtlasMap>,
 }
 
 impl<'a> From<&'a Scene> for DrawScene<'a> {
@@ -2103,6 +2109,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             snaps_to_pixels: false,
             ui_world: None,
             world_ui: None,
+            atlases: None,
         }
     }
 }
@@ -3933,9 +3940,11 @@ fn render_draw_scene_to(
     let post = view_post.as_ref().or(draw.post_process);
     let view_screen_color = post_volumes::single_view_screen_color(draw, navigation, view);
     let world_ui = navigation.world_ui.clone();
+    let atlases = navigation.atlases.clone();
     let draw = DrawScene {
         motion_vectors: post_velocity::wanted(post, navigation),
         world_ui: world_ui.as_ref(),
+        atlases: atlases.as_deref(),
         ..draw
     };
     let lod_memory = lod_memory::begin(
@@ -4582,7 +4591,13 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         primitive,
         texture: binding
             .texture
-            .and_then(|id| (!binding.missing).then(|| textures.get(id)).flatten())
+            .filter(|_| !binding.missing)
+            .and_then(
+                |id| match draw.atlases.and_then(|atlases| atlases.page(id)) {
+                    Some(page) => Some(&page.texture),
+                    None => textures.get(id),
+                },
+            )
             .cloned(),
         roughness: binding
             .roughness
@@ -4868,7 +4883,17 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             let is_leaving = fade.is_some_and(|(_, leaving)| leaving);
             // The level arrived at casts the pair's shadow.
             let casts = cast.casts() && !is_leaving;
-            let binding = draw_material_binding(imported, mesh, material);
+            let mut binding = draw_material_binding(imported, mesh, material);
+            let packed = draw.atlases.and_then(|atlases| {
+                let id = binding.texture.filter(|_| !binding.missing)?;
+                rot_scene::sprite::draws_picture(object.material.as_deref()?)
+                    .then(|| atlases.get(id, textures.get(id)))
+                    .flatten()
+            });
+            if let Some(packed) = packed {
+                binding.texture = Some(&packed.page.id);
+                binding.sampling = material_gpu::page_sampling(binding.sampling, &packed.page);
+            }
             let double_sided = material.is_some_and(|material| material.double_sided);
             let mut base_color = object.color;
             if let Some(material) = material {
@@ -4913,6 +4938,9 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 .and_then(|sprites| sprites.get(object.material.as_deref()?));
             if let Some(uv) = sprite.and_then(|sprite| sprite.uv_transform) {
                 instance.uv_transform = uv;
+            }
+            if let Some(packed) = packed {
+                instance.uv_transform = packed.compose(instance.uv_transform);
             }
             if alpha_mode == rot_scene::AlphaMode::Blend {
                 let world_pos = skinned_aabb.map_or_else(|| matrix.w_axis.truncate(), |(c, _)| c);

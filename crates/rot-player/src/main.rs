@@ -622,11 +622,13 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         .unwrap_or_else(|| SceneCatalog::from_startup(&scene.scene().id, transition.as_ref()));
     let meshes = manifest.load_meshes(&root)?;
     let textures = manifest.load_textures(&root)?;
-    let mut app = PlayerApp::from_component_scene(
+    let atlases = manifest.load_atlases(&root, &textures)?;
+    let mut app = PlayerApp::from_packed_scene(
         manifest.title.clone(),
         scene.into_scene(),
         meshes,
         textures,
+        atlases,
         tick_duration,
     )?;
     app.set_debug_draw(debug_draw_requested(&options));

@@ -308,6 +308,13 @@ pub enum ProjectFileEdit {
         before: Arc<[u8]>,
         after: Arc<[u8]>,
     },
+    /// One edit of a Sprite Atlas file: its whole bytes before and after.
+    SpriteAtlas {
+        asset: String,
+        path: String,
+        before: Arc<[u8]>,
+        after: Arc<[u8]>,
+    },
 }
 
 impl ProjectFileEdit {
@@ -321,7 +328,8 @@ impl ProjectFileEdit {
             Self::Terrain { before, after, .. }
             | Self::AnimationClip { before, after, .. }
             | Self::MaterialFunction { before, after, .. }
-            | Self::PhysicsMaterial { before, after, .. } => std::mem::swap(before, after),
+            | Self::PhysicsMaterial { before, after, .. }
+            | Self::SpriteAtlas { before, after, .. } => std::mem::swap(before, after),
             Self::TimelineFile { before, after, .. } => std::mem::swap(before, after),
         }
         self

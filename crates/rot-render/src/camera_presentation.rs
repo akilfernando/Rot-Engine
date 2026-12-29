@@ -376,6 +376,7 @@ pub(super) fn scene_packet(
         motion_vectors: crate::post_velocity::wanted(post, navigation),
         lod_bias: navigation.quality.lod_bias.get(),
         world_ui: navigation.world_ui.as_ref(),
+        atlases: navigation.atlases.as_deref(),
         ..draw
     };
     let lod_memory = crate::lod_memory::begin(context, navigation, &draw, camera, camera_eye_mode);
