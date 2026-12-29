@@ -107,7 +107,7 @@ Networking,flaw,A pose arriving in its Spawn's tick is dropped,,small,done
 Networking,flaw,A large join greeting can pass the 1 MiB peer queue,,small,open
 Networking,flaw,Only one announcing game per computer,P5B-90,small,open
 Networking,not verified,The Dynamic sync sample was not run by hand; the 1k rigid body benchmark hit a slow band more often in noisy runs,P5B-91,small,open
-Networking,not verified,The Network row in Stats was tested as text and never seen on screen,P5B-96,small,open
+Networking,not verified,The Network row in Stats was tested as text and never seen on screen,P5B-96,small,done
 Networking,not verified,Servicing while paused in a real window; a long editor scene load and time scale 0 against the 5 s timeout,P5B-98,small,open
 AI workflow,flaw,"MCP refusals name wrong or missing keys only, not wrong values",P5B-42,small,open
 AI workflow,flaw,A real client did not find that `behavior_runtime_reset` must come before play; say so in the tool descriptions,P5B-60,small,done
