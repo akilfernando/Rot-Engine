@@ -188,6 +188,72 @@ fn create_ui_dropdown_makes_a_box_with_three_options_and_mcp_edits_it() {
     assert!(editor.save());
 }
 
+/// A new stick takes the project's 2D Axis; a new button waits for a choice.
+/// Both sit in the corners thumbs reach, and MCP changes them.
+#[test]
+fn create_on_screen_controls_feed_an_action_and_mcp_edits_them() {
+    use rot_scene::game_ui::{UiOnScreenControl, UiOnScreenKind};
+    let project = tempfile::tempdir().unwrap();
+    let mut editor = editor(project.path());
+    editor.input_action_map = serde_json::from_value(json!({
+        "jump": {"kind": {"type": "button", "keys": ["space"]}},
+        "move": {"kind": {"type": "axis2d", "up": [], "down": [], "left": [], "right": [],
+            "stick": "left"}},
+    }))
+    .unwrap();
+    let mut create = |action: Action| {
+        editor.command(action);
+        assert_eq!(editor.error, None);
+        let object = editor.session.scene().objects.last().unwrap().clone();
+        let (Component::UiRect(rect), Component::UiOnScreenControl(value)) =
+            (&object.components[0].kind, &object.components[1].kind)
+        else {
+            panic!("a Rect Transform and an On-Screen Control: {object:?}");
+        };
+        (object.clone(), rect.anchor_min, value.clone())
+    };
+    let (_, corner, stick) = create(Action::CreateOnScreenStick);
+    assert_eq!(corner, [0.0, 0.0]);
+    assert_eq!(
+        (stick.control, &*stick.action),
+        (UiOnScreenKind::Stick, "move")
+    );
+    let (object, corner, button) = create(Action::CreateOnScreenButton);
+    assert_eq!(corner, [1.0, 0.0]);
+    assert_eq!(
+        (button.control, &*button.action),
+        (UiOnScreenKind::Button, "")
+    );
+
+    let accepted = edit(
+        &mut editor,
+        json!([{
+            "operation": "replace",
+            "object_id": object.id,
+            "component": {
+                "id": object.components[1].id,
+                "enabled": true,
+                "type": "ui_on_screen_control",
+                "control": "button",
+                "action": "jump",
+                "touch_only": true,
+            }
+        }]),
+    );
+    assert_eq!(accepted["ok"], true, "{accepted}");
+    let object = editor.session.scene().objects.last().unwrap();
+    let expected = UiOnScreenControl {
+        control: UiOnScreenKind::Button,
+        action: "jump".into(),
+        touch_only: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        object.components[1].kind,
+        Component::UiOnScreenControl(expected)
+    );
+}
+
 /// MCP alone builds a Canvas with a sliced panel at half opacity, a Text
 /// with a Font, and a Dropdown with keyed options; saves; and the scene
 /// reads back with every field.

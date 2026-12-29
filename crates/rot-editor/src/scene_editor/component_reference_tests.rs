@@ -709,7 +709,20 @@ pub(crate) const ENTRIES: &[Entry] = &[
         fields: &[
             f("sort_order", &[T::UiSortOrder]),
             f("reference_height", &[T::UiReferenceHeight]),
+            w("safe_area", &[T::UiSafeArea], "Space is Screen"),
             f("world", &[T::UiSpace, T::UiWidth, T::UiHeight, T::UiPixelsPerMetre, T::UiFaceCamera, T::DoubleSided, T::UiReach, T::UiBlockedBy]),
+        ],
+    },
+    Entry {
+        key: "ui_on_screen_control",
+        headers: &[],
+        purpose: "Is a stick or a button on a Game UI that feeds an Input Action, for a finger or the mouse.",
+        fields: &[
+            f("control", &[T::UiOnScreenKind]),
+            f("action", &[T::UiOnScreenAction]),
+            f("color", &[T::UiColor]),
+            f("active_color", &[T::UiActiveColor]),
+            f("touch_only", &[T::UiTouchOnly]),
         ],
     },
     Entry {
@@ -900,6 +913,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::UiSlider,
         A::UiToggle,
         A::UiDropdown,
+        A::UiOnScreenControl,
         A::UiInputField,
         A::UiLayout,
         A::NavAgent,

@@ -505,7 +505,13 @@ impl KeyEventAccumulator {
                     ),
                     _ => ButtonEdges::default(),
                 };
-                let value = super::resolve(action, self.settings, edges, &sources);
+                let value = super::resolve(
+                    action,
+                    self.settings,
+                    edges,
+                    &sources,
+                    super::OnScreenReading::default(),
+                );
                 if !value.is_neutral() {
                     state.actions.insert(id.clone(), value);
                 }
@@ -526,6 +532,9 @@ pub(super) fn at_rest(value: &ActionValue) -> ActionValue {
         ActionValue::Commands { .. } => ActionValue::Commands { lines: Vec::new() },
         ActionValue::Device { .. } => ActionValue::Device {
             device: Default::default(),
+        },
+        ActionValue::Touches { .. } => ActionValue::Touches {
+            touches: Vec::new(),
         },
     }
 }

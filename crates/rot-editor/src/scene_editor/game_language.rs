@@ -231,12 +231,14 @@ impl ComponentWorkspace {
         if !canvas.has_prompts() {
             return Arc::default();
         }
-        Arc::new(ActionPrompts::new(
+        let prompts = ActionPrompts::new(
             &SessionBindings::new(self.input_action_map.clone()),
             InputDevice::Keyboard,
             self.runtime.input_settings().gamepad_labels,
             &|key| canvas.strings.get(key).cloned(),
-        ))
+        );
+        // A stopped Canvas shows its Touch Only controls too.
+        Arc::new(prompts.without_player())
     }
 }
 

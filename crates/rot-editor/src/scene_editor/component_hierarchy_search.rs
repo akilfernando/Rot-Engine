@@ -69,6 +69,7 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::UiInputField,
         A::UiLayout,
         A::UiDropdown,
+        A::UiOnScreenControl,
         A::NavAgent,
         A::NavLink,
         A::NavArea,

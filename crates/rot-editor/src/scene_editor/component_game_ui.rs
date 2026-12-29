@@ -1,3 +1,4 @@
+use super::component_on_screen;
 use super::{Action, ComponentWorkspace, ObjectNode, Text, Transform};
 use crate::scene_editor::{combo_focus::ComboFocus, component_field};
 use crate::ui_kit;
@@ -9,7 +10,7 @@ use rot_scene::game_ui::{
     UiAlignX, UiAlignY, UiButton, UiCanvas, UiFillDirection, UiImage, UiImageDrawAs, UiInputField,
     UiRect, UiSlider, UiText, UiToggle,
 };
-use rot_scene::game_ui::{UiDropdown, UiDropdownOption};
+use rot_scene::game_ui::{UiDropdown, UiDropdownOption, UiOnScreenKind};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
@@ -41,6 +42,7 @@ impl ComponentWorkspace {
                 object(id, Text::UiCanvas.plain(), None, vec![kind])
             };
             let mut objects = Vec::new();
+            let mut on_screen = None;
             let kind = match action {
                 Action::CreateCanvas => {
                     objects.push(canvas(id.clone()));
@@ -92,6 +94,20 @@ impl ComponentWorkspace {
                 // A dropdown's box: a light box its choice is written on.
                 Action::CreateUiDropdown => Some(Component::UiImage(UiImage::default())),
                 Action::CreateUiImage => Some(Component::UiImage(UiImage::default())),
+                Action::CreateOnScreenStick => {
+                    on_screen = Some(component_on_screen::created(
+                        UiOnScreenKind::Stick,
+                        &self.input_action_map,
+                    ));
+                    on_screen.as_ref().map(|(_, kind)| kind.clone())
+                }
+                Action::CreateOnScreenButton => {
+                    on_screen = Some(component_on_screen::created(
+                        UiOnScreenKind::Button,
+                        &self.input_action_map,
+                    ));
+                    on_screen.as_ref().map(|(_, kind)| kind.clone())
+                }
                 _ => unreachable!("UI creation action"),
             };
             if let Some(kind) = kind {
@@ -121,7 +137,9 @@ impl ComponentWorkspace {
                         objects.push(canvas(canvas_id.clone()));
                         canvas_id
                     });
-                let rect = if action == Action::CreateUiSlider {
+                let rect = if let Some((rect, _)) = on_screen {
+                    rect
+                } else if action == Action::CreateUiSlider {
                     // Unity's default slider is a 160 by 20 bar.
                     UiRect {
                         offset_min: [-80.0, -10.0],
@@ -329,6 +347,14 @@ pub(in crate::scene_editor) fn canvas_fields(
     layers: Option<&rot_scene::physics_settings::PhysicsSettings>,
 ) {
     super::component_world_canvas::fields(ui, value, layers);
+    if value.world.is_none() {
+        flag(
+            ui,
+            Text::UiSafeArea,
+            Text::UiSafeAreaHint,
+            &mut value.safe_area,
+        );
+    }
     number(
         ui,
         Text::UiSortOrder,
@@ -686,7 +712,7 @@ fn follow_fields(
     }
 }
 
-fn color(ui: &mut egui::Ui, label: Text, value: &mut [f32; 4]) {
+pub(super) fn color(ui: &mut egui::Ui, label: Text, value: &mut [f32; 4]) {
     ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
         let mut edited = *value;
         if ui
@@ -804,7 +830,7 @@ pub(in crate::scene_editor) fn text_fields(ui: &mut egui::Ui, value: &mut UiText
 }
 
 /// A checkbox row whose change is one Undo step named after it.
-fn flag(ui: &mut egui::Ui, label: Text, hint: Text, value: &mut bool) {
+pub(super) fn flag(ui: &mut egui::Ui, label: Text, hint: Text, value: &mut bool) {
     ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
         let response = ui
             .checkbox(value, "")

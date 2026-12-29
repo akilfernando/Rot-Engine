@@ -148,6 +148,7 @@ Is the root of a Game UI drawn over the game view or on a flat surface in the wo
 | --- | --- | --- | --- | --- |
 | Sort Order | `sort_order` | integer | Root Canvas order, low to high. Ties use Hierarchy order. | `0` |
 | Reference Height | `reference_height` | number | 1..16384 reference pixels. Viewport height divided by reference height scales descendant offsets and fonts. | `1080` |
+| Safe Area (when Space is Screen) | `safe_area` | boolean | On screen, keeps the elements directly on the Canvas, and so their children, clear of a phone's notch and system bars. On a desktop the safe area is the whole window. Not used in Space World. | `false` |
 | Space, Width, Height, Pixels per Metre, Face Camera, Double Sided, Reach, Blocked By | `world` | object or null | Space World: {size, pixels_per_metre, face_camera, double_sided, reach, blocked_by}. The Canvas is a surface at its object instead of the screen. size [width, height] in metres, 0.01..100 each; reference_height units span its height. pixels_per_metre 1..8192 sets sharpness only. face_camera: off, upright or full. reach 0..1000 metres from the camera for the pointer. blocked_by: a bit per collision layer whose solid colliders keep the pointer off, all by default. Null: Space Screen. | None |
 
 ## Character Controller
@@ -458,6 +459,18 @@ Sends this object's position and rotation, and optionally its Animator, to the o
 | Sync Animator | `sync_animator` | boolean | Also send the object's first state machine Animator: state, time, transition, speed, changed parameters and triggers. Other games follow it and take no transitions of their own; their scripts' Animator writes are ignored. Root Motion and IK targets are not sent. | `false` |
 | Send To | `send_to` | enum | everyone, near or owner_only. Which games the host sends the object to: near means games that control an object within near_distance; owner_only means only the game that controls it. The host and the controlling game always have it. Elsewhere it is hidden, not destroyed, and comes back as it is by then. host.net.set_visible overrides it for one game. | `"everyone"` |
 | Near Distance (when Send To is Near) | `near_distance` | number | World units from the nearest object the other game controls, for send_to near; it is hidden again past a tenth more. A game that controls nothing gets everything. 1..10000. | `50.0` |
+
+## On-Screen Control
+
+Is a stick or a button on a Game UI that feeds an Input Action, for a finger or the mouse. Inspector header: **On-Screen Control**. Catalog type: `ui_on_screen_control`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Control | `control` | enum | stick or button. Requires a Rect Transform on the same object under a Canvas on screen, and no Button, Slider, Input Field, Toggle or Dropdown there. It is the largest circle in the middle of the rect, held by one finger or the mouse. | `"stick"` |
+| Input Action | `action` | string | ID of the project's Input Action it feeds, beside its keys, mouse and gamepad: a 1D or 2D Axis for a stick, a Button for a button. Empty for none. | `""` |
+| Color | `color` | RGBA | The disc, over a same-object Image. Channels 0..1; alpha 0 for none. | `[1.0,1.0,1.0,0.25]` |
+| Active Color | `active_color` | RGBA | A stick's knob, or a button's disc while held. Channels 0..1. | `[1.0,1.0,1.0,0.5]` |
+| Touch Only | `touch_only` | boolean | Shown and working only while touch is the device in use. | `false` |
 
 ## Particle System
 

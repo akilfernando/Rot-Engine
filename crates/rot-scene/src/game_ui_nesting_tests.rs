@@ -171,6 +171,12 @@ fn top_level_canvases_build_the_same_plan_as_before() {
         include_bytes!("../../../examples/content/ui-slider/slider.scene.json"),
         include_bytes!("../../../examples/content/ui-toggle/options.scene.json"),
     ];
+    // Safe Area came later; without it nothing else of a plan changed.
+    let text = |plan: &Option<std::sync::Arc<UiDrawPlan>>| {
+        let text = format!("{plan:?}");
+        assert!(!text.contains("safe_area: true"));
+        text.replace("safe_area: false, ", "")
+    };
     let mut digest = Sha256::new();
     let mut layer_count = 0;
     for source in samples {
@@ -194,12 +200,12 @@ fn top_level_canvases_build_the_same_plan_as_before() {
         let hierarchy = scene.validate().unwrap();
         let plan = UiDrawPlan::new(&scene, &hierarchy);
         layer_count += plan.as_ref().map_or(0, |plan| plan.layers.len());
-        digest.update(format!("{plan:?}"));
+        digest.update(text(&plan));
         if let Some(&first) = canvases.first() {
             scene.objects[first].enabled = false;
             let hierarchy = scene.validate().unwrap();
             let plan = UiDrawPlan::new(&scene, &hierarchy);
-            digest.update(format!("{plan:?}"));
+            digest.update(text(&plan));
         }
     }
     assert_eq!(layer_count, 7);

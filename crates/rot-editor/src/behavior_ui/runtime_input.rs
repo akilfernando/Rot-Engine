@@ -209,6 +209,13 @@ impl RuntimeUi {
         self.input_control.native.set_game_scale(scale);
     }
 
+    /// Tell Play what the previewed phone keeps clear, for `host.screen`.
+    pub(crate) fn observe_safe_area(&mut self, area: rot_scene::game_ui::safe_area::SafeArea) {
+        if let Some(worker) = &self.worker {
+            worker.observe_safe_area(area);
+        }
+    }
+
     /// Tell Play the Game view's pixel size for Lua's screen conversions.
     pub(crate) fn observe_game_screen(&mut self, size: Option<[u32; 2]>) {
         if let Some(worker) = &self.worker {
@@ -218,6 +225,9 @@ impl RuntimeUi {
 
     pub(crate) fn set_input_settings(&mut self, settings: InputSettings) {
         self.input_control.settings = settings;
+        self.input_control
+            .native
+            .set_touch_as_mouse(settings.touch_as_mouse);
         if let Some(worker) = &self.worker {
             worker.set_input_settings(settings);
         }
@@ -546,6 +556,7 @@ impl RuntimeUi {
                                     ActionValue::Pads(pads) => format!("{id} · {}", pads.describe()),
                                     ActionValue::Commands { lines } => format!("{id} · {}", lines.join(" · ")),
                                     ActionValue::Device { device } => format!("{id} · {}", device.id()),
+                                    ActionValue::Touches { touches } => format!("{id} · {}", rot_scene::input::describe_touches(touches)),
                                 });
                             }
                         } else {
@@ -738,12 +749,17 @@ impl RuntimeUi {
             || events.motion != [0.0; 2]
             || events.scroll != 0.0
             || !events.menu.is_empty()
+            || !events.touches.is_empty()
+            || !events.on_screen.is_empty()
             || events.gamepad.is_some();
         if let Some(pending) = pending_motion {
             events.motion[0] += pending.motion[0];
             events.motion[1] += pending.motion[1];
             events.scroll += pending.scroll;
             events.menu.absorb(pending.menu);
+            // Only movement waits: a finger going down or up is never held.
+            events.touches.splice(0..0, pending.touches);
+            events.on_screen.splice(0..0, pending.on_screen);
             if let Some(old) = pending.gamepad {
                 if let Some(new) = events.gamepad.as_mut() {
                     new.absorb_older(old);
@@ -752,7 +768,10 @@ impl RuntimeUi {
                 }
             }
         }
-        if events.transitions.len() > 256 {
+        if events.transitions.len() > 256
+            || events.touches.len() > 256
+            || events.on_screen.len() > 256
+        {
             self.release_input(ctx);
             self.status = Text::RuntimeInputKeyboardInputOverflowClick.plain().into();
             return;

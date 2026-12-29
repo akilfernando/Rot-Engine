@@ -88,6 +88,10 @@ mod timeline_files_sample_tests;
 #[cfg(test)]
 mod timeline_sample_tests;
 #[cfg(test)]
+mod touch_tests;
+#[cfg(test)]
+mod touch_walk_sample_tests;
+#[cfg(test)]
 mod two_players_sample_tests;
 #[cfg(test)]
 mod ui_input_sample_tests;
@@ -1078,6 +1082,9 @@ impl PlayerApp {
                                 ActionValue::Pads(pads) => pads.describe(),
                                 ActionValue::Commands { lines } => lines.join(" · "),
                                 ActionValue::Device { device } => device.id().to_owned(),
+                                ActionValue::Touches { touches } => {
+                                    rot_scene::input::describe_touches(touches)
+                                }
                             };
                             ui.label(text);
                         }
@@ -1736,6 +1743,7 @@ impl Application for PlayerApp {
                     binding_change: None,
                     mouse_motion: [0.0; 3],
                     game_screen: self.game_screen,
+                    safe_area: Default::default(),
                     device: None,
                 },
             )?;
@@ -1778,6 +1786,7 @@ impl Application for PlayerApp {
             binding_change: None,
             mouse_motion: [0.0; 3],
             game_screen: self.game_screen,
+            safe_area: Default::default(),
             device: None,
         };
         for event in &input.events {
@@ -1926,6 +1935,7 @@ impl Application for PlayerApp {
                     rot_scene::input::InputDevices {
                         gamepad_connected: self.gamepad_connected,
                         game_screen: self.game_screen,
+                        safe_area: Default::default(),
                         device: Some(device),
                         ..Default::default()
                     },
@@ -1933,6 +1943,10 @@ impl Application for PlayerApp {
             }
         }
         Ok(())
+    }
+
+    fn touch_as_mouse(&self) -> bool {
+        self.input_settings.touch_as_mouse
     }
 
     fn game_screen_changed(&mut self, size: Option<[u32; 2]>) {

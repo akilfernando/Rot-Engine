@@ -104,14 +104,23 @@ impl ComponentWorkspace {
                     });
             });
             gamepad_labels(ui, &mut input.gamepad_labels);
+            let touch =
+                ui_kit::checkbox_row(ui, &mut input.touch_as_mouse, Text::TouchAsMouse.plain())
+                    .on_hover_text(Text::TouchAsMouseHelp.plain());
+            #[cfg(test)]
+            component_field::remember_test_field(ui, Text::TouchAsMouse, touch.id);
+            #[cfg(not(test))]
+            let _ = touch;
         });
         if input == before {
             return;
         }
-        let label = if input.gamepad_labels == before.gamepad_labels {
-            Text::GamepadDeadZone
-        } else {
+        let label = if input.touch_as_mouse != before.touch_as_mouse {
+            Text::TouchAsMouse
+        } else if input.gamepad_labels != before.gamepad_labels {
             Text::GamepadLabels
+        } else {
+            Text::GamepadDeadZone
         };
         let encode = |input| {
             serde_json::to_vec(&InputProfile { input })

@@ -18,9 +18,13 @@ pub(crate) use caret::char_index;
 mod clip_tests;
 #[path = "game_ui_dropdown.rs"]
 mod dropdown;
+#[path = "game_ui_fingers.rs"]
+mod fingers;
 #[cfg(test)]
 #[path = "game_ui_input_field_tests.rs"]
 mod input_field_tests;
+#[path = "game_ui_on_screen.rs"]
+pub(crate) mod on_screen;
 #[path = "game_ui_world_navigation.rs"]
 mod world;
 pub(crate) use dropdown::ListGeometry;
@@ -206,6 +210,8 @@ pub struct GameUiNavigation {
     hover: Option<String>,
     pressed: Option<String>,
     pointer_owned: bool,
+    fingers: fingers::Fingers,
+    on_screen: on_screen::OnScreen,
     submit_key: bool,
     submit_pad: bool,
     axes: [f32; 2],
@@ -302,7 +308,7 @@ impl Direction {
 
 impl GameUiNavigation {
     pub fn owns_pointer(&self) -> bool {
-        self.pointer_owned
+        self.pointer_owned || self.on_screen.held()
     }
 
     pub fn hide_buttons(&mut self) {
@@ -321,6 +327,8 @@ impl GameUiNavigation {
         self.drag = None;
         self.thumb_hover = None;
         self.pointer_owned = false;
+        self.fingers.clear();
+        self.on_screen.clear();
         self.submit_key = false;
         self.submit_pad = false;
         self.hover = None;
@@ -877,6 +885,7 @@ impl GameUiNavigation {
         pixels_per_point: f32,
     ) {
         self.hits.clear();
+        self.on_screen.begin_layout();
         self.views.clear();
         self.drawn.clear();
         self.screen = Some(screen.intersect(clip));
@@ -922,6 +931,18 @@ impl GameUiNavigation {
                     let fixed = cutter.and_then(|index| self.row_fixed[index]);
                     if self.world && opacity > 0.0 && !row.elements.is_empty() {
                         self.drawn.push(rect.intersect(cut));
+                    }
+                    if !self.world && opacity > 0.0 {
+                        for element in &row.elements {
+                            let rot_scene::game_ui::UiElement::OnScreen { id, value } = element
+                            else {
+                                continue;
+                            };
+                            if frame.shows_control(value) {
+                                let above = self.hits.len();
+                                self.on_screen.add(id, value, rect, cut, above);
+                            }
+                        }
                     }
                     let (own_view, own_cut, own_fixed) = if let Some(scroll) = &row.scroll {
                         let (area, _, limit) = scroll_view(scroll, rect, scale, 0.0);
@@ -998,6 +1019,7 @@ impl GameUiNavigation {
                 }
             }
         }
+        self.on_screen.end_layout();
         self.canvases = canvases;
         if let Some(owner) = newly_enabled.filter(|_| !self.world) {
             self.focus = Some(owner);
@@ -1252,6 +1274,10 @@ impl GameUiNavigation {
     ) -> GameUiInput {
         let ctx = ui.ctx().clone();
         self.tick = session.tick;
+        if self.paused != session.paused {
+            // The game's input lets go as well.
+            self.on_screen.clear();
+        }
         self.paused = session.paused;
         self.layout(
             frame,
@@ -1270,6 +1296,8 @@ impl GameUiNavigation {
         if !pointer {
             self.pressed = None;
             self.pointer_owned = false;
+            self.fingers.clear();
+            self.on_screen.clear();
             self.hover = None;
             self.drag = None;
             self.thumb_hover = None;
@@ -1278,8 +1306,10 @@ impl GameUiNavigation {
         // Text copied or cut from a field, sent to the clipboard once the
         // input is released.
         let mut copied = None;
+        let mut on_ui = Vec::new();
         let mut result = GameUiInput::default();
         if capture_binding {
+            self.on_screen.clear();
             if keyboard
                 && ctx
                     .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
@@ -1295,247 +1325,38 @@ impl GameUiNavigation {
             let double_click = input
                 .pointer
                 .button_double_clicked(egui::PointerButton::Primary);
-            input.events.retain(|event| {
-                if self.list_open() && self.list_event(event, pointer, keyboard, &mut result) {
-                    return false;
+            let mut pass = Pass {
+                hover,
+                double_click,
+                keyboard,
+                pointer,
+                menu_enabled: session.menu_enabled,
+                copied: &mut copied,
+                result: &mut result,
+            };
+            self.fingers.begin_frame();
+            let events = std::mem::take(&mut input.events);
+            input.events.reserve(events.len());
+            let mut events = events.into_iter().peekable();
+            while let Some(event) = events.next() {
+                let keep = match self.route(&event, events.peek(), pointer, &mut on_ui) {
+                    fingers::Route::Canvas => self.canvas_event(&event, &mut pass),
+                    fingers::Route::Game => true,
+                    fingers::Route::Taken => false,
+                    fingers::Route::CanvasAs(other) => {
+                        self.canvas_event(&other, &mut pass);
+                        true
+                    }
+                };
+                if keep {
+                    input.events.push(event);
                 }
-                match *event {
-                    // The wheel scrolls the innermost list under the pointer.
-                    egui::Event::MouseWheel { unit, delta, .. } if pointer => {
-                        let target = hover.and_then(|pos| {
-                            self.views
-                                .iter()
-                                .rposition(|view| view.limit > 0.0 && view.viewport.contains(pos))
-                        });
-                        if let Some(index) = target {
-                            let view = &self.views[index];
-                            let along = if view.horizontal && delta.x != 0.0 {
-                                delta.x
-                            } else {
-                                delta.y
-                            };
-                            let pixels = match unit {
-                                egui::MouseWheelUnit::Point => along,
-                                egui::MouseWheelUnit::Line => along * 40.0,
-                                egui::MouseWheelUnit::Page => {
-                                    along
-                                        * if view.horizontal {
-                                            view.viewport.width()
-                                        } else {
-                                            view.viewport.height()
-                                        }
-                                }
-                            };
-                            // Wheel up shows what is above.
-                            self.scroll_by(index, -pixels / view.scale);
-                            result.pointer = true;
-                            return false;
-                        }
-                    }
-                    egui::Event::PointerMoved(pos) if pointer => {
-                        self.hover = self
-                            .hit(pos)
-                            .filter(|hit| hit.enabled)
-                            .map(|hit| hit.owner.clone());
-                        self.pointer_mode = self.hover.is_some() || self.pointer_owned;
-                        if self.drag_to(pos) {
-                            // The group moves under the pointer: no control is hovered.
-                            self.hover = None;
-                        } else {
-                            self.thumb_hover = self.thumb_at(pos);
-                        }
-                        // Dragging a pressed slider follows the pointer anywhere.
-                        let dragged = self.pressed.as_ref().and_then(|owner| {
-                            let hit = self.hits.iter().find(|hit| hit.owner == *owner)?;
-                            Some((owner.clone(), hit.value_at(pos)?))
-                        });
-                        if let Some((owner, value)) = dragged {
-                            self.set_slider(owner, value, &mut result);
-                        }
-                        if self.selecting {
-                            self.drag_field(pos);
-                        }
-                    }
-                    egui::Event::PointerGone => {
-                        self.hover = None;
-                        self.thumb_hover = None;
-                        self.pointer_mode = self.pointer_owned;
-                    }
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers,
-                    } if pointer => {
-                        if pressed {
-                            // A scrolling group's bar is drawn over its items.
-                            if let Some(index) = self.bar_at(pos) {
-                                self.press_bar(index, pos);
-                                self.pointer_owned = true;
-                                self.pointer_mode = true;
-                                self.pressed = None;
-                                result.pointer = true;
-                                return false;
-                            }
-                            // Inside a group with something to scroll, a press
-                            // may become a drag of its content.
-                            let scrolls = self
-                                .views
-                                .iter()
-                                .any(|view| view.limit > 0.0 && view.viewport.contains(pos));
-                            if let Some(hit) = self.hit(pos) {
-                                let owner = hit.enabled.then(|| hit.owner.clone());
-                                let start = owner.clone().zip(hit.value_at(pos));
-                                let slider = hit.slider.as_ref().map(|(slider, ..)| {
-                                    matches!(
-                                        slider.direction,
-                                        UiFillDirection::Left | UiFillDirection::Right
-                                    )
-                                });
-                                let field = owner.is_some() && hit.input.is_some();
-                                if let Some((owner, value)) = start {
-                                    self.set_slider(owner, value, &mut result);
-                                }
-                                self.pointer_owned = true;
-                                self.pointer_mode = true;
-                                self.focus = owner.clone().or_else(|| self.focus.clone());
-                                // A pointer press does not scroll to what it pressed.
-                                self.shown_focus.clone_from(&self.focus);
-                                self.pressed = owner;
-                                self.drag = scrolls.then_some(Drag::Pending { start: pos, slider });
-                                if field {
-                                    // A press in a field places its caret and
-                                    // a drag selects instead of scrolling.
-                                    self.sync_typing();
-                                    self.press_field(pos, modifiers.shift);
-                                    self.drag = None;
-                                }
-                                result.pointer = true;
-                                return false;
-                            }
-                            if scrolls {
-                                self.pointer_owned = true;
-                                self.pointer_mode = true;
-                                self.pressed = None;
-                                self.drag = Some(Drag::Pending {
-                                    start: pos,
-                                    slider: None,
-                                });
-                                result.pointer = true;
-                                return false;
-                            }
-                        } else if self.pointer_owned {
-                            if self.selecting && double_click {
-                                self.select_word();
-                            }
-                            self.selecting = false;
-                            self.pointer_owned = false;
-                            self.drag = None;
-                            let pressed = self.pressed.take();
-                            if self
-                                .hit(pos)
-                                .filter(|hit| {
-                                    hit.enabled && hit.slider.is_none() && hit.input.is_none()
-                                })
-                                .is_some_and(|hit| pressed.as_deref() == Some(&hit.owner))
-                            {
-                                self.activate(pressed.expect("hit was pressed"), &mut result);
-                            }
-                            result.pointer = true;
-                            return false;
-                        }
-                    }
-                    egui::Event::Key {
-                        key: egui::Key::Escape,
-                        pressed,
-                        repeat,
-                        modifiers,
-                        ..
-                    } if keyboard && session.menu_enabled && modifiers == egui::Modifiers::NONE => {
-                        if pressed && !repeat {
-                            result.events.push(UiInput::Menu);
-                        }
-                        result.keyboard = true;
-                        return false;
-                    }
-                    // An input field with the keyboard takes what is typed.
-                    egui::Event::Text(ref typed) if keyboard && self.field().is_some() => {
-                        self.type_text(typed, &mut result);
-                        result.keyboard = true;
-                        return false;
-                    }
-                    // Copy and cut take the selection; paste types at the caret.
-                    egui::Event::Copy | egui::Event::Cut if keyboard && self.field().is_some() => {
-                        let cut = matches!(event, egui::Event::Cut);
-                        if let Some(text) = self.take_selection(cut, &mut result) {
-                            copied = Some(text);
-                        }
-                        result.keyboard = true;
-                        return false;
-                    }
-                    egui::Event::Paste(ref pasted) if keyboard && self.field().is_some() => {
-                        self.type_text(pasted, &mut result);
-                        result.keyboard = true;
-                        return false;
-                    }
-                    // Its keys are text, not gameplay: the caret and editing
-                    // keys work, Enter submits, Up, Down and Tab still move
-                    // focus, and other Ctrl, Alt and Command chords pass.
-                    egui::Event::Key {
-                        key,
-                        pressed,
-                        repeat,
-                        modifiers,
-                        ..
-                    } if keyboard && self.field().is_some() && field_keeps(key, modifiers) => {
-                        if pressed {
-                            self.field_key(key, modifiers, repeat, &mut result);
-                        }
-                        result.keyboard = true;
-                        return false;
-                    }
-                    egui::Event::Key {
-                        key,
-                        pressed,
-                        repeat,
-                        modifiers,
-                        ..
-                    } if keyboard
-                        && self.focus.is_some()
-                        && (modifiers == egui::Modifiers::NONE
-                            || key == egui::Key::Tab && modifiers == egui::Modifiers::SHIFT) =>
-                    {
-                        let dir = match key {
-                            egui::Key::ArrowLeft => Some(Direction::Left),
-                            egui::Key::ArrowRight => Some(Direction::Right),
-                            egui::Key::ArrowUp => Some(Direction::Up),
-                            egui::Key::ArrowDown => Some(Direction::Down),
-                            _ => None,
-                        };
-                        if let Some(dir) = dir {
-                            if pressed {
-                                self.direct(dir, &mut result);
-                            }
-                        } else if key == egui::Key::Tab {
-                            if pressed {
-                                self.tab(modifiers.shift);
-                            }
-                        } else if matches!(key, egui::Key::Space | egui::Key::Enter) {
-                            self.submit_key = pressed;
-                            if pressed && !repeat {
-                                self.submit(&mut result);
-                            }
-                        } else {
-                            return true;
-                        }
-                        result.keyboard = true;
-                        return false;
-                    }
-                    _ => {}
-                }
-                true
-            });
+            }
         });
+        for finger in on_ui {
+            crate::native_touch::note_ui_finger(&ctx, finger);
+        }
+        result.pointer |= self.on_screen.note(&ctx);
         if let Some(pad) = pad.filter(|_| keyboard) {
             if pad.device_changed || !pad.connected {
                 self.axes = [0.0; 2];
@@ -1623,6 +1444,268 @@ impl GameUiNavigation {
         }
         result
     }
+
+    /// What the controls do with one event. Returns whether the game may
+    /// still have it.
+    fn canvas_event(&mut self, event: &egui::Event, pass: &mut Pass<'_>) -> bool {
+        let Pass {
+            hover,
+            double_click,
+            keyboard,
+            pointer,
+            menu_enabled,
+            ref mut copied,
+            ref mut result,
+        } = *pass;
+        if self.list_open() && self.list_event(event, pointer, keyboard, result) {
+            return false;
+        }
+        match *event {
+            // The wheel scrolls the innermost list under the pointer.
+            egui::Event::MouseWheel { unit, delta, .. } if pointer => {
+                let target = hover.and_then(|pos| {
+                    self.views
+                        .iter()
+                        .rposition(|view| view.limit > 0.0 && view.viewport.contains(pos))
+                });
+                if let Some(index) = target {
+                    let view = &self.views[index];
+                    let along = if view.horizontal && delta.x != 0.0 {
+                        delta.x
+                    } else {
+                        delta.y
+                    };
+                    let pixels = match unit {
+                        egui::MouseWheelUnit::Point => along,
+                        egui::MouseWheelUnit::Line => along * 40.0,
+                        egui::MouseWheelUnit::Page => {
+                            along
+                                * if view.horizontal {
+                                    view.viewport.width()
+                                } else {
+                                    view.viewport.height()
+                                }
+                        }
+                    };
+                    // Wheel up shows what is above.
+                    self.scroll_by(index, -pixels / view.scale);
+                    result.pointer = true;
+                    return false;
+                }
+            }
+            egui::Event::PointerMoved(pos) if pointer => {
+                self.hover = self
+                    .hit(pos)
+                    .filter(|hit| hit.enabled)
+                    .map(|hit| hit.owner.clone());
+                self.pointer_mode = self.hover.is_some() || self.pointer_owned;
+                if self.drag_to(pos) {
+                    // The group moves under the pointer: no control is hovered.
+                    self.hover = None;
+                } else {
+                    self.thumb_hover = self.thumb_at(pos);
+                }
+                // Dragging a pressed slider follows the pointer anywhere.
+                let dragged = self.pressed.as_ref().and_then(|owner| {
+                    let hit = self.hits.iter().find(|hit| hit.owner == *owner)?;
+                    Some((owner.clone(), hit.value_at(pos)?))
+                });
+                if let Some((owner, value)) = dragged {
+                    self.set_slider(owner, value, result);
+                }
+                if self.selecting {
+                    self.drag_field(pos);
+                }
+            }
+            egui::Event::PointerGone => {
+                self.hover = None;
+                self.thumb_hover = None;
+                self.pointer_mode = self.pointer_owned;
+            }
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            } if pointer => {
+                if pressed {
+                    // A scrolling group's bar is drawn over its items.
+                    if let Some(index) = self.bar_at(pos) {
+                        self.press_bar(index, pos);
+                        self.pointer_owned = true;
+                        self.pointer_mode = true;
+                        self.pressed = None;
+                        result.pointer = true;
+                        return false;
+                    }
+                    // Inside a group with something to scroll, a press
+                    // may become a drag of its content.
+                    let scrolls = self
+                        .views
+                        .iter()
+                        .any(|view| view.limit > 0.0 && view.viewport.contains(pos));
+                    if let Some(hit) = self.hit(pos) {
+                        let owner = hit.enabled.then(|| hit.owner.clone());
+                        let start = owner.clone().zip(hit.value_at(pos));
+                        let slider = hit.slider.as_ref().map(|(slider, ..)| {
+                            matches!(
+                                slider.direction,
+                                UiFillDirection::Left | UiFillDirection::Right
+                            )
+                        });
+                        let field = owner.is_some() && hit.input.is_some();
+                        if let Some((owner, value)) = start {
+                            self.set_slider(owner, value, result);
+                        }
+                        self.pointer_owned = true;
+                        self.pointer_mode = true;
+                        self.focus = owner.clone().or_else(|| self.focus.clone());
+                        // A pointer press does not scroll to what it pressed.
+                        self.shown_focus.clone_from(&self.focus);
+                        self.pressed = owner;
+                        self.drag = scrolls.then_some(Drag::Pending { start: pos, slider });
+                        if field {
+                            // A press in a field places its caret and
+                            // a drag selects instead of scrolling.
+                            self.sync_typing();
+                            self.press_field(pos, modifiers.shift);
+                            self.drag = None;
+                        }
+                        result.pointer = true;
+                        return false;
+                    }
+                    if scrolls {
+                        self.pointer_owned = true;
+                        self.pointer_mode = true;
+                        self.pressed = None;
+                        self.drag = Some(Drag::Pending {
+                            start: pos,
+                            slider: None,
+                        });
+                        result.pointer = true;
+                        return false;
+                    }
+                } else if self.pointer_owned {
+                    if self.selecting && double_click {
+                        self.select_word();
+                    }
+                    self.selecting = false;
+                    self.pointer_owned = false;
+                    self.drag = None;
+                    let pressed = self.pressed.take();
+                    if self
+                        .hit(pos)
+                        .filter(|hit| hit.enabled && hit.slider.is_none() && hit.input.is_none())
+                        .is_some_and(|hit| pressed.as_deref() == Some(&hit.owner))
+                    {
+                        self.activate(pressed.expect("hit was pressed"), result);
+                    }
+                    result.pointer = true;
+                    return false;
+                }
+            }
+            egui::Event::Key {
+                key: egui::Key::Escape,
+                pressed,
+                repeat,
+                modifiers,
+                ..
+            } if keyboard && menu_enabled && modifiers == egui::Modifiers::NONE => {
+                if pressed && !repeat {
+                    result.events.push(UiInput::Menu);
+                }
+                result.keyboard = true;
+                return false;
+            }
+            // An input field with the keyboard takes what is typed.
+            egui::Event::Text(ref typed) if keyboard && self.field().is_some() => {
+                self.type_text(typed, result);
+                result.keyboard = true;
+                return false;
+            }
+            // Copy and cut take the selection; paste types at the caret.
+            egui::Event::Copy | egui::Event::Cut if keyboard && self.field().is_some() => {
+                let cut = matches!(event, egui::Event::Cut);
+                if let Some(text) = self.take_selection(cut, result) {
+                    **copied = Some(text);
+                }
+                result.keyboard = true;
+                return false;
+            }
+            egui::Event::Paste(ref pasted) if keyboard && self.field().is_some() => {
+                self.type_text(pasted, result);
+                result.keyboard = true;
+                return false;
+            }
+            // Its keys are text, not gameplay: the caret and editing
+            // keys work, Enter submits, Up, Down and Tab still move
+            // focus, and other Ctrl, Alt and Command chords pass.
+            egui::Event::Key {
+                key,
+                pressed,
+                repeat,
+                modifiers,
+                ..
+            } if keyboard && self.field().is_some() && field_keeps(key, modifiers) => {
+                if pressed {
+                    self.field_key(key, modifiers, repeat, result);
+                }
+                result.keyboard = true;
+                return false;
+            }
+            egui::Event::Key {
+                key,
+                pressed,
+                repeat,
+                modifiers,
+                ..
+            } if keyboard
+                && self.focus.is_some()
+                && (modifiers == egui::Modifiers::NONE
+                    || key == egui::Key::Tab && modifiers == egui::Modifiers::SHIFT) =>
+            {
+                let dir = match key {
+                    egui::Key::ArrowLeft => Some(Direction::Left),
+                    egui::Key::ArrowRight => Some(Direction::Right),
+                    egui::Key::ArrowUp => Some(Direction::Up),
+                    egui::Key::ArrowDown => Some(Direction::Down),
+                    _ => None,
+                };
+                if let Some(dir) = dir {
+                    if pressed {
+                        self.direct(dir, result);
+                    }
+                } else if key == egui::Key::Tab {
+                    if pressed {
+                        self.tab(modifiers.shift);
+                    }
+                } else if matches!(key, egui::Key::Space | egui::Key::Enter) {
+                    self.submit_key = pressed;
+                    if pressed && !repeat {
+                        self.submit(result);
+                    }
+                } else {
+                    return true;
+                }
+                result.keyboard = true;
+                return false;
+            }
+            _ => {}
+        }
+        true
+    }
+}
+
+/// What a pass knows while its events are looked at.
+struct Pass<'a> {
+    hover: Option<Pos2>,
+    double_click: bool,
+    keyboard: bool,
+    pointer: bool,
+    menu_enabled: bool,
+    /// Text copied or cut from a field.
+    copied: &'a mut Option<String>,
+    result: &'a mut GameUiInput,
 }
 
 #[cfg(test)]
@@ -1670,6 +1753,7 @@ mod tests {
         UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "test-menu".into(),
                     order: 0,
                     reference_height: 200.0,
@@ -1786,6 +1870,7 @@ mod tests {
         let frame = UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "menu".into(),
                     order: 0,
                     reference_height: 200.0,
@@ -1951,6 +2036,7 @@ mod tests {
         UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "settings".into(),
                     order: 0,
                     reference_height: 200.0,
@@ -2083,6 +2169,7 @@ mod tests {
         UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "settings".into(),
                     order: 0,
                     reference_height: 200.0,
@@ -2349,6 +2436,7 @@ mod tests {
         UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "entry".into(),
                     order: 0,
                     reference_height: 200.0,
@@ -2686,6 +2774,7 @@ mod tests {
         UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "lists".into(),
                     order: 0,
                     reference_height: 200.0,
@@ -3155,6 +3244,7 @@ mod tests {
         UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "nested".into(),
                     order: 0,
                     reference_height: 200.0,

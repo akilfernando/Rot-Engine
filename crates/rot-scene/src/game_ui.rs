@@ -9,6 +9,11 @@ use std::sync::Arc;
 pub mod fit;
 #[path = "game_ui_follow.rs"]
 pub mod follow;
+#[path = "game_ui_on_screen.rs"]
+mod on_screen;
+#[path = "game_ui_safe_area.rs"]
+pub mod safe_area;
+pub use on_screen::{UiOnScreenControl, UiOnScreenKind};
 #[path = "game_ui_prompt.rs"]
 pub mod prompt;
 #[path = "game_ui_rich.rs"]
@@ -29,6 +34,10 @@ pub struct UiCanvas {
     /// object, instead of the whole screen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub world: Option<world::UiWorldCanvas>,
+    /// On screen, its elements keep clear of a phone's notch and system
+    /// bars. A canvas in the world does not use it.
+    #[serde(skip_serializing_if = "is_false")]
+    pub safe_area: bool,
 }
 
 impl Default for UiCanvas {
@@ -37,6 +46,7 @@ impl Default for UiCanvas {
             sort_order: 0,
             reference_height: 1080.0,
             world: None,
+            safe_area: false,
         }
     }
 }
@@ -1046,6 +1056,7 @@ pub fn is_ui_component(component: &Component) -> bool {
             | Component::UiToggle(_)
             | Component::UiLayout(_)
             | Component::UiDropdown(_)
+            | Component::UiOnScreenControl(_)
     )
 }
 
@@ -1070,7 +1081,7 @@ pub(crate) fn validate_ui(
     components: &[crate::component_scene::ComponentInstance],
     canvas_allowed: bool,
 ) -> Result<(), SceneError> {
-    let mut kinds = [0usize; 10];
+    let mut kinds = [0usize; 11];
     for item in components {
         let (kind, valid) = match &item.kind {
             Component::UiCanvas(value) => {
@@ -1136,6 +1147,7 @@ pub(crate) fn validate_ui(
             Component::UiInputField(value) => (7, value.is_valid()),
             Component::UiToggle(value) => (8, value.is_valid()),
             Component::UiDropdown(value) => (9, value.is_valid()),
+            Component::UiOnScreenControl(value) => (10, value.is_valid()),
             _ => continue,
         };
         if !valid {
@@ -1176,6 +1188,17 @@ pub(crate) fn validate_ui(
     if kinds[9] == 1 && kinds[4] + kinds[5] + kinds[7] + kinds[8] > 0 {
         return Err(SceneError::Invalid(
             "A Dropdown cannot share an object with a Button, a Slider, an Input Field or a Toggle."
+                .into(),
+        ));
+    }
+    if kinds[10] > 0 && kinds[1] == 0 {
+        return Err(SceneError::Invalid(
+            "An On-Screen Control requires a Rect Transform on the same object.".into(),
+        ));
+    }
+    if kinds[10] == 1 && kinds[4] + kinds[5] + kinds[7] + kinds[8] + kinds[9] > 0 {
+        return Err(SceneError::Invalid(
+            "An On-Screen Control cannot share an object with a Button, a Slider, an Input Field, a Toggle or a Dropdown."
                 .into(),
         ));
     }
@@ -1256,8 +1279,27 @@ pub struct UiOverride {
 
 #[derive(Clone, Debug)]
 pub enum UiElement {
-    Text { id: String, value: UiText },
-    Image { id: String, value: UiImage },
+    Text {
+        id: String,
+        value: UiText,
+    },
+    Image {
+        id: String,
+        value: UiImage,
+    },
+    OnScreen {
+        id: String,
+        value: UiOnScreenControl,
+    },
+}
+
+impl UiElement {
+    /// The component's ID.
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Text { id, .. } | Self::Image { id, .. } | Self::OnScreen { id, .. } => id,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1332,6 +1374,8 @@ pub struct UiLayer {
     pub canvas: String,
     pub order: usize,
     pub reference_height: f32,
+    /// Its elements are placed inside the screen's safe area.
+    pub safe_area: bool,
     pub rows: Vec<UiRow>,
 }
 
@@ -1430,6 +1474,12 @@ impl UiDrawPlan {
                             id: component.id.clone(),
                             value: value.clone(),
                         }),
+                        Component::UiOnScreenControl(value) => {
+                            elements.push(UiElement::OnScreen {
+                                id: component.id.clone(),
+                                value: value.clone(),
+                            });
+                        }
                         Component::UiButton(style) => {
                             button = Some(ButtonEntry {
                                 id: component.id.clone(),
@@ -1553,6 +1603,7 @@ impl UiDrawPlan {
                 canvas: scene.objects[index].id.clone(),
                 order: index,
                 reference_height: canvas.reference_height,
+                safe_area: canvas.safe_area && canvas.world.is_none(),
                 rows,
             });
             if canvas.world.is_some() {
@@ -1762,9 +1813,21 @@ impl UiFrame {
             .any(|layer| layer.rows.iter().any(|row| row.scroll.is_some()))
     }
 
+    /// Whether an On-Screen Control is on the Canvas, shown or not.
+    pub fn has_on_screen_controls(&self) -> bool {
+        let rows = self.plan.layers.iter().flat_map(|layer| &layer.rows);
+        rows.flat_map(|row| &row.elements)
+            .any(|element| matches!(element, UiElement::OnScreen { .. }))
+    }
+
+    /// Whether an On-Screen Control shows and works now.
+    pub fn shows_control(&self, control: &UiOnScreenControl) -> bool {
+        control.shows(self.prompts.device())
+    }
+
     /// Whether the Game UI takes pointer input: a control or a scrolling group.
     pub fn takes_pointer(&self) -> bool {
-        self.has_buttons() || self.has_scroll_views()
+        self.has_buttons() || self.has_scroll_views() || self.has_on_screen_controls()
     }
 
     /// An interactable Button on this object. Sliders, input fields and
@@ -1912,3 +1975,7 @@ mod nesting_tests;
 #[cfg(test)]
 #[path = "game_ui_clip_tests.rs"]
 mod clip_tests;
+
+#[cfg(test)]
+#[path = "game_ui_on_screen_tests.rs"]
+mod on_screen_tests;

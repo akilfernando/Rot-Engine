@@ -126,7 +126,9 @@ mod lua_locale;
 mod lua_locale_dates;
 mod lua_modules;
 mod lua_pcall;
+mod lua_screen;
 mod lua_source;
+mod lua_touch;
 pub use lua_source::lua_source_tokens;
 mod hearing;
 mod lua_ai;
@@ -437,6 +439,8 @@ pub struct Runtime {
     binding_command: Option<BindingCommand>,
     control_sets: control_sets::ControlSets,
     interactions: interactions::Interactions,
+    /// The fingers scripts have been told are down.
+    touches: rot_scene::input::TouchHistory,
     rumble_command: Option<rot_scene::input::RumbleCommand>,
     gamepad_connected: bool,
 }
@@ -1615,6 +1619,7 @@ impl Engine {
             binding_command: None,
             control_sets: Default::default(),
             interactions: Default::default(),
+            touches: Default::default(),
             rumble_command: None,
             gamepad_connected: false,
             authoring: Arc::new(authoring.clone()),
@@ -2588,7 +2593,8 @@ pub(crate) fn action_button_in(
             ActionValue::Keys(_)
             | ActionValue::Pads(_)
             | ActionValue::Commands { .. }
-            | ActionValue::Device { .. },
+            | ActionValue::Device { .. }
+            | ActionValue::Touches { .. },
         ) => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
     }
 }
@@ -2648,7 +2654,8 @@ pub(crate) fn action_axis2d_in(
             ActionValue::Keys(_)
             | ActionValue::Pads(_)
             | ActionValue::Commands { .. }
-            | ActionValue::Device { .. },
+            | ActionValue::Device { .. }
+            | ActionValue::Touches { .. },
         ) => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
     }
 }
@@ -2679,7 +2686,8 @@ pub(crate) fn action_axis_in(
             ActionValue::Keys(_)
             | ActionValue::Pads(_)
             | ActionValue::Commands { .. }
-            | ActionValue::Device { .. },
+            | ActionValue::Device { .. }
+            | ActionValue::Touches { .. },
         ) => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
     }
 }

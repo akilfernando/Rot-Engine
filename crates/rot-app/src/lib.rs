@@ -10,6 +10,7 @@ pub use gamepad::Gamepads;
 mod rumble;
 pub use rumble::{RumbleControl, RumbleOutput, RumbleStop};
 mod native_actions;
+mod native_touch;
 pub use native_actions::{
     action_source_hint, captured_modifier, conflicting_modifiers, escape_pressed, mouse_button,
     NativeActionInput,
@@ -538,6 +539,10 @@ pub trait Application: 'static {
         self.action_physical_input(&frame.transitions)
     }
     fn gamepad_connection_changed(&mut self, _connected: bool) {}
+    /// Whether the first finger on a touch screen is also the mouse.
+    fn touch_as_mouse(&self) -> bool {
+        true
+    }
     /// The Game view's size in physical pixels this frame, for Lua's
     /// conversions between the screen and the world.
     fn game_screen_changed(&mut self, _size: Option<[u32; 2]>) {}
