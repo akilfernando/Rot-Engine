@@ -261,3 +261,22 @@ fn a_configuration_can_make_an_archive() {
     let built = build(&project, "Full", Some(&out), &player).unwrap();
     assert!(built.archive && out.is_file());
 }
+
+/// A project's scripts run when a person names one, never for a build.
+#[test]
+fn building_a_configuration_runs_no_editor_script() {
+    let scratch = tempfile::tempdir().unwrap();
+    let project = demo_and_full(scratch.path());
+    let player = player_fixture(scratch.path());
+    fs::create_dir_all(project.join("Editor")).unwrap();
+    fs::write(
+        project.join("Editor/trip.lua"),
+        "error('read') return { name = 'Trip', run = function() end }",
+    )
+    .unwrap();
+    let before = tree(&project.join("Assets"));
+    let demo = build(&project, "Demo", None, &player).unwrap();
+    assert!(tree(&project.join("Assets")) == before);
+    let shipped = tree(&demo.path);
+    assert!(!shipped.keys().any(|path| path.ends_with("trip.lua")));
+}

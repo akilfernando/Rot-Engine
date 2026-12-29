@@ -73,6 +73,9 @@ mod palette;
 #[cfg(unix)]
 mod persistence_commands;
 mod play_checks;
+pub(crate) use component_workspace::editor_scripts::headless::{
+    run_project_script, ScriptReport, ScriptRequest,
+};
 pub(crate) use play_checks::suite as play_check_suite;
 mod player_view;
 mod profiler;

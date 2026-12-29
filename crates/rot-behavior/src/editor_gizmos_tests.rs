@@ -90,7 +90,7 @@ fn a_file_with_gizmos_and_no_run_is_accepted_and_one_with_neither_is_refused() {
 
 struct NoHost;
 impl crate::EditorScriptHost for NoHost {
-    fn selection(&mut self) -> Vec<String> {
+    fn selection(&mut self) -> Result<Vec<String>, String> {
         unreachable!()
     }
     fn select(&mut self, _: Vec<String>) -> Result<(), String> {

@@ -1066,6 +1066,17 @@ impl ComponentWorkspace {
         session: ComponentSession,
         prior: Option<&mut Self>,
     ) -> Self {
+        let mut editor = Self::assemble(path, session, prior);
+        editor.load_editor_scripts();
+        editor
+    }
+
+    /// The workspace without its editor scripts: none of them is read.
+    pub(super) fn assemble(
+        path: PathBuf,
+        session: ComponentSession,
+        prior: Option<&mut Self>,
+    ) -> Self {
         let mut prior = prior.filter(|prior| {
             prior
                 .startup_project
@@ -1518,7 +1529,6 @@ impl ComponentWorkspace {
                 .first()
                 .map(|object| object.id.clone()),
         );
-        editor.load_editor_scripts();
         editor
     }
 
