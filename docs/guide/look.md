@@ -737,6 +737,22 @@ Normal From Height cannot be used in **Vertex Offset**, and its Height
 cannot use another Normal From Height; **Apply Graph** names the node.
 The mesh needs tangents, as for **Output** **Normal**.
 
+### Use shared values and switches
+
+**Shared Value**, under **Sources**, reads a
+[Shader Value](#values-every-material-can-read) of the project. Pick it in
+**Shader Value**: a Number gives a Float, a Color or Vector 3 a Color. The
+graph does not read a Vector 2 or Vector 4.
+
+**Switch**, under **Maths**, gives its **On** or its **Off** input. Both
+take two Floats or two Colors. **Switch Name** is the tick each material
+shows under **Shader Switches** and **On by Default** is what a material
+that does not set it uses. Nodes with the same name are one switch, and a
+graph has up to four. What only one side reads is left out of the compiled
+shader when the switch is on the other side; see
+[Turn parts of a shader on and off per material](#turn-parts-of-a-shader-on-and-off-per-material).
+Both nodes work in **Vertex Offset** and inside a Material Function.
+
 ### See a node's output
 
 Select a node and **Node Preview**, under the material preview, shows its
@@ -1052,6 +1068,14 @@ rust through worn paint with
 [worn-paint.wgsl](../../examples/content/material-shader/worn-paint.wgsl):
 a helper sums four layers of noise in a `for` loop, and an `if` picks
 rust or paint by the result. Raise its `wear` for more rust.
+
+The two rocks in front share
+[rock.wgsl](../../examples/content/material-shader/rock.wgsl). **Clean
+Rock Paint** has the `moss` tick off under **Shader Switches**, so its
+shader has no moss in it. Both read `shared.wetness`: press **Play** and
+the **Rain** object's script sets it once a tick, and both rocks darken and
+shine together. Its default is in **Edit › Project Settings… › Shader
+Values**.
 
 ## Values every material can read
 

@@ -13,6 +13,10 @@ use std::collections::HashMap;
 pub(super) mod node_preview;
 pub(super) use node_preview::Inputs as PreviewInputs;
 
+#[path = "material_graph_variants.rs"]
+mod variants;
+pub(super) use variants::check_shared;
+
 #[path = "material_graph_function.rs"]
 mod function;
 pub(super) use function::{FunctionFile, FunctionMode};
@@ -138,7 +142,7 @@ impl Draft {
                         self.show_node_preview(ui, inputs);
                         egui::ScrollArea::vertical()
                             .max_height(height)
-                            .show(ui, |ui| self.inspector(ui));
+                            .show(ui, |ui| self.inspector(ui, inputs));
                     },
                 );
             });
@@ -148,7 +152,7 @@ impl Draft {
             self.show_node_preview(ui, inputs);
             egui::ScrollArea::vertical()
                 .max_height(height * 0.44)
-                .show(ui, |ui| self.inspector(ui));
+                .show(ui, |ui| self.inspector(ui, inputs));
         }
         if let Some(error) = &self.error {
             ui_kit::status_warning(ui, error).on_hover_text(error);
@@ -309,7 +313,7 @@ impl Draft {
         self.error = None;
     }
 
-    fn inspector(&mut self, ui: &mut egui::Ui) {
+    fn inspector(&mut self, ui: &mut egui::Ui, inputs: &PreviewInputs) {
         if self.function.is_some() && self.function_inspector(ui) {
             self.error = None;
         }
@@ -374,6 +378,12 @@ impl Draft {
                 MaterialNodeKind::NormalFromHeight {
                     default_strength, ..
                 } => number_row(ui, Text::MaterialGraphDefaultStrength, default_strength),
+                MaterialNodeKind::SharedValue { name, value_type } => {
+                    variants::shared_fields(ui, name, value_type, inputs.shared.as_deref())
+                }
+                MaterialNodeKind::Switch { name, default, .. } => {
+                    variants::switch_fields(ui, name, default)
+                }
                 MaterialNodeKind::Clamp { min, max, .. } => {
                     number_row(ui, Text::MaterialGraphMin, min)
                         | number_row(ui, Text::MaterialGraphMax, max)
@@ -931,6 +941,10 @@ fn kind_groups() -> [(Option<Text>, Vec<MaterialNodeKind>); 6] {
                     parameter: None,
                 },
                 BaseColor,
+                SharedValue {
+                    name: String::new(),
+                    value_type: MaterialValueType::Float,
+                },
             ],
         ),
         (
@@ -965,6 +979,12 @@ fn kind_groups() -> [(Option<Text>, Vec<MaterialNodeKind>); 6] {
                     a: None,
                     b: None,
                     weight: None,
+                },
+                Switch {
+                    name: "detail".into(),
+                    default: true,
+                    on: None,
+                    off: None,
                 },
             ],
         ),
@@ -1023,6 +1043,8 @@ fn kind_tip(kind: &MaterialNodeKind) -> Option<Text> {
         MaterialNodeKind::GradientNoise { .. } => Text::MaterialGraphGradientNoiseTip,
         MaterialNodeKind::Voronoi { .. } => Text::MaterialGraphVoronoiTip,
         MaterialNodeKind::NormalFromHeight { .. } => Text::MaterialGraphNormalFromHeightTip,
+        MaterialNodeKind::SharedValue { .. } => Text::MaterialGraphSharedValueTip,
+        MaterialNodeKind::Switch { .. } => Text::MaterialGraphSwitchTip,
         _ => return None,
     })
 }
@@ -1056,6 +1078,8 @@ fn kind_name(kind: &MaterialNodeKind) -> &'static str {
         GradientNoise { .. } => Text::MaterialGraphGradientNoise,
         Voronoi { .. } => Text::MaterialGraphVoronoi,
         NormalFromHeight { .. } => Text::MaterialGraphNormalFromHeight,
+        SharedValue { .. } => Text::MaterialGraphSharedValue,
+        Switch { .. } => Text::MaterialGraphSwitch,
         Output { .. } => Text::MaterialGraphOutput,
         FunctionInput { .. } => Text::MaterialGraphFunctionInput,
         Function { .. } => Text::MaterialGraphFunction,
@@ -1090,6 +1114,8 @@ fn port_name(port: MaterialPort) -> &'static str {
         MaterialPort::Normal => Text::MaterialGraphPortNormal,
         MaterialPort::Height => Text::MaterialGraphPortHeight,
         MaterialPort::Strength => Text::MaterialGraphPortStrength,
+        MaterialPort::On => Text::MaterialGraphPortOn,
+        MaterialPort::Off => Text::MaterialGraphPortOff,
         MaterialPort::Input(_) => Text::MaterialGraphFunctionInput,
     }
     .plain()

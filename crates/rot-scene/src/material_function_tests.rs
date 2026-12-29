@@ -381,6 +381,8 @@ fn function_node_preview_reads_what_the_inline_node_reads() {
     let inputs = MaterialInputs {
         base: [0.9, 0.4, 0.1],
         parameters: &parameters,
+        switches: &BTreeMap::new(),
+        shared: None,
         sample: &white,
     };
     let inline = inline_stripes();

@@ -112,6 +112,8 @@ fn value_at(graph: &MaterialGraph, at: MaterialPoint) -> [f32; 3] {
     let inputs = MaterialInputs {
         base: [0.5; 3],
         parameters: &parameters,
+        switches: &BTreeMap::new(),
+        shared: None,
         sample: &sample,
     };
     let index = graph
@@ -340,6 +342,8 @@ fn normal_from_height_in_a_function_steps_the_nodes_feeding_its_input() {
     let inputs = MaterialInputs {
         base: [0.5; 3],
         parameters: &parameters,
+        switches: &BTreeMap::new(),
+        shared: None,
         sample: &sample,
     };
     let expanded = graph.expanded().unwrap();

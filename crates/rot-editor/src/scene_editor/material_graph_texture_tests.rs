@@ -1157,3 +1157,6 @@ mod noise_editor_tests;
 
 #[path = "material_graph_color_editor_tests.rs"]
 mod color_editor_tests;
+
+#[path = "material_graph_variant_editor_tests.rs"]
+mod variant_editor_tests;

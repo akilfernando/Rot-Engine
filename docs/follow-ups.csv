@@ -1180,3 +1180,8 @@ Lighting and shadows,flaw,"A change to only the fifth or later local light (colo
 Lighting and shadows,not verified,The many-lights scene cost of Affects Layers was timed only on Intel in a debug build under load 4-7 (median 4.52 ms before and after); not on NVIDIA or AMD,P5B-269,small,open
 Lighting and shadows,not verified,Nobody has limited a light to a layer and looked at the result by hand,P5B-269,user,open
 Lighting and shadows,flaw,"Block sides nearly edge-on to the sun show dark stripes in camera-looks split.scene.json (its sun sets low shadow biases); an editor from before P5B-269 shows the same",P5B-269,small,open
+Shaders,not verified,Nobody has set a shared Shader Value or a material's Shader Switches by hand; only injected ui_drive input and in-process tests,P5B-272,user,open
+Shaders,left out,"A Timeline cannot key a Shader Value; a script sets it with host.shader.set",P5B-272,package,open
+Shaders,left out,"A Material Graph reads Number, Vector 3 and Color Shader Values; Vector 2 and Vector 4 need WGSL",P5B-272,small,open
+Shaders,not verified,"Shader Values and switches were drawn on Intel Iris Xe only, not on NVIDIA, AMD or a Windows build",P5B-272,small,open
+Build and platforms,flaw,"The build's startup check gets no Game Variables (component_build/publish.rs), so a script reading one at start may fail it; read in code, not run",P5B-272,small,open

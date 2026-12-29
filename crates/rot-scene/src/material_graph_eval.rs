@@ -99,6 +99,11 @@ pub struct MaterialInputs<'a> {
     /// The material's `shader_parameters`; an exposed Float reads lane 0 of
     /// its name, or its own value without one.
     pub parameters: &'a BTreeMap<String, [f32; 4]>,
+    /// The material's `shader_switches`; a Switch reads its own default
+    /// without one.
+    pub switches: &'a BTreeMap<String, bool>,
+    /// The project's Shader Values; 0 for a name it does not have.
+    pub shared: Option<&'a crate::shader_values::ShaderValues>,
     /// `texture_a` or `texture_b` at a UV, as linear RGBA.
     pub sample: &'a dyn Fn(MaterialTextureSlot, [f32; 2]) -> [f32; 4],
 }
@@ -306,6 +311,20 @@ impl NodeEvaluator<'_> {
                     .map_or(*value, |lanes| [lanes[0], lanes[1], lanes[2]]),
             ),
             K::BaseColor => Color(material.base),
+            K::SharedValue { name, value_type } => {
+                let row = material
+                    .shared
+                    .and_then(|shared| Some(shared.rows()[shared.index(name)?]))
+                    .unwrap_or_default();
+                match value_type {
+                    MaterialValueType::Float => Float(row[0]),
+                    MaterialValueType::Color => Color([row[0], row[1], row[2]]),
+                }
+            }
+            K::Switch { name, default, .. } => {
+                let on = material.switches.get(name).copied().unwrap_or(*default);
+                value(usize::from(!on))
+            }
             K::Add { .. } => value(0).zip(value(1), |a, b| a + b),
             K::Subtract { .. } => value(0).zip(value(1), |a, b| a - b),
             K::Multiply { .. } => value(0).zip(value(1), |a, b| a * b),

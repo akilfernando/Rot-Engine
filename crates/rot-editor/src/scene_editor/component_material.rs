@@ -1402,7 +1402,12 @@ impl ComponentWorkspace {
                 let time = self
                     .animate_materials
                     .map(|since| since.elapsed().as_secs_f32());
-                let inputs = graph_editor::PreviewInputs::new(&draft.value, &self.textures, time);
+                let inputs = graph_editor::PreviewInputs::new(
+                    &draft.value,
+                    &self.textures,
+                    time,
+                    draft.shared.clone(),
+                );
                 graph.show(
                     ui,
                     draft.value.alpha_mode != rot_scene::AlphaMode::Opaque,
@@ -1466,7 +1471,10 @@ impl ComponentWorkspace {
             }
             Some(graph_editor::Action::Apply) => {
                 let mut candidate = draft.value.clone();
-                match candidate.set_material_graph(graph.graph.clone()) {
+                let applied = candidate
+                    .set_material_graph(graph.graph.clone())
+                    .and_then(|()| graph_editor::check_shared(&candidate, draft.shared.as_deref()));
+                match applied {
                     Ok(()) => {
                         let prior = std::mem::replace(&mut draft.value, candidate);
                         let creating =
@@ -2099,6 +2107,7 @@ impl ComponentWorkspace {
                             index,
                             &material,
                             &self.textures,
+                            self.shader_values.shown(),
                         ))
                     })
                     .transpose()?;

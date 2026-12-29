@@ -30,6 +30,21 @@ fn files(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// A source as its project compiles it: with the Shader Values listed in
+/// the project file above `path`.
+fn in_project(path: &Path, source: &str) -> String {
+    let values = path
+        .ancestors()
+        .skip(1)
+        .find_map(|dir| std::fs::read(dir.join(".rot-project.json")).ok())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|project| serde_json::from_value(project["shader_values"].clone()).ok())
+        .unwrap_or_default();
+    let values: Vec<rot_scene::shader_values::ShaderValue> = values;
+    let shared = rot_scene::shader_values::ShaderValues::new(&values);
+    crate::resolve_surface_shader(&source.into(), &BTreeMap::new(), Some(&shared)).to_string()
+}
+
 /// Each shipped source by where it comes from, material sources first
 /// marked `material`, screen colour sources `screen`.
 fn shipped() -> BTreeMap<String, (bool, String)> {
@@ -48,7 +63,7 @@ fn shipped() -> BTreeMap<String, (bool, String)> {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             for (id, material) in &scene.materials {
                 if let Some(source) = &material.surface_shader {
-                    sources.insert(format!("{name}#{id}"), (true, source.to_string()));
+                    sources.insert(format!("{name}#{id}"), (true, in_project(&path, source)));
                 }
             }
             if let Some(source) = &scene.screen_color {
@@ -65,7 +80,7 @@ fn shipped() -> BTreeMap<String, (bool, String)> {
         } else if name.ends_with(".wgsl") && name != "content/scene.wgsl" {
             let text = std::fs::read_to_string(&path).unwrap();
             let material = !text.contains("fn screen_color(");
-            sources.insert(name, (material, text));
+            sources.insert(name, (material, in_project(&path, &text)));
         }
     }
     for (name, source) in [

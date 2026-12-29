@@ -490,6 +490,8 @@ fn apply_shader_fields(
             material
                 .set_material_graph(graph)
                 .map_err(|failure| error("invalid_graph", failure.to_string()))?;
+            super::component_material_graph::check_shared(material, shared)
+                .map_err(|failure| error("invalid_graph", failure.to_string()))?;
         }
         return Ok(());
     }

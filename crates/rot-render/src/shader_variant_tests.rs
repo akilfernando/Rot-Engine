@@ -348,3 +348,32 @@ fn a_new_setting_borrows_the_nearest_one_while_it_compiles() {
     }
     assert_eq!(nearest(&resolved(MOSSY, &[("deep", true)])), Some(1));
 }
+
+/// A graph's Switch node leaves out the nodes only its other side reads.
+#[test]
+fn a_graph_switch_compiles_only_its_own_side() {
+    let texture = |id: &str, slot: &str| {
+        serde_json::json!({"id":id,"position":[0,0],
+            "kind":{"type":"sample_texture","slot":slot,"channel":"color"}})
+    };
+    let graph: rot_scene::MaterialGraph = serde_json::from_value(serde_json::json!({"nodes":[
+        texture("a", "a"),
+        texture("b", "b"),
+        {"id":"tint","position":[0,0],"kind":{"type":"shared_value","name":"sun_tint","value_type":"color"}},
+        {"id":"wet","position":[0,0],"kind":{"type":"multiply","a":"a","b":"tint"}},
+        {"id":"which","position":[0,0],"kind":{"type":"switch","name":"moss","default":true,"on":"wet","off":"b"}},
+        {"id":"out","position":[0,0],"kind":{"type":"output","color":"which"}},
+    ]}))
+    .unwrap();
+    let source = graph.emit_wgsl().unwrap();
+    let on = emitted(&resolved(&source, &[]));
+    let off = emitted(&resolved(&source, &[("moss", false)]));
+    for (text, there, gone) in [
+        (&on, "texture_a", "texture_b"),
+        (&off, "texture_b", "texture_a"),
+    ] {
+        assert!(text.contains(there) && !text.contains(gone), "{text}");
+        assert!(!text.contains("if"), "{text}");
+    }
+    assert!(on.contains("rot_shared") && !off.contains("rot_shared"));
+}

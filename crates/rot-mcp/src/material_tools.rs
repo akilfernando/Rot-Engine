@@ -139,6 +139,17 @@ fn graph_schema() -> Value {
                 fielded("power", &[("exponent", "Above 0. A negative value is read as 0.")]),
                 fielded("clamp", &[("min", "Lowest result; not above max."), ("max", "Highest result.")]),
                 fielded("smoothstep", &[("edge0", "Where the result is 0."), ("edge1", "Where the result is 1; differs from edge0, and below it fades out.")]),
+                super::object_schema(json!({
+                    "type":{"const":"shared_value"},
+                    "name":{"type":"string","description":"A Shader Value of the project."},
+                    "value_type":{"enum":["float","color"],"description":"float reads a Number; color reads a Color or a Vector 3."}
+                }),vec!["type","name","value_type"]),
+                super::object_schema(json!({
+                    "type":{"const":"switch"},
+                    "name":{"type":"string","description":"The switch each material sets in shader_switches. Nodes with one name are one switch; at most 4 names."},
+                    "default":{"type":"boolean","description":"Used by a material that does not set it."},
+                    "on":input.clone(),"off":input.clone()
+                }),vec!["type","name","default"]),
                 kind("step", &["edge","value"]),kind("mix", &["a","b","weight"]),
                 kind("output", &["color","emission","roughness","metallic","normal","opacity","vertex_offset"]),
                 super::object_schema(json!({
@@ -177,7 +188,7 @@ fn graph_schema() -> Value {
         vec!["nodes"],
     );
     graph["type"] = json!(["object", "null"]);
-    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Subtract, Multiply, Divide, One Minus and Clamp take two Floats or two Colors and output the same type; Divide by 0 gives 0. Fract, Sine (in turns: 1 is a full cycle, result -1..1), Power, Smoothstep, Step and Mix weight take Float. world_x/y/z output the world position in metres; time is seconds of Play. Mix A/B and Output color, emission and normal take Color; Output roughness, metallic and opacity take Float. Output color is required; an omitted emission, roughness, metallic, normal or opacity keeps the material's own value. Output normal is a tangent-space normal 0..1 per axis as a normal map texel (x toward +U, y toward V 0, 0.5,0.5,1 is flat) applied with the mesh tangent; its chain cannot use base_color. opacity fades alpha_mode blend and, with alpha_mode mask, cuts holes where it is below alpha_cutoff, in the surface and its shadow; opaque ignores it. Optional Output vertex_offset takes a Color read as X, Y, Z metres each vertex moves in world space (each axis held within 1 m; the shadow moves too); its chain cannot use base_color, sample_texture, fresnel or normal_from_height. fresnel outputs a Float: 0 facing the camera, 1 edge-on, raised to its Float power input (default_power when unconnected). sample_texture reads shader_textures slot a (texture_a) or b; channel color is a Color, r/g/b/a a Float; unconnected u/v use the mesh UV. gradient_noise (smooth, 0..1) and voronoi (distance to the nearest scattered point, 0..1) output a Float at (u, v) times scale; unconnected u/v use the mesh UV. normal_from_height outputs the normal Color for Output normal from the slopes of its Float height, read again a small step along +U and +V, times strength (default_strength when unconnected); its height cannot use another normal_from_height. function places a Material Function file by ID: its inputs map each of the file's input names to a node, its output is the file's output type, and the editor fills in its stored copy. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
+    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Subtract, Multiply, Divide, One Minus, Clamp and Switch take two Floats or two Colors and output the same type; Divide by 0 gives 0. Fract, Sine (in turns: 1 is a full cycle, result -1..1), Power, Smoothstep, Step and Mix weight take Float. world_x/y/z output the world position in metres; time is seconds of Play. Mix A/B and Output color, emission and normal take Color; Output roughness, metallic and opacity take Float. Output color is required; an omitted emission, roughness, metallic, normal or opacity keeps the material's own value. Output normal is a tangent-space normal 0..1 per axis as a normal map texel (x toward +U, y toward V 0, 0.5,0.5,1 is flat) applied with the mesh tangent; its chain cannot use base_color. opacity fades alpha_mode blend and, with alpha_mode mask, cuts holes where it is below alpha_cutoff, in the surface and its shadow; opaque ignores it. Optional Output vertex_offset takes a Color read as X, Y, Z metres each vertex moves in world space (each axis held within 1 m; the shadow moves too); its chain cannot use base_color, sample_texture, fresnel or normal_from_height. fresnel outputs a Float: 0 facing the camera, 1 edge-on, raised to its Float power input (default_power when unconnected). sample_texture reads shader_textures slot a (texture_a) or b; channel color is a Color, r/g/b/a a Float; unconnected u/v use the mesh UV. gradient_noise (smooth, 0..1) and voronoi (distance to the nearest scattered point, 0..1) output a Float at (u, v) times scale; unconnected u/v use the mesh UV. normal_from_height outputs the normal Color for Output normal from the slopes of its Float height, read again a small step along +U and +V, times strength (default_strength when unconnected); its height cannot use another normal_from_height. shared_value outputs a project Shader Value (project_shader_values_set). switch outputs on or off by the material's shader_switches; what only the other input reads is not compiled. function places a Material Function file by ID: its inputs map each of the file's input names to a node, its output is the file's output type, and the editor fills in its stored copy. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
     graph
 }
 
@@ -685,8 +696,9 @@ mod tests {
             .as_array()
             .unwrap();
         // The 13 earlier kinds, ten maths and world-position kinds, Fresnel,
-        // Function, the two noise kinds and Normal From Height.
-        assert_eq!(kinds.len(), 28);
+        // Function, the two noise kinds, Normal From Height, Shared Value
+        // and Switch.
+        assert_eq!(kinds.len(), 30);
         let kind = |name: &str| {
             kinds
                 .iter()

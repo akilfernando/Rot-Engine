@@ -374,6 +374,8 @@ pub const TERRAIN_LAYER_TILING_RANGE: std::ops::RangeInclusive<f32> = 0.05..=64.
 pub const TERRAIN_LAYER_NORMAL_STRENGTH_RANGE: std::ops::RangeInclusive<f32> = 0.0..=2.0;
 /// Textures a surface shader reads by its own names.
 pub const MAX_SHADER_TEXTURES: usize = 2;
+/// Switches one material shader may declare.
+pub const MAX_SHADER_SWITCHES: usize = 4;
 /// The functions a surface shader calls to read them, in slot order.
 pub const SHADER_TEXTURE_NAMES: [&str; MAX_SHADER_TEXTURES] = ["texture_a", "texture_b"];
 

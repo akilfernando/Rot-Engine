@@ -20,8 +20,7 @@ use wgpu::naga::{
 
 use crate::screen_color::skip_trivia;
 
-/// Switches one material shader may declare.
-pub const MAX_SHADER_SWITCHES: usize = 4;
+pub use rot_scene::MAX_SHADER_SWITCHES;
 /// What begins the closing comment. Authored text holds no such comment.
 const MARK: &str = "\n//\u{1}rot";
 /// The uniform a material that reads a Shader Value declares.

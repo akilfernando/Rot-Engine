@@ -1421,12 +1421,30 @@ mod tests {
             .collect();
         assert_eq!(
             sources.len(),
-            7,
-            "five crates, the ball and the flag are shaded"
+            9,
+            "five crates, the ball, the flag and two rocks are shaded"
         );
-        for source in &sources {
-            validate_surface_shader(source).unwrap();
+        use rot_scene::shader_values::{ShaderValue, ShaderValueKind, ShaderValues};
+        // The rocks read the sample project's one Shader Value.
+        let shared = ShaderValues::new(&[ShaderValue {
+            name: "wetness".into(),
+            kind: ShaderValueKind::Number,
+            default: [0.0; 4],
+        }]);
+        let compiled = |id: &str| {
+            shader_variant::resolve_material_shader(&scene.materials[id], Some(&shared)).unwrap()
+        };
+        for id in scene.materials.keys() {
+            if scene.materials[id].surface_shader.is_some() {
+                validate_surface_shader(&compiled(id)).unwrap();
+            }
         }
+        // They share one shader; the clean one has no moss in it.
+        let [mossy, clean] = ["mossy-rock-paint", "clean-rock-paint"].map(|id| {
+            assert!(shader_variant::reads_shared(&compiled(id)), "{id}");
+            checked(&compiled(id)).unwrap().functions
+        });
+        assert!(mossy.contains("cell_noise(") && !clean.contains("cell_noise("));
         // The flag moves its vertices; nothing else does.
         let flag = &scene.materials["flag-paint"];
         assert_eq!(
