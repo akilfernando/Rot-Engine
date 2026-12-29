@@ -189,8 +189,8 @@ Lighting and shadows,Bake local reflections for a room,Reflection Probe,Sphere R
 Lighting and shadows,Give moving objects the light of the room around them,Light Probe Group,Volumetric Lightmap,common,done,Single probes and a baked Light Probe Volume grid blending eight probes an object; one bounce (P5B-113 229)
 Lighting and shadows,Bake lighting into static scenery,Progressive Lightmapper,Lightmass,common,done,Per-texel lightmaps on flat faces of Static meshes; sky and one bounce; round meshes stay per vertex (P5B-247)
 Lighting and shadows,Get real-time bounced light,Realtime Global Illumination,Lumen,advanced,none,
-Lighting and shadows,Light from a rectangle or disc,Area Light,Rect Light,advanced,none,P5B-280 planned
-Lighting and shadows,Project a pattern through a light,Light Cookie,Light Function,advanced,none,P5B-280 planned
+Lighting and shadows,Light from a rectangle or disc,Area Light,Rect Light,advanced,done,Area Light as rectangle or disc; also baked; its shadow does not widen with distance (P5B-280)
+Lighting and shadows,Project a pattern through a light,Light Cookie,Light Function,advanced,done,Cookie on Spot and Directional Lights; none on Point Lights and not from scripts (P5B-280)
 Lighting and shadows,Limit which objects a light affects,Rendering Layers,Lighting Channels,advanced,done,Affects Layers on a Light; its shadows follow and Lua can set it; bakes and fog ignore it (P5B-269)
 Lighting and shadows,Show light shafts in fog,Volumetric Fog (HDRP),Volumetric Fog,advanced,none,P5B-291 planned
 Post-processing,Add bloom around bright areas,Bloom,Bloom,common,done,guide/look.md

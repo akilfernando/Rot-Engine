@@ -63,6 +63,7 @@ fn fixture() -> Fixture {
                     shadow: Default::default(),
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         ),
         object("floor", None, 10.0, cube()),

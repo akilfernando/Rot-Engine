@@ -2082,6 +2082,7 @@ impl ComponentWorkspace {
                                     Action::CreateLight,
                                     Action::CreateDirectionalLight,
                                     Action::CreateSpotLight,
+                                    Action::CreateAreaLight,
                                 ] {
                                     if action_menu_item(ui, &self.workspace, action, !blocked) {
                                         child = Some((action, object.id.clone()));

@@ -995,7 +995,19 @@ pub(in crate::scene_editor) fn texture_field(
     assets: Option<&AssetStore>,
     mixed: bool,
 ) -> bool {
-    ui_kit::property_row_with_label(ui, Text::UiTexture.plain(), |ui, label| {
+    let words = (Text::UiTexture, Text::UiTextureHint);
+    texture_row(ui, texture, assets, mixed, words)
+}
+
+/// A Base Color texture picker with its own name and hint.
+pub(in crate::scene_editor) fn texture_row(
+    ui: &mut egui::Ui,
+    texture: &mut Option<String>,
+    assets: Option<&AssetStore>,
+    mixed: bool,
+    (name, hint): (Text, Text),
+) -> bool {
+    ui_kit::property_row_with_label(ui, name.plain(), |ui, label| {
         use super::{asset_panel::AssetDrag, component_declared_properties::ReferenceKind};
         let caption = texture
             .as_deref()
@@ -1051,7 +1063,7 @@ pub(in crate::scene_editor) fn texture_field(
             })
             .response
             .labelled_by(label)
-            .on_hover_text(Text::UiTextureHint.plain());
+            .on_hover_text(hint.plain());
         focus.restore(ui, &response, chosen);
         if let Some(drag) = response.dnd_hover_payload::<AssetDrag>() {
             if let Some(id) = drag
@@ -1069,7 +1081,7 @@ pub(in crate::scene_editor) fn texture_field(
             }
         }
         if chosen {
-            component_field::note(ui, Text::UiTexture);
+            component_field::note(ui, name);
         }
         chosen
     })

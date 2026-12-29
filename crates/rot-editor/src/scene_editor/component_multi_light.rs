@@ -1,9 +1,99 @@
 use super::{component_field, egui, ui_kit, Field, Number, SceneError, Text};
-use rot_scene::LightKind;
+use rot_scene::{AreaShape, LightKind, AREA_RADIUS, AREA_SIZE};
 
 struct Cone {
     inner: Number,
     outer: Number,
+}
+
+/// The sizes the selected Area Lights share: a rectangle's, a disc's, or
+/// neither when the shapes differ.
+struct Area {
+    rectangle: Option<[Number; 2]>,
+    disc: Option<Number>,
+    two_sided: Field<bool>,
+}
+
+impl Area {
+    fn new(shape: &AreaShape, two_sided: bool) -> Self {
+        let size = |value: f32, (low, high): (f32, f32)| Number::new(value).within(low..=high);
+        let (rectangle, disc) = match *shape {
+            AreaShape::Rectangle { width, height } => (
+                Some([size(width, AREA_SIZE), size(height, AREA_SIZE)]),
+                None,
+            ),
+            AreaShape::Disc { radius } => (None, Some(size(radius, AREA_RADIUS))),
+        };
+        Self {
+            rectangle,
+            disc,
+            two_sided: Field::new(two_sided),
+        }
+    }
+
+    fn observe(&mut self, shape: &AreaShape, two_sided: bool) {
+        self.two_sided.observe(&two_sided);
+        match *shape {
+            AreaShape::Rectangle { width, height } => {
+                self.disc = None;
+                if let Some([wide, high]) = &mut self.rectangle {
+                    wide.observe(width);
+                    high.observe(height);
+                }
+            }
+            AreaShape::Disc { radius } => {
+                self.rectangle = None;
+                if let Some(disc) = &mut self.disc {
+                    disc.observe(radius);
+                }
+            }
+        }
+    }
+
+    fn dirty(&self) -> bool {
+        self.two_sided.edit.is_some()
+            || self.disc.as_ref().is_some_and(Number::dirty)
+            || self.rectangle.iter().flatten().any(Number::dirty)
+    }
+
+    fn show(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut submit = false;
+        if let Some([width, height]) = &mut self.rectangle {
+            submit |= number(ui, Text::UiWidth, width);
+            submit |= number(ui, Text::UiHeight, height);
+        }
+        if let Some(radius) = &mut self.disc {
+            submit |= number(ui, Text::ComponentRadius, radius);
+        }
+        let sides = self
+            .two_sided
+            .checkbox(ui, Text::AreaTwoSided.plain())
+            .on_hover_text(Text::AreaTwoSidedTip.plain());
+        #[cfg(test)]
+        component_field::remember_test_field(ui, Text::AreaTwoSided, sides.id);
+        if sides.changed() {
+            component_field::note(ui, Text::AreaTwoSided);
+        }
+        submit
+    }
+
+    fn write(&self, shape: &mut AreaShape, two_sided: &mut bool) -> Result<(), SceneError> {
+        self.two_sided.write(two_sided);
+        match shape {
+            AreaShape::Rectangle { width, height } => {
+                if let Some([wide, high]) = &self.rectangle {
+                    *width = wide.write(*width, Text::UiWidth)?;
+                    *height = high.write(*height, Text::UiHeight)?;
+                }
+            }
+            AreaShape::Disc { radius } => {
+                if let Some(disc) = &self.disc {
+                    *radius = disc.write(*radius, Text::ComponentRadius)?;
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(super) struct Fields {
@@ -11,6 +101,7 @@ pub(super) struct Fields {
     intensity: Number,
     range: Number,
     cone: Option<Cone>,
+    area: Option<Area>,
     shadows: Field<bool>,
     depth_bias: Number,
     normal_offset: Number,
@@ -18,8 +109,16 @@ pub(super) struct Fields {
 
 impl Fields {
     pub(super) fn new(color: [f32; 3], intensity: f32, kind: &LightKind) -> Option<Self> {
+        let area = match kind {
+            LightKind::Area {
+                shape, two_sided, ..
+            } => Some(Area::new(shape, *two_sided)),
+            _ => None,
+        };
         let (range, shadow, cone) = match kind {
-            LightKind::Point { range, shadow } => (range, shadow, None),
+            LightKind::Point { range, shadow } | LightKind::Area { range, shadow, .. } => {
+                (range, shadow, None)
+            }
             LightKind::Spot {
                 range,
                 inner_degrees,
@@ -40,6 +139,7 @@ impl Fields {
             intensity: Number::new(intensity).within(0.0..=16.0),
             range: Number::new(*range).within(0.1..=10_000.0),
             cone,
+            area,
             shadows: Field::new(shadow.enabled),
             depth_bias: Number::new(shadow.depth_bias_texels).within(0.0..=4.0),
             normal_offset: Number::new(shadow.normal_bias_texels).within(0.0..=4.0),
@@ -49,6 +149,17 @@ impl Fields {
     pub(super) fn observe(&mut self, color: [f32; 3], intensity: f32, kind: &LightKind) {
         let (range, shadow) = match kind {
             LightKind::Point { range, shadow } => (range, shadow),
+            LightKind::Area {
+                shape,
+                range,
+                two_sided,
+                shadow,
+            } => {
+                if let Some(area) = &mut self.area {
+                    area.observe(shape, *two_sided);
+                }
+                (range, shadow)
+            }
             LightKind::Spot {
                 range,
                 inner_degrees,
@@ -79,6 +190,7 @@ impl Fields {
                 .cone
                 .as_ref()
                 .is_some_and(|cone| cone.inner.dirty() || cone.outer.dirty())
+            || self.area.as_ref().is_some_and(Area::dirty)
             || self.shadows.edit.is_some()
             || self.depth_bias.dirty()
             || self.normal_offset.dirty()
@@ -102,6 +214,9 @@ impl Fields {
             }
         });
         let mut submit = number(ui, Text::Intensity, &mut self.intensity);
+        if let Some(area) = &mut self.area {
+            submit |= area.show(ui);
+        }
         submit |= number(ui, Text::Range, &mut self.range);
         if let Some(cone) = &mut self.cone {
             submit |= number(ui, Text::SpotInnerAngle, &mut cone.inner);
@@ -143,6 +258,17 @@ impl Fields {
     ) -> Result<(), SceneError> {
         let (range, shadow) = match kind {
             LightKind::Point { range, shadow } => (range, shadow),
+            LightKind::Area {
+                shape,
+                range,
+                two_sided,
+                shadow,
+            } => {
+                if let Some(area) = &self.area {
+                    area.write(shape, two_sided)?;
+                }
+                (range, shadow)
+            }
             LightKind::Spot {
                 range,
                 inner_degrees,

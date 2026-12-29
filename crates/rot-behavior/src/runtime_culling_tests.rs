@@ -146,6 +146,7 @@ fn lit_scene(layers: u32) -> ComponentScene {
             intensity: light.intensity,
             kind: light.kind,
             affects_layers: layers,
+            cookie: None,
         },
     }];
     scene.objects.push(lamp);
@@ -228,6 +229,7 @@ fn a_script_sets_affects_layers_by_name_or_mask_and_reads_them_back() {
             component.kind,
             Component::Light {
                 affects_layers: 1,
+                cookie: None,
                 ..
             }
         )));

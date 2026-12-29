@@ -29,6 +29,7 @@ enum Slot {
     Sprite,
     Tilemap,
     Decal,
+    LightCookie,
 }
 
 impl Slot {
@@ -48,6 +49,7 @@ impl Slot {
             Self::Sprite => "sprite_renderer",
             Self::Tilemap => "tilemap",
             Self::Decal => "decal",
+            Self::LightCookie => "light_cookie",
         }
     }
 
@@ -66,6 +68,7 @@ impl Slot {
             Self::Sprite => Text::SpriteRenderer.plain(),
             Self::Tilemap => Text::Tilemap.plain(),
             Self::Decal => Text::Decal.plain(),
+            Self::LightCookie => Text::LightCookie.plain(),
         }
     }
 }
@@ -246,6 +249,10 @@ impl TextureUses {
                     Component::Decal(decal) if decal.texture.as_deref() == Some(asset_id) => {
                         Slot::Decal
                     }
+                    Component::Light {
+                        cookie: Some(cookie),
+                        ..
+                    } if cookie.texture == asset_id => Slot::LightCookie,
                     _ => continue,
                 };
                 result.rows.push(Use {

@@ -2654,11 +2654,13 @@ struct LightSlot {
     authored_enabled: bool,
     authored_intensity: f32,
     authored_color: [f32; 3],
-    /// A point or spot light's range; none on a directional light.
+    /// Any light's range but a directional one's.
     authored_range: Option<f32>,
     /// A spot light's outer half-angle.
     authored_spot_angle: Option<f32>,
     authored_affects_layers: u32,
+    /// An area light's shape.
+    authored_shape: Option<rot_scene::AreaShape>,
 }
 
 #[derive(Debug)]
@@ -2830,6 +2832,8 @@ impl ObjectLookup {
                         intensity,
                         kind,
                         affects_layers,
+                        // A script cannot change the picture.
+                        cookie: _,
                     } => {
                         first_light_indices.entry(index).or_insert(lights.len());
                         light_indices.insert(component.id.clone(), lights.len());
@@ -2843,13 +2847,22 @@ impl ObjectLookup {
                             authored_range: match kind {
                                 rot_scene::LightKind::Directional { .. } => None,
                                 rot_scene::LightKind::Point { range, .. }
-                                | rot_scene::LightKind::Spot { range, .. } => Some(*range),
+                                | rot_scene::LightKind::Spot { range, .. }
+                                | rot_scene::LightKind::Area { range, .. } => Some(*range),
                             },
                             authored_spot_angle: match kind {
                                 rot_scene::LightKind::Spot { outer_degrees, .. } => {
                                     Some(*outer_degrees)
                                 }
-                                _ => None,
+                                rot_scene::LightKind::Directional { .. }
+                                | rot_scene::LightKind::Point { .. }
+                                | rot_scene::LightKind::Area { .. } => None,
+                            },
+                            authored_shape: match kind {
+                                rot_scene::LightKind::Area { shape, .. } => Some(*shape),
+                                rot_scene::LightKind::Directional { .. }
+                                | rot_scene::LightKind::Point { .. }
+                                | rot_scene::LightKind::Spot { .. } => None,
                             },
                         });
                     }
@@ -4649,6 +4662,9 @@ mod source_audio;
 #[path = "lua_menu.rs"]
 mod menu;
 
+#[path = "lua_area_light.rs"]
+mod area_light;
+
 #[path = "lua_game_ui.rs"]
 mod game_ui;
 
@@ -4726,10 +4742,12 @@ impl UserData for LightHandle {
                     .unwrap_or(light.authored_affects_layers)
             }))
         });
+        area_light::add_fields(fields);
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         component_edits::add_remove(methods);
+        area_light::add_methods(methods);
         methods.add_method("set_intensity", |lua, handle, value: Value| {
             let snapshot = current_callback(lua)?;
             handle.index_in(&snapshot)?.ok_or_else(|| {
@@ -4775,7 +4793,7 @@ impl UserData for LightHandle {
             })?;
             if snapshot.lookup.lights[index].authored_range.is_none() {
                 return Err(mlua::Error::runtime(
-                    "set_range requires a point or spot Light",
+                    "set_range requires a point, spot or area Light",
                 ));
             }
             let (low, high) = rot_scene::LIGHT_RANGE;

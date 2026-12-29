@@ -154,6 +154,7 @@ fn yard() -> Input {
     );
     wall.receives = true;
     Input {
+        cookies: Default::default(),
         surfaces: vec![floor, slab, wall],
         lights: vec![Light::Directional {
             // Low from -X: it lights the wall's west face.
@@ -162,6 +163,46 @@ fn yard() -> Input {
         }],
         sky: Some(sky()),
     }
+}
+
+/// The wall's bounce on the floor comes from the sun alone: a black picture
+/// takes it away, a white one changes nothing and a red one colours it.
+#[test]
+fn a_suns_cookie_colours_the_bounce_it_bakes() {
+    let mut input = yard();
+    input.sky = None;
+    let sum = |input: &Input| {
+        bake(input, 1)
+            .values
+            .iter()
+            .fold(Vec3::ZERO, |sum, value| sum + Vec3::from_array(*value))
+    };
+    let whole = sum(&input);
+    assert!(whole.x > 0.0);
+    let mut through = |color: [f32; 3]| {
+        let picture = crate::bake_cookie::Picture {
+            width: 1,
+            height: 1,
+            texels: vec![color.into()],
+        };
+        input.cookies = std::iter::once((
+            0,
+            crate::bake_cookie::Cookie {
+                right: Vec3::X,
+                up: Vec3::Y,
+                origin: Vec3::ZERO,
+                scale: 1.0,
+                spot: false,
+                picture: std::sync::Arc::new(picture),
+            },
+        ))
+        .collect();
+        sum(&input)
+    };
+    assert_eq!(through([1.0; 3]), whole);
+    assert_eq!(through([0.0; 3]), Vec3::ZERO);
+    let red = through([1.0, 0.0, 0.0]);
+    assert!((red.x - whole.x).abs() < 1e-4 * whole.x && red.y == 0.0);
 }
 
 #[test]
@@ -191,6 +232,7 @@ fn baked_lighting_is_byte_identical_for_repeats_and_any_thread_count() {
 fn baked_lighting_of_an_open_upward_vertex_matches_the_sky() {
     let sky = sky();
     let input = Input {
+        cookies: Default::default(),
         surfaces: vec![panel(Vec3::ZERO, 2.0, 1, Vec3::Y, Vec3::ONE)],
         lights: Vec::new(),
         sky: Some(sky),
@@ -252,6 +294,7 @@ fn baked_lighting_moves_a_vertex_buried_in_a_wall_out() {
         Vec3::splat(0.6),
     );
     let input = Input {
+        cookies: Default::default(),
         surfaces: vec![floor, wall],
         lights: Vec::new(),
         sky: Some(sky()),
@@ -287,6 +330,7 @@ fn baked_lighting_takes_emission_and_lights_from_hits() {
     ceiling.emission = Vec3::new(1.0, 0.45, 0.08);
     ceiling.receives = false;
     let input = Input {
+        cookies: Default::default(),
         surfaces: vec![floor, ceiling],
         lights: Vec::new(),
         sky: None,
@@ -302,6 +346,7 @@ fn baked_lighting_takes_emission_and_lights_from_hits() {
 #[test]
 fn a_point_inside_a_closed_block_is_buried_and_one_beside_it_is_not() {
     let input = Input {
+        cookies: Default::default(),
         surfaces: vec![block(Vec3::splat(-1.0), Vec3::splat(1.0), Vec3::ONE)],
         lights: Vec::new(),
         sky: None,
@@ -354,6 +399,7 @@ fn ledge() -> (Input, Vec<Option<Layout>>) {
     );
     let layout = crate::lightmap_layout::layout(&mesh_of(&floor), [8.0; 3]).unwrap();
     let input = Input {
+        cookies: Default::default(),
         surfaces: vec![floor, slab],
         lights: Vec::new(),
         sky: Some(sky()),

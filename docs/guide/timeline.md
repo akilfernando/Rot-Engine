@@ -259,7 +259,7 @@ while the Timeline's object is locked. Edits from an AI app never record.
 
 A property track keys one value of one component. Every number, whole
 number, toggle and colour a script can set can be keyed, such as a
-light's intensity, colour, range or spot angle, a camera's field of view,
+light's intensity, colour, range, spot angle or area size, a camera's field of view,
 clip planes or orthographic size, a sound's volume, a sprite's frame, or
 a Game UI element's colour, opacity, position or size, one number at a
 time. The [Visual Script guide](visual-scripts.md) lists them all; its

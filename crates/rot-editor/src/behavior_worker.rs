@@ -6381,6 +6381,7 @@ mod tests {
                     intensity: 1.0,
                     kind: Light::point(None).kind,
                     affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                    cookie: None,
                 },
             }],
         };

@@ -136,6 +136,8 @@ pub(super) struct ClusterGpu {
     compute_bind: wgpu::BindGroup,
     current_params: ClusterParams,
     current_lights: Vec<LocalLightGpu>,
+    /// The shapes in the buffer and the row of the first.
+    current_shapes: (usize, Vec<LocalLightGpu>),
     cull_dispatches: u64,
     last_dispatched_empty: bool,
 }
@@ -217,7 +219,9 @@ impl ClusterGpu {
         });
         let lights_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("clustered local lights"),
-            size: (MAX_GPU_LOCAL_LIGHTS * size_of::<LocalLightGpu>()) as u64,
+            // A light may have a row for its shape or cookie after the
+            // lights, and so may the sun.
+            size: ((2 * MAX_GPU_LOCAL_LIGHTS + 1) * size_of::<LocalLightGpu>()) as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -264,6 +268,7 @@ impl ClusterGpu {
             compute_bind,
             current_params: initial_params,
             current_lights: Vec::new(),
+            current_shapes: Default::default(),
             cull_dispatches: 0,
             last_dispatched_empty: true,
         }
@@ -275,6 +280,31 @@ impl ClusterGpu {
             CLUSTER_Y.div_ceil(4),
             CLUSTER_Z.div_ceil(4),
         ]
+    }
+
+    /// Write the shapes of the view's lights after its `local_lights`, and
+    /// whether any changed.
+    pub fn prepare_shapes(
+        &mut self,
+        queue: &wgpu::Queue,
+        local_lights: usize,
+        shapes: &[LocalLightGpu],
+    ) -> bool {
+        let first = local_lights.min(MAX_GPU_LOCAL_LIGHTS);
+        let shapes = &shapes[..shapes.len().min(MAX_GPU_LOCAL_LIGHTS + 1)];
+        if self.current_shapes.1 == shapes && (shapes.is_empty() || self.current_shapes.0 == first)
+        {
+            return false;
+        }
+        if !shapes.is_empty() {
+            queue.write_buffer(
+                &self.lights_buffer,
+                (first * size_of::<LocalLightGpu>()) as u64,
+                bytemuck::cast_slice(shapes),
+            );
+        }
+        self.current_shapes = (first, shapes.to_vec());
+        true
     }
 
     pub fn prepare(

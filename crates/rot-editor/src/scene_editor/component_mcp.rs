@@ -2476,6 +2476,27 @@ impl ComponentWorkspace {
                     }
                 );
             }
+            if let Component::Light {
+                kind: rot_scene::LightKind::Area { range, .. },
+                ..
+            } = component.kind
+            {
+                response["area_world"] =
+                    self.spot_origin(row)
+                        .map_or(json!({"status":"unavailable"}), |origin| {
+                            let turn = self
+                                .session
+                                .scene()
+                                .world_rotation(row, &self.parents)
+                                .normalize();
+                            json!({"status":"resolved","origin":origin.to_array(),
+                            "forward":(turn * -glam::DVec3::Z).to_array(),
+                            "right":(turn * glam::DVec3::X).to_array(),
+                            "up":(turn * glam::DVec3::Y).to_array(),
+                            "range":range,
+                            "pose_source":"authored_world_pivot_and_rotation_chain"})
+                        });
+            }
             if matches!(
                 component.kind,
                 Component::Light {
@@ -2931,6 +2952,7 @@ impl ComponentWorkspace {
                     &changed[index],
                     fields,
                 );
+                let kept_cookie = super::component_light_cookie::to_keep(&changed[index], fields);
                 let kept_look =
                     super::component_post_volume::camera_post_to_keep(&changed[index], fields);
                 let kept_culling =
@@ -2952,6 +2974,9 @@ impl ComponentWorkspace {
                         &mut changed[index],
                         kept,
                     );
+                }
+                if let Some(kept) = kept_cookie {
+                    super::component_light_cookie::keep(&mut changed[index], kept);
                 }
                 if let Some((id, post)) = kept_look {
                     super::component_post_volume::keep_camera_post(&mut changed[index], &id, post);
@@ -3296,6 +3321,10 @@ fn component_texture(component: &ComponentInstance) -> Option<&str> {
         Component::SpriteRenderer(sprite) => sprite.texture.as_deref(),
         Component::Tilemap(tilemap) => tilemap.texture.as_deref(),
         Component::Decal(decal) => decal.texture.as_deref(),
+        Component::Light {
+            cookie: Some(cookie),
+            ..
+        } => Some(&cookie.texture),
         _ => None,
     }
 }

@@ -255,8 +255,8 @@ fn check_scene(objects: Vec<ObjectNode>) -> ComponentScene {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CarriedAssets {
     pub meshes: BTreeSet<String>,
-    /// Textures drawn as pictures by sprites, particles, decals, tilemaps
-    /// and Game UI images.
+    /// Textures drawn as pictures by sprites, particles, decals, tilemaps,
+    /// Game UI images and light cookies.
     pub pictures: BTreeSet<String>,
     /// Textures decals read as Normal Maps.
     pub normal_maps: BTreeSet<String>,
@@ -285,6 +285,13 @@ impl CarriedAssets {
                 }
                 carried.materials.extend(material.clone());
             }
+            if let Component::Light {
+                cookie: Some(cookie),
+                ..
+            } = &component.kind
+            {
+                carried.pictures.insert(cookie.texture.clone());
+            }
             let picture = match &component.kind {
                 Component::UiImage(image) => &image.texture,
                 Component::ParticleSystem(system) => &system.texture,
@@ -310,8 +317,8 @@ impl CarriedAssets {
                 .filter(|id| !self.pictures.contains(*id))
                 .map(|id| {
                     format!(
-                        "texture \"{id}\" is not loaded: no sprite, particle, decal, tilemap or \
-                         UI image in this scene or its prefabs shows it"
+                        "texture \"{id}\" is not loaded: no sprite, particle, decal, tilemap, \
+                         light or UI image in this scene or its prefabs shows it"
                     )
                 })
         };
@@ -330,6 +337,10 @@ impl CarriedAssets {
                 }),
             Component::SpriteRenderer(sprite) => picture(&sprite.texture),
             Component::ParticleSystem(system) => picture(&system.texture),
+            Component::Light {
+                cookie: Some(cookie),
+                ..
+            } => picture(&Some(cookie.texture.clone())),
             Component::Decal(decal) => picture(&decal.texture).or_else(|| {
                 decal
                     .normal_texture

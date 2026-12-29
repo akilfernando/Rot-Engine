@@ -271,6 +271,7 @@ pub(super) enum Action {
     EraseTiles,
     CreateDirectionalLight,
     CreateSpotLight,
+    CreateAreaLight,
     GameCamera,
     SetGameCameraFromView,
     GameUi,
@@ -358,7 +359,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 158 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 159 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -451,6 +452,7 @@ impl Action {
         Self::EraseTiles,
         Self::CreateDirectionalLight,
         Self::CreateSpotLight,
+        Self::CreateAreaLight,
         Self::GameCamera,
         Self::SetGameCameraFromView,
         Self::GameUi,
@@ -619,6 +621,7 @@ impl Action {
             Self::EraseTiles => Text::TilemapErase.plain(),
             Self::CreateDirectionalLight => Text::LabelCreateDirectionalLight.plain(),
             Self::CreateSpotLight => Text::LabelCreateSpotLight.plain(),
+            Self::CreateAreaLight => Text::LabelCreateAreaLight.plain(),
             Self::GameCamera => Text::LabelGameCamera.plain(),
             Self::SetGameCameraFromView => Text::SetGameCameraFromView.plain(),
             Self::GameUi => Text::LabelGameUi.plain(),
@@ -787,6 +790,7 @@ impl Action {
             Self::EraseTiles => "Toggle the tile eraser for the selected tilemap",
             Self::CreateDirectionalLight => "Create directional light",
             Self::CreateSpotLight => "Create spot light",
+            Self::CreateAreaLight => "Create area light",
             Self::GameCamera => "Game camera",
             Self::SetGameCameraFromView => "Set Game Camera from View",
             Self::GameUi => "Game UI",
@@ -997,12 +1001,14 @@ pub(super) enum SceneIcon {
     SpotLight,
     DirectionalLight,
     AudioSource,
+    AreaLight,
 }
 impl SceneIcon {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Camera,
         Self::PointLight,
         Self::SpotLight,
+        Self::AreaLight,
         Self::DirectionalLight,
         Self::AudioSource,
     ];
@@ -1012,6 +1018,7 @@ impl SceneIcon {
             Self::Camera => "camera",
             Self::PointLight => "point_light",
             Self::SpotLight => "spot_light",
+            Self::AreaLight => "area_light",
             Self::DirectionalLight => "directional_light",
             Self::AudioSource => "audio_source",
         }
@@ -1021,6 +1028,7 @@ impl SceneIcon {
             Self::Camera => Text::ComponentCamera,
             Self::PointLight => Text::LabelCreateLight,
             Self::SpotLight => Text::LabelCreateSpotLight,
+            Self::AreaLight => Text::LabelCreateAreaLight,
             Self::DirectionalLight => Text::LabelCreateDirectionalLight,
             Self::AudioSource => Text::AudioSource,
         }
@@ -1039,7 +1047,7 @@ impl Default for SceneIcons {
     }
 }
 impl SceneIcons {
-    pub const ALL: Self = Self(0b1_1111);
+    pub const ALL: Self = Self(0b11_1111);
     pub const NONE: Self = Self(0);
     pub fn shows(self, kind: SceneIcon) -> bool {
         self.0 & kind.bit() != 0
@@ -1286,6 +1294,7 @@ impl Default for Preferences {
                         Action::CreateUiDropdown,
                         Action::CreateDirectionalLight,
                         Action::CreateSpotLight,
+                        Action::CreateAreaLight,
                         Action::GameCamera,
                         Action::SetGameCameraFromView,
                         Action::GameUi,

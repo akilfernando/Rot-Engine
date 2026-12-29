@@ -227,8 +227,9 @@ def export(root: Path, output: Path, normalize_lock: bool = True, app: str = "mo
             put(stage, relative + "/Cargo.toml", read_regular(root, relative + "/Cargo.toml"))
             copy_tree(root, relative + "/src", stage, {".rs", ".wgsl"})
             if name == "rot-render":
-                icon = relative + "/assets/rot-mushroom-128.png"
-                put(stage, icon, read_regular(root, icon))
+                for asset in ("rot-mushroom-128.png", "area-light-table.bin"):
+                    asset = relative + "/assets/" + asset
+                    put(stage, asset, read_regular(root, asset))
             if (root / relative / "templates").is_dir():
                 copy_tree(root, relative + "/templates", stage, {".lua"})
             if (root / relative / "tests").is_dir():

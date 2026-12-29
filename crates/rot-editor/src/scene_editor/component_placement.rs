@@ -82,6 +82,7 @@ mod tests {
         for action in [
             Action::CreateLight,
             Action::CreateSpotLight,
+            Action::CreateAreaLight,
             Action::CreateDirectionalLight,
             Action::CreateEmpty,
             Action::CreateCube,

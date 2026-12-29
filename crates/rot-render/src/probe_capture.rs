@@ -246,7 +246,8 @@ impl CaptureGpu {
             }
             // Static scenery with a loaded bake draws with baked lighting:
             // compile material shaders for that variant.
-            let variant = crate::LocalVariant::new(false, false, !packet.baked_lighting.is_empty());
+            let variant = crate::LocalVariant::new(false, false, !packet.baked_lighting.is_empty())
+                .with_light_shapes(packet.lighting.shapes.used);
             packet.prepare_surface_shaders(device, &mut self.shared, (1, variant));
             while self.shared.surface_banks.pending() {
                 job.check()?;

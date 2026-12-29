@@ -959,10 +959,10 @@ impl Scene {
         if self
             .lighting
             .lights()
-            .any(|(_, light)| matches!(light.kind, LightKind::Spot { .. }))
+            .any(|(_, light)| light.kind.is_turned() || light.cookie.is_some())
         {
             return Err(SceneError::Invalid(
-                "Spot Lights require a component scene".into(),
+                "Spot Lights, Area Lights and cookies require a component scene".into(),
             ));
         }
         self.display.validate()?;

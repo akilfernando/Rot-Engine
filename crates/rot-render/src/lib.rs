@@ -1,5 +1,7 @@
 //! Shared bounded 3D viewport. No application behavior or editor state lives here.
 mod asset_gpu;
+mod bake_area_light;
+pub mod bake_cookie;
 pub mod bake_inputs;
 pub mod bake_lighting;
 pub mod benchmark;
@@ -46,9 +48,11 @@ mod ibl_gpu;
 mod instancing;
 #[cfg(test)]
 mod khronos_probe;
+mod light_cookies;
 mod light_layers;
 pub mod light_probe_volume;
 mod light_probes;
+mod light_shapes;
 mod lighting_gpu;
 pub mod lightmap_layout;
 mod local_reflections;
@@ -248,32 +252,42 @@ pub(crate) struct LocalVariant {
     pub light_probes: bool,
     /// Static scenery's baked indirect light replaces the sky's.
     pub baked_lighting: bool,
+    /// Area Lights (`light_shapes`).
+    pub light_shapes: bool,
 }
 
 impl LocalVariant {
-    const ALL: [Self; 8] = [
-        Self::new(false, false, false),
-        Self::new(true, false, false),
-        Self::new(false, true, false),
-        Self::new(true, true, false),
-        Self::new(false, false, true),
-        Self::new(true, false, true),
-        Self::new(false, true, true),
-        Self::new(true, true, true),
-    ];
+    const COUNT: usize = 16;
+    const ALL: [Self; Self::COUNT] = {
+        let mut all = [Self::new(false, false, false); Self::COUNT];
+        let mut index = 0;
+        while index < Self::COUNT {
+            all[index] = Self::new(index & 1 != 0, index & 2 != 0, index & 4 != 0)
+                .with_light_shapes(index & 8 != 0);
+            index += 1;
+        }
+        all
+    };
 
     const fn new(reflections: bool, light_probes: bool, baked_lighting: bool) -> Self {
         Self {
             reflections,
             light_probes,
             baked_lighting,
+            light_shapes: false,
         }
+    }
+
+    const fn with_light_shapes(mut self, light_shapes: bool) -> Self {
+        self.light_shapes = light_shapes;
+        self
     }
 
     fn index(self) -> usize {
         usize::from(self.reflections)
             | usize::from(self.light_probes) << 1
             | usize::from(self.baked_lighting) << 2
+            | usize::from(self.light_shapes) << 3
     }
 
     pub(crate) fn is_plain(self) -> bool {
@@ -282,7 +296,8 @@ impl LocalVariant {
 }
 
 fn surface_shader_variant(variant: LocalVariant) -> &'static str {
-    static SOURCES: [std::sync::OnceLock<String>; 8] = [const { std::sync::OnceLock::new() }; 8];
+    static SOURCES: [std::sync::OnceLock<String>; LocalVariant::COUNT] =
+        [const { std::sync::OnceLock::new() }; LocalVariant::COUNT];
     if variant.is_plain() {
         return surface_shader();
     }
@@ -303,6 +318,9 @@ fn surface_shader_variant(variant: LocalVariant) -> &'static str {
         }
         if variant.baked_lighting {
             shader = with_baked_lighting(shader);
+        }
+        if variant.light_shapes {
+            shader = light_shapes::with_light_shapes(shader);
         }
         shader
     })
@@ -3894,7 +3912,7 @@ fn render_draw_scene_to(
         None => data.remove::<egui::Pos2>(box_id),
     });
     let start = Instant::now();
-    let (lighting, shadow, invalid_lighting) = pack_view_lighting(draw);
+    let (lighting, shadow, invalid_lighting) = pack_view_lighting(draw, textures);
     let shadow_enabled = shadow.is_some() || !lighting.local_shadow_casters.is_empty();
     // Volumes resolve for this view only; `draw` keeps the frame's own
     // settings so camera feeds resolve for their own cameras.
@@ -4155,15 +4173,19 @@ fn render_draw_scene_to(
     }
 }
 
-fn pack_view_lighting(draw: DrawScene<'_>) -> (PackedLighting, Option<rot_scene::SunShadow>, bool) {
+fn pack_view_lighting(
+    draw: DrawScene<'_>,
+    textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+) -> (PackedLighting, Option<rot_scene::SunShadow>, bool) {
     let scene = draw.scene;
-    let (lighting, invalid_lighting) = match PackedLighting::try_pack(
+    let (mut lighting, invalid_lighting) = match PackedLighting::try_pack(
         draw.prepared
             .map_or(&scene.lighting, rot_scene::HierarchyDraw::lighting),
     ) {
         Ok(packet) => (packet, false),
         Err(_) => (PackedLighting::authored_dark(), true),
     };
+    lighting.shapes.cookies.resolve(textures);
     let shadow = if invalid_lighting {
         None
     } else {
@@ -7393,6 +7415,7 @@ impl SceneCallback {
             reflections: view.ibl.local.enabled,
             light_probes: view.ibl.light.enabled,
             baked_lighting: view.ibl.static_light.enabled,
+            light_shapes: applied_hdr && self.lighting.shapes.used,
         };
         if !local_variant.is_plain() {
             r.ensure_local_pipelines(device, samples, local_variant);
@@ -7428,7 +7451,27 @@ impl SceneCallback {
             &self.lighting.uniform,
             debugger.as_mut(),
         );
-        if local_bind_changed || light_bind_changed || baked_bind_changed || sky_bind_changed {
+        let shapes = &self.lighting.shapes;
+        let pages = view.ibl.prepare_pages(
+            &mut r.ibl_shared,
+            device,
+            queue,
+            encoder,
+            local_variant
+                .light_shapes
+                .then_some(shapes.cookies.pictures()),
+        );
+        let rows = shapes.placed(&pages.pictures);
+        let shapes_changed =
+            view.cluster
+                .prepare_shapes(queue, self.lighting.local_lights.len(), &rows)
+                || pages.drawn;
+        if local_bind_changed
+            || light_bind_changed
+            || baked_bind_changed
+            || sky_bind_changed
+            || pages.binding
+        {
             view.lighting.rebuild_bind(device, &view.ibl, &view.cluster);
         }
         // Only the GPU camera and the particle camera take TAA's offset.
@@ -7449,7 +7492,8 @@ impl SceneCallback {
                         || display_changed
                         || local_bind_changed
                         || light_bind_changed
-                        || sky_bind_changed,
+                        || sky_bind_changed
+                        || shapes_changed,
                     live: self
                         .groups
                         .iter()
