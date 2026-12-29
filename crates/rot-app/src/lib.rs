@@ -27,6 +27,7 @@ mod game_ui_text;
 pub use game_ui_navigation::{GameUiInput, GameUiNavigation};
 mod host;
 pub mod hud;
+pub mod language_textures;
 pub mod memory_snapshot;
 mod net;
 pub mod profile_capture;
@@ -122,6 +123,8 @@ pub struct Content {
     scene: ContentScene,
     meshes: MeshMap,
     textures: TextureMap,
+    /// `textures` as the draw frame's language draws them.
+    shown: language_textures::ShownTextures,
 }
 
 #[derive(Clone)]
@@ -188,6 +191,7 @@ impl Content {
             scene,
             meshes,
             textures,
+            shown: Default::default(),
         };
         content.validate()?;
         Ok(content)
@@ -238,6 +242,7 @@ impl Content {
             self.validation.take();
         }
         *scene = frame.clone();
+        self.shown.follow(&self.textures, frame.language_assets());
     }
 
     pub fn set_transform_camera(
@@ -251,7 +256,15 @@ impl Content {
         &self.meshes
     }
 
+    /// The textures to draw with: what the shown language uses, under the
+    /// IDs the scene names.
     pub fn textures(&self) -> &TextureMap {
+        self.shown
+            .textures(&self.textures, self.draw_frame().language_assets())
+    }
+
+    /// The textures as they were loaded, each under its own ID.
+    pub fn loaded_textures(&self) -> &TextureMap {
         &self.textures
     }
 

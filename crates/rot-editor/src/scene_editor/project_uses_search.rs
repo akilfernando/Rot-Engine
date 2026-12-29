@@ -4,6 +4,7 @@ use super::{
     MAX_ROWS,
 };
 use crate::scene_editor::project_startup::{regular_scene_name, ProjectDirectory};
+use rot_scene::localization::assets::{LanguageAssets, ASSETS_FILE};
 use serde_json::Value;
 use std::{collections::BTreeMap, fs::File, sync::Arc};
 
@@ -17,6 +18,8 @@ fn kind(name: &str, root: bool) -> Option<FileKind> {
     if root {
         if same_name(name, SETTINGS) {
             Some(FileKind::ProjectSettings)
+        } else if same_name(name, ASSETS_FILE) {
+            Some(FileKind::LocalizedAssets)
         } else if regular_scene_name(name) {
             Some(FileKind::Scene)
         } else {
@@ -76,6 +79,7 @@ impl Matches<'_> {
             }
             FileKind::Material => rot_scene::MaterialDocument::read_json(bytes).map(drop),
             FileKind::ProjectSettings => Ok(()), // parsed before selecting root files
+            FileKind::LocalizedAssets => return self.check_table(result, file, bytes),
         };
         if let Err(error) = validation {
             result.gap(file, error);
@@ -111,6 +115,39 @@ impl Matches<'_> {
             file,
             count,
             instances,
+        });
+        true
+    }
+}
+
+impl Matches<'_> {
+    /// The rows and cells of `localized-assets.csv` that name the asset.
+    fn check_table(&self, result: &mut ProjectUses, file: String, bytes: &[u8]) -> bool {
+        let table = match LanguageAssets::parse_bytes(bytes) {
+            Ok(table) => table,
+            Err(error) => {
+                result.gap(file, error);
+                return false;
+            }
+        };
+        let count = table
+            .rows
+            .iter()
+            .flat_map(|(asset, cells)| std::iter::once(asset).chain(cells))
+            .filter(|id| *id == self.query.id)
+            .count();
+        if count == 0 {
+            return false;
+        }
+        if result.uses.len() >= MAX_ROWS {
+            result.truncated = true;
+            return false;
+        }
+        result.uses.push(FileUse {
+            kind: FileKind::LocalizedAssets,
+            file,
+            count,
+            instances: Vec::new(),
         });
         true
     }

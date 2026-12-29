@@ -4596,9 +4596,11 @@ impl Engine {
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
             world_mut.publish_fade(&mut runtime.draw_frame);
-            runtime
-                .draw_frame
-                .set_ui_strings(runtime.scene_flow.ui_strings());
+            component_input_device::publish_language(
+                &runtime.scene_flow,
+                &mut runtime.draw_frame,
+                &mut runtime.source_audio,
+            );
             runtime.scene_flow.publish_post(&mut runtime.draw_frame);
             let physics = world_mut.physics.as_ref().map(|physics| physics.borrow());
             runtime.source_audio.publish_motion(
@@ -4755,9 +4757,11 @@ impl Engine {
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
             world_mut.publish_fade(&mut runtime.draw_frame);
-            runtime
-                .draw_frame
-                .set_ui_strings(runtime.scene_flow.ui_strings());
+            component_input_device::publish_language(
+                &runtime.scene_flow,
+                &mut runtime.draw_frame,
+                &mut runtime.source_audio,
+            );
             runtime.scene_flow.publish_post(&mut runtime.draw_frame);
             let physics = world_mut.physics.as_ref().map(|physics| physics.borrow());
             runtime.source_audio.publish_motion(
@@ -6709,9 +6713,11 @@ impl Engine {
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
         world_mut.publish_fade(&mut runtime.draw_frame);
-        runtime
-            .draw_frame
-            .set_ui_strings(runtime.scene_flow.ui_strings());
+        component_input_device::publish_language(
+            &runtime.scene_flow,
+            &mut runtime.draw_frame,
+            &mut runtime.source_audio,
+        );
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         let span = self.system_span(System::Audio);
         let audio_paused = runtime.scene_flow.mixer().paused

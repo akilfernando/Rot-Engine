@@ -35,11 +35,27 @@ impl Prompts {
     }
 }
 
+/// Give the frame and the sources the current language: the Canvas's strings,
+/// and the pictures and sounds it uses instead.
+pub(super) fn publish_language(
+    flow: &crate::scene_flow::SceneFlow,
+    frame: &mut rot_scene::SceneDrawFrame,
+    audio: &mut crate::source_audio::SourceRuntime,
+) {
+    frame.set_ui_strings(flow.ui_strings());
+    frame.set_language_assets(flow.language_assets());
+    audio.language = flow.language_assets().cloned();
+}
+
 impl Runtime {
-    /// Give the frame's Canvas the current language's strings and what its
+    /// Give the frame the current language and what its Canvas's
     /// `{action:jump}` places show for the bindings and the device in use.
     pub(super) fn publish_ui_text(&mut self) {
-        self.draw_frame.set_ui_strings(self.scene_flow.ui_strings());
+        publish_language(
+            &self.scene_flow,
+            &mut self.draw_frame,
+            &mut self.source_audio,
+        );
         if self.draw_frame.ui().is_some() {
             let prompts = self.scene_flow.ui_prompts(&self.input_bindings);
             self.draw_frame.set_ui_prompts(prompts);

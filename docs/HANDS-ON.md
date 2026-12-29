@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 147 open rows of size `user` in
+This covers all 149 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (129 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (131 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 458 minutes of checks plus
+  grouped so each project is opened once. About 466 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 147 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, H5, I5, K6, M3, O2, O3, O4, P4, T2, U3, W2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, T2, U3, W2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -413,6 +413,18 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Open the **Game** view and choose **Test: Long Text** in the Language menu beside the size menu. Look at each line, then press **Play** and **Stop**. 2. Choose **fr** and then **ja** in the same menu and read the coin count in each. Choose **Project Start**. 3. Open **Edit → Project Settings… → Localization** and press **Check**, then **Check Scenes in Build**. Click a row that names an object, and a row that reads **Untranslated**. 4. Close the editor without saving and look at `strings.csv` in a text editor.
 - Works: In Test: Long Text every line with a key is longer, in square brackets, with accented letters you can still read, and the coin count and the name are still filled in. A line with no key is unchanged, which shows it was missed. The coin count reads 1,250 in English and is grouped the way a French reader expects in French. The Check list names each Text with no key and each empty cell; clicking a row selects the object or shows the key. `strings.csv` is unchanged and has no extra language.
 - Fault: A line cut off or overlapping its neighbours (that is a layout to fix, and the point of the test), boxes in place of letters, a place such as `{name}` shown unfilled, a number grouped wrongly for a language you read, a Check row that leads nowhere, or any change to `strings.csv`.
+
+### G16. Localization — Nobody has changed the language by hand and watched a picture and a sound follow (4 min)
+- Open: copy `examples/content/localization` again from main after P5B-278 to `~/rot-hands-on/localization` and open `sign.scene.json`, with an editor installed from that main. Turn the computer's sound down first.
+- Do: 1. Press **Play** in the **Game** view and turn **Mute Audio** off. Press the greeting button. 2. Tick **French** and press the button again. Untick it. **Stop**. 3. Choose **Edit > Project Settings… > Localization > Pictures and Sounds**. Select **Sign.png**, set `fr` to **None**, then play and tick **French** once more. **Stop** and press Ctrl+Z.
+- Works: Ticking French changes the sign, the date, the price and the button at once, and the button plays another tune. With `fr` at None the sign stays in English while the text is French, and one Ctrl+Z brings the French sign back.
+- Fault: The sign flashes white or changes late, the old tune plays, a sound restarts by itself, or the page does not make clear which picture a language uses.
+
+### G17. Localization — Nobody who reads the 22 languages has checked their dates and money (4 min for each language you read)
+- Open: the same copy, and [the localization guide](guide/localization.md).
+- Do: 1. In `strings.csv` change the date's style in the opened line to `short`, `long`, `time` and `date and time` in turn, as the guide shows. Play in a language you read well and look at each. 2. Do the same for a price of 1,234.50 and one below zero.
+- Works: Each looks as a shop or a newspaper in that language writes it.
+- Fault: A wrong order, month form, sign, side or space. Write down the language, the style, what it shows and what is right.
 
 ## H. Built games (terminal, no editor needed)
 

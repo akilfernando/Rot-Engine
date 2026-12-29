@@ -452,3 +452,36 @@ fn the_stopped_game_view_shows_prompts_for_the_keyboard() {
     editor.set_preview_language(Some("fr".into()));
     assert_eq!(stopped(&mut editor)[0], "Jouer (Espace)");
 }
+
+/// Pictures by language: the stopped Game view draws the previewed one, and
+/// Project Start the originals.
+#[test]
+fn the_stopped_game_view_draws_the_previewed_languages_pictures() {
+    let (dir, path) = sample();
+    let table = dir.path().join("localized-assets.csv");
+    fs::write(&table, "asset,en,fr,ja\nsign,,sign-fr,\n").unwrap();
+    let mut editor = open(&path);
+    let sign = |editor: &mut ComponentWorkspace| {
+        let settings = editor.physics_settings.clone();
+        editor
+            .game_view
+            .prepare_preview(&editor.session, &settings, None, true);
+        let frame = editor
+            .game_capture_frame(&egui::Context::default(), [512, 512])
+            .unwrap();
+        let choices = frame.draw.language_assets();
+        choices.map_or("sign".to_owned(), |choices| {
+            choices.pick("sign", |_| true).to_owned()
+        })
+    };
+    assert_eq!(sign(&mut editor), "sign");
+    editor.set_preview_language(Some("fr".into()));
+    assert_eq!(sign(&mut editor), "sign-fr");
+    editor.set_preview_language(Some("en".into()));
+    assert_eq!(sign(&mut editor), "sign");
+    // An edit of the table shows once the Game view reads it again.
+    editor.set_preview_language(Some("fr".into()));
+    fs::write(&table, "asset,en,fr,ja\nsign,,other,\n").unwrap();
+    editor.game_view.forget_language_table();
+    assert_eq!(sign(&mut editor), "other");
+}

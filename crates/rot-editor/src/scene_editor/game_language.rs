@@ -8,7 +8,10 @@
 use super::*;
 use rot_scene::game_ui::UiFrame;
 use rot_scene::input::{ActionPrompts, InputDevice, SessionBindings};
-use rot_scene::localization::pseudo;
+use rot_scene::localization::{
+    assets::{AssetChoices, LanguageAssets},
+    pseudo,
+};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -38,6 +41,10 @@ struct PreviewTable {
     /// What Test: Long Text lengthens; `None` for a table with no columns.
     base: Option<String>,
     strings: Option<Strings>,
+    /// The project's pictures and sounds by language, when it has any.
+    assets: Option<Arc<LanguageAssets>>,
+    /// What the chosen language uses from `assets`.
+    choices: Option<Arc<AssetChoices>>,
 }
 
 impl GameView {
@@ -75,6 +82,7 @@ impl ComponentWorkspace {
             preview.choice = choice;
             if let Some(table) = &mut preview.table {
                 table.strings = None;
+                table.choices = None;
             }
         }
         let long_text = self.game_view.language.choice == PreviewChoice::LongText;
@@ -93,6 +101,12 @@ impl ComponentWorkspace {
                 .and_then(|project| project.read_strings().ok().flatten())
                 .map(|(_, table)| table)
                 .unwrap_or_default();
+            let assets = self
+                .startup_project
+                .as_ref()
+                .ok()
+                .and_then(|project| project.read_language_assets().ok().flatten())
+                .map(|(_, assets)| assets);
             let settings = self.localization_languages();
             let fallback = settings.fallback(&table.languages);
             let base = pseudo::base_language(&settings, &table.languages);
@@ -106,6 +120,8 @@ impl ComponentWorkspace {
                 fallback,
                 base,
                 strings: None,
+                assets,
+                choices: None,
             });
             if removed {
                 self.set_preview_language(None);
@@ -142,8 +158,26 @@ impl ComponentWorkspace {
         table.strings.clone()
     }
 
+    /// The pictures the chosen language shows in a stopped view, as Play
+    /// starts with them; `None` for Project Start, which shows the originals.
+    pub(in crate::scene_editor) fn preview_assets(&mut self) -> Option<Arc<AssetChoices>> {
+        self.preview_table();
+        let preview = &mut self.game_view.language;
+        let table = preview.table.as_mut()?;
+        if table.choices.is_none() {
+            let (language, fallback) = match &preview.choice {
+                PreviewChoice::ProjectStart => return None,
+                PreviewChoice::Language(choice) => (choice.as_str(), table.fallback.as_deref()),
+                // As Play runs it: in the base language.
+                PreviewChoice::LongText => (table.base.as_deref()?, table.fallback.as_deref()),
+            };
+            table.choices = Some(Arc::new(table.assets.as_ref()?.choices(language, fallback)));
+        }
+        table.choices.clone()
+    }
+
     /// Give a stopped frame, such as a capture's, the preview language's
-    /// strings. Placeholders and plural forms show as written, as Play shows
+    /// strings and pictures. Placeholders and plural forms show as written, as Play shows
     /// a Text with no values.
     pub(in crate::scene_editor) fn preview_frame(&mut self, frame: &mut SceneDrawFrame) {
         if frame.ui().is_some() {
@@ -151,6 +185,7 @@ impl ComponentWorkspace {
                 frame.set_ui_strings((&strings, &language));
             }
         }
+        frame.set_language_assets(self.preview_assets().as_ref());
         if let Some(prompts) = frame.ui().map(|canvas| self.preview_prompts(canvas)) {
             frame.set_ui_prompts(&prompts);
         }

@@ -2539,6 +2539,7 @@ fn process(
                             scenes.initial_file.clone(),
                         )
                         .with_save_store(scenes.saves.clone())
+                        .with_time_zone(rot_support::platform::time_zone::local_time_zone())
                         .with_game_variables(
                             &scenes.observation.game_variables().unwrap_or_default(),
                         )
@@ -2550,6 +2551,10 @@ fn process(
                                 .map(|player| player.quality_settings())
                                 .unwrap_or_default(),
                         );
+                        let session = match &scenes.language_assets {
+                            Some(assets) => session.with_language_assets(assets.clone()),
+                            None => session,
+                        };
                         match &scenes.strings {
                             Some(table) => {
                                 let session =

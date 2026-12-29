@@ -661,7 +661,10 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     app.set_game_variables(manifest.game_variables.clone());
     app.set_shader_values(manifest.shader_values.clone());
     {
-        use rot_scene::localization::{StringTable, MAX_FILE_BYTES, STRINGS_FILE};
+        use rot_scene::localization::{
+            assets::{LanguageAssets, ASSETS_FILE},
+            StringTable, MAX_FILE_BYTES, STRINGS_FILE,
+        };
         match root.read_optional(STRINGS_FILE, MAX_FILE_BYTES) {
             Ok(Some(bytes)) => match StringTable::parse_bytes(&bytes) {
                 Ok(table) => app.set_string_table(std::sync::Arc::new(table)),
@@ -670,14 +673,25 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             Ok(None) => {}
             Err(error) => localization_problem(&error),
         }
+        match root.read_optional(ASSETS_FILE, MAX_FILE_BYTES) {
+            Ok(Some(bytes)) => match LanguageAssets::parse_bytes(&bytes) {
+                Ok(assets) => app.set_language_assets(std::sync::Arc::new(assets)),
+                Err(error) => localization_problem(&error),
+            },
+            Ok(None) => {}
+            Err(error) => localization_problem(&error),
+        }
         // A headless run is a check or a replay: it starts in the project's
-        // default language whatever the machine's language is.
+        // default language and stays in UTC, whatever the machine is set to.
         let system = if windowless {
             std::sync::Arc::default()
         } else {
             rot_support::platform::locale::system_languages()
         };
         app.set_localization(manifest.player.localization.clone(), system);
+        if !windowless {
+            app.set_time_zone(rot_support::platform::time_zone::local_time_zone());
+        }
         // A listed font that is missing or broken is named here and left
         // out; its characters come from the next font or the built-in one.
         let fonts =

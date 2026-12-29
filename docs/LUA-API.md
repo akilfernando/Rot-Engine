@@ -1581,6 +1581,9 @@ save store keeps the choice across Reset only.
 | `host.locale.system()` | A list of the system's languages as it reported them, most preferred first, such as `{"pt_BR", "en"}`. Empty when the system reports none and in runs that do not read it. |
 | `host.locale.format(key, values)` | The current language's string for a key with its places filled from `values`, or `nil` when no language has the key. `values` maps names to strings or finite numbers; it may be left out. |
 | `host.locale.number(value, options)` | `value` written for the current language, such as `1,234.5` in English and `1 234,5` in French. `options` may be left out or set `style` to `"number"` (the default), `"percent"` or `"duration"`, and `decimals` to a fixed count of fraction digits from 0 to 9. See [Numbers](#numbers). |
+| `host.locale.date(value, style, zone)` | A date or time written for the current language. `value` is a number of seconds since 1970 in UTC, or a table of parts. `style` is `"short"` (the default), `"long"`, `"time"` or `"date and time"`. `zone` is `"utc"` (the default), `"local"` or whole minutes from UTC, -1440 to 1440. See [Dates and times](#dates-and-times). |
+| `host.locale.date_parts(seconds, zone)` | A table with the `year`, `month`, `day`, `hour`, `minute` and `second` of a number of seconds since 1970, in a zone as for `date`. |
+| `host.locale.currency(amount, code)` | An amount of money in the currency's main unit, such as `12.5` for $12.50, written for the current language. `code` is an ISO 4217 code such as `"EUR"`. See [Money](#money). |
 | `host.locale.escape(text)` | `text` with `<` and `&` written as `&lt;` and `&amp;`, so a Rich Text draws it as typed. |
 
 Changes commit only when the callback pass succeeds, and the Canvas shows
@@ -1688,12 +1691,71 @@ host.log(host.locale.number(65, { style = "duration" }))  -- 1:05
     (`%45`), and follows the number directly elsewhere.
   - Any other language, and a column name that is not a tag, uses English.
 - A value that is not a number, such as `"many"`, is written as given and
-  reported once. A style that is not one of the three, such as
+  reported once. A style that is not one of these, such as
   `{score, numbr}`, makes the string malformed: it shows as written and is
   reported.
 
 Nothing asks the operating system, so a number reads the same on every
-machine. Dates and times of day are not supported.
+machine.
+
+#### Dates and times
+
+A place can write a date: `{when, date}`, or with a style after another
+comma, such as `{when, date, long}` or `{when, date, date and time}`:
+
+```lua
+local at = 1796828759                                     -- in UTC
+host.log(host.locale.date(at))                            -- 12/9/2026 in English
+host.log(host.locale.date(at, "long"))                    -- 9 décembre 2026 in French
+host.log(host.locale.date(at, "date and time", "local"))  -- the player's clock
+host.log(host.locale.date({ year = 2024, month = 2, day = 29 }, "long"))
+```
+
+- **short** is in numbers with the whole year, **long** has the month's name,
+  **time** has hours and minutes, and **date and time** is short with time.
+- A table of parts needs `year`, `month` and `day`; `hour`, `minute` and
+  `second` are 0 when left out. It is written as it is and takes no zone.
+- Years are 1 to 9999 in the Gregorian calendar, also before 1582. Seconds
+  before 1970 are negative, and a fraction counts down to the whole second.
+- In a string a value is seconds in UTC or a table of parts. For the player's
+  time give the parts: `{ when = host.locale.date_parts(at, "local") }`.
+- `"local"` is the player's time zone, read once when the game starts. On
+  Linux and macOS it is `TZ`, else `/etc/localtime`, with the summer time of
+  the date written. On Windows it is the computer's offset now, for every
+  date. A zone that cannot be read is UTC.
+- A headless player run, a Play Check and the Build's check run have no local
+  zone: `"local"` is UTC there, so what they record never depends on the
+  machine. A game that puts local time into its own state still differs from
+  one player to the next.
+- Scripts have no clock to ask for today's date.
+
+#### Money
+
+`{price, currency, EUR}` writes an amount in a string. The language chooses
+the symbol, its side, a space and the marks; the currency chooses the
+decimals, such as none for `JPY` and three for `KWD`:
+
+```lua
+host.log(host.locale.currency(1234.5, "EUR")) -- €1,234.50 in English
+host.log(host.locale.currency(1234.5, "EUR")) -- 1.234,50 € in German
+host.log(host.locale.currency(-500, "JPY"))   -- -¥500 in English
+```
+
+- Rounding is half away from zero on the amount's shortest decimal form, as
+  for numbers: `1.005` is `1.01` and `-0.125` is `-0.13`.
+- Keep prices in whole cents in a script and divide only to show them; sums
+  of fractions such as `0.1 + 0.2` drift.
+- A code is three letters. One the tables do not list is written as itself
+  with 2 decimals. Nothing converts one currency to another.
+- The decimals are those in use, from CLDR, not ISO 4217's: Colombian pesos,
+  Hungarian forints and Indonesian rupiah are written with none.
+
+Dates and money are written for the languages that have plural rules, from
+tables copied from [Unicode CLDR 49](https://cldr.unicode.org/); nobody who
+reads these languages has reviewed them. Portuguese has one row for Brazil and
+one for Portugal; every other region uses its language's row, so `en-GB` is
+written as `en`. Any other language uses English. Digits are Western in every
+language, and a narrow no-break space is written as a no-break space.
 
 ### Graphics quality
 

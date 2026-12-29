@@ -724,6 +724,13 @@ impl ComponentWorkspace {
         } else {
             None
         };
+        let language_assets = match frame.as_ref().and_then(|frame| frame.draw_frame.as_ref()) {
+            Some(draw) => draw.language_assets().cloned(),
+            None if frame.is_none() => self.preview_assets(),
+            None => None,
+        };
+        self.shown_textures
+            .follow(&self.textures, language_assets.as_ref());
         // Fitting below measures with the game's fonts, loaded once here
         // while the view is not yet borrowed.
         self.game_project_fonts();
@@ -971,7 +978,8 @@ impl ComponentWorkspace {
                 draw,
                 &[],
                 &self.meshes,
-                &self.textures,
+                self.shown_textures
+                    .textures(&self.textures, language_assets.as_ref()),
                 &mut self.game_view.navigation,
                 surface,
             )
@@ -1035,7 +1043,8 @@ impl ComponentWorkspace {
                 viewport_ui.painter(),
                 content,
                 canvas,
-                &self.textures,
+                self.shown_textures
+                    .textures(&self.textures, language_assets.as_ref()),
                 frame.as_ref().map(|_| &self.game_view.ui_navigation),
             );
         }

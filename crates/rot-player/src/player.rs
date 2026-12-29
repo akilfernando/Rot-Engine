@@ -50,6 +50,8 @@ mod kept;
 #[cfg(test)]
 mod kept_music_sample_tests;
 #[cfg(test)]
+mod language_assets_tests;
+#[cfg(test)]
 mod lens_sample_tests;
 #[cfg(test)]
 mod loading_screen_sample_tests;
@@ -195,8 +197,11 @@ pub struct PlayerApp {
     game_variables: Vec<rot_scene::game_variables::GameVariable>,
     shader_values: Vec<rot_scene::shader_values::ShaderValue>,
     string_table: Option<Arc<rot_scene::localization::StringTable>>,
+    language_assets: Option<Arc<rot_scene::localization::assets::LanguageAssets>>,
     localization: rot_scene::localization::LocalizationSettings,
     system_languages: Arc<[String]>,
+    /// What `"local"` means in a script's dates; UTC when not given.
+    time_zone: Arc<rot_support::platform::time_zone::TimeZone>,
     quality_settings: rot_scene::quality::QualitySettings,
     /// The window the host last reported, for `host.window.get()`.
     window_state: Option<rot_scene::window_settings::WindowState>,
@@ -311,8 +316,10 @@ impl PlayerApp {
             game_variables: Vec::new(),
             shader_values: Vec::new(),
             string_table: None,
+            language_assets: None,
             localization: Default::default(),
             system_languages: Arc::default(),
+            time_zone: Arc::default(),
             quality_settings: Default::default(),
             window_state: None,
             gamepad_connected: false,
@@ -633,6 +640,10 @@ impl PlayerApp {
         // A later Reset rebuilds the session from this table and the saved
         // language; without it every localized key would resolve to nothing.
         candidate.string_table = self.string_table.clone();
+        candidate.language_assets = self.language_assets.clone();
+        candidate.localization = self.localization.clone();
+        candidate.system_languages = self.system_languages.clone();
+        candidate.time_zone = self.time_zone.clone();
         candidate.quality_settings = self.quality_settings;
         candidate.window_state = self.window_state;
         candidate.asynchronous_start = self.asynchronous_start;
@@ -833,6 +844,17 @@ impl PlayerApp {
         self.needs_reset = true;
     }
 
+    /// The game's `localized-assets.csv`: the pictures and sounds each
+    /// language uses instead of the ones the game names. Their textures and
+    /// sounds are loaded with the scene's own.
+    pub fn set_language_assets(
+        &mut self,
+        assets: Arc<rot_scene::localization::assets::LanguageAssets>,
+    ) {
+        self.language_assets = Some(assets);
+        self.needs_reset = true;
+    }
+
     /// The project's default and fallback languages, and the system's
     /// languages the game may start in. Pass none for a run that must not
     /// depend on the machine.
@@ -843,6 +865,13 @@ impl PlayerApp {
     ) {
         self.localization = settings;
         self.system_languages = system_languages;
+        self.needs_reset = true;
+    }
+
+    /// The player's time zone, for scripts that write local dates. Pass none
+    /// for a run that must not depend on the machine: it stays in UTC.
+    pub fn set_time_zone(&mut self, zone: Arc<rot_support::platform::time_zone::TimeZone>) {
+        self.time_zone = zone;
         self.needs_reset = true;
     }
 
@@ -1493,7 +1522,11 @@ impl Application for PlayerApp {
                 .with_physics_settings(self.physics_settings.clone())
                 .with_game_variables(&self.game_variables)
                 .with_shader_values(&self.shader_values)
+                .with_time_zone(self.time_zone.clone())
                 .with_gamepad_labels(self.input_settings.gamepad_labels);
+            if let Some(assets) = &self.language_assets {
+                session = session.with_language_assets(assets.clone());
+            }
             if let Some(table) = &self.string_table {
                 session = session.with_string_table(table.clone()).with_localization(
                     &self.localization,

@@ -259,6 +259,9 @@ pub struct SceneDrawFrame {
     screen_fade: Option<[f32; 4]>,
     /// The project's Shader Values and what each holds this frame.
     shader_values: Option<Arc<crate::shader_values::ShaderValues>>,
+    /// The pictures and sounds the shown language uses instead of the ones
+    /// named here; none in a project without the table.
+    language_assets: Option<Arc<crate::localization::assets::AssetChoices>>,
 }
 
 impl SceneDrawFrame {
@@ -294,6 +297,7 @@ impl SceneDrawFrame {
             object_layers: None,
             screen_fade: None,
             shader_values: None,
+            language_assets: None,
         }
     }
 
@@ -330,6 +334,7 @@ impl SceneDrawFrame {
             object_layers: None,
             screen_fade: None,
             shader_values: None,
+            language_assets: None,
         }
     }
 
@@ -351,6 +356,20 @@ impl SceneDrawFrame {
 
     pub fn set_shader_values(&mut self, values: Option<Arc<crate::shader_values::ShaderValues>>) {
         self.shader_values = values;
+    }
+
+    /// What the shown language uses instead of the pictures and sounds this
+    /// frame names. Hosts pick with it once, where textures are drawn and
+    /// where a sound starts; everything else names the original.
+    pub fn language_assets(&self) -> Option<&Arc<crate::localization::assets::AssetChoices>> {
+        self.language_assets.as_ref()
+    }
+
+    pub fn set_language_assets(
+        &mut self,
+        choices: Option<&Arc<crate::localization::assets::AssetChoices>>,
+    ) {
+        self.language_assets = choices.cloned();
     }
 
     /// Every object's layer for cameras' Culling Layers; none while no

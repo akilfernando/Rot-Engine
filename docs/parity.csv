@@ -638,8 +638,8 @@ Localization,Insert numbers and names into a translated sentence,Smart Strings,F
 Localization,Translate plural forms correctly,Smart Strings plural,FText plural forms,common,done,"{count, plural, one {...} other {...}}; rules for 22 languages (P5B-140)"
 Localization,"Show Chinese, Japanese, Korean and other non-Latin text",TMP font fallback,Composite Font,common,done,"Game Fonts list of project font files, packed into builds; no font is bundled (P5B-140)"
 Localization,Preview a language in the editor,Localization Scene Controls,Preview Language,common,done,Game view Language menu; places and plurals show as written while stopped (P5B-184)
-Localization,"Swap images, sounds or other assets per language",Asset Table,Localized assets,advanced,none,P5B-278 planned
+Localization,"Swap images, sounds or other assets per language",Asset Table,Localized assets,advanced,done,Pictures and Sounds in Project Settings > Localization; not fonts or prefabs or scenes (P5B-278)
 Localization,Find all text that needs translation automatically,,Gather Text,advanced,done,The Check list shows Text with no key or a missing key and untranslated cells (P5B-261); not prefabs or Lua
-Localization,Format numbers and dates for each language,,FText::AsNumber and AsDate,advanced,partial,Numbers percents and durations by language in places and host.locale.number; P5B-278 planned
+Localization,Format numbers and dates for each language,,FText::AsNumber and AsDate,advanced,done,Numbers and dates and times and money for 22 languages in places and host.locale (P5B-140 and P5B-278)
 Localization,Show right-to-left languages such as Arabic,,Bidirectional text,advanced,none,
 Localization,Test layouts with fake long translations,Pseudo-Localization,Pseudo-localization,advanced,done,Language menu Test: Long Text lengthens and accents the base language as a preview (P5B-261)
