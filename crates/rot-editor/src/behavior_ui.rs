@@ -3133,7 +3133,7 @@ impl RuntimeUi {
                 let mut physics = rot_scene::physics_settings::PhysicsSettings::default();
                 let play_scenes = match project_route {
                     Some((project, path)) => {
-                        let observation = Arc::new(project.observe()?);
+                        let observation = Arc::new(project.observe_chosen()?);
                         self.set_audio_settings(observation.audio_settings()?);
                         physics = observation.physics_settings()?;
                         let entries = observation.play_scene_list()?;

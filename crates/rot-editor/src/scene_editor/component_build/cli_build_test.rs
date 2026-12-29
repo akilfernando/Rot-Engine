@@ -4,7 +4,7 @@ use super::*;
 use rot_scene::{component_scene::ComponentScene, Scene, Session};
 use std::time::Duration;
 
-fn player_fixture(folder: &Path) -> PathBuf {
+pub(super) fn player_fixture(folder: &Path) -> PathBuf {
     let player = folder.join(PLAYER);
     fs::write(&player, b"fixture player").unwrap();
     executable_fixture(&player, 0o755);
@@ -21,7 +21,7 @@ fn canopy(scratch: &Path) -> PathBuf {
 }
 
 /// A project with only `scene.json` and no Project Settings.
-fn small_project(scratch: &Path) -> PathBuf {
+pub(super) fn small_project(scratch: &Path) -> PathBuf {
     let project = scratch.join("Small Game");
     fs::create_dir_all(project.join("Assets")).unwrap();
     let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
@@ -29,7 +29,7 @@ fn small_project(scratch: &Path) -> PathBuf {
     project
 }
 
-fn headless(
+pub(super) fn headless(
     project: &Path,
     destination: &Path,
     archive: bool,
@@ -47,7 +47,7 @@ fn headless(
 
 /// Every file under `root` by relative path, with its bytes and whether it
 /// is executable.
-fn tree(root: &Path) -> BTreeMap<PathBuf, (Vec<u8>, bool)> {
+pub(super) fn tree(root: &Path) -> BTreeMap<PathBuf, (Vec<u8>, bool)> {
     let mut files = BTreeMap::new();
     let mut pending = vec![root.to_owned()];
     while let Some(directory) = pending.pop() {
@@ -268,7 +268,7 @@ fn command_line_archive_build_publishes_one_tar_gz() {
 
 /// Room 1 as the Startup Scene, Room 2 beside it when `second`, and both in
 /// Scenes in Build when `listed`.
-fn rooms(scratch: &Path, name: &str, second: bool, listed: bool) -> PathBuf {
+pub(super) fn rooms(scratch: &Path, name: &str, second: bool, listed: bool) -> PathBuf {
     let project = scratch.join(name);
     fs::create_dir_all(project.join("Assets")).unwrap();
     let mut entries = Vec::new();

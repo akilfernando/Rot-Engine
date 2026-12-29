@@ -24,7 +24,9 @@ mod component_behavior_tree;
 #[cfg(any(target_os = "linux", windows))]
 mod component_build;
 #[cfg(any(target_os = "linux", windows))]
-pub(crate) use component_build::{build_project_with, installed_player, ProjectBuild};
+pub(crate) use component_build::{
+    build_project_with, installed_player, ConfiguredProject, ProjectBuild, ProjectBuildError,
+};
 mod component_camera_area;
 mod component_chase_camera;
 mod component_confine;

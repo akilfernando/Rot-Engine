@@ -13,9 +13,12 @@ use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 mod check_scenes;
+pub(crate) mod configurations;
+mod output_folder;
 #[cfg(windows)]
 mod windows_scene;
 pub(super) use check_scenes::SceneStamp;
+use configurations::{Configuration, Configurations};
 
 #[cfg(any(target_os = "linux", windows))]
 pub(super) struct SavedSceneReadPin {
@@ -65,6 +68,9 @@ struct Settings {
     physics_generation_high_water: [u32; LAYER_COUNT],
     #[serde(default, skip_serializing_if = "BuildPreferences::is_default")]
     build: BuildPreferences,
+    /// Build configurations besides Default, absent when there are none.
+    #[serde(default, skip_serializing_if = "Configurations::is_default")]
+    configurations: Configurations,
     /// Game Variables, absent when there are none.
     #[serde(
         default,
@@ -136,19 +142,7 @@ impl Settings {
                 .chain(self.startup_transition.map(|route| route.target_scene))
                 .collect(),
         };
-        if scenes.len() > MAX_BUILD_SCENES {
-            return Err("Scenes in Build can contain at most 4096 scenes.".into());
-        }
-        let mut files = std::collections::HashSet::new();
-        let mut ids = std::collections::HashSet::new();
-        for scene in &scenes {
-            validate_filename(&scene.file)?;
-            rot_scene::validate_id(&scene.scene_id).map_err(error)?;
-            if !files.insert(&scene.file) || !ids.insert(&scene.scene_id) {
-                return Err("Scenes in Build must have unique files and scene IDs.".into());
-            }
-        }
-        Ok(scenes)
+        checked_scenes(scenes)
     }
 
     fn physics_generation_high_water(&self) -> [u32; LAYER_COUNT] {
@@ -164,6 +158,22 @@ impl Settings {
         self.physics = physics;
         self.physics_generation_high_water = self.physics_generation_high_water();
     }
+}
+
+fn checked_scenes(scenes: Vec<Startup>) -> Result<Vec<Startup>, String> {
+    if scenes.len() > MAX_BUILD_SCENES {
+        return Err("Scenes in Build can contain at most 4096 scenes.".into());
+    }
+    let mut files = std::collections::HashSet::new();
+    let mut ids = std::collections::HashSet::new();
+    for scene in &scenes {
+        validate_filename(&scene.file)?;
+        rot_scene::validate_id(&scene.scene_id).map_err(error)?;
+        if !files.insert(&scene.file) || !ids.insert(&scene.scene_id) {
+            return Err("Scenes in Build must have unique files and scene IDs.".into());
+        }
+    }
+    Ok(scenes)
 }
 
 fn present_startup<'de, D: serde::Deserializer<'de>>(
@@ -731,6 +741,14 @@ impl ProjectDirectory {
             validate_filename(&scene.file)?;
             names.push(scene.file);
         }
+        if include_build {
+            for file in settings.configurations.scene_files() {
+                validate_filename(file)?;
+                if !names.iter().any(|name| name == file) {
+                    names.push(file.to_owned());
+                }
+            }
+        }
         Ok(names)
     }
 
@@ -777,7 +795,7 @@ impl ProjectDirectory {
 
     /// Load one listed saved scene on the caller's worker thread.
     pub(crate) fn load_play_scene(&self, filename: &str) -> Result<ComponentScene, String> {
-        let observed = self.observe()?;
+        let observed = self.observe_chosen()?;
         let scenes = observed.play_scene_list()?;
         let (_, scene_id) = scenes
             .iter()
@@ -1064,6 +1082,8 @@ pub(crate) struct Observation {
     transition: Option<(StartupTransition, Result<Stamp, String>)>,
     transition_error: Option<String>,
     buttons: Vec<(String, String)>,
+    /// The build configuration looked through; `None` is Default.
+    configuration: Option<Configuration>,
 }
 
 fn error(error: impl std::fmt::Display) -> String {
@@ -1218,7 +1238,10 @@ impl Observation {
     }
 
     pub(crate) fn play_scene_list(&self) -> Result<Vec<(String, String)>, String> {
-        let scenes = self.settings_value()?.into_play_scenes()?;
+        let scenes = match self.configuration() {
+            Some(one) => one.scenes()?,
+            None => self.settings_value()?.into_play_scenes()?,
+        };
         self.verify_settings()?;
         Ok(scenes
             .into_iter()
@@ -1338,6 +1361,7 @@ impl Observation {
             transition: None,
             transition_error: None,
             buttons: Vec::new(),
+            configuration: None,
         })
     }
 
@@ -1624,8 +1648,11 @@ impl Observation {
     pub(super) fn explicit_build_scenes(
         &self,
     ) -> Result<Option<Vec<(String, ComponentSession)>>, String> {
-        let settings = self.settings_value()?;
-        let Some(scenes) = settings.scenes_in_build else {
+        let listed = match self.configuration() {
+            Some(one) => Some(one.scenes()?),
+            None => self.settings_value()?.scenes_in_build,
+        };
+        let Some(scenes) = listed else {
             return Ok(None);
         };
         if scenes.is_empty() {
@@ -1637,8 +1664,10 @@ impl Observation {
         let mut result = Vec::new();
         for scene in scenes {
             validate_filename(&scene.file)?;
-            let expected = self.child_stamp(&scene.file)?;
-            let session = self.load_saved(&scene, &expected)?;
+            let session = self
+                .child_stamp(&scene.file)
+                .and_then(|expected| self.load_saved(&scene, &expected))
+                .map_err(|reason| self.scene_error(&scene.file, reason))?;
             result.push((scene.file, session));
         }
         self.verify_settings()?;
@@ -1647,11 +1676,13 @@ impl Observation {
 
     /// The project's scene files a build leaves out, sorted by name. Scenes
     /// in Build, the Startup Scene, its Start Transition target and `built`
-    /// are in the build. A folder that cannot be listed reports none.
+    /// are in the build, and a scene another configuration builds was left out
+    /// on purpose. A folder that cannot be listed reports none.
     pub(super) fn scenes_left_out(&self, built: Option<&str>) -> Vec<String> {
         let mut included: std::collections::BTreeSet<String> =
             built.into_iter().map(str::to_owned).collect();
         if let Ok(settings) = self.settings_value() {
+            included.extend(settings.configurations.scene_files().map(str::to_owned));
             included.extend(
                 settings
                     .scenes_in_build
@@ -1703,7 +1734,8 @@ impl Observation {
         let mut expected = self.settings_value()?;
         let observed_generations = expected.physics_generation_high_water();
         expected.physics = physics.clone();
-        let current = Self::read_expected(&self.root, Some(&self.identity))?;
+        let current = Self::read_expected(&self.root, Some(&self.identity))?
+            .with_configuration(self.configuration.clone());
         current.with_lock(|| {
             let current_settings = current.settings_value()?;
             // Coalesced Undo can restore an earlier visible profile after
@@ -1898,6 +1930,7 @@ impl Observation {
             physics: self.settings_value()?.physics,
             physics_generation_high_water: self.settings_value()?.physics_generation_high_water,
             build: self.settings_value()?.build,
+            configurations: self.settings_value()?.configurations,
             variables: self.settings_value()?.variables,
             actions: self.settings_value()?.actions,
         })
@@ -1986,6 +2019,7 @@ impl Observation {
                             .settings_value()?
                             .physics_generation_high_water,
                         build: self.settings_value()?.build,
+                        configurations: self.settings_value()?.configurations,
                         variables: self.settings_value()?.variables,
                         actions: self.settings_value()?.actions,
                     })
@@ -2234,6 +2268,7 @@ impl Observation {
             return Err(crate::strings::Text::PhysicsScanLimit.plain().into());
         }
         scenes.extend(build.into_iter().map(|entry| entry.file));
+        scenes.extend(settings.configurations.scene_files().map(str::to_owned));
         scenes.extend(settings.startup_scene.map(|entry| entry.file));
         scenes.extend(
             settings
@@ -2410,7 +2445,10 @@ impl Observation {
     }
 
     pub(super) fn build_preferences(&self) -> Result<BuildPreferences, String> {
-        Ok(self.settings_value()?.build)
+        Ok(match self.configuration() {
+            Some(one) => one.preferences(),
+            None => self.settings_value()?.build,
+        })
     }
 
     /// Remember the Build dialog's choices, keeping every other setting.
@@ -2467,6 +2505,7 @@ impl Observation {
             || !settings.physics.is_default()
             || !no_physics_generations(&settings.physics_generation_high_water)
             || !settings.build.is_default()
+            || !settings.configurations.is_default()
             || !settings.variables.is_empty()
             || !settings.actions.is_empty()
         {
@@ -2489,6 +2528,7 @@ impl Observation {
                 physics,
                 physics_generation_high_water,
                 build,
+                configurations,
                 variables,
                 actions,
                 ..
@@ -2500,6 +2540,7 @@ impl Observation {
                 physics,
                 physics_generation_high_water,
                 build,
+                configurations,
                 variables,
                 actions,
                 ..Default::default()

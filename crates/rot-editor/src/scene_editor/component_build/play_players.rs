@@ -38,7 +38,7 @@ impl PlayCook {
         open_file: &str,
         assets: Option<&AssetStore>,
     ) -> Result<Self, String> {
-        let observed = project.observe()?;
+        let observed = project.observe_chosen()?;
         let startup_is_open = matches!(observed.choice(), Ok(Some((file, _))) if file == open_file);
         let mut startup = if startup_is_open {
             *load_startup(observed)?

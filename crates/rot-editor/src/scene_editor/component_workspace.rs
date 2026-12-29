@@ -95,6 +95,8 @@ mod audio_mixer_pane;
 mod behavior_tree_graph;
 #[path = "component_audio_settings.rs"]
 mod component_audio_settings;
+#[path = "component_build_configurations.rs"]
+mod component_build_configurations;
 #[path = "component_build_scenes.rs"]
 mod component_build_scenes;
 #[path = "component_display.rs"]
@@ -361,6 +363,9 @@ mod button_counter_play_tests;
 #[cfg(test)]
 #[path = "component_behavior_tree_tests.rs"]
 mod component_behavior_tree_tests;
+#[cfg(test)]
+#[path = "component_build_configurations_tests.rs"]
+mod component_build_configurations_tests;
 #[cfg(test)]
 #[path = "component_decal_inspector_tests.rs"]
 mod component_decal_inspector_tests;
@@ -778,6 +783,7 @@ pub(super) struct ComponentWorkspace {
     startup_settings: Option<Result<super::project_startup::Observation, String>>,
     player_settings: Option<Result<component_player::PlayerSettings, String>>,
     build_scenes_settings: Option<Result<component_build_scenes::BuildScenesSettings, String>>,
+    build_configuration_rename: Option<component_build_configurations::Rename>,
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     /// Window → Audio Mixer.
     audio_mixer: audio_mixer_pane::MixerPane,
@@ -1248,6 +1254,7 @@ impl ComponentWorkspace {
             startup_settings: None,
             player_settings: None,
             build_scenes_settings: None,
+            build_configuration_rename: None,
             audio_settings,
             game_variables,
             localization_settings: None,
@@ -5811,7 +5818,7 @@ impl ComponentWorkspace {
             .startup_project
             .as_ref()
             .map_err(Clone::clone)
-            .and_then(super::project_startup::ProjectDirectory::observe);
+            .and_then(super::project_startup::ProjectDirectory::observe_chosen);
         self.build
             .open(&self.path, &self.session.scene().id, startup);
         self.build.prefer_run(action == Action::BuildAndRun);
@@ -6217,6 +6224,7 @@ impl ComponentWorkspace {
         }
         if self.project_settings != Some(ProjectPage::Build) {
             self.build_scenes_settings = None;
+            self.build_configuration_rename = None;
         }
         if self.project_settings != Some(ProjectPage::InputActions) {
             self.input_settings_observation = None;
