@@ -579,6 +579,50 @@ fn a_build_carries_shader_values_and_refuses_an_unknown_one() {
     );
 }
 
+/// Two materials on one shader keep their own switch settings in a build,
+/// and each compiles there from the text the editor compiles.
+#[test]
+fn a_build_compiles_the_switch_settings_the_editor_does() {
+    let scratch = tempfile::tempdir().unwrap();
+    let player = player_fixture(scratch.path());
+    let project = small_project(scratch.path());
+    let path = project.join("scene.json");
+    let mut scene: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let shader = "override moss: bool = true;\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { if moss { return base * shared.wetness; } return base; }";
+    for (id, switches) in [
+        ("mossy", serde_json::json!({})),
+        ("clean", serde_json::json!({"moss": false})),
+    ] {
+        scene["scene"]["materials"][id] = serde_json::json!({
+            "tint": [0.5, 0.5, 0.5], "filter": "linear", "address": "repeat",
+            "surface_shader": shader, "shader_switches": switches,
+        });
+    }
+    fs::write(&path, serde_json::to_vec(&scene).unwrap()).unwrap();
+    let values = r#"{"shader_values":[{"name":"wetness","type":"number","default":0.25}]}"#;
+    fs::write(project.join(".rot-project.json"), values).unwrap();
+    let destination = scratch.path().join("Out");
+    headless(&project, &destination, false, &player).unwrap();
+
+    let folder = tree(&destination)
+        .into_keys()
+        .find(|path| path.file_name().is_some_and(|name| name == "app.json"))
+        .map(|path| destination.join(path.parent().unwrap()))
+        .unwrap();
+    let root = rot_app::ResourceRoot::new(folder).unwrap();
+    let loaded = rot_app::creation::CreationManifest::load(&root).unwrap();
+    let shared = rot_scene::shader_values::ShaderValues::new(&loaded.shader_values);
+    let built = super::tests::built_scene(&destination);
+    let edited = ComponentScene::read_json(fs::read(&path).unwrap().as_slice()).unwrap();
+    let compiled = |scene: &ComponentScene, id: &str| {
+        rot_render::resolve_material_shader(&scene.materials[id], Some(&shared)).unwrap()
+    };
+    for id in ["mossy", "clean"] {
+        assert_eq!(compiled(&built, id), compiled(&edited, id), "{id}");
+    }
+    assert_ne!(compiled(&built, "mossy"), compiled(&built, "clean"));
+}
+
 /// Input Actions belong to the project (P5B-194): every built scene of
 /// Canopy Crossing carries the project's map, a moved build reads it with the
 /// player's loader and the binding drives the action, and a binding changed

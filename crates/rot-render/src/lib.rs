@@ -119,6 +119,8 @@ mod phase3b_exit_probe;
 #[cfg(test)]
 mod selection_probe;
 #[cfg(test)]
+mod shader_switch_probe;
+#[cfg(test)]
 mod shared_value_bench;
 #[cfg(test)]
 mod shared_value_probe;

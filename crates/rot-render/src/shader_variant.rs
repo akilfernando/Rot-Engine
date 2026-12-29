@@ -218,7 +218,30 @@ pub fn resolve_material_shader(
     material
         .surface_shader
         .as_ref()
-        .map(|source| resolve_surface_shader(source, &BTreeMap::new(), shared))
+        .map(|source| resolve_surface_shader(source, &material.shader_switches, shared))
+}
+
+/// What each material that may vary last drew with, by ID, and what it drew
+/// with before that.
+static DRAWN: Mutex<BTreeMap<String, [Arc<str>; 2]>> = Mutex::new(BTreeMap::new());
+const MAX_DRAWN: usize = 256;
+
+/// Note that material `id` now draws with `source`.
+fn drew(id: &str, source: &Arc<str>) {
+    if !may_vary(source) {
+        return;
+    }
+    let mut drawn = DRAWN.lock().unwrap_or_else(|poison| poison.into_inner());
+    if let Some([now, before]) = drawn.get_mut(id) {
+        if now != source {
+            *before = std::mem::replace(now, Arc::clone(source));
+        }
+        return;
+    }
+    if drawn.len() >= MAX_DRAWN {
+        drawn.clear();
+    }
+    drawn.insert(id.to_owned(), [Arc::clone(source), Arc::clone(source)]);
 }
 
 /// Copies of the materials whose shader reads a Shader Value or whose
@@ -233,6 +256,7 @@ pub(crate) fn resolved_materials<'a>(
         .filter_map(|(id, material)| {
             let source = material.surface_shader.as_ref()?;
             let resolved = resolve_material_shader(material, shared)?;
+            drew(id, &resolved);
             if Arc::ptr_eq(source, &resolved) {
                 return None;
             }
@@ -281,16 +305,24 @@ fn distance(a: &str, b: &str) -> Option<usize> {
     })
 }
 
-/// The form of `source`'s shader among `known` with the fewest switches set
-/// another way: what a material shows while its own compiles.
+/// What a material shows while its own form of `source` compiles, among the
+/// `known` forms of the same shader: the one it drew with before, so a
+/// changed switch keeps the old look, or else the one with the fewest
+/// switches set another way.
 pub(crate) fn nearest<'a, T>(source: &str, known: impl Iterator<Item = (&'a str, T)>) -> Option<T> {
     if !may_vary(source) {
         return None;
     }
+    let drawn = DRAWN.lock().unwrap_or_else(|poison| poison.into_inner());
+    let before: Vec<&str> = drawn
+        .values()
+        .filter(|[now, _]| **now == *source)
+        .map(|[_, before]| &**before)
+        .collect();
     known
-        .filter_map(|(other, value)| Some((distance(source, other)?, value)))
-        .min_by_key(|(distance, _)| *distance)
-        .map(|(_, value)| value)
+        .filter_map(|(other, value)| Some((distance(source, other)?, other, value)))
+        .min_by_key(|(distance, other, _)| (!before.contains(other), *distance))
+        .map(|(_, _, value)| value)
 }
 
 /// Whether a resolved source reads a Shader Value.

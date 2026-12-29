@@ -154,6 +154,7 @@ pub(super) fn material(
                     "terrain_layer_normals",
                     "terrain_layer_normal_strength",
                     "shader_textures",
+                    "shader_switches",
                     "emission_color",
                     "emission_intensity",
                     "metallic",
@@ -385,6 +386,17 @@ pub(super) fn material(
                 ))
             }
         },
+        // The same for its switches.
+        shader_switches: match map.get("shader_switches") {
+            None => prior.map_or_else(Default::default, |prior| prior.shader_switches.clone()),
+            Some(Value::Null) => Default::default(),
+            Some(wire) => serde_json::from_value(wire.clone()).map_err(|_| {
+                error(
+                    "invalid_arguments",
+                    "shader_switches must map names to true or false, or be null",
+                )
+            })?,
+        },
         // The same: omitted keeps them, null or [] clears them.
         shader_textures: match map.get("shader_textures") {
             None => prior.map_or_else(Vec::new, |prior| prior.shader_textures.clone()),
@@ -500,7 +512,7 @@ fn apply_shader_fields(
             }
             let resolved = rot_render::resolve_surface_shader(
                 &source.as_str().into(),
-                &Default::default(),
+                &material.shader_switches,
                 shared,
             );
             rot_render::validate_surface_shader(&resolved)

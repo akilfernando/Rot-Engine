@@ -2743,6 +2743,12 @@ impl MaskBanks {
         }
     }
 
+    /// How many sources the store holds.
+    #[cfg(test)]
+    pub fn sources(&self) -> usize {
+        self.slots.len()
+    }
+
     /// Promote all outstanding results. Workers may still be cleaning up.
     /// Returns whether any was still compiling.
     #[cfg(test)]

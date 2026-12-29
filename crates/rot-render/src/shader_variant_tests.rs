@@ -332,4 +332,19 @@ fn a_new_setting_borrows_the_nearest_one_while_it_compiles() {
     assert_eq!(nearest(&surface("return base * 0.5;")), None);
     // Nothing of another shader is borrowed.
     assert_eq!(nearest(&MOSSY.replace("0.123", "0.321")), None);
+
+    // Both known settings are one switch from `deep`; the material drew
+    // with the second one, so that is the look it keeps.
+    for switches in [&[("moss", false), ("deep", true)][..], &[("deep", true)]] {
+        let material = rot_scene::OpaqueMaterial {
+            surface_shader: Some(MOSSY.into()),
+            shader_switches: switches
+                .iter()
+                .map(|(name, on)| ((*name).to_owned(), *on))
+                .collect(),
+            ..Default::default()
+        };
+        shader_variant::resolved_materials(&[("rock".to_owned(), material)].into(), None);
+    }
+    assert_eq!(nearest(&resolved(MOSSY, &[("deep", true)])), Some(1));
 }

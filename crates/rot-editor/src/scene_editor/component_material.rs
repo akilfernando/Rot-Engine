@@ -27,6 +27,8 @@ mod material_preview;
 pub(super) use material_preview::Preview;
 #[path = "material_shader_textures.rs"]
 mod material_shader_textures;
+#[path = "material_switches.rs"]
+mod material_switches;
 #[path = "material_terrain_layers.rs"]
 mod material_terrain_layers;
 
@@ -1516,6 +1518,7 @@ struct SurfaceDraft {
     loaded: bool,
     /// The parameters the stored function declares.
     declared: Vec<rot_render::ShaderParameter>,
+    switches: Vec<rot_render::ShaderSwitch>,
     /// Which of its own textures it reads.
     textures: [bool; rot_scene::MAX_SHADER_TEXTURES],
 }
@@ -1559,6 +1562,7 @@ fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
                 let (id, state) =
                     surface_draft(ui, &effective.surface_shader, draft.shared.as_deref());
                 material_parameters::rows(ui, &state.declared, &mut effective.shader_parameters);
+                material_switches::rows(ui, &state.switches, &mut effective.shader_switches);
                 // The slots the graph samples; each row labels its own Undo step.
                 let choices = material_shader_textures::Choices {
                     colour: &draft.base_colors,
@@ -1587,6 +1591,7 @@ fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
             ui,
             &mut raw_source,
             &mut effective.shader_parameters,
+            &mut effective.shader_switches,
             (&mut effective.shader_textures, &textures),
             draft.shared.as_deref(),
         );
@@ -1625,6 +1630,10 @@ fn surface_draft(
                 .as_deref()
                 .and_then(|source| rot_render::surface_shader_parameters(source).ok())
                 .unwrap_or_default(),
+            switches: resolved
+                .as_deref()
+                .and_then(|source| rot_render::surface_shader_switches(source).ok())
+                .unwrap_or_default(),
             textures: rot_render::surface_shader_texture_uses(resolved.as_deref()),
         };
     }
@@ -1636,6 +1645,7 @@ fn surface_wgsl_fields(
     ui: &mut egui::Ui,
     value: &mut Option<std::sync::Arc<str>>,
     parameters: &mut BTreeMap<String, [f32; 4]>,
+    switches: &mut BTreeMap<String, bool>,
     (textures, choices): (
         &mut Vec<rot_scene::ShaderTexture>,
         &material_shader_textures::Choices,
@@ -1675,12 +1685,14 @@ fn surface_wgsl_fields(
             if apply || enter {
                 let source = rot_render::resolve_surface_shader(
                     &state.text.as_str().into(),
-                    &BTreeMap::new(),
+                    switches,
                     shared,
                 );
                 match rot_render::surface_shader_parameters(&source) {
                     Ok(declared) => {
                         state.declared = declared;
+                        state.switches =
+                            rot_render::surface_shader_switches(&source).unwrap_or_default();
                         state.textures = rot_render::surface_shader_texture_uses(Some(&source));
                         if value.as_deref() != Some(state.text.as_str()) {
                             *value = Some(state.text.as_str().into());
@@ -1710,6 +1722,7 @@ fn surface_wgsl_fields(
         if value.is_some() {
             // Rows label their own Undo step.
             material_parameters::rows(ui, &state.declared, parameters);
+            material_switches::rows(ui, &state.switches, switches);
             material_shader_textures::show(ui, state.textures, textures, choices);
         }
         ui.weak(Text::MaterialSurfaceHdrOnly.plain());
@@ -2395,6 +2408,7 @@ impl ComponentWorkspace {
             let shared = self.shader_values.shown();
             let source = rot_render::resolve_material_shader(value, shared.as_deref());
             material_parameters::inspect(value, source.as_deref(), &mut row);
+            material_switches::inspect(value, source.as_deref(), &mut row);
             material_shader_textures::inspect(value, source.as_deref(), &mut row);
             row
         }).scan(0, |bytes, row| {

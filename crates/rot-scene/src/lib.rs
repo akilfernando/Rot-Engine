@@ -358,6 +358,11 @@ pub struct OpaqueMaterial {
     /// A value the shader does not declare is kept and ignored.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub shader_parameters: BTreeMap<String, [f32; 4]>,
+    /// The surface shader's switches this material sets away from the
+    /// shader's own defaults. One the shader does not declare is kept and
+    /// ignored.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub shader_switches: BTreeMap<String, bool>,
 }
 /// Safety limit, far above what a display or Bloom can use.
 pub const MAX_EMISSION_INTENSITY: f32 = 1000.0;
@@ -418,6 +423,7 @@ impl Default for OpaqueMaterial {
             surface_shader: None,
             material_graph: None,
             shader_parameters: BTreeMap::new(),
+            shader_switches: BTreeMap::new(),
         }
     }
 }
@@ -479,6 +485,7 @@ impl OpaqueMaterial {
             validate_surface_shader_size(source)?;
         }
         material_asset::validate_shader_parameters(&self.shader_parameters)?;
+        material_asset::validate_shader_switches(&self.shader_switches)?;
         self.validate_graph_cache()?;
         if !(0.0..=MAX_EMISSION_INTENSITY).contains(&self.emission_intensity) {
             return Err(SceneError::Invalid(

@@ -30,7 +30,7 @@ fn values(glow: f32, cut: f32, lift: f32, tint: [f32; 3]) -> Arc<ShaderValues> {
     ]))
 }
 
-fn settle(harness: &Harness) {
+pub(super) fn settle(harness: &Harness) {
     {
         let mut renderer = harness.render.renderer.write();
         let resources = renderer.callback_resources.get_mut::<Resources>().unwrap();
@@ -40,7 +40,11 @@ fn settle(harness: &Harness) {
     std::thread::sleep(Duration::from_millis(10));
 }
 
-fn draw_once(harness: &Harness, frame: &SceneDrawFrame, pose: TransformCameraPose) -> Vec<u8> {
+pub(super) fn draw_once(
+    harness: &Harness,
+    frame: &SceneDrawFrame,
+    pose: TransformCameraPose,
+) -> Vec<u8> {
     harness.draw_from(frame, &BTreeMap::new(), true, ShadingMode::Lit, pose)
 }
 
@@ -87,7 +91,7 @@ const TINT: &str = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>)
 const CUT: &str = "fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 { return base * select(0.2, 0.9, world.x > CUT); }";
 const LIFT: &str = "fn vertex_offset(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return vec3<f32>(0.0, LIFT, 0.0); }";
 const PLACE: &str = "fn position(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base + vec3<f32>(0.0, LIFT, 0.0); }";
-const MASK: &str = r#","alpha_mode":"mask","alpha_cutoff":0.5,"double_sided":true"#;
+pub(super) const MASK: &str = r#","alpha_mode":"mask","alpha_cutoff":0.5,"double_sided":true"#;
 
 /// `source` reading the project's values, and with the numbers in it.
 fn pair(source: &str, held: &ShaderValues) -> [String; 2] {
@@ -113,7 +117,7 @@ pub(super) fn cube(id: &str, at: [f32; 3], scale: [f32; 3], material: &str) -> S
     mesh(id, at, scale, r#"{"type":"cube"}"#, material)
 }
 
-fn differing(a: &[u8], b: &[u8]) -> usize {
+pub(super) fn differing(a: &[u8], b: &[u8]) -> usize {
     a.as_chunks::<4>()
         .0
         .iter()

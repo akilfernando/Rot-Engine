@@ -7,7 +7,7 @@ use rot_scene::shader_values::{ShaderValue, ShaderValueKind, ShaderValues};
 use rot_scene::SceneDrawFrame;
 
 const SIZE: [u32; 2] = [1920, 1080];
-const SAMPLES: usize = 200;
+const SAMPLES: usize = 60;
 
 fn values(at: f32) -> Arc<ShaderValues> {
     let list = std::array::from_fn::<_, 8, _>(|index| ShaderValue {

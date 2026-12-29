@@ -2,8 +2,8 @@
 //! refreshing the instances an edit reaches, and the material editor rows
 //! of an instance, each inherited from its parent or overridden.
 use super::{
-    material_parameters, project_directory, publish_material_history, texture_choice_field,
-    textures, validate_texture, ComponentWorkspace, Draft, TEXTURE_SLOTS,
+    material_parameters, material_switches, project_directory, publish_material_history,
+    texture_choice_field, textures, validate_texture, ComponentWorkspace, Draft, TEXTURE_SLOTS,
 };
 use crate::scene_editor::component_field;
 use crate::{strings::Text, ui_kit};
@@ -31,6 +31,7 @@ pub(in crate::scene_editor) struct InstanceDraft {
     pub(super) overrides: MaterialOverrides,
     /// The parameters the parent's shader declares.
     pub(super) declared: Vec<rot_render::ShaderParameter>,
+    pub(super) switches: Vec<rot_render::ShaderSwitch>,
     /// Why the instance does not resolve: its parent is missing or broken.
     pub(super) broken: Option<String>,
     /// Material files it may take as its parent: ID and name.
@@ -60,6 +61,15 @@ fn declared_parameters(
 ) -> Vec<rot_render::ShaderParameter> {
     rot_render::resolve_material_shader(parent, shared)
         .and_then(|source| rot_render::surface_shader_parameters(&source).ok())
+        .unwrap_or_default()
+}
+
+fn declared_switches(
+    parent: &OpaqueMaterial,
+    shared: Option<&rot_scene::shader_values::ShaderValues>,
+) -> Vec<rot_render::ShaderSwitch> {
+    rot_render::resolve_material_shader(parent, shared)
+        .and_then(|source| rot_render::surface_shader_switches(&source).ok())
         .unwrap_or_default()
 }
 
@@ -170,6 +180,7 @@ impl ComponentWorkspace {
                 parent_value: self.broken_instance_value(id),
                 overrides: instance.overrides.clone(),
                 declared: Vec::new(),
+                switches: Vec::new(),
                 broken: Some(reason.clone()),
                 parent_choices: self.instance_parent_choices(id),
             });
@@ -183,6 +194,10 @@ impl ComponentWorkspace {
             parent_value: origin.parent_material.clone(),
             overrides: origin.overrides.clone(),
             declared: declared_parameters(
+                &origin.parent_material,
+                self.shader_values.shown().as_deref(),
+            ),
+            switches: declared_switches(
                 &origin.parent_material,
                 self.shader_values.shown().as_deref(),
             ),
@@ -240,6 +255,8 @@ impl ComponentWorkspace {
         instance.parent_value = resolved.material.clone();
         instance.declared =
             declared_parameters(&resolved.material, self.shader_values.shown().as_deref());
+        instance.switches =
+            declared_switches(&resolved.material, self.shader_values.shown().as_deref());
         instance.broken = None;
         draft.value = instance.resolve(draft.value.name.clone());
     }
@@ -721,6 +738,25 @@ pub(super) fn rows(ui: &mut egui::Ui, draft: &mut Draft) -> RowsAction {
             parameter_toggles.push((parameter.name.clone(), on, stored));
         }
     }
+    let mut switch_toggles = Vec::new();
+    if !instance.switches.is_empty() {
+        ui_kit::section_title(ui, Text::MaterialShaderSwitches.plain());
+    }
+    for switch in &instance.switches {
+        let overridden = set.shader_switches.contains_key(&switch.name);
+        let stored = material_switches::held(switch, &value.shader_switches);
+        let mut on = stored;
+        let toggled = row(ui, &switch.name, overridden, &parent, &mut |ui, label| {
+            material_switches::checkbox(ui, &switch.name, &mut on, label);
+        });
+        if on != stored {
+            value.shader_switches.insert(switch.name.clone(), on);
+            component_field::note(ui, Text::MaterialShaderSwitches);
+        }
+        if let Some(set) = toggled {
+            switch_toggles.push((switch.name.clone(), set, stored));
+        }
+    }
     // Edited values become overrides; Override keeps the inherited value
     // until it is edited, and Revert takes the parent's again.
     instance.overrides.capture_changes(&before, &value);
@@ -736,6 +772,13 @@ pub(super) fn rows(ui: &mut egui::Ui, draft: &mut Draft) -> RowsAction {
             instance.overrides.shader_parameters.insert(name, stored);
         } else {
             instance.overrides.shader_parameters.remove(&name);
+        }
+    }
+    for (name, set, stored) in switch_toggles {
+        if set {
+            instance.overrides.shader_switches.insert(name, stored);
+        } else {
+            instance.overrides.shader_switches.remove(&name);
         }
     }
     draft.value = instance.resolve(value.name.clone());
@@ -798,6 +841,26 @@ fn wire_overrides(
                             })?;
                     }
                     overrides.shader_parameters.insert(parameter.clone(), value);
+                }
+            }
+            "shader_switches" => {
+                let entries = value.as_object().ok_or_else(|| {
+                    invalid("shader_switches must map names to true, false or null".into())
+                })?;
+                for (switch, on) in entries {
+                    match on {
+                        Value::Null => {
+                            overrides.shader_switches.remove(switch);
+                        }
+                        Value::Bool(on) => {
+                            overrides.shader_switches.insert(switch.clone(), *on);
+                        }
+                        _ => {
+                            return Err(invalid(format!(
+                                "shader switch {switch} must be true, false or null"
+                            )))
+                        }
+                    }
                 }
             }
             field => {

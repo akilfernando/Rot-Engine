@@ -76,5 +76,6 @@ pub(super) fn imported_material(name: &str, source: &rot_assets::ModelMaterial) 
         surface_shader: None,
         material_graph: None,
         shader_parameters: Default::default(),
+        shader_switches: Default::default(),
     }
 }

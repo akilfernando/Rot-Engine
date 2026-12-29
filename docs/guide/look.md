@@ -958,6 +958,42 @@ stripes, checks, gradients or a grid in world space.
     frame, and hold a point more than a million units out at that
     distance. Every function may call them, `vertex_offset` too.
 
+### Turn parts of a shader on and off per material
+
+One shader can serve mossy and clean rock, and clean rock does not pay for
+the moss. Declare a **switch** at the top of the source and test it:
+
+```wgsl
+override moss: bool = true;
+
+fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {
+    if moss {
+        return mix(base, vec3<f32>(0.1, 0.3, 0.05), texture_a(uv).r);
+    }
+    return base;
+}
+```
+
+After **Compile and Apply**, **Shader Switches** shows a tick for each
+one. A material stores only the ticks that differ from the shader's
+defaults. A shader declares up to four switches; a name follows the same
+rules as a Shader Value's. Test one in an `if`, with `!`, `&&` and `||`, or
+in `select`. The side that is off is left out of the compiled shader, with
+the textures and helpers only it uses.
+
+Materials with the same shader and the same ticks share their compiled
+shader, and only the combinations in use are compiled, in the editor and in
+a build. After a tick changes, the shader compiles in the background;
+until it is ready the object keeps the look it had. A Material Instance
+overrides a switch like any other row. A switch cannot change during Play:
+a script that wants the other look calls `set_material` with a material
+that has it. If an edited shader loses a switch, the materials that set it
+keep the setting, say so under **Shader Switches**, and draw without it.
+
+For MCP, `shader_switches` in `scene_material_set` holds the settings and
+`material_inspect` lists `shader_switches_declared`. An older editor
+refuses a material file that has `shader_switches`.
+
 In a shadow the light takes the camera's place: `view_direction` points
 to the light and `fresnel` uses the mesh's normal. A Mask `alpha` that
 uses neither cuts the same holes in the shadow as on screen. One that

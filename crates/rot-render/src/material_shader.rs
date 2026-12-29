@@ -1313,6 +1313,12 @@ impl SurfaceBanks {
         })
     }
 
+    /// How many sources the store holds, over every sample count.
+    #[cfg(test)]
+    pub(crate) fn sources(&self) -> usize {
+        self.slots.values().map(BTreeMap::len).sum()
+    }
+
     /// Promote all outstanding results. Workers may still be cleaning up.
     /// Returns whether any source was still compiling.
     #[cfg(test)]

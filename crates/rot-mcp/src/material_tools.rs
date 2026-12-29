@@ -241,7 +241,7 @@ fn shape(tool: &str, field: &str) -> Value {
                     "filter":{"enum":["nearest","linear"]},
                     "address":{"enum":["repeat","clamp"]},
                     "response":response_schema(),
-                    "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows); fn roughness and fn metallic take base: f32 and return f32; fn normal, shaped like surface, takes the world-space shading normal and returns the one to light with; fn alpha(base: f32, ...) -> f32 returns coverage: blend fades, mask cuts holes below alpha_cutoff (shadows too), opaque ignores it. fn vertex_offset(base: vec3<f32>, uv, world[, time]) -> vec3<f32> gets the vertex in the mesh's own space and its world position and returns metres to move it in world space, each axis held within 1 m; its shadow moves too, but picking, colliders, the outline and normals keep the rest shape, and it may call only gradient_noise and cell_noise. Any of these; time is seconds of Play. A function may read this material's maps at any UV with base_texture, roughness_texture, metallic_texture, emissive_texture, occlusion_texture, and its own shader_textures with texture_a and texture_b (uv: vec2<f32>) -> vec4<f32> (white when empty) and normal_texture(uv) -> vec3<f32> (decoded tangent-space, flat when empty); view_direction(world) -> vec3<f32> is the unit vector to the camera (the view's backward axis for orthographic; toward the light in shadows) and fresnel(world, power: f32) -> f32 is 0 facing the camera and 1 edge-on, using the shading normal; gradient_noise(p: vec2<f32>) -> f32 and cell_noise(p) -> f32 return noise 0..1 with features one unit across; tangent_to_world(normal, v: vec3<f32>) -> vec3<f32> turns a tangent-space vector into world space with the mesh tangent; surface_point(world, offset: vec2<f32>) -> vec3<f32> moves offset metres along the surface (x +U, y +V); call nothing else. After world and time a function may declare up to four named parameters of f32, vec2<f32>, vec3<f32> or vec4<f32>, set per material in shader_parameters. Statements: let, var and assignment, if/else, return on every path, and for (var i = 0; i < 8; i++) loops with constant start, bound and step, at most 64 turns, nested two deep; no while, loop or switch. Up to 8 helper fns of your own taking and returning f32, bool or their vectors, called from these and never recursively. One cost budget covers the source. f32 math; integers only count loops. Omitted keeps it, null clears. Surface HDR only."},
+                    "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows); fn roughness and fn metallic take base: f32 and return f32; fn normal, shaped like surface, takes the world-space shading normal and returns the one to light with; fn alpha(base: f32, ...) -> f32 returns coverage: blend fades, mask cuts holes below alpha_cutoff (shadows too), opaque ignores it. fn vertex_offset(base: vec3<f32>, uv, world[, time]) -> vec3<f32> gets the vertex in the mesh's own space and its world position and returns metres to move it in world space, each axis held within 1 m; its shadow moves too, but picking, colliders, the outline and normals keep the rest shape, and it may call only gradient_noise and cell_noise. Any of these; time is seconds of Play. A function may read this material's maps at any UV with base_texture, roughness_texture, metallic_texture, emissive_texture, occlusion_texture, and its own shader_textures with texture_a and texture_b (uv: vec2<f32>) -> vec4<f32> (white when empty) and normal_texture(uv) -> vec3<f32> (decoded tangent-space, flat when empty); view_direction(world) -> vec3<f32> is the unit vector to the camera (the view's backward axis for orthographic; toward the light in shadows) and fresnel(world, power: f32) -> f32 is 0 facing the camera and 1 edge-on, using the shading normal; gradient_noise(p: vec2<f32>) -> f32 and cell_noise(p) -> f32 return noise 0..1 with features one unit across; tangent_to_world(normal, v: vec3<f32>) -> vec3<f32> turns a tangent-space vector into world space with the mesh tangent; surface_point(world, offset: vec2<f32>) -> vec3<f32> moves offset metres along the surface (x +U, y +V); call nothing else. After world and time a function may declare up to four named parameters of f32, vec2<f32>, vec3<f32> or vec4<f32>, set per material in shader_parameters. Statements: let, var and assignment, if/else, return on every path, and for (var i = 0; i < 8; i++) loops with constant start, bound and step, at most 64 turns, nested two deep; no while, loop or switch. override moss: bool = true; at the top declares a switch (up to 4) each material sets in shader_switches: if moss { ... } or select compiles only the side in use. shared.name reads the project's Shader Value of that name (project_shader_values_set). Up to 8 helper fns of your own taking and returning f32, bool or their vectors, called from these and never recursively. One cost budget covers the source. f32 math; integers only count loops. Omitted keeps it, null clears. Surface HDR only."},
                     "material_graph":graph_schema(),
                     "shader_parameters":{"type":["object","null"],"maxProperties":64,"additionalProperties":{"oneOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"number"}}]},"description":"Values for the surface shader's or graph's named parameters, e.g. {\"stripe\":[1,0.2,0.1],\"speed\":2}; a vec3 or graph Color is a linear colour. material_inspect lists the declared names and types. A declared name without a value is 0; a value with no declaration is kept and ignored. Omitted keeps them, null or {} clears."}
                 }),
@@ -250,6 +250,7 @@ fn shape(tool: &str, field: &str) -> Value {
             // Added apart: one json! of every property passes the macro's
             // recursion limit.
             let properties = &mut shape["properties"];
+            properties["shader_switches"] = json!({"type":["object","null"],"maxProperties":64,"additionalProperties":{"type":"boolean"},"description":"Settings of the shader's switches that differ from its defaults, by name; an off branch is compiled out. material_inspect lists the declared ones; one the shader lost is kept and ignored. Scripts cannot change them in Play. Omitted keeps them, null or {} clears."});
             properties["terrain_layer_normals"] = json!({"type":["array","null"],"maxItems":3,"items":id_schema(true),"description":"Per terrain layer, a normal map (texture_role normal_linear) blended by its paint like its colour, at its Tiling; null for none. No more entries than terrain_layers. Omitted keeps them, null or [] clears."});
             properties["terrain_layer_normal_strength"] = json!({"type":["array","null"],"maxItems":3,"items":{"type":"number","minimum":0,"maximum":2},"description":"Per terrain layer, how far its normal map bends the ground, like normal_scale; missing entries are 1. Omitted keeps them, null or [] resets to 1."});
             shape
@@ -285,6 +286,7 @@ const OVERRIDE_FIELDS: &[&str] = &[
     "emissive_texture",
     "occlusion_texture",
     "shader_parameters",
+    "shader_switches",
 ];
 
 fn overrides_schema() -> Value {
@@ -316,7 +318,8 @@ fn overrides_schema() -> Value {
             "normal_texture":id_schema(true),
             "emissive_texture":id_schema(true),
             "occlusion_texture":id_schema(true),
-            "shader_parameters":{"type":"object","maxProperties":64,"additionalProperties":{"oneOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"number"}},{"type":"null"}]},"description":"Override the parent's value of these shader parameters; null reverts one."}
+            "shader_parameters":{"type":"object","maxProperties":64,"additionalProperties":{"oneOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"number"}},{"type":"null"}]},"description":"Override the parent's value of these shader parameters; null reverts one."},
+            "shader_switches":{"type":"object","maxProperties":64,"additionalProperties":{"type":["boolean","null"]},"description":"Override the parent's setting of these shader switches; null reverts one."}
         }),
         vec![],
     );
@@ -334,6 +337,7 @@ fn valid_overrides(value: &Value) -> bool {
                     _ if value.is_null() => true,
                     "tint" | "emission_color" => valid_rgb(value),
                     "uv_tiling" | "uv_offset" => valid_uv_pair(value),
+                    "shader_switches" => valid_switches(value, true),
                     "shader_parameters" => value.as_object().is_some_and(|values| {
                         values.len() <= 64
                             && values.values().all(|value| {
@@ -402,6 +406,15 @@ fn valid_shader_texture(value: &Value) -> bool {
     })
 }
 
+fn valid_switches(value: &Value, reverts: bool) -> bool {
+    value.as_object().is_some_and(|switches| {
+        switches.len() <= 64
+            && switches
+                .values()
+                .all(|on| on.is_boolean() || (reverts && on.is_null()))
+    })
+}
+
 fn valid_shader_parameters(value: &Value) -> bool {
     let finite = |value: &Value| value.as_f64().is_some_and(f64::is_finite);
     value.is_null()
@@ -451,11 +464,15 @@ fn valid_material(value: &Value) -> bool {
             "surface_shader",
             "material_graph",
             "shader_parameters",
+            "shader_switches",
         ],
     ) && material.get("name").is_none_or(valid_name)
         && material
             .get("shader_parameters")
             .is_none_or(valid_shader_parameters)
+        && material
+            .get("shader_switches")
+            .is_none_or(|v| v.is_null() || valid_switches(v, false))
         && material
             .get("surface_shader")
             .is_none_or(|v| v.is_null() || v.as_str().is_some_and(|source| source.len() <= 8192))

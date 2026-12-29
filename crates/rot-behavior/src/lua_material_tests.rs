@@ -256,6 +256,30 @@ fn values_follow_a_swap_made_in_the_same_tick() {
     assert_eq!(drawn(&runtime, "b").0, "paint");
 }
 
+/// A switch is built into the shader: a script is told to swap materials.
+#[test]
+fn a_script_cannot_change_a_shader_switch() {
+    let call = r#"mesh:set_material_value("moss", true)"#;
+    for stored in [false, true] {
+        let mut scene = scene_with("", call);
+        let paint = scene.materials.get_mut("paint").unwrap();
+        if stored {
+            paint.shader_switches.insert("moss".into(), false);
+        } else {
+            paint.surface_shader = Some(format!("override moss: bool = true;\n{SHADER}").into());
+        }
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let error = engine.step(&mut runtime).unwrap_err();
+        assert!(
+            error.message.contains(r#""moss" is a shader switch"#)
+                && error.message.contains("set_material"),
+            "{}",
+            error.message
+        );
+    }
+}
+
 #[test]
 fn each_value_names_its_range_and_type() {
     for (call, expected) in [
