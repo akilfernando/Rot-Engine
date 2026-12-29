@@ -127,6 +127,61 @@ object and bone keeps the axes it had in the source tool.
   a bone is missing, a weight or bind matrix is broken, a vertex has no
   weights, or the mesh has more than one skin.
 
+## Label assets and find them
+
+On Linux or Windows, select an asset in **Assets**. Under **Labels** in the
+Inspector, type a label such as `enemy` and press Enter, or click one of the
+suggestions, which are the labels the project already uses. The **×** beside
+a label removes it. Each change is one step in **Edit → Undo** and does not
+import the asset again.
+
+An asset can have 8 labels of up to 32 bytes: 32 plain letters, fewer in
+scripts whose letters take more than one byte. Labels ignore case, so
+`Enemy` and `enemy` are the same label, and keep the spelling you typed
+first. Spaces are fine inside a label; quotes are not.
+
+Once the project has labels, a **Label** filter appears beside **Type**. It
+shows every asset with the chosen label, from all folders. The search field
+does the same with `label:enemy`. Put a label with a space in quotes:
+`label:"red brick"`. Search text, several `label:` terms and both filters
+work together. `label:` on its own finds everything that has a label.
+
+Labels are kept in the asset's `.rotmeta` file, sorted, and follow the asset
+when you move, rename, duplicate or package it. You can edit them there:
+
+```json
+{ "id": "asset-0f3a", "labels": ["enemy", "red brick"] }
+```
+
+Rot reads them in any order. A label that is empty, too long or listed twice
+makes the file fail to import with a message that names the label; the last
+good import stays available. A `.rotmeta` file is at most 4,096 bytes, and a
+label that would take it past that is refused.
+
+**Older editors.** An editor from before labels refuses a `.rotmeta` file
+that has them, and shows the asset as failing to import. Update every copy
+of Rot that opens the project before you add labels. A file whose labels
+are all removed reads in older editors again.
+
+## Select several assets
+
+In **Assets**, click one asset, then **Ctrl**-click others to add or remove
+them, or **Shift**-click to take everything shown between the two. With
+**Ctrl** and **Shift** together the range is added to what is selected.
+After you click an asset, **Ctrl+A** or **Edit → Select All** selects every
+asset shown: the open folder, or the search and filter results. A plain
+click selects one asset again.
+
+The Inspector then shows how many assets are selected and of what kinds. On
+Linux and Windows it also shows their labels. A label only some of them have
+shows as `enemy · 3 of 40`. The **+** beside it adds it to the rest and the
+**×** removes it from all of them. Either is one step in **Edit → Undo**.
+
+To drag, place, move, rename, duplicate or delete an asset, or to find its
+uses, select just that one: with several selected, these do nothing and the
+menu says so. The **Delete**, **Duplicate**, **Cut** and **Rename** commands
+also leave the scene's objects alone then.
+
 ## Set a texture's size, filter and edges
 
 Select a texture in **Assets**. The **Inspector** shows its
@@ -176,6 +231,27 @@ and check the file in the Inspector. A second edit may have arrived during
 import. Your first change may already be on disk. If the setting is right,
 keep it. Otherwise, fix any import error and apply the setting again. An
 unconfirmed change adds no Undo step.
+
+## Change several textures or sounds at once
+
+On Linux or Windows, [select several](#select-several-assets) textures, or
+several sounds. The Inspector shows the import settings they share, and
+**Mixed** where they differ. Choose a value, such as **Max Size** 512, to
+set it on all of them. Their other settings stay as they are. Models and
+selections of mixed kinds have labels only.
+
+- Every file is written, or none is. If one was changed on disk since the
+  editor read it, cannot be written or no longer imports with the new
+  value, the files already written are put back and a message names it.
+- The status bar shows how many are done, and you can go on working.
+  **Cancel Change** stops between files and puts every file back as it was.
+- The change is one step in **Edit → Undo**. Undo gives each asset its own
+  old values back. It is refused as a whole if one of the files has changed
+  since.
+- If the editor or the computer stops in the middle, every `.rotmeta` file
+  is whole, but some have the new value and some the old one, and there is
+  no Undo step. Select the assets again: **Mixed** shows a setting that was
+  left half done. Choosing the value again finishes it.
 
 ## Scale a model at import
 

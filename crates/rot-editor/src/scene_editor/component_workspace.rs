@@ -201,6 +201,13 @@ pub(super) mod component_sensor;
 #[path = "component_animation_clip_mcp.rs"]
 pub(super) mod component_animation_clip_mcp;
 #[cfg(any(target_os = "linux", windows))]
+#[path = "component_asset_batch.rs"]
+pub(super) mod component_asset_batch;
+#[path = "component_asset_labels.rs"]
+pub(super) mod component_asset_labels;
+#[path = "component_asset_several.rs"]
+mod component_asset_several;
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_import_scale.rs"]
 pub(super) mod component_import_scale;
 #[cfg(any(target_os = "linux", windows))]
@@ -719,6 +726,9 @@ pub(super) struct ComponentWorkspace {
     asset_import: Option<std::sync::mpsc::Receiver<super::project_assets::ImportResult>>,
     #[cfg(any(target_os = "linux", windows))]
     asset_import_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// Labels or import settings being changed on one or more assets.
+    #[cfg(any(target_os = "linux", windows))]
+    asset_batch: Option<component_asset_batch::PendingImports>,
     #[cfg(any(target_os = "linux", windows))]
     asset_move: Option<(String, PathBuf)>,
     #[cfg(any(target_os = "linux", windows))]
@@ -1316,6 +1326,8 @@ impl ComponentWorkspace {
             asset_import: None,
             #[cfg(any(target_os = "linux", windows))]
             asset_import_cancel: None,
+            #[cfg(any(target_os = "linux", windows))]
+            asset_batch: None,
             #[cfg(any(target_os = "linux", windows))]
             asset_move: None,
             #[cfg(any(target_os = "linux", windows))]
@@ -1941,7 +1953,7 @@ impl ComponentWorkspace {
             || self.scene_picker.is_some()
             || self.new_scene.is_some();
         #[cfg(any(target_os = "linux", windows))]
-        let blocked = blocked || self.asset_import.is_some() || self.ai_asset_write.is_some();
+        let blocked = blocked || self.asset_worker_busy() || self.ai_asset_write.is_some();
         #[cfg(any(target_os = "linux", windows))]
         let blocked = blocked
             || self.asset_publish_pending()
@@ -2025,6 +2037,7 @@ impl ComponentWorkspace {
                     self.adopt_material_files(&mut snapshot.materials, &mut snapshot.issues);
                     self.adopt_animation_clips(&mut snapshot.clips, &mut snapshot.issues);
                     self.asset_browser.set_clips(&snapshot.clips);
+                    self.asset_browser.set_labels(snapshot.labels);
                     self.asset_browser.refresh(
                         &snapshot.store,
                         snapshot.folders,
@@ -2313,7 +2326,7 @@ impl ComponentWorkspace {
         if self.package_job.is_some() {
             return true;
         }
-        self.asset_import.is_some() || self.ai_asset_write.is_some() || self.asset_publish_pending()
+        self.asset_worker_busy() || self.ai_asset_write.is_some() || self.asset_publish_pending()
     }
 
     #[cfg(any(target_os = "linux", windows))]
@@ -4249,6 +4262,17 @@ impl ComponentWorkspace {
             return Handled::Done;
         }
         if self.refuse_runtime_edit(action) {
+            return Handled::Done;
+        }
+        // Objects stay selected in the Hierarchy while assets are selected.
+        // With several assets highlighted these must not act on the objects.
+        if self.asset_browser.has_several()
+            && matches!(
+                action,
+                Action::Delete | Action::Duplicate | Action::Cut | Action::Rename
+            )
+        {
+            self.error = Some(Text::AssetsSelectedNoCommand.plain().into());
             return Handled::Done;
         }
         match action {

@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 143 open rows of size `user` in
+This covers all 144 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (125 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (126 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 437 minutes of checks plus
+  grouped so each project is opened once. About 441 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 143 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, I5, K6, O2, O3, O4, P4, T2, U3, W2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, I5, K6, O2, O3, O4, P4, T2, U3, W2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -820,6 +820,12 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/decals ~/rot-
 - Do: 1. Look at the crack and the wet patch. 2. Select **Dented Crack** and set **Normal Strength** to `0`, then back to `1.5`. 3. Select **Wet Patch** and set **Roughness** to `0.9`, then back to `0.1`. 4. Open **Normal Map** on the crack and pick **crack.png**, read the note, then press Ctrl+Z.
 - Works (look): With strength 1.5 the crack reads as a groove, lit on one wall and shaded on the other; at 0 it looks printed on. At roughness 0.1 the patch shows the sun as a bright highlight and looks wet; at 0.9 the highlight goes. Picking a colour texture shows *Import this texture as Linear data to use it as a normal map.* Each change is one Ctrl+Z.
 - Fault: The groove looks raised or lit from the wrong side, the highlight does not move with the value, the note is missing, or a change needs more than one Ctrl+Z. Say also whether the faint blue rim on the crack's walls bothers you: it is a known flaw.
+
+### Z2. Assets and import — Nobody has labelled assets or changed the settings of several at once by hand; the tests and screenshots use injected events (4 min)
+- Open: the copy above. Needs an editor installed from main after P5B-271.
+- Do: 1. In **Assets** click one texture. In the Inspector type `wall` in **Add Label** and press Enter. 2. Type `label:wall` in **Search Assets**, clear it, then pick **wall** in the **Label** filter and set it back to **All Labels**. 3. Click one texture, then hold Ctrl and click two more. Choose a **Max Size** and watch the status bar. Press Ctrl+Z. 4. With the three still selected press Delete.
+- Works: Both searches show only the labelled texture. The Inspector says how many are selected and shows **Mixed** where they differ. The new size reaches all three, and one Undo puts each back to its own value. Delete removes nothing and says to select one.
+- Fault: A click that loses the selection when it should not, a file left out of the change, an Undo that needs several steps, or anything deleted.
 
 ## AA. Kept Music copy (`~/rot-hands-on/kept-music`, open `first.scene.json`)
 

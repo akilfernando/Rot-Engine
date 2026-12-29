@@ -106,7 +106,7 @@ impl ComponentWorkspace {
         if let Some((base, name)) = self.asset_browser.create_variant.take() {
             let result = self.create_prefab_variant(&base, Some(&name));
             if let Ok((asset, _)) = &result {
-                self.asset_browser.selected = Some(asset.clone());
+                self.asset_browser.select_only(asset.clone());
             }
             self.report_prefab_result(Text::PrefabVariantCreate, result);
         }

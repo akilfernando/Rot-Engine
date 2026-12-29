@@ -268,6 +268,156 @@ pub(super) fn texture_settings(
     Ok(settings.normalized())
 }
 
+const TEXTURE_KEYS: [&str; 4] = ["max_size", "compression", "filter", "edges"];
+const SOUND_KEYS: [&str; 3] = ["sound_load_type", "sound_compression", "sound_quality"];
+const LABEL_KEYS: [&str; 3] = ["labels", "add_labels", "remove_labels"];
+/// Assets one `asset_texture_settings` call can change.
+const MAX_ASSET_IDS: usize = 200;
+
+/// Whether an `asset_texture_settings` call names several assets, or
+/// something other than one texture's settings.
+pub(super) fn changes_several(args: &Value) -> bool {
+    args.as_object().is_some_and(|map| {
+        map.contains_key("asset_ids")
+            || SOUND_KEYS
+                .iter()
+                .chain(&LABEL_KEYS)
+                .any(|key| map.contains_key(*key))
+    })
+}
+
+/// The edits an `asset_texture_settings` call makes to its assets. `asset`
+/// gives an asset's file and labels.
+pub(super) fn import_edits(
+    store: &AssetStore,
+    args: &Value,
+    asset: impl Fn(&str) -> Option<(String, Vec<String>)>,
+) -> Result<Vec<rot_assets::ImportEdit>, Error> {
+    use rot_assets::{label_key, normalize_labels, ImportEdit, ImportValue};
+    let invalid = |text: &str| error("invalid_arguments", text);
+    let map = args
+        .as_object()
+        .ok_or_else(|| invalid("Expected object arguments"))?;
+    let known = |key: &str| {
+        [
+            "expected_session_token",
+            "expected_revision",
+            "expected_asset_revision",
+            "asset_id",
+            "asset_ids",
+        ]
+        .contains(&key)
+            || TEXTURE_KEYS.contains(&key)
+            || SOUND_KEYS.contains(&key)
+            || LABEL_KEYS.contains(&key)
+    };
+    if map.keys().any(|key| !known(key)) {
+        return Err(invalid("Unknown or missing argument"));
+    }
+    let ids: Vec<&str> = match (map.get("asset_id"), map.get("asset_ids")) {
+        (Some(id), None) => id.as_str().into_iter().collect(),
+        (None, Some(ids)) => ids
+            .as_array()
+            .and_then(|ids| ids.iter().map(Value::as_str).collect())
+            .unwrap_or_default(),
+        _ => return Err(invalid("Give either asset_id or asset_ids")),
+    };
+    let unique: std::collections::BTreeSet<_> = ids.iter().collect();
+    if ids.is_empty() || ids.len() > MAX_ASSET_IDS || unique.len() != ids.len() {
+        return Err(invalid("asset_ids must list 1 to 200 different asset IDs"));
+    }
+    let list = |key: &str| -> Result<Option<Vec<&str>>, Error> {
+        map.get(key)
+            .map(|value| {
+                value
+                    .as_array()
+                    .and_then(|labels| labels.iter().map(Value::as_str).collect())
+                    .ok_or_else(|| invalid("Labels must be a list of strings"))
+            })
+            .transpose()
+    };
+    let (labels, add, remove) = (
+        list("labels")?,
+        list("add_labels")?.unwrap_or_default(),
+        list("remove_labels")?.unwrap_or_default(),
+    );
+    if labels.is_some() && (map.contains_key("add_labels") || map.contains_key("remove_labels")) {
+        return Err(invalid(
+            "labels replaces the list; leave out add_labels and remove_labels",
+        ));
+    }
+    let has = |keys: &[&str]| keys.iter().any(|key| map.contains_key(*key));
+    let (textures, sounds, label) = (has(&TEXTURE_KEYS), has(&SOUND_KEYS), has(&LABEL_KEYS));
+    if !textures && !sounds && !label {
+        return Err(invalid("Give at least one setting or label change"));
+    }
+    let mut edits = Vec::new();
+    for id in ids {
+        let (source, before) = asset(id).ok_or_else(|| {
+            error(
+                "asset_not_found",
+                format!("{id} is not an imported file in the Assets folder"),
+            )
+        })?;
+        let mut edit = |before, after| {
+            edits.push(ImportEdit {
+                id: id.to_owned(),
+                source: source.clone(),
+                before,
+                after,
+            });
+        };
+        if label {
+            let kept = |label: &&str| {
+                !remove
+                    .iter()
+                    .any(|removed| label_key(removed) == label_key(label))
+            };
+            let after = match &labels {
+                Some(labels) => normalize_labels(labels.iter().copied()),
+                None => normalize_labels(
+                    before
+                        .iter()
+                        .map(String::as_str)
+                        .filter(kept)
+                        .chain(add.iter().copied()),
+                ),
+            }
+            .map_err(|failure| error("invalid_arguments", format!("{source}: {failure}")))?;
+            edit(ImportValue::Labels(before), ImportValue::Labels(after));
+        }
+        let info = |kind, message: &str| {
+            store
+                .asset_info(id)
+                .filter(|info| info.kind == kind)
+                .ok_or_else(|| error("invalid_arguments", format!("{source}: {message}")))
+        };
+        if textures {
+            let before = info(
+                rot_assets::AssetKind::Texture,
+                "Texture import settings require a texture asset",
+            )?
+            .texture_settings;
+            edit(
+                ImportValue::Texture(before),
+                ImportValue::Texture(texture_settings(map, before)?),
+            );
+        }
+        if sounds {
+            let before = info(
+                rot_assets::AssetKind::Sound,
+                "Audio import settings require a sound asset",
+            )?
+            .sound_settings();
+            edit(
+                ImportValue::Sound(before),
+                ImportValue::Sound(sound_settings(map, before)?),
+            );
+        }
+    }
+    Ok(edits)
+}
+
 fn sound_settings(
     map: &serde_json::Map<String, Value>,
     mut settings: SoundImportSettings,

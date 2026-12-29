@@ -183,6 +183,7 @@ fn metadata(id: String) -> Metadata {
         lods: Vec::new(),
         retarget_from: Vec::new(),
         humanoid: BTreeMap::new(),
+        labels: Vec::new(),
     }
 }
 
@@ -321,7 +322,7 @@ fn publish_motion_file(
     let parent = path.parent().expect("validated project directory");
     let entry = metadata(id.into());
     if let Some(expected) = before {
-        if existing_metadata(&sidecar)?.as_deref() != Some(std::slice::from_ref(&entry))
+        if !is_only_import(existing_metadata(&sidecar)?.as_deref(), &entry)
             || read_bounded(&path, kind.max_bytes)? != expected
         {
             return Err(error(format!(
