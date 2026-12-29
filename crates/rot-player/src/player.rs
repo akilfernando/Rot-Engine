@@ -27,6 +27,8 @@ mod additive_sample_tests;
 #[cfg(test)]
 mod animation_clips_sample_tests;
 #[cfg(test)]
+mod breakables_sample_tests;
+#[cfg(test)]
 mod button_counter_sample_tests;
 #[cfg(test)]
 mod camera_tools_sample_tests;

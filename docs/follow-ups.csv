@@ -67,7 +67,7 @@ Localization,not verified,The asynchronous scene load path keeps the string tabl
 Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,done
 Particles and effects,left out,Sub-emitters,"P5B-42, 43",package,done
 Scripting,left out,"Script list properties: lists of vectors, of sounds and of groups; MCP replaces a whole list, not one entry",P5B-150,small,open
-Physics,left out,"Joint position and spring drives, Ball joints, breakable joints",P5B-20,package,open
+Physics,left out,"Joint position and spring drives (Ball joints and breakable joints have landed)",P5B-20,package,open
 Physics,flaw,"Joint Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard",,small,done
 Physics,flaw,Scripts that set a motor velocity reversed in P5B-61; only files were converted,P5B-61,small,open
 Timeline and cinematics,left out,"Curves, multi-select, Animator state previews, clips without states, event parameters, reusable sequence assets",,package,open
@@ -1172,3 +1172,12 @@ Scripting,flaw,"A Collider added under a parent spawned in the same tick is size
 Scripting,left out,"Saves do not record added or removed components: a script saves what it needs and adds them again in on_load",P5B-268,small,open
 Physics,flaw,"A spawn, destroy or enabled change rebuilds physics and every touching pair gives on_collision_enter again; only add and remove carry pairs over",P5B-268,small,open
 Scripting,flaw,"One add or remove rebuilds the world as a spawn does: about 110 ms among 10,000 objects in a debug build, so a change every few ticks in a large scene stutters",P5B-268,package,open
+Physics,not verified,"Nobody has broken a crate or a joint in a running game by hand; tests and injected keys did, and how a hit looks and feels is not judged",P5B-275,user,open
+Physics,left out,"A Breakable cannot be added or removed while the game runs, and its fields have no Visual Script or Timeline rows",P5B-275,small,open
+Physics,left out,"host.save keeps no Pieces Last countdown: pieces a script saves and brings back stay until something destroys them",P5B-275,small,open
+Physics,left out,"In a networked game a hit breaks an object only in the game that controls it; other copies need a message and break_now",P5B-275,package,open
+Physics,flaw,"A joint's load is what gravity, forces, damping and contacts do not explain; friction is approximate, so a body scraping along something may read some percent off",P5B-275,small,open
+Physics,not verified,"The cost of 1, 10 and 50 crates breaking at once was measured in a test build (unoptimised) under load only; no release timing was taken",P5B-275,small,open
+Physics,left out,"Create Pieces drops vertex colours, takes only the first Mesh Renderer, refuses concave meshes and leaves its mesh file in Assets after Undo",P5B-275,package,open
+Physics,left out,"There is no MCP command for Create Pieces, as there is none for Create Ragdoll",P5B-275,small,open
+Physics,flaw,"The mesh file Create Pieces saves has every piece at its own centre, so its Assets thumbnail shows a heap; the prefab lays them out",P5B-275,small,open

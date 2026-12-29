@@ -1,0 +1,1583 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "breakables",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            5.5,
+            4.2,
+            11.0
+          ],
+          "rotation": [
+            -0.2,
+            0.38,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.9,
+            -0.5,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 0.85,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            30.0,
+            1.0,
+            30.0
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.46,
+              0.4,
+              1.0
+            ]
+          },
+          {
+            "id": "floor-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "crate-1",
+        "name": "Crate 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.0,
+            0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "crate-1-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-1-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 4.0
+          },
+          {
+            "id": "crate-1-breakable",
+            "enabled": true,
+            "type": "breakable",
+            "strength": 12.0,
+            "pieces": "prefab-18f59277cf66b4ce",
+            "carry_speed": true,
+            "pieces_last": 10.0
+          },
+          {
+            "id": "crate-1-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "crate-1",
+              "source_id": "asset-2b9e64f7103d4c5a9f80d6c3",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "crate-2",
+        "name": "Crate 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.98,
+            0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "crate-2-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-2-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 4.0
+          },
+          {
+            "id": "crate-2-breakable",
+            "enabled": true,
+            "type": "breakable",
+            "strength": 12.0,
+            "pieces": "prefab-18f59277cf66b4ce",
+            "carry_speed": true,
+            "pieces_last": 10.0
+          },
+          {
+            "id": "crate-2-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "crate-2",
+              "source_id": "asset-2b9e64f7103d4c5a9f80d6c3",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "crate-3",
+        "name": "Crate 3",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -0.96,
+            0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "crate-3-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-3-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 4.0
+          },
+          {
+            "id": "crate-3-breakable",
+            "enabled": true,
+            "type": "breakable",
+            "strength": 12.0,
+            "pieces": "prefab-18f59277cf66b4ce",
+            "carry_speed": true,
+            "pieces_last": 10.0
+          },
+          {
+            "id": "crate-3-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "crate-3",
+              "source_id": "asset-2b9e64f7103d4c5a9f80d6c3",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "crate-4",
+        "name": "Crate 4",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.06000000000000005,
+            0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-4-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "crate-4-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-4-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 4.0
+          },
+          {
+            "id": "crate-4-breakable",
+            "enabled": true,
+            "type": "breakable",
+            "strength": 12.0,
+            "pieces": "prefab-18f59277cf66b4ce",
+            "carry_speed": true,
+            "pieces_last": 10.0
+          },
+          {
+            "id": "crate-4-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "crate-4",
+              "source_id": "asset-2b9e64f7103d4c5a9f80d6c3",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "crate-5",
+        "name": "Crate 5",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.0,
+            1.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-5-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "crate-5-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-5-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 4.0
+          },
+          {
+            "id": "crate-5-breakable",
+            "enabled": true,
+            "type": "breakable",
+            "strength": 12.0,
+            "pieces": "prefab-18f59277cf66b4ce",
+            "carry_speed": true,
+            "pieces_last": 10.0
+          },
+          {
+            "id": "crate-5-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "crate-5",
+              "source_id": "asset-2b9e64f7103d4c5a9f80d6c3",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "crate-6",
+        "name": "Crate 6",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.98,
+            1.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-6-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "crate-6-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-6-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 4.0
+          },
+          {
+            "id": "crate-6-breakable",
+            "enabled": true,
+            "type": "breakable",
+            "strength": 12.0,
+            "pieces": "prefab-18f59277cf66b4ce",
+            "carry_speed": true,
+            "pieces_last": 10.0
+          },
+          {
+            "id": "crate-6-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "crate-6",
+              "source_id": "asset-2b9e64f7103d4c5a9f80d6c3",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "crate-7",
+        "name": "Crate 7",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -0.96,
+            1.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-7-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "crate-7-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-7-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 4.0
+          },
+          {
+            "id": "crate-7-breakable",
+            "enabled": true,
+            "type": "breakable",
+            "strength": 12.0,
+            "pieces": "prefab-18f59277cf66b4ce",
+            "carry_speed": true,
+            "pieces_last": 10.0
+          },
+          {
+            "id": "crate-7-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "crate-7",
+              "source_id": "asset-2b9e64f7103d4c5a9f80d6c3",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "crate-8",
+        "name": "Crate 8",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.06000000000000005,
+            1.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-8-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "crate-8-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-8-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 4.0
+          },
+          {
+            "id": "crate-8-breakable",
+            "enabled": true,
+            "type": "breakable",
+            "strength": 12.0,
+            "pieces": "prefab-18f59277cf66b4ce",
+            "carry_speed": true,
+            "pieces_last": 10.0
+          },
+          {
+            "id": "crate-8-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "crate-8",
+              "source_id": "asset-2b9e64f7103d4c5a9f80d6c3",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "crate-9",
+        "name": "Crate 9",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.0,
+            2.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-9-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "crate-9-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-9-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 4.0
+          },
+          {
+            "id": "crate-9-breakable",
+            "enabled": true,
+            "type": "breakable",
+            "strength": 12.0,
+            "pieces": "prefab-18f59277cf66b4ce",
+            "carry_speed": true,
+            "pieces_last": 10.0
+          },
+          {
+            "id": "crate-9-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "crate-9",
+              "source_id": "asset-2b9e64f7103d4c5a9f80d6c3",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "crate-10",
+        "name": "Crate 10",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.98,
+            2.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-10-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "crate-10-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-10-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 4.0
+          },
+          {
+            "id": "crate-10-breakable",
+            "enabled": true,
+            "type": "breakable",
+            "strength": 12.0,
+            "pieces": "prefab-18f59277cf66b4ce",
+            "carry_speed": true,
+            "pieces_last": 10.0
+          },
+          {
+            "id": "crate-10-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "crate-10",
+              "source_id": "asset-2b9e64f7103d4c5a9f80d6c3",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "crate-11",
+        "name": "Crate 11",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -0.96,
+            2.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-11-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "crate-11-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-11-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 4.0
+          },
+          {
+            "id": "crate-11-breakable",
+            "enabled": true,
+            "type": "breakable",
+            "strength": 12.0,
+            "pieces": "prefab-18f59277cf66b4ce",
+            "carry_speed": true,
+            "pieces_last": 10.0
+          },
+          {
+            "id": "crate-11-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "crate-11",
+              "source_id": "asset-2b9e64f7103d4c5a9f80d6c3",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "crate-12",
+        "name": "Crate 12",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.06000000000000005,
+            2.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-12-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "crate-12-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-12-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 4.0
+          },
+          {
+            "id": "crate-12-breakable",
+            "enabled": true,
+            "type": "breakable",
+            "strength": 12.0,
+            "pieces": "prefab-18f59277cf66b4ce",
+            "carry_speed": true,
+            "pieces_last": 10.0
+          },
+          {
+            "id": "crate-12-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "crate-12",
+              "source_id": "asset-2b9e64f7103d4c5a9f80d6c3",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "ball",
+        "name": "Ball",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.98,
+            0.5,
+            8.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ball-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              0.8,
+              0.2,
+              0.18,
+              1.0
+            ]
+          },
+          {
+            "id": "ball-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.5
+            }
+          },
+          {
+            "id": "ball-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 8.0
+          },
+          {
+            "id": "ball-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "ball",
+              "source_id": "asset-7d31c0a95e6f4b18a2d4e8f1",
+              "enabled": true,
+              "properties": {
+                "key": {
+                  "type": "text",
+                  "value": "f"
+                },
+                "velocity": {
+                  "type": "vec3",
+                  "value": [
+                    0.0,
+                    4.0,
+                    -20.0
+                  ]
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "post",
+        "name": "Post",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.8,
+            2.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.2,
+            4.0,
+            0.2
+          ]
+        },
+        "components": [
+          {
+            "id": "post-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.3,
+              0.32,
+              0.36,
+              1.0
+            ]
+          },
+          {
+            "id": "post-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "beam",
+        "name": "Beam",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.7,
+            3.9,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.2,
+            0.2,
+            0.2
+          ]
+        },
+        "components": [
+          {
+            "id": "beam-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.3,
+              0.32,
+              0.36,
+              1.0
+            ]
+          },
+          {
+            "id": "beam-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "beam-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "static",
+            "mass": 1.0
+          }
+        ]
+      },
+      {
+        "id": "sign",
+        "name": "Sign",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.4,
+            3.085,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.6,
+            0.9,
+            0.1
+          ]
+        },
+        "components": [
+          {
+            "id": "sign-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.9,
+              0.78,
+              0.25,
+              1.0
+            ]
+          },
+          {
+            "id": "sign-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "sign-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 2.0
+          },
+          {
+            "id": "sign-joint",
+            "enabled": true,
+            "type": "joint",
+            "kind": "hinge",
+            "connected_body": "beam",
+            "anchor": [
+              0.0,
+              0.65,
+              0.0
+            ],
+            "connected_anchor": [
+              -0.3,
+              -0.165,
+              0.0
+            ],
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "break_force": 60.0
+          },
+          {
+            "id": "sign-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "sign",
+              "source_id": "asset-c48a17d2e6b04f3988e5a0b7",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "small-ball",
+        "name": "Small Ball",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.4,
+            0.25,
+            8.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "small-ball-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              0.2,
+              0.4,
+              0.8,
+              1.0
+            ]
+          },
+          {
+            "id": "small-ball-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.5
+            }
+          },
+          {
+            "id": "small-ball-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 1.0
+          },
+          {
+            "id": "small-ball-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "small-ball",
+              "source_id": "asset-7d31c0a95e6f4b18a2d4e8f1",
+              "enabled": true,
+              "properties": {
+                "key": {
+                  "type": "text",
+                  "value": "g"
+                },
+                "velocity": {
+                  "type": "vec3",
+                  "value": [
+                    0.0,
+                    8.2,
+                    -18.0
+                  ]
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.06,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.12
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

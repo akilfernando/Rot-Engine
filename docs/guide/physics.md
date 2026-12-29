@@ -136,6 +136,9 @@ each child a **Rigid Body** and a **Collider**, drag the empty object into
 **Assets** to make a prefab, delete it from the scene, and pick the prefab as
 **Pieces** on a **Breakable**.
 
+The [breakables sample](../../examples/content/breakables/README.md) has a
+wall of crates to break and a sign on a weak joint.
+
 ## Freeze axes
 
 A **Dynamic** Rigid Body has **Freeze Position** and **Freeze Rotation**
