@@ -101,6 +101,8 @@ A value can be `{ "component": type, "field": name, "target": ... }`: a property
 | `light` (Light) | `kind.shape.width` (Width) | number | 0.01..1000 | `Light.width`, `:set_width(value)` |
 | `light` (Light) | `kind.shape.height` (Height) | number | 0.01..1000 | `Light.height`, `:set_height(value)` |
 | `light` (Light) | `kind.shape.radius` (Radius) | number | 0.01..500 | `Light.radius`, `:set_radius(value)` |
+| `lens_flare` (Lens Flare) | `enabled` (Enabled) | Boolean | — | `LensFlare.enabled`, `:set_enabled(value)` |
+| `lens_flare` (Lens Flare) | `intensity` (Intensity) | number | 0..100 | `LensFlare.intensity`, `:set_intensity(value)` |
 | `mesh_renderer` (Mesh Renderer) | `enabled` (Enabled) | Boolean | — | `MeshRenderer.enabled`, `:set_enabled(value)` |
 | `mesh_renderer` (Mesh Renderer) | `tint` (Tint) | [r, g, b] vector | 0..1 | `MeshRenderer.tint`, `:set_tint(value)` |
 | `audio_source` (Audio Source) | `doppler` (Doppler) | number | 0..5 | `AudioSource.doppler`, `:set_doppler(value)` |

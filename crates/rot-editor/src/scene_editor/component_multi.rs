@@ -19,6 +19,8 @@ use std::{collections::BTreeMap, convert::identity, ops::RangeInclusive};
 mod audio;
 #[path = "component_multi_camera.rs"]
 mod camera;
+#[path = "component_multi_flare.rs"]
+mod flare;
 #[path = "component_multi_ui.rs"]
 mod game_ui;
 #[path = "component_multi_kinds.rs"]
@@ -571,6 +573,7 @@ enum Properties {
     GameUi(Box<game_ui::Fields>),
     Audio(Box<audio::Fields>),
     Light(Box<light::Fields>),
+    Flare(Box<flare::Fields>),
     Particles(Box<component_particles::MultiFields>),
     Camera(Box<camera::Fields>),
     Sprite(Box<kinds::SpriteFields>),
@@ -674,6 +677,7 @@ impl SharedComponent {
             } => light::Fields::new(*color, *intensity, kind)
                 .map(|fields| Properties::Light(Box::new(fields)))
                 .unwrap_or(Properties::EnabledOnly),
+            Component::LensFlare(flare) => Properties::Flare(Box::new(flare::Fields::new(flare))),
             Component::ParticleSystem(system) => {
                 Properties::Particles(Box::new(component_particles::MultiFields::new(system)))
             }
@@ -862,6 +866,7 @@ impl SharedComponent {
                 *offset,
             ),
             (Properties::Agent(fields), Component::NavAgent(agent)) => fields.observe(agent),
+            (Properties::Flare(fields), Component::LensFlare(flare)) => fields.observe(flare),
             (
                 Properties::Script(fields),
                 Component::Script {
@@ -920,6 +925,7 @@ impl SharedComponent {
                 Properties::Player(fields) => fields.dirty(),
                 Properties::Controller(fields) => fields.dirty(),
                 Properties::Agent(fields) => fields.dirty(),
+                Properties::Flare(fields) => fields.dirty(),
                 Properties::Script(fields) => fields.dirty(),
                 Properties::EnabledOnly => false,
             }
@@ -1175,6 +1181,7 @@ impl SharedComponent {
                     Properties::Player(fields) => edit.merge(fields.show(ui)),
                     Properties::Controller(fields) => edit.merge(fields.show(ui)),
                     Properties::Agent(fields) => edit.merge(fields.show(ui)),
+                    Properties::Flare(fields) => edit.merge(fields.show(ui)),
                     Properties::Script(fields) => {
                         edit.merge(fields.show(ui, assets.scripts, assets.references))
                     }
@@ -1350,6 +1357,7 @@ impl SharedComponent {
                 snap: snap_to_ground,
             })?,
             (Properties::Agent(fields), Component::NavAgent(agent)) => fields.write(agent)?,
+            (Properties::Flare(fields), Component::LensFlare(flare)) => fields.write(flare)?,
             (properties, Component::Script { binding, .. }) => {
                 if self.enabled.edit.is_some() {
                     binding.enabled = component.enabled;

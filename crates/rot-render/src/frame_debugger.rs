@@ -34,6 +34,7 @@ pub enum Pass {
     DofComposite,
     MotionBlur,
     Exposure,
+    Flares,
     Composite,
 }
 

@@ -212,7 +212,7 @@ Post-processing,Change post-processing from script,Volume weight and profile,Set
 Post-processing,Add chromatic aberration,Chromatic Aberration,Chromatic Aberration,common,done,"Chromatic Aberration 0 to 1, zero at the centre (P5B-139)"
 Post-processing,Add film grain,Film Grain,Film Grain,common,done,"Film Grain and Grain Size, moving on the game clock (P5B-139)"
 Post-processing,Add screen-space reflections,Screen Space Reflection,Screen Space Reflections,advanced,none,
-Post-processing,Add lens flares from bright lights,Lens Flare (SRP),Lens Flares,advanced,none,P5B-284 planned
+Post-processing,Add lens flares from bright lights,Lens Flare (SRP),Lens Flares,advanced,done,Lens Flare component: presets and up to 16 elements; fades behind walls; not in Legacy SDR (P5B-284)
 Rendering at scale,Draw many copies of a mesh cheaply,GPU Instancing,Instanced Static Mesh,common,done,Automatic instancing
 Rendering at scale,Skip objects outside the camera's view,Frustum culling,Frustum culling,common,done,frustum.rs
 Rendering at scale,Swap to simpler meshes at a distance,LOD Group,Static Mesh LODs,common,done,Level of Detail on Mesh Renderer; guide/look.md
@@ -420,7 +420,7 @@ Particles and effects,Spawn new particles when one dies or hits,Sub Emitters mod
 Particles and effects,Draw a trail behind a moving object,Trail Renderer,,common,done,"Trail Renderer: Time, widths, colours and blend; 64 points, one sample per tick (P5B-163)"
 Particles and effects,Draw a line or beam between points,Line Renderer,Beam emitter,common,done,"Line Renderer: 2 to 256 points, set from Lua; no texture or end caps (P5B-163)"
 Particles and effects,Project a decal onto surfaces,Decal Projector,Decal Actor,common,done,guide/look.md Project a decal
-Particles and effects,Render particles as meshes,Mesh render mode,Mesh Renderer,advanced,none,P5B-284 planned
+Particles and effects,Render particles as meshes,Mesh render mode,Mesh Renderer,advanced,done,Render As Mesh with Tumble; lit and casting shadows; 20000 live per scene; no LODs (P5B-284)
 Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,GPU Compute Sim,advanced,none,
 "Terrain, foliage, water",Create a flat terrain with a collider,3D Object > Terrain,Landscape Mode: Create,common,done,guide/physics.md Add a terrain; P5B-103
 "Terrain, foliage, water",Make a terrain from a heightmap image,Import Raw,Landscape: Import from File,common,done,Create Terrain asset action and MCP terrain_create

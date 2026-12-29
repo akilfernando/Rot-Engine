@@ -26,6 +26,8 @@ enum Kind {
     Directional,
     Audio,
     Area,
+    /// A Lens Flare on an object without a light, whose icon it would share.
+    Flare,
 }
 
 impl Kind {
@@ -40,6 +42,7 @@ impl Kind {
             Self::Spot => SceneIcon::SpotLight,
             Self::Area => SceneIcon::AreaLight,
             Self::Directional => SceneIcon::DirectionalLight,
+            Self::Flare => SceneIcon::LensFlare,
             Self::Audio => SceneIcon::AudioSource,
         }
     }
@@ -252,6 +255,24 @@ pub(super) fn guides(
                             .push((owner, Outline::Arrow { half, force }));
                     }
                     continue;
+                }
+                // The source it fades by, unless a Directional light gives it.
+                Component::LensFlare(flare) => {
+                    let mut lights = (object.components.iter())
+                        .filter(|part| part.enabled)
+                        .filter_map(|part| match &part.kind {
+                            Component::Light { kind, .. } => Some(kind),
+                            _ => None,
+                        });
+                    let light = lights.next();
+                    if !light.is_some_and(LightKind::is_directional) && flare.source_radius > 0.0 {
+                        let radius = f64::from(flare.source_radius);
+                        guides.outlines.push((owner, Outline::Sphere { radius }));
+                    }
+                    if light.is_some() {
+                        continue;
+                    }
+                    Kind::Flare
                 }
                 Component::LookAt(look) => {
                     guides.outlines.push((owner, Outline::look_at(look)));
@@ -543,6 +564,28 @@ fn icon(
             for x in [-4., 0., 4.] {
                 line(p(x, -5.), p(x, 4.));
                 path(&[(x - 1.5, 2.), (x, 4.), (x + 1.5, 2.)], false);
+            }
+        }
+        // A bright middle and two of its ghosts.
+        Kind::Flare => {
+            path(
+                &[
+                    (-3., -7.),
+                    (-2., -4.),
+                    (1., -3.),
+                    (-2., -2.),
+                    (-3., 1.),
+                    (-4., -2.),
+                    (-7., -3.),
+                    (-4., -4.),
+                ],
+                true,
+            );
+            for (x, y, half) in [(2., 2., 1.), (5., 5., 2.)] {
+                path(
+                    &[(x - half, y), (x, y - half), (x + half, y), (x, y + half)],
+                    true,
+                );
             }
         }
         Kind::Audio => {

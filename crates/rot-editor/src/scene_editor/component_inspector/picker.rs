@@ -181,6 +181,7 @@ impl ComponentPicker {
                     AddComponent::Tilemap,
                     AddComponent::Water,
                     AddComponent::Decal,
+                    AddComponent::LensFlare,
                     AddComponent::LineRenderer,
                     AddComponent::TrailRenderer,
                     AddComponent::TwoBoneIk,
@@ -376,6 +377,7 @@ impl ComponentPicker {
                     }
                     if !component_workspace::component_water::can_add(&kind, owner)
                         || !component_workspace::component_decal::can_add(&kind, owner)
+                        || !component_workspace::component_lens_flare::can_add(&kind, owner)
                     {
                         continue;
                     }

@@ -31,6 +31,7 @@ pub(super) const fn type_key(component: &Component) -> &'static str {
         Component::CharacterController { .. } => "character_controller",
         Component::Collider { .. } => "collider",
         Component::Decal(_) => "decal",
+        Component::LensFlare(_) => "lens_flare",
         Component::Foliage(_) => "foliage",
         Component::Joint { .. } => "joint",
         Component::Light { .. } => "light",

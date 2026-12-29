@@ -14,11 +14,13 @@ use std::{
 };
 
 pub(crate) mod hits;
+mod meshes;
 mod noise;
 mod ribbons;
 mod sub_emitters;
 mod trails;
 use hits::HitLog;
+use meshes::{Budget, LimitWarning, Meshes};
 use noise::NoiseField;
 pub(super) use ribbons::RibbonStates;
 use sub_emitters::{Recorder, SubEmitters};
@@ -230,6 +232,8 @@ struct Emitter {
     rotates: bool,
     /// Present while the system draws trails.
     trails: Option<Trails>,
+    /// Present while the system Renders As Mesh.
+    meshes: Option<Meshes>,
     playing: bool,
     start_pending: bool,
     time: f64,
@@ -256,6 +260,7 @@ impl Emitter {
             frames: 1,
             rotates: false,
             trails: None,
+            meshes: None,
             playing: false,
             start_pending: false,
             time: 0.0,
@@ -265,19 +270,25 @@ impl Emitter {
             noise_clock: 0.0,
             subs: SubEmitters::default(),
         };
-        emitter.refresh_cached_fields();
+        emitter.refresh_cached_fields(id);
         if authored.play_on_start {
             emitter.play();
         }
         emitter
     }
 
-    fn refresh_cached_fields(&mut self) {
+    fn refresh_cached_fields(&mut self, id: &str) {
         self.texture = self.authored.texture.as_deref().map(Arc::from);
         self.frames = self.authored.sheet_frames();
         self.rotates = self.authored.rotates();
         self.size = SizeOverLife::of(&self.authored);
+        // A system turned to meshes in Play keeps what the limit allows.
+        if self.authored.mesh.is_some() {
+            self.particles
+                .truncate(rot_scene::particles::ParticleMesh::MAX_LIVE);
+        }
         self.sync_trails();
+        self.meshes = Meshes::sync(self.meshes.take(), id, &self.authored, self.particles.len());
         let keys = &self.authored.color_over_lifetime;
         self.constant_color = keys.first().and_then(|first| {
             keys.iter()
@@ -286,7 +297,7 @@ impl Emitter {
         });
     }
 
-    fn update_authored(&mut self, owner: usize, authored: &ParticleSystem) {
+    fn update_authored(&mut self, id: &str, owner: usize, authored: &ParticleSystem) {
         self.owner = owner;
         if &self.authored == authored {
             return;
@@ -297,7 +308,7 @@ impl Emitter {
         self.particles.truncate(authored.max_particles as usize);
         self.time = self.time.min(f64::from(authored.duration));
         self.authored.clone_from(authored);
-        self.refresh_cached_fields();
+        self.refresh_cached_fields(id);
     }
 
     /// Sizes trail storage for the authored settings once, and gives every
@@ -329,6 +340,9 @@ impl Emitter {
         self.particles.clear();
         if let Some(trails) = &mut self.trails {
             trails.clear();
+        }
+        if let Some(meshes) = &mut self.meshes {
+            meshes.clear();
         }
     }
 
@@ -505,7 +519,17 @@ impl Emitter {
         // Without sub emitters to fire or scripts to tell, the step records
         // into nothing and compiles to the step it was before they existed.
         let (particles, trails) = (&mut self.particles, &mut self.trails);
-        if watch_deaths || watch_hits {
+        if let Some(meshes) = &mut self.meshes {
+            particles.retain_mut(|particle| {
+                let alive = stepper.step(particle, noise.as_ref(), &mut record);
+                if let Some(trails) = trails {
+                    follow_trail(trails, particle, alive);
+                }
+                meshes.keep(alive);
+                alive
+            });
+            meshes.finish();
+        } else if watch_deaths || watch_hits {
             retain_stepped(particles, trails, &stepper, noise.as_ref(), &mut record);
         } else {
             retain_stepped(particles, trails, &stepper, noise.as_ref(), &mut |_| {});
@@ -585,6 +609,9 @@ impl Emitter {
                 particle.trail = trails.start(particle.position, 0.0);
             }
             self.particles.push(particle);
+            if let Some(meshes) = &mut self.meshes {
+                meshes.emitted();
+            }
         }
         self.particles.len() - before
     }
@@ -618,6 +645,10 @@ impl Emitter {
                 size: particle.size * self.size.at(progress),
             })
         };
+        if let Some(meshes) = &self.meshes {
+            self.extract_meshes(meshes, pose, local, draw, frame);
+            return;
+        }
         let sheet = self.frames > 1;
         let looks = (sheet || self.rotates).then_some(frame.looks.len());
         let trail_start = frame.trail_points.len();
@@ -719,6 +750,17 @@ impl Emitter {
     }
 }
 
+/// Carries a particle's trail to where the step left it, or ends it.
+#[inline(always)]
+fn follow_trail(trails: &mut Trails, particle: &Particle, alive: bool) -> bool {
+    if alive {
+        trails.record(particle.trail, particle.position, particle.age);
+    } else {
+        trails.end(particle.trail);
+    }
+    alive
+}
+
 /// Steps a system's particles, keeping those still alive and their trails.
 fn retain_stepped(
     particles: &mut Vec<Particle>,
@@ -727,14 +769,6 @@ fn retain_stepped(
     noise: Option<&NoiseField>,
     record: &mut impl FnMut(Event),
 ) {
-    let trailed = |trails: &mut Trails, particle: &mut Particle, alive: bool| {
-        if alive {
-            trails.record(particle.trail, particle.position, particle.age);
-        } else {
-            trails.end(particle.trail);
-        }
-        alive
-    };
     match (trails, noise) {
         (None, None) => particles.retain_mut(|particle| stepper.step(particle, None, record)),
         (None, Some(noise)) => {
@@ -742,11 +776,11 @@ fn retain_stepped(
         }
         (Some(trails), None) => particles.retain_mut(|particle| {
             let alive = stepper.step(particle, None, record);
-            trailed(trails, particle, alive)
+            follow_trail(trails, particle, alive)
         }),
         (Some(trails), Some(noise)) => particles.retain_mut(|particle| {
             let alive = stepper.step(particle, Some(noise), record);
-            trailed(trails, particle, alive)
+            follow_trail(trails, particle, alive)
         }),
     }
 }
@@ -878,6 +912,7 @@ pub(super) struct ParticleRuntime {
     frames: Vec<Arc<ParticleFrame>>,
     sub_events: Recorder,
     hits: HitLog,
+    mesh_limit: LimitWarning,
 }
 
 impl ParticleRuntime {
@@ -902,6 +937,7 @@ impl ParticleRuntime {
             .take_warning()
             .or_else(|| self.sub_events.take_warning())
             .or_else(|| self.hits.take_warning())
+            .or_else(|| self.mesh_limit.take())
     }
 
     fn sync(&mut self, scene: &Arc<ComponentScene>, hierarchy: &ObjectHierarchy) -> bool {
@@ -932,7 +968,7 @@ impl ParticleRuntime {
                     _ => continue,
                 };
                 let mut emitter = if let Some(mut retained) = previous.remove(&component.id) {
-                    retained.update_authored(owner, authored);
+                    retained.update_authored(&component.id, owner, authored);
                     retained
                 } else {
                     Emitter::new(&component.id, owner, authored)
@@ -1011,7 +1047,7 @@ impl ParticleRuntime {
             return None;
         }
         let gravity = Vec3::from_array(gravity.unwrap_or([0.0, -9.81, 0.0]));
-        let mut live = 0;
+        let mut budget = Budget::default();
         self.sub_events.begin_tick();
         // Hits are kept until the next tick that steps, whose scripts hear them.
         if dt > 0.0 {
@@ -1035,7 +1071,7 @@ impl ParticleRuntime {
                 self.sub_events
                     .finish_system(&emitter.subs, local.then_some(pose));
             }
-            live += emitter.particles.len();
+            budget.add(emitter);
         }
         let mut emitted = false;
         // Sub emitters fire once every system has stepped, in a fixed order.
@@ -1043,13 +1079,14 @@ impl ParticleRuntime {
             let Some(target) = self.emitters.get_mut(&*pending.target) else {
                 continue;
             };
+            let room = budget.room(target, pending.count);
             let spawned = target.emit_at(
                 pending.count,
-                MAX_LIVE_PARTICLES - live,
+                room,
                 poses[target.owner].as_mat4(),
                 Some(pending.at),
             );
-            live += spawned;
+            budget.spend(target, spawned);
             emitted |= spawned != 0;
         }
         // A script's ribbon change redraws even in a callback with no time step.
@@ -1075,12 +1112,9 @@ impl ParticleRuntime {
                     emitter.clear_particles();
                 }
                 Action::Emit(count) => {
-                    let spawned = emitter.emit(
-                        count,
-                        MAX_LIVE_PARTICLES - live,
-                        poses[emitter.owner].as_mat4(),
-                    );
-                    live += spawned;
+                    let room = budget.room(emitter, count);
+                    let spawned = emitter.emit(count, room, poses[emitter.owner].as_mat4());
+                    budget.spend(emitter, spawned);
                     emitted |= spawned != 0;
                 }
                 Action::LinePoints(_)
@@ -1096,12 +1130,9 @@ impl ParticleRuntime {
             let was_playing = emitter.playing;
             let count = emitter.automatic_count(dt);
             if count != 0 {
-                let spawned = emitter.emit(
-                    count,
-                    MAX_LIVE_PARTICLES - live,
-                    poses[emitter.owner].as_mat4(),
-                );
-                live += spawned;
+                let room = budget.room(emitter, count);
+                let spawned = emitter.emit(count, room, poses[emitter.owner].as_mat4());
+                budget.spend(emitter, spawned);
                 emitted |= spawned != 0;
             }
             if was_playing != emitter.playing {
@@ -1109,7 +1140,8 @@ impl ParticleRuntime {
             }
         }
 
-        if live == 0 && self.ribbons.is_empty() {
+        self.mesh_limit.reached |= budget.full;
+        if budget.live() == 0 && self.ribbons.is_empty() {
             self.frame = None;
         } else if emitted || redraw || dt > 0.0 || ribbons_changed || trailing {
             self.frame = None;
@@ -1129,15 +1161,20 @@ impl ParticleRuntime {
             };
             let buffer = Arc::get_mut(frame).expect("frame is not shared");
             buffer.particles.clear();
-            buffer.particles.reserve(live);
+            buffer.particles.reserve(budget.billboards());
             buffer.systems.clear();
             buffer.looks.clear();
             buffer.trail_points.clear();
+            buffer.meshes.clear();
+            buffer.mesh_systems.clear();
             for emitter in self.emitters.values() {
                 emitter.extract(poses[emitter.owner].as_mat4(), buffer);
             }
             self.ribbons.extract(poses, buffer);
-            if !buffer.particles.is_empty() || !buffer.systems.is_empty() {
+            if !buffer.particles.is_empty()
+                || !buffer.systems.is_empty()
+                || !buffer.mesh_systems.is_empty()
+            {
                 self.frame = Some(Arc::clone(frame));
             }
         }
@@ -1336,6 +1373,9 @@ impl ParticlePreview {
             emitter.random = Random::for_id(id);
             emitter.look_random = Random::for_look(id);
             emitter.noise_clock = 0.0;
+            if let Some(meshes) = &mut emitter.meshes {
+                meshes.restart();
+            }
             emitter.stop();
             if emitter.owner == 0 || emitter.authored.play_on_start {
                 emitter.play();
@@ -1474,6 +1514,9 @@ mod ribbon_tests;
 
 #[cfg(test)]
 mod hit_tests;
+
+#[cfg(test)]
+mod mesh_tests;
 
 #[cfg(test)]
 mod tests {

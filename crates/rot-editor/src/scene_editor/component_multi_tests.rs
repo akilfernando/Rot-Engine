@@ -463,3 +463,32 @@ fn a_relative_edit_out_of_range_names_the_range() {
 }
 
 use rot_scene::navigation::NavAgent;
+
+#[test]
+fn lens_flares_share_intensity_and_size_and_keep_their_elements() {
+    use rot_scene::lens_flare::{FlarePreset, LensFlare};
+    let flare = |preset: FlarePreset, intensity| {
+        Component::LensFlare(LensFlare {
+            intensity,
+            ..preset.flare()
+        })
+    };
+    let [sun, lamp, streak] = FlarePreset::ALL;
+    let scene = three([flare(sun, 1.0), flare(lamp, 2.0), flare(streak, 3.0)]);
+    let mut batch = selected(&scene);
+    let Properties::Flare(fields) = properties(&mut batch) else {
+        panic!("shared flare")
+    };
+    assert!(fields.intensity.common.is_none());
+    fields.intensity.text = "0.5".into();
+    commit(&scene, &batch, |before, after| {
+        let (Component::LensFlare(before), Component::LensFlare(after)) = (before, after) else {
+            panic!("flare")
+        };
+        let expected = LensFlare {
+            intensity: 0.5,
+            ..before.clone()
+        };
+        assert_eq!(after, &expected, "only Intensity changes");
+    });
+}

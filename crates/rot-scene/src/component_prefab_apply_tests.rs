@@ -2,6 +2,7 @@ use super::super::prefab_swap::tests::{
     body, bytes, child, edit, empty, file, mesh, node, place, prefab, set_tint, tint, written, RED,
 };
 use super::*;
+use crate::component_scene::Component;
 use crate::component_scene::PrefabFields;
 use serde_json::json;
 use std::collections::BTreeMap;

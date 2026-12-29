@@ -105,6 +105,14 @@ impl Present<'_> {
                     _ => None,
                 }
             }
+            (WriteLands::FlareOverride, field) => {
+                let flare = self.overrides.flares.get(id);
+                match field {
+                    "intensity" => number(flare.and_then(|flare| flare.intensity)),
+                    "enabled" => toggle(flare.and_then(|flare| flare.enabled)),
+                    _ => None,
+                }
+            }
             (WriteLands::MeshOverride, "tint") => self
                 .overrides
                 .meshes
@@ -189,6 +197,7 @@ impl Present<'_> {
 #[derive(Debug, Default)]
 pub(crate) struct PropertyWrites {
     pub(crate) lights: BTreeMap<String, LightRuntimeOverride>,
+    flares: BTreeMap<String, rot_scene::lens_flare::FlareRuntimeOverride>,
     pub(crate) meshes: BTreeMap<String, MeshRuntimeOverride>,
     pub(crate) fovs: BTreeMap<String, f32>,
     pub(crate) lenses: BTreeMap<String, CameraLensOverride>,
@@ -208,6 +217,7 @@ pub(crate) struct PropertyWrites {
 impl PropertyWrites {
     pub(crate) fn is_empty(&self) -> bool {
         self.lights.is_empty()
+            && self.flares.is_empty()
             && self.meshes.is_empty()
             && self.fovs.is_empty()
             && self.lenses.is_empty()
@@ -261,6 +271,7 @@ impl PropertyWrites {
         let id = slot.component_id.clone();
         let drawn = DrawnWrites {
             lights: &mut self.lights,
+            flares: &mut self.flares,
             meshes: &mut self.meshes,
             fovs: &mut self.fovs,
             lenses: &mut self.lenses,
@@ -351,6 +362,11 @@ impl PropertyWrites {
             entry.width = entry.width.or(light.width);
             entry.height = entry.height.or(light.height);
             entry.radius = entry.radius.or(light.radius);
+        }
+        for (id, flare) in std::mem::take(&mut self.flares) {
+            let entry = writes.flares.entry(id).or_default();
+            entry.intensity = entry.intensity.or(flare.intensity);
+            entry.enabled = entry.enabled.or(flare.enabled);
         }
         for (id, mesh) in std::mem::take(&mut self.meshes) {
             let entry = writes.meshes.entry(id).or_default();

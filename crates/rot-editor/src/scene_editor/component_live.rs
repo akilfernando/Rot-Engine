@@ -287,6 +287,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::Tilemap(_), Component::Tilemap(_))
             | (Component::Water(_), Component::Water(_))
             | (Component::Decal(_), Component::Decal(_))
+            | (Component::LensFlare(_), Component::LensFlare(_))
             | (Component::LineRenderer(_), Component::LineRenderer(_))
             | (Component::TrailRenderer(_), Component::TrailRenderer(_))
             | (Component::TwoBoneIk(_), Component::TwoBoneIk(_))
@@ -491,7 +492,7 @@ pub(super) fn show(
                         | Component::CharacterController { .. }
                         | Component::Skin { .. }
                         | Component::ParticleSystem(_)
-                        | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::LookAt(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
+                        | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LensFlare(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::LookAt(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::BehaviorTree(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
                 );
                 // A script added it to this object in Play: shown read-only,
@@ -530,7 +531,7 @@ pub(super) fn show(
                                 | Component::CharacterController { .. }
                                 | Component::Skin { .. }
                                 | Component::ParticleSystem(_)
-                                | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::LookAt(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
+                                | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LensFlare(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::LookAt(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::BehaviorTree(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
                         );
                         if supports_toggle {
@@ -554,11 +555,13 @@ pub(super) fn show(
                                     component: &comp_id,
                                     objects: frame.component_scene.as_deref().map_or(&[], |scene| scene.objects.as_slice()),
                                 },
+                                None,
                             ),
                             Component::SpriteRenderer(sprite) => component_game_ui::sprite_fields(ui, sprite, assets, layers),
                             Component::Tilemap(value) => crate::scene_editor::component_workspace::component_tilemap::fields(ui, value, assets, layers),
                             Component::Water(water) => crate::scene_editor::component_workspace::component_water::fields(ui, water, false),
                             Component::Decal(decal) => crate::scene_editor::component_workspace::component_decal::fields(ui, decal, assets, false, layers),
+                            Component::LensFlare(flare) => crate::scene_editor::component_workspace::component_lens_flare::fields(ui, flare, assets, false),
                             Component::LineRenderer(line) => crate::scene_editor::component_workspace::component_ribbons::line_fields(ui, line),
                             Component::TrailRenderer(trail) => crate::scene_editor::component_workspace::component_ribbons::trail_fields(ui, trail),
                             Component::TwoBoneIk(ik) => super::component_two_bone_ik::fields(

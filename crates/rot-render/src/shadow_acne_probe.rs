@@ -88,6 +88,7 @@ fn measure(
             .drop_without_applying_deltas();
         let callback = SceneCallback {
             motion: None,
+            flares: None,
             velocity: None,
             particles: None,
             background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),

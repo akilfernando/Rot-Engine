@@ -2,6 +2,9 @@
 use crate::{validate_id, Curve, SceneError};
 use serde::{Deserialize, Serialize};
 
+mod mesh;
+pub use mesh::{DrawMesh, DrawMeshParticle, DrawMeshSystem, ParticleMesh};
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SimulationSpace {
@@ -164,6 +167,9 @@ pub struct ParticleSystem {
     /// Other systems that emit where a particle of this one dies or hits.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sub_emitters: Vec<SubEmitter>,
+    /// Render As Mesh: each particle draws as a mesh. Absent for billboards.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mesh: Option<ParticleMesh>,
 }
 
 /// A drift through a smooth, swirling noise field that never converges, so
@@ -325,6 +331,7 @@ impl Default for ParticleSystem {
             trail: None,
             noise: None,
             sub_emitters: Vec::new(),
+            mesh: None,
         }
     }
 }
@@ -631,6 +638,10 @@ pub struct ParticleFrame {
     pub looks: Vec<DrawLook>,
     /// Only for systems with trails; see [`DrawParticleSystem::trail`].
     pub trail_points: Vec<DrawTrailPoint>,
+    /// Only for systems that Render As Mesh; see [`DrawMeshSystem`]. Their
+    /// particles are not in `particles`.
+    pub meshes: Vec<DrawMeshParticle>,
+    pub mesh_systems: Vec<DrawMeshSystem>,
 }
 
 /// One point of a trail ribbon, in world space. A system's points are its
@@ -698,6 +709,9 @@ mod unchanged_tests;
 
 #[cfg(test)]
 mod sub_emitter_tests;
+
+#[cfg(test)]
+mod mesh_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -768,6 +782,15 @@ pub(crate) mod tests {
             }),
             // A target needs an object; see sub_emitter_tests.
             sub_emitters: Vec::new(),
+            // A material needs a scene that holds it; see mesh_tests.
+            mesh: Some(ParticleMesh {
+                geometry: crate::component_scene::Geometry::Imported {
+                    asset: "rock".into(),
+                },
+                material: None,
+                cast_shadows: false,
+                tumble: false,
+            }),
         }
     }
 

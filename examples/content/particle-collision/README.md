@@ -1,6 +1,6 @@
 # Particle Collision
 
-Three Particle System scenes. The [particles guide](../../../docs/guide/particles.md)
+Four Particle System scenes. The [particles guide](../../../docs/guide/particles.md)
 walks through each one.
 
 ## Fountain
@@ -34,5 +34,17 @@ draw trails.
 Open `fireworks.scene.json`. Where **Launcher**'s rocket ends, its **Death**
 sub emitter makes **Burst** emit 80 sparks. **Smoke** curls with **Noise**.
 
-`make_textures.py` draws the flame and spark textures with the Python
+## Quarry
+
+Open `quarry.scene.json` and press **Play**. Every three seconds **Blast**
+throws 70 rocks: its **Render As** is **Mesh**, so they are lit, cast
+shadows, tumble and bounce on **Ground**. **Dust** beside it is a Billboard
+system.
+
+**Sun** and **Lamp** each have a **Lens Flare**. `Assets/swing.lua` carries
+**Lamp** from side to side behind **Wall**, and its flare fades out and in as
+the wall hides it. One of the lamp's elements draws `Assets/flare-star.png`.
+
+`make_quarry.py` writes the scene, the rock and the star. `make_textures.py`
+draws the flame and spark textures with the Python
 standard library.

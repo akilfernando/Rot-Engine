@@ -391,6 +391,7 @@ impl ObjectSession {
                     | Component::Breakable(_)
                     | Component::Path(_)
                     | Component::PathMesh(_)
+                    | Component::LensFlare(_)
                     | Component::Decal(_) => continue,
                 };
                 return Err(format!(
@@ -837,6 +838,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 // The runtime list leaves out a destroyed member by itself.
                 | Component::TargetGroup(_)
                 | Component::Decal(_)
+                | Component::LensFlare(_)
                 | Component::CharacterController { .. } => {}
             }
             true

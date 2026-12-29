@@ -27,11 +27,12 @@ pub enum GpuPass {
     DepthOfField,
     MotionBlur,
     Exposure,
+    Flares,
     Bloom,
 }
 
 impl GpuPass {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Shadows,
         Self::Cluster,
         Self::Scene,
@@ -42,6 +43,7 @@ impl GpuPass {
         Self::DepthOfField,
         Self::MotionBlur,
         Self::Exposure,
+        Self::Flares,
         Self::Bloom,
     ];
 
@@ -58,6 +60,7 @@ impl GpuPass {
             Self::DepthOfField => "Depth of Field",
             Self::MotionBlur => "Motion Blur",
             Self::Exposure => "Auto Exposure",
+            Self::Flares => "Lens Flares",
             Self::Bloom => "Bloom",
         }
     }
@@ -75,6 +78,7 @@ impl GpuPass {
             Self::DepthOfField => "depth_of_field",
             Self::MotionBlur => "motion_blur",
             Self::Exposure => "auto_exposure",
+            Self::Flares => "lens_flares",
             Self::Bloom => "bloom",
         }
     }
@@ -98,6 +102,7 @@ impl GpuPass {
             Pass::DofPrefilter | Pass::DofBlur | Pass::DofComposite => Self::DepthOfField,
             Pass::MotionBlur => Self::MotionBlur,
             Pass::Exposure => Self::Exposure,
+            Pass::Flares => Self::Flares,
             Pass::BloomDown(_) | Pass::BloomUp(_) => Self::Bloom,
         })
     }
@@ -106,7 +111,7 @@ impl GpuPass {
 /// More groups than a frame has; a group seen twice apart takes a second row.
 pub const MAX_PASSES: usize = 16;
 /// Queries in each slot's set: a group's first pass takes two, each later
-/// pass of it one. A frame with every effect on uses 38.
+/// pass of it one. A frame with every effect on uses 41.
 const MAX_QUERIES: u32 = 64;
 /// Readbacks a view may have in flight before a frame goes untimed.
 const RING: usize = 3;

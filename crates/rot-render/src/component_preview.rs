@@ -69,6 +69,8 @@ pub struct ComponentPreview {
     /// Enabled Post Process Volumes, resolved for the Scene view's camera
     /// when it draws; none in a scene without one.
     post_volumes: Option<Box<PreviewVolumes>>,
+    /// Lens Flares that show something; none in a scene without one.
+    flares: Option<Box<PreviewFlares>>,
     /// Cameras whose Post-processing is not Scene, for the camera feeds the
     /// Scene view shows; the Scene view's own camera never takes one.
     camera_looks: Option<Arc<[rot_scene::camera_post::CameraLook]>>,
@@ -98,11 +100,52 @@ struct PreviewVolumes {
     owners: Vec<usize>,
 }
 
+#[derive(Clone, Debug, Default)]
+struct PreviewFlares {
+    flares: Vec<rot_scene::lens_flare::DrawFlare>,
+    /// Where their objects are now.
+    worlds: Vec<DMat4>,
+    /// Sorted owner indices parallel to both.
+    owners: Vec<usize>,
+}
+
 #[derive(Debug)]
 struct PreviewCameras {
     transform: Option<rot_scene::component_scene::TransformCameraPose>,
     active: Option<rot_scene::ActiveCamera>,
     outputs: Option<Arc<[rot_scene::camera_output::CameraOutputView]>>,
+}
+
+impl PreviewFlares {
+    fn of(
+        scene: &ComponentScene,
+        hierarchy: &rot_scene::component_scene::ObjectHierarchy,
+        hidden: &BTreeSet<String>,
+        world: &[DMat4],
+        lighting: &Lighting,
+    ) -> Option<Box<Self>> {
+        let mut preview = Self::default();
+        for (owner, object) in scene.objects.iter().enumerate() {
+            if !hierarchy.effectively_enabled[owner] || hidden.contains(&object.id) {
+                continue;
+            }
+            for slot in 0..object.components.len() {
+                let flare = rot_scene::lens_flare::DrawFlare::resolve(
+                    object,
+                    slot,
+                    world[owner],
+                    lighting,
+                    None,
+                );
+                if let Some(flare) = flare {
+                    preview.flares.push(flare);
+                    preview.worlds.push(world[owner]);
+                    preview.owners.push(owner);
+                }
+            }
+        }
+        (!preview.flares.is_empty()).then(|| Box::new(preview))
+    }
 }
 
 fn view_projection((view, projection): CameraMatrices) -> Mat4 {
@@ -329,6 +372,7 @@ impl ComponentPreview {
             || !self.light_probe_owners.is_empty()
             || !self.light_probe_volume_owners.is_empty()
             || self.post_volumes.is_some()
+            || self.flares.is_some()
             || self.path_meshes.is_some()
             || self.ui_world.is_some()
     }
@@ -431,6 +475,14 @@ impl ComponentPreview {
         }
         if let Some(canvases) = &mut self.ui_world {
             Arc::make_mut(canvases).move_object(owner, &mut place);
+        }
+        if let Some(preview) = self.flares.as_deref_mut() {
+            for (slot, _) in
+                (preview.owners.iter().enumerate()).filter(|(_, &index)| index == owner)
+            {
+                place(&mut preview.worlds[slot]);
+                preview.flares[slot].move_to(preview.worlds[slot]);
+            }
         }
         let Some(volumes) = self.post_volumes.as_deref_mut() else {
             return;
@@ -585,6 +637,7 @@ impl ComponentPreview {
                 .post_volumes
                 .as_deref()
                 .map_or(&[], |volumes| volumes.frames.as_slice()),
+            flares: (self.flares.as_deref()).map_or(&[], |preview| preview.flares.as_slice()),
             camera_looks: self.camera_looks.as_deref().unwrap_or_default(),
             camera_post: None,
             camera_key: 0,
@@ -1408,6 +1461,7 @@ pub fn project_editor_keeping_lights(
                     );
                 }
                 Component::Camera { .. }
+                | Component::LensFlare(_)
                 | Component::Collider { .. }
                 | Component::RigidBody { .. }
                 | Component::Joint { .. }
@@ -1469,6 +1523,7 @@ pub fn project_editor_keeping_lights(
         };
     }
     scene.lighting.validate_clustered()?;
+    let flares = PreviewFlares::of(component_scene, &hierarchy, hidden, &world, &scene.lighting);
     let skin = if skin_bindings.is_empty() {
         None
     } else {
@@ -1540,6 +1595,7 @@ pub fn project_editor_keeping_lights(
                     owners: post_volume_owners,
                 })
             }),
+            flares,
             camera_looks: rot_scene::camera_post::camera_looks(component_scene),
             camera_culling: rot_scene::camera_culling::camera_culling(component_scene),
             object_layers: None,
@@ -2044,6 +2100,7 @@ mod tests {
             wind: Default::default(),
             post_process: None,
             post_volumes: &[],
+            flares: &[],
             camera_looks: &[],
             camera_post: None,
             camera_key: 0,
