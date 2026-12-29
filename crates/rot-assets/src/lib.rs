@@ -102,7 +102,9 @@ pub use project_files::{
     MAX_TIMELINE_FILE_BYTES, PHYSICS_MATERIAL_EXTENSION, TIMELINE_FILE_EXTENSION,
 };
 pub use terrain::{
-    publish_project_terrain, read_project_terrain, Terrain, TerrainBrush, TerrainBrushMode,
+    publish_project_terrain, read_project_image, read_project_terrain, ShapedTerrain, Terrain,
+    TerrainBrush, TerrainBrushMode, TerrainErosion, TerrainJoin, TerrainNoise, TerrainPaintRules,
+    TerrainPicture, TerrainProgress, TerrainShape, TerrainStamp, MAX_TERRAIN_EROSION_PASSES,
     MAX_TERRAIN_SAMPLES, MAX_TERRAIN_STROKE, TERRAIN_EXTENT,
 };
 pub use terrain_path::{TerrainPath, MAX_TERRAIN_PATH};

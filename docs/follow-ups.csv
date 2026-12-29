@@ -135,7 +135,7 @@ Cameras,flaw,"`bench_chase_camera_1000_static_colliders` is about 8% slower (154
 Cameras,flaw,Mouse look speed depends on the fixed tick rate (axis value × Look Speed × tick),P5B-102,small,done
 Cameras,flaw,A follow camera's look action that is deleted or retyped afterwards (behavior_action_set or remove) is caught at Play start only; scene validation does not check it,P5B-102,small,open
 Cameras,not verified,Follow camera look was not turned by input in a built game (neutral input only) or by a real AI client,P5B-102,small,open
-"Terrain, foliage, water",flaw,"Undo history has no cap and a terrain stroke entry holds the file twice (about 0.9 MB at 257 × 257 with layers, computed not measured)",P5B-103,small,open
+"Terrain, foliage, water",flaw,"Undo history has no cap and a terrain step, a stroke or Shape Terrain, holds the file twice (about 0.9 MB at 257 × 257 with layers, computed)","P5B-103, 288",small,open
 "Terrain, foliage, water",not verified,Terrain undo with a real AI client,P5B-103,small,open
 "Terrain, foliage, water",left out,"Resizing or resampling a terrain, and terrain settings in the Inspector",P5B-103,package,open
 Prefabs,left out,Prefab variants,P5B-104,package,done
@@ -665,7 +665,7 @@ Assets and import,flaw,"In Find Uses, distinguish nested instances when parents 
 Assets and import,flaw,"In Move to Folder show the current source. The selected stall behind the dialog can differ from the lantern being moved. The destination shows the right file.",P5A-WIN-MOVE,small,open
 AI workflow,left out,"Support approved Windows imports, refreshes, texture settings, scale and LOD edits. Check file identities, case aliases, Undo and app permissions.",P5A-APP-TOOLS,package,open
 AI workflow,left out,"Give Windows apps an approved in-place scene save with a pinned document and a receipt. Keep permission to save distinct from the connection itself.",P5A-APP-TOOLS,package,open
-"Terrain, foliage, water",left out,"Bring terrain creation, sculpting and ground painting to Windows in both the editor and approved apps. Existing meshes can already be placed.",P5A-APP-TOOLS,package,open
+"Terrain, foliage, water",left out,"Bring terrain creation, sculpting and ground painting to Windows in both the editor and approved apps. Existing meshes can already be placed.",P5A-APP-TOOLS,package,done
 Animation,left out,"Take Clips From picks one model in the Inspector; taking clips from several models needs the sidecar or MCP retarget_from",P5B-198,small,open
 Animation,flaw,"Removing a model from Take Clips From is refused only while the open scene plays one of its copies; saved scenes and prefabs that play one lose the clip",P5B-198,small,open
 Animation,flaw,"Hips travel scales by the rest hips height above the model origin, so a model whose origin is not at its feet gets the wrong ratio",P5B-198,small,open
@@ -1235,7 +1235,7 @@ Visual scripting,left out,"The dialog cannot switch a breakpoint off without rem
 "Terrain, foliage, water",not verified,"Moving a point of a 588 metre road every tick in Play cost 158 ms a tick in a debug build under load; no release timing was taken",P5B-277,small,open
 "Terrain, foliage, water",left out,"Path Mesh has no junctions between roads, and Flatten Along Path levels only the one terrain under most of the road",P5B-277,package,open
 "Terrain, foliage, water",flaw,"Beside a Path Mesh the Mesh Renderer still shows its unused Geometry, such as Cube, and lets it be changed; nothing says the road replaces it",P5B-277,small,open
-"Terrain, foliage, water",flaw,"While a terrain is selected its Collider wireframe covers the ground, so it is hard to see what a sculpt or Hole stroke does",P5B-277,small,open
+"Terrain, foliage, water",flaw,"While a terrain is selected its Collider wireframe covers the ground, so it is hard to see what a sculpt or Hole stroke does",P5B-277,small,done
 Prefabs,not verified,"Nobody has added or removed a child object on a placed prefab or variant by hand, or used the Added and Removed rows; checks were tests and injected events",P5B-281,user,open
 Prefabs,left out,"An added child cannot be applied while it points outside the prefab, has a camera that draws to a texture or has a script without a file",P5B-281,small,open
 Prefabs,flaw,"An object put back with Revert goes last under its parent, not where the prefab has it",P5B-281,small,open
@@ -1297,3 +1297,9 @@ Lighting and shadows,left out,A disc draws as sixteen sides and costs twice a re
 Lighting and shadows,not verified,"Area Light and Cookie cost was timed in a debug build on one integrated GPU under load, without shadows; no discrete GPU was timed",P5B-280,hardware,open
 Lighting and shadows,flaw,"A Point Light's own shadow darkens open ground by up to a third along the seam between its cube faces, before and after P5B-280; an Area Light steps around it",P5B-280,small,open
 Lighting and shadows,flaw,"After Bake Lighting some boxes (light-shapes' Wall Near Window and Wall Beside Window) show flat light and a step beside longer walls, with Point Lights too; cause not known",P5B-280,small,open
+"Terrain, foliage, water",not verified,"Nobody has used Shape Terrain or the Noise, Stamp and Erode brushes by hand; tests and driven screenshots only",P5B-288,user,open
+"Terrain, foliage, water",not verified,"Terrain shapes were timed in debug builds only (257 × 257: noise 74 ms, ten erosion passes 9 s, load about 11); time them in release",P5B-288,small,open
+"Terrain, foliage, water",left out,"Plants keep their places when terrain is shaped or sculpted, so they float or sink until erased and repainted; nothing offers to drop them",P5B-288,small,open
+"Terrain, foliage, water",left out,"An AI app's whole-terrain erosion shows no progress and cannot be cancelled except by closing the project; it is bounded at 50 passes",P5B-288,small,open
+"Terrain, foliage, water",left out,"Create Terrain in an image's Asset Actions is Linux only; Windows has Assets > Create > Terrain from Selected Image",P5B-288,small,open
+"Terrain, foliage, water",flaw,"A brush stroke made straight after a quick Undo and Redo can be refused with Another asset operation is waiting, and the stroke is lost",P5B-288,small,open

@@ -498,6 +498,9 @@ impl ComponentWorkspace {
                 .into_iter()
                 .map(|spot| (spot.positions, spot.volume))
                 .collect();
+            // A bake sees the ground as it is in the file.
+            #[cfg(any(target_os = "linux", windows))]
+            self.close_terrain_shape();
             let scenery = positions
                 .iter()
                 .any(|(_, volume)| *volume)

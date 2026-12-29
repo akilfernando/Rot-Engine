@@ -1,7 +1,8 @@
 //! One drag of the terrain brush: the stamps it has made so far. A stroke
 //! starts with a stamp where the button went down, adds one whenever the
 //! pointer has moved a quarter of the radius from the last, and, for Raise,
-//! Lower and Smooth, every tenth of a second while the pointer is held still.
+//! Lower, Smooth, Noise and Erode, every tenth of a second while the pointer
+//! is held still. Stamp has one, which the drag sizes and turns.
 use rot_assets::{TerrainBrush, TerrainBrushMode, MAX_TERRAIN_STROKE};
 
 /// Seconds between stamps while the pointer is held still.
@@ -32,7 +33,11 @@ impl Stroke {
         let moved = (brush.center[0] - last.center[0]).hypot(brush.center[1] - last.center[1]);
         let holds = matches!(
             brush.mode,
-            TerrainBrushMode::Raise | TerrainBrushMode::Lower | TerrainBrushMode::Smooth
+            TerrainBrushMode::Raise
+                | TerrainBrushMode::Lower
+                | TerrainBrushMode::Smooth
+                | TerrainBrushMode::Noise(_)
+                | TerrainBrushMode::Erode(_)
         );
         if moved >= brush.radius / 4.0 || (holds && now - self.stamped_at >= HOLD_INTERVAL) {
             self.brushes.push(brush);
@@ -40,6 +45,15 @@ impl Stroke {
             return Some(brush);
         }
         None
+    }
+
+    pub(super) fn first(&self) -> Option<TerrainBrush> {
+        self.brushes.first().copied()
+    }
+
+    /// Make this the stroke's only stamp.
+    pub(super) fn replace(&mut self, brush: TerrainBrush) {
+        self.brushes = vec![brush];
     }
 
     /// Whether the stroke holds as many stamps as one write takes.

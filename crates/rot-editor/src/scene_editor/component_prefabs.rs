@@ -345,7 +345,7 @@ impl ComponentWorkspace {
     /// Undo or Redo rewrote a `.terrain` file: import its mesh again, and
     /// have the brush read the heights again.
     fn reimport_terrain_history(&mut self) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.terrain_tool.reread();
         #[cfg(any(target_os = "linux", windows))]
         if let Some(Err(error)) = self.asset_watcher.as_ref().map(|worker| worker.refresh()) {
@@ -366,9 +366,9 @@ impl ComponentWorkspace {
         let function_files = &self.material_function_files;
         let mut physics_material_published = None;
         let physics_material_files = &self.physics_material_files;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let terrain_busy = self.asset_worker_busy();
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let terrain_busy = false;
         use super::component_player::HistoryChange;
         let mut project_change = HistoryChange::default();

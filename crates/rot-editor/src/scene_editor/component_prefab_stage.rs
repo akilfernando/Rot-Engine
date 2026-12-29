@@ -142,6 +142,7 @@ impl ComponentWorkspace {
                     | Action::GameUi
                     | Action::SetGameCameraFromView
                     | Action::SculptTerrain
+                    | Action::ShapeTerrain
                     | Action::CreateTerrain
                     | Action::FlattenAlongPath
             )
@@ -156,8 +157,8 @@ impl ComponentWorkspace {
         if self.ai_asset_write.is_some() {
             return false;
         }
-        #[cfg(target_os = "linux")]
-        if self.terrain_reply.is_some() {
+        #[cfg(any(target_os = "linux", windows))]
+        if self.terrain_reply.is_some() || self.terrain_shape.applying() {
             return false;
         }
         self.prefab_stage.is_none()
@@ -210,6 +211,8 @@ impl ComponentWorkspace {
                 .to_owned();
             draft.set_variant_base_name(name);
         }
+        #[cfg(any(target_os = "linux", windows))]
+        self.close_terrain_shape();
         let host = std::mem::replace(&mut self.session, draft);
         #[cfg(any(target_os = "linux", windows))]
         self.agent_panel.park_document();
@@ -236,7 +239,7 @@ impl ComponentWorkspace {
         self.navigation.reset = true;
         self.navigation.frame_selected = false;
         self.navigation.view_preset = None;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.terrain_tool.exit();
         self.sound_audition.stop();
         self.select(Some(root));

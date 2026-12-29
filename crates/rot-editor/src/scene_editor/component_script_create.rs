@@ -115,7 +115,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn can_start_asset_creation(&self) -> bool {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if self.terrain_reply.is_some() {
             return false;
         }
@@ -313,7 +313,7 @@ impl ComponentWorkspace {
             || self.ai_asset_write.is_some()
             || self.ai_visual_script_write.is_some()
             || self.asset_publish_pending();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let busy = busy || self.terrain_reply.is_some();
         if busy {
             return Err(failure("asset_busy", "An asset operation is running."));

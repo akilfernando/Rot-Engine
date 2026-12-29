@@ -83,7 +83,7 @@ impl ComponentWorkspace {
 
     /// The selected object, when it has a Path Mesh to level ground under.
     pub(super) fn flatten_target(&self) -> Option<usize> {
-        if !cfg!(target_os = "linux")
+        if !cfg!(any(target_os = "linux", windows))
             || self.runtime.in_play_mode()
             || self.prefab_stage.is_some()
             || self.selection.len() != 1
@@ -97,16 +97,16 @@ impl ComponentWorkspace {
 
     /// Level the terrain under the selected road, with one write and one
     /// step on Undo.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn flatten_along_path(&mut self) {
         if let Err(message) = self.try_flatten_along_path() {
             self.error = Some(message.plain().into());
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn try_flatten_along_path(&mut self) -> Result<(), Text> {
-        use crate::scene_editor::project_assets::FileAction;
+        use crate::scene_editor::project_assets::TerrainEdit;
         use rot_scene::path_mesh::{level_line, LevelError};
         let index = self
             .flatten_target()
@@ -150,12 +150,11 @@ impl ComponentWorkspace {
             soft_edge: (width / 2.0).max(found.square * 2.0),
             scale: found.scale,
         };
-        self.submit_asset_action(catalog, FileAction::LevelTerrain { source, path });
+        self.submit_terrain_edit(catalog, TerrainEdit::Level { source, path });
         Ok(())
     }
 }
 
-// A new terrain and its strokes are Linux only, as Flatten Along Path is.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "component_road_tests.rs"]
 mod tests;

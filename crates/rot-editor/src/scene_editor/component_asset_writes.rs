@@ -2,7 +2,7 @@
 use super::component_sound_audition::SoundSettingsHistory;
 use super::ComponentWorkspace;
 use crate::bridge::{CommitLease, RequestLease};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use crate::scene_editor::asset_commands;
 use crate::scene_editor::{asset_inspection, project_assets::AssetWrite};
 use crate::strings::Text;
@@ -43,7 +43,7 @@ pub(in crate::scene_editor) fn supported(op: &str) -> bool {
 
 /// A `terrain_create` request waiting for the asset worker to write and
 /// import the file.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub(super) struct TerrainReply {
     token: String,
     commit: CommitLease,
@@ -55,8 +55,8 @@ pub(super) struct TerrainReply {
 
 /// The asset and stroke of a `terrain_sculpt` request: one brush at
 /// `center`, or one per point of `stamps`, applied in order.
-#[cfg(target_os = "linux")]
-fn sculpt_request(
+#[cfg(any(target_os = "linux", windows))]
+pub(super) fn sculpt_request(
     args: &Value,
 ) -> Result<(String, Vec<rot_assets::TerrainBrush>), (String, String)> {
     let invalid = |message: &str| ("invalid_arguments".to_owned(), message.to_owned());
@@ -69,7 +69,9 @@ fn sculpt_request(
         "radius",
         "strength",
     ];
-    const OPTIONAL: [&str; 4] = ["center", "stamps", "height", "layer"];
+    const OPTIONAL: [&str; 7] = [
+        "center", "stamps", "height", "layer", "noise", "stamp", "erosion",
+    ];
     let map = args
         .as_object()
         .ok_or_else(|| invalid("Expected object arguments"))?;
@@ -89,8 +91,12 @@ fn sculpt_request(
         .as_str()
         .and_then(rot_assets::TerrainBrushMode::from_name)
         .ok_or_else(|| {
-            invalid("mode must be raise, lower, smooth, flatten, paint, hole or fill_hole")
+            invalid(
+                "mode must be raise, lower, smooth, flatten, paint, hole, fill_hole, \
+                 noise, stamp or erode",
+            )
         })?;
+    let mode = super::terrain_shape_request::shape_mode(mode, map)?;
     let mode = match (mode, map.get("layer")) {
         (rot_assets::TerrainBrushMode::Paint { .. }, layer) => {
             rot_assets::TerrainBrushMode::Paint {
@@ -153,7 +159,7 @@ fn sculpt_request(
 }
 
 /// The image, if any, and settings of a `terrain_create` request.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn terrain_request(
     args: &Value,
 ) -> Result<
@@ -325,7 +331,7 @@ impl ComponentWorkspace {
     }
 
     /// The `.terrain` source behind a mesh asset.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn terrain_source(&self, asset: &str) -> Option<std::path::PathBuf> {
         self.assets
             .as_ref()?
@@ -338,7 +344,7 @@ impl ComponentWorkspace {
 
     /// `terrain_create` and `terrain_sculpt`: queue the same asset job as the
     /// editor's own command and answer once the file has imported.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) fn dispatch_terrain_job(
         &mut self,
         token: &str,
@@ -346,11 +352,11 @@ impl ComponentWorkspace {
         lease: RequestLease,
         sculpt: bool,
     ) {
-        use crate::scene_editor::project_assets::FileAction;
+        use crate::scene_editor::project_assets::TerrainEdit;
         let failed = |code: &str, message: &str| (code.to_owned(), message.to_owned());
         let prepared = (|| {
             let (create, stamp) = if sculpt {
-                (None, Some(sculpt_request(args)?))
+                (None, Some(super::terrain_shape_request::request(args)?))
             } else {
                 (Some(terrain_request(args)?), None)
             };
@@ -400,23 +406,16 @@ impl ComponentWorkspace {
             let catalog = store.state_identity();
             match (create, stamp) {
                 (Some((image, settings)), _) => {
-                    Ok((FileAction::CreateTerrain { image, settings }, None, catalog))
+                    Ok((TerrainEdit::Create { image, settings }, None, catalog))
                 }
-                (None, Some((asset, brushes))) => {
+                (None, Some((asset, request))) => {
                     let source = self.terrain_source(&asset).ok_or_else(|| {
                         failed(
                             "invalid_arguments",
                             "asset_id must name a mesh asset made from a .terrain file",
                         )
                     })?;
-                    Ok((
-                        FileAction::SculptTerrain {
-                            source: source.clone(),
-                            brushes,
-                        },
-                        Some((asset, source)),
-                        catalog,
-                    ))
+                    Ok((request.edit(source.clone()), Some((asset, source)), catalog))
                 }
                 (None, None) => unreachable!("one request was parsed"),
             }
@@ -437,7 +436,7 @@ impl ComponentWorkspace {
             .asset_watcher
             .as_ref()
             .expect("checked above")
-            .file_action(action, catalog);
+            .edit_terrain(action, catalog);
         match queued {
             Ok(reply) => {
                 self.asset_import = Some(reply);
@@ -456,7 +455,7 @@ impl ComponentWorkspace {
     }
 
     /// Answer a waiting `terrain_create` with the worker's result.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn finish_terrain_create(
         &mut self,
         errors: &[String],

@@ -485,7 +485,7 @@ impl Host {
                     lease.respond(json!({"ok":false,"error":{"code":"unsupported_platform","message":"Script starter creation is available in the Linux and Windows editors."}}));
                     return;
                 }
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 if op == "terrain_create" || op == "terrain_sculpt" {
                     component.dispatch_terrain_job(&token, &args, lease, op == "terrain_sculpt");
                     return;
