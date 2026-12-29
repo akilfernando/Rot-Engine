@@ -17,14 +17,31 @@ struct GameCursor {
     context: Option<egui::Context>,
     requested: CursorSettings,
     grab: Option<CursorGrabMode>,
+    /// The window the game is shown in; the root window unless the editor
+    /// shows the Game view in a window of its own.
+    viewport: Option<egui::ViewportId>,
+    /// The window holding the grab.
+    grabbed_in: Option<egui::ViewportId>,
 }
 
 impl GameCursor {
+    fn viewport(&self) -> egui::ViewportId {
+        self.viewport.unwrap_or(egui::ViewportId::ROOT)
+    }
+
     fn apply(&mut self, requested: CursorSettings) {
         if requested == self.requested {
             return;
         }
         let previous = std::mem::replace(&mut self.requested, requested);
+        if self.viewport() != egui::ViewportId::ROOT
+            || self
+                .grabbed_in
+                .is_some_and(|viewport| viewport != egui::ViewportId::ROOT)
+        {
+            self.apply_to_viewport(requested, previous);
+            return;
+        }
         let Some(window) = self.window.as_ref().and_then(Weak::upgrade) else {
             return;
         };
@@ -33,6 +50,7 @@ impl GameCursor {
                 for mode in [CursorGrabMode::Locked, CursorGrabMode::Confined] {
                     if window.set_cursor_grab(mode).is_ok() {
                         self.grab = Some(mode);
+                        self.grabbed_in = Some(egui::ViewportId::ROOT);
                         break;
                     }
                 }
@@ -40,6 +58,7 @@ impl GameCursor {
                     log::warn!("Rot Engine: the window system declined the game cursor grab");
                 }
             } else if self.grab.take().is_some() {
+                self.grabbed_in = None;
                 if let Err(error) = window.set_cursor_grab(CursorGrabMode::None) {
                     log::warn!("Rot Engine: releasing the game cursor grab failed: {error}");
                 }
@@ -50,6 +69,39 @@ impl GameCursor {
         }
         if let Some(ctx) = &self.context {
             egui_winit::rot_set_game_cursor(ctx, self.grab.is_some(), !requested.visible);
+        }
+    }
+
+    /// A window other than the root one: eframe exposes no winit window for
+    /// it, so the grab and visibility go through its viewport commands.
+    /// The window system's answer is not reported back; a refused grab is
+    /// logged by egui-winit.
+    fn apply_to_viewport(&mut self, requested: CursorSettings, previous: CursorSettings) {
+        let Some(ctx) = self.context.clone() else {
+            return;
+        };
+        let viewport = self.viewport();
+        if requested.locked != previous.locked {
+            if requested.locked && ctx.input_for(viewport, |input| input.focused) {
+                ctx.send_viewport_cmd_to(
+                    viewport,
+                    egui::ViewportCommand::CursorGrab(egui::CursorGrab::Locked),
+                );
+                self.grab = Some(CursorGrabMode::Locked);
+                self.grabbed_in = Some(viewport);
+            } else if self.grab.take().is_some() {
+                let held = self.grabbed_in.take().unwrap_or(viewport);
+                ctx.send_viewport_cmd_to(
+                    held,
+                    egui::ViewportCommand::CursorGrab(egui::CursorGrab::None),
+                );
+            }
+        }
+        if requested.visible != previous.visible {
+            ctx.send_viewport_cmd_to(
+                viewport,
+                egui::ViewportCommand::CursorVisible(requested.visible),
+            );
         }
     }
 }
@@ -80,6 +132,32 @@ impl NativeActionInput {
             self.cursor.window = frame.winit_window().map(Arc::downgrade);
             self.cursor.context = Some(ctx.clone());
         }
+    }
+
+    /// Show the game in `ctx`'s current window: the cursor grab follows it.
+    /// A grab held in another window is released first.
+    pub fn set_cursor_viewport(&mut self, ctx: &egui::Context) {
+        let viewport = ctx.viewport_id();
+        if self.cursor.viewport() == viewport {
+            return;
+        }
+        let requested = self.cursor_settings();
+        self.apply_cursor(CursorSettings::default());
+        if self.cursor.context.is_none() {
+            self.cursor.context = Some(ctx.clone());
+        }
+        self.cursor.viewport = Some(viewport);
+        self.apply_cursor(requested);
+    }
+
+    /// Rot's raw-motion and visibility policy for `ctx`'s current window,
+    /// for a window other than the root one; the root window's is set when
+    /// the cursor changes.
+    pub fn sync_cursor_policy(&self, ctx: &egui::Context) {
+        let viewport = ctx.viewport_id();
+        let locked = self.cursor.grabbed_in == Some(viewport) && self.cursor.grab.is_some();
+        let hidden = self.cursor.viewport() == viewport && !self.cursor.requested.visible;
+        egui_winit::rot_set_game_cursor(ctx, locked, hidden);
     }
 
     pub fn apply_cursor(&mut self, requested: CursorSettings) {
@@ -127,7 +205,14 @@ impl NativeActionInput {
     /// while keeping the original events in order for the game.
     pub fn isolate_grabbed_pointer(&mut self, raw: &mut egui::RawInput) {
         self.grabbed_events.clear();
-        if !self.locked() {
+        // The root window's raw input: a grab held in another window is not
+        // this window's to isolate.
+        if !self.locked()
+            || self
+                .cursor
+                .grabbed_in
+                .is_some_and(|viewport| viewport != egui::ViewportId::ROOT)
+        {
             return;
         }
         let mut index = 0;
@@ -165,6 +250,7 @@ impl NativeActionInput {
             egui_winit::rot_modifier_events(ctx).to_vec(),
             crate::game_ui_navigation::text_captured(ctx),
         );
+        let menu = crate::game_ui_device::take(ctx);
         ctx.input(|input| {
             let grabbed = std::mem::take(&mut self.grabbed_events);
             let mut grabbed_events = grabbed.iter().peekable();
@@ -183,7 +269,7 @@ impl NativeActionInput {
                     merged.extend(event);
                 }
             }
-            let frame = if grabbed.is_empty() {
+            let mut frame = if grabbed.is_empty() {
                 self.events(
                     input.events.iter(),
                     &modifiers,
@@ -202,6 +288,7 @@ impl NativeActionInput {
             };
             self.grabbed_events = grabbed;
             self.grabbed_events.clear();
+            frame.menu = menu;
             frame
         })
     }

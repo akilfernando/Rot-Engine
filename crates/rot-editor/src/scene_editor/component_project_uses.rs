@@ -45,6 +45,7 @@ fn row_label(kind: FileKind, file: &str, count: usize, instances: usize) -> Stri
         FileKind::Prefab => Text::ProjectUsesPrefab,
         FileKind::Material => Text::ProjectUsesMaterial,
         FileKind::ProjectSettings => Text::ProjectUsesSettings,
+        FileKind::LocalizedAssets => Text::LocalizedAssets,
     };
     usage_label(&format!("{} · {file}", kind.plain()), count, instances)
 }
@@ -189,7 +190,11 @@ impl Search {
                 }
                 for row in &result.uses {
                     let label = row_label(row.kind, &row.file, row.count, row.instances.len());
-                    let clicked = if self.navigable() && row.kind != FileKind::ProjectSettings {
+                    let opens = !matches!(
+                        row.kind,
+                        FileKind::ProjectSettings | FileKind::LocalizedAssets
+                    );
+                    let clicked = if self.navigable() && opens {
                         ui.add(egui::Button::selectable(false, label).wrap())
                             .clicked()
                     } else {
@@ -202,7 +207,7 @@ impl Search {
                             FileKind::Prefab | FileKind::Material => {
                                 Some(Pick::Select(row.file.clone()))
                             }
-                            FileKind::ProjectSettings => None,
+                            FileKind::ProjectSettings | FileKind::LocalizedAssets => None,
                         };
                     }
                     let hover = match row.kind {
@@ -367,7 +372,7 @@ impl ComponentWorkspace {
             }
             Some(Pick::Select(file)) => {
                 if let Some((row, _)) = self.uses_asset_at(std::path::Path::new(&file)) {
-                    self.asset_browser.selected = Some(row);
+                    self.asset_browser.select_only(row);
                 } else {
                     self.error = Some(Text::ProjectUsesTargetUnavailable.plain().into());
                 }
@@ -480,7 +485,7 @@ impl ComponentWorkspace {
                 .ok_or_else(|| failed("invalid_arguments", "Expected object arguments"))?;
             debug_assert_eq!(op, "asset_import_scale");
             let required = ["expected_session_token", "expected_revision", "asset_id"];
-            let optional = ["import_scale", "lods"];
+            let optional = ["import_scale", "lods", "retarget_from", "humanoid"];
             if map
                 .keys()
                 .any(|key| !required.contains(&key.as_str()) && !optional.contains(&key.as_str()))
@@ -512,6 +517,48 @@ impl ComponentWorkspace {
             let source = self
                 .asset_source(&id)
                 .ok_or_else(|| failed("unknown_asset", "No asset has this ID."))?;
+            if let Some(humanoid) = map.get("humanoid") {
+                if map.len() != required.len() + 1 {
+                    return Err(failed("invalid_arguments", "Set humanoid in its own call."));
+                }
+                return self
+                    .set_model_humanoid_from_agent(&id, humanoid)
+                    .map(|mut result| {
+                        result["asset_id"] = json!(id);
+                        result["source"] = json!(source);
+                        result
+                    })
+                    .map_err(|(code, message)| failed(code, &message));
+            }
+            if let Some(from) = map.get("retarget_from") {
+                if map.contains_key("import_scale") || map.contains_key("lods") {
+                    return Err(failed(
+                        "invalid_arguments",
+                        "Set retarget_from in its own call.",
+                    ));
+                }
+                let from = from
+                    .as_array()
+                    .and_then(|from| {
+                        from.iter()
+                            .map(|id| id.as_str().map(str::to_owned))
+                            .collect::<Option<Vec<_>>>()
+                    })
+                    .ok_or_else(|| {
+                        failed(
+                            "invalid_arguments",
+                            "retarget_from must be a list of model IDs",
+                        )
+                    })?;
+                self.set_model_retarget(&id, &from)
+                    .map_err(|message| failed("asset_error", &message))?;
+                return Ok(json!({
+                    "asset_id": id,
+                    "source": source,
+                    "retarget_from": from,
+                    "reimport": "The Assets watcher re-imports the model and bakes its copies.",
+                }));
+            }
             let lods = map
                 .get("lods")
                 .map(|lods| {
@@ -608,6 +655,7 @@ fn uses_reply(search: &Search, found: &ProjectUses) -> Value {
         FileKind::Prefab => "prefab",
         FileKind::Material => "material",
         FileKind::ProjectSettings => "project_settings",
+        FileKind::LocalizedAssets => "localized_assets",
     };
     let mut open_scene = json!({"uses": open, "unsaved_changes": search.unsaved()});
     if let Some(instances) = listed(&found.open_instances) {

@@ -74,6 +74,8 @@ pub(super) fn palette_label(action: Action) -> String {
         | ToggleTimeline
         | ToggleScriptPanels
         | ToggleAudioMixer
+        | ToggleAnimator
+        | ToggleBehaviorTree
         | ToggleFrameDebugger
         | CreateCube
         | CreateSphere
@@ -84,6 +86,7 @@ pub(super) fn palette_label(action: Action) -> String {
         | CreateWater
         | CreateTerrain
         | CreateDecal
+        | CreateRoad
         | CreateLight
         | CreateDirectionalLight
         | CreateSpotLight

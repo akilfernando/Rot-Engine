@@ -2,7 +2,7 @@
 //! against live components: a read gives the tick-start value, a set shows
 //! on the next tick, numbers are held to their range, and a missing
 //! component warns once while the script goes on.
-use rot_assets::visual_script::{VariableType, COMPONENT_PROPERTIES};
+
 use rot_scene::component_audio::AudioSource;
 use rot_scene::component_scene::{Component, ComponentInstance, ComponentScene, Geometry};
 use rot_scene::game_ui::{UiCanvas, UiImage, UiRect, UiText};
@@ -86,6 +86,7 @@ fn every_property_reads_the_saved_value_and_a_set_shows_on_the_next_tick_held_to
                 range: 5.0,
                 shadow: Default::default(),
             },
+            affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
         },
     );
     add(
@@ -97,6 +98,7 @@ fn every_property_reads_the_saved_value_and_a_set_shows_on_the_next_tick_held_to
             tint: [0.5, 0.25, 1.0, 0.5],
             material: None,
             lod_levels: Vec::new(),
+            cross_fade: false,
             cast_shadows: Default::default(),
             is_static: false,
         },
@@ -176,22 +178,8 @@ fn every_property_reads_the_saved_value_and_a_set_shows_on_the_next_tick_held_to
         .chain(infos(&["1", "3"]))
         .collect();
     assert_eq!(logs(&scene, 2), expected);
-
-    // Each row of the list is covered above, with a value of its type.
-    let covered = [
-        "intensity",
-        "color",
-        "tint",
-        "volume",
-        "pitch",
-        "looping",
-        "fill",
-        "text",
-    ];
-    for row in COMPONENT_PROPERTIES {
-        assert!(covered.contains(&row.field), "{} is not run", row.field);
-        assert!(row.ty != VariableType::Object);
-    }
+    // Every entry of the table, these included, is set and read back in
+    // `visual_script_runtime_fields_tests`.
 }
 
 #[test]

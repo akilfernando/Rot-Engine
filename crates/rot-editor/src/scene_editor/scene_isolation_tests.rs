@@ -32,6 +32,7 @@ fn cube() -> Component {
         tint: [1.0; 4],
         material: None,
         lod_levels: Vec::new(),
+        cross_fade: false,
         cast_shadows: Default::default(),
         is_static: false,
     }
@@ -60,6 +61,7 @@ fn fixture() -> Fixture {
                     range: 8.0,
                     shadow: Default::default(),
                 },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         ),
         object("floor", None, 10.0, cube()),

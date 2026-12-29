@@ -1,3 +1,10 @@
 {
-  "game_identity": { "id": "ee892daf413ef3640b5a0261c27774af" }
+  "game_identity": { "id": "ee892daf413ef3640b5a0261c27774af" },
+  "shader_values": [
+    {
+      "name": "wetness",
+      "type": "number",
+      "default": 0.0
+    }
+  ]
 }

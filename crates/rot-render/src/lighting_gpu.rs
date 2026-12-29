@@ -1,4 +1,5 @@
 //! Fixed authored-diffuse uniform packet + clustered local-light storage packing.
+use super::light_layers;
 use bytemuck::{Pod, Zeroable};
 use glam::{EulerRot, Quat, Vec3};
 use rot_scene::{Light, LightKind, Lighting, SceneError};
@@ -13,8 +14,10 @@ pub(super) struct LocalLightGpu {
     pub position_range: [f32; 4],
     pub color_inv_range_sq: [f32; 4],
     pub spot_axis_outer: [f32; 4],
-    /// x: spot inverse width (>0 for spot, 0 for point), y: shadow slot (-1 for none), z: outer cos, w: reserved.
-    pub params: [f32; 4],
+    /// x: spot inverse width (>0 for spot, 0 for point), y: shadow slot (-1 for none), z: outer cos.
+    pub params: [f32; 3],
+    /// Bit `n`: objects on layer `n` get no light from it (`light_layers`).
+    pub excluded_layers: u32,
 }
 
 #[repr(C, align(16))]
@@ -35,6 +38,10 @@ pub(super) struct LightingPacket {
     pub points: [PointPacket; LOCAL_LIGHTS],
     /// Local +Z (toward the spot source) and squared chord at the outer edge.
     pub spot_cones: [[f32; 4]; LOCAL_LIGHTS],
+    /// The layers each of `points` leaves out, for the Legacy SDR shader.
+    pub point_excluded_layers: [u32; LOCAL_LIGHTS],
+    /// x: the layers the Sun leaves out; yzw are zero.
+    pub sun_excluded_layers: [u32; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,11 +55,22 @@ pub(super) struct LocalShadowCaster {
     pub depth_bias_texels: f32,
     pub normal_bias_texels: f32,
     pub softness: f32,
+    /// Objects on these layers cast no shadow from it.
+    pub excluded_layers: u32,
 }
+
+/// The lighting group's binding for the project's Shader Values.
+pub(super) const SHARED_BINDING: u32 = 15;
+/// One row of four numbers per Shader Value, in the project's order.
+pub(super) type SharedRows = [[f32; 4]; rot_scene::shader_values::MAX_SHADER_VALUES];
+pub(super) const SHARED_BYTES: u64 = size_of::<SharedRows>() as u64;
 
 #[derive(Clone, Debug)]
 pub(super) struct PackedLighting {
     pub uniform: LightingPacket,
+    /// What each Shader Value holds in this view; zero while no material
+    /// drawn reads one.
+    pub shared_values: SharedRows,
     pub local_lights: Vec<LocalLightGpu>,
     pub local_shadow_casters: Vec<LocalShadowCaster>,
 }
@@ -71,15 +89,15 @@ fn pack_spot_cone(rotation: [f32; 3], inner_degrees: f32, outer_degrees: f32) ->
     (axis, outer, inverse_width)
 }
 
-struct PackedLocalLight {
-    gpu: LocalLightGpu,
-    spot_cone: Option<[f32; 4]>,
-    inv_range_sq: f32,
-    inv_width: f32,
+pub(super) struct PackedLocalLight {
+    pub gpu: LocalLightGpu,
+    pub spot_cone: Option<[f32; 4]>,
+    pub inv_range_sq: f32,
+    pub inv_width: f32,
     shadow_caster: Option<(bool, f32, rot_scene::LocalShadow)>,
 }
 
-fn pack_local_light(light: &Light) -> PackedLocalLight {
+pub(super) fn pack_local_light(light: &Light) -> PackedLocalLight {
     let color = (Vec3::from(light.color) * light.intensity).to_array();
     let (range, spot, shadow) = match light.kind {
         LightKind::Point { range, shadow } => (range, None, shadow),
@@ -122,7 +140,8 @@ fn pack_local_light(light: &Light) -> PackedLocalLight {
         position_range: [px, py, pz, range],
         color_inv_range_sq: [color[0], color[1], color[2], inv_range_sq],
         spot_axis_outer,
-        params: [spot_inv_width, -1.0, outer_cos, 0.0],
+        params: [spot_inv_width, -1.0, outer_cos],
+        excluded_layers: light_layers::excluded(light.affects_layers),
     };
     PackedLocalLight {
         gpu,
@@ -163,6 +182,7 @@ impl LightingPacket {
                     let incoming = incoming_direction(light.transform.rotation);
                     packet.direction_to_light[..3].copy_from_slice(&incoming.to_array());
                     packet.directional_color_intensity[..3].copy_from_slice(&color);
+                    packet.sun_excluded_layers[0] = light_layers::excluded(light.affects_layers);
                     packet.mode_counts[2] = 1;
                 }
                 LightKind::Point { .. } | LightKind::Spot { .. } => {
@@ -176,6 +196,7 @@ impl LightingPacket {
                         packed.inv_range_sq,
                     ];
                     point.color_intensity = [color[0], color[1], color[2], packed.inv_width];
+                    packet.point_excluded_layers[index] = packed.gpu.excluded_layers;
                     if let Some(cone) = packed.spot_cone {
                         packet.spot_cones[index] = cone;
                         packet.mode_counts[3] = 1;
@@ -192,6 +213,7 @@ impl PackedLighting {
     pub fn legacy() -> Self {
         Self {
             uniform: LightingPacket::legacy(),
+            shared_values: Default::default(),
             local_lights: Vec::new(),
             local_shadow_casters: Vec::new(),
         }
@@ -200,6 +222,7 @@ impl PackedLighting {
     pub fn authored_dark() -> Self {
         Self {
             uniform: LightingPacket::authored_dark(),
+            shared_values: Default::default(),
             local_lights: Vec::new(),
             local_shadow_casters: Vec::new(),
         }
@@ -242,12 +265,14 @@ impl PackedLighting {
                         inv_range_sq,
                     ],
                     spot_axis_outer,
-                    params: [spot_inv_width, -1.0, 0.0, 0.0],
+                    params: [spot_inv_width, -1.0, 0.0],
+                    excluded_layers: packet.point_excluded_layers[i],
                 });
             }
         }
         Self {
             uniform: packet,
+            shared_values: Default::default(),
             local_lights,
             local_shadow_casters: Vec::new(),
         }
@@ -270,6 +295,7 @@ impl PackedLighting {
                     let incoming = incoming_direction(light.transform.rotation);
                     uniform.direction_to_light[..3].copy_from_slice(&incoming.to_array());
                     uniform.directional_color_intensity[..3].copy_from_slice(&color);
+                    uniform.sun_excluded_layers[0] = light_layers::excluded(light.affects_layers);
                     uniform.mode_counts[2] = 1;
                 }
                 LightKind::Point { .. } | LightKind::Spot { .. } => {
@@ -295,6 +321,7 @@ impl PackedLighting {
                                 inv_width,
                             ],
                         };
+                        uniform.point_excluded_layers[index] = local.excluded_layers;
                         if let Some(cone) = spot_cone {
                             uniform.spot_cones[index] = cone;
                             uniform.mode_counts[3] = 1;
@@ -321,6 +348,7 @@ impl PackedLighting {
                                 depth_bias_texels: shadow.depth_bias_texels,
                                 normal_bias_texels: shadow.normal_bias_texels,
                                 softness: shadow.softness,
+                                excluded_layers: local.excluded_layers,
                             });
                         }
                     }
@@ -330,9 +358,23 @@ impl PackedLighting {
         uniform.mode_counts[1] = local_lights.len() as u32;
         Ok(Self {
             uniform,
+            shared_values: Default::default(),
             local_lights,
             local_shadow_casters,
         })
+    }
+
+    /// Let every light reach every layer. Probe captures draw the scene
+    /// this way: a bake does not read Affects Layers.
+    pub fn light_every_layer(&mut self) {
+        self.uniform.point_excluded_layers = [0; LOCAL_LIGHTS];
+        self.uniform.sun_excluded_layers = [0; 4];
+        for light in &mut self.local_lights {
+            light.excluded_layers = 0;
+        }
+        for caster in &mut self.local_shadow_casters {
+            caster.excluded_layers = 0;
+        }
     }
 }
 
@@ -406,13 +448,16 @@ pub(super) struct LightingGpu {
     scene_depth: Option<(wgpu::TextureView, wgpu::BindGroup)>,
     buffer: wgpu::Buffer,
     current: LightingPacket,
+    /// The Shader Values, which the view's shadow passes read too.
+    pub shared_values: wgpu::Buffer,
+    current_shared: SharedRows,
 }
 
 impl LightingGpu {
     fn create_bind_group(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
-        buffer: &wgpu::Buffer,
+        (buffer, shared_values): (&wgpu::Buffer, &wgpu::Buffer),
         ibl: &super::ibl_gpu::IblGpu,
         cluster: &super::cluster_gpu::ClusterGpu,
         depth: &wgpu::TextureView,
@@ -472,6 +517,18 @@ impl LightingGpu {
                 wgpu::BindGroupEntry {
                     binding: 12,
                     resource: ibl.light.buffer().as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 13,
+                    resource: ibl.static_light.rows_buffer().as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 14,
+                    resource: ibl.static_light.values_buffer().as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: SHARED_BINDING,
+                    resource: shared_values.as_entire_binding(),
                 },
             ],
         })
@@ -615,6 +672,41 @@ impl LightingGpu {
                     },
                     count: None,
                 },
+                // Baked lighting: rows per instance and lightmap, read by the
+                // vertex stage of static scenery, and the values, which the
+                // fragment stage also reads to blend lightmap texels: the
+                // eighth storage buffer of that stage, wgpu's default limit.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 13,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(4),
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 14,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(8),
+                    },
+                    count: None,
+                },
+                // Shader Values. Only a material that reads one declares it.
+                wgpu::BindGroupLayoutEntry {
+                    binding: SHARED_BINDING,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(SHARED_BYTES),
+                    },
+                    count: None,
+                },
             ],
         })
     }
@@ -634,11 +726,17 @@ impl LightingGpu {
             contents: bytemuck::bytes_of(&current),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
+        let shared_values = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Shader Values"),
+            size: SHARED_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let index = usize::from(multisampled);
         let bind = Self::create_bind_group(
             device,
             &layouts.layouts[index],
-            &buffer,
+            (&buffer, &shared_values),
             ibl,
             cluster,
             &layouts.far[index],
@@ -650,6 +748,8 @@ impl LightingGpu {
             scene_depth: None,
             buffer,
             current,
+            shared_values,
+            current_shared: Default::default(),
         }
     }
 
@@ -668,7 +768,7 @@ impl LightingGpu {
         self.bind = Self::create_bind_group(
             device,
             &self.layouts.layouts[index],
-            &self.buffer,
+            (&self.buffer, &self.shared_values),
             ibl,
             cluster,
             &self.layouts.far[index],
@@ -708,7 +808,7 @@ impl LightingGpu {
             let bind = Self::create_bind_group(
                 device,
                 &self.layouts.layouts[usize::from(self.multisampled)],
-                &self.buffer,
+                (&self.buffer, &self.shared_values),
                 ibl,
                 cluster,
                 depth,
@@ -731,6 +831,16 @@ impl LightingGpu {
         }
         queue.write_buffer(&self.buffer, 0, bytemuck::bytes_of(packet));
         self.current = *packet;
+        true
+    }
+
+    /// Upload the Shader Values when one changed. Returns whether it did.
+    pub fn prepare_shared(&mut self, queue: &wgpu::Queue, rows: &SharedRows) -> bool {
+        if bytemuck::bytes_of(&self.current_shared) == bytemuck::bytes_of(rows) {
+            return false;
+        }
+        queue.write_buffer(&self.shared_values, 0, bytemuck::bytes_of(rows));
+        self.current_shared = *rows;
         true
     }
 }

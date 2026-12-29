@@ -11,7 +11,7 @@ use crate::lua_component::{current_callback, read_only_table};
 
 /// The committed values, in the project's order.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct GameVars {
+pub struct GameVars {
     variables: Arc<[GameVariable]>,
     values: Vec<GameValue>,
     /// Altered by a commit since the last tick began.
@@ -46,7 +46,7 @@ impl GameVars {
     }
 
     /// The committed value of a variable, by name.
-    pub(crate) fn value(&self, name: &str) -> Option<&GameValue> {
+    pub fn value(&self, name: &str) -> Option<&GameValue> {
         let index = self.index(name).ok()?;
         self.values.get(index)
     }

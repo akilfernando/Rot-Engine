@@ -3,10 +3,10 @@ use super::{
     component_animation_preview::{PreviewEdit, PreviewKey},
     component_dock::Pane,
     component_timeline::{
-        adjacent_timeline_time, docked_timeline_has_focus, docked_timeline_sheet,
+        adjacent_timeline_time, curves_view, docked_timeline_has_focus, docked_timeline_sheet,
         TimelineSheetAccess, TimelineSheetViewport,
     },
-    ComponentWorkspace,
+    project_directory, ComponentWorkspace,
 };
 use crate::strings::Text;
 use eframe::egui;
@@ -29,11 +29,26 @@ pub(super) struct Sequencer {
     last_advance: Option<Instant>,
     /// The scene revision prepared from; cleared when Timeline files change.
     pub(super) prepared_revision: Option<u64>,
+    /// For a Timeline with clips, the asset revision its clips were read
+    /// at, or `Some(None)` while assets load.
+    prepared_assets: Option<Option<u64>>,
     prepared: Option<Prepared>,
     error: Option<String>,
     /// Record: transform commits key tracked objects at the playhead.
     /// Editor state, cleared with everything else by [`Self::close`].
     pub(super) recording: bool,
+    /// The Curves view is shown in place of the dope sheet.
+    pub(super) curves: bool,
+    /// A Timeline file edit naming an object with no slot, held until the
+    /// creator adds the slot or cancels.
+    pub(super) pending_slot: Option<file::PendingSlot>,
+    /// Why the last edit of a Timeline file was refused.
+    pub(super) notice: Option<String>,
+    /// Keys Record made in a Timeline file, written with the scene edit
+    /// committed after their revision.
+    pub(super) recorded: Option<file::RecordedFile>,
+    /// How many scenes play the pinned Timeline file.
+    uses: Option<file::SceneUses>,
 }
 
 struct Target {
@@ -46,9 +61,12 @@ struct Prepared {
     owner_index: usize,
     component_index: usize,
     /// The Timeline as played: a Timeline file's resolved for this scene.
+    /// The pane's edits change it until they are written.
     timeline: Timeline,
-    /// The Timeline plays a Timeline file, whose keys the pane does not edit.
-    file_backed: bool,
+    /// The asset ID of the Timeline file it plays, if any.
+    file: Option<String>,
+    /// For a Timeline file: the Timeline as resolved, before any edit.
+    shown: Timeline,
     evaluator: TimelinePreview,
     sample: TimelinePreviewSample,
 }
@@ -56,6 +74,16 @@ struct Prepared {
 impl Sequencer {
     pub(super) fn frame(&self) -> Option<&SceneDrawFrame> {
         Some(&self.prepared.as_ref()?.sample.frame)
+    }
+
+    /// Give the shown frame the project's Shader Values.
+    pub(super) fn show_shader_values(
+        &mut self,
+        values: &super::component_shader_values::ShaderValuesPage,
+    ) {
+        if let Some(prepared) = &mut self.prepared {
+            prepared.sample.frame.set_shader_values(values.shown());
+        }
     }
 
     #[cfg(any(unix, windows))]
@@ -94,11 +122,18 @@ impl Sequencer {
         scene: &ComponentScene,
         revision: u64,
         sequences: &BTreeMap<String, TimelineSequence>,
+        assets: Option<&rot_assets::AssetStore>,
     ) {
-        if self.prepared_revision == Some(revision) {
+        let assets_revision = assets.map(rot_assets::AssetStore::revision);
+        if self.prepared_revision == Some(revision)
+            && self
+                .prepared_assets
+                .is_none_or(|prepared| prepared == assets_revision)
+        {
             return;
         }
         self.prepared_revision = Some(revision);
+        self.prepared_assets = None;
         self.prepared = None;
         self.error = None;
         let Some(target) = &self.target else { return };
@@ -124,17 +159,34 @@ impl Sequencer {
             self.close();
             return;
         };
-        let file_backed = !timeline.sequence.is_empty();
+        let file = (!timeline.sequence.is_empty()).then(|| timeline.sequence.clone());
         let timeline = resolve_timeline(timeline, sequences, &scene.objects, &owner.id).timeline;
+        let shown = timeline.clone();
         self.seconds = self.seconds.clamp(0., f64::from(timeline.duration));
         let tick = rot_behavior::DEFAULT_FIXED_TICK.as_secs_f64();
+        let grounded = scene.objects.iter().any(|object| {
+            rot_scene::path_mesh::of(&object.components).is_some_and(|(_, mesh)| mesh.follow_ground)
+        });
+        if grounded || !timeline.clips.is_empty() {
+            self.prepared_assets = Some(assets_revision);
+        }
+        // A model's clips are project assets: each is decoded once here.
+        let load = |id: &str| {
+            let bytes = assets?.clip(id)?;
+            rot_scene::Clip::decode(bytes).ok().map(std::sync::Arc::new)
+        };
         match TimelinePreview::new(scene, &timeline, tick).and_then(|mut evaluator| {
+            evaluator.load_clips(&load);
+            if let Some(assets) = assets.filter(|_| grounded) {
+                evaluator.set_meshes(std::sync::Arc::new(assets.mesh_snapshots()));
+            }
             let sample = evaluator.sample(self.seconds)?;
             Ok(Prepared {
                 owner_index,
                 component_index,
                 timeline,
-                file_backed,
+                file,
+                shown,
                 evaluator,
                 sample,
             })
@@ -229,6 +281,7 @@ impl ComponentWorkspace {
             self.session.scene(),
             self.session.revision(),
             &self.timeline_sequences,
+            self.assets.as_ref(),
         );
         if self.sequencer.last_advance.is_some() {
             self.sequencer.advance(Instant::now());
@@ -318,8 +371,12 @@ impl ComponentWorkspace {
         if self.runtime.in_play_mode() || self.prefab_stage.is_some() {
             return;
         }
-        self.sequencer
-            .prepare(scene, self.session.revision(), &self.timeline_sequences);
+        self.sequencer.prepare(
+            scene,
+            self.session.revision(),
+            &self.timeline_sequences,
+            self.assets.as_ref(),
+        );
         if let Some(error) = &self.sequencer.error {
             ui.weak(error);
         }
@@ -332,15 +389,42 @@ impl ComponentWorkspace {
             .view_flags
             .get(prepared.owner_index)
             .is_none_or(|flags| !flags.locked);
-        let can_edit = enabled && unlocked && !prepared.file_backed;
+        let can_edit = enabled && unlocked && self.sequencer.pending_slot.is_none();
         let playhead = self.sequencer.seconds;
         let mut seek = None;
         let mut toggle = false;
         let mut record = None;
+        let mut new_track = None;
         if !unlocked {
             self.sequencer.recording = false;
         }
         let recording = self.sequencer.recording;
+        let mut slot_answer = None;
+        if let Some(asset) = &prepared.file {
+            let source = self
+                .timeline_files
+                .get(asset)
+                .map(|file| file.source.as_str());
+            let open_scene = self
+                .session
+                .path()
+                .and_then(|path| path.file_name())
+                .map(|name| name.to_string_lossy().into_owned());
+            file::header(
+                ui,
+                &mut self.sequencer.uses,
+                (asset, source),
+                (project_directory(&self.path), open_scene),
+                &mut prepared.timeline.duration,
+                can_edit,
+            );
+            if let Some(pending) = &self.sequencer.pending_slot {
+                slot_answer = file::slot_prompt(ui, pending);
+            }
+            if let Some(notice) = &self.sequencer.notice {
+                ui.colored_label(ui.visuals().warn_fg_color, notice);
+            }
+        }
         ui.horizontal_wrapped(|ui| {
             toggle = ui
                 .add_enabled(
@@ -384,22 +468,50 @@ impl ComponentWorkspace {
             if ui.button(Text::SequencerFit.plain()).clicked() {
                 self.sequencer.viewport.fit();
             }
+            if ui
+                .selectable_label(self.sequencer.curves, Text::TimelineCurves.plain())
+                .on_hover_text(Text::TimelineCurvesShow.plain())
+                .clicked()
+            {
+                self.sequencer.curves = !self.sequencer.curves;
+            }
+            new_track = new_track_menu(
+                ui,
+                &prepared.timeline,
+                &scene.objects,
+                playhead as f32,
+                can_edit,
+            );
         });
-        if prepared.file_backed {
-            ui.weak(Text::SequencerFileKeys.plain());
+        if let Some(track) = new_track {
+            prepared.timeline.property_tracks.push(track);
         }
-        let (edit, _, sheet_focus) = docked_timeline_sheet(
-            ui,
-            &part.id,
-            &mut prepared.timeline,
-            &scene.objects,
-            Some(playhead as f32),
-            TimelineSheetAccess {
-                seek: enabled,
-                edit: can_edit,
-            },
-            &mut self.sequencer.viewport,
-        );
+        let access = TimelineSheetAccess {
+            seek: enabled,
+            edit: can_edit,
+        };
+        let (edit, sheet_focus) = if self.sequencer.curves {
+            let edit = curves_view(
+                ui,
+                &part.id,
+                &mut prepared.timeline,
+                &scene.objects,
+                Some(playhead as f32),
+                access,
+            );
+            (edit, false)
+        } else {
+            let (edit, _, focus) = docked_timeline_sheet(
+                ui,
+                &part.id,
+                &mut prepared.timeline,
+                &scene.objects,
+                Some(playhead as f32),
+                access,
+                &mut self.sequencer.viewport,
+            );
+            (edit, focus)
+        };
         toggle |= sheet_focus
             && enabled
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
@@ -415,7 +527,16 @@ impl ComponentWorkspace {
             }
             _ => {}
         }
-        let replacement = if !prepared.file_backed
+        // A Timeline file's edit is held while the pointer is down, as a
+        // drag of Duration, and written once when it is released.
+        let held = ui.input(|input| input.pointer.any_down())
+            || super::component_timeline::sheet_drag_active(ui.ctx());
+        let file_edit = prepared
+            .file
+            .as_ref()
+            .filter(|_| !held && file::lists_differ(&prepared.timeline, &prepared.shown))
+            .map(|_| (owner.id.clone(), part.id.clone(), prepared.timeline.clone()));
+        let replacement = if prepared.file.is_none()
             && matches!(&part.kind,Component::Timeline(t) if t!=&prepared.timeline)
         {
             let mut edited = owner.clone();
@@ -432,6 +553,24 @@ impl ComponentWorkspace {
                 Ok(_) => self.refresh(),
                 Err(error) => self.error = Some(error.to_string()),
             }
+        }
+        if let Some((owner, part, edited)) = file_edit {
+            self.write_pane_file_edit(&owner, &part, edited, None);
+        }
+        match slot_answer {
+            Some(true) => {
+                if let Some(pending) = self.sequencer.pending_slot.take() {
+                    let slot = (pending.slot.clone(), pending.object.clone());
+                    self.write_pane_file_edit(
+                        &pending.owner,
+                        &pending.part,
+                        pending.edited,
+                        Some(slot),
+                    );
+                }
+            }
+            Some(false) => self.sequencer.pending_slot = None,
+            None => {}
         }
         if let Some(seconds) = seek {
             self.sequencer.last_advance = None;
@@ -451,6 +590,114 @@ impl ComponentWorkspace {
             ui.ctx().request_repaint();
         }
     }
+}
+
+/// The New Track menu: each field a Timeline can key, under its object and
+/// component, with a search box. A field that has a track, that its
+/// component's current kind or view does not use, or that is not keyable
+/// is shown dimmed with the reason. Returns the track picked, holding one
+/// key of the field's present value at `playhead`.
+fn new_track_menu(
+    ui: &mut egui::Ui,
+    timeline: &rot_scene::timeline::Timeline,
+    objects: &[rot_scene::component_scene::ObjectNode],
+    playhead: f32,
+    enabled: bool,
+) -> Option<rot_scene::timeline_property::TimelinePropertyTrack> {
+    use rot_scene::timeline_property::{self as property, TimelinePropertyKey};
+    let full = timeline.property_tracks.len() >= rot_scene::timeline::MAX_TIMELINE_TRACKS;
+    let mut added = None;
+    let menu = ui
+        .add_enabled_ui(enabled && !full, |ui| {
+            ui.menu_button(Text::SequencerNewTrack.plain(), |ui| {
+                let id = egui::Id::unique("sequencer-field-search");
+                let mut search: String = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+                ui.add(
+                    egui::TextEdit::singleline(&mut search)
+                        .hint_text(Text::SequencerFieldSearch.plain())
+                        .desired_width(260.0),
+                )
+                .on_hover_text(Text::SequencerFieldSearchHelp.plain());
+                let needle = search.trim().to_lowercase();
+                egui::ScrollArea::vertical()
+                    .max_height(360.0)
+                    .show(ui, |ui| {
+                        let mut shown = false;
+                        for object in objects {
+                            for part in &object.components {
+                                let kind = property::component_type(&part.kind);
+                                let heading = format!(
+                                    "{} · {}",
+                                    object.name,
+                                    crate::scene_editor::component_help::heading(&part.kind)
+                                        .plain()
+                                );
+                                let rows: Vec<_> = property::fields(kind)
+                                    .into_iter()
+                                    .filter_map(|(field, keyable)| {
+                                        let entry = rot_assets::runtime_fields::runtime_field(
+                                            kind, &field,
+                                        )?;
+                                        let text = format!("{heading} {} {field}", entry.label);
+                                        (needle.is_empty() || text.to_lowercase().contains(&needle))
+                                            .then_some((field, entry.label, keyable))
+                                    })
+                                    .collect();
+                                if rows.is_empty() {
+                                    continue;
+                                }
+                                shown = true;
+                                ui.label(egui::RichText::new(&heading).strong());
+                                for (field, label, keyable) in rows {
+                                    let taken = timeline.property_tracks.iter().any(|track| {
+                                        track.component == part.id && track.field == field
+                                    });
+                                    let present = property::read_field(part, &field);
+                                    let reason = match &keyable {
+                                        Err(reason) => Some(reason.to_string()),
+                                        Ok(_) if taken => {
+                                            Some(Text::TimelinePropertyTaken.plain().to_owned())
+                                        }
+                                        Ok(_) if present.is_none() => {
+                                            Some(Text::SequencerFieldUnused.plain().to_owned())
+                                        }
+                                        Ok(_) => None,
+                                    };
+                                    let item = ui
+                                        .add_enabled(reason.is_none(), egui::Button::new(label))
+                                        .on_hover_text(&field)
+                                        .on_disabled_hover_text(reason.unwrap_or_default());
+                                    if item.clicked() {
+                                        if let Some(value) = present {
+                                            added = Some(property::TimelinePropertyTrack {
+                                                target: object.id.clone(),
+                                                component: part.id.clone(),
+                                                field: field.clone(),
+                                                keys: vec![TimelinePropertyKey {
+                                                    time: playhead,
+                                                    value,
+                                                    ease: Default::default(),
+                                                    curve: None,
+                                                }],
+                                            });
+                                        }
+                                        ui.close();
+                                    }
+                                }
+                            }
+                        }
+                        if !shown {
+                            ui.weak(Text::SequencerNoFields.plain());
+                        }
+                    });
+                ui.data_mut(|data| data.insert_temp(id, search));
+            })
+            .response
+        })
+        .inner;
+    menu.on_hover_text(Text::SequencerNewTrackHelp.plain())
+        .on_disabled_hover_text(Text::SequencerNewTrackHelp.plain());
+    added
 }
 
 /// The Record toggle: filled with the red accent while on.
@@ -479,11 +726,14 @@ fn record_button(ui: &mut egui::Ui, on: bool, enabled: bool) -> egui::Response {
 impl ComponentWorkspace {
     /// While Record is on, add or update the key at the playhead for each
     /// object in `edits` whose transform changed and that has a track on the
-    /// pinned Timeline, so the keys commit with the move as one Undo step.
+    /// pinned Timeline, and for each keyable field that changed on an object
+    /// in it (adding the field's Property Track when it has none), so the
+    /// keys commit with the edit as one Undo step.
     /// The Timeline's own object is merged into its entry when it is in
     /// `edits`. Edits from AI apps never come through here.
     pub(super) fn record_keys(&mut self, edits: &mut Vec<rot_scene::component_scene::ObjectNode>) {
         use rot_scene::timeline_record::RecordedKey;
+        self.sequencer.recorded = None;
         if !self.sequencer.recording || edits.is_empty() {
             return;
         }
@@ -506,6 +756,14 @@ impl ComponentWorkspace {
             || scene.objects[owner_index].clone(),
             |at| edits[at].clone(),
         );
+        if owner.components.iter().any(|part| {
+            part.id == target.component
+                && matches!(&part.kind, Component::Timeline(t) if !t.sequence.is_empty())
+        }) {
+            let part = target.component.clone();
+            self.record_file_keys(&owner, &part, edits);
+            return;
+        }
         let Some(Component::Timeline(timeline)) = owner
             .components
             .iter_mut()
@@ -514,11 +772,12 @@ impl ComponentWorkspace {
         else {
             return;
         };
-        let before: std::collections::HashMap<&str, &rot_scene::Transform> = scene
-            .objects
-            .iter()
-            .map(|object| (object.id.as_str(), &object.transform))
-            .collect();
+        let before: std::collections::HashMap<&str, &rot_scene::component_scene::ObjectNode> =
+            scene
+                .objects
+                .iter()
+                .map(|object| (object.id.as_str(), object))
+                .collect();
         let time = self.sequencer.seconds as f32;
         let mut changed = false;
         let mut full = Vec::new();
@@ -526,12 +785,18 @@ impl ComponentWorkspace {
             let Some(before) = before.get(edit.id.as_str()) else {
                 continue;
             };
-            match timeline.record_pose(&edit.id, time, before, &edit.transform) {
-                RecordedKey::Added | RecordedKey::Updated => changed = true,
-                RecordedKey::Full => full.push(edit.name.clone()),
-                RecordedKey::NoTrack | RecordedKey::Unchanged => {}
+            // A changed keyable field takes a key on its Property Track too.
+            let fields = timeline.record_fields(time, before, edit);
+            let pose = timeline.record_pose(&edit.id, time, &before.transform, &edit.transform);
+            for recorded in fields.into_iter().chain([pose]) {
+                match recorded {
+                    RecordedKey::Added | RecordedKey::Updated => changed = true,
+                    RecordedKey::Full => full.push(edit.name.clone()),
+                    RecordedKey::NoTrack | RecordedKey::Unchanged => {}
+                }
             }
         }
+        full.dedup();
         if !full.is_empty() {
             self.console.push(
                 crate::console::Level::Warning,
@@ -549,6 +814,13 @@ impl ComponentWorkspace {
         }
     }
 }
+
+#[path = "component_sequencer_file.rs"]
+pub(super) mod file;
+
+#[cfg(test)]
+#[path = "component_sequencer_curves_tests.rs"]
+mod curves_tests;
 
 #[cfg(test)]
 mod tests {

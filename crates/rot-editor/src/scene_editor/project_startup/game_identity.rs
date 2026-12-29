@@ -40,7 +40,7 @@ impl GameIdentity {
     }
 
     /// The player applies game_directory_name exactly once at startup.
-    fn raw_key(&self) -> String {
+    pub(in crate::scene_editor) fn raw_key(&self) -> String {
         match self {
             Self::Id(id) => format!("rot/{id}"),
             Self::LegacyName(name) => name.clone(),

@@ -56,7 +56,9 @@ impl Fixture {
             .unwrap();
         let startup = project_request::load_startup(project.observe().unwrap()).unwrap();
         let session = ComponentSession::open(self.project.join("scene.json")).unwrap();
-        startup.capture_request(&session, None).unwrap()
+        startup
+            .capture_request(&session, None, project_request::CapturePurpose::Export)
+            .unwrap()
     }
 
     fn stage(&self) -> PathBuf {

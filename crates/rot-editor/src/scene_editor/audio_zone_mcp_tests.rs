@@ -157,3 +157,59 @@ fn mcp_sets_audio_source_clips_and_variations_and_refuses_bad_ranges() {
         .unwrap();
     assert_eq!((saved.pitch_variation, saved.volume_variation), (0.1, 0.3));
 }
+
+#[test]
+fn mcp_sets_doppler_occlusion_and_blocking_layers_and_refuses_bad_ranges() {
+    let (_directory, mut editor) = editor();
+    let created = call(
+        &mut editor,
+        "scene_create",
+        json!({"object_id":"hall", "name":"Hall"}),
+    );
+    assert_eq!(created["ok"], true, "{created}");
+    let source = |fields: Value| {
+        let mut component = json!({"id":"radio", "enabled":true, "type":"audio_source"});
+        for (key, value) in fields.as_object().unwrap() {
+            component[key] = value.clone();
+        }
+        json!({"edits":[{"operation":"add", "object_id":"hall", "component":component}]})
+    };
+    let revision = editor.session.revision();
+    for bad in [
+        json!({"doppler": 5.5}),
+        json!({"doppler": -1}),
+        json!({"occlusion": 1.5}),
+        json!({"occlusion_layers": -1}),
+    ] {
+        let refused = call(&mut editor, "scene_components_edit", source(bad.clone()));
+        assert_eq!(refused["ok"], false, "{bad}: {refused}");
+    }
+    assert_eq!(editor.session.revision(), revision);
+    let added = call(
+        &mut editor,
+        "scene_components_edit",
+        source(json!({"doppler":1.5, "occlusion":0.7, "occlusion_layers":16})),
+    );
+    assert_eq!(added["ok"], true, "{added}");
+    let saved = editor.session.scene().objects[0]
+        .components
+        .iter()
+        .find_map(|component| match &component.kind {
+            Component::AudioSource(source) => Some(source.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        (saved.doppler, saved.occlusion, saved.occlusion_layers),
+        (1.5, 0.7, 16)
+    );
+    let listed = editor.ai_command(
+        "session",
+        "scene_components_inspect",
+        &json!({"object_id":"hall", "component_id":"radio"}),
+    );
+    let component = &listed["result"]["component"];
+    assert_eq!(component["doppler"].as_f64(), Some(1.5), "{listed}");
+    assert_eq!(component["occlusion"].as_f64().unwrap() as f32, 0.7);
+    assert_eq!(component["occlusion_layers"], 16);
+}

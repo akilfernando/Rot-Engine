@@ -114,6 +114,8 @@ pub(super) struct ViewResources {
     pub(super) lighting: LightingGpu,
     pub(super) shadows: shadow_gpu::ShadowGpu,
     pub(super) post: post_gpu::PostGpu,
+    /// Motion vectors while motion blur or TAA runs; empty otherwise.
+    pub(super) velocity: crate::post_velocity::View,
     pub(super) particles: Option<particles::ParticleGpu>,
     /// Made on the first frame with `host.debug` line pieces.
     pub(super) debug_lines: Option<crate::debug_lines::DebugLinesGpu>,
@@ -132,13 +134,15 @@ pub(super) struct ViewResources {
     pub(super) hold_target_acknowledgement: bool,
     pub(super) target_allocations: u64,
     pub(super) display_uniform: wgpu::Buffer,
-    pub(super) display_packet: [[f32; 4]; 4],
+    pub(super) display_packet: [[f32; 4]; 5],
     pub(super) image_configuration: u64,
     pub(super) screen_color: Option<PreparedScreenColor>,
     /// The lookup table and uniform while a post effect after the tonemapper is on.
     pub(super) post_extras: Option<crate::post_extras::ViewExtras>,
+    /// The depth and camera while this view's Screen Color Shader reads depth.
+    pub(super) screen_depth: Option<crate::screen_depth::ViewDepth>,
     pub(super) retained_image_eligible: std::sync::atomic::AtomicBool,
-    pub(super) timestamps: Option<Timestamps>,
+    pub(super) timestamps: Option<crate::profiler::Timestamps>,
     pub(super) metrics: MetricsHandle,
 
     pub generation: u64,
@@ -162,7 +166,12 @@ impl ViewResources {
             &shared.lighting_layouts,
             shared.sample_count,
         );
-        let shadows = shadow_gpu::ShadowGpu::new_view(device, queue, &shared.shadows_shared);
+        let shadows = shadow_gpu::ShadowGpu::new_view(
+            device,
+            queue,
+            &shared.shadows_shared,
+            &lighting.shared_values,
+        );
         let post = post_gpu::PostGpu::new_view(device, &shared.post_shared);
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("scene camera"),
@@ -181,35 +190,13 @@ impl ViewResources {
         );
         let instance_bind =
             instance_bind_group(device, &shared.instance_layout, &instances, &skin_matrices);
-        let display_packet = [[0.; 4]; 4];
+        let display_packet = [[0.; 4]; 5];
         let display_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fixed display packet"),
             contents: bytemuck::cast_slice(&display_packet),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let timestamps = device
-            .features()
-            .contains(wgpu::Features::TIMESTAMP_QUERY)
-            .then(|| Timestamps {
-                queries: device.create_query_set(&wgpu::QuerySetDescriptor {
-                    label: Some("shadow/color GPU times"),
-                    ty: wgpu::QueryType::Timestamp,
-                    count: 4,
-                }),
-                resolve: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("scene timestamp resolve"),
-                    size: 32,
-                    usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-                    mapped_at_creation: false,
-                }),
-                read: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("scene timestamp readback"),
-                    size: 32,
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                    mapped_at_creation: false,
-                }),
-                pending: Arc::new(Mutex::new(false)),
-            });
+        let timestamps = crate::profiler::Timestamps::new(device);
         Self {
             capture_in_flight: std::sync::Weak::new(),
             ibl,
@@ -217,6 +204,7 @@ impl ViewResources {
             lighting,
             shadows,
             post,
+            velocity: Default::default(),
             particles: None,
             debug_lines: None,
             instances,
@@ -238,6 +226,7 @@ impl ViewResources {
             image_configuration: 0,
             screen_color: None,
             post_extras: None,
+            screen_depth: None,
             retained_image_eligible: std::sync::atomic::AtomicBool::new(false),
             timestamps,
             metrics: shared.metrics[key.index()].clone(),
@@ -315,6 +304,7 @@ impl ViewResources {
         receipt.retained(self.generation, self.image_configuration);
         eligible
     }
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn resize(
         &mut self,
@@ -324,6 +314,24 @@ impl ViewResources {
         size: [u32; 2],
         format: wgpu::TextureFormat,
         samples: u32,
+        context: &egui::Context,
+    ) -> bool {
+        self.resize_sampled(shared, device, queue, size, format, samples, false, context)
+    }
+
+    /// [`Self::resize`], with the composite reading the image without
+    /// blending between pixels when `nearest`: a Pixel Size shown in
+    /// whole-number steps.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn resize_sampled(
+        &mut self,
+        shared: &SharedResources,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        size: [u32; 2],
+        format: wgpu::TextureFormat,
+        samples: u32,
+        nearest: bool,
         context: &egui::Context,
     ) -> bool {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -349,7 +357,10 @@ impl ViewResources {
             context.request_repaint();
         }
         if self.target.as_ref().is_some_and(|target| {
-            target.size == size && target.format == format && target.samples == samples
+            target.size == size
+                && target.format == format
+                && target.samples == samples
+                && target.nearest == nearest
         }) {
             return true;
         }
@@ -396,11 +407,8 @@ impl ViewResources {
         };
         let mut color_usage =
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        if format == HDR_COLOR && self.scene_readback {
-            color_usage |= wgpu::TextureUsages::COPY_SRC;
-        }
-        // Offscreen display studies also upload into the resolved HDR image.
-        #[cfg(test)]
+        // Temporal anti-aliasing copies the scene colour into its history
+        // and the result back; offscreen display studies upload into it.
         if format == HDR_COLOR {
             color_usage |= wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
         }
@@ -424,13 +432,19 @@ impl ViewResources {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             samples,
         );
+        let filter = if nearest {
+            wgpu::FilterMode::Nearest
+        } else {
+            wgpu::FilterMode::Linear
+        };
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("scene sampling"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: filter,
+            min_filter: filter,
             ..Default::default()
         });
         self.post.invalidate_views();
+        self.velocity.invalidate_views();
         let initial_post = self.post.initial_outputs();
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene composite"),
@@ -478,6 +492,7 @@ impl ViewResources {
             size,
             format,
             samples,
+            nearest,
         });
         self.target_allocations += 1;
         true

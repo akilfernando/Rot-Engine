@@ -73,15 +73,46 @@ a stroke, Undo and Redo leave it alone and say so. A connected AI app
 uses `terrain_sculpt` with a `center` in the terrain's own X and Z, or
 `stamps`, a list of up to 256 centres that make one stroke.
 
+## Cut holes
+
+A hole removes ground, for a cave mouth, a well or a tunnel entrance.
+
+1. In **Tools → Sculpt Terrain**, choose **Hole** and set the **Radius**.
+2. Click or drag to cut. Each grid square whose middle is inside the ring
+   goes, and always the one under the pointer. Hold **Shift** as you press
+   to fill holes instead: the ring still follows the ground that was there.
+3. **Edit → Undo** takes back the whole stroke.
+
+A hole is made of whole grid squares, so its edge is square and steps along
+a curve. The new terrain above has half-unit squares; use more samples for a
+finer edge, or cover the edge with rocks or a frame. There are no walls
+inside a hole: you see through it, and light comes through it.
+
+Nothing is drawn over a hole and it casts no shadow. Bodies, rays and clicks
+pass through it. Nav Agents plan around it. Decals do not show on it, and
+foliage brushes plant nothing over it. Plants that were already there stay:
+erase them with **Paint Foliage → Erase**. The heights and the paint under
+a hole are kept, so filling it brings back the ground exactly as it was.
+The brush leaves the last square of a terrain alone.
+
+A `.terrain` file with a hole is version 2, which editors from before holes
+refuse to read; they name the `holes` field in the message. Fill every hole
+and the file is version 1 again. A connected AI app uses `terrain_sculpt`
+with mode `hole` or `fill_hole`.
+
 ## Paint the ground with textures
 
 1. Give the terrain a material. Its **Base Color** map is the ground
    everywhere at first. Under **Terrain Layers** in the material editor,
    choose up to three more textures, for example dirt and rock. The
-   **Tiling** field beside each one multiplies the material's **Tiling**
+   **Tiling** row under each one multiplies the material's **Tiling**
    for that layer: at 0.25 rock repeats a quarter as often, so it reads
    four times larger than the grass. The Base Color layer keeps the
-   material's Tiling.
+   material's Tiling and **Offset**; the other layers ignore the Offset.
+   Each layer can also have a **Normal Map**, imported as **Normal Map
+   (Linear)**, and a **Normal Strength** from 0 (flat) to 2. A layer's
+   normal map repeats at its Tiling and blends by its paint, as its
+   colour does. A texture that is not a normal map gets a note.
 2. In **Tools → Sculpt Terrain**, choose **Paint** and pick a **Layer**,
    named after its texture file. The Base Color texture is the first.
 3. Drag to paint. **Strength** from 0 to 1 is how far one stamp moves the
@@ -90,13 +121,19 @@ uses `terrain_sculpt` with a `center` in the terrain's own X and Z, or
 
 The layers blend smoothly in the Scene view, the Game view, Play and a
 built game when the scene uses **Surface HDR**; Legacy SDR shows the Base
-Color map only. The paint is stored in the `.terrain` file, and **Edit →
-Undo** takes back a paint stroke, a **Paint Terrain** step, like any other. A connected AI app sets
-layers with `terrain_layers` and their tiling with `terrain_layer_tiling`
-in `scene_material_set`, and paints with `terrain_sculpt` mode `paint`
-and `layer` 0 to 3. The terrain sample has a dirt path painted between its
+Color map only: layers and their normal maps show in Surface HDR only.
+Without layer normal maps the material's own **Normal Map** shades the
+whole terrain. Once any layer has one, the material's Normal Map shades
+only the Base Color's share and a layer without a map is flat.
+
+The paint is stored in the `.terrain` file, and **Edit → Undo** takes back
+a paint stroke, a **Paint Terrain** step, like any other. A connected AI
+app sets layers with `terrain_layers`, their tiling with
+`terrain_layer_tiling` and their normal maps with `terrain_layer_normals`
+and `terrain_layer_normal_strength` in `scene_material_set`, and paints
+with `terrain_sculpt` mode `paint` and `layer` 0 to 3. The terrain sample has a dirt path painted between its
 two patrol goals, and its rock repeats at a quarter of the ground's
-Tiling.
+Tiling. Its dirt has a rutted normal map and its rock a rough one.
 
 ## Paint foliage on terrain
 
@@ -165,7 +202,8 @@ Distance of 60 m and a light wind.
   detail for larger worlds.
 - A terrain cannot be resized or resampled after it is made, and its
   settings are not in the Inspector.
-- Layers have no normal maps, and the collider is a mesh, not a height
-  field.
-- A terrain layer's pattern shifts when the material's UV offset is not
-  zero, and the per-layer **Tiling** number has no label of its own.
+- The edge of a hole follows the grid squares.
+- Layers have no roughness or mask maps, and the collider is a mesh, not
+  a height field.
+- Layer normal maps are resampled to the largest one's size, at most
+  2048 texels a side, when the terrain's material is loaded.

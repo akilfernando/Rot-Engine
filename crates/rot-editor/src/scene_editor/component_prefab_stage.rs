@@ -28,6 +28,11 @@ struct StageExit {
 }
 
 impl PrefabStage {
+    /// The parked scene's Scene view camera, which comes back on exit.
+    pub(super) fn host_camera(&self) -> Option<rot_render::CameraState> {
+        self.navigation.camera
+    }
+
     pub(super) fn name(&self) -> &str {
         std::path::Path::new(&self.file.source)
             .file_stem()
@@ -128,6 +133,7 @@ impl ComponentWorkspace {
                     | Action::PlayChecks
                     | Action::RunAllPlayChecks
                     | Action::BakeLightProbes
+                    | Action::BakeLighting
                     | Action::MusicComposer
                     | Action::ProjectSettings
                     | Action::InputActions
@@ -137,6 +143,7 @@ impl ComponentWorkspace {
                     | Action::SetGameCameraFromView
                     | Action::SculptTerrain
                     | Action::CreateTerrain
+                    | Action::FlattenAlongPath
             )
     }
 
@@ -307,6 +314,7 @@ impl ComponentWorkspace {
                 Ok(())
             },
         )?;
+        let drops = stage.host.take_prefab_drops();
         if let Some(file) = published {
             stage
                 .host
@@ -315,6 +323,7 @@ impl ComponentWorkspace {
             self.prefab_generation = self.prefab_generation.wrapping_add(1);
             self.prefab_files.insert(file.id.clone(), file);
         }
+        self.warn_prefabs(&drops);
         Ok(())
     }
 

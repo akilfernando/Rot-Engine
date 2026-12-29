@@ -1033,6 +1033,7 @@ impl ComponentWorkspace {
             Ok(_) => {
                 self.session
                     .label_edit(gesture.revision, Text::ComponentTransform.plain());
+                self.finish_record(gesture.revision);
                 self.error = None;
                 self.refresh();
             }
@@ -1431,6 +1432,7 @@ mod tests {
                             tint: [1.; 4],
                             material: None,
                             lod_levels: Vec::new(),
+                            cross_fade: false,
                             cast_shadows: Default::default(),
                             is_static: false,
                         },

@@ -16,10 +16,150 @@ pub use script_shortcuts::ScriptShortcutRow;
 const MAX_SETTINGS_BYTES: usize = 64 * 1024;
 const MAX_WORKSPACE_BYTES: usize = 1024 * 1024;
 
+/// Editor data for one scene, kept in `scene-views/<hash>.json` beside the
+/// preferences and never in the scene file. Each field is optional on read
+/// and a field this version does not know is ignored, so files written by
+/// an older or a newer editor still load.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct SceneViewState {
+    #[serde(default)]
     pub hidden: BTreeSet<String>,
+    #[serde(default)]
     pub locked: BTreeSet<String>,
+    /// Where the Scene view was looking when the scene was last left. An
+    /// unreadable or invalid camera reads as none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "stored_camera::write",
+        deserialize_with = "stored_camera::read"
+    )]
+    pub camera: Option<rot_render::CameraState>,
+    /// Saved views, in menu order: the first four have Go to View 1–4.
+    /// Unreadable, invalid, repeated or extra entries are dropped.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "stored_camera::write_views",
+        deserialize_with = "stored_camera::read_views"
+    )]
+    pub views: Vec<SavedView>,
+}
+
+/// The most saved views a scene keeps.
+pub(super) const MAX_SAVED_VIEWS: usize = 10;
+/// The longest saved view name, in characters.
+pub(super) const MAX_VIEW_NAME_CHARS: usize = 40;
+
+/// A named Scene view camera.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct SavedView {
+    pub name: String,
+    pub camera: rot_render::CameraState,
+}
+
+/// The trimmed view name, or None when it is empty or too long.
+pub(super) fn view_name(name: &str) -> Option<&str> {
+    let name = name.trim();
+    (1..=MAX_VIEW_NAME_CHARS)
+        .contains(&name.chars().count())
+        .then_some(name)
+}
+
+/// Serde for the cameras in `SceneViewState`: `{"target":[x,y,z],"yaw",
+/// "pitch","distance","orthographic"}`, read leniently.
+mod stored_camera {
+    use super::{view_name, SavedView, MAX_SAVED_VIEWS};
+    use rot_render::CameraState;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde_json::Value;
+
+    #[derive(Serialize, Deserialize)]
+    struct Camera {
+        target: [f32; 3],
+        yaw: f32,
+        pitch: f32,
+        distance: f32,
+        orthographic: bool,
+    }
+
+    #[derive(Serialize)]
+    struct View<'a> {
+        name: &'a str,
+        camera: Camera,
+    }
+
+    fn record(camera: CameraState) -> Camera {
+        Camera {
+            target: camera.target,
+            yaw: camera.yaw,
+            pitch: camera.pitch,
+            distance: camera.distance,
+            orthographic: camera.orthographic,
+        }
+    }
+
+    fn valid(value: Value) -> Option<CameraState> {
+        let camera = Camera::deserialize(value).ok()?;
+        let state = CameraState {
+            target: camera.target,
+            yaw: camera.yaw,
+            pitch: camera.pitch,
+            distance: camera.distance,
+            orthographic: camera.orthographic,
+        };
+        state.is_valid().then_some(state)
+    }
+
+    pub fn write<S: Serializer>(camera: &Option<CameraState>, out: S) -> Result<S::Ok, S::Error> {
+        camera.map(record).serialize(out)
+    }
+
+    pub fn read<'de, D: Deserializer<'de>>(input: D) -> Result<Option<CameraState>, D::Error> {
+        Ok(valid(Value::deserialize(input)?))
+    }
+
+    pub fn write_views<S: Serializer>(views: &[SavedView], out: S) -> Result<S::Ok, S::Error> {
+        out.collect_seq(views.iter().map(|view| View {
+            name: &view.name,
+            camera: record(view.camera),
+        }))
+    }
+
+    pub fn read_views<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<SavedView>, D::Error> {
+        let Value::Array(entries) = Value::deserialize(input)? else {
+            return Ok(Vec::new());
+        };
+        let mut views: Vec<SavedView> = Vec::new();
+        for mut entry in entries {
+            if views.len() == MAX_SAVED_VIEWS {
+                break;
+            }
+            let Some(camera) = valid(entry["camera"].take()) else {
+                continue;
+            };
+            let Some(name) = entry["name"].as_str().and_then(view_name) else {
+                continue;
+            };
+            if super::same_view_name(&views, name, None) {
+                continue;
+            }
+            views.push(SavedView {
+                name: name.to_owned(),
+                camera,
+            });
+        }
+        Ok(views)
+    }
+}
+
+/// Whether a view other than `except` already uses this name, in any case.
+pub(super) fn same_view_name(views: &[SavedView], name: &str, except: Option<usize>) -> bool {
+    let name = name.to_lowercase();
+    views
+        .iter()
+        .enumerate()
+        .any(|(index, view)| Some(index) != except && view.name.to_lowercase() == name)
 }
 
 fn read_scene_view(path: &Path) -> Result<SceneViewState, String> {
@@ -70,6 +210,7 @@ pub(super) enum Action {
     Quit,
     FindObjects,
     FindContent,
+    FindProperties,
     Rename,
     SelectAll,
     FocusRuntime,
@@ -83,6 +224,7 @@ pub(super) enum Action {
     CreateWater,
     CreateTerrain,
     CreateDecal,
+    CreateRoad,
     CreatePhysicsSprite,
     Create2dCamera,
     CreateTilemap,
@@ -117,6 +259,8 @@ pub(super) enum Action {
     PlaceSelectionOnGround,
     SaveAsPrefab,
     CreateRagdoll,
+    CreatePieces,
+    FlattenAlongPath,
     SnapSelectionToSurface,
     SnapVertexToVertex,
     SculptTerrain,
@@ -141,6 +285,8 @@ pub(super) enum Action {
     ToggleTimeline,
     ToggleScriptPanels,
     ToggleAudioMixer,
+    ToggleAnimator,
+    ToggleBehaviorTree,
     #[cfg(any(target_os = "linux", windows))]
     ToggleAgent,
     #[cfg(any(target_os = "linux", windows))]
@@ -152,9 +298,12 @@ pub(super) enum Action {
     PlayChecks,
     RunAllPlayChecks,
     BakeLightProbes,
+    BakeLighting,
     ScriptDebugger,
     DebugContinue,
     DebugStep,
+    DebugStepInto,
+    DebugStepOut,
     DebugStop,
     RecoveryCheckpoints,
     ReloadEditorScripts,
@@ -163,6 +312,7 @@ pub(super) enum Action {
     ResetLayout,
     SaveLayoutAs,
     MaximizePanel,
+    PopOutPanel,
     Documentation,
     AuthoringGuides,
     KeyboardShortcuts,
@@ -186,6 +336,12 @@ pub(super) enum Action {
     CollapseAll,
     MoveToView,
     AlignWithView,
+    SaveView,
+    GoToView1,
+    GoToView2,
+    GoToView3,
+    GoToView4,
+    Measure,
 }
 /// Stored names of commands that no longer exist. A saved preferences file
 /// that still lists one loads, and the entry is dropped (U-02).
@@ -201,7 +357,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 141 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 157 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -233,6 +389,7 @@ impl Action {
         Self::Quit,
         Self::FindObjects,
         Self::FindContent,
+        Self::FindProperties,
         Self::Rename,
         Self::SelectAll,
         Self::FocusRuntime,
@@ -246,6 +403,7 @@ impl Action {
         Self::CreateWater,
         Self::CreateTerrain,
         Self::CreateDecal,
+        Self::CreateRoad,
         Self::CreatePhysicsSprite,
         Self::Create2dCamera,
         Self::CreateTilemap,
@@ -280,6 +438,8 @@ impl Action {
         Self::PlaceSelectionOnGround,
         Self::SaveAsPrefab,
         Self::CreateRagdoll,
+        Self::CreatePieces,
+        Self::FlattenAlongPath,
         Self::SnapSelectionToSurface,
         Self::SnapVertexToVertex,
         Self::SculptTerrain,
@@ -304,6 +464,8 @@ impl Action {
         Self::ToggleTimeline,
         Self::ToggleScriptPanels,
         Self::ToggleAudioMixer,
+        Self::ToggleAnimator,
+        Self::ToggleBehaviorTree,
         #[cfg(any(target_os = "linux", windows))]
         Self::ToggleAgent,
         #[cfg(any(target_os = "linux", windows))]
@@ -315,9 +477,12 @@ impl Action {
         Self::PlayChecks,
         Self::RunAllPlayChecks,
         Self::BakeLightProbes,
+        Self::BakeLighting,
         Self::ScriptDebugger,
         Self::DebugContinue,
         Self::DebugStep,
+        Self::DebugStepInto,
+        Self::DebugStepOut,
         Self::DebugStop,
         Self::RecoveryCheckpoints,
         Self::ReloadEditorScripts,
@@ -326,6 +491,7 @@ impl Action {
         Self::ResetLayout,
         Self::SaveLayoutAs,
         Self::MaximizePanel,
+        Self::PopOutPanel,
         Self::Documentation,
         Self::AuthoringGuides,
         Self::KeyboardShortcuts,
@@ -349,6 +515,12 @@ impl Action {
         Self::CollapseAll,
         Self::MoveToView,
         Self::AlignWithView,
+        Self::SaveView,
+        Self::GoToView1,
+        Self::GoToView2,
+        Self::GoToView3,
+        Self::GoToView4,
+        Self::Measure,
     ];
     /// Title Case menu label (UX-STANDARDS §8). `name` stays the stored id.
     pub fn label(self) -> &'static str {
@@ -384,6 +556,7 @@ impl Action {
             Self::Quit => Text::LabelQuit.plain(),
             Self::FindObjects => Text::LabelFindObjects.plain(),
             Self::FindContent => Text::AssetSearch.plain(),
+            Self::FindProperties => Text::InspectorSearch.plain(),
             Self::Rename => Text::AssetRename.plain(),
             Self::SelectAll => Text::LabelSelectAll.plain(),
             Self::FocusRuntime => Text::LabelFocusRuntime.plain(),
@@ -397,6 +570,7 @@ impl Action {
             Self::CreateWater => Text::Water.plain(),
             Self::CreateTerrain => Text::Terrain.plain(),
             Self::CreateDecal => Text::Decal.plain(),
+            Self::CreateRoad => Text::RoadAlongPath.plain(),
             Self::CreatePhysicsSprite => Text::LabelCreatePhysicsSprite.plain(),
             Self::Create2dCamera => Text::LabelCreate2dCamera.plain(),
             Self::CreateTilemap => Text::Tilemap.plain(),
@@ -431,6 +605,8 @@ impl Action {
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
             Self::SaveAsPrefab => Text::SaveAsPrefab.plain(),
             Self::CreateRagdoll => Text::LabelCreateRagdoll.plain(),
+            Self::CreatePieces => Text::LabelCreatePieces.plain(),
+            Self::FlattenAlongPath => Text::PathMeshFlatten.plain(),
             Self::SnapSelectionToSurface => Text::SnapSelectionToSurface.plain(),
             Self::SnapVertexToVertex => Text::SnapVertexToVertex.plain(),
             Self::SculptTerrain => Text::TerrainSculpt.plain(),
@@ -455,6 +631,8 @@ impl Action {
             Self::ToggleTimeline => Text::SequencerTitle.plain(),
             Self::ToggleScriptPanels => Text::ScriptPanelsTitle.plain(),
             Self::ToggleAudioMixer => Text::AudioMixerTitle.plain(),
+            Self::ToggleAnimator => Text::AnimatorPaneTitle.plain(),
+            Self::ToggleBehaviorTree => Text::BehaviorTree.plain(),
             #[cfg(any(target_os = "linux", windows))]
             Self::ToggleAgent => Text::AgentPanelTitle.plain(),
             #[cfg(any(target_os = "linux", windows))]
@@ -466,9 +644,12 @@ impl Action {
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
             Self::RunAllPlayChecks => Text::LabelRunAllPlayChecks.plain(),
             Self::BakeLightProbes => Text::LightProbeBakeAll.plain(),
+            Self::BakeLighting => Text::BakeLighting.plain(),
             Self::ScriptDebugger => Text::ScriptDebugger.plain(),
             Self::DebugContinue => Text::DebuggerContinueCommand.plain(),
             Self::DebugStep => Text::DebuggerStepCommand.plain(),
+            Self::DebugStepInto => Text::DebuggerStepIntoCommand.plain(),
+            Self::DebugStepOut => Text::DebuggerStepOutCommand.plain(),
             Self::DebugStop => Text::DebuggerStopCommand.plain(),
             Self::RecoveryCheckpoints => Text::LabelRecoveryCheckpoints.plain(),
             Self::ReloadEditorScripts => Text::LabelReloadEditorScripts.plain(),
@@ -477,6 +658,7 @@ impl Action {
             Self::ResetLayout => Text::LabelResetLayout.plain(),
             Self::SaveLayoutAs => Text::SaveLayoutAs.plain(),
             Self::MaximizePanel => Text::MaximizePanel.plain(),
+            Self::PopOutPanel => Text::PopOutPanel.plain(),
             Self::Documentation => Text::LabelDocumentation.plain(),
             Self::AuthoringGuides => Text::AuthoringGuidesCommand.plain(),
             Self::KeyboardShortcuts => Text::LabelKeyboardShortcuts.plain(),
@@ -500,6 +682,12 @@ impl Action {
             Self::CollapseAll => Text::HierarchyCollapseAll.plain(),
             Self::MoveToView => Text::MoveToView.plain(),
             Self::AlignWithView => Text::AlignWithView.plain(),
+            Self::SaveView => Text::SaveView.plain(),
+            Self::GoToView1 => Text::GoToView1.plain(),
+            Self::GoToView2 => Text::GoToView2.plain(),
+            Self::GoToView3 => Text::GoToView3.plain(),
+            Self::GoToView4 => Text::GoToView4.plain(),
+            Self::Measure => Text::Measure.plain(),
         }
     }
     pub fn name(self) -> &'static str {
@@ -535,8 +723,9 @@ impl Action {
             Self::Quit => "Close window",
             Self::FindObjects => "Search objects",
             Self::FindContent => "Search Content",
+            Self::FindProperties => "Search Inspector",
             Self::Rename => "Rename active object",
-            Self::SelectAll => "Select all scene objects",
+            Self::SelectAll => "Select all objects or shown assets",
             Self::FocusRuntime => "Focus runtime controls",
             Self::CreateCube => "Create cube",
             Self::CreateSphere => "Create sphere",
@@ -548,6 +737,7 @@ impl Action {
             Self::CreateWater => "Create water",
             Self::CreateTerrain => "Create terrain",
             Self::CreateDecal => "Create decal",
+            Self::CreateRoad => "Create road along path",
             Self::CreatePhysicsSprite => "Create physics sprite",
             Self::Create2dCamera => "Create 2D camera",
             Self::CreateTilemap => "Create tilemap",
@@ -582,6 +772,8 @@ impl Action {
             Self::PlaceSelectionOnGround => "Place selection on ground",
             Self::SaveAsPrefab => "Save as prefab",
             Self::CreateRagdoll => "Create ragdoll",
+            Self::CreatePieces => "Create pieces",
+            Self::FlattenAlongPath => "Flatten along path",
             Self::SnapSelectionToSurface => "Snap selection to surface",
             Self::SnapVertexToVertex => "Snap vertex to vertex",
             Self::SculptTerrain => "Sculpt the selected terrain with a brush",
@@ -606,6 +798,8 @@ impl Action {
             Self::ToggleTimeline => "Toggle Timeline",
             Self::ToggleScriptPanels => "Toggle Script Panels",
             Self::ToggleAudioMixer => "Toggle Audio Mixer",
+            Self::ToggleAnimator => "Toggle Animator",
+            Self::ToggleBehaviorTree => "Toggle Behavior Tree",
             #[cfg(any(target_os = "linux", windows))]
             Self::ToggleAgent => "Toggle Agent",
             #[cfg(any(target_os = "linux", windows))]
@@ -617,9 +811,12 @@ impl Action {
             Self::PlayChecks => "Play checks",
             Self::RunAllPlayChecks => "Run all play checks",
             Self::BakeLightProbes => "Bake all light probes",
+            Self::BakeLighting => "Bake lighting",
             Self::ScriptDebugger => "Script debugger",
             Self::DebugContinue => "Continue Script",
             Self::DebugStep => "Step Script",
+            Self::DebugStepInto => "Step Into Script",
+            Self::DebugStepOut => "Step Out of Script",
             Self::DebugStop => "Stop Debugging",
             Self::RecoveryCheckpoints => "Recovery checkpoints",
             Self::ReloadEditorScripts => "Reload editor scripts",
@@ -628,6 +825,7 @@ impl Action {
             Self::ResetLayout => "Reset layout",
             Self::SaveLayoutAs => "Save layout as",
             Self::MaximizePanel => "Maximize panel",
+            Self::PopOutPanel => "Pop out panel",
             Self::Documentation => "Documentation",
             Self::AuthoringGuides => "Authoring guides",
             Self::KeyboardShortcuts => "Keyboard shortcuts",
@@ -651,6 +849,12 @@ impl Action {
             Self::CollapseAll => "Collapse all",
             Self::MoveToView => "Move to view",
             Self::AlignWithView => "Align with view",
+            Self::SaveView => "Save view",
+            Self::GoToView1 => "Go to view 1",
+            Self::GoToView2 => "Go to view 2",
+            Self::GoToView3 => "Go to view 3",
+            Self::GoToView4 => "Go to view 4",
+            Self::Measure => "Measure",
         }
     }
 }
@@ -666,6 +870,12 @@ pub(super) struct Binding {
     pub ctrl: bool,
     pub shift: bool,
     pub alt: bool,
+}
+/// F1 to F35, which no text field takes.
+fn is_function_key(key: egui::Key) -> bool {
+    key.name()
+        .strip_prefix('F')
+        .is_some_and(|number| number.parse::<u8>().is_ok())
 }
 impl Binding {
     fn consume_press(&self, ctx: &egui::Context) -> bool {
@@ -743,6 +953,8 @@ pub(super) enum GameAspect {
     #[serde(rename = "4:3")]
     Ratio4x3,
     Project,
+    /// The project's Pixel Size, shown in whole-number steps.
+    PixelSize,
 }
 
 /// The smallest and largest edge of a fixed Game view resolution, in pixels.
@@ -865,7 +1077,6 @@ pub(super) struct Preferences {
     pub recent: Vec<PathBuf>,
     /// Most recently opened scene per project directory, newest first.
     pub projects: Vec<PathBuf>,
-    pub cameras: Vec<(PathBuf, rot_render::CameraState)>,
     pub bindings: Vec<Binding>,
     pub external_editor: crate::behavior_files::LaunchSpec,
     pub theme: crate::editor_theme::ThemeChoice,
@@ -875,6 +1086,7 @@ pub(super) struct Preferences {
     pub animate_rot_logo: bool,
     /// Let AI apps find this editor and ask to connect. Approval still applies.
     pub allow_ai_connections: bool,
+    pub review_each_lua_edit: bool,
     pub switch_to_game_on_play: bool,
     pub game_size: GameViewSize,
     pub maximize_on_play: bool,
@@ -889,6 +1101,17 @@ pub(super) struct Preferences {
     pub reload_editor_scripts_on_save: bool,
     /// View Presets → Script Gizmos: draw editor scripts' gizmos.
     pub script_gizmos: bool,
+    /// Players beside Play, for each project folder that uses more than
+    /// one, newest first.
+    pub play_players: Vec<(PathBuf, u8)>,
+    /// Play's extra game windows make no sound.
+    pub mute_extra_players: bool,
+    /// The Connection beside Players, for each project folder that is not
+    /// Good, newest first.
+    pub play_connections: Vec<(PathBuf, crate::play_connection::Connection)>,
+    /// The Hierarchy lists siblings by name instead of in scene order.
+    /// Display only (P5B-260).
+    pub hierarchy_by_name: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -925,6 +1148,7 @@ impl Default for Preferences {
             (Action::Quit, Key::Q, true, false),
             (Action::FindObjects, Key::F, true, false),
             (Action::FindContent, Key::F, true, true),
+            (Action::FindProperties, Key::I, true, false),
             (Action::Rename, Key::F2, false, false),
             (Action::SelectAll, Key::A, true, false),
             (Action::FocusRuntime, Key::G, true, true),
@@ -932,6 +1156,8 @@ impl Default for Preferences {
             (Action::Play, Key::P, true, false),
             (Action::DebugContinue, Key::F5, false, false),
             (Action::DebugStep, Key::F10, false, false),
+            (Action::DebugStepInto, Key::F11, false, false),
+            (Action::DebugStepOut, Key::F11, false, true),
             (Action::DebugStop, Key::F5, false, true),
             (Action::Pause, Key::P, true, true),
             (Action::NextPanel, Key::F6, false, false),
@@ -940,6 +1166,12 @@ impl Default for Preferences {
             (Action::PreviousPanel, Key::F6, false, true),
             (Action::IsolateSelection, Key::H, false, true),
             (Action::MaximizePanel, Key::Space, false, true),
+            // Saved views: digits 1, 3, 5, 7 and 0 are the view presets
+            // and Shift with a digit types a symbol, so Shift+F1 to F4.
+            (Action::GoToView1, Key::F1, false, true),
+            (Action::GoToView2, Key::F2, false, true),
+            (Action::GoToView3, Key::F3, false, true),
+            (Action::GoToView4, Key::F4, false, true),
         ];
         Self {
             hierarchy_width: 180.0,
@@ -953,6 +1185,7 @@ impl Default for Preferences {
             style: None,
             animate_rot_logo: true,
             allow_ai_connections: true,
+            review_each_lua_edit: false,
             switch_to_game_on_play: true,
             game_size: GameViewSize::default(),
             maximize_on_play: false,
@@ -962,11 +1195,14 @@ impl Default for Preferences {
             scene_2d: false,
             reload_editor_scripts_on_save: true,
             script_gizmos: true,
+            play_players: Vec::new(),
+            mute_extra_players: true,
+            play_connections: Vec::new(),
+            hierarchy_by_name: false,
             scale: 1.0,
             movement_speed: 4.0,
             recent: Vec::new(),
             projects: Vec::new(),
-            cameras: Vec::new(),
             external_editor: crate::behavior_files::LaunchSpec {
                 executable: PathBuf::from("zeditor"),
                 args: vec!["--new".into(), "{workspace}".into(), "{file}:{line}".into()],
@@ -1003,6 +1239,8 @@ impl Default for Preferences {
                         Action::PlaceSelectionOnGround,
                         Action::SaveAsPrefab,
                         Action::CreateRagdoll,
+                        Action::CreatePieces,
+                        Action::FlattenAlongPath,
                         Action::SculptTerrain,
                         Action::CreateFoliage,
                         Action::PaintFoliage,
@@ -1019,6 +1257,7 @@ impl Default for Preferences {
                         Action::CreateWater,
                         Action::CreateTerrain,
                         Action::CreateDecal,
+                        Action::CreateRoad,
                         Action::CreateLight,
                         Action::NewProject,
                         Action::OpenProject,
@@ -1059,6 +1298,8 @@ impl Default for Preferences {
                         Action::ToggleTimeline,
                         Action::ToggleScriptPanels,
                         Action::ToggleAudioMixer,
+                        Action::ToggleAnimator,
+                        Action::ToggleBehaviorTree,
                         #[cfg(any(target_os = "linux", windows))]
                         Action::ToggleAgent,
                         #[cfg(any(target_os = "linux", windows))]
@@ -1070,6 +1311,7 @@ impl Default for Preferences {
                         Action::PlayChecks,
                         Action::RunAllPlayChecks,
                         Action::BakeLightProbes,
+                        Action::BakeLighting,
                         Action::ScriptDebugger,
                         Action::RecoveryCheckpoints,
                         Action::ReloadEditorScripts,
@@ -1077,6 +1319,7 @@ impl Default for Preferences {
                         Action::LayoutSideBySide,
                         Action::ResetLayout,
                         Action::SaveLayoutAs,
+                        Action::PopOutPanel,
                         Action::Documentation,
                         Action::AuthoringGuides,
                         Action::KeyboardShortcuts,
@@ -1094,6 +1337,8 @@ impl Default for Preferences {
                         Action::AlignWithView,
                         Action::ExpandAll,
                         Action::CollapseAll,
+                        Action::SaveView,
+                        Action::Measure,
                     ]
                     .into_iter()
                     .map(|action| Binding {
@@ -1130,10 +1375,28 @@ impl Preferences {
             value["game_resolution"] = json!({"width": width, "height": height});
         }
         value["script_gizmos"] = json!(self.script_gizmos);
+        if !self.play_players.is_empty() {
+            value["play_players"] = json!(self
+                .play_players
+                .iter()
+                .map(|(project, players)| json!({"project": project, "players": players}))
+                .collect::<Vec<_>>());
+        }
+        if !self.mute_extra_players {
+            value["mute_extra_players"] = json!(false);
+        }
+        if let Some(connections) = crate::play_connection::json(&self.play_connections) {
+            value["play_connections"] = connections;
+        }
+        // Written only when changed, so an editor from before the key still
+        // reads a file that keeps scene order.
+        if self.hierarchy_by_name {
+            value["hierarchy_sort"] = json!("name");
+        }
         value
     }
     fn json_without_icon_kinds(&self) -> Value {
-        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_size.aspect,"maximize_on_play":self.maximize_on_play,"mute_game_audio":self.mute_game_audio,"show_scene_icons":self.scene_icons.any(),"show_version_control":self.show_version_control,"reload_editor_scripts_on_save":self.reload_editor_scripts_on_save,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
+        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"review_each_lua_edit":self.review_each_lua_edit,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_size.aspect,"maximize_on_play":self.maximize_on_play,"mute_game_audio":self.mute_game_audio,"show_scene_icons":self.scene_icons.any(),"show_version_control":self.show_version_control,"reload_editor_scripts_on_save":self.reload_editor_scripts_on_save,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
     }
     pub(super) fn parse(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_WORKSPACE_BYTES {
@@ -1174,6 +1437,7 @@ impl Preferences {
             "external_editor",
             "theme",
             "allow_ai_connections",
+            "review_each_lua_edit",
             "style",
             "themed_wording",
             "animate_rot_logo",
@@ -1188,16 +1452,22 @@ impl Preferences {
             "game_resolution",
             "mute_game_audio",
             "script_gizmos",
+            "play_players",
+            "mute_extra_players",
+            "play_connections",
+            "hierarchy_sort",
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
         // style, animate_rot_logo, Scene and Game view preferences and
         // show_version_control, reload_editor_scripts_on_save,
-        // hidden_scene_icons, game_resolution, mute_game_audio and script_gizmos are
-        // optional later fields. themed_wording
+        // hidden_scene_icons, game_resolution, mute_game_audio, script_gizmos,
+        // play_players, mute_extra_players, play_connections and
+        // hierarchy_sort are optional later fields. themed_wording
         // is accepted and ignored: files saved before wording became the
-        // same in every style still carry it.
-        if !(keys.len() - 18..=keys.len()).contains(&map.len())
+        // same in every style still carry it. So is cameras: the Scene
+        // view camera now lives in each scene's `scene-views` file.
+        if !(keys.len() - 24..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -1271,54 +1541,6 @@ impl Preferences {
                     .collect::<Result<Vec<_>, &str>>()?
             }
         };
-        let raw_cameras = v["cameras"]
-            .as_array()
-            .filter(|v| v.len() <= 10)
-            .ok_or("Camera context exceeds ten scenes.")?;
-        let mut cameras = Vec::with_capacity(raw_cameras.len());
-        for entry in raw_cameras {
-            let map = entry.as_object().ok_or("Invalid camera context.")?;
-            if map.len() != 6
-                || map.keys().any(|k| {
-                    !["path", "target", "yaw", "pitch", "distance", "orthographic"]
-                        .contains(&k.as_str())
-                })
-            {
-                return Err("Invalid camera context fields.".into());
-            }
-            let path = entry["path"]
-                .as_str()
-                .filter(|s| s.len() <= 4096)
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .ok_or("Invalid camera scene path.")?;
-            let target = entry["target"]
-                .as_array()
-                .filter(|v| v.len() == 3)
-                .ok_or("Invalid camera target.")?;
-            let mut xyz = [0.0; 3];
-            for (i, value) in target.iter().enumerate() {
-                xyz[i] = value.as_f64().ok_or("Invalid camera target.")? as f32;
-            }
-            let camera = rot_render::CameraState {
-                target: xyz,
-                yaw: entry["yaw"].as_f64().ok_or("Invalid camera yaw.")? as f32,
-                pitch: entry["pitch"].as_f64().ok_or("Invalid camera pitch.")? as f32,
-                distance: entry["distance"]
-                    .as_f64()
-                    .ok_or("Invalid camera distance.")? as f32,
-                orthographic: entry["orthographic"]
-                    .as_bool()
-                    .ok_or("Invalid camera projection.")?,
-            };
-            if !camera.is_valid()
-                || !recent.contains(&path)
-                || cameras.iter().any(|(old, _)| old == &path)
-            {
-                return Err("Invalid, duplicate or unrelated camera context.".into());
-            }
-            cameras.push((path, camera));
-        }
         let raw = v["bindings"]
             .as_array()
             .filter(|v| v.len() <= Action::ALL.len() + RETIRED_ACTIONS.len())
@@ -1435,6 +1657,9 @@ impl Preferences {
                 None => true,
                 Some(value) => value.as_bool().ok_or("Invalid AI connection preference.")?,
             },
+            review_each_lua_edit: v.get("review_each_lua_edit").map_or(Ok(false), |v| {
+                v.as_bool().ok_or("Invalid Lua review preference.")
+            })?,
             switch_to_game_on_play: v.get("switch_to_game_on_play").map_or(Ok(true), |value| {
                 value.as_bool().ok_or("Invalid Game switch preference.")
             })?,
@@ -1473,16 +1698,63 @@ impl Preferences {
             script_gizmos: v.get("script_gizmos").map_or(Ok(true), |value| {
                 value.as_bool().ok_or("Invalid Script Gizmos preference.")
             })?,
+            play_players: v.get("play_players").map_or(Ok(Vec::new()), play_players)?,
+            mute_extra_players: v.get("mute_extra_players").map_or(Ok(true), |value| {
+                value
+                    .as_bool()
+                    .ok_or("Invalid Mute Extra Players preference.")
+            })?,
+            play_connections: v
+                .get("play_connections")
+                .map_or(Ok(Vec::new()), crate::play_connection::parse)?,
+            hierarchy_by_name: match v.get("hierarchy_sort").map(Value::as_str) {
+                None | Some(Some("scene")) => false,
+                Some(Some("name")) => true,
+                Some(_) => return Err("Invalid Hierarchy sort preference.".into()),
+            },
             scale: number("ui_scale", 0.75, 2.0)?,
             movement_speed: number("movement_speed", 0.05, 1000.0)?,
             recent,
             projects,
-            cameras,
             bindings,
             external_editor,
         })
     }
 }
+/// Players beside Play by project folder: `[{"project": PATH, "players":
+/// 2..4}]`, at most ten, each folder once.
+fn play_players(value: &Value) -> Result<Vec<(PathBuf, u8)>, String> {
+    let invalid = || "Invalid play_players preference.".to_string();
+    let entries = value
+        .as_array()
+        .filter(|entries| entries.len() <= MAX_PLAY_PLAYER_PROJECTS)
+        .ok_or_else(invalid)?;
+    let mut result: Vec<(PathBuf, u8)> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let project = entry["project"]
+            .as_str()
+            .filter(|path| path.len() <= 4096)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or_else(invalid)?;
+        let players = entry["players"]
+            .as_u64()
+            .and_then(|players| u8::try_from(players).ok())
+            .filter(|players| (2..=4).contains(players))
+            .ok_or_else(invalid)?;
+        if entry.as_object().is_none_or(|object| object.len() != 2)
+            || result.iter().any(|(old, _)| old == &project)
+        {
+            return Err(invalid());
+        }
+        result.push((project, players));
+    }
+    Ok(result)
+}
+
+/// Projects whose Players choice is remembered.
+const MAX_PLAY_PLAYER_PROJECTS: usize = 10;
+
 /// A fixed Game view size: `{"width": W, "height": H}`, each 16 to 4096.
 fn game_resolution(value: &Value) -> Result<[u32; 2], String> {
     let invalid = || {
@@ -1668,6 +1940,7 @@ impl Workspace {
     fn mute_when_driven(&mut self, driven: bool) {
         if driven {
             self.prefs.mute_game_audio = true;
+            self.prefs.mute_extra_players = true;
         }
     }
     fn at(path: Option<PathBuf>) -> Self {
@@ -1965,40 +2238,38 @@ impl Workspace {
         *state = updated;
         Ok(())
     }
-    #[cfg(test)]
-    pub fn camera_for(&self, path: &Path) -> Option<rot_render::CameraState> {
+    /// Players beside Play for the project in `root`: 1 unless set.
+    pub fn play_players(&self, root: &Path) -> u8 {
         self.prefs
-            .cameras
+            .play_players
             .iter()
-            .find(|(old, _)| old == path)
-            .map(|(_, camera)| *camera)
+            .find(|(project, _)| project == root)
+            .map_or(1, |(_, players)| *players)
     }
-    #[cfg(test)]
-    pub fn remember_camera(&mut self, path: &Path, camera: rot_render::CameraState) {
-        if !camera.is_valid()
-            || !self.prefs.recent.iter().any(|p| p == path)
-            || self.camera_for(path) == Some(camera)
-        {
+
+    /// Remember Players for the project in `root`, in the editor's own
+    /// settings: 1 forgets the project.
+    pub fn set_play_players(&mut self, root: &Path, players: u8) {
+        if self.play_players(root) == players {
             return;
         }
-        self.prefs.cameras.retain(|(old, _)| old != path);
-        self.prefs.cameras.insert(0, (path.to_path_buf(), camera));
-        self.prefs.cameras.truncate(10);
+        self.prefs
+            .play_players
+            .retain(|(project, _)| project != root);
+        if players > 1 {
+            self.prefs
+                .play_players
+                .insert(0, (root.to_path_buf(), players.min(4)));
+            self.prefs.play_players.truncate(MAX_PLAY_PLAYER_PROJECTS);
+        }
         self.dirty = true;
+        self.flush();
     }
+
     pub fn remember(&mut self, path: &Path) {
         if self.stage_recent(path) {
             self.flush();
         }
-    }
-    /// Save adoption publishes recent-file and camera preferences together.
-    #[cfg(test)]
-    pub fn remember_saved(&mut self, path: &Path, camera: Option<rot_render::CameraState>) {
-        self.stage_recent(path);
-        if let Some(camera) = camera {
-            self.remember_camera(path, camera);
-        }
-        self.flush();
     }
     fn stage_recent(&mut self, path: &Path) -> bool {
         if let Ok(path) = path.canonicalize() {
@@ -2014,9 +2285,6 @@ impl Workspace {
             self.prefs.recent.retain(|p| p != &path);
             self.prefs.recent.insert(0, path);
             self.prefs.recent.truncate(10);
-            self.prefs
-                .cameras
-                .retain(|(old, _)| self.prefs.recent.contains(old));
             self.dirty = true;
             true
         } else {
@@ -2050,10 +2318,37 @@ impl Workspace {
 
     /// The history bindings can run on a focused editor surface that owns its other keys.
     pub fn history_shortcut(&self, ctx: &egui::Context) -> Option<Action> {
+        if ctx.text_edit_focused() {
+            return None;
+        }
+        self.dialog_shortcut(ctx, |binding| {
+            matches!(binding.action, Action::Undo | Action::Redo)
+        })
+    }
+
+    /// The step bindings also run in a dialog that shows a stopped script. A
+    /// function key steps from a text field too, as it types nothing.
+    pub fn debug_shortcut(&self, ctx: &egui::Context) -> Option<Action> {
+        let typing = ctx.text_edit_focused();
+        self.dialog_shortcut(ctx, |binding| {
+            matches!(
+                binding.action,
+                Action::DebugContinue
+                    | Action::DebugStep
+                    | Action::DebugStepInto
+                    | Action::DebugStepOut
+            ) && (!typing || binding.key.is_some_and(is_function_key))
+        })
+    }
+
+    fn dialog_shortcut(
+        &self,
+        ctx: &egui::Context,
+        wanted: impl Fn(&Binding) -> bool,
+    ) -> Option<Action> {
         if self.capture.is_some()
             || self.settings_open
             || !ctx.input(|input| input.focused)
-            || ctx.text_edit_focused()
             || egui::Popup::is_any_open(ctx)
         {
             return None;
@@ -2061,7 +2356,7 @@ impl Workspace {
         self.prefs
             .bindings
             .iter()
-            .filter(|binding| matches!(binding.action, Action::Undo | Action::Redo))
+            .filter(|binding| wanted(binding))
             .find_map(|binding| binding.consume_press(ctx).then_some(binding.action))
     }
 
@@ -2198,7 +2493,11 @@ impl Workspace {
             // a button or checkbox. Text fields keep their own history.
             let history_from_control = component_hierarchy
                 && !text_focused
-                && matches!(binding.action, Action::Undo | Action::Redo)
+                && matches!(
+                    binding.action,
+                    // Select All also reaches a focused tile or row's pane.
+                    Action::Undo | Action::Redo | Action::SelectAll
+                )
                 && !egui::Popup::is_any_open(ctx);
             // A focused Hierarchy row acts on the selection like the Scene does.
             let object_action = clipboard_action
@@ -2241,6 +2540,8 @@ impl Workspace {
                         | Action::Step
                         | Action::DebugContinue
                         | Action::DebugStep
+                        | Action::DebugStepInto
+                        | Action::DebugStepOut
                         | Action::DebugStop
                         | Action::NextPanel
                         | Action::PreviousPanel
@@ -2354,7 +2655,10 @@ impl Workspace {
                 self.prefs.external_editor = defaults.external_editor;
                 self.reset_editor_draft();
             }
-            SettingsPage::Ai => self.prefs.allow_ai_connections = defaults.allow_ai_connections,
+            SettingsPage::Ai => {
+                self.prefs.allow_ai_connections = defaults.allow_ai_connections;
+                self.prefs.review_each_lua_edit = defaults.review_each_lua_edit;
+            }
         }
     }
     fn general_page(&mut self, ui: &mut egui::Ui) {
@@ -2483,6 +2787,21 @@ impl Workspace {
             ui.label(Text::NativeWhenOffThisEditor.plain());
             ui.label(Text::WorkspaceTrustedAppsAndDiagnostics.plain());
         });
+        self.lua_review_preference(ui);
+    }
+
+    pub(crate) fn lua_review_preference(&mut self, ui: &mut egui::Ui) {
+        if ui
+            .checkbox(
+                &mut self.prefs.review_each_lua_edit,
+                Text::ReviewEachLuaEdit.plain(),
+            )
+            .on_hover_text(Text::ReviewEachLuaEditHint.plain())
+            .changed()
+        {
+            self.changed();
+            self.flush();
+        }
     }
     /// Show the full Preferences window (all six pages).
     pub fn settings_ui(&mut self, ctx: &egui::Context) {
@@ -2667,7 +2986,7 @@ mod tests {
         assert!(!history.prefs.recent.contains(&first));
 
         std::fs::write(&older, "scene").unwrap();
-        workspace.remember_saved(&older, None);
+        workspace.remember(&older);
         let history = Workspace::at(Some(state));
         assert!(history.error.is_empty());
         assert_eq!(history.prefs.projects.len(), 13);
@@ -2705,6 +3024,77 @@ mod tests {
         };
         let saved = serde_json::to_vec(&prefs.json()).unwrap();
         assert!(!Preferences::parse(&saved).unwrap().script_gizmos);
+    }
+
+    /// The Hierarchy's order (P5B-260): files from before the key load as
+    /// Scene Order, which is not written, so older editors still read them.
+    #[test]
+    fn hierarchy_sort_preference_defaults_to_scene_order_and_roundtrips_name() {
+        let defaults = Preferences::default();
+        assert!(defaults.json().get("hierarchy_sort").is_none());
+        let parsed = Preferences::parse(&serde_json::to_vec(&defaults.json()).unwrap()).unwrap();
+        assert!(!parsed.hierarchy_by_name);
+        let by_name = Preferences {
+            hierarchy_by_name: true,
+            ..Default::default()
+        };
+        assert_eq!(by_name.json()["hierarchy_sort"], json!("name"));
+        let saved = serde_json::to_vec(&by_name.json()).unwrap();
+        assert!(Preferences::parse(&saved).unwrap().hierarchy_by_name);
+        for (value, ok) in [
+            (json!("scene"), true),
+            (json!("type"), false),
+            (json!(1), false),
+        ] {
+            let mut file = defaults.json();
+            file["hierarchy_sort"] = value;
+            assert_eq!(
+                Preferences::parse(&serde_json::to_vec(&file).unwrap()).is_ok(),
+                ok
+            );
+        }
+    }
+
+    #[test]
+    fn play_players_preference_is_kept_per_project_and_checked() {
+        let defaults = Preferences::default();
+        assert!(defaults.json().get("play_players").is_none());
+        assert!(defaults.json().get("mute_extra_players").is_none());
+        let parsed = Preferences::parse(&serde_json::to_vec(&defaults.json()).unwrap()).unwrap();
+        assert!(parsed.play_players.is_empty() && parsed.mute_extra_players);
+
+        let folder = tempfile::tempdir().unwrap();
+        let (a, b) = (folder.path().join("a"), folder.path().join("b"));
+        let mut workspace = Workspace::at_for_test(folder.path().join("editor.json"));
+        assert_eq!(workspace.play_players(&a), 1);
+        workspace.set_play_players(&a, 3);
+        workspace.set_play_players(&b, 2);
+        workspace.prefs.mute_extra_players = false;
+        workspace.changed();
+        workspace.flush();
+        let saved = std::fs::read(folder.path().join("editor.json")).unwrap();
+        let loaded = Workspace::at_for_test(folder.path().join("editor.json"));
+        assert_eq!((loaded.play_players(&a), loaded.play_players(&b)), (3, 2));
+        assert!(!loaded.prefs.mute_extra_players);
+        workspace.set_play_players(&a, 1);
+        assert_eq!(workspace.prefs.play_players, vec![(b.clone(), 2)]);
+
+        let with = |players: serde_json::Value| {
+            let mut value: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+            value["play_players"] = players;
+            Preferences::parse(&serde_json::to_vec(&value).unwrap())
+        };
+        assert!(with(json!([{"project": b, "players": 4}])).is_ok());
+        for bad in [
+            json!([{"project": b, "players": 5}]),
+            json!([{"project": b, "players": 1}]),
+            json!([{"project": "relative", "players": 2}]),
+            json!([{"project": b, "players": 2}, {"project": b, "players": 3}]),
+            json!([{"project": b, "players": 2, "extra": 1}]),
+            json!(vec![json!({"project": b, "players": 2}); 11]),
+        ] {
+            assert!(with(bad.clone()).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -2806,32 +3196,24 @@ mod tests {
         let recent = w.prefs.recent[0].clone();
         w.remember(&recent);
         assert_eq!(w.prefs.recent.len(), 10);
-        let camera = rot_render::CameraState {
-            target: [1.0, 2.0, 3.0],
-            yaw: 0.6,
-            pitch: 0.4,
-            distance: 8.0,
-            orthographic: true,
-        };
-        w.remember_camera(&recent, camera);
-        w.persist().unwrap();
-        assert_eq!(
-            Workspace::at(Some(path.clone())).camera_for(&recent),
-            Some(camera)
-        );
         let batched = dir.path().join("scene-batched.json");
         std::fs::write(&batched, "example").unwrap();
-        w.remember_saved(&batched, Some(camera));
+        w.remember(&batched);
         let reopened = Workspace::at(Some(path.clone()));
         assert_eq!(reopened.prefs.recent[0], batched);
-        assert_eq!(reopened.camera_for(&batched), Some(camera));
-        assert_eq!(reopened.camera_for(&recent), Some(camera));
         let mut invalid_theme = w.prefs.json();
         invalid_theme["theme"] = "sepia".into();
         assert!(Preferences::parse(&serde_json::to_vec(&invalid_theme).unwrap()).is_err());
-        let mut invalid_camera = w.prefs.json();
-        invalid_camera["cameras"][0]["distance"] = (-1).into();
-        assert!(Preferences::parse(&serde_json::to_vec(&invalid_camera).unwrap()).is_err());
+        // Files from before P5B-259 kept Scene view cameras here; the key
+        // still loads, whatever it holds, and is not written again.
+        assert!(w.prefs.json().get("cameras").is_none());
+        let mut old_cameras = w.prefs.json();
+        old_cameras["cameras"] = json!([{"path":recent,"target":[1,2,3],"yaw":0.6,
+            "pitch":0.4,"distance":-1,"orthographic":true}]);
+        assert_eq!(
+            Preferences::parse(&serde_json::to_vec(&old_cameras).unwrap()).unwrap(),
+            w.prefs
+        );
         let mut oversized = w.prefs.json();
         let paths: Vec<_> = (0..10)
             .map(|n| format!("/{}-{n}", "a".repeat(4000)))
@@ -2841,14 +3223,12 @@ mod tests {
         assert!(Preferences::parse(&serde_json::to_vec(&oversized).unwrap()).is_err());
         let original = std::fs::read(&path).unwrap();
         std::fs::write(&path, b"{broken").unwrap();
-        let pending_camera = rot_render::CameraState {
-            distance: 9.0,
-            ..camera
-        };
-        w.remember_saved(&batched, Some(pending_camera));
+        let later = dir.path().join("scene-later.json");
+        std::fs::write(&later, "example").unwrap();
+        w.remember(&later);
         assert!(!w.error.is_empty());
         assert!(w.dirty);
-        assert_eq!(w.camera_for(&batched), Some(pending_camera));
+        assert_eq!(w.prefs.recent[0], later);
         assert_eq!(std::fs::read(&path).unwrap(), b"{broken");
         w.prefs.scale = 1.5;
         assert!(w.persist().is_err());
@@ -3577,11 +3957,14 @@ mod tests {
         let path = dir.path().join("editor.json");
         let mut w = Workspace::at(Some(path.clone()));
         w.open_settings(SettingsPage::Ai);
+        assert!(!w.prefs.review_each_lua_edit);
+        w.prefs.review_each_lua_edit = true;
         w.prefs.allow_ai_connections = false;
         w.dirty = true;
         w.close_settings();
         assert!(!w.settings_open);
         assert!(!Workspace::at(Some(path.clone())).prefs.allow_ai_connections);
+        assert!(Workspace::at(Some(path.clone())).prefs.review_each_lua_edit);
 
         let ctx = egui::Context::default();
         w.open_settings(SettingsPage::Shortcuts);

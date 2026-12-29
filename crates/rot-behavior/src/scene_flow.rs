@@ -6,16 +6,24 @@ use crate::{
 use mlua::{Lua, Table, Value};
 use rot_scene::audio_mixer::{AudioBus, AudioMixerSettings, AudioMixerState};
 use rot_scene::input::{ActionMap, BindingChange, BindingCommand, SessionBindings};
-use rot_scene::localization::{self, StringTable};
+use rot_scene::localization::{
+    self,
+    assets::{AssetChoices, LanguageAssets},
+    StringTable,
+};
 use rot_scene::physics_settings::PhysicsSettings;
 use rot_scene::quality::{
     PlayerQuality, QualityChoice, QualitySettings, RenderScale, ResolvedQuality,
 };
+use rot_support::platform::time_zone::TimeZone;
 use rot_support::save_data::{SaveMap, SaveStore};
+#[path = "scene_bus_tuning.rs"]
+mod bus_tuning;
 #[path = "scene_load.rs"]
 mod load;
 #[path = "scene_window.rs"]
 mod window;
+pub(crate) use bus_tuning::{compressor_values, eq_values, Tuning as BusTuning};
 pub(crate) use load::register as register_load;
 pub use load::{SceneLoad, SCENE_LOAD_STAGES};
 use std::{
@@ -40,8 +48,15 @@ pub(super) struct Locale {
     shown: Arc<str>,
     /// The project's fallback language, when it is one of `tables`.
     fallback: Option<String>,
+    /// The project's pictures and sounds by language, when it has any.
+    assets: Option<Arc<LanguageAssets>>,
+    /// What the shown language uses from `assets`; none when it uses only
+    /// originals.
+    choices: Option<Arc<AssetChoices>>,
     /// The system's languages, read once by the host before the run.
     system: Arc<[String]>,
+    /// The player's time zone; UTC for runs that must not depend on it.
+    zone: Arc<TimeZone>,
     /// The editor chose the start language to preview it: the saved choice
     /// does not replace it. A script's `host.locale.set` still does.
     preview: bool,
@@ -60,6 +75,16 @@ impl Locale {
             .fallback_language()
             .and_then(|fallback| self.tables.get(fallback));
         self.current = localization::over_fallback(own, fallback.map(|table| &**table));
+        self.choices = self
+            .assets
+            .as_ref()
+            .map(|assets| assets.choices(&self.language, self.fallback_language()))
+            .filter(|choices| !choices.is_empty())
+            .map(|choices| match &self.choices {
+                // Frames and hosts notice a change by this pointer.
+                Some(shown) if **shown == choices => Arc::clone(shown),
+                _ => Arc::new(choices),
+            });
     }
 
     /// The fallback language while a language other than it is shown.
@@ -94,6 +119,8 @@ pub struct SceneSession {
     globals: Arc<GlobalGraph>,
     /// The project's Game Variables and their committed values.
     game_vars: Arc<crate::game_vars::GameVars>,
+    /// The project's Shader Values and what scripts set them to.
+    shader: crate::lua_shader::ShaderState,
     saves: Arc<SaveSession>,
     previous_bindings: Option<Arc<SessionBindings>>,
     time_scale: f64,
@@ -104,6 +131,10 @@ pub struct SceneSession {
     quality: Quality,
     /// The player's camera shake setting, 0 to 1.
     shake_scale: f64,
+    /// The device the player last used; a scene change keeps it.
+    input_device: rot_scene::input::InputDevice,
+    /// The project's names for gamepad buttons in prompts.
+    gamepad_labels: rot_scene::input::GamepadLabels,
     /// The game window as the host last reported it (`host.window`).
     window: window::WindowSession,
     /// The network session a scene the host chose continues.
@@ -145,6 +176,7 @@ impl SceneSession {
             current_file: current_file.into(),
             globals: Arc::default(),
             game_vars: Arc::default(),
+            shader: Default::default(),
             saves: Arc::default(),
             previous_bindings: None,
             time_scale: 1.0,
@@ -154,6 +186,8 @@ impl SceneSession {
             locale: Arc::default(),
             quality: Quality::default(),
             shake_scale: 1.0,
+            input_device: Default::default(),
+            gamepad_labels: Default::default(),
             window: Default::default(),
             net: None,
             kept: None,
@@ -171,7 +205,7 @@ impl SceneSession {
     /// Attach persistent storage to an accepted host Play session. The default
     /// stays in memory for tools that validate or prepare speculative scenes.
     pub fn with_save_store(mut self, store: SaveStore) -> Self {
-        Arc::make_mut(&mut self.saves).store = Some(store);
+        Arc::make_mut(&mut self.saves).open(store);
         self
     }
 
@@ -201,6 +235,16 @@ impl SceneSession {
         self
     }
 
+    /// Seed a fresh Play session with the project's pictures and sounds by
+    /// language. Everything a script, a save or a message names stays the
+    /// original.
+    pub fn with_language_assets(mut self, assets: Arc<LanguageAssets>) -> Self {
+        let locale = Arc::make_mut(&mut self.locale);
+        locale.assets = Some(assets);
+        locale.refresh();
+        self
+    }
+
     /// Apply the project's default and fallback languages and the system's
     /// languages, read once by the host. Call after `with_string_table`; a
     /// language kept across Reset and a saved choice still win. Pass no
@@ -220,6 +264,13 @@ impl SceneSession {
         locale.fallback = settings.fallback(locale.tables.keys());
         locale.system = system;
         locale.refresh();
+        self
+    }
+
+    /// The zone `"local"` means in `host.locale.date`. Without it local time
+    /// is UTC, so give none to a run that must not depend on the machine.
+    pub fn with_time_zone(mut self, zone: Arc<TimeZone>) -> Self {
+        Arc::make_mut(&mut self.locale).zone = zone;
         self
     }
 
@@ -275,6 +326,12 @@ impl SceneSession {
         self
     }
 
+    /// Name gamepad buttons in prompts as the project chose.
+    pub fn with_gamepad_labels(mut self, labels: rot_scene::input::GamepadLabels) -> Self {
+        self.gamepad_labels = labels;
+        self
+    }
+
     /// Seed a fresh Play session with the project's Game Variables, each at
     /// its default.
     pub fn with_game_variables(
@@ -282,6 +339,13 @@ impl SceneSession {
         variables: &[rot_scene::game_variables::GameVariable],
     ) -> Self {
         self.game_vars = Arc::new(crate::game_vars::GameVars::new(variables));
+        self
+    }
+
+    /// Seed a fresh Play session with the project's Shader Values, each at
+    /// its default.
+    pub fn with_shader_values(mut self, values: &[rot_scene::shader_values::ShaderValue]) -> Self {
+        self.shader = crate::lua_shader::ShaderState::new(values);
         self
     }
 
@@ -318,8 +382,13 @@ pub(super) struct SceneFlow {
     pub(super) kept: crate::kept::KeptMarks,
     /// What arrived kept from the previous scene.
     pub(super) arrival: Option<Arc<crate::kept::KeptArrival>>,
+    /// What kept scripts' `on_carry` returned for the requested load.
+    pub(super) carry: crate::carried::CarriedData,
     /// A scene load behind a loading screen; a new scene starts without.
     load: load::LoadState,
+    /// What `host.save.restore` hands objects at the next tick's start.
+    loads: Arc<Vec<lua_save::ObjectLoad>>,
+    prompts: crate::component_runtime::component_input_device::Prompts,
 }
 
 impl Default for SceneFlow {
@@ -348,7 +417,10 @@ impl SceneFlow {
             debug: Default::default(),
             kept: Default::default(),
             arrival,
+            carry: Default::default(),
             load: Default::default(),
+            loads: Arc::default(),
+            prompts: Default::default(),
         }
     }
 
@@ -392,6 +464,7 @@ impl SceneFlow {
         }
         self.post.publish(frame, self.session.time);
         self.wind.publish(frame);
+        self.session.shader.publish(frame);
         self.debug.publish(frame);
     }
 
@@ -405,6 +478,7 @@ impl SceneFlow {
             current_file: current_file.into(),
             globals: self.globals.committed.borrow().clone(),
             game_vars: Arc::clone(&self.session.game_vars),
+            shader: self.session.shader.clone(),
             saves: self.saves.borrow().clone(),
             previous_bindings: Some(previous_bindings),
             time_scale: self.session.time_scale,
@@ -414,6 +488,8 @@ impl SceneFlow {
             locale: self.session.locale.clone(),
             quality: self.session.quality,
             shake_scale: self.session.shake_scale,
+            input_device: self.session.input_device,
+            gamepad_labels: self.session.gamepad_labels,
             window: self.session.window,
             net: None,
             kept: None,
@@ -456,6 +532,25 @@ impl SceneFlow {
         (&self.session.locale.current, &self.session.locale.shown)
     }
 
+    /// What the shown language uses instead of the project's pictures and
+    /// sounds.
+    pub(super) fn language_assets(&self) -> Option<&Arc<AssetChoices>> {
+        self.session.locale.choices.as_ref()
+    }
+
+    /// What a Text's `{action:jump}` places show now.
+    pub(super) fn ui_prompts(
+        &mut self,
+        bindings: &Arc<SessionBindings>,
+    ) -> &Arc<rot_scene::input::ActionPrompts> {
+        self.prompts.update(
+            bindings,
+            self.session.input_device,
+            self.session.gamepad_labels,
+            &self.session.locale.current,
+        )
+    }
+
     /// The language shown now.
     pub(super) fn language(&self) -> &str {
         &self.session.locale.language
@@ -468,6 +563,14 @@ impl SceneFlow {
 
     pub(super) fn scale(&self) -> f64 {
         self.session.time_scale
+    }
+
+    pub(super) fn input_device(&self) -> rot_scene::input::InputDevice {
+        self.session.input_device
+    }
+
+    pub(super) fn set_input_device(&mut self, device: rot_scene::input::InputDevice) {
+        self.session.input_device = device;
     }
 
     /// The player's camera shake setting, 0 to 1.
@@ -499,18 +602,25 @@ impl SceneFlow {
             locale: self.session.locale.clone(),
             quality: self.session.quality,
             shake_scale: self.session.shake_scale,
+            gamepad_labels: self.session.gamepad_labels,
             window: self.session.window,
             net: self.net.view(),
             post: Rc::clone(&self.post),
             wind: self.wind.now(),
+            shader: self.session.shader.clone(),
             debug: self.debug.view(time),
             kept: self.kept.clone(),
             load: self.load.current.clone(),
+            loads: Arc::clone(&self.loads),
             writes: RefCell::default(),
         }
     }
 
     /// A Game Variable's committed value, by name.
+    pub(super) fn variable_snapshot(&self) -> Arc<crate::GameVars> {
+        Arc::clone(&self.session.game_vars)
+    }
+
     pub(super) fn game_variable(
         &self,
         name: &str,
@@ -607,8 +717,16 @@ impl SceneFlow {
         }
     }
 
-    pub(super) fn flush_saves(&self) -> Vec<String> {
-        Arc::make_mut(&mut self.saves.borrow_mut()).flush()
+    pub(super) fn queue_saves(&self) -> Vec<String> {
+        Arc::make_mut(&mut self.saves.borrow_mut()).queue()
+    }
+
+    pub(super) fn finish_saves(&self, say: &mut dyn FnMut(String)) {
+        Arc::make_mut(&mut self.saves.borrow_mut()).finish(say);
+    }
+
+    pub(super) fn settle_saves(&self, say: &mut dyn FnMut(String)) {
+        Arc::make_mut(&mut self.saves.borrow_mut()).settle(say);
     }
 
     pub(super) fn commit_saves(&self, writes: SceneWrites) {
@@ -644,6 +762,10 @@ impl SceneFlow {
 
     pub(super) fn commit(&mut self, mut writes: SceneWrites) {
         self.commit_preferences(std::mem::take(&mut writes.saves), &writes.bus_volume);
+        if !writes.edits_told.is_empty() {
+            Arc::make_mut(&mut self.saves.borrow_mut())
+                .edits_told(std::mem::take(&mut writes.edits_told));
+        }
         self.net.commit(std::mem::take(&mut writes.net));
         if !writes.game_vars.is_empty() {
             Arc::make_mut(&mut self.session.game_vars)
@@ -678,7 +800,7 @@ impl SceneFlow {
                     .bus_echo
                     .get(&bus.id)
                     .is_some_and(|amount| *amount != bus.echo)
-        });
+        }) || bus_tuning::changes(&self.session.mixer.settings.buses, &writes);
         if changes_volume || changes_filter || paused != self.session.mixer.paused {
             let reached: HashMap<String, f32> = writes
                 .bus_fade
@@ -720,6 +842,7 @@ impl SceneFlow {
                     bus.echo = *amount;
                 }
             }
+            bus_tuning::commit(&mut mixer.settings.buses, &writes);
         }
         if let Some(language) = writes.locale_language.as_deref() {
             self.save_language(language);
@@ -744,6 +867,7 @@ impl SceneFlow {
         if let Some(wind) = writes.wind {
             self.wind.commit(wind);
         }
+        self.session.shader.commit(writes.shader);
         if let Some(scale) = writes.shake_scale {
             self.save_shake_scale(scale);
             self.session.shake_scale = scale;
@@ -754,6 +878,12 @@ impl SceneFlow {
         self.debug
             .commit(std::mem::take(&mut writes.debug), self.session.time);
         self.kept.commit(std::mem::take(&mut writes.kept));
+        if writes.loads_taken {
+            self.loads = Arc::default();
+        }
+        if !writes.loads.is_empty() {
+            Arc::make_mut(&mut self.loads).append(&mut writes.loads);
+        }
         let net_load = self.net.has_load();
         self.commit_load(
             std::mem::take(&mut writes.load),
@@ -783,6 +913,9 @@ pub(super) struct SceneWrites {
     bus_high_pass: HashMap<String, Option<f32>>,
     bus_reverb: HashMap<String, f32>,
     bus_echo: HashMap<String, f32>,
+    /// Changes to buses' equalisers, compressors and reverb and echo
+    /// tuning, in the order they were made.
+    bus_edits: Vec<(String, bus_tuning::BusEdit)>,
     mixer_paused: Option<bool>,
     /// Strings added to a language, in the order they were added.
     locale_tables: Vec<(String, BTreeMap<String, String>)>,
@@ -793,6 +926,8 @@ pub(super) struct SceneWrites {
     post: Vec<rot_scene::post_effects::PostOverride>,
     /// The Wind a script set (`host.wind`).
     wind: Option<rot_scene::wind::Wind>,
+    /// Shader Values scripts set (`host.shader`).
+    shader: crate::lua_shader::StagedShader,
     /// A camera shake scale a script chose.
     shake_scale: Option<f64>,
     /// What scripts asked of the game window (`host.window`).
@@ -805,6 +940,14 @@ pub(super) struct SceneWrites {
     kept: BTreeMap<String, bool>,
     /// `host.load_scene_async` and `host.activate_scene`.
     load: load::LoadWrites,
+    /// What `host.save.restore` staged for the next tick.
+    loads: Vec<lua_save::ObjectLoad>,
+    /// This pass handed out the loads staged before it.
+    loads_taken: bool,
+    /// Slots whose upgrade function is running, outermost first.
+    upgrading: Vec<String>,
+    /// Edited slots this pass told the scripts about.
+    edits_told: Vec<String>,
 }
 
 pub(super) struct SceneCallback {
@@ -821,21 +964,70 @@ pub(super) struct SceneCallback {
     locale: Arc<Locale>,
     quality: Quality,
     shake_scale: f64,
+    pub(super) gamepad_labels: rot_scene::input::GamepadLabels,
     window: window::WindowSession,
     net: crate::net::NetView,
     post: Rc<crate::lua_post::PostState>,
     /// The Wind when the callback began.
     wind: rot_scene::wind::Wind,
+    /// The Shader Values when the callback began.
+    shader: crate::lua_shader::ShaderState,
     /// `None` while debug drawing is off.
     debug: Option<crate::debug_draw::DebugView>,
     /// What the scene keeps, as committed before this pass.
     kept: crate::kept::KeptMarks,
     /// The scene load as it was when the callback began.
     load: Option<load::SceneLoad>,
+    /// What `host.save.restore` staged in an earlier tick.
+    loads: Arc<Vec<lua_save::ObjectLoad>>,
     writes: RefCell<SceneWrites>,
 }
 
+/// A running `host.save.on_upgrade` function. Dropping it unfinished takes
+/// back every save staged since it began.
+pub(super) struct SaveUpgrade<'a> {
+    scene: &'a SceneCallback,
+    id: &'a str,
+    before: Option<SaveUpdates>,
+}
+
+impl SaveUpgrade<'_> {
+    /// Put the slot at the project's version, to be written with this tick.
+    pub(super) fn finish(mut self) -> mlua::Result<()> {
+        let data = self.scene.with_save_data(self.id, SaveMap::clone)?;
+        let project = self.scene.saves.borrow().version();
+        self.scene.stage_save(self.id, data, project)?;
+        self.before = None;
+        Ok(())
+    }
+}
+
+impl Drop for SaveUpgrade<'_> {
+    fn drop(&mut self) {
+        let mut writes = self.scene.writes.borrow_mut();
+        writes.upgrading.pop();
+        if let Some(before) = self.before.take() {
+            writes.saves = before;
+        }
+    }
+}
+
 impl SceneCallback {
+    /// Loads a restore staged in an earlier tick, for this pass to hand out.
+    pub(super) fn pending_loads(&self) -> Arc<Vec<lua_save::ObjectLoad>> {
+        Arc::clone(&self.loads)
+    }
+
+    /// This pass handed out [`Self::pending_loads`]; they go with its commit.
+    pub(super) fn take_loads(&self) {
+        self.writes.borrow_mut().loads_taken = true;
+    }
+
+    /// Stage loads for the tick after this one.
+    pub(super) fn stage_loads(&self, loads: Vec<lua_save::ObjectLoad>) {
+        self.writes.borrow_mut().loads.extend(loads);
+    }
+
     pub(super) fn kept_marks(&self) -> &crate::kept::KeptMarks {
         &self.kept
     }
@@ -909,8 +1101,8 @@ impl SceneCallback {
         id: &str,
         read: impl FnOnce(&SaveMap) -> T,
     ) -> mlua::Result<T> {
-        if let Some(data) = self.writes.borrow().saves.get(id) {
-            return Ok(read(data));
+        if let Some(staged) = self.writes.borrow().saves.get(id) {
+            return Ok(read(&staged.data));
         }
         let mut saves = self.saves.borrow_mut();
         let data = Arc::make_mut(&mut saves)
@@ -927,17 +1119,101 @@ impl SceneCallback {
         let mut data = self.with_save_data(id, SaveMap::clone)?;
         update(&mut data);
         lua_save::validate(&data)?;
+        let version = self.save_version(id)?;
+        self.stage_save(id, data, version)
+    }
+
+    /// Empty a slot. What an older or newer version saved is gone, so the
+    /// slot is at the project's version from here.
+    pub(super) fn clear_save(
+        &self,
+        id: &str,
+        update: impl FnOnce(&mut SaveMap),
+    ) -> mlua::Result<()> {
+        let mut data = self.with_save_data(id, SaveMap::clone)?;
+        update(&mut data);
+        let project = self.saves.borrow().version();
+        self.stage_save(id, data, project)
+    }
+
+    fn stage_save(&self, id: &str, data: SaveMap, version: u32) -> mlua::Result<()> {
         let mut saves = self.saves.borrow_mut();
-        let committed = Arc::make_mut(&mut saves)
-            .data(id)
-            .map_err(mlua::Error::external)?;
+        let saves = Arc::make_mut(&mut saves);
+        let unchanged = saves.slot_version(id).map_err(mlua::Error::external)? == version
+            && saves.data(id).map_err(mlua::Error::external)?.as_ref() == &data;
         let mut writes = self.writes.borrow_mut();
-        if committed.as_ref() == &data {
+        if unchanged {
             writes.saves.remove(id);
         } else {
-            writes.saves.insert(id.to_owned(), data);
+            let data = Arc::new(data);
+            writes
+                .saves
+                .insert(id.to_owned(), lua_save::StagedSlot { data, version });
         }
         Ok(())
+    }
+
+    /// The Save Version `id` is at, counting this pass's changes.
+    pub(super) fn save_version(&self, id: &str) -> mlua::Result<u32> {
+        if let Some(staged) = self.writes.borrow().saves.get(id) {
+            return Ok(staged.version);
+        }
+        let mut saves = self.saves.borrow_mut();
+        Arc::make_mut(&mut saves)
+            .slot_version(id)
+            .map_err(mlua::Error::external)
+    }
+
+    pub(super) fn wait_for_saves(&self) -> bool {
+        Arc::make_mut(&mut self.saves.borrow_mut()).wait_for_script()
+    }
+
+    pub(super) fn save_edited(&self, id: &str) -> mlua::Result<bool> {
+        let mut saves = self.saves.borrow_mut();
+        Arc::make_mut(&mut saves)
+            .slot_edited(id)
+            .map_err(mlua::Error::external)
+    }
+
+    pub(super) fn untold_save_edits(&self) -> Vec<String> {
+        self.saves.borrow().untold_edits()
+    }
+
+    /// The scripts heard of these edited slots; it goes with the commit.
+    pub(super) fn save_edits_told(&self, ids: Vec<String>) {
+        self.writes.borrow_mut().edits_told = ids;
+    }
+
+    /// The version `id` is to be upgraded from, unless it is up to date or
+    /// its upgrade is running.
+    pub(super) fn upgrade_due(&self, id: &str) -> mlua::Result<Option<u32>> {
+        let project = self.saves.borrow().version();
+        if project == rot_support::save_data::FIRST_SAVE_VERSION
+            || self.writes.borrow().upgrading.iter().any(|slot| slot == id)
+        {
+            return Ok(None);
+        }
+        Ok(Some(self.save_version(id)?).filter(|version| *version < project))
+    }
+
+    pub(super) fn upgrades_running(&self) -> usize {
+        self.writes.borrow().upgrading.len()
+    }
+
+    /// Mark `id` as upgrading and remember what is staged, to return to if
+    /// the upgrade does not finish.
+    pub(super) fn begin_upgrade<'a>(&'a self, id: &'a str) -> SaveUpgrade<'a> {
+        let mut writes = self.writes.borrow_mut();
+        writes.upgrading.push(id.to_owned());
+        SaveUpgrade {
+            scene: self,
+            id,
+            before: Some(writes.saves.clone()),
+        }
+    }
+
+    pub(super) fn upgrade_problem(&self, id: &str, problem: String) {
+        Arc::make_mut(&mut self.saves.borrow_mut()).upgrade_problem(id, problem);
     }
 
     pub(super) fn save_names(&self) -> mlua::Result<std::collections::BTreeSet<String>> {
@@ -1078,6 +1354,11 @@ impl SceneCallback {
     /// must not depend on the machine, such as Play Checks.
     pub(super) fn locale_system(&self) -> Arc<[String]> {
         self.locale.system.clone()
+    }
+
+    /// Seconds from UTC to the player's clock at a moment.
+    pub(super) fn local_offset(&self, seconds: i64) -> i32 {
+        self.locale.zone.offset_at(seconds)
     }
 
     /// Whether a string problem is new to this session. After 256 problems
@@ -1222,6 +1503,45 @@ impl SceneCallback {
         if seconds > 0.0 {
             let id = self.bus(name)?.id.clone();
             self.writes.borrow_mut().bus_fade.insert(id, seconds as f32);
+        }
+        Ok(())
+    }
+
+    /// `host.audio.set_snapshot`: fade every bus the snapshot names to its
+    /// volume there over `seconds`, as one `fade_bus` a bus. A bus added
+    /// since the snapshot was made keeps its volume; a bus it names that
+    /// was removed is passed over.
+    pub(super) fn set_snapshot(&self, name: &str, seconds: f64) -> mlua::Result<()> {
+        let max = f64::from(rot_scene::component_audio::MAX_FADE_SECONDS);
+        if !(0.0..=max).contains(&seconds) {
+            return Err(mlua::Error::runtime(format!(
+                "fade seconds must be between 0 and {max}"
+            )));
+        }
+        let settings = &self.mixer.settings;
+        let Some(snapshot) = settings.snapshot(name) else {
+            let names = settings
+                .snapshots
+                .iter()
+                .map(|snapshot| format!("{:?}", snapshot.name))
+                .collect::<Vec<_>>();
+            return Err(mlua::Error::runtime(if names.is_empty() {
+                format!("Unknown audio snapshot {name:?}; the project has none")
+            } else {
+                format!(
+                    "Unknown audio snapshot {name:?}; the snapshots are {}",
+                    names.join(", ")
+                )
+            }));
+        };
+        let mut writes = self.writes.borrow_mut();
+        for (id, volume) in snapshot.volumes_in(settings) {
+            writes.bus_volume.insert(id.to_owned(), volume);
+            if seconds > 0.0 {
+                writes.bus_fade.insert(id.to_owned(), seconds as f32);
+            } else {
+                writes.bus_fade.remove(id);
+            }
         }
         Ok(())
     }
@@ -1549,6 +1869,15 @@ impl SceneCallback {
     /// Stage a checked Wind, drawn from the next frame.
     pub(super) fn wind_stage(&self, wind: rot_scene::wind::Wind) {
         self.writes.borrow_mut().wind = Some(wind);
+    }
+
+    /// Read or stage a Shader Value: the values when the callback began and
+    /// the sets staged since.
+    pub(super) fn shader_value<T>(
+        &self,
+        with: impl FnOnce(&crate::lua_shader::ShaderState, &mut crate::lua_shader::StagedShader) -> T,
+    ) -> T {
+        with(&self.shader, &mut self.writes.borrow_mut().shader)
     }
 
     /// The post-processing now, counting values set earlier in this callback.

@@ -5,8 +5,11 @@ use crate::scene_editor::combo_focus::ComboFocus;
 use crate::{scene_editor::component_field, strings::Text, ui_kit};
 use eframe::egui;
 use rot_app::creation::{
-    PlayerQuality, PlayerWindow, PlayerWindowMode, DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE,
-    MIN_WINDOW_SIZE,
+    PlayerQuality, PlayerWindow, PlayerWindowMode, PlayerWindowSize, DEFAULT_WINDOW_SIZE,
+    MAX_PIXEL_SIZE, MAX_WINDOW_SIZE, MIN_PIXEL_SIZE, MIN_WINDOW_SIZE,
+};
+use rot_support::save_data::{
+    SaveSettings, FIRST_SAVE_VERSION, MAX_SAVE_KEY_BYTES, MAX_SAVE_VERSION,
 };
 use sha2::{Digest, Sha256};
 use std::ops::RangeInclusive;
@@ -25,6 +28,7 @@ pub(super) enum HistoryChange {
     InputActions,
     Audio,
     GameVariables,
+    ShaderValues,
     Physics(Box<rot_scene::physics_settings::PhysicsSettings>),
 }
 
@@ -47,6 +51,27 @@ pub(super) fn publish_history(
                 .map_err(|error| SceneError::Invalid(error.to_string()))?;
         observed
             .replace_build_scenes_profile(&before.build_scenes, &after.build_scenes)
+            .map_err(SceneError::Invalid)?;
+        return Ok(HistoryChange::Other);
+    }
+    if let Ok(before) = serde_json::from_slice::<
+        super::component_build_configurations::ConfigurationsHistory,
+    >(&edit.before)
+    {
+        let after: super::component_build_configurations::ConfigurationsHistory =
+            serde_json::from_slice(&edit.after)
+                .map_err(|error| SceneError::Invalid(error.to_string()))?;
+        observed
+            .replace_configurations(&before.build_configurations, &after.build_configurations)
+            .map_err(SceneError::Invalid)?;
+        return Ok(HistoryChange::Other);
+    }
+    if let Ok(after) = serde_json::from_slice::<
+        super::component_build_configurations::BuildPreferencesHistory,
+    >(&edit.after)
+    {
+        observed
+            .set_build_preferences(after.default_build)
             .map_err(SceneError::Invalid)?;
         return Ok(HistoryChange::Other);
     }
@@ -83,6 +108,17 @@ pub(super) fn publish_history(
             .replace_game_variables(&before.variables, after.variables)
             .map_err(SceneError::Invalid)?;
         return Ok(HistoryChange::GameVariables);
+    }
+    if let Ok(before) =
+        serde_json::from_slice::<super::component_shader_values::ShaderValuesProfile>(&edit.before)
+    {
+        let after: super::component_shader_values::ShaderValuesProfile =
+            serde_json::from_slice(&edit.after)
+                .map_err(|error| SceneError::Invalid(error.to_string()))?;
+        observed
+            .replace_shader_values(&before.shader_values, after.shader_values)
+            .map_err(SceneError::Invalid)?;
+        return Ok(HistoryChange::ShaderValues);
     }
     if let Ok(before) =
         serde_json::from_slice::<super::component_audio_settings::AudioProfile>(&edit.before)
@@ -182,8 +218,16 @@ fn text_field(
                 .desired_width(width)
         })
         .labelled_by(label_id);
-        if label == Text::PlayerIcon {
-            response.on_hover_text(Text::PlayerIconHint.plain());
+        match label {
+            Text::PlayerIcon => {
+                response.on_hover_text(Text::PlayerIconHint.plain());
+            }
+            Text::PlayerSaveKey => {
+                response
+                    .on_hover_text(Text::PlayerSaveKeyHint.plain())
+                    .on_disabled_hover_text(Text::PlayerSaveKeyHint.plain());
+            }
+            _ => {}
         }
     });
     *value = (!text.is_empty()).then_some(text);
@@ -195,21 +239,23 @@ fn dimension(
     label: Text,
     default: u32,
     range: RangeInclusive<u32>,
-) {
+) -> egui::Response {
     let mut text = if *value == default {
         String::new()
     } else {
         value.to_string()
     };
     let before = text.clone();
-    let response = ui_kit::property_row_with_label(ui, label.plain(), |ui, label| {
+    let response = ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
         let width = ui.available_width();
+        #[cfg(test)]
+        component_field::remember_test_field(ui, label, ui.next_auto_id());
         component_field::text(ui, &mut text, |edit| {
             edit.char_limit(8)
                 .desired_width(width)
                 .hint_text(default.to_string())
         })
-        .labelled_by(label)
+        .labelled_by(label_id)
     });
     let mut invalid = None;
     if text != before {
@@ -231,6 +277,128 @@ fn dimension(
         }
     }
     component_field::number_feedback(ui, &response, invalid);
+    response
+}
+
+/// How the project's saves are written.
+fn save_data(ui: &mut egui::Ui, saves: &mut SaveSettings) {
+    ui_kit::section_title(ui, Text::PlayerSaveData.plain());
+    dimension(
+        ui,
+        &mut saves.version,
+        Text::PlayerSaveVersion,
+        FIRST_SAVE_VERSION,
+        FIRST_SAVE_VERSION..=MAX_SAVE_VERSION,
+    )
+    .on_hover_text(Text::PlayerSaveVersionHint.plain());
+    let _notice =
+        ui_kit::checkbox_row(ui, &mut saves.notice_edits, Text::PlayerNoticeEdits.plain())
+            .on_hover_text(Text::PlayerNoticeEditsHint.plain());
+    #[cfg(test)]
+    component_field::remember_test_field(ui, Text::PlayerNoticeEdits, _notice.id);
+    ui.add_enabled_ui(saves.notice_edits, |ui| {
+        let mut key = (!saves.key.is_empty()).then(|| std::mem::take(&mut saves.key));
+        text_field(
+            ui,
+            &mut key,
+            Text::PlayerSaveKey,
+            Text::PlayerSaveKeyNone,
+            MAX_SAVE_KEY_BYTES + 1,
+        );
+        saves.key = key.unwrap_or_default();
+    });
+}
+
+/// The Pixel Size row: a width and a height, both empty when it is off.
+/// Clearing either edge turns it off.
+fn pixel_size(ui: &mut egui::Ui, value: &mut Option<PlayerWindowSize>) {
+    let edges = value.map(|size| [size.width, size.height]);
+    let mut texts = edges.map_or_else(
+        || [String::new(), String::new()],
+        |e| e.map(|e| e.to_string()),
+    );
+    let before = texts.clone();
+    let ranges = [
+        MIN_PIXEL_SIZE.width..=MAX_PIXEL_SIZE.width,
+        MIN_PIXEL_SIZE.height..=MAX_PIXEL_SIZE.height,
+    ];
+    let responses =
+        ui_kit::property_row_with_label(ui, Text::PlayerPixelSize.plain(), |ui, label| {
+            let width = ((ui.available_width() - 24.0) * 0.5).max(32.0);
+            let field = |ui: &mut egui::Ui, text: &mut String, test: Text| {
+                #[cfg(test)]
+                component_field::remember_test_field(ui, test, ui.next_auto_id());
+                #[cfg(not(test))]
+                let _ = test;
+                component_field::text(ui, text, |edit| {
+                    edit.char_limit(4)
+                        .desired_width(width)
+                        .hint_text(Text::PlayerPixelSizeOff.plain())
+                })
+                .labelled_by(label)
+                .on_hover_text(Text::PlayerPixelSizeHint.plain())
+            };
+            let [width_text, height_text] = &mut texts;
+            let first = field(ui, width_text, Text::PlayerPixelWidth);
+            ui.label("×");
+            let second = field(ui, height_text, Text::PlayerPixelHeight);
+            [first, second]
+        });
+    let mut typed_invalid = [None; 2];
+    for axis in 0..2 {
+        if texts[axis] == before[axis] {
+            continue;
+        }
+        let typed = texts[axis].trim();
+        if typed.is_empty() {
+            *value = None;
+            typed_invalid[axis] = Some(false);
+            continue;
+        }
+        let range = &ranges[axis];
+        let Some(edge) = typed
+            .parse::<u32>()
+            .ok()
+            .filter(|edge| range.contains(edge))
+        else {
+            component_field::remember_limits(
+                ui,
+                responses[axis].id,
+                f64::from(*range.start()),
+                f64::from(*range.end()),
+                true,
+            );
+            typed_invalid[axis] = Some(true);
+            continue;
+        };
+        typed_invalid[axis] = Some(false);
+        // Typing one edge of an unset size gives the other at 16:9.
+        let mut size = value.map_or_else(
+            || {
+                let other = &ranges[1 - axis];
+                let paired = if axis == 0 {
+                    f64::from(edge) * 9.0 / 16.0
+                } else {
+                    f64::from(edge) * 16.0 / 9.0
+                };
+                let paired = (paired.round() as u32).clamp(*other.start(), *other.end());
+                if axis == 0 {
+                    [edge, paired]
+                } else {
+                    [paired, edge]
+                }
+            },
+            |size| [size.width, size.height],
+        );
+        size[axis] = edge;
+        *value = Some(PlayerWindowSize {
+            width: size[0],
+            height: size[1],
+        });
+    }
+    for (response, invalid) in responses.iter().zip(typed_invalid) {
+        component_field::number_feedback(ui, response, invalid);
+    }
 }
 
 /// A render scale field; full scale is stored as no value.
@@ -252,6 +420,13 @@ fn render_scale(ui: &mut egui::Ui, value: &mut Option<RenderScale>) {
             *value = (!scale.is_full()).then_some(scale);
         }
     }
+}
+
+/// Whether the level a game starts at draws the scene below full scale,
+/// which a Pixel Size does not use.
+fn scales_render(player: &PlayerWindow) -> bool {
+    let settings = player.quality_settings();
+    !settings.resolve(settings.start()).render_scale.is_full()
 }
 
 impl ComponentWorkspace {
@@ -309,6 +484,7 @@ impl ComponentWorkspace {
         self.player_settings = None;
         self.build_scenes_settings = None;
         self.game_view.project_size = None;
+        self.game_view.project_pixel_size = None;
         self.game_view.project_quality = None;
         self.game_view.clear_project_fonts();
         self.startup_settings = None;
@@ -382,6 +558,7 @@ impl ComponentWorkspace {
         if size != initial.effective_size() {
             player.initial_size = (size != DEFAULT_WINDOW_SIZE).then_some(size);
         }
+        pixel_size(ui, &mut player.pixel_size);
         ui_kit::property_row_with_label(ui, Text::PlayerWindowMode.plain(), |ui, label| {
             let id = "player-window-mode";
             let focus = ComboFocus::capture(ui, id);
@@ -448,6 +625,10 @@ impl ComponentWorkspace {
             render_scale(ui, &mut player.render_scale);
         });
         super::component_quality_levels::levels(ui, &mut player.quality_levels);
+        if player.pixel_size.is_some() && scales_render(&player) {
+            ui_kit::status_warning(ui, Text::PlayerPixelSizeRenderScale.plain());
+        }
+        save_data(ui, &mut player.saves);
         if let Some(error) = settings.error.as_ref().or_else(|| prior.as_ref().err()) {
             ui_kit::status_warning(ui, error);
         }
@@ -470,6 +651,14 @@ impl ComponentWorkspace {
             Text::PlayerInitialWidth
         } else if player.effective_size().height != initial.effective_size().height {
             Text::PlayerInitialHeight
+        } else if player.pixel_size != initial.pixel_size {
+            Text::PlayerPixelSize
+        } else if player.saves.version != initial.saves.version {
+            Text::PlayerSaveVersion
+        } else if player.saves.notice_edits != initial.saves.notice_edits {
+            Text::PlayerNoticeEdits
+        } else if player.saves.key != initial.saves.key {
+            Text::PlayerSaveKey
         } else {
             Text::PlayerWindowMode
         };
@@ -495,6 +684,20 @@ mod tests {
     use super::*;
     use rot_scene::{component_scene::ComponentScene, Scene, Session};
     use serde_json::{json, Value};
+
+    #[test]
+    fn the_render_scale_warning_follows_the_starting_level() {
+        let player = |quality, render_scale| PlayerWindow {
+            quality,
+            render_scale,
+            ..PlayerWindow::default()
+        };
+        let half = rot_scene::quality::RenderScale::new(0.5).ok();
+        assert!(!scales_render(&player(None, None)));
+        assert!(scales_render(&player(None, half)));
+        assert!(scales_render(&player(Some(PlayerQuality::Low), None)));
+        assert!(!scales_render(&player(Some(PlayerQuality::High), None)));
+    }
 
     #[test]
     fn project_player_edit_is_guarded_and_shares_undo() {

@@ -21,13 +21,14 @@ impl Fields {
     pub(super) fn new(source: &AudioSource) -> Self {
         Self {
             bus: Field::new(source.bus.clone()),
-            volume: Number::new(source.volume),
-            pitch: Number::new(source.pitch),
+            volume: Number::new(source.volume).within(0.0..=1.0),
+            pitch: Number::new(source.pitch).within(0.1..=3.0),
             looping: Field::new(source.looping),
             play_on_start: Field::new(source.play_on_start),
-            blend: Number::new(source.spatial_blend),
-            min_distance: Number::new(source.min_distance),
-            max_distance: Number::new(source.max_distance),
+            blend: Number::new(source.spatial_blend).within(0.0..=1.0),
+            // Each source's minimum stays below its maximum; the scene checks that.
+            min_distance: Number::new(source.min_distance).within(0.001..=1e6),
+            max_distance: Number::new(source.max_distance).within(0.001..=1e6),
             rolloff: Field::new(source.rolloff),
         }
     }

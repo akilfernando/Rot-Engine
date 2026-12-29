@@ -199,3 +199,150 @@ fn a_plural_value_that_is_missing_or_not_whole_uses_other() {
     assert_eq!(done.text, "many items");
     assert_eq!(done.problems, ["{count} is not a whole number"]);
 }
+
+#[test]
+fn a_styled_place_writes_the_number_for_the_language() {
+    let say = |template: &str, value: FormatValue, language: &str| {
+        let done = format(template, &values(&[("v", value)]), language);
+        (done.text.into_owned(), done.problems)
+    };
+    let ok = |text: &str| (text.to_owned(), Vec::<String>::new());
+    let nb = |text: &str| ok(&text.replace(' ', "\u{a0}"));
+    assert_eq!(
+        say("{v, number}", FormatValue::Number(1234.5), "en"),
+        ok("1,234.5")
+    );
+    assert_eq!(
+        say("{ v , number }", FormatValue::Number(1234.5), "fr"),
+        nb("1 234,5")
+    );
+    assert_eq!(
+        say("{v, number}", FormatValue::Integer(-1234567), "de"),
+        ok("-1.234.567")
+    );
+    assert_eq!(say("{v, number}", text(" 1234 "), "pl"), ok("1234"));
+    assert_eq!(say("{v, number}", text("12345.5"), "pl"), nb("12 345,5"));
+    assert_eq!(
+        say("{v, percent}", FormatValue::Number(0.45), "fr"),
+        nb("45 %")
+    );
+    assert_eq!(
+        say("{v, duration}", FormatValue::Integer(65), "en"),
+        ok("1:05")
+    );
+    // Inside a plural form, beside `#`, which stays plain.
+    let coins = "{v, plural, one {{v, number} coin} other {{v, number} coins (#)}}";
+    assert_eq!(
+        say(coins, FormatValue::Integer(1234), "en"),
+        ok("1,234 coins (1234)")
+    );
+    assert_eq!(say(coins, FormatValue::Integer(1), "en"), ok("1 coin"));
+    // A plain place prints as before.
+    assert_eq!(say("{v}", FormatValue::Number(1234.5), "fr"), ok("1234.5"));
+    // A value that is not a number, a missing one, and a style typo.
+    assert_eq!(
+        say("{v, number}", text("many"), "en"),
+        ("many".to_owned(), vec!["{v} is not a number".to_owned()])
+    );
+    let done = format("{w, percent}", &FormatValues::new(), "en");
+    assert_eq!(done.text, "{w}");
+    assert_eq!(done.problems, ["no value for {w}"]);
+    for typo in ["{v, numbr}", "{v, Number}", "{v, percent, 2}"] {
+        let done = format(typo, &values(&[("v", FormatValue::Integer(1))]), "en");
+        assert_eq!(done.text, typo);
+        assert_eq!(done.problems.len(), 1, "{typo}");
+    }
+    assert_eq!(
+        check("{v, numbr}"),
+        Err("numbr is not a style; use number, percent, duration, date or currency".to_owned())
+    );
+    assert_eq!(
+        check("{v, plural}"),
+        Err("write {v, plural, one {# item} other {# items}}".to_owned())
+    );
+}
+
+#[test]
+fn dates_and_money_are_written_for_the_language() {
+    let say = |template: &str, value: FormatValue, language: &str| {
+        let done = format(template, &values(&[("v", value)]), language);
+        (done.text.into_owned(), done.problems)
+    };
+    let ok = |text: &str| (text.to_owned(), Vec::new());
+    let at = FormatValue::Integer(1_796_828_759); // 2026-12-09 15:05:59
+    assert_eq!(say("{v, date}", at.clone(), "de"), ok("9.12.2026"));
+    assert_eq!(say("{v,date,short}", at.clone(), "de"), ok("9.12.2026"));
+    assert_eq!(
+        say("{ v , date , long }!", at.clone(), "en"),
+        ok("December 9, 2026!")
+    );
+    assert_eq!(say("{v, date, time}", at.clone(), "fr"), ok("15:05"));
+    assert_eq!(
+        say("{v, date, date and time}", at.clone(), "fr"),
+        ok("09/12/2026 15:05")
+    );
+    // Seconds before 1970, a fraction, and digits given as text.
+    assert_eq!(
+        say("{v, date}", FormatValue::Number(-0.5), "en"),
+        ok("12/31/1969")
+    );
+    assert_eq!(
+        say("{v, date}", FormatValue::Text("0".into()), "en"),
+        ok("1/1/1970")
+    );
+    let parts = FormatValue::Moment(Moment::new([2024, 2, 29], [7, 0, 0]).unwrap());
+    assert_eq!(
+        say("{v, date, long}", parts.clone(), "fr"),
+        ok("29 février 2024")
+    );
+    assert_eq!(say("{v}", parts.clone(), "fr"), ok("2024-02-29 07:00:00"));
+    assert_eq!(
+        say("{v, number}", parts, "fr"),
+        (
+            "2024-02-29 07:00:00".into(),
+            vec!["{v} is not a number".into()]
+        )
+    );
+    assert_eq!(
+        say("{v, currency, EUR}", FormatValue::Number(-1234.5), "nl"),
+        ok("€\u{a0}-1.234,50")
+    );
+    // Both work inside a plural form.
+    assert_eq!(
+        say(
+            "{v, plural, other {{v, currency, usd}}}",
+            FormatValue::Integer(3),
+            "en"
+        ),
+        ok("$3.00")
+    );
+    for (value, problem) in [
+        (FormatValue::Text("soon".into()), "soon"),
+        (FormatValue::Integer(i64::MAX), "9223372036854775807"),
+    ] {
+        assert_eq!(
+            say("{v, date}", value, "en"),
+            (problem.to_owned(), vec!["{v} is not a date".to_owned()])
+        );
+    }
+    for (bad, problem) in [
+        (
+            "{v, date, medium}",
+            "medium is not a date style; use short, long, time or date and time",
+        ),
+        (
+            "{v, currency}",
+            "write {v, currency, EUR} with a three-letter code",
+        ),
+        (
+            "{v, currency, EURO}",
+            "write {v, currency, EUR} with a three-letter code",
+        ),
+        ("{v, date, long", "{v must be closed with }"),
+        ("{v, date long}", "{v must be closed with }"),
+        ("{v, currency", "a { is not closed"),
+    ] {
+        assert_eq!(check(bad), Err(problem.to_owned()), "{bad}");
+        assert_eq!(say(bad, at.clone(), "en").0, bad);
+    }
+}

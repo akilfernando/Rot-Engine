@@ -466,3 +466,149 @@ fn a_build_warns_about_a_missing_inner_prefab_and_keeps_the_saved_objects() {
     let scene = super::tests::built_scene(&output);
     assert_eq!(scene.objects.len(), 3, "house, door and panel as saved");
 }
+
+/// The nested-prefabs sample built as a game: the Fire Brazier variant
+/// arrives with its changed Light range, its added Particle System and
+/// without the base's flame Mesh Renderer; the plain Brazier keeps them.
+#[test]
+fn the_built_sample_contains_the_fire_brazier_variant_changes() {
+    let sample =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/nested-prefabs");
+    let temporary_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&temporary_root).unwrap();
+    let folder = tempfile::Builder::new()
+        .prefix("fire-brazier-build-")
+        .tempdir_in(temporary_root.canonicalize().unwrap())
+        .unwrap();
+    let root = folder.path().join("Project");
+    fs::create_dir_all(root.join("Assets")).unwrap();
+    super::tests::keep_previous_saves(&root, "Project");
+    for entry in fs::read_dir(sample.join("Assets")).unwrap() {
+        let path = entry.unwrap().path();
+        fs::copy(&path, root.join("Assets").join(path.file_name().unwrap())).unwrap();
+    }
+    fs::copy(
+        sample.join("market.scene.json"),
+        root.join("scene.json"), // the scene a project without build settings builds
+    )
+    .unwrap();
+    let player = folder.path().join(PLAYER);
+    fs::write(&player, b"test player").unwrap();
+    super::tests::executable_fixture(&player, 0o755);
+    let output = folder.path().join("Build");
+    let built = build_project(
+        &root,
+        &output,
+        false,
+        &player,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(built.warnings().is_empty(), "{:?}", built.warnings());
+    let scene = super::tests::built_scene(&output);
+    assert!(scene.prefabs.is_empty());
+    let fire_of = |root: &str| {
+        let fire = scene
+            .objects
+            .iter()
+            .find(|object| object.parent.as_deref() == Some(root) && object.name == "Fire")
+            .unwrap_or_else(|| panic!("{root} has a Fire"));
+        let range = fire.components.iter().find_map(|c| match &c.kind {
+            Component::Light {
+                kind: rot_scene::LightKind::Point { range, .. },
+                ..
+            } => Some(*range),
+            _ => None,
+        });
+        let kinds = |matches: fn(&Component) -> bool| {
+            fire.components.iter().filter(|c| matches(&c.kind)).count()
+        };
+        (
+            range,
+            kinds(|c| matches!(c, Component::MeshRenderer { .. })),
+            kinds(|c| matches!(c, Component::ParticleSystem(_))),
+        )
+    };
+    assert_eq!(fire_of("square-brazier"), (Some(3.0), 1, 0), "the base");
+    assert_eq!(fire_of("fire-brazier"), (Some(8.0), 0, 1), "the variant");
+}
+
+/// The same sample with a Lantern part removed from one stall and an object
+/// hung on a Brazier, saved, and then built after the Brazier prefab changed.
+#[test]
+fn the_built_sample_has_added_children_and_not_removed_parts() {
+    let sample =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/nested-prefabs");
+    let temporary_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&temporary_root).unwrap();
+    let folder = tempfile::Builder::new()
+        .prefix("prefab-children-build-")
+        .tempdir_in(temporary_root.canonicalize().unwrap())
+        .unwrap();
+    let root = folder.path().join("Project");
+    fs::create_dir_all(root.join("Assets")).unwrap();
+    super::tests::keep_previous_saves(&root, "Project");
+    for entry in fs::read_dir(sample.join("Assets")).unwrap() {
+        let path = entry.unwrap().path();
+        fs::copy(&path, root.join("Assets").join(path.file_name().unwrap())).unwrap();
+    }
+    let mut session = ComponentSession::open(sample.join("market.scene.json")).unwrap();
+    let child = |scene: &ComponentScene, parent: &str, name: &str| {
+        scene
+            .objects
+            .iter()
+            .find(|object| object.parent.as_deref() == Some(parent) && object.name == name)
+            .map(|object| object.id.clone())
+    };
+    let bowl = child(session.scene(), "square-brazier", "Bowl").unwrap();
+    let fire = child(session.scene(), "square-brazier", "Fire").unwrap();
+    let mut sign = session.scene().objects[0].clone();
+    sign.id = "sign".into();
+    sign.name = "Sign".into();
+    sign.parent = Some(bowl);
+    sign.components.clear();
+    session.put_object(session.revision(), sign).unwrap();
+    session.remove_subtree(session.revision(), &fire).unwrap();
+    session.save(root.join("scene.json")).unwrap();
+    let brazier = root.join("Assets/Brazier.prefab");
+    let mut file: serde_json::Value = serde_json::from_slice(&fs::read(&brazier).unwrap()).unwrap();
+    let objects = file["scene"]["objects"].as_array_mut().unwrap();
+    let object = objects.iter_mut().find(|o| o["name"] == "Bowl").unwrap();
+    object["transform"]["scale"][1] = 2.0.into();
+    let changed = PrefabSource::read_json(&serde_json::to_vec(&file).unwrap()).unwrap();
+    fs::write(&brazier, changed.bytes().unwrap()).unwrap();
+
+    let player = folder.path().join(PLAYER);
+    fs::write(&player, b"test player").unwrap();
+    super::tests::executable_fixture(&player, 0o755);
+    let output = folder.path().join("Build");
+    let built = build_project(
+        &root,
+        &output,
+        false,
+        &player,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(built.warnings().is_empty(), "{:?}", built.warnings());
+    let scene = super::tests::built_scene(&output);
+    assert!(scene.prefabs.is_empty());
+    let bowl = child(&scene, "square-brazier", "Bowl").unwrap();
+    assert_eq!(child(&scene, &bowl, "Sign").as_deref(), Some("sign"));
+    assert_eq!(child(&scene, "square-brazier", "Fire"), None);
+    assert!(
+        child(&scene, "fire-brazier", "Fire").is_some(),
+        "the other keeps its own"
+    );
+    let bowl = scene
+        .objects
+        .iter()
+        .find(|object| object.id == bowl)
+        .unwrap();
+    assert_eq!(
+        bowl.transform.scale[1], 2.0,
+        "the prefab's later change arrived"
+    );
+}

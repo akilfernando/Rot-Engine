@@ -610,6 +610,8 @@ impl GenericMotionLab {
                                 ActionValue::Axis2d { x, y } => format!("X {x:.3} · Y {y:.3}"),
                                 ActionValue::Keys(keys) => keys.describe(),
                                 ActionValue::Pads(pads) => pads.describe(),
+                                ActionValue::Commands { lines } => lines.join(" · "),
+                                ActionValue::Device { device } => device.id().to_owned(),
                             };
                             ui.label(text);
                         }

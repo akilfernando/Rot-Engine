@@ -454,6 +454,7 @@ mod tests {
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         }
     }
 

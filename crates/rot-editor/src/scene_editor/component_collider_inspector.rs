@@ -6,6 +6,9 @@ use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::{Component, ObjectNode, RigidBodyType};
 use rot_scene::{ColliderRole, ColliderShape, OneWay};
+use std::collections::BTreeMap;
+
+use crate::scene_editor::component_workspace::physics_material_files::physics_material_name;
 
 pub(super) fn attached_body_type(
     draft: &ObjectNode,
@@ -44,11 +47,17 @@ pub(in crate::scene_editor) enum ColliderKind {
     Sphere,
     Capsule,
     Mesh,
+    Polygon,
 }
 
 impl ColliderKind {
-    pub(in crate::scene_editor) const ALL: [Self; 4] =
-        [Self::Box, Self::Sphere, Self::Capsule, Self::Mesh];
+    pub(in crate::scene_editor) const ALL: [Self; 5] = [
+        Self::Box,
+        Self::Sphere,
+        Self::Capsule,
+        Self::Mesh,
+        Self::Polygon,
+    ];
 
     pub(in crate::scene_editor) fn of(shape: ColliderShape) -> Self {
         match shape {
@@ -56,6 +65,7 @@ impl ColliderKind {
             ColliderShape::Sphere { .. } => Self::Sphere,
             ColliderShape::Capsule { .. } => Self::Capsule,
             ColliderShape::Mesh { .. } => Self::Mesh,
+            ColliderShape::Polygon { .. } => Self::Polygon,
         }
     }
 
@@ -65,6 +75,7 @@ impl ColliderKind {
             Self::Sphere => Text::ComponentSphere,
             Self::Capsule => Text::ColliderCapsule,
             Self::Mesh => Text::ColliderMesh,
+            Self::Polygon => Text::ColliderPolygon,
         }
     }
 
@@ -77,8 +88,20 @@ impl ColliderKind {
                 height: 2.0,
             },
             Self::Mesh => ColliderShape::Mesh { convex: false },
+            Self::Polygon => ColliderShape::Polygon {
+                points: rot_scene::Outline::default(),
+                depth: 1.0,
+            },
         }
     }
+}
+
+/// A Collider's contact values: its own, or a Physics Material file's.
+pub(super) struct Surface<'a> {
+    pub friction: &'a mut f32,
+    pub bounciness: &'a mut f32,
+    pub material: &'a mut Option<String>,
+    pub files: &'a BTreeMap<String, rot_assets::PhysicsMaterialFile>,
 }
 
 pub(super) fn collider_fields(
@@ -86,9 +109,8 @@ pub(super) fn collider_fields(
     role: &mut ColliderRole,
     offset: &mut [f32; 3],
     shape: &mut ColliderShape,
-    friction: &mut f32,
-    bounciness: &mut f32,
     one_way: &mut Option<OneWay>,
+    surface: Surface<'_>,
 ) -> bool {
     ui_kit::property_row_with_label(ui, Text::ComponentColliderRole.plain(), |ui, label| {
         let original = *role;
@@ -116,7 +138,10 @@ pub(super) fn collider_fields(
             component_field::note(ui, Text::ComponentColliderRole);
         }
         focus.restore(ui, &response.response, response.inner.unwrap_or(false));
-        response.response.labelled_by(label);
+        response
+            .response
+            .labelled_by(label)
+            .on_hover_text(Text::ColliderRoleTip.plain());
     });
     ui_kit::property_row_with_label(ui, Text::ComponentColliderShape.plain(), |ui, label| {
         let selected = ColliderKind::of(*shape);
@@ -139,7 +164,10 @@ pub(super) fn collider_fields(
             });
         let choice = response.inner.flatten();
         focus.restore(ui, &response.response, choice.is_some());
-        response.response.labelled_by(label);
+        response
+            .response
+            .labelled_by(label)
+            .on_hover_text(Text::ColliderShapeTip.plain());
         if let Some(choice) = choice.filter(|choice| *choice != selected) {
             *shape = choice.initial_shape();
             component_field::note(ui, Text::ComponentColliderShape);
@@ -193,11 +221,99 @@ pub(super) fn collider_fields(
                 }
             });
         }
+        ColliderShape::Polygon { points, depth } => {
+            ui_kit::property_row_with_label(ui, Text::ColliderPoints.plain(), |ui, label| {
+                ui.label(points.points().len().to_string())
+                    .labelled_by(label)
+                    .on_hover_text(Text::ColliderPointsHint.plain());
+            });
+            submit |= number_field(
+                ui,
+                Text::ColliderDepth,
+                depth,
+                0.01,
+                0.001..=1000.0,
+                Text::ColliderDepthHint,
+            );
+        }
     }
     if *role == ColliderRole::Blocker {
         one_way_field(ui, one_way);
     }
-    submit | collider_material_fields(ui, friction, bounciness)
+    submit | surface_fields(ui, surface)
+}
+
+fn material_label(
+    material: Option<&str>,
+    files: &BTreeMap<String, rot_assets::PhysicsMaterialFile>,
+) -> String {
+    match material {
+        None => Text::ColliderMaterialNone.plain().to_owned(),
+        Some(id) => files.get(id).map_or_else(
+            || Text::ColliderMaterialMissing.plain().to_owned(),
+            |file| physics_material_name(&file.source),
+        ),
+    }
+}
+
+/// The Physics Material picker, then Friction and Bounciness. With a file
+/// chosen the two rows show disabled and say why.
+fn surface_fields(ui: &mut egui::Ui, surface: Surface<'_>) -> bool {
+    let Surface {
+        friction,
+        bounciness,
+        material,
+        files,
+    } = surface;
+    let mut chosen = false;
+    ui_kit::property_row_with_label(ui, Text::ColliderMaterial.plain(), |ui, label| {
+        let focus = super::super::combo_focus::ComboFocus::capture(ui, "physics_material");
+        let response = egui::ComboBox::from_id_salt("physics_material")
+            .width(ui.available_width())
+            .truncate()
+            .selected_text(material_label(material.as_deref(), files))
+            .show_ui(ui, |ui| {
+                let choices = std::iter::once(None).chain(files.keys().map(|id| Some(id.as_str())));
+                for choice in choices {
+                    let selected = material.as_deref() == choice;
+                    if ui
+                        .selectable_label(selected, material_label(choice, files))
+                        .clicked()
+                        && !selected
+                    {
+                        *material = choice.map(str::to_owned);
+                        chosen = true;
+                    }
+                }
+            });
+        if chosen {
+            component_field::note(ui, Text::ColliderMaterial);
+        }
+        focus.restore(ui, &response.response, chosen);
+        response
+            .response
+            .labelled_by(label)
+            .on_hover_text(Text::ColliderMaterialHint.plain());
+    });
+    if material.as_ref().is_some_and(|id| !files.contains_key(id)) {
+        collider_warning(ui, Text::ColliderMaterialMissingWarning);
+    }
+    if material.is_none() {
+        return chosen | collider_material_fields(ui, friction, bounciness);
+    }
+    // The file's values, shown read-only where the Collider's would be.
+    let shown = material
+        .as_ref()
+        .and_then(|id| files.get(id))
+        .and_then(|file| rot_scene::physics_material::PhysicsMaterial::read_json(&file.bytes).ok());
+    let (mut shown_friction, mut shown_bounce) =
+        shown.map_or((*friction, *bounciness), |m| (m.friction, m.bounciness));
+    ui.add_enabled_ui(false, |ui| {
+        collider_material_fields(ui, &mut shown_friction, &mut shown_bounce);
+    })
+    .response
+    .on_disabled_hover_text(Text::ColliderSetByMaterial.plain());
+    chosen
 }
 
 fn one_way_label(side: Option<OneWay>) -> Text {

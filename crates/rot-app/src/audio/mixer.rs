@@ -1,3 +1,10 @@
+use super::bus_effects::{
+    BusEqBuilder, BusEqHandle, CompressorBuilder, CompressorHandle, EchoBuilder, EchoHandle,
+};
+use super::duck::{
+    DuckBuilder, DuckHandle, DuckLevels, DuckSettings, LevelFollowerBuilder, LevelFollowerHandle,
+    DUCK_SLOTS,
+};
 use super::gain::{BusGainBuilder, Curve, GainSound, LevelControl};
 use super::meter::{BusMeterBuilder, Peak};
 use super::BusMonitor;
@@ -16,19 +23,24 @@ use kira::{
     AudioManager, AudioManagerSettings, Decibels, Frame, Panning, PlaybackRate, Tween,
 };
 use kira::{
-    effect::delay::{DelayBuilder, DelayHandle},
     effect::filter::{FilterBuilder, FilterHandle, FilterMode},
     effect::reverb::{ReverbBuilder, ReverbHandle},
     Mix,
 };
 use rot_assets::{AssetError, ResolvedSound, SoundDecoder, SoundStream};
-use rot_scene::audio_mixer::LOW_PASS_RANGE;
+use rot_scene::audio_mixer::{
+    BusCompressor, BusEq, DEFAULT_ECHO_FEEDBACK_DB, DEFAULT_ECHO_MS, DEFAULT_REVERB_DAMPING,
+    DEFAULT_REVERB_SIZE, LOW_PASS_RANGE,
+};
 use rot_scene::{
     audio_mixer::{AudioMixerState, BusFade, MASTER_BUS, UI_BUS},
-    component_audio::{AudioFrame, AudioPose, AudioSource, Variation},
+    component_audio::{
+        occlusion_cutoff, AudioFrame, AudioMotion, AudioPose, AudioSource, SourceMotion, Variation,
+        OCCLUSION_DECIBELS, OCCLUSION_EASE_SECONDS,
+    },
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{atomic::Ordering, Arc},
     time::Duration,
 };
@@ -66,6 +78,9 @@ pub(super) struct VoiceRequest {
     pub variation: Variation,
     /// Start silent, for a fade in.
     pub silent: bool,
+    /// Seconds into the clip the voice starts at: a Timeline sound clip's
+    /// clip in and the time it has already played.
+    pub start_position: f64,
 }
 
 impl VoiceRequest {
@@ -74,9 +89,11 @@ impl VoiceRequest {
         self.values.volume * self.variation.volume
     }
 
-    fn rate(&self) -> PlaybackRate {
+    /// The playback rate: the pitch with its pick and a Doppler shift,
+    /// held to 0.1..3.
+    fn rate(&self, doppler: f32) -> PlaybackRate {
         PlaybackRate(f64::from(
-            (self.values.pitch * self.variation.pitch).clamp(0.1, 3.0),
+            (self.values.pitch * self.variation.pitch * doppler).clamp(0.1, 3.0),
         ))
     }
 }
@@ -216,10 +233,10 @@ impl VoiceData {
         request: &VoiceRequest,
         gains: &VoiceGains,
         factor: &Arc<LevelControl>,
-        start: f64,
+        (start, doppler): (f64, f32),
         pan: Option<f32>,
     ) -> Result<GainedSound, AssetError> {
-        let rate = request.rate();
+        let rate = request.rate(doppler);
         let region = request.values.looping.then_some(Region::from(..));
         let sound = match self {
             Self::Static(data) => VoiceSound::Static(
@@ -275,14 +292,23 @@ impl VoiceGains {
     }
 }
 
+/// A voice's spatial path: its sub-track and the sound on it.
+type SpatialTrack = (SpatialTrackHandle, VoiceHandle);
+
 struct Voice {
     dry: VoiceHandle,
     data: VoiceData,
-    spatial: Option<(SpatialTrackHandle, VoiceHandle)>,
+    spatial: Option<SpatialTrack>,
     request: VoiceRequest,
     gains: VoiceGains,
     gain: f32,
     paused: bool,
+    /// The Doppler shift last sent to both paths.
+    doppler: f32,
+    /// The low-pass on the spatial path of a source with an Occlusion.
+    filter: Option<FilterHandle>,
+    /// The muffling last sent to the spatial path, 0 to 1.
+    occlusion: f32,
 }
 
 impl Voice {
@@ -331,6 +357,18 @@ const IMMEDIATE: Tween = Tween {
     duration: Duration::ZERO,
     ..VOLUME_TWEEN
 };
+/// How long a voice takes to reach a new Doppler shift. Ticks send one
+/// about every 17 ms, so the rate glides instead of stepping.
+const DOPPLER_TWEEN: Tween = Tween {
+    duration: Duration::from_millis(100),
+    ..VOLUME_TWEEN
+};
+
+/// How a source's muffling eases in and out.
+const OCCLUSION_TWEEN: Tween = Tween {
+    duration: Duration::from_millis((OCCLUSION_EASE_SECONDS * 1000.0) as u64),
+    ..VOLUME_TWEEN
+};
 
 /// The effects that are always on a bus track, in the order sound passes
 /// through them, each unheard until the bus asks for it.
@@ -339,10 +377,18 @@ struct BusHandles {
     high_filter: FilterHandle,
     /// A low-pass filter, mixed in when the bus has a cutoff.
     filter: FilterHandle,
+    /// The equaliser, flat when the bus has none.
+    eq: BusEqHandle,
     /// An echo, mixed in by the bus's echo amount.
-    echo: DelayHandle,
+    echo: EchoHandle,
     /// A reverb, mixed in by the bus's reverb amount.
     reverb: ReverbHandle,
+    /// The compressor, off when the bus has none.
+    compressor: CompressorHandle,
+    /// The Duck, off when the bus has none.
+    duck: DuckHandle,
+    /// Writes the bus's level for the buses that duck under it.
+    follower: LevelFollowerHandle,
 }
 
 struct BusTrack {
@@ -358,6 +404,10 @@ struct BusTrack {
     heard: bool,
     /// The bus's peak after its volume and Mute or Solo.
     meter: Arc<Peak>,
+    /// The largest reduction its compressor made since the last read, in dB.
+    reduction: Arc<Peak>,
+    /// How far its Duck held it down since the last read, in dB.
+    ducked: Arc<Peak>,
 }
 
 /// How long a bus takes to reach a plain new volume, so it does not click.
@@ -406,27 +456,60 @@ impl BusVolume {
 }
 
 /// The effect settings of one bus.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct BusEffects {
     low_pass: Option<f32>,
     high_pass: Option<f32>,
+    eq: Option<BusEq>,
     reverb: f32,
+    reverb_size: f32,
+    reverb_damping: f32,
     echo: f32,
+    echo_ms: f32,
+    echo_feedback_db: f32,
+    compressor: Option<BusCompressor>,
 }
 
-/// How long after a sound its echo is heard. Fixed: the delay line cannot
-/// change length on a live track.
-const ECHO_TIME: Duration = Duration::from_millis(330);
-/// How much quieter each repeat is than the one before.
-const ECHO_FEEDBACK_DB: f32 = -7.0;
+impl Default for BusEffects {
+    fn default() -> Self {
+        Self {
+            low_pass: None,
+            high_pass: None,
+            eq: None,
+            reverb: 0.0,
+            reverb_size: DEFAULT_REVERB_SIZE,
+            reverb_damping: DEFAULT_REVERB_DAMPING,
+            echo: 0.0,
+            echo_ms: DEFAULT_ECHO_MS,
+            echo_feedback_db: DEFAULT_ECHO_FEEDBACK_DB,
+            compressor: None,
+        }
+    }
+}
 
-/// A bus track with its filters, its echo and its reverb, each unheard
-/// until the bus asks for it.
+/// The reverb's feedback for a Size from 0 to 1. The default Size, 0.5,
+/// gives Kira's own 0.9, so a bus without a Size rings as it always has;
+/// 0 is a small room and 1 a long hall.
+pub(super) fn reverb_feedback(size: f32) -> f32 {
+    if size <= 0.5 {
+        0.9 - (0.5 - size) * 0.8
+    } else {
+        0.9 + (size - 0.5) * 0.16
+    }
+}
+
+fn echo_seconds(ms: f32) -> f64 {
+    f64::from(ms) / 1000.0
+}
+
+/// A bus track with its filters, equaliser, echo, reverb and compressor,
+/// each unheard until the bus asks for it.
 fn bus_track_builder(
     gain: &Arc<LevelControl>,
     monitor: &Arc<LevelControl>,
-    meter: &Arc<Peak>,
+    [meter, reduction, ducked]: [&Arc<Peak>; 3],
     effects: BusEffects,
+    (levels, wiring): (&Arc<DuckLevels>, DuckWiring),
 ) -> (TrackBuilder, BusHandles) {
     let low_pass = effects.low_pass;
     let high_pass = effects.high_pass;
@@ -452,16 +535,38 @@ fn bus_track_builder(
                 Mix::DRY
             }),
     );
-    let echo = builder.add_effect(
-        DelayBuilder::new()
-            .delay_time(ECHO_TIME)
-            .feedback(Decibels(ECHO_FEEDBACK_DB))
-            .mix(Mix(effects.echo)),
+    let eq = builder.add_effect(BusEqBuilder(effects.eq));
+    let echo = builder.add_effect(EchoBuilder {
+        seconds: echo_seconds(effects.echo_ms),
+        feedback: Decibels(effects.echo_feedback_db),
+        mix: Mix(effects.echo),
+    });
+    let reverb = builder.add_effect(
+        ReverbBuilder::new()
+            .feedback(f64::from(reverb_feedback(effects.reverb_size)))
+            .damping(f64::from(effects.reverb_damping))
+            .mix(Mix(effects.reverb)),
     );
-    let reverb = builder.add_effect(ReverbBuilder::new().mix(Mix(effects.reverb)));
+    let compressor = builder.add_effect(CompressorBuilder {
+        compressor: effects.compressor,
+        reduction: Arc::clone(reduction),
+    });
+    // The Duck after the effects, so a reverb or echo tail drops with the
+    // bus and the compressor does not make up what the Duck takes away.
+    let duck = builder.add_effect(DuckBuilder {
+        levels: Arc::clone(levels),
+        settings: wiring.duck,
+        held: Arc::clone(ducked),
+    });
     // After the effects, so the bus volume and its fades scale what they
-    // give; then Mute and Solo, and the meter last.
+    // give. The level other buses duck under is read after the volume and
+    // this bus's own Duck, as it is heard, and before Mute and Solo, which
+    // a built game never has. Then Mute and Solo, and the meter last.
     builder.add_effect(BusGainBuilder(Arc::clone(gain)));
+    let follower = builder.add_effect(LevelFollowerBuilder {
+        levels: Arc::clone(levels),
+        slot: wiring.follower,
+    });
     builder.add_effect(BusGainBuilder(Arc::clone(monitor)));
     builder.add_effect(BusMeterBuilder(Arc::clone(meter)));
     (
@@ -469,8 +574,12 @@ fn bus_track_builder(
         BusHandles {
             high_filter,
             filter,
+            eq,
             echo,
             reverb,
+            compressor,
+            duck,
+            follower,
         },
     )
 }
@@ -482,9 +591,9 @@ impl BusTrack {
         volume: BusVolume,
         effects: BusEffects,
         paused: bool,
-        monitor: (Arc<LevelControl>, bool, Arc<Peak>),
+        monitor: (Arc<LevelControl>, bool, [Arc<Peak>; 3]),
     ) -> Self {
-        let (monitor, heard, meter) = monitor;
+        let (monitor, heard, [meter, reduction, ducked]) = monitor;
         let mut bus = Self {
             track,
             handles,
@@ -495,6 +604,8 @@ impl BusTrack {
             monitor,
             heard,
             meter,
+            reduction,
+            ducked,
         };
         bus.configure(effects, paused);
         bus
@@ -508,9 +619,44 @@ impl BusTrack {
                 .set_mix(Mix(effects.reverb), VOLUME_TWEEN);
             self.effects.reverb = effects.reverb;
         }
+        if self.effects.reverb_size != effects.reverb_size {
+            self.handles.reverb.set_feedback(
+                f64::from(reverb_feedback(effects.reverb_size)),
+                VOLUME_TWEEN,
+            );
+            self.effects.reverb_size = effects.reverb_size;
+        }
+        if self.effects.reverb_damping != effects.reverb_damping {
+            self.handles
+                .reverb
+                .set_damping(f64::from(effects.reverb_damping), VOLUME_TWEEN);
+            self.effects.reverb_damping = effects.reverb_damping;
+        }
         if self.effects.echo != effects.echo {
             self.handles.echo.set_mix(Mix(effects.echo), VOLUME_TWEEN);
             self.effects.echo = effects.echo;
+        }
+        if self.effects.echo_ms != effects.echo_ms {
+            self.handles.echo.set_time(echo_seconds(effects.echo_ms));
+            self.effects.echo_ms = effects.echo_ms;
+        }
+        if self.effects.echo_feedback_db != effects.echo_feedback_db {
+            self.handles
+                .echo
+                .set_feedback(Decibels(effects.echo_feedback_db), VOLUME_TWEEN);
+            self.effects.echo_feedback_db = effects.echo_feedback_db;
+        }
+        if self.effects.eq != effects.eq {
+            self.handles
+                .eq
+                .set(effects.eq.as_ref(), self.effects.eq.is_some(), VOLUME_TWEEN);
+            self.effects.eq = effects.eq;
+        }
+        if self.effects.compressor != effects.compressor {
+            self.handles
+                .compressor
+                .set(effects.compressor.as_ref(), VOLUME_TWEEN);
+            self.effects.compressor = effects.compressor;
         }
         if self.effects.low_pass != low_pass {
             // Fade the filter in and out so a change does not click; a new
@@ -576,41 +722,67 @@ impl BusTrack {
         self.spatial_pages.last_mut()
     }
 
+    /// A voice's spatial path: its own sub-track, panned toward where it
+    /// is. A source with an Occlusion has a low-pass there, after the
+    /// sound and before the panning, and the track's volume lowers it;
+    /// `occlusion` is how muffled it starts. Others have no effect.
     fn play_spatial(
         &mut self,
         listener: &ListenerHandle,
         position: [f32; 3],
         sound: GainedSound,
-    ) -> Option<(SpatialTrackHandle, VoiceHandle)> {
+        occlusion: Option<f32>,
+    ) -> Option<(SpatialTrack, Option<FilterHandle>)> {
+        let mut builder = SpatialTrackBuilder::new()
+            .attenuation_function(None)
+            .sound_capacity(1)
+            .sub_track_capacity(0)
+            .spatialization_strength(1.0);
+        if let Some(occlusion) = occlusion {
+            builder = builder.volume(occlusion_decibels(occlusion));
+        }
+        let filter = occlusion.map(|occlusion| {
+            builder.add_effect(FilterBuilder::new().cutoff(f64::from(occlusion_cutoff(occlusion))))
+        });
         let mut track = self
             .spatial_page()?
-            .add_spatial_sub_track(
-                listener,
-                Vec3::from_array(position),
-                SpatialTrackBuilder::new()
-                    .attenuation_function(None)
-                    .sound_capacity(1)
-                    .sub_track_capacity(0)
-                    .spatialization_strength(1.0),
-            )
+            .add_spatial_sub_track(listener, Vec3::from_array(position), builder)
             .ok()?;
         let handle = track.play(sound).ok()?;
-        Some((track, handle))
+        Some(((track, handle), filter))
     }
 }
 
+/// A bus track's effects. Master's equaliser and compressor are on the
+/// main track, so a source routed to Master has a track without them.
 fn bus_effects(mixer: &AudioMixerState, id: &str) -> BusEffects {
     mixer
         .settings
         .buses
         .iter()
-        .find(|bus| bus.id == id)
+        .find(|bus| bus.id == id && id != MASTER_BUS)
         .map_or_else(BusEffects::default, |bus| BusEffects {
             low_pass: bus.low_pass_hz,
             high_pass: bus.high_pass_hz,
+            eq: bus.eq,
             reverb: bus.reverb,
+            reverb_size: bus.reverb_size,
+            reverb_damping: bus.reverb_damping,
             echo: bus.echo,
+            echo_ms: bus.echo_ms,
+            echo_feedback_db: bus.echo_feedback_db,
+            compressor: bus.compressor,
         })
+}
+
+/// Master's equaliser and compressor.
+fn master_effects(mixer: &AudioMixerState) -> (Option<BusEq>, Option<BusCompressor>) {
+    mixer
+        .settings
+        .buses
+        .iter()
+        .find(|bus| bus.id == MASTER_BUS)
+        .map_or((None, None), |bus| (bus.eq, bus.compressor))
 }
 
 /// A bus's effects with the reverb Audio Reverb Zones give it now.
@@ -645,6 +817,54 @@ fn bus_target(mixer: &AudioMixerState, id: &str) -> (f32, f32, Option<BusFade>) 
     }
 }
 
+/// Where a bus track's follower writes and what its Duck reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct DuckWiring {
+    /// The slot for this bus's level, while another bus ducks under it.
+    follower: Option<u32>,
+    /// This bus's Duck, reading the slot of the bus it ducks under.
+    duck: Option<DuckSettings>,
+}
+
+/// The slot that holds a bus's level, taken the first time it is needed.
+/// With every slot taken, a bus has none and nothing ducks under it.
+fn duck_slot(slots: &mut BTreeMap<String, u32>, id: &str) -> Option<u32> {
+    if let Some(slot) = slots.get(id) {
+        return Some(*slot);
+    }
+    let slot = u32::try_from(slots.len())
+        .ok()
+        .filter(|slot| (*slot as usize) < DUCK_SLOTS)?;
+    slots.insert(id.to_owned(), slot);
+    Some(slot)
+}
+
+/// A bus track's Duck wiring under `mixer`. Master's track never ducks and
+/// is never listened to; a Duck under a bus the mixer does not have is off.
+fn duck_wiring(mixer: &AudioMixerState, slots: &mut BTreeMap<String, u32>, id: &str) -> DuckWiring {
+    if id == MASTER_BUS {
+        return DuckWiring::default();
+    }
+    let buses = &mixer.settings.buses;
+    let listened = buses
+        .iter()
+        .any(|bus| bus.id != id && bus.duck.as_ref().is_some_and(|duck| duck.listen_to == id));
+    let duck = buses
+        .iter()
+        .find(|bus| bus.id == id)
+        .and_then(|bus| bus.duck.as_ref())
+        .filter(|duck| {
+            duck.listen_to != id
+                && duck.listen_to != MASTER_BUS
+                && buses.iter().any(|bus| bus.id == duck.listen_to)
+        });
+    DuckWiring {
+        follower: if listened { duck_slot(slots, id) } else { None },
+        duck: duck
+            .and_then(|duck| Some(DuckSettings::new(duck_slot(slots, &duck.listen_to)?, duck))),
+    }
+}
+
 fn bus_paused(hard_paused: bool, game_paused: bool, bus: &str) -> bool {
     hard_paused || (game_paused && bus != UI_BUS)
 }
@@ -654,6 +874,8 @@ pub(super) struct Device<B: Backend = OutputStream> {
     listener: ListenerHandle,
     pose: Option<AudioPose>,
     frame: Option<Arc<AudioFrame>>,
+    /// The shifts the game worked out from motion, for sources that use them.
+    motion: Option<Arc<AudioMotion>>,
     clips: BTreeMap<String, Arc<StaticSoundData>>,
     voices: Vec<Voice>,
     buses: BTreeMap<String, BusTrack>,
@@ -664,6 +886,12 @@ pub(super) struct Device<B: Backend = OutputStream> {
     muted: bool,
     /// Master's peak, after Master volume and before Mute Audio.
     master_meter: Arc<Peak>,
+    /// Master's equaliser and compressor on the main track, and what they
+    /// were last set to.
+    master_eq: BusEqHandle,
+    master_compressor: CompressorHandle,
+    master_reduction: Arc<Peak>,
+    master_effects: (Option<BusEq>, Option<BusCompressor>),
     /// The editor's Mute and Solo per bus.
     monitor: BusMonitor,
     /// Whether Master has heard the mixer yet.
@@ -674,6 +902,9 @@ pub(super) struct Device<B: Backend = OutputStream> {
     mixer: Arc<AudioMixerState>,
     hard_paused: bool,
     game_paused: bool,
+    /// The levels buses duck under, and the slot each listened bus has.
+    duck_levels: Arc<DuckLevels>,
+    duck_slots: BTreeMap<String, u32>,
 }
 
 impl Device<OutputStream> {
@@ -708,7 +939,15 @@ impl<B: Backend> Device<B> {
         let master = BusVolume::new(1.0, 1.0, None);
         let mute = LevelControl::new(1.0);
         let master_meter = Peak::new();
+        let master_reduction = Peak::new();
         let mut main_track_builder = MainTrackBuilder::new().sound_capacity(0);
+        // Master's equaliser and compressor come before its volume, as a
+        // bus's do.
+        let master_eq = main_track_builder.add_effect(BusEqBuilder(None));
+        let master_compressor = main_track_builder.add_effect(CompressorBuilder {
+            compressor: None,
+            reduction: Arc::clone(&master_reduction),
+        });
         main_track_builder.add_effect(BusGainBuilder(Arc::clone(&master.gain)));
         main_track_builder.add_effect(BusMeterBuilder(Arc::clone(&master_meter)));
         main_track_builder.add_effect(BusGainBuilder(Arc::clone(&mute)));
@@ -727,6 +966,7 @@ impl<B: Backend> Device<B> {
             listener,
             pose: None,
             frame: None,
+            motion: None,
             clips: BTreeMap::new(),
             voices: Vec::with_capacity(MAX_ACTIVE_VOICES),
             buses: BTreeMap::new(),
@@ -734,12 +974,18 @@ impl<B: Backend> Device<B> {
             mute,
             muted: false,
             master_meter,
+            master_eq,
+            master_compressor,
+            master_reduction,
+            master_effects: (None, None),
             monitor: BusMonitor::default(),
             master_heard: false,
             zones: BTreeMap::new(),
             mixer: Arc::default(),
             hard_paused: false,
             game_paused: false,
+            duck_levels: DuckLevels::new(),
+            duck_slots: BTreeMap::new(),
         })
     }
 
@@ -778,6 +1024,16 @@ impl<B: Backend> Device<B> {
             );
             self.mixer = Arc::clone(mixer);
             self.zones = self.zone_reverbs();
+            let (eq, compressor) = master_effects(mixer);
+            if eq != self.master_effects.0 {
+                let was_on = self.master_effects.0.is_some();
+                self.master_eq.set(eq.as_ref(), was_on, VOLUME_TWEEN);
+            }
+            if compressor != self.master_effects.1 {
+                self.master_compressor
+                    .set(compressor.as_ref(), VOLUME_TWEEN);
+            }
+            self.master_effects = (eq, compressor);
         }
         // Master's fade waits while the host holds every bus.
         self.master.gain.hold(hard_paused);
@@ -790,6 +1046,11 @@ impl<B: Backend> Device<B> {
                 zoned_effects(mixer, &self.zones, id),
                 bus_paused(hard_paused, game_paused, id),
             );
+            if changed {
+                let wiring = duck_wiring(mixer, &mut self.duck_slots, id);
+                bus.handles.duck.set(wiring.duck);
+                bus.handles.follower.set(wiring.follower);
+            }
         }
     }
 
@@ -840,6 +1101,40 @@ impl<B: Backend> Device<B> {
         peaks
     }
 
+    /// How far each compressor pulled its bus down since the last read, in
+    /// decibels, by bus ID: Master and each bus with a compressor and a
+    /// track. Reading starts each over.
+    pub(super) fn reductions(&self) -> BTreeMap<String, f32> {
+        let mut reductions: BTreeMap<String, f32> = self
+            .buses
+            .iter()
+            .filter(|(id, bus)| id.as_str() != MASTER_BUS && bus.effects.compressor.is_some())
+            .map(|(id, bus)| (id.clone(), bus.reduction.take()))
+            .collect();
+        let master = self.master_reduction.take();
+        if self.master_effects.1.is_some() {
+            reductions.insert(MASTER_BUS.into(), master);
+        }
+        reductions
+    }
+
+    /// How far each Duck held its bus down since the last read, in
+    /// decibels, by bus ID: each bus with a Duck and a track. Reading starts
+    /// each over.
+    pub(super) fn ducks(&self) -> BTreeMap<String, f32> {
+        self.buses
+            .iter()
+            .filter(|(id, _)| {
+                self.mixer
+                    .settings
+                    .buses
+                    .iter()
+                    .any(|bus| &bus.id == *id && bus.duck.is_some())
+            })
+            .map(|(id, bus)| (id.clone(), bus.ducked.take()))
+            .collect()
+    }
+
     /// Each zoned bus's reverb for the frame and listener now.
     fn zone_reverbs(&self) -> BTreeMap<String, f32> {
         let zones = self.frame.as_deref().map_or(&[][..], |frame| &frame.zones);
@@ -875,7 +1170,16 @@ impl<B: Backend> Device<B> {
         let heard = self.monitor.heard(id);
         let monitor = LevelControl::new(if heard { 1.0 } else { 0.0 });
         let meter = Peak::new();
-        let (builder, handles) = bus_track_builder(&volume.gain, &monitor, &meter, effects);
+        let reduction = Peak::new();
+        let ducked = Peak::new();
+        let wiring = duck_wiring(&self.mixer, &mut self.duck_slots, id);
+        let (builder, handles) = bus_track_builder(
+            &volume.gain,
+            &monitor,
+            [&meter, &reduction, &ducked],
+            effects,
+            (&self.duck_levels, wiring),
+        );
         let Ok(track) = self.manager.add_sub_track(builder) else {
             return false;
         };
@@ -888,7 +1192,7 @@ impl<B: Backend> Device<B> {
                 volume,
                 effects,
                 paused,
-                (monitor, heard, meter),
+                (monitor, heard, [meter, reduction, ducked]),
             ),
         );
         true
@@ -935,11 +1239,19 @@ impl<B: Backend> Device<B> {
                     &voice.request,
                     &voice.gains,
                     &voice.gains.wet,
-                    voice.dry.position(),
+                    (voice.dry.position(), voice.doppler),
                     None,
                 ) {
                     if let Some(bus) = self.buses.get_mut(&voice.request.bus) {
-                        voice.spatial = bus.play_spatial(&self.listener, position, sound);
+                        let motion = source_motion(&voice.request.route, self.motion.as_deref());
+                        let occlusion = motion.occludable.then_some(motion.occlusion);
+                        if let Some((spatial, filter)) =
+                            bus.play_spatial(&self.listener, position, sound, occlusion)
+                        {
+                            voice.spatial = Some(spatial);
+                            voice.filter = filter;
+                            voice.occlusion = motion.occlusion;
+                        }
                     }
                 }
                 if voice.paused {
@@ -951,6 +1263,62 @@ impl<B: Backend> Device<B> {
             voice.refresh(frame, listener);
             true
         });
+    }
+
+    /// The shifts the game worked out from motion this tick. Each source
+    /// voice glides to its new playback rate; a voice of a source the table
+    /// leaves out plays at its own rate.
+    pub(super) fn set_motion(&mut self, motion: Option<&Arc<AudioMotion>>) {
+        let unchanged = match (self.motion.as_ref(), motion) {
+            (None, None) => true,
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+            _ => false,
+        };
+        if unchanged {
+            return;
+        }
+        self.motion = motion.cloned();
+        for voice in &mut self.voices {
+            let shift = source_motion(&voice.request.route, motion.map(AsRef::as_ref));
+            if shift.doppler != voice.doppler {
+                voice.doppler = shift.doppler;
+                let rate = voice.request.rate(shift.doppler);
+                voice.apply(|sound| sound.set_playback_rate(rate, DOPPLER_TWEEN));
+            }
+            if shift.occlusion != voice.occlusion {
+                if let (Some(filter), Some((track, _))) = (&mut voice.filter, &mut voice.spatial) {
+                    voice.occlusion = shift.occlusion;
+                    let cutoff = f64::from(occlusion_cutoff(shift.occlusion));
+                    filter.set_cutoff(cutoff, OCCLUSION_TWEEN);
+                    track.set_volume(occlusion_decibels(shift.occlusion), OCCLUSION_TWEEN);
+                }
+            }
+        }
+    }
+
+    /// Stop every voice except those of the sources in `kept`, which go on
+    /// where they are on their own bus tracks.
+    pub(super) fn keep_sources(&mut self, kept: &BTreeSet<String>) {
+        self.voices.retain_mut(|voice| {
+            let keep = matches!(&voice.request.route, Route::Source(id) if kept.contains(id));
+            if !keep {
+                voice.stop();
+            }
+            keep
+        });
+    }
+
+    /// Each source's voice now: its position in seconds in the clip, and
+    /// whether it is paused. Read after rendering, as the output plays it.
+    pub(super) fn source_positions(&self) -> BTreeMap<String, (f64, bool)> {
+        self.voices
+            .iter()
+            .filter(|voice| voice.dry.state() != PlaybackState::Stopped)
+            .filter_map(|voice| {
+                let id = voice.request.managed.clone()?;
+                Some((id, (voice.dry.position(), voice.paused)))
+            })
+            .collect()
     }
 
     pub(super) fn stop_source(&mut self, id: &str) {
@@ -999,7 +1367,7 @@ impl<B: Backend> Device<B> {
                 voice.refresh(frame.as_deref(), listener);
             }
             if old.pitch != values.pitch {
-                let rate = voice.request.rate();
+                let rate = voice.request.rate(voice.doppler);
                 voice.apply(|sound| sound.set_playback_rate(rate, Tween::default()));
             }
             if old.looping != values.looping {
@@ -1074,20 +1442,27 @@ impl<B: Backend> Device<B> {
         };
         let level = if request.silent { 0.0 } else { request.level() };
         let gains = VoiceGains::new(level, dry, wet);
-        let Ok(dry_sound) = data.sound(&request, &gains, &gains.dry, 0.0, pan) else {
+        let motion = source_motion(&request.route, self.motion.as_deref());
+        let start = (request.start_position, motion.doppler);
+        let Ok(dry_sound) = data.sound(&request, &gains, &gains.dry, start, pan) else {
             return OutputStatus::Unavailable;
         };
-        let mut spatial = if spatial_enabled(&request.route, self.frame.as_deref()) {
-            let Ok(wet_sound) = data.sound(&request, &gains, &gains.wet, 0.0, None) else {
+        let spatial = if spatial_enabled(&request.route, self.frame.as_deref()) {
+            let Ok(wet_sound) = data.sound(&request, &gains, &gains.wet, start, None) else {
                 return OutputStatus::Unavailable;
             };
-            let Some(voice) = bus.play_spatial(&self.listener, position, wet_sound) else {
+            let occlusion = motion.occludable.then_some(motion.occlusion);
+            let Some(voice) = bus.play_spatial(&self.listener, position, wet_sound, occlusion)
+            else {
                 return OutputStatus::VoiceLimit;
             };
             Some(voice)
         } else {
             None
         };
+        let (spatial, filter) =
+            spatial.map_or((None, None), |(spatial, filter)| (Some(spatial), filter));
+        let mut spatial = spatial;
         let dry_handle = match bus.track.play(dry_sound) {
             Ok(handle) => handle,
             Err(error) => {
@@ -1111,10 +1486,31 @@ impl<B: Backend> Device<B> {
             gain: request.level() * (wet + dry),
             gains,
             paused: false,
+            doppler: motion.doppler,
+            occlusion: if filter.is_some() {
+                motion.occlusion
+            } else {
+                0.0
+            },
+            filter,
             request,
         });
         OutputStatus::Ready
     }
+}
+
+/// What the game worked out from motion for a source's voice; none for a
+/// one-shot cue or a source the table leaves out.
+fn source_motion(route: &Route, motion: Option<&AudioMotion>) -> SourceMotion {
+    match (route, motion) {
+        (Route::Source(id), Some(motion)) => motion.sources.get(id).copied().unwrap_or_default(),
+        _ => SourceMotion::default(),
+    }
+}
+
+/// How far `occlusion`, 0 to 1, lowers a spatial path.
+fn occlusion_decibels(occlusion: f32) -> Decibels {
+    Decibels(OCCLUSION_DECIBELS * occlusion.clamp(0.0, 1.0))
 }
 
 fn spatial_enabled(route: &Route, frame: Option<&AudioFrame>) -> bool {
@@ -1247,6 +1643,7 @@ mod tests {
             },
             variation: Variation::NONE,
             silent: false,
+            start_position: 0.0,
         }
     }
 
@@ -1744,6 +2141,7 @@ mod tests {
                             },
                             variation: Variation::NONE,
                             silent: false,
+                            start_position: 0.0,
                         }
                     ),
                     OutputStatus::Ready
@@ -1846,6 +2244,7 @@ mod tests {
                     },
                     variation: Variation::NONE,
                     silent: false,
+                    start_position: 0.0,
                 }
             ),
             OutputStatus::Ready
@@ -1892,6 +2291,7 @@ mod tests {
                     },
                     variation: Variation::NONE,
                     silent: false,
+                    start_position: 0.0,
                 },
             )
         };
@@ -1928,4 +2328,17 @@ mod tests {
     mod mute;
 
     mod meter;
+
+    mod start;
+
+    mod effects;
+
+    mod duck;
+
+    mod carry;
+
+    mod language;
+
+    mod motion;
+    mod occlusion;
 }

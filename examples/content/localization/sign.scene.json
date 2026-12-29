@@ -1,0 +1,633 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "localization-sign",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Main Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            2.2,
+            9.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 40.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.436332,
+            -0.436332,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 0.85,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "sign",
+        "name": "Shop Sign",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            3.3,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sign-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "localization-sign",
+            "size": [
+              3.6,
+              1.8
+            ]
+          }
+        ]
+      },
+      {
+        "id": "greeting",
+        "name": "Greeting",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "greeting-source",
+            "enabled": true,
+            "type": "audio_source",
+            "clip": "localization-greeting",
+            "volume": 0.6
+          }
+        ]
+      },
+      {
+        "id": "menu",
+        "name": "Menu",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "menu-canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "sort_order": 0,
+            "reference_height": 1080.0
+          }
+        ]
+      },
+      {
+        "id": "opened",
+        "name": "Opened Label",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "opened-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -300.0,
+              -55.0
+            ],
+            "offset_max": [
+              300.0,
+              -20.0
+            ]
+          },
+          {
+            "id": "opened-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Opened",
+            "key": "sign.opened",
+            "font_size": 24.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "price",
+        "name": "Price Label",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "price-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -300.0,
+              -95.0
+            ],
+            "offset_max": [
+              300.0,
+              -60.0
+            ]
+          },
+          {
+            "id": "price-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Entry",
+            "key": "sign.price",
+            "font_size": 24.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "play-greeting",
+        "name": "Play Greeting",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "play-greeting-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -170.0,
+              -165.0
+            ],
+            "offset_max": [
+              170.0,
+              -120.0
+            ]
+          },
+          {
+            "id": "play-greeting-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.2,
+              0.24,
+              0.3,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "play-greeting-button",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true
+          },
+          {
+            "id": "play-greeting-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "play-greeting",
+              "source_id": "localization-greet-script",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "play-greeting-label",
+        "name": "Play Greeting Label",
+        "enabled": true,
+        "parent": "play-greeting",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "play-greeting-label-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              1.0,
+              1.0
+            ],
+            "offset_min": [
+              0.0,
+              0.0
+            ],
+            "offset_max": [
+              0.0,
+              0.0
+            ]
+          },
+          {
+            "id": "play-greeting-label-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Play the greeting",
+            "key": "sign.greeting",
+            "font_size": 22.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "french",
+        "name": "French",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "french-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -70.0,
+              -222.0
+            ],
+            "offset_max": [
+              -46.0,
+              -198.0
+            ]
+          },
+          {
+            "id": "french-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "french-toggle",
+            "enabled": true,
+            "type": "ui_toggle",
+            "interactable": true,
+            "is_on": false,
+            "group": "",
+            "check_color": [
+              0.12,
+              0.12,
+              0.14,
+              1.0
+            ],
+            "normal": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "highlighted": [
+              0.9607843,
+              0.9607843,
+              0.9607843,
+              1.0
+            ],
+            "pressed": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              1.0
+            ],
+            "disabled": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              0.5019608
+            ]
+          },
+          {
+            "id": "french-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "french",
+              "source_id": "localization-sign-script",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "french-label",
+        "name": "French Label",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "french-label-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -36.0,
+              -226.0
+            ],
+            "offset_max": [
+              124.0,
+              -194.0
+            ]
+          },
+          {
+            "id": "french-label-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "French",
+            "key": "menu.french",
+            "font_size": 22.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "left",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.06,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.08
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

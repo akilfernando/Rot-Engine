@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import shutil
@@ -6,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ui_drive
@@ -21,10 +23,29 @@ class EditorEnvironmentTests(unittest.TestCase):
             editor.port = 1
             env = editor.launch_env()
             self.assertEqual(env["ROT_EDITOR_MUTE_AUDIO"], "1")
+            self.assertEqual(env["ROT_EDITOR_HEADLESS_PLAYERS"], "1")
             self.assertEqual(env["ROT_EDITOR_STATE"], str(editor.run / "state/editor.json"))
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "uses Linux process executable identity")
+class CaptureTests(unittest.TestCase):
+    def test_labels_outside_the_windows_code_page_are_saved(self):
+        # Windows' default encoding cannot hold every label the editor shows.
+        editor = ui_drive.Editor.__new__(ui_drive.Editor)
+        editor.nodes = lambda: [(1, "button", "Assets \u2192 Lights", None, [])]
+        write_text = Path.write_text
+
+        def windows_default(path, text, encoding=None, **options):
+            return write_text(path, text, encoding=encoding or "cp1252", **options)
+
+        with tempfile.TemporaryDirectory() as folder:
+            editor.out = Path(folder)
+            with mock.patch.object(Path, "write_text", windows_default):
+                editor.dump_labels("failure")
+            saved = json.loads((editor.out / "failure-labels.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved[0]["label"], "Assets \u2192 Lights")
+
+
 class EditorCleanupTests(unittest.TestCase):
     def test_cleanup_after_executable_replacement_only_stops_original(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -4,15 +4,27 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
+use rot_scene::component_edit::CarriedAssets;
 use rot_scene::component_scene::{
     CameraView, Component, ComponentScene, ObjectHierarchy, ObjectNode, RuntimePrefabInstance,
 };
 use rot_scene::{PropertyValue, Transform};
 
+use crate::component_changes::{ComponentChanges, ADDED_PREFIX};
+
 /// Separate limits for queued and committed runtime objects plus components.
 /// Authored population is outside this budget. Static templates stay bounded
 /// even when Lua can issue many native calls under its instruction limit.
 pub(super) const MAX_RUNTIME_ROWS: usize = 100_000;
+
+/// What a spawned root was made from, so a save can spawn it again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum SpawnOrigin {
+    /// `host.spawn` of a prefab (or a scene part), by asset key.
+    Prefab(Arc<str>),
+    /// `host.spawn` of an authored template object, by its ID.
+    Template(String),
+}
 
 #[derive(Debug)]
 pub(super) struct ObjectSession {
@@ -22,6 +34,13 @@ pub(super) struct ObjectSession {
     next_id: Cell<u64>,
     children: OnceCell<Vec<Vec<usize>>>,
     reserved: OnceCell<HashSet<String>>,
+    /// Roots `host.spawn` queued this session, by object ID. A root a
+    /// failed tick queued stays listed; its ID is never used again.
+    spawned: RefCell<HashMap<String, SpawnOrigin>>,
+    /// The assets an added component can name, found on first use.
+    carried: OnceCell<CarriedAssets>,
+    /// The meshes Play holds, to tell whether one can take a texture.
+    pub(super) meshes: crate::CollisionMeshes,
 }
 
 impl ObjectSession {
@@ -39,7 +58,99 @@ impl ObjectSession {
             next_id: Cell::new(1),
             children: OnceCell::new(),
             reserved: OnceCell::new(),
+            spawned: RefCell::default(),
+            carried: OnceCell::new(),
+            meshes: Default::default(),
         }
+    }
+
+    pub(super) fn with_meshes(self, meshes: crate::CollisionMeshes) -> Self {
+        Self { meshes, ..self }
+    }
+
+    pub(super) fn carried_assets(&self) -> &CarriedAssets {
+        self.carried
+            .get_or_init(|| CarriedAssets::of(&self.authored.borrow()))
+    }
+
+    /// An ID for a component a script adds: no authored, spawned or earlier
+    /// added component has it.
+    pub(super) fn next_added_id(&self) -> Result<String, String> {
+        loop {
+            let nonce = self.next_id.get();
+            self.next_id
+                .set(nonce.checked_add(1).ok_or("runtime object IDs exhausted")?);
+            let id = format!("{ADDED_PREFIX}{nonce}");
+            if !self.reserve_ids().contains(&id) {
+                return Ok(id);
+            }
+        }
+    }
+
+    /// Objects and components in `scene` that scripts made, which
+    /// [`MAX_RUNTIME_ROWS`] limits.
+    pub(super) fn runtime_rows(&self, scene: &ComponentScene) -> usize {
+        scene
+            .objects
+            .iter()
+            .map(|object| self.object_runtime_rows(object))
+            .sum()
+    }
+
+    /// Whether the scene Play started with gave `object` this component.
+    pub(super) fn is_authored(&self, object: &str, component: &str) -> bool {
+        self.authored_indices.get(object).is_some_and(|&index| {
+            self.authored.borrow().objects[index]
+                .components
+                .iter()
+                .any(|authored| authored.id == component)
+        })
+    }
+
+    fn object_runtime_rows(&self, object: &ObjectNode) -> usize {
+        if self.authored_indices.contains_key(&object.id) {
+            object
+                .components
+                .iter()
+                .filter(|component| component.id.starts_with(ADDED_PREFIX))
+                .count()
+        } else {
+            1 + object.components.len()
+        }
+    }
+
+    /// What the spawned root `id` was made from; `None` for authored
+    /// objects, parts below a spawned root and `host.net.spawn` objects.
+    pub(super) fn spawn_origin(&self, id: &str) -> Option<SpawnOrigin> {
+        self.spawned.borrow().get(id).cloned()
+    }
+
+    /// Forget spawned roots that left the scene.
+    pub(super) fn forget_spawns<'a>(&self, ids: impl Iterator<Item = &'a str>) {
+        let mut spawned = self.spawned.borrow_mut();
+        if spawned.is_empty() {
+            return;
+        }
+        for id in ids {
+            spawned.remove(id);
+        }
+    }
+
+    /// IDs of the authored objects with `tag`, in scene order, whether or
+    /// not they are still in the scene.
+    pub(super) fn authored_with_tag(&self, tag: &str) -> Vec<String> {
+        self.authored
+            .borrow()
+            .objects
+            .iter()
+            .filter(|object| object.tags.iter().any(|value| value == tag))
+            .map(|object| object.id.clone())
+            .collect()
+    }
+
+    /// Whether this session can spawn the prefab or scene part `asset`.
+    pub(super) fn has_runtime_prefab(&self, asset: &str) -> bool {
+        self.authored.borrow().runtime_prefabs.contains_key(asset)
     }
 
     /// The script session and slots a population rebuild carries over. A
@@ -67,7 +178,19 @@ impl ObjectSession {
         let authored = Arc::make_mut(&mut authored);
         for object in &scene.objects {
             if let Some(&index) = self.authored_indices.get(&object.id) {
-                authored.objects[index].clone_from(object);
+                // A template keeps the components it was authored with,
+                // whatever scripts added to or removed from this object.
+                let template = &mut authored.objects[index];
+                let mut components = std::mem::take(&mut template.components);
+                for component in &mut components {
+                    if let Some(live) = object.components.iter().find(|c| c.id == component.id) {
+                        component.clone_from(live);
+                    }
+                }
+                *template = ObjectNode {
+                    components,
+                    ..object.clone()
+                };
             }
         }
     }
@@ -107,9 +230,16 @@ impl ObjectSession {
             self.next_id
                 .set(nonce.checked_add(1).ok_or("runtime object IDs exhausted")?);
             let root = format!("rot-prefab-{nonce}");
+            // Without scripts a new session counts from the start again.
+            if self.reserve_ids().contains(&root) {
+                continue;
+            }
             if let Some(instance) =
                 self.instantiate(asset, &root, pose.clone(), parent, remaining)?
             {
+                self.spawned
+                    .borrow_mut()
+                    .insert(root, SpawnOrigin::Prefab(asset.into()));
                 return Ok(instance);
             }
         }
@@ -198,6 +328,9 @@ impl ObjectSession {
                     Component::Animator { .. } => "Animator",
                     Component::Joint { .. } => "Joint",
                     Component::TwoBoneIk(_) => "TwoBoneIk",
+                    Component::LookAt(_) => "LookAt",
+                    Component::CameraArea(_) => "CameraArea",
+                    Component::TargetGroup(_) => "TargetGroup",
                     Component::Vehicle(_) => "Vehicle",
                     Component::CharacterController { .. } => "CharacterController",
                     Component::MeshRenderer { .. }
@@ -236,8 +369,13 @@ impl ObjectSession {
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)
                     | Component::LightProbe(_)
+                    | Component::LightProbeVolume(_)
                     | Component::Tilemap(_)
                     | Component::Water(_)
+                    | Component::ForceVolume(_)
+                    | Component::Breakable(_)
+                    | Component::Path(_)
+                    | Component::PathMesh(_)
                     | Component::Decal(_) => continue,
                 };
                 return Err(format!(
@@ -285,6 +423,10 @@ impl ObjectSession {
             assigned.insert(index, object.id.clone());
             objects.push(object);
         }
+        self.spawned.borrow_mut().insert(
+            objects[0].id.clone(),
+            SpawnOrigin::Template(authored.objects[template].id.clone()),
+        );
         for object in &mut objects {
             for component in &mut object.components {
                 let ids: Box<dyn Iterator<Item = &mut String>> = match &mut component.kind {
@@ -292,6 +434,10 @@ impl ObjectSession {
                     // A spawned rocket bursts into its own copy of the burst.
                     Component::ParticleSystem(system) => {
                         Box::new(system.sub_emitters.iter_mut().map(|sub| &mut sub.target))
+                    }
+                    // A spawned bar follows its own copy of the character.
+                    Component::UiRect(rect) => {
+                        Box::new(rect.follow.iter_mut().map(|follow| &mut follow.object))
                     }
                     _ => continue,
                 };
@@ -319,6 +465,7 @@ pub(super) struct TopologyEdits {
     destroyed: HashSet<String>,
     attributed: usize,
     queued_rows: usize,
+    pub(super) changes: ComponentChanges,
 }
 
 pub(super) struct Population {
@@ -326,11 +473,21 @@ pub(super) struct Population {
     pub(super) local: Vec<Transform>,
     /// The originating callback for each appended subtree, in scene order.
     pub(super) origins: Vec<(Range<usize>, String)>,
+    /// The script whose component changes these are; empty without any.
+    pub(super) changed_by: String,
 }
 
 impl TopologyEdits {
     pub(super) fn is_empty(&self) -> bool {
-        self.spawns.is_empty() && self.destroyed.is_empty()
+        self.spawns.is_empty() && self.destroyed.is_empty() && self.changes.is_empty()
+    }
+
+    /// A part of an object spawned this tick.
+    pub(super) fn pending_object(&self, id: &str) -> Option<&ObjectNode> {
+        self.spawns
+            .iter()
+            .flat_map(|spawn| &spawn.objects)
+            .find(|object| object.id == id)
     }
 
     pub(super) fn is_pending(&self, id: &str) -> bool {
@@ -338,7 +495,7 @@ impl TopologyEdits {
     }
 
     pub(super) fn remaining_queue_rows(&self) -> usize {
-        MAX_RUNTIME_ROWS - self.queued_rows
+        MAX_RUNTIME_ROWS.saturating_sub(self.queued_rows + self.changes.rows())
     }
 
     pub(super) fn spawn(&mut self, objects: Vec<ObjectNode>) {
@@ -412,6 +569,15 @@ impl TopologyEdits {
         }
         let removed = self.removed_indices(scene, hierarchy, object_indices);
         let removed_count = removed.iter().filter(|&&removed| removed).count();
+        if removed_count > 0 {
+            session.forget_spawns(
+                removed
+                    .iter()
+                    .zip(&scene.objects)
+                    .filter(|(removed, _)| **removed)
+                    .map(|(_, object)| object.id.as_str()),
+            );
+        }
         let mut accepted_roots = HashSet::new();
         let mut additions = Vec::new();
         let mut origins = Vec::new();
@@ -420,12 +586,10 @@ impl TopologyEdits {
             .objects
             .iter()
             .enumerate()
-            .filter(|(index, object)| {
-                session.template_index(&object.id).is_none()
-                    && !removed.get(*index).copied().unwrap_or(false)
-            })
-            .map(|(_, object)| 1 + object.components.len())
+            .filter(|(index, _)| !removed.get(*index).copied().unwrap_or(false))
+            .map(|(_, object)| session.object_runtime_rows(object))
             .sum::<usize>();
+        let changes = self.changes;
         for Spawn {
             objects,
             binding,
@@ -462,7 +626,14 @@ impl TopologyEdits {
                 prefabs.push(prefab);
             }
         }
-        if removed_count == 0 && additions.is_empty() {
+        live_rows += changes.rows();
+        if !changes.is_empty() && live_rows > MAX_RUNTIME_ROWS {
+            return Err((
+                changes.binding,
+                format!("runtime population permits at most {MAX_RUNTIME_ROWS} spawned objects and components combined"),
+            ));
+        }
+        if removed_count == 0 && additions.is_empty() && changes.is_empty() {
             return Ok(None);
         }
 
@@ -487,10 +658,16 @@ impl TopologyEdits {
         if removed_count > 0 {
             sever_destroyed_references(&mut scene);
         }
+        // Prefab links are editing metadata, unpacked when their objects
+        // change.
+        scene.unpack_changed_prefabs();
+        let changed_by = changes.binding.clone();
+        changes.apply(&mut scene);
         Ok(Some(Population {
             scene,
             local: kept,
             origins,
+            changed_by,
         }))
     }
 }
@@ -501,13 +678,13 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
         .iter()
         .map(|object| object.id.clone())
         .collect();
-    // Prefab links are editing metadata. Unpack a link when any of its parts is removed.
-    scene.prefabs.retain(|_, instance| {
-        instance
-            .parts
-            .values()
-            .all(|part| live.contains(&part.object))
-    });
+    let components = || scene.objects.iter().flat_map(|object| &object.components);
+    let live_components: HashSet<_> =
+        if components().any(|component| matches!(component.kind, Component::Timeline(_))) {
+            components().map(|component| component.id.clone()).collect()
+        } else {
+            HashSet::new()
+        };
     let mut gameplay_camera_present = scene.gameplay_camera.is_none();
     for object in &mut scene.objects {
         object.components.retain_mut(|component| {
@@ -527,10 +704,16 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::AiController(_)
                 | Component::BehaviorTree(_)
                 | Component::NetSync(_)
-                | Component::Timeline(_)
                 | Component::UiLayout(_)
                     | Component::UiImage(_)
                     | Component::Tilemap(_) => {}
+                // Tracks and moments that name what was destroyed are over.
+                Component::Timeline(timeline) => {
+                    timeline.drop_references(
+                        |id| !live.contains(id),
+                        |id| !live_components.contains(id),
+                    );
+                }
                 Component::Camera { view, .. } => {
                     if view.followed_target().is_some_and(|id| !live.contains(id)) {
                         return false;
@@ -541,6 +724,15 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                         if lens.look_at().is_some_and(|look| !live.contains(&look.target)) {
                             *lens.look_at_mut() = None;
                         }
+                    }
+                    // A destroyed follow target leaves the view where it
+                    // last was (see runtime_follow_2d.rs).
+                    if view.follow_2d_target().is_some_and(|id| !live.contains(id)) {
+                        view.clear_follow_2d();
+                    }
+                    // A destroyed box frees the camera.
+                    if view.confine_object().is_some_and(|id| !live.contains(id)) {
+                        *view.confine_mut() = None;
                     }
                     gameplay_camera_present |= scene.gameplay_camera.as_deref() == Some(component.id.as_str());
                 }
@@ -554,12 +746,25 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                         return false;
                     }
                 }
+                // A destroyed target leaves the area holding nothing.
+                Component::CameraArea(area) => {
+                    if area.target.as_ref().is_some_and(|id| !live.contains(id)) {
+                        area.target = None;
+                    }
+                }
                 Component::TwoBoneIk(ik) => {
                     // A destroyed target or pole leaves the chain as animated.
-                    for id in [&mut ik.target, &mut ik.pole] {
+                    let hips = ik.stick_to_ground.as_mut().map(|ground| &mut ground.hips);
+                    for id in [&mut ik.target, &mut ik.pole].into_iter().chain(hips) {
                         if id.as_ref().is_some_and(|id| !live.contains(id)) {
                             *id = None;
                         }
+                    }
+                }
+                // A destroyed target leaves the bone as animated.
+                Component::LookAt(look) => {
+                    if look.target.as_ref().is_some_and(|id| !live.contains(id)) {
+                        look.target = None;
                     }
                 }
                 Component::Vehicle(vehicle) => {
@@ -608,7 +813,14 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::SpriteRenderer(_)
                 | Component::ReflectionProbe(_)
                 | Component::LightProbe(_)
+                | Component::LightProbeVolume(_)
                     | Component::Water(_)
+                    | Component::ForceVolume(_)
+                    | Component::Breakable(_)
+                | Component::Path(_)
+                | Component::PathMesh(_)
+                // The runtime list leaves out a destroyed member by itself.
+                | Component::TargetGroup(_)
                 | Component::Decal(_)
                 | Component::CharacterController { .. } => {}
             }
@@ -617,5 +829,25 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
     }
     if !gameplay_camera_present {
         scene.gameplay_camera = None;
+    }
+    // A Camera Area whose camera was destroyed with its object shows
+    // nothing more.
+    let cameras: HashSet<_> = scene
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .filter(|component| matches!(component.kind, Component::Camera { .. }))
+        .map(|component| component.id.clone())
+        .collect();
+    for component in scene
+        .objects
+        .iter_mut()
+        .flat_map(|object| &mut object.components)
+    {
+        if let Component::CameraArea(area) = &mut component.kind {
+            if area.camera.as_ref().is_some_and(|id| !cameras.contains(id)) {
+                area.camera = None;
+            }
+        }
     }
 }

@@ -5,6 +5,21 @@ Cursor and others) read and change the scene open in the Rot Engine editor.
 The creator sees every change as it happens, and AI changes share the
 editor's Undo history.
 
+## Agree on a game brief in the docked Agent
+
+For an underspecified creation request, inspect the scene and call
+`agent_brief_request` through `rot_tools` before editing. Pass
+`expected_session_token`, `expected_revision` and three arrays of two
+to four distinct, single-line strings. Put the recommended options first
+in `mechanics` and `presentation`. Order `milestones` from one playable
+deliverable to a broader prototype and the complete game.
+
+On `awaiting_answers`, end the turn. Rot blocks further writes from that
+turn. Choosing Start sends the original `request` and the creator's
+`brief` with scope, scope notes, chosen mechanics, presentation and
+milestones to the next docked turn. Begin with the first milestone.
+External clients use their own question UI. Clear, bounded edits skip the card.
+
 ## Connecting
 
 In the editor, Window → AI Connection… → Connect an AI App… registers
@@ -565,6 +580,9 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   The `frame` field is `null` when there are no recorded frames.
   The read leaves recording and frame selection as they are. These
   measurements are for the whole editor.
+  Once the creator takes or opens a memory snapshot in the Memory tab,
+  the reply adds `memory`: the snapshot's totals by kind in bytes.
+  Pass `{"memory_rows":20}` (1 to 100) to also list its largest rows.
 - `scene_undo` and `scene_redo` use the shared Undo history.
 - Scene edits stay unsaved until **File → Save**. On Linux, apps with
   permission to save can read the guards with `scene_persistence_inspect`
@@ -591,7 +609,8 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   Each map returns up to 256 entries, with every selected root included in
   the object map. Inspect the copied roots for more. Assets and materials are
   shared, references within the copied selection are remapped, and the active
-  Camera stays assigned. Linked prefab selections are refused. The legacy
+  Camera stays assigned. A prefab instance's root is refused: place another.
+  A copy of an object inside an instance is a child added to it. The legacy
   `object_id`, `new_object_id`, and `name` arguments still copy one legacy object.
 
 - To unpack one v23 prefab instance, call `scene_components_inspect` on

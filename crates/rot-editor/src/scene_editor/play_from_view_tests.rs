@@ -46,6 +46,7 @@ fn cube(id: &str) -> ComponentInstance {
             tint: [1.0; 4],
             material: None,
             lod_levels: Vec::new(),
+            cross_fade: false,
             cast_shadows: Default::default(),
             is_static: false,
         },
@@ -101,6 +102,7 @@ fn camera(view: CameraView) -> ObjectNode {
                 priority: 0,
                 output: None,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         }],
     )
@@ -113,6 +115,7 @@ fn orbit(anchor: PlayerAnchor) -> CameraView {
         pitch: 0.3,
         distance: 6.0,
         vertical_fov_degrees: 50.0,
+        confine: None,
     })
 }
 

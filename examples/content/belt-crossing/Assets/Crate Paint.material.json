@@ -1,0 +1,271 @@
+{
+  "format": "rot-material",
+  "format_version": 1,
+  "material": {
+    "name": "Crate Paint",
+    "tint": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "filter": "linear",
+    "address": "repeat",
+    "response": {
+      "type": "dielectric",
+      "roughness": 0.7
+    },
+    "material_graph": {
+      "nodes": [
+        {
+          "id": "still",
+          "position": [
+            0.0,
+            0.0
+          ],
+          "kind": {
+            "type": "float",
+            "value": 0.0
+          }
+        },
+        {
+          "id": "stripes",
+          "position": [
+            210.0,
+            0.0
+          ],
+          "kind": {
+            "type": "function",
+            "function": "matfn-belt-crossing-stripe-mask",
+            "inputs": {
+              "Speed": "still"
+            },
+            "digest": "b6b260b9bb18508e211053041cd823e1362584a836e1e27603045b73f4156efb",
+            "body": {
+              "inputs": [
+                {
+                  "name": "Speed",
+                  "type": "float"
+                }
+              ],
+              "nodes": [
+                {
+                  "id": "speed",
+                  "position": [
+                    0.0,
+                    120.0
+                  ],
+                  "kind": {
+                    "type": "function_input",
+                    "name": "Speed",
+                    "value_type": "float"
+                  }
+                },
+                {
+                  "id": "phase",
+                  "position": [
+                    210.0,
+                    120.0
+                  ],
+                  "kind": {
+                    "type": "function",
+                    "function": "matfn-belt-crossing-belt-scroll",
+                    "inputs": {
+                      "Speed": "speed"
+                    },
+                    "digest": "0d5fd83d9aa904044b8c618296507efe814f431dafefcae197dca6085051acb6",
+                    "body": {
+                      "inputs": [
+                        {
+                          "name": "Speed",
+                          "type": "float"
+                        }
+                      ],
+                      "nodes": [
+                        {
+                          "id": "uv",
+                          "position": [
+                            0.0,
+                            0.0
+                          ],
+                          "kind": {
+                            "type": "uv_u"
+                          }
+                        },
+                        {
+                          "id": "bands",
+                          "position": [
+                            0.0,
+                            100.0
+                          ],
+                          "kind": {
+                            "type": "float",
+                            "value": 4.0
+                          }
+                        },
+                        {
+                          "id": "clock",
+                          "position": [
+                            0.0,
+                            240.0
+                          ],
+                          "kind": {
+                            "type": "time"
+                          }
+                        },
+                        {
+                          "id": "speed",
+                          "position": [
+                            0.0,
+                            340.0
+                          ],
+                          "kind": {
+                            "type": "function_input",
+                            "name": "Speed",
+                            "value_type": "float"
+                          }
+                        },
+                        {
+                          "id": "repeat",
+                          "position": [
+                            210.0,
+                            0.0
+                          ],
+                          "kind": {
+                            "type": "multiply",
+                            "a": "uv",
+                            "b": "bands"
+                          }
+                        },
+                        {
+                          "id": "scroll",
+                          "position": [
+                            210.0,
+                            240.0
+                          ],
+                          "kind": {
+                            "type": "multiply",
+                            "a": "clock",
+                            "b": "speed"
+                          }
+                        },
+                        {
+                          "id": "phase",
+                          "position": [
+                            420.0,
+                            110.0
+                          ],
+                          "kind": {
+                            "type": "add",
+                            "a": "repeat",
+                            "b": "scroll"
+                          }
+                        }
+                      ],
+                      "output": {
+                        "type": "float",
+                        "source": "phase"
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "wrap",
+                  "position": [
+                    420.0,
+                    120.0
+                  ],
+                  "kind": {
+                    "type": "fract",
+                    "value": "phase"
+                  }
+                },
+                {
+                  "id": "edge",
+                  "position": [
+                    420.0,
+                    0.0
+                  ],
+                  "kind": {
+                    "type": "float",
+                    "value": 0.5
+                  }
+                },
+                {
+                  "id": "mask",
+                  "position": [
+                    630.0,
+                    60.0
+                  ],
+                  "kind": {
+                    "type": "step",
+                    "edge": "edge",
+                    "value": "wrap"
+                  }
+                }
+              ],
+              "output": {
+                "type": "float",
+                "source": "mask"
+              }
+            }
+          }
+        },
+        {
+          "id": "paint",
+          "position": [
+            210.0,
+            160.0
+          ],
+          "kind": {
+            "type": "color",
+            "value": [
+              0.6,
+              0.6,
+              0.6
+            ],
+            "parameter": "paint"
+          }
+        },
+        {
+          "id": "band",
+          "position": [
+            210.0,
+            300.0
+          ],
+          "kind": {
+            "type": "color",
+            "value": [
+              0.09,
+              0.09,
+              0.1
+            ]
+          }
+        },
+        {
+          "id": "coat",
+          "position": [
+            450.0,
+            140.0
+          ],
+          "kind": {
+            "type": "mix",
+            "a": "paint",
+            "b": "band",
+            "weight": "stripes"
+          }
+        },
+        {
+          "id": "surface",
+          "position": [
+            680.0,
+            140.0
+          ],
+          "kind": {
+            "type": "output",
+            "color": "coat"
+          }
+        }
+      ]
+    }
+  }
+}

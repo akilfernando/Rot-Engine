@@ -1,9 +1,10 @@
 //! Root motion: the ground travel a clip's root bone carries, taken out of the
 //! bone and handed to the object that carries the character.
 //!
-//! Only travel on the ground plane counts: the root's X and Z in its parent's
-//! space and its turn about that parent's Y axis. Height and the root's other
-//! rotation stay on the bone.
+//! Travel on the ground plane always counts: the root's X and Z in its
+//! parent's space and its turn about that parent's Y axis. Its height counts
+//! too when Root Motion's Include Height is on. The root's other rotation
+//! stays on the bone.
 use crate::{Clip, ClipProperty, SceneError, Transform};
 use glam::{DQuat, EulerRot};
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,10 @@ pub struct RootMotion {
     /// one of its parents (the one with the Character Controller).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    /// Include Height: the root's rise and fall move the target too, and
+    /// the bone holds its starting height.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_height: bool,
 }
 
 impl RootMotion {
@@ -151,8 +156,12 @@ pub struct RootClip {
     rotation: Option<usize>,
     /// The bone's authored values, for a channel the clip does not key.
     authored: Planar,
+    /// The bone's authored height, for a clip that does not key translation.
+    authored_height: f64,
     start: Planar,
     end: Planar,
+    start_height: f64,
+    end_height: f64,
     duration: f64,
 }
 
@@ -167,13 +176,27 @@ impl RootClip {
             translation: find(ClipProperty::Translation),
             rotation: find(ClipProperty::Rotation),
             authored: Planar::of(authored),
+            authored_height: f64::from(authored.translation[1]),
             start: Planar::IDENTITY,
             end: Planar::IDENTITY,
+            start_height: 0.0,
+            end_height: 0.0,
             duration: f64::from(clip.duration()),
         };
-        root.start = root.at(clip, 0.0);
-        root.end = root.at(clip, clip.duration());
+        (root.start, root.start_height) = root.sample(clip, 0.0);
+        (root.end, root.end_height) = root.sample(clip, clip.duration());
         root
+    }
+
+    /// Whether the clip keys the root's translation, which carries its
+    /// travel and height.
+    pub fn keys_translation(&self) -> bool {
+        self.translation.is_some()
+    }
+
+    /// Whether the clip keys the root's rotation, which carries its turn.
+    pub fn keys_rotation(&self) -> bool {
+        self.rotation.is_some()
     }
 
     /// Whether the clip keys the root's travel or turn at all.
@@ -183,16 +206,22 @@ impl RootClip {
 
     /// The root's ground-plane frame at clip-local `time`.
     pub fn at(&self, clip: &Clip, time: f32) -> Planar {
-        let mut out = self.authored;
+        self.sample(clip, time).0
+    }
+
+    /// The root's ground-plane frame and height at clip-local `time`.
+    fn sample(&self, clip: &Clip, time: f32) -> (Planar, f64) {
+        let (mut out, mut height) = (self.authored, self.authored_height);
         if let Some(track) = self.translation {
             let value = clip.tracks()[track].sample(time);
             out.x = value[0];
+            height = value[1];
             out.z = value[2];
         }
         if let Some(track) = self.rotation {
             out.yaw = yaw_of(DQuat::from_array(clip.tracks()[track].sample(time)).normalize());
         }
-        out
+        (out, height)
     }
 
     /// The root's frame on the clip's first frame, where the bone is held.
@@ -200,28 +229,48 @@ impl RootClip {
         self.start
     }
 
+    /// The root's height on the clip's first frame, where Include Height
+    /// holds the bone.
+    pub fn start_height(&self) -> f64 {
+        self.start_height
+    }
+
     /// The root's move from normalized time `from` to `to`, in its frame at
     /// `from`. Times are unwrapped: a looping clip that passes its end adds
     /// the rest of that loop, each whole loop, and the start of the next one,
     /// so the travel has no jump at the seam.
     pub fn between(&self, clip: &Clip, from: f64, to: f64, looping: bool) -> Planar {
+        self.step(clip, from, to, looping).0
+    }
+
+    /// [`Self::between`] with the root's rise over the same span, in its
+    /// parent's units: the height at `to` less the height at `from`, with
+    /// each whole loop adding its own rise. A loop that ends at its starting
+    /// height adds none.
+    pub fn step(&self, clip: &Clip, from: f64, to: f64, looping: bool) -> (Planar, f64) {
         if to.partial_cmp(&from) != Some(std::cmp::Ordering::Greater) || self.duration <= 0.0 {
-            return Planar::IDENTITY;
+            return (Planar::IDENTITY, 0.0);
         }
-        let at = |phase: f64| self.at(clip, (phase * self.duration) as f32);
+        let at = |phase: f64| self.sample(clip, (phase * self.duration) as f32);
         if !looping {
-            return at(from.clamp(0.0, 1.0)).to(at(to.clamp(0.0, 1.0)));
+            let ((a, ha), (b, hb)) = (at(from.clamp(0.0, 1.0)), at(to.clamp(0.0, 1.0)));
+            return (a.to(b), hb - ha);
         }
         let (first, last) = (from.floor(), to.floor());
         let (from, to) = (from - first, to - last);
+        let ((a, ha), (b, hb)) = (at(from), at(to));
         if first == last {
-            return at(from).to(at(to));
+            return (a.to(b), hb - ha);
         }
         let whole = (last - first - 1.0).max(0.0) as u64;
-        at(from)
+        let ground = a
             .to(self.end)
             .then(self.start.to(self.end).repeated(whole))
-            .then(self.start.to(at(to)))
+            .then(self.start.to(b));
+        let rise = (self.end_height - ha)
+            + whole as f64 * (self.end_height - self.start_height)
+            + (hb - self.start_height);
+        (ground, rise)
     }
 }
 
@@ -234,6 +283,12 @@ pub fn hold_in_place(transform: &mut Transform, rest: Planar) {
     let turned = DQuat::from_rotation_y(wrap(rest.yaw - yaw_of(rotation))) * rotation;
     let (z, y, x) = turned.normalize().to_euler(EulerRot::ZYX);
     transform.rotation = [x as f32, y as f32, z as f32];
+}
+
+/// Keep a sampled root bone at `height` in its parent's space, for Root
+/// Motion with Include Height.
+pub fn hold_height(transform: &mut Transform, height: f64) {
+    transform.translation[1] = height as f32;
 }
 
 #[cfg(test)]
@@ -349,6 +404,7 @@ mod tests {
             *root_motion(&mut scene) = Some(RootMotion {
                 node: "Runner/Root".into(),
                 target: target.clone(),
+                include_height: false,
             });
             scene.validate().unwrap();
             let mut bytes = Vec::new();
@@ -379,6 +435,7 @@ mod tests {
         *root_motion(&mut scene) = Some(RootMotion {
             node: "Runner/Root".into(),
             target: Some("carrier".into()),
+            include_height: false,
         });
         scene.validate().unwrap();
 
@@ -417,6 +474,7 @@ mod tests {
         *root_motion(&mut scene) = Some(RootMotion {
             node: "Runner/Root".into(),
             target: Some("carrier".into()),
+            include_height: false,
         });
         scene.validate().unwrap();
 

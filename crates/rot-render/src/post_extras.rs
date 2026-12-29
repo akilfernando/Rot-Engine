@@ -63,6 +63,8 @@ pub(crate) struct Input {
     screen: bool,
     lookup: Option<(Arc<Texture>, u32)>,
     frame: u32,
+    /// The view's game clock, which a screen color shader may read.
+    seconds: f32,
 }
 
 impl Input {
@@ -84,7 +86,13 @@ impl Input {
             screen: true,
             lookup,
             frame: rot_scene::post_effects::grain_frame(seconds),
+            seconds,
         }
+    }
+
+    /// The view's game clock in seconds; 0 for a render texture.
+    pub(crate) fn seconds(&self) -> f32 {
+        self.seconds
     }
 }
 

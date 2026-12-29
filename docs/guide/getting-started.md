@@ -83,6 +83,31 @@ switching. **Back to Editor** returns to the current project.
   **Restore**, to put the panels back. **Window → Maximize** does the same
   for the panel you used last. Opening or closing a panel from **Window**
   also restores.
+- Right-click a panel's tab and choose **Pop Out** to open it in its own
+  window, which you can move to another monitor. **Window → Pop Out** does
+  the same for the panel you used last. Edits, shortcuts and Undo work
+  there as they do in the main window. While a dialog is open in the main
+  window, a popped-out panel waits for it.
+- Closing that window puts the panel back in the dock it came from. If a
+  field in it holds an edit, apply or cancel the edit first. **Layout →
+  Reset Layout** also puts every popped-out panel back, and unchecking the
+  panel in **Window** closes its window and hides it. Switching layouts,
+  applying a saved layout or maximizing another panel leaves popped-out
+  windows open; **Save Layout As…** saves a popped-out panel where it
+  docks.
+- **Scene** and **Game** pop out too. In the Scene window you orbit,
+  select, drag gizmos and drop assets from **Assets** as in the dock. Play
+  and Stop work from either window. The game's keys, mouse and pointer
+  lock follow the Game window, and **Maximize on Play** leaves the main
+  window's dock alone while Game is out. Agents can read a popped-out
+  view, but the editor cannot screenshot that window. A Scene screenshot
+  is refused until Scene is docked. A Game screenshot is drawn off screen,
+  as it is when the Game view is hidden.
+- **Agent** cannot pop out yet; it stays in the main window.
+- The layout remembers which panels are popped out and their window
+  sizes, and opens them again next time. Where the system reports a
+  window's position it is kept too. On Wayland the editor cannot place
+  the window, so the desktop decides where it opens.
 - The project and scene names are at the top right. An asterisk marks
   unsaved scene changes.
 

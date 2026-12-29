@@ -14,8 +14,9 @@ use crate::{
 use eframe::egui;
 use rot_app::creation::{
     BuildScene, CreationManifest, DrawDependencies, PlayerWindow, RuntimeScene, SceneCatalog,
-    StartupTransition, DESCRIPTOR_NAME, FORMAT, NO_ANIMATION_VERSION, NO_AUDIO_VERSION,
-    SCENE_CATALOG_NAME, STARTUP_TARGET_DIRECTORY, STARTUP_TRANSITION_NAME, VERSION,
+    StartupTransition, DESCRIPTOR_NAME, FORMAT, LANGUAGE_ASSETS_DIRECTORY, NO_ANIMATION_VERSION,
+    NO_AUDIO_VERSION, SCENE_CATALOG_NAME, STARTUP_TARGET_DIRECTORY, STARTUP_TRANSITION_NAME,
+    VERSION,
 };
 use rot_assets::{cook_cache::CookCache, AssetKind, AssetStore};
 use rot_scene::component_scene::{ComponentSession, SavedComponentPin};
@@ -31,8 +32,10 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 mod cook;
+mod language_assets;
 mod notice;
 mod play_check;
+pub(super) mod play_players;
 mod project_request;
 mod publish;
 mod requested;
@@ -44,9 +47,9 @@ use notice::{BuildStage, ResultReport};
 pub(crate) use project_request::build_project;
 #[cfg(test)]
 pub(crate) use project_request::left_out_warning;
-#[cfg(test)]
-use project_request::ProjectBuildError;
-pub(crate) use project_request::{build_project_with, installed_player, ProjectBuild};
+pub(crate) use project_request::{
+    build_project_with, installed_player, ConfiguredProject, ProjectBuild, ProjectBuildError,
+};
 pub(super) use requested::RequestedBuild;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -283,6 +286,7 @@ struct BuildRequest {
     audio: rot_scene::audio_mixer::AudioMixerSettings,
     physics: rot_scene::physics_settings::PhysicsSettings,
     game_variables: Vec<rot_scene::game_variables::GameVariable>,
+    shader_values: Vec<rot_scene::shader_values::ShaderValue>,
     /// The project's Input Actions, given to the cooked scene.
     actions: rot_scene::input::ActionMap,
     project_root: PathBuf,
@@ -303,12 +307,26 @@ struct BuildRequest {
     play_check: Option<play_check::BuildPlayCheck>,
     /// The project's `strings.csv`: the bytes to copy and their parse.
     strings: Option<(Arc<[u8]>, Arc<rot_scene::localization::StringTable>)>,
+    /// The project's `localized-assets.csv`: the bytes to copy and their parse.
+    language_file: Option<super::project_startup::language_assets::LanguageAssetsFile>,
+    /// What other languages use instead of this scene's pictures and sounds.
+    language_assets: language_assets::Packed,
 }
 
 impl BuildRequest {
+    #[cfg(test)]
     fn capture(
         session: &ComponentSession,
         store: Option<&AssetStore>,
+    ) -> Result<Self, BuildFailure> {
+        Self::capture_with(session, store, None)
+    }
+
+    /// `languages` is the project's `localized-assets.csv`.
+    fn capture_with(
+        session: &ComponentSession,
+        store: Option<&AssetStore>,
+        languages: Option<&super::project_startup::language_assets::LanguageAssetsFile>,
     ) -> Result<Self, BuildFailure> {
         let source = session.saved_pin().ok_or_else(|| {
             BuildFailureKind::SceneUnavailable.detail("Save the scene before building.")
@@ -368,11 +386,21 @@ impl BuildRequest {
             .active_animation_clip_ids()
             .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error.to_string()))?;
         let sounds = scene.sound_asset_references();
+        let language_assets =
+            languages.map_or_else(language_assets::Packed::default, |(_, table)| {
+                language_assets::Packed::collect(
+                    table,
+                    &dependencies.texture_roles,
+                    &sounds.assets,
+                    store,
+                )
+            });
         let ids = dependencies
             .meshes
             .iter()
             .chain(dependencies.texture_roles.keys())
             .chain(&sounds.assets)
+            .chain(language_assets.ids())
             .chain(&script_ids)
             .cloned()
             .chain(
@@ -401,8 +429,11 @@ impl BuildRequest {
             audio: Default::default(),
             physics: Default::default(),
             game_variables: Vec::new(),
+            shader_values: Vec::new(),
             actions,
             strings: None,
+            language_file: languages.cloned(),
+            language_assets,
             project_root,
             project_owner,
             source,
@@ -467,6 +498,8 @@ pub(super) struct BuildUi {
     folder: Option<FolderArtifact>,
     folder_open_error: Option<Text>,
     player_window: Option<(PlayerWindow, String)>,
+    /// The build configuration, in a project that has more than one.
+    configuration: Option<String>,
     startup: Option<StartupSelection>,
     focus: bool,
     worker: Option<BuildWorker>,
@@ -570,15 +603,26 @@ impl Drop for BuildWorker {
 /// The Build dialog's first destination: a folder beside the project named
 /// after it, so a build never lands in the project. Without a project, the
 /// open scene's folder stands in for it.
-fn default_destination(project: Option<&Path>, scene: &Path, id: &str) -> PathBuf {
+/// A named build configuration adds its name.
+pub(super) fn default_destination(
+    project: Option<&Path>,
+    scene: &Path,
+    id: &str,
+    configuration: Option<&str>,
+) -> PathBuf {
+    let suffix = configuration.map_or_else(String::new, |name| {
+        format!("-{}", name.replace(|c| "<>:\"/\\|?*.".contains(c), "-"))
+    });
     let root = project.map_or_else(
         || scene.parent().unwrap_or_else(|| Path::new(".")).to_owned(),
         Path::to_owned,
     );
     let root = root.canonicalize().unwrap_or(root);
     match (root.parent(), root.file_name()) {
-        (Some(parent), Some(name)) => parent.join(format!("{}-build", name.to_string_lossy())),
-        _ => root.join(format!("{id}-build")),
+        (Some(parent), Some(name)) => {
+            parent.join(format!("{}{suffix}-build", name.to_string_lossy()))
+        }
+        _ => root.join(format!("{id}{suffix}-build")),
     }
 }
 
@@ -626,6 +670,25 @@ impl BuildUi {
             .ok()
             .and_then(|observed| observed.build_preferences().ok())
             .unwrap_or_default();
+        let chosen = startup
+            .as_ref()
+            .ok()
+            .and_then(|observed| observed.configuration())
+            .map(|one| one.name().to_owned());
+        self.configuration = startup
+            .as_ref()
+            .ok()
+            .and_then(|observed| observed.configurations().ok())
+            .filter(|all| all.names().len() > 1)
+            .map(|_| {
+                let default = super::project_startup::configurations::DEFAULT_CONFIGURATION;
+                chosen.clone().unwrap_or_else(|| default.into())
+            });
+        // Project Settings says why a folder can't be used.
+        let output = startup
+            .as_ref()
+            .ok()
+            .and_then(|observed| observed.output_folder().ok().flatten());
         let startup = startup.and_then(|observed| {
             self.player_window = observed.choice().ok().and_then(|_| {
                 observed
@@ -637,7 +700,9 @@ impl BuildUi {
             Ok(observed)
         });
         self.startup = Some(StartupSelection::prepare(startup));
-        self.default_path = default_destination(project.as_deref(), path, &id);
+        self.default_path = output.unwrap_or_else(|| {
+            default_destination(project.as_deref(), path, &id, chosen.as_deref())
+        });
         self.format = OutputFormat::remembered(remembered.format);
         self.development = remembered.development;
         let mut path = self.default_path.to_string_lossy().into_owned();
@@ -837,6 +902,10 @@ impl BuildUi {
                 // Byte counts are decimal strings, as archive_bytes is.
                 result["files"] = report.files.into();
                 result["bytes"] = report.bytes.to_string().into();
+                if let (files @ 1.., bytes) = report.languages {
+                    result["language_files"] = files.into();
+                    result["language_bytes"] = bytes.to_string().into();
+                }
                 result["largest"] = report
                     .largest
                     .iter()
@@ -1050,6 +1119,12 @@ impl BuildUi {
                             let description = Text::BuildRequestedBy.plain().replace("{app}", &app);
                             ui.add(egui::Label::new(&description).truncate())
                                 .on_hover_text(&description);
+                        }
+                        if let Some(name) = &self.configuration {
+                            ui_kit::property_row(ui, Text::BuildConfiguration.plain(), |ui| {
+                                ui.add(egui::Label::new(name).truncate())
+                                    .on_hover_text(Text::BuildConfigurationDialogTip.plain());
+                            });
                         }
                         let old_format = self.format;
                         ui_kit::property_row_with_label(
@@ -1481,6 +1556,10 @@ impl BuildUi {
         let Some(StartupSelection::Ready(Ok(startup))) = &self.startup else {
             return;
         };
+        // A named configuration changes in Project Settings only.
+        if startup.observed.configuration().is_some() {
+            return;
+        }
         let preferences = super::project_startup::BuildPreferences {
             format: self.format.to_remember(),
             development: self.development,
@@ -1505,7 +1584,7 @@ impl BuildUi {
         observation
             .as_ref()
             .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?
-            .capture_request(session, assets)
+            .capture_request(session, assets, project_request::CapturePurpose::Export)
     }
 
     /// What a build of `request` from `session` will report beside its
@@ -1660,7 +1739,7 @@ mod tests {
         let _ = (path, mode);
     }
 
-    fn assert_startup_scene_label(
+    pub(super) fn assert_startup_scene_label(
         build: &mut BuildUi,
         session: &ComponentSession,
         assets: Option<&AssetStore>,
@@ -2609,6 +2688,7 @@ mod tests {
                     tint: [1.; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -2768,6 +2848,7 @@ f 1 2 3
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
                         one_way: None,
+                        material: None,
                     },
                 });
                 ScriptMovement::KinematicSphere
@@ -3028,6 +3109,7 @@ f 1 2 3
                 tint: [1.0; 4],
                 material: Some("hidden-material".into()),
                 lod_levels: Vec::new(),
+                cross_fade: false,
                 cast_shadows: Default::default(),
                 is_static: false,
             },
@@ -3042,6 +3124,7 @@ f 1 2 3
                     range: 6.0,
                     shadow: Default::default(),
                 },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         };
         scene.objects[0].enabled = false;
@@ -3154,6 +3237,94 @@ f 1 2 3
     }
 
     #[test]
+    fn builds_ship_the_baked_lighting_texture() {
+        use rot_scene::{BakedLighting, BakedRenderer};
+
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("source");
+        fs::create_dir(&root).unwrap();
+        let player = root.join("player");
+        fs::write(&player, b"test player").unwrap();
+        executable_fixture(&player, 0o755);
+        let mut assets = AssetStore::open(&root).unwrap();
+        // 24 vertex values, then a 4 by 4 lightmap.
+        let values: Vec<[f32; 3]> = (0..40).map(|i| [0.5, 0.25, i as f32 / 40.0]).collect();
+        let hdr = rot_render::bake_inputs::encode_hdr(&values);
+        let published = assets.publish_baked_lighting(&hdr, || true).unwrap();
+        let changed = std::collections::BTreeSet::from([PathBuf::from(&published.source)]);
+        assert!(assets.reconcile_project_files(&changed, || true).is_empty());
+        let texture = assets
+            .infos()
+            .find(|info| info.source == published.source)
+            .unwrap()
+            .id
+            .clone();
+
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let renderer = scene
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .find(|component| {
+                matches!(
+                    component.kind,
+                    rot_scene::component_scene::Component::MeshRenderer { .. }
+                )
+            })
+            .unwrap()
+            .id
+            .clone();
+        scene.baked_lighting = Some(BakedLighting {
+            texture: texture.clone(),
+            inputs: "a".repeat(64),
+            renderers: vec![BakedRenderer {
+                component: renderer,
+                mesh: "0123456789abcdef".into(),
+                vertices: 24,
+                offset: 0,
+                lightmap: Some(rot_scene::BakedLightmap {
+                    offset: 24,
+                    width: 4,
+                    height: 4,
+                    density: [16.0; 3],
+                }),
+            }],
+            layout: rot_render::lightmap_layout::LAYOUT_VERSION,
+        });
+        scene.lightmap_texels_per_metre = Some(16);
+        let path = root.join("scene.json");
+        scene.save_new(&path).unwrap();
+        let session = ComponentSession::open(&path).unwrap();
+        let destination = folder.path().join("build");
+        BuildRequest::capture(&session, Some(&assets))
+            .unwrap()
+            .publish(&destination, &player, &AtomicBool::new(false))
+            .unwrap();
+
+        fs::rename(root, folder.path().join("offline-source")).unwrap();
+        let resources = rot_app::ResourceRoot::new(&destination).unwrap();
+        let manifest = CreationManifest::load(&resources).unwrap();
+        let packaged = manifest.load_runtime_scene(&resources).unwrap();
+        assert_eq!(packaged.scene().baked_lighting, scene.baked_lighting);
+        assert_eq!(packaged.scene().lightmap_texels_per_metre, Some(16));
+        let textures = manifest.load_textures(&resources).unwrap();
+        let shipped = &textures[&texture];
+        assert_eq!(shipped.format, rot_assets::TextureFormat::Rgba16Float);
+        assert_eq!((shipped.mips[0].width, shipped.mips[0].height), (40, 1));
+        let first = &shipped.mips[0].bytes[..2];
+        assert_eq!(half_float(first), 0.5);
+    }
+
+    fn half_float(bytes: &[u8]) -> f32 {
+        // Little-endian IEEE half: sign, five exponent bits, ten mantissa.
+        let bits = u16::from_le_bytes([bytes[0], bytes[1]]);
+        let exponent = i32::from((bits >> 10) & 0x1f);
+        let mantissa = f32::from(bits & 0x3ff);
+        assert!(exponent > 0 && exponent < 31 && bits & 0x8000 == 0);
+        (1.0 + mantissa / 1024.0) * 2.0_f32.powi(exponent - 15)
+    }
+
+    #[test]
     fn builds_static_point_lights_with_the_editor_projection() {
         use rot_scene::component_scene::{Component, ComponentInstance};
         use rot_scene::LightKind;
@@ -3176,6 +3347,7 @@ f 1 2 3
                     range: 8.0,
                     shadow: Default::default(),
                 },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         };
         authored.objects[0].components.push(lamp("accent"));
@@ -3784,12 +3956,32 @@ mod canopy_test;
 mod fbx_build_test;
 
 #[cfg(test)]
+#[path = "component_build/timeline_clip_build_test.rs"]
+mod timeline_clip_build_test;
+
+#[cfg(test)]
 #[path = "component_build/cook_test.rs"]
 mod cook_test;
 
 #[cfg(test)]
+#[path = "component_build/play_players_test.rs"]
+pub(super) mod play_players_test;
+
+#[cfg(test)]
 #[path = "component_build/scene_part_test.rs"]
 mod scene_part_test;
+
+#[cfg(test)]
+#[path = "component_build/material_function_build_test.rs"]
+mod material_function_build_test;
+
+#[cfg(test)]
+#[path = "component_build/physics_material_build_test.rs"]
+mod physics_material_build_test;
+
+#[cfg(test)]
+#[path = "component_build/road_build_test.rs"]
+mod road_build_test;
 
 #[cfg(test)]
 #[path = "component_build/editor_scripts_test.rs"]
@@ -3812,12 +4004,20 @@ mod visual_script_test;
 mod cli_build_test;
 
 #[cfg(test)]
+#[path = "component_build/configurations_test.rs"]
+mod configurations_test;
+
+#[cfg(test)]
 #[path = "component_build/development_test.rs"]
 mod development_test;
 
 #[cfg(test)]
 #[path = "component_build/destination_test.rs"]
 mod destination_test;
+
+#[cfg(test)]
+#[path = "component_build/language_assets_test.rs"]
+mod language_assets_test;
 
 #[cfg(test)]
 #[path = "component_build/texture_compression_test.rs"]

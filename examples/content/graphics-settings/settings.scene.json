@@ -699,7 +699,7 @@
             ],
             "offset_min": [
               -560.0,
-              -400.0
+              -470.0
             ],
             "offset_max": [
               560.0,
@@ -1803,6 +1803,100 @@
                 }
               }
             }
+          }
+        ]
+      },
+      {
+        "id": "anti-aliasing",
+        "name": "Anti-Aliasing",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "anti-aliasing-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              -430.0,
+              -455.0
+            ],
+            "offset_max": [
+              -30.0,
+              -405.0
+            ]
+          },
+          {
+            "id": "anti-aliasing-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.2,
+              0.36,
+              0.62,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "anti-aliasing-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Anti-Aliasing: MSAA 4x",
+            "key": "",
+            "font_size": 24.0,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          },
+          {
+            "id": "anti-aliasing-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "anti-aliasing",
+              "source_id": "asset-graphics-settings-anti-aliasing",
+              "enabled": true,
+              "properties": {}
+            }
+          },
+          {
+            "id": "anti-aliasing-button",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true
           }
         ]
       }

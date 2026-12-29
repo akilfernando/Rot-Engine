@@ -76,15 +76,23 @@ pub(super) struct Pins {
 
 impl Inventory {
     pub(super) fn record(stage: &Staging, cancelled: &AtomicBool) -> io::Result<Self> {
-        let mut entries = BTreeMap::new();
-        for (path, owner) in &stage.owners {
-            entries.insert(path.clone(), Fingerprint::read(owner.file(), cancelled)?);
-        }
-        if !entries
+        let inventory = Self::record_data(stage, cancelled)?;
+        if !inventory
+            .0
             .get(Path::new(APPLICATION))
             .is_some_and(|player| player.digest.is_some())
         {
             return Err(changed());
+        }
+        Ok(inventory)
+    }
+
+    /// A staged folder of game data with no player in it. It can be
+    /// published; `pin_game` still refuses to run one.
+    pub(super) fn record_data(stage: &Staging, cancelled: &AtomicBool) -> io::Result<Self> {
+        let mut entries = BTreeMap::new();
+        for (path, owner) in &stage.owners {
+            entries.insert(path.clone(), Fingerprint::read(owner.file(), cancelled)?);
         }
         Ok(Self(entries))
     }

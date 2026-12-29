@@ -1,6 +1,19 @@
 use super::*;
 use rot_scene::Object;
 
+/// Lua writes a long chunk name as "...<its end>"; a placed prefab's
+/// generated source ID is that long, and its line is still found (P5B-226).
+#[test]
+fn a_shortened_chunk_name_still_gives_the_line() {
+    let id = format!("prefab-{}", "c16d2d4e".repeat(8));
+    let message = format!("runtime error: ...{}:2: attempt to add", &id[30..]);
+    let prefix = format!("rot/{id}:");
+    let start = shortened_chunk_end(&message, &prefix).unwrap();
+    assert!(message[start..].starts_with("2:"));
+    assert_eq!(shortened_chunk_end("...other:2: no", &prefix), None);
+    assert_eq!(shortened_chunk_end("runtime error: plain", &prefix), None);
+}
+
 fn fixture(text: &str) -> (Scene, Authoring) {
     let mut scene = Scene::empty("behaviors");
     scene.objects = ["a", "b"].map(|id| Object::cube(id, None)).into();

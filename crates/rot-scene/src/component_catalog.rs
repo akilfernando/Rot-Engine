@@ -11,16 +11,21 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "audio_reverb_zone",
     "audio_source",
     "behavior_tree",
+    "breakable",
     "camera",
+    "camera_area",
     "character_controller",
     "collider",
     "decal",
     "foliage",
+    "force_volume",
     "joint",
     "keep_across_scenes",
     "light",
     "light_probe",
+    "light_probe_volume",
     "line_renderer",
+    "look_at",
     "mesh_renderer",
     "nav_agent",
     "nav_area",
@@ -28,12 +33,15 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "nav_obstacle",
     "net_sync",
     "particle_system",
+    "path",
+    "path_mesh",
     "post_process_volume",
     "reflection_probe",
     "rigid_body",
     "script",
     "skin",
     "sprite_renderer",
+    "target_group",
     "tilemap",
     "timeline",
     "trail_renderer",
@@ -52,7 +60,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "water",
 ];
 const PARTICLE_SHAPES: &[&str] = &["cone", "sphere", "box"];
-pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "mesh"];
+pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "mesh", "polygon"];
 
 fn required(kind: &str, range: &str) -> Value {
     json!({"kind": kind, "required": true, "range": range})
@@ -177,6 +185,76 @@ fn audio_reverb_zone_entry() -> Value {
     })
 }
 
+/// The Camera Area. Kept apart so the catalog's other entries stay as they
+/// were.
+fn camera_area_entry() -> Value {
+    let area = crate::camera_area::CameraArea::default();
+    json!({
+        "size": optional("number[3]", area.size, "Box width, height and depth, each above 0 and at most 10000, centred on the object and turning and scaling with it."),
+        "camera": optional("ID or null", Value::Null, "Camera component shown while the target is inside: one with no output or a split region, not a render texture. Null does nothing."),
+        "target": optional("ID or null", Value::Null, "Object whose position is tested each fixed tick; no collider is needed. Use target or tag, not both."),
+        "tag": optional("string or null", Value::Null, "Instead of a target: any enabled object with this tag."),
+        "priority": optional("integer", area.priority, "-1000..1000. Where areas holding their target overlap the highest wins, then the first in the Hierarchy. The area sits above Camera priorities and host.set_active_camera, which still apply beneath it."),
+        "blend_in": optional("number", area.blend_in, "0..30 seconds to blend to the area's camera on entering."),
+        "blend_out": optional("number", area.blend_out, "0..30 seconds to blend back to the camera beneath on leaving.")
+    })
+}
+
+/// The Force Volume. Kept apart so the catalog's other entries stay as
+/// they were.
+fn force_volume_entry() -> Value {
+    let volume = crate::force_volume::ForceVolume::default();
+    json!({
+        "size": optional("number[3]", volume.size, "Box width, height and depth, each above 0 and at most 10000, centred on the object and turning and scaling with it. No collider or rigid_body is needed. Before each fixed step it pushes every Dynamic rigid_body whose centre of mass is inside; Kinematic and Static bodies and bodies another networked game controls are left alone."),
+        "force": optional("number[3]", volume.force, "Each axis -1000000..1000000, in the volume's own axes (its rotation; scale does not change it). Units per second squared with force_is_acceleration, else newtons. Overlapping volumes add. Lua ForceVolume:set_force(x, y, z) changes it in Play."),
+        "force_is_acceleration": optional("boolean", volume.force_is_acceleration, "true: the same push for every mass, as wind or lift. false: force over mass, so heavy bodies move less."),
+        "falloff": optional("number", volume.falloff, "0..1. The push and drag fade from full at the middle of the box to 1 - falloff at its faces; 0 is even throughout."),
+        "drag": optional("number", volume.drag, "0..1000 per second. Slows a body in proportion to its speed, as Rigid Body linear damping does; it never reverses a body in a step. Lua ForceVolume:set_drag(d).")
+    })
+}
+
+/// The Breakable. Kept apart so the catalog's other entries stay as they
+/// were.
+fn breakable_entry() -> Value {
+    let breakable = crate::breakable::Breakable::default();
+    json!({
+        "strength": optional("number", breakable.strength, "0..1000000000 newton seconds: the impulse of one contact in one tick it withstands, a mass times a change of speed. A 2 kg ball stopped at 10 units a second hits with 20. Resting weight counts as mass times 0.16, so 100 kg on top presses with 16. The object needs a collider on itself or a child that is not a rigid_body of its own; sensors do not break it."),
+        "pieces": optional("string or null", Value::Null, "Asset ID of the prefab that takes the object's place, turn and size in the next tick; its children go with it. Give each piece its own rigid_body and collider and lay them out as the object is. Pieces under one root start 2 percent further apart than laid out. null leaves nothing."),
+        "carry_speed": optional("boolean", breakable.carry_speed, "true: the pieces keep the object's speed and spin. false: they start still. The pieces near the hit also share an impulse of strength."),
+        "pieces_last": optional("number", breakable.pieces_last, "0..3600 seconds of game time until the pieces are destroyed; 0 keeps them.")
+    })
+}
+
+/// The Path. Kept apart so the catalog's other entries stay as they were.
+fn path_entry() -> Value {
+    let path = crate::path::Path::default();
+    json!({
+        "smooth": optional("boolean", path.smooth, "true: a curve through every point. false: straight lines between them. The points are not a field: they are the object's enabled direct children in Hierarchy order, at their world positions, at most 1000; move, add, duplicate, delete or reorder them as objects. Fewer than two points draws nothing and a camera on it holds still."),
+        "closed": optional("boolean", path.closed, "true: the last point joins the first.")
+    })
+}
+
+/// The Path Mesh. Kept apart so the catalog's other entries stay as they
+/// were.
+fn path_mesh_entry() -> Value {
+    let mesh = crate::path_mesh::PathMesh::default();
+    json!({
+        "width": optional("number", mesh.width, "0.05..100 metres across. The mesh runs along the path on the same object. The object's first mesh_renderer draws it in place of its geometry, with that renderer's material, tint and cast_shadows; lod_levels and is_static do not apply. A collider with shape mesh on the object uses the same mesh."),
+        "thickness": optional("number", mesh.thickness, "0..50 metres down from the top; 0 makes a sheet seen from above only."),
+        "uv_length": optional("number", mesh.uv_length, "0.05..1000 metres of path one copy of the texture covers. A closed path rounds it so whole copies fit."),
+        "follow_ground": optional("boolean", mesh.follow_ground, "true: each point of the mesh takes the height of the terrain under or over it, the highest where terrains overlap. Only terrains count as ground. Over a hole or beside every terrain it keeps the path's shape, joined to the ground either side."),
+        "height_offset": optional("number", mesh.height_offset, "-100..100 metres the top is lifted above the path or the ground.")
+    })
+}
+
+/// The Target Group. Kept apart so the catalog's other entries stay as
+/// they were.
+fn target_group_entry() -> Value {
+    json!({
+        "members": optional("array", json!([]), "At most 16 of {object: object ID, weight?: 0..100 default 1, radius?: 0..10000 world units default 1}, no object twice and not the group's own object. Each fixed tick in Play the group's object moves to the weighted centre of the members that are in the scene, enabled and weigh more than 0; with none it stays where it was. Name the group's object as a camera's target. The object must have no parent and no rigid_body, collider or character_controller. Its moved position is not saved into the scene. Lua TargetGroup:add, :remove and :members change the list for the Play session.")
+    })
+}
+
 /// The Post Process Volume. Kept apart so the catalog's other entries stay
 /// as they were.
 fn post_process_volume_entry() -> Value {
@@ -193,7 +271,7 @@ fn post_process_volume_entry() -> Value {
         "blend_distance": optional("number", volume.blend_distance, "0..1000 scene units outside the box over which the change fades to none."),
         "weight": optional("number", volume.weight, "0..1. How much of the change applies inside."),
         "priority": optional("integer", volume.priority, "-1000..1000. Volumes apply lowest first, Global before local at equal priority, so the highest has the last word."),
-        "overrides": optional("object", json!({}), &format!("Only the overridden values, shaped like the scene's post_process, for example {{\"grading\": {{\"saturation\": 0.2}}}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper, auto_exposure.enabled and motion_blur.quality switch at half weight. Names: {names}. Anti-aliasing and the lookup texture are set for the whole scene."))
+        "overrides": optional("object", json!({}), &format!("Only the overridden values, shaped like the scene's post_process, for example {{\"grading\": {{\"saturation\": 0.2}}}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper, auto_exposure.enabled and motion_blur.quality switch at half weight. Names: {names}. Anti-aliasing and the lookup texture are set for the whole scene. screen_color: WGSL source (8 KiB) of a Screen Color Shader, checked as scene_display_set checks the scene's, that replaces the scene's while the camera is inside the box (everywhere when global, at any weight above 0); where several apply the highest priority wins, with no blending."))
     })
 }
 
@@ -226,15 +304,14 @@ fn animation_player_entry() -> Value {
 /// The Timeline's keyed component fields. Kept apart so the catalog's other
 /// entries stay as they were.
 fn property_tracks_entry() -> Value {
-    let played = crate::timeline_property::PLAYED_FIELDS
-        .iter()
-        .map(|(kind, field)| format!("{kind}.{field}"))
+    let played = crate::timeline_property::keyable_fields()
+        .map(|entry| format!("{}.{}", entry.component, entry.field))
         .collect::<Vec<_>>()
         .join(", ");
     optional(
         "array",
         json!([]),
-        &format!("At most 64 of {{target: object ID, component: ID of a component on it, field: catalog field name (a.b for a nested one), keys: [{{time, value, ease}}]}}, one per component and field; 1..256 keys in rising time within the duration. value is a number, a boolean, or [r,g,b] / [r,g,b,a] channels as the field stores them; ease is linear (default), smooth or step, shaping the stretch to the next key. Booleans and integers step. Values are held to the field's range. While the timeline plays, each tick writes the value as a script's setter does, before scripts run, so a script writing the same field wins. Keyable fields: {played}. A track whose object, component or field is missing does nothing. Omitted when empty."),
+        &format!("At most 64 of {{target: object ID, component: ID of a component on it, field: catalog field name (a.b for a nested one), keys: [{{time, value, ease, curve}}]}}, one per component and field; 1..256 keys in rising time within the duration. value is a number, a boolean, or [r,g,b] / [r,g,b,a] channels as the field stores them; ease is linear (default), smooth, ease_in, ease_out, step or curve, shaping the stretch to the next key; curve needs curve: [x1, y1, x2, y2], a cubic Bezier's handles from (0,0) to (1,1) as in CSS, x in 0..1, y in -1..2 to overshoot or anticipate, written only with ease curve. Booleans and integers step. Values are held to the field's range. While the timeline plays, each tick writes the value as a script's setter does, before scripts run, so a script writing the same field wins. Keyable fields: {played}. A track whose object, component or field is missing does nothing. Omitted when empty."),
     )
 }
 
@@ -262,7 +339,10 @@ pub fn catalog() -> Value {
             "rolloff": optional("enum", "logarithmic", "logarithmic or linear"),
             "clips": optional("array", json!([]), "More ready sound asset IDs, at most 256, no repeats; needs clip. Each play picks one of them or clip, never the same twice in a row. Use expected_asset_revision to assign."),
             "pitch_variation": optional("number", 0, "0..1. Each play multiplies pitch by a random factor from 1 - this to 1 + this, kept within 0.1..3."),
-            "volume_variation": optional("number", 0, "0..1. Each play multiplies volume by a random factor from 1 - this to 1.")
+            "volume_variation": optional("number", 0, "0..1. Each play multiplies volume by a random factor from 1 - this to 1."),
+            "doppler": optional("number", 0, "0..5. Pitch rises as the source and listener close and falls as they part; 1 is true to life. Scales the spatial share only."),
+            "occlusion": optional("number", 0, "0..1. A solid collider on occlusion_layers between the listener and this source lowers it by up to 12 dB and cuts its high tones, easing over 0.15 s. Spatial share only; sensors, the source's own object and the listener's do not block."),
+            "occlusion_layers": optional("integer", 4294967295u32, "Collision layers that block it, bit n for layer n (0..31), as in project_physics. Every layer when omitted.")
         },
         "ui_button": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. Controls pointer and focus eligibility."),
@@ -317,12 +397,16 @@ pub fn catalog() -> Value {
             "play_on_start": optional("boolean", true, "Start playing when Play starts."),
             "looping": optional("boolean", false, "Wrap to the start at the end instead of holding the last pose."),
             "speed": optional("number", 1, "Seconds of timeline per second of game time. 0..100."),
-            "tracks": optional("array", json!([]), "At most 64 of {target: object ID, keys: [...]}, one per target. 1..256 keys in rising time within the duration: {time, translation:[x,y,z] default 0, rotation:[x,y,z] Euler radians default 0, scale:[x,y,z] default 1, ease: linear (default), smooth or step, shaping the stretch to the next key}. Values between keys are interpolated per component. Plays without a script; scripts use the Timeline handle."),
+            "tracks": optional("array", json!([]), "At most 64 of {target: object ID, keys: [...]}, one per target. 1..256 keys in rising time within the duration: {time, translation:[x,y,z] default 0, rotation:[x,y,z] Euler radians default 0, scale:[x,y,z] default 1, ease: linear (default), smooth, ease_in, ease_out, step or curve, shaping the stretch to the next key, curve: [x1, y1, x2, y2] only with ease curve: a cubic Bezier's handles from (0,0) to (1,1) as in CSS, x in 0..1, y in -1..2 to overshoot or anticipate}. Values between keys are interpolated per component. Plays without a script; scripts use the Timeline handle."),
             "events": optional("array", json!([]), "At most 64 of {time: seconds within the duration, name: 1..128 bytes, value?: a finite number or text of 0..128 bytes}. When playback reaches one, scripts on this object get on_animation_event with the name and the value (nil when absent)."),
             "activations": optional("array", json!([]), "At most 64 of {target: object ID, start, end: seconds, 0 <= start < end <= duration}. While the timeline plays, the target is switched on when any of its ranges holds the time (start <= t < end) and off otherwise. Not the Timeline's own object or a parent of it. Scripts on the target get on_enable and on_disable."),
-            "audio": optional("array", json!([]), "At most 64 of {time: seconds within the duration, source: Audio Source component ID, volume: 0..1 default 1}. Plays the source as a one-shot when playback reaches the time, once per pass; a seek skips it. A disabled source is skipped."),
+            "audio": optional("array", json!([]), "At most 64 of {time: seconds within the duration, source: Audio Source component ID, volume: 0..1 default 1, length?, offset?, fade_in?, fade_out?: seconds}. Without length, plays the source as a one-shot when playback reaches the time, once per pass; a seek skips it. With length (0.01.., ending within the duration) it is a clip: it sounds from time for length seconds, offset seconds into the sound, rising over fade_in and falling over the last fade_out (fades fit within length); pause, stop and seek reach it, and a seek into it starts it at that point. A disabled source is skipped."),
             "camera_cuts": optional("array", json!([]), "At most 64 of {time: seconds within the duration, camera: Camera component ID, blend: seconds default 0}. Makes the camera the active gameplay camera when playback reaches the time, blending over blend seconds (0 cuts); a seek skips it. A disabled camera is skipped."),
-            "animations": optional("array", json!([]), "At most 64 of {time: seconds within the duration, animator: ID of an Animator component with a state machine, state: one of its state names, crossfade: seconds 0..10 default 0}. Starts the state from its beginning when playback reaches the time, cross-fading from the current state; once per pass, a seek skips it. Two for one Animator in one tick: the later wins. A disabled Animator or a state it does not have is skipped; a script's Animator:play in the same tick wins.")
+            "animations": optional("array", json!([]), "At most 64 of {time: seconds within the duration, animator: ID of an Animator component with a state machine, state: one of its state names, crossfade: seconds 0..10 default 0}. Starts the state from its beginning when playback reaches the time, cross-fading from the current state; once per pass, a seek skips it. Two for one Animator in one tick: the later wins. A disabled Animator or a state it does not have is skipped; a script's Animator:play in the same tick wins."),
+            "clips": optional("array", json!([]), "At most 64 of {time, length: seconds, length 0.01.. ending within the duration, animator: Animator component ID, clip: asset ID of one of its model's clips, offset: seconds into the clip default 0, speed: 0.01..10 default 1}. Poses the Animator's bones with the clip from time for length seconds, repeating past the clip's end; no state machine needed. Overlapping clips on one Animator: the later start shows. Paused or stopped inside, the pose holds; after it the Animator carries on. With Root Motion the clip's travel moves the object. A clip the model lacks shows nothing. Omitted when empty."),
+            "fades": optional("array", json!([]), "At most 64 of {start, end: seconds, 0 <= start < end <= duration, direction: out (default) or in, color: [r,g,b] 0..1 default black, ease: linear (default), smooth, ease_in, ease_out or step}. Fades the whole game picture, Game UI included, to color (out) or back (in); after an out the color holds until the next in. Follows the playhead; a stop clears it. Of several Timelines the strongest fade shows. Omitted when empty."),
+            "effects": optional("array", json!([]), "At most 64 of {system: Particle System component ID, start, end?: seconds, 0 <= start < end <= duration, end defaulting to the duration}. Playing into start plays the system from empty; passing end stops emitting and the particles live out. A loop or a seek before start empties it. Omitted when empty."),
+            "timelines": optional("array", json!([]), "At most 64 of {timeline: another Timeline component ID, start, end?: seconds within the duration}. From start the other Timeline's time is (time - start) x its speed, until end, its own end or this one's; pause and seek carry through. It fires its own events, sounds and cuts; its play_on_start is ignored. Refused when it plays this one back, directly or through others. Omitted when empty.")
         },
         "ui_layout": {
             "direction": optional("enum", "vertical", "vertical stacks direct children from the top down; horizontal from the left; grid fills equal cells left to right, then down."),
@@ -393,17 +477,26 @@ pub fn catalog() -> Value {
             "anchor_max": optional("vec2", [0.5; 2], "Upper-right corner normalized to the parent rectangle. Each axis lies in 0..1 and min <= max."),
             "offset_min": optional("vec2", [-100, -30], "Lower-left offset in reference pixels, +X right and +Y up."),
             "offset_max": optional("vec2", [100, 30], "Upper-right offset in reference pixels, +X right and +Y up."),
-            "opacity": optional("number", 1, "0..1. Multiplies the alpha of this element and its descendants. At 0 they take no pointer input and focus skips them.")
+            "opacity": optional("number", 1, "0..1. Multiplies the alpha of this element and its descendants. At 0 they take no pointer input and focus skips them."),
+            "clip_children": optional("boolean", false, "Its descendants are drawn and take the pointer only inside this rectangle. Nested clips intersect, with each other and with scrolling Layout Groups. A control cut away entirely takes no focus."),
+            "follow": optional("object or null", Value::Null, "Only on an element directly under a Canvas: {object, offset, hide_behind_camera}. Its anchor point is placed each frame where the object's world position plus offset (vec3, world units, default 0) appears on screen; anchors, offsets and size still apply from there. hide_behind_camera defaults to true. A missing or disabled object hides it.")
         },
         "ui_text": {
-            "text": optional("string", "Text", "UTF-8 text, up to 16 KiB. Requires an enabled Rect Transform under a Canvas to draw."),
+            "text": optional("string", "Text", "UTF-8 text, up to 16 KiB. Requires an enabled Rect Transform under a Canvas to draw. `{action:jump}` shows the key or button for that Input Action on the device in use; `\\{action:jump\\}` writes it."),
             "key": optional("string", "", "Localization key, up to 128 bytes. In Play, when a script has registered a string for this key in the current language with host.locale, that string is shown in place of text. Empty for none."),
             "font_size": optional("number", 24, "1..1024 reference pixels"),
             "color": optional("RGBA", [1; 4], "Each channel 0..1"),
             "align_x": optional("enum", "center", "left, center, right"),
             "align_y": optional("enum", "center", "top, center, bottom"),
             "wrap": optional("boolean", true, "Wrap to the Rect Transform's width"),
-            "font": optional("string", "", "Project path of one of the Game Fonts in Project Settings > Localization to draw with first, such as Assets/Fonts/Title.ttf. Empty uses the list in order. A character it lacks comes from the rest of the list, then the built-in font. A path not in the list draws with the default and warns once.")
+            "font": optional("string", "", "Project path of one of the Game Fonts in Project Settings > Localization to draw with first, such as Assets/Fonts/Title.ttf. Empty uses the list in order. A character it lacks comes from the rest of the list, then the built-in font. A path not in the list draws with the default and warns once."),
+            "rich_text": optional("boolean", false, "Read tags in the text: `<b>`, `<i>`, `<color=red>` or `<color=#rrggbb>`, `<size=150%>`, each closed as `</b>`. `&lt;` `&gt;` `&amp;` write `<` `>` `&`. A mistake shows the text as typed and warns once."),
+            "bold_font": optional("string", "", "Game Font for `<b>` runs, as font. Empty draws them in the Text's own font: no bolder weight."),
+            "italic_font": optional("string", "", "Game Font for `<i>` runs, as font. Empty slants the Text's own font."),
+            "fit_width": optional("boolean", false, "The Rect Transform's width follows the measured text on one line plus fit_padding. In a Layout Group that stretches its children, the group's width wins."),
+            "fit_height": optional("boolean", false, "The Rect Transform's height follows the measured text plus fit_padding; with wrap on and fit_width off, the text wraps to the rectangle's width."),
+            "fit_padding": optional("vec2", [0; 2], "Reference units added on each side of a fitted axis: [left and right, top and bottom], 0..1000."),
+            "fit_parent": optional("boolean", false, "The parent's Rect Transform takes the fitted size too, so a button fits its label. Ignored under a Layout Group, and for any but the parent's first such child.")
         },
         "ui_image": {
             "texture": optional("ID or null", Value::Null, "Base Color texture asset ID, or omit for a solid rectangle."),
@@ -423,11 +516,12 @@ pub fn catalog() -> Value {
         },
         "mesh_renderer": {
             "geometry": required("object", "{type:cube}, {type:primitive, shape:sphere|capsule|triangular_prism|cylinder|plane}, or {type:imported, asset:mesh ID}"),
-            "lod_levels": optional("array", json!([]), "Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold."),
+            "lod_levels": optional("array", json!([]), "Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold. While an object stays in view its level changes only a tenth past the threshold."),
+            "cross_fade": optional("boolean", false, "In Play an opaque or cutout object fades between its levels over 0.3 s of game time instead of changing at once. Both levels draw meanwhile. Blend materials change at once. Saved only when true."),
             "tint": required("RGBA", "Four numbers in 0..1"),
             "material": optional("ID or null", Value::Null, "Existing scene material"),
             "cast_shadows": optional("string", json!("on"), "on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected."),
-            "static": optional("boolean", false, "Marks scenery that does not move. Saved only when true. It does not change how the renderer draws.")
+            "static": optional("boolean", false, "Marks scenery that does not move. Saved only when true. Bake Lighting bakes sky and bounce light into its lightmap or vertices.")
         },
         "script": {
             "binding": required("object", "For a Lua asset use {object_id:owner ID, source_id:Lua asset ID, enabled:same as component, properties:{}}. Up to 64 saved overrides. For Lua modules with a properties table, values follow the declared type and defaults are omitted. Values use {type,value}, with types number, bool, text, vec3, object_ref, asset_ref, prefab_ref, scene_ref, sound_ref and sensor_ref. Reference values use stable object or asset IDs; a scene_ref uses a saved scene's file name, such as room.scene.json. Legacy bindings can use a tagged target in place of object_id, plus optional state_defaults and commands."),
@@ -437,13 +531,14 @@ pub fn catalog() -> Value {
         "collider": {
             "role": required("enum", "blocker or sensor"),
             "offset": required("vec3", coordinates),
-            "shape": required("object", "{type:box, half_extents:[x,y,z]}, {type:sphere, radius:r}, {type:capsule, radius:r, height:h}, or {type:mesh, convex?:boolean}. Half extents and radius 0.001..1000; capsule full Y height from twice the radius to 2000. Mesh convex defaults to false and uses the first Mesh Renderer on the same object. Dynamic bodies always use the hull."),
-            "friction": optional("number", crate::DEFAULT_COLLIDER_FRICTION, "0..1"),
-            "bounciness": optional("number", 0, "0..1"),
+            "shape": required("object", "{type:box, half_extents:[x,y,z]}, {type:sphere, radius:r}, {type:capsule, radius:r, height:h}, {type:mesh, convex?:boolean}, or {type:polygon, points:[[x,y],...], depth?:d}. Half extents, radius and depth 0.001..1000; capsule full Y height from twice the radius to 2000. Mesh convex defaults to false and uses the first Mesh Renderer on the same object. Dynamic bodies always use the hull. Polygon: 3..32 points in -1000..1000 in the object's XY plane, either way round, concave allowed, edges must not cross; depth defaults to 1 along Z."),
+            "friction": optional("number", crate::DEFAULT_COLLIDER_FRICTION, "0..1. Ignored while material is set."),
+            "bounciness": optional("number", 0, "0..1. Ignored while material is set."),
+            "material": optional("ID or null", Value::Null, "Asset ID of a Physics Material file (.physmat.json, see project_physics_material_create). Its friction, bounciness and combine rules replace this collider's own; editing the file changes every collider that names it. A missing file stops Play with an error naming it. null or omitted uses friction and bounciness here, combining friction by minimum and bounciness by maximum."),
             "one_way": optional("enum or null", Value::Null, "up, down, left or right: a one-way platform bodies and Character Controllers land on from that side (the collider's own axes) and pass through from the others. Blockers only. null or omitted is an ordinary collider. Scripts drop through with RigidBody:drop_through(seconds) or CharacterController:drop_through(seconds).")
         },
         "camera": {
-            "view": required("object", "Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°. Third Person Follow uses type:third_person_follow and the fields described below. A Transform view's optional look_at, described below, turns it toward an object."),
+            "view": required("object", "Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°. Third Person Follow uses type:third_person_follow and the fields described below. A Transform view's optional look_at, described below, turns it toward an object; an orthographic one's optional follow slides it to keep an object in view."),
             "priority": optional("integer", 0, "Signed 32-bit whole number. Highest enabled gameplay Camera priority supplies the primary Game view. Ties prefer gameplay_camera, then Hierarchy order."),
             "output": optional("object or null", Value::Null, "{type:viewport, rect:[x,y,width,height], primary:boolean, order:integer} with normalized bottom-left coordinates; or {type:texture, name:ID, size:[width,height], format:rgba8_srgb, excluded_objects?:[object IDs]} with 1..4096 pixel dimensions. Omit for the legacy full Game view. Only primary viewports and cameras without an output enter gameplay selection.")
         },
@@ -451,8 +546,8 @@ pub fn catalog() -> Value {
             "binding": required("object", "{clip:clip asset ID, looping:boolean, targets:{source node path:descendant object ID}}; 1..1024 targets, driven by one animator"),
             "start_playback": optional("object", json!({"type":"on_play"}), "{type:on_play} or {type:on_button_press, action_id:button action ID}"),
             "playback_speed": optional("number", 1, "Positive and finite"),
-            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?,blending?,reference_time?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order; with parameter_y (a second Float) each child also has threshold_y and positions need only differ. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order"),
-            "root_motion": optional("object or null", Value::Null, "{node:binding node key of the root bone, target?:object ID}. The root bone's ground travel (X, Z and turn about Y) in the base clips moves target instead of the bone: the Animator's object by default, or one of its parents. Through its Character Controller when target has one, so walls stop it. Height stays on the bone. Lua animator.root_motion switches it in Play")
+            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?,position?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?,blending?,reference_time?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order; with parameter_y (a second Float) each child also has threshold_y and positions need only differ. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Position is [x,y], where the editor graph draws the state. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order"),
+            "root_motion": optional("object or null", Value::Null, "{node:binding node key of the root bone, target?:object ID, include_height?:boolean default false}. The root bone's ground travel (X, Z and turn about Y) moves target instead of the bone: the Animator's object by default, or one of its parents. Through its Character Controller when target has one, so walls stop it. include_height moves target up and down too; otherwise height stays on the bone. Base clips and layers whose mask holds the root bone count, weighted as the pose. Lua animator.root_motion switches it in Play")
         },
         "light": {
             "color": required("RGB", "Three numbers in 0..1"),
@@ -496,25 +591,43 @@ pub fn catalog() -> Value {
             "inverse_bind_matrices": required("matrix array", "One 16-number finite column-major inverse bind matrix per joint")
         }
     });
+    catalog["joint"]["break_force"] = optional("number or null", Value::Null, "0.001..1000000000 newtons: past this pull the joint lets go for the rest of Play and scripts on both objects hear on_joint_break. A resting mass pulls with mass times gravity. null never breaks");
+    catalog["joint"]["break_torque"] = optional(
+        "number or null",
+        Value::Null,
+        "0.001..1000000000 newton metres: the same for the twist about the anchor",
+    );
     catalog["animator"]["state_machine"]["layers"] = animator_layers_schema();
+    catalog["light_probe_volume"] = json!({
+        "size": optional("number[3]", [8.0, 3.0, 8.0], "Full width, height and depth of the box, each positive. The object's transform places, turns and scales it."),
+        "probes": optional("integer[3]", [4, 2, 4], "Probes along X, Y and Z, corners included: 2..8 each, at most 256 in all."),
+        "intensity": optional("number", 1.0, "Nonnegative linear diffuse multiplier."),
+        "blend_distance": optional("number", 1.0, "Nonnegative distance outside the box over which its light fades to single Light Probes or the sky."),
+        "baked": optional("object", serde_json::Value::Null, "{texture,inputs}: the baked Assets/BakedLighting .hdr and what the bake read, or null. scene_light_probe_bake fills it; an unbaked volume lights nothing.")
+    });
     catalog["behavior_tree"] = json!({
         "blackboard": optional("array", json!([]), "Up to 256 keys {name,type,value?}. Types number, boolean, text, vector ([x,y,z]) or object (an object ID). Unique ID-style names."),
-        "root": optional("node", crate::behavior_tree::BehaviorTree::default().root, "Up to 256 nodes, depth 32, named by path like root.children[0]. {type:selector|sequence,children:[..]} (not empty); conditions {type:target_within,tag,distance}, {type:can_see,tag,distance,store?} (object key), {type:blackboard_is_set,key}; tasks {type:move_to_tag,tag}, {type:move_to,key} (object or vector key), {type:wait,seconds}, {type:set_blackboard,key,value?} (no value clears). Requires a Nav Agent; not with an AI Controller.")
+        "root": optional("node", crate::behavior_tree::BehaviorTree::default().root, "Up to 256 nodes, depth 32, named by path like root.children[0]. {type:selector|sequence,children:[..]} (not empty); conditions {type:target_within,tag,distance}, {type:can_see,tag,distance,angle?,eye_height?,target_height?,blocking_layers?,store?} (store is an object key; angle is degrees across about the object's +Z, 360 when omitted; heights are added to the positions the ray joins; blocking_layers is a mask, bit n for layer n, every layer when omitted), {type:heard_noise,tag?,memory?,store?} (a noise a script made with host.ai.noise(position, radius[, tag]) reached the agent within the last memory seconds, 5 when omitted; store is a vector key), {type:find_spot,store,radius?,count?,interval?,rules} (stores in a vector key the best of count points on reachable ground within radius of the agent, at most once every interval seconds, and fails when none passes; 1 to 8 rules of {type:agent_distance,prefer?,weight?}, {type:tag_distance,tag,prefer?,weight?}, {type:hidden_from|visible_to,tag,weight?,required?} with prefer near|far and required true when omitted), {type:blackboard_is_set,key}, {type:script_check,function}; tasks {type:move_to_tag,tag}, {type:move_to,key} (object or vector key), {type:wait,seconds}, {type:set_blackboard,key,value?} (no value clears), {type:script_task,function}. A script node calls a function in a Script's functions table on this object: a check returns true or false, a task \"running\", \"success\" or \"failure\". Requires a Nav Agent; not with an AI Controller.")
     });
     let particle = crate::particles::ParticleSystem::default();
     let sprite = crate::sprite::SpriteRenderer::default();
     catalog["sprite_renderer"] = json!({
         "texture": optional("ID or null", sprite.texture, "Base Color texture asset ID. Where it is transparent the sprite is too. null draws a plain rectangle."),
         "color": optional("RGBA", sprite.color, "Multiplies the texture, alpha included. Channels 0..1."),
-        "size": optional("number[2]", sprite.size, "Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane, unlit; nearer sprites draw over farther ones."),
+        "size": optional("number[2]", sprite.size, "Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane, unlit; nearer sprites draw over farther ones. Unused once frames are cut: each frame draws at its pixels over pixels_per_unit."),
         "flip_x": optional("boolean", sprite.flip_x, "Mirror left to right."),
         "flip_y": optional("boolean", sprite.flip_y, "Mirror top to bottom."),
         "columns": optional("integer", sprite.columns, "1..256: the texture is a grid sheet this many cells across"),
         "rows": optional("integer", sprite.rows, "1..256 cells down the sheet"),
-        "frame": optional("integer", sprite.frame, "The cell shown, below columns*rows, counted left to right then top to bottom from 0"),
+        "frame": optional("integer", sprite.frame, "The frame shown from 0: an index into frames, or without frames a cell below columns*rows, counted left to right then top to bottom"),
         "sorting_order": optional("integer", sprite.sorting_order, "-32768..32767, like Unity's Order in Layer: a higher order draws over a lower one whatever their distance; equal orders draw nearer over farther"),
         "sorting_layer": optional("integer", sprite.sorting_layer, "Sorting Layer ID from scene_inspect project_physics.sorting_layers; layers draw in list order before sorting_order. 0 is Default; a removed layer's draws draw on Default"),
-        "animation": optional("object or null", sprite.animation, "{fps:0.1..240 default 12, first:cell default 0, last:cell or omitted for the sheet's last, looping default true, play_on_start default true}: plays cells first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off.")
+        "animation": optional("object or null", sprite.animation, "{fps:0.1..240 default 12, first:frame default 0, last:frame or omitted for the last, looping default true, play_on_start default true}: plays frames first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off."),
+        "sheet_size": optional("integer[2]", sprite.sheet_size, "The sheet's [width, height] in pixels, 1..16384, that frames are cut from; required with frames, [0,0] without"),
+        "frames": optional("array", json!([]), "Up to 4096 {rect:[left,top,width,height] pixels from the sheet's top-left, inside sheet_size, pivot?:[x,y] default [0.5,0.5]}. The pivot is a fraction of the frame from its bottom-left, -10..10, placed on the object's origin. Empty uses the columns by rows grid."),
+        "pixels_per_unit": optional("number", sprite.pixels_per_unit, "0.01..100000 sheet pixels per scene unit for cut frames"),
+        "clips": optional("array", json!([]), "Up to 256 {name:1..64 bytes, unique, frames:[frame,...] 1..4096 in play order, fps?:0.1..240 default 12, mode?:loop|ping_pong|once default loop}. Lua play(name) plays one; once holds its last frame."),
+        "default_clip": optional("string or null", Value::Null, "A clip name that plays when Play starts, before any animation")
     });
     let tilemap = crate::tilemap::Tilemap::default();
     catalog["tilemap"] = json!({
@@ -525,17 +638,23 @@ pub fn catalog() -> Value {
         "width": optional("integer", tilemap.width, "1..256 cells across"),
         "height": optional("integer", tilemap.height, "1..256 cells up"),
         "cells": optional("string", "", "Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}, or flood:[x,y,tile] alone to set the cells joined side by side to (x,y) holding its tile (any tile of one rule tile counts as one), as the Tile Palette's Fill; tile 0 erases. With rule_tile:<name>, any non-zero tile paints that rule tile and neighbours re-pick. scene_components_inspect returns rows, bottom first; page with placements_offset."),
-        "collision": optional("boolean", tilemap.collision, "Painted cells block like Box Colliders 1 unit deep."),
-        "one_way_tiles": optional("array", tilemap.one_way_tiles, "Up to 64 distinct tile numbers, as in cells (1..columns*rows), whose cells are one-way platforms: bodies land on them from above and pass through from below and the sides. Needs collision."),
+        "collision": optional("boolean", false, "Painted cells block like Box Colliders 1 unit deep."),
+        "layers": optional("array", json!([]), "1..8 {name:1..64 bytes, unique, cells?:as cells, order?:integer added to sorting_order, visible?:boolean (default true), collision?:boolean}, drawn first to last; a hidden layer neither draws nor takes paint. Omit for one layer named Layer 1 kept in the top-level cells and collision, which must then be absent. paint_tiles takes layer:<name>; without it, the first layer."),
+        "one_way_tiles": optional("array", tilemap.one_way_tiles, "Up to 64 distinct tile numbers, as in cells (1..columns*rows), whose cells are one-way platforms: bodies land on them from above and pass through from below and the sides. Needs collision on the cell's layer."),
         "rule_tiles": optional("array", tilemap.rule_tiles, "Up to 16 {name:1..64 bytes, unique, tile:the top-left tile number of a 4x4 block of the sheet}; blocks fit the sheet and do not overlap. A cell whose tile lies in a block belongs to that rule tile and shows the block piece its up/right/down/left neighbours of the same rule tile pick. Block rows top to bottom: a 3x3 patch of corners, edges and centre, a vertical strip in column 4, a horizontal strip in row 4, the single tile at the bottom right. Paint with paint_tiles rule_tile."),
+        "animated_tiles": optional("array", tilemap.animated_tiles, "Up to 32 {tile:tile number painted in cells (1..columns*rows), each listed once, frames:1..64 tile numbers shown in turn, fps:0.1..240}. Cells keep tile and all show frames[floor(game time*fps) mod len] in step; editing shows frames[0]. Collision, one_way_tiles, rule_tiles, Lua get_cell and saves see tile, never a frame. A rule tile piece listed here animates."),
         "sorting_order": optional("integer", tilemap.sorting_order, "-32768..32767, as sprite_renderer"),
         "sorting_layer": optional("integer", tilemap.sorting_layer, "Sorting Layer ID, as sprite_renderer"),
         "color": optional("RGBA", tilemap.color, "Multiplies the texture. Channels 0..1.")
     });
     let decal = crate::decal::Decal::default();
     catalog["decal"] = json!({
-        "texture": optional("ID or null", decal.texture, "Base Color texture asset ID projected onto the opaque surfaces inside the box; null shows nothing. The top of the texture faces the object's -Z."),
-        "color": optional("RGBA", decal.color, "Multiplies the texture, alpha included. Channels 0..1."),
+        "texture": optional("ID or null", decal.texture, "Base Color texture asset ID projected onto the opaque surfaces inside the box; null paints the color alone. The top of the texture faces the object's -Z."),
+        "color": optional("RGBA", decal.color, "Multiplies the texture, alpha included. Channels 0..1. A decal paints its own color over the surface; it cannot read the surface's color."),
+        "normal_texture": optional("ID or null", decal.normal_texture, "Normal map texture asset ID, imported as data_linear, projected as texture is: it bends the surface the decal lights, so a crack looks dented. null leaves the surface's own direction."),
+        "normal_strength": optional("number", decal.normal_strength, "0..2, how far normal_texture bends the surface; 0 is flat. Fades with the decal's alpha."),
+        "roughness": optional("number", decal.roughness, "0.08..1, how rough the decal is lit: low is glossy, such as a wet patch; high is matte."),
+        "metallic": optional("number", decal.metallic, "0..1, how metallic the decal is lit."),
         "size": optional("number[3]", decal.size, "The box [x, y, z] in scene units, each above 0 and at most 10000, before the object's scale, centred on the object. It projects along the object's local -Y onto its XZ plane, follows uneven ground and covers anything opaque inside it. One per object, not beside a mesh_renderer, sprite_renderer or water. Shows in the Surface HDR display only; not on blended surfaces."),
         "fade": optional("number", decal.fade, "0..1, the share of the box depth over which it fades out at the far (-Y) side, and of the turn away over which it fades on surfaces not facing +Y; 0 is a hard edge."),
         "sorting_order": optional("integer", decal.sorting_order, "-32768..32767, as sprite_renderer: a higher order draws over a lower one where decals overlap"),
@@ -565,19 +684,32 @@ pub fn catalog() -> Value {
         "target": optional("ID or null", Value::Null, "Object the end bone reaches for: this object (a hand or foot) is the end, its parent the middle bone (forearm, shin) and its grandparent the upper bone. Solved in Play after animation, root motion, scripts and Nav Agents. Not one of the three bones; null does nothing. Scripts cannot move the three bones while it is on."),
         "pole": optional("ID or null", Value::Null, "Object the middle joint (elbow, knee) bends toward; null keeps the bend of the animated pose. Not one of the three bones."),
         "weight": optional("number", 1.0, "0..1: 0 keeps the animated pose, 1 reaches the target. Lua TwoBoneIk.weight reads and writes it."),
-        "match_rotation": optional("boolean", false, "The end bone also takes the target's world rotation.")
+        "match_rotation": optional("boolean", false, "The end bone also takes the target's world rotation. With stick_to_ground it tilts to the ground's slope instead."),
+        "stick_to_ground": optional("object or null", Value::Null, format!("Place the end bone (a foot) on the ground under its animated position instead of on target, which it then ignores. {{reach_up, reach_down, lifted_above, hips}}, each optional. Each tick a ray from reach_up metres above the character's own ground under the foot (the height of the character's origin: the highest object above the chain with an Animator, Character Controller or Rigid Body, else the topmost) goes down to reach_down below it, ignoring the character's own colliders and sensors; the foot moves up or down by the height of what it meets. reach_up, reach_down: 0..100 m, default {DEFAULT_REACH}. lifted_above: 0..100 m, default {DEFAULT_LIFTED_ABOVE}; a foot the animation holds higher than this above the origin swings free. hips: ID or null, a bone above the chain lowered by the larger drop of the feet naming it before the legs bend. No ground in reach, or no physics in the scene, leaves the animated foot. null or omitted is off.", DEFAULT_REACH = crate::two_bone_ik::DEFAULT_REACH, DEFAULT_LIFTED_ABOVE = crate::two_bone_ik::DEFAULT_LIFTED_ABOVE).as_str())
+    });
+    let look = crate::look_at::LookAt::default();
+    catalog["look_at"] = json!({
+        "target": optional("ID or null", Value::Null, "Object this bone (a head) turns toward, in Play after animation and before Two Bone IK. Not this object; null leaves the animated pose. Lua LookAt.target reads and sets it. Scripts cannot move the bone while it is on."),
+        "forward_axis": optional("enum", look.forward_axis.name(), "z, -z, x, -x, y or -y: the bone's own axis that points the way it faces. Left-right turns are about the bone's +Y, or its +Z when forward is y or -y."),
+        "weight": optional("number", look.weight, "0..1: 0 keeps the animated pose, 1 turns all the way. Lua LookAt.weight reads and writes it."),
+        "left_right_limit": optional("number", look.left_right_limit, "0..180 degrees left or right of the animated pose, in the bone's parent's space. A target past it holds the bone at the limit; one behind keeps the side the bone was turned to."),
+        "up_down_limit": optional("number", look.up_down_limit, "0..90 degrees up or down from the animated pose."),
+        "speed": optional("number", look.speed, "Degrees a second the turn may change by, above 0 up to 100000. Play starts from the animated pose."),
+        "parent_share": optional("number", look.parent_share, "0..1 of the turn the bone's parent (a neck) makes; the bone makes the rest. Above 0 needs a parent, which scripts then cannot move.")
     });
     let vehicle = crate::vehicle::Vehicle::default();
     let wheel = crate::vehicle::Wheel::default();
+    let default_engine = crate::vehicle::Engine::default();
     catalog["vehicle"] = json!({
-        "max_engine_force": optional("number", vehicle.max_engine_force, "0..1e9 newtons at full throttle, shared between the wheels that drive. Needs a Dynamic rigid_body on the same object; its forward is the object's -Z. Lua Vehicle.throttle (-1..1, negative reverses), brake (0..1) and steer (-1..1, positive right) drive it. Top speed comes from the rigid_body's linear_damping."),
+        "max_engine_force": optional("number", vehicle.max_engine_force, "0..1e9 newtons at full throttle, shared between the wheels that drive. Needs a Dynamic rigid_body on the same object; its forward is the object's -Z. Lua Vehicle.throttle (-1..1, negative reverses), brake (0..1) and steer (-1..1, positive right) drive it. Without an engine, top speed comes from the rigid_body's linear_damping. Unused while engine is set."),
         "max_brake_force": optional("number", vehicle.max_brake_force, "0..1e9 newtons at full brake, shared between all wheels. Braking wins over throttle on a wheel."),
         "max_steer_degrees": optional("number", vehicle.max_steer_degrees, "0..89 degrees the steering wheels turn at full lock."),
-        "wheels": optional("array", &vehicle.wheels, format!("1..8 wheels {{object, position, radius, rest_length, stiffness, damping, grip, steers, drives}}. object: ID or null, a child of this object shown as the wheel; in Play it rides the suspension, steers and spins, and scripts cannot move it; it and its children hold no rigid_body or blocker collider. position: [x,y,z] top of the suspension in this object's space, default [0,0,0]. radius: 0.001..1000 m, default {}. rest_length: 0..1000 m from position down to the wheel centre at rest, default {}. stiffness: spring N/m, default {}. damping: N*s/m, default {}. grip: 0..1000 share of the load the tyre can push with before sliding, default {}. steers, drives: booleans, default false. The default is four wheels: front pair steers, rear pair drives.", wheel.radius, wheel.rest_length, wheel.stiffness, wheel.damping, wheel.grip).as_str())
+        "wheels": optional("array", &vehicle.wheels, format!("1..8 wheels {{object, position, radius, rest_length, stiffness, damping, grip, steers, drives}}. object: ID or null, a child of this object shown as the wheel; in Play it rides the suspension, steers and spins, and scripts cannot move it; it and its children hold no rigid_body or blocker collider. position: [x,y,z] top of the suspension in this object's space, default [0,0,0]. radius: 0.001..1000 m, default {}. rest_length: 0..1000 m from position down to the wheel centre at rest, default {}. stiffness: spring N/m, default {}. damping: N*s/m, default {}. grip: 0..1000 share of the load the tyre can push with before sliding, default {}. steers, drives: booleans, default false. The default is four wheels: front pair steers, rear pair drives.", wheel.radius, wheel.rest_length, wheel.stiffness, wheel.damping, wheel.grip).as_str()),
+        "engine": optional("object or null", Value::Null, format!("A torque curve and gearbox in place of max_engine_force; {{}} is the default engine, which the Inspector's Add Component starts with. Fields, each optional: idle_rpm (default {}) and max_rpm (default {}), 0..100000 with idle below max; the revs follow the driving wheels through the gear, held between them, and the engine stops pushing at max_rpm. torque_curve: {{keys:[{{time,value,ease}}]}}, N*m (value) at rpm (time), 1..64 keys, rpm 0..100000, torque 0..1e9; default {}. gears: 1..8 forward ratios, each 0.01..100, default {:?}. reverse_ratio: 0.01..100, default {}. final_drive: 0.01..100, default {}. Wheel force is torque times gear ratio times final_drive over the radius, shared between driving wheels. Automatic shifting moves up at shift_up_rpm (idle..max, default {}) and down at shift_down_rpm (idle..below up, default {}), pausing shift_time seconds (0..10, default {}) with no drive after each change; negative throttle near rest selects reverse, and throttle against the gear brakes. Lua reads Vehicle.rpm and gear, sets handbrake and automatic, and calls Vehicle:shift(gear). null or omitted is off.", default_engine.idle_rpm, default_engine.max_rpm, serde_json::to_string(&default_engine.torque_curve).unwrap(), default_engine.gears, default_engine.reverse_ratio, default_engine.final_drive, default_engine.shift_up_rpm, default_engine.shift_down_rpm, default_engine.shift_time).as_str())
     });
     let water = crate::water::Water::default();
     catalog["water"] = json!({
-        "size": optional("number[2]", water.size, "Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A flat, lit, see-through surface over the object's XZ plane; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only."),
+        "size": optional("number[2]", water.size, "Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A lit, see-through surface over the object's XZ plane that its waves move; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only."),
         "color": optional("RGB", water.color, "Colour of shallow water, linear 0..1."),
         "deep_color": optional("RGB", water.deep_color, "Colour where the ground is far below; troughs lean toward it. Linear 0..1."),
         "clarity": optional("number", water.clarity, "0.05..100 metres of depth at which the colour reaches deep_color."),
@@ -588,7 +720,7 @@ pub fn catalog() -> Value {
         "wave_length": optional("number", water.wave_length, "0.1..10000 scene units, crest to crest of the longest of three waves."),
         "wave_speed": optional("number", water.wave_speed, "0..1000 scene units per second. Waves move with the Play clock."),
         "direction": optional("number", water.direction, "-360..360 degrees the waves travel: 0 is +X, 90 is +Z."),
-        "buoyancy": optional("number", water.buoyancy, "0..10. Lifts Dynamic rigid bodies whose centre is over the surface, with the waves: 1 floats any body half submerged, below 0.5 sinks slowly, 0 is off. The Inspector's Add Component starts at 1."),
+        "buoyancy": optional("number", water.buoyancy, "0..10. Lifts Dynamic rigid bodies whose centre is over the surface, on nine points, so they tilt with the waves and right themselves: 1 floats any body half submerged, below 0.5 sinks slowly, 0 is off. The Inspector's Add Component starts at 1."),
         "drag": optional("number", water.drag, "0..20 per second. Slows the speed and spin of bodies in the water so they settle."),
         "foam": optional("number", water.foam, "0..10 metres of depth the foam line covers where the water meets the ground and around anything standing in it; 0 is none. The Inspector's Add Component starts at 0.15."),
         "foam_color": optional("RGB", water.foam_color, "Colour of the shore foam and whitecaps, linear 0..1."),
@@ -611,10 +743,11 @@ pub fn catalog() -> Value {
         "bursts": optional("object array", particle.bursts, "[{time,count}]; time in seconds from 0 to Duration; count is an integer in 1..1000000"),
         "shape": optional("object", particle.shape, "{type:cone, angle_degrees:0..90, radius}, {type:sphere, radius}, or {type:box, size:[x,y,z]}; radius and each axis size in 0..1000000 scene units"),
         "color_over_lifetime": optional("object array", particle.color_over_lifetime, "[{time,color:[r,g,b,a]}]; two to four keys with strictly increasing times; time and channels in 0..1"),
-        "size_over_lifetime": optional("number[2]", particle.size_over_lifetime, "Start and end size multipliers, each in 0..1000000"),
+        "size_over_lifetime": optional("number[2]", particle.size_over_lifetime, "Start and end size multipliers, each in 0..1000000. Ignored while size_curve is set"),
+        "size_curve": optional("object or null", particle.size_curve, "{keys:[{time,value,ease}]}: 1..64 keys with strictly increasing times in 0..1 (birth to end of life) and values in 0..1000000 that multiply the start size; ease is linear (default), ease_in, ease_out, smooth or step and shapes the stretch to the next key. Replaces size_over_lifetime for drawing and collision. null or omitted is off."),
         "texture": optional("ID or null", particle.texture, "Optional Base Color texture asset ID"),
         "blend": optional("enum", particle.blend, "alpha or additive"),
-        "collision": optional("object or null", particle.collision, "{bounce:0..1 default 0.5, lifetime_loss:0..1 default 0, radius_scale:0..1 default 1}: in Play particles hit solid colliders, keep that share of their speed reflected, and lose that share of their lifetime per hit. radius_scale is the share of the drawn size that collides: 1 rests a particle's edge on the surface, 0 its centre. null or omitted is off."),
+        "collision": optional("object or null", particle.collision, "{bounce:0..1 default 0.5, lifetime_loss:0..1 default 0, radius_scale:0..1 default 1}: particles hit solid colliders, in Play and the Scene preview, keep that share of their speed reflected, and lose that share of their lifetime per hit. radius_scale is the share of the drawn size that collides: 1 rests a particle's edge on the surface, 0 its centre. A Script on the object may define on_particle_hit to hear each hit. null or omitted is off."),
         "sheet_columns": optional("integer", particle.sheet_columns, "1..256 frames across the texture; columns times rows is at most 256. 1 by 1 draws the whole texture"),
         "sheet_rows": optional("integer", particle.sheet_rows, "1..256 frames down the texture, numbered left to right, then top to bottom"),
         "sheet_mode": optional("enum", particle.sheet_mode, "lifetime plays the frames once over each particle's life, loop repeats them at sheet_frame_rate, random holds one frame chosen at emission"),
@@ -624,7 +757,7 @@ pub fn catalog() -> Value {
         "random_spin_direction": optional("boolean", particle.random_spin_direction, "Half of the particles, chosen at random, spin the other way"),
         "trail": optional("object or null", particle.trail, "{time:0.01..10 seconds default 0.25, width:0.01..10 default 0.5, fade:boolean default true}: each particle draws a camera-facing ribbon through where it was over the last time seconds, width times its size wide, in its colour and the system's blend, fading to the tail when fade is on. Up to 4096 particles of a system carry one at once. null or omitted is off."),
         "noise": optional("object or null", particle.noise, "{strength:0..1000 units per second default 1, frequency:0.001..100 swirls per unit default 0.5, scroll_speed:0..100 swirls per second default 0}: particles drift through a smooth swirling field in the simulation space, at about strength units per second, on top of their velocity, which is unchanged. Higher frequency is finer motion; scroll_speed moves the field itself. Strength 0 is the same as none. Runs in Play and the Scene preview. null or omitted is off."),
-        "sub_emitters": optional("object array", particle.sub_emitters, "Up to 4 [{trigger:death|collision default death, target: object ID, count:1..1000000 default 1}]. Where a particle dies (lifetime ends or a hit ends it) or hits a solid collider (Play only), the target object's first enabled Particle System emits count particles from its own shape and settings, placed there; nothing is inherited. The target must exist and following targets must not lead back to this system. Up to 4096 deaths and hits fire per tick in a scene.")
+        "sub_emitters": optional("object array", particle.sub_emitters, "Up to 4 [{trigger:death|collision default death, target: object ID, count:1..1000000 default 1}]. Where a particle dies (lifetime ends or a hit ends it) or hits a solid collider, the target object's first enabled Particle System emits count particles from its own shape and settings, placed there; nothing is inherited. The target must exist and following targets must not lead back to this system. Up to 4096 deaths and hits fire per tick in a scene.")
     });
     catalog["camera"]["view"]["third_person_follow"] = chase_camera_view_schema();
     catalog["camera"]["view"]["vertical_fov_degrees"] = optional(
@@ -632,15 +765,66 @@ pub fn catalog() -> Value {
         60,
         "10..120 degrees. Field of view of a transform_perspective view.",
     );
+    catalog["camera"]["view"]["vertical_size"] = optional(
+        "number",
+        5,
+        "0.01..10000 scene units. Height of a transform_orthographic view.",
+    );
+    catalog["camera"]["view"]["clip"] = json!({
+        "near": optional("number", crate::draw_frame::DEFAULT_CLIP.0, "0.01..1000 scene units when set in Play. Near clip plane of a Transform view; a perspective view without clip uses 0.1."),
+        "far": optional("number", crate::draw_frame::DEFAULT_CLIP.1, "0.1..1000000 scene units when set in Play, beyond near. A perspective view without clip draws to 1000; with clip but no far, without limit.")
+    });
+    catalog["light"]["kind"]["range"] = optional(
+        "number",
+        5,
+        "0.1..10000 scene units. Reach of a point or spot light.",
+    );
+    catalog["light"]["kind"]["outer_degrees"] = optional(
+        "number",
+        45,
+        "1..90 degrees when set in Play. A spot light's outer half-angle; inner_degrees stays below it.",
+    );
+    catalog["light"]["affects_layers"] = optional(
+        "integer",
+        crate::AFFECTS_ALL_LAYERS,
+        "Affects Layers: bit n (0..31) lights objects on collision layer n; an object on a layer left out gets no light and casts no shadow from this light. 4294967295 lights every layer and 0 none. Layers come from project_physics. Ambient light, sky, fog and other lights are unchanged; baked lighting, Light Probes and Reflection Probes ignore it. Omit when replacing to keep it.",
+    );
     catalog["camera"]["view"]["look_at"] = optional(
         "object or null",
         Value::Null,
-        "Transform views only. {target: object ID, offset?: vec3 in the target's own axes within ±10000 default [0,0,0], damping?: 0..10 seconds default 0}. The camera keeps its position and turns toward target + offset every tick, upright; damping turns 95% of the way in that many seconds. A destroyed target leaves the last direction. Omit or null for none.",
+        "Transform views only. {target: object ID, offset?: vec3 in the target's own axes within ±10000 default [0,0,0], damping?: 0..10 seconds default 0}. The camera keeps its position and turns toward target + offset every tick, upright; damping turns 95% of the way in that many seconds. A destroyed target leaves the last direction. On transform_perspective, fit?: {min, max: 10..120 degrees, min at or below max, margin?: 0..10000 world units default 0, damping?: 0..10 seconds default 0} changes the field of view each tick, when target holds a target_group, to keep every member and its radius plus margin in view; a Lua set_fov or Timeline value wins. Omit or null for none.",
+    );
+    catalog["camera"]["view"]["follow"] = optional(
+        "object or null",
+        Value::Null,
+        "transform_orthographic only; not with look_at. 2D follow: {target: object ID, offset?: [right, up] within ±10000, dead_zone?: [width, height] 0..10000, damping?: [right, up] 0..10 seconds, look_ahead?: 0..10 seconds, bounds?: {min:[x,y], max:[x,y]} within ±10000, min below max}, all defaulting to 0 or none. Each fixed tick in Play the camera slides along its own right and up axes, keeping its depth and turn, so that target + offset + look_ahead times the target's velocity stays inside the dead zone around the view's centre; damping covers 95% of the remaining move in that many seconds. bounds keep the whole view inside using vertical_size and aspect_ratio; without aspect_ratio (Viewport Adaptive) they keep only the centre inside. Stopped, the view is centred on the target at once. A destroyed target leaves the view where it was. fit?: {min, max: 0.01..10000, min at or below max, margin?: 0..10000 default 0, damping?: 0..10 seconds default 0} changes vertical_size each tick, when target holds a target_group, to keep every member and its radius plus margin in view, at most what bounds hold; a Lua set_orthographic_size or Timeline value wins. Omit or null for none.",
+    );
+    catalog["camera"]["view"]["confine"] = optional(
+        "object or null",
+        Value::Null,
+        "Any view. {object: object ID in the scene, size: [width, height, depth] 0..100000}. In Play the camera's position is held inside that box, centred on the object and turned and scaled with it, after follow, path, look_at, the Third Person Follow arm and shake; a camera that looks at a target, orbit anchor or pivot keeps looking at it. Stopped views are not held. Omit or null for none.",
+    );
+    catalog["camera"]["view"]["path"] = json!({
+        "object": required("ID", "Transform views only; not with follow. The object holding the path component. Omit path, or set it null, for none."),
+        "position": optional("number", 0, "-1000000..1000000 world units along the path from its first point, where the camera sits without a target; a closed path wraps it, an open one holds it to its ends. Lua Camera:set_path_position(d) and Timeline property tracks (view.path.position) set it in Play."),
+        "target": optional("ID or null", Value::Null, "An object to keep level with: each fixed tick the camera moves along the path to the place nearest the target, searching within a quarter of the path's length of where it last was so a path that passes near itself does not jump. It never leaves the path."),
+        "offset": optional("number", 0, "-10000..10000 world units along the path ahead of the nearest place, with a target."),
+        "damping": optional("number", 0, "0..10 seconds to cover 95% of the way to a moving target's place, the short way round a closed path; 0 keeps up at once.")
+    });
+    catalog["camera"]["view"]["snap_to_pixels"] = optional(
+        "boolean",
+        false,
+        "transform_orthographic only. Draws from the nearest whole pixel of the project's pixel_size (else the view's pixels) so pixel art moves in whole steps. The camera's position, follow and screen conversions are unchanged.",
     );
     catalog["camera"]["post_processing"] = optional(
         "string or object",
         "scene",
-        "scene: the scene's post_process, host.post.set values and volumes. off: default values with the scene's anti_aliasing. {own: values shaped like a post_process_volume's overrides}: set at full weight after volumes; values not named still follow volumes. Same names, ranges and refusals as the volume's overrides. A texture output does not draw color_lookup, film_grain, chromatic_aberration or motion_blur. Omit when replacing to keep it.",
+        "scene: the scene's post_process, host.post.set values and volumes. off: default values with the scene's anti_aliasing. {own: values shaped like a post_process_volume's overrides}: set at full weight after volumes; values not named still follow volumes. Same names, ranges and refusals as the volume's overrides; own.screen_color is this camera's Screen Color Shader in place of the scene's and volumes', and off draws none. A texture output does not draw color_lookup, film_grain, chromatic_aberration, motion_blur or screen_color. Omit when replacing to keep it.",
+    );
+    catalog["camera"]["hidden_layers"] = optional(
+        "integer",
+        0,
+        "Culling Layers: bit n (0..31) leaves objects on collision layer n, and their shadows and particles, out of this camera's view, its render texture and its Camera Preview. 0 draws every layer. Layers come from project_physics; a deleted layer's bit hides nothing. Lights, UI, debug shapes and the Scene view are not culled. Omit when replacing to keep it.",
     );
     catalog["timeline"]["property_tracks"] = property_tracks_entry();
     catalog["timeline"]["sequence"] = optional(
@@ -657,6 +841,12 @@ pub fn catalog() -> Value {
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
     catalog["audio_reverb_zone"] = audio_reverb_zone_entry();
     catalog["post_process_volume"] = post_process_volume_entry();
+    catalog["camera_area"] = camera_area_entry();
+    catalog["force_volume"] = force_volume_entry();
+    catalog["breakable"] = breakable_entry();
+    catalog["path"] = path_entry();
+    catalog["path_mesh"] = path_mesh_entry();
+    catalog["target_group"] = target_group_entry();
     catalog["nav_obstacle"] = nav_obstacle_entry();
     catalog["animation_player"] = animation_player_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
@@ -730,6 +920,7 @@ mod tests {
             Component::TrailRenderer(_) => "trail_renderer",
             Component::ReflectionProbe(_) => "reflection_probe",
             Component::LightProbe(_) => "light_probe",
+            Component::LightProbeVolume(_) => "light_probe_volume",
             Component::AudioListener => "audio_listener",
             Component::KeepAcrossScenes => "keep_across_scenes",
             Component::AudioSource(_) => "audio_source",
@@ -761,11 +952,18 @@ mod tests {
             Component::NetSync(_) => "net_sync",
             Component::Timeline(_) => "timeline",
             Component::TwoBoneIk(_) => "two_bone_ik",
+            Component::LookAt(_) => "look_at",
             Component::Vehicle(_) => "vehicle",
             Component::UiLayout(_) => "ui_layout",
             Component::AudioReverbZone(_) => "audio_reverb_zone",
             Component::PostProcessVolume(_) => "post_process_volume",
+            Component::CameraArea(_) => "camera_area",
+            Component::ForceVolume(_) => "force_volume",
+            Component::Breakable(_) => "breakable",
             Component::AnimationPlayer(_) => "animation_player",
+            Component::Path(_) => "path",
+            Component::PathMesh(_) => "path_mesh",
+            Component::TargetGroup(_) => "target_group",
         };
         ComponentInstance {
             id: id.into(),
@@ -829,6 +1027,9 @@ mod tests {
                 clips: vec!["step".into()],
                 pitch_variation: 0.1,
                 volume_variation: 0.2,
+                doppler: 1.5,
+                occlusion: 0.6,
+                occlusion_layers: 1 << 2,
             }),
             Component::ParticleSystem(crate::particles::ParticleSystem {
                 sub_emitters: vec![crate::particles::SubEmitter {
@@ -847,6 +1048,22 @@ mod tests {
                 sorting_order: -1,
                 sorting_layer: 2,
                 animation: Some(Default::default()),
+                sheet_size: [64, 32],
+                frames: vec![
+                    crate::sprite::SheetFrame {
+                        rect: [0, 0, 16, 32],
+                        pivot: [0.5, 0.0],
+                    };
+                    4
+                ],
+                pixels_per_unit: 16.0,
+                clips: vec![crate::sprite_clip::SpriteClip {
+                    name: "run".into(),
+                    frames: vec![0, 1, 2],
+                    fps: 10.0,
+                    mode: crate::sprite_clip::ClipMode::PingPong,
+                }],
+                default_clip: Some("run".into()),
                 ..Default::default()
             }),
             Component::ReflectionProbe(crate::ReflectionProbe::default()),
@@ -856,16 +1073,34 @@ mod tests {
                 intensity: 1.5,
                 sh: Some([[0.25, 0.5, 0.75]; 9]),
             }),
+            Component::LightProbeVolume(crate::LightProbeVolume {
+                size: [6.0, 2.0, 4.0],
+                probes: [8, 4, 8],
+                intensity: 1.5,
+                blend_distance: 0.5,
+                baked: Some(crate::BakedProbeVolume {
+                    texture: "kiln-volume".into(),
+                    inputs: "ab".repeat(32),
+                }),
+            }),
             Component::Tilemap(crate::tilemap::Tilemap {
                 texture: Some("tiles".into()),
-                cells: crate::tilemap::TileCells::new(vec![1; 128]),
-                collision: true,
+                layers: vec![crate::tilemap::TileLayer {
+                    cells: crate::tilemap::TileCells::new(vec![1; 128]),
+                    collision: true,
+                    ..crate::tilemap::TileLayer::new(crate::tilemap::TileLayer::FIRST_NAME)
+                }],
                 one_way_tiles: vec![1],
                 columns: 4,
                 rows: 4,
                 rule_tiles: vec![crate::tilemap::RuleTile {
                     name: "ground".into(),
                     tile: 1,
+                }],
+                animated_tiles: vec![crate::tilemap::AnimatedTile {
+                    tile: 2,
+                    frames: vec![2, 3],
+                    fps: 6.0,
                 }],
                 sorting_order: 2,
                 sorting_layer: 3,
@@ -896,6 +1131,10 @@ mod tests {
                 fade: 0.1,
                 sorting_order: 2,
                 sorting_layer: 1,
+                normal_texture: Some("dents".into()),
+                normal_strength: 1.5,
+                roughness: 0.2,
+                metallic: 0.5,
             }),
             Component::LineRenderer(crate::ribbon::LineRenderer {
                 points: vec![[0.0; 3], [1.0, 2.0, 3.0], [4.0, 0.0, 0.0]],
@@ -948,7 +1187,31 @@ mod tests {
                         time: 0.0,
                         value: crate::timeline_property::TimelineValue::Number(1.0),
                         ease: Default::default(),
+                        curve: None,
                     }],
+                }],
+                clips: vec![crate::timeline::TimelineClip {
+                    time: 0.0,
+                    length: 1.0,
+                    animator: "walker-animator".into(),
+                    clip: "walk".into(),
+                    offset: 0.0,
+                    speed: 1.0,
+                }],
+                fades: vec![crate::timeline_cues::TimelineFade::black(
+                    0.0,
+                    1.0,
+                    crate::timeline_cues::FadeDirection::In,
+                )],
+                effects: vec![crate::timeline_cues::TimelineEffect {
+                    system: "sparks".into(),
+                    start: 0.0,
+                    end: None,
+                }],
+                timelines: vec![crate::timeline_cues::TimelineNested {
+                    timeline: "inner-timeline".into(),
+                    start: 0.0,
+                    end: None,
                 }],
                 // Written only when set.
                 sequence: "timeline-lift".into(),
@@ -960,6 +1223,21 @@ mod tests {
                 pole: Some("elbow".into()),
                 weight: 0.5,
                 match_rotation: true,
+                stick_to_ground: Some(crate::two_bone_ik::StickToGround {
+                    reach_up: 0.3,
+                    reach_down: 0.4,
+                    lifted_above: 0.2,
+                    hips: Some("hips".into()),
+                }),
+            }),
+            Component::LookAt(crate::look_at::LookAt {
+                target: Some("ball".into()),
+                forward_axis: crate::look_at::BoneAxis::NegZ,
+                weight: 0.5,
+                left_right_limit: 60.0,
+                up_down_limit: 30.0,
+                speed: 90.0,
+                parent_share: 0.25,
             }),
             Component::Vehicle(crate::vehicle::Vehicle {
                 max_engine_force: 1.0,
@@ -976,6 +1254,19 @@ mod tests {
                     steers: true,
                     drives: true,
                 }],
+                engine: Some(crate::vehicle::Engine {
+                    idle_rpm: 800.0,
+                    max_rpm: 7000.0,
+                    torque_curve: crate::Curve {
+                        keys: vec![crate::CurveKey::new(900.0, 150.0, crate::CurveEase::Smooth)],
+                    },
+                    gears: vec![3.0, 1.0],
+                    reverse_ratio: 2.5,
+                    final_drive: 4.0,
+                    shift_up_rpm: 6000.0,
+                    shift_down_rpm: 2000.0,
+                    shift_time: 0.5,
+                }),
             }),
             Component::UiLayout(Default::default()),
             Component::AudioReverbZone(crate::audio_zone::AudioReverbZone {
@@ -986,6 +1277,46 @@ mod tests {
                 reverb: 0.25,
                 blend_distance: 3.0,
                 priority: 7,
+            }),
+            Component::CameraArea(crate::camera_area::CameraArea {
+                size: [1.0, 2.0, 3.0],
+                camera: Some("room-camera".into()),
+                target: Some("player".into()),
+                tag: Some("hero".into()),
+                priority: 7,
+                blend_in: 1.5,
+                blend_out: 2.5,
+            }),
+            Component::Breakable(crate::breakable::Breakable {
+                strength: 12.0,
+                pieces: Some("asset-pieces".into()),
+                carry_speed: false,
+                pieces_last: 5.0,
+            }),
+            Component::ForceVolume(crate::force_volume::ForceVolume {
+                size: [1.0, 2.0, 3.0],
+                force: [4.0, 5.0, 6.0],
+                force_is_acceleration: false,
+                falloff: 0.5,
+                drag: 2.0,
+            }),
+            Component::Path(crate::path::Path {
+                smooth: false,
+                closed: true,
+            }),
+            Component::PathMesh(crate::path_mesh::PathMesh {
+                width: 6.0,
+                thickness: 0.5,
+                uv_length: 8.0,
+                follow_ground: true,
+                height_offset: 0.1,
+            }),
+            Component::TargetGroup(crate::target_group::TargetGroup {
+                members: vec![crate::target_group::GroupMember {
+                    object: "runner".into(),
+                    weight: 2.0,
+                    radius: 0.5,
+                }],
             }),
             Component::PostProcessVolume(crate::post_volume::PostProcessVolume {
                 global: true,
@@ -1004,10 +1335,19 @@ mod tests {
             Component::UiCanvas(Default::default()),
             Component::UiRect(crate::game_ui::UiRect {
                 opacity: 0.5,
+                clip_children: true,
+                follow: Some(crate::game_ui::follow::UiFollow::new("cart")),
                 ..Default::default()
             }),
             Component::UiText(crate::game_ui::UiText {
                 font: "Assets/Fonts/Title.ttf".into(),
+                rich_text: true,
+                bold_font: "Assets/Fonts/Bold.ttf".into(),
+                italic_font: "Assets/Fonts/Italic.ttf".into(),
+                fit_width: true,
+                fit_height: true,
+                fit_padding: [8.0, 4.0],
+                fit_parent: true,
                 ..Default::default()
             }),
             Component::UiImage(crate::game_ui::UiImage {
@@ -1056,6 +1396,7 @@ mod tests {
                         }],
                         looping: true,
                         speed: 2.,
+                        position: None,
                     }],
                     transitions: vec![],
                     layers: vec![AnimatorLayer {
@@ -1071,6 +1412,7 @@ mod tests {
                 root_motion: Some(crate::RootMotion {
                     node: "Root".into(),
                     target: None,
+                    include_height: false,
                 }),
             },
             Component::Camera {
@@ -1082,6 +1424,7 @@ mod tests {
                 }),
                 view: CameraView::transform_perspective(60.),
                 post_processing: crate::camera_post::CameraPostProcessing::Off,
+                hidden_layers: 1 << 3,
             },
             Component::CharacterController {
                 radius: 0.5,
@@ -1102,6 +1445,7 @@ mod tests {
                 friction: 0.15,
                 bounciness: 0.8,
                 one_way: Some(crate::OneWay::Left),
+                material: Some("physmat-sample".into()),
             },
             Component::Joint {
                 kind: JointKind::Hinge,
@@ -1118,6 +1462,8 @@ mod tests {
                     target_velocity: 2.0,
                     max_force: 50.0,
                 }),
+                break_force: Some(500.0),
+                break_torque: Some(80.0),
             },
             Component::Light {
                 color: [0.5; 3],
@@ -1126,6 +1472,7 @@ mod tests {
                     range: 8.,
                     shadow: LocalShadow::default(),
                 },
+                affects_layers: 1 << 2,
             },
             Component::MeshRenderer {
                 geometry: Geometry::Imported {
@@ -1137,6 +1484,7 @@ mod tests {
                     screen_height: 0.5,
                     geometry: Geometry::Cube,
                 }],
+                cross_fade: true,
                 cast_shadows: crate::CastShadows::ShadowsOnly,
                 is_static: true,
             },
@@ -1177,12 +1525,17 @@ mod tests {
             height: 3.,
         };
         let mesh = ColliderShape::Mesh { convex: true };
-        let shape_names = [box_shape, sphere_shape, capsule, mesh].map(|shape| {
+        let polygon = ColliderShape::Polygon {
+            points: crate::Outline::default(),
+            depth: 1.0,
+        };
+        let shape_names = [box_shape, sphere_shape, capsule, mesh, polygon].map(|shape| {
             let name = match shape {
                 ColliderShape::Box { .. } => "box",
                 ColliderShape::Sphere { .. } => "sphere",
                 ColliderShape::Capsule { .. } => "capsule",
                 ColliderShape::Mesh { .. } => "mesh",
+                ColliderShape::Polygon { .. } => "polygon",
             };
             assert_eq!(serde_json::to_value(shape).unwrap()["type"], name);
             name
@@ -1218,7 +1571,13 @@ mod tests {
                     crate::MAX_ANIMATOR_LAYERS
                 );
             }
-            let fields = catalog[&component.id].as_object().unwrap();
+            let mut fields = catalog[&component.id].as_object().unwrap().clone();
+            if component.id == "tilemap" {
+                // One layer saves at the top; `layers` replaces cells and
+                // collision when there are more (tilemap.rs tests both).
+                fields.remove("layers");
+            }
+            let fields = &fields;
             let encoded = wire.as_object().unwrap();
             assert_eq!(
                 fields.keys().collect::<Vec<_>>(),

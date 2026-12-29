@@ -1,4 +1,5 @@
 //! Path queries from scripts: `host.nav.path`, `nearest` and `reachable`.
+//! `sample` is in `navigation_sample.rs`.
 //!
 //! A query reads the same baked ground, links and search an agent uses and
 //! changes nothing. Each call is bounded, and the calls of one tick share a
@@ -190,20 +191,20 @@ impl NavQueries {
     }
 
     /// Work left in this tick's budget.
-    fn left(&self) -> Result<usize, Skipped> {
+    pub(super) fn left(&self) -> Result<usize, Skipped> {
         match TICK_BUDGET.saturating_sub(self.work.get()) {
             0 => Err(Skipped::Budget),
             left => Ok(left),
         }
     }
 
-    fn charge(&self, cells: usize) {
+    pub(super) fn charge(&self, cells: usize) {
         self.work.set(self.work.get().saturating_add(cells));
     }
 
     /// The ground for an agent of this size, baking it when no agent or
     /// query has yet. `None` when the scene has no ground at all.
-    fn grid(&self, agent: &NavAgent) -> Result<Option<Arc<NavGrid>>, Skipped> {
+    pub(super) fn grid(&self, agent: &NavAgent) -> Result<Option<Arc<NavGrid>>, Skipped> {
         let key = GridKey::new(agent);
         if let Some(grid) = self.grids.borrow().iter().find(|grid| grid.key == key) {
             return Ok(Some(Arc::clone(grid)));

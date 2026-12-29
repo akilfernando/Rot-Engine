@@ -7,6 +7,7 @@
 // Panels adopt the remaining controls as they are rebuilt (S-04 onward).
 #![allow(dead_code)]
 use crate::strings::Text;
+pub mod filter;
 pub mod motif;
 pub mod palette;
 pub mod tokens;
@@ -104,6 +105,32 @@ pub fn striped_row(
             .set(shape, egui::Shape::rect_filled(response.rect, 0.0, fill));
     }
     response
+}
+
+/// Column widths for a text table whose longest cells hold `column_chars`
+/// characters: each column at least four characters wide, sharing what is
+/// left in proportion to its longest cell. The flag says the minimum widths
+/// do not fit in `available`.
+pub fn table_column_widths(
+    column_chars: &[usize],
+    available: f32,
+    font_size: f32,
+) -> (Vec<f32>, bool) {
+    let columns = column_chars.len();
+    let minimum = font_size * 4.0;
+    let spacing = columns.saturating_sub(1) as f32 * SPACE_S;
+    let minimum_total = columns as f32 * minimum + spacing;
+    let mut widths: Vec<_> = column_chars
+        .iter()
+        .map(|&count| (count as f32 * font_size * 0.6).max(minimum))
+        .collect();
+    let desired_total = widths.iter().sum::<f32>() + spacing;
+    let fraction =
+        ((available - minimum_total) / (desired_total - minimum_total).max(1.0)).clamp(0.0, 1.0);
+    for width in &mut widths {
+        *width = minimum + (*width - minimum) * fraction;
+    }
+    (widths, available < minimum_total)
 }
 
 /// A standard text button at control height.
@@ -239,6 +266,21 @@ pub fn icon_button(
     shortcut: Option<&str>,
     selected: bool,
 ) -> egui::Response {
+    let tip = match shortcut {
+        Some(keys) => format!("{name} ({keys})"),
+        None => name.to_owned(),
+    };
+    icon_button_with_tip(ui, icon, name, &tip, selected)
+}
+
+/// An icon button named `name` whose tooltip says what it does.
+pub fn icon_button_with_tip(
+    ui: &mut egui::Ui,
+    icon: &str,
+    name: &str,
+    tip: &str,
+    selected: bool,
+) -> egui::Response {
     let response = ui.add(
         egui::Button::selectable(selected, RichText::new(icon).size(ICON))
             .min_size(egui::vec2(MIN_HIT, CONTROL_HEIGHT)),
@@ -246,11 +288,19 @@ pub fn icon_button(
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, response.enabled(), selected, name)
     });
-    let tip = match shortcut {
-        Some(keys) => format!("{name} ({keys})"),
-        None => name.to_owned(),
-    };
-    response.on_hover_text(&tip).on_disabled_hover_text(tip)
+    response.on_hover_text(tip).on_disabled_hover_text(tip)
+}
+
+/// Name a control that shows no words of its own, such as a combo box that
+/// shows only its value. Call it before `on_hover_text`, which otherwise
+/// names the control by its tip.
+pub fn name_control(response: &egui::Response, role: egui::Role, name: &str, value: Option<&str>) {
+    let enabled = response.enabled();
+    response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(role, enabled, name);
+        info.current_text_value = value.map(str::to_owned);
+        info
+    });
 }
 
 /// A single-line status label with space reserved for adjacent controls.
@@ -317,7 +367,7 @@ pub fn property_row_with_label_width<R>(
     column: f32,
     add_contents: impl FnOnce(&mut egui::Ui, egui::Id) -> R,
 ) -> R {
-    ui.horizontal(|ui| {
+    property_row_frame(ui, label, |ui| {
         ui.set_min_height(ROW_HEIGHT);
         let text = label;
         let label = ui.allocate_ui_with_layout(
@@ -335,7 +385,72 @@ pub fn property_row_with_label_width<R>(
         drop(row);
         inner
     })
-    .inner
+}
+
+/// A property row's horizontal layout, or the Inspector search hiding it.
+fn property_row_frame<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    row: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    if filter::visibility(ui, label) == Some(false) {
+        filter::hidden(ui, egui::Layout::left_to_right(egui::Align::Center), row)
+    } else {
+        ui.horizontal(row).inner
+    }
+}
+
+/// A property row whose label scrubs the number beside it when dragged left
+/// or right, as Unity's Inspector labels do. The label is not a Tab stop.
+pub fn property_row_scrub<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    tip: &str,
+    step: f64,
+    add_contents: impl FnOnce(&mut egui::Ui, egui::Id, Scrub) -> R,
+) -> R {
+    let column = label_column(ui);
+    property_row_frame(ui, label, |ui| {
+        ui.set_min_height(ROW_HEIGHT);
+        let scrub = ui.allocate_ui_with_layout(
+            egui::vec2(column, ROW_HEIGHT),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_min_width(column);
+                let response = ui
+                    .add(
+                        egui::Label::new(label)
+                            .truncate()
+                            .selectable(false)
+                            .sense(egui::Sense::DRAG),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
+                    .on_hover_text(tip);
+                let speed = ui.input(|input| {
+                    if input.modifiers.shift {
+                        10.0
+                    } else if input.modifiers.alt {
+                        0.1
+                    } else {
+                        1.0
+                    }
+                });
+                (
+                    response.id,
+                    Scrub {
+                        delta: f64::from(response.drag_delta().x) * step * speed,
+                        dragging: response.dragged(),
+                        released: response.drag_stopped(),
+                    },
+                )
+            },
+        );
+        let (id, scrub) = scrub.inner;
+        let row = RowLabel::enter(ui, || label.to_owned());
+        let inner = add_contents(ui, id, scrub);
+        drop(row);
+        inner
+    })
 }
 
 fn row_tip_id() -> egui::Id {
@@ -493,12 +608,15 @@ pub fn vector_row(ui: &mut egui::Ui, label: &str, mut cell: impl FnMut(&mut egui
         });
     };
     if ui.available_width() < label_column(ui) + spacing + axes_min {
-        let tip = take_row_tip(ui);
-        let response = ui.label(label);
-        if let Some(tip) = tip {
-            response.on_hover_text(tip);
-        }
-        axes(ui);
+        // Narrow: the label above its axes, as one row for the search.
+        filter::row(ui, label, |ui| {
+            let tip = take_row_tip(ui);
+            let response = ui.label(label);
+            if let Some(tip) = tip {
+                response.on_hover_text(tip);
+            }
+            axes(ui);
+        });
     } else {
         property_row(ui, label, axes);
     }
@@ -586,12 +704,32 @@ pub fn reference_field(
     .inner
 }
 
+/// A check box whose own text is its label, as one Inspector row: the
+/// search shows or hides it by that text.
+pub fn checkbox_row(ui: &mut egui::Ui, value: &mut bool, label: &str) -> egui::Response {
+    filter::row(ui, label, |ui| ui.checkbox(value, label))
+}
+
 /// A search box with a clear button. Escape clears the text, then a second
 /// Escape leaves the field.
 pub fn search_field(ui: &mut egui::Ui, text: &mut String, hint: &str) -> egui::Response {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_XXS;
-        let clear_width = if text.is_empty() { 0.0 } else { MIN_HIT };
+        // Leave exactly the clear button's width: a field that overshoots
+        // widens a resizable window a little every frame. The button follows
+        // the text as it was before this frame's typing, so it always fits.
+        let clear = !text.is_empty();
+        let clear_width = if !clear {
+            0.0
+        } else {
+            let font = egui::FontId::proportional(ICON);
+            let glyph = ui
+                .ctx()
+                .fonts_mut(|fonts| fonts.layout_no_wrap("×".into(), font, egui::Color32::WHITE))
+                .size()
+                .x;
+            (glyph + 2.0 * ui.spacing().button_padding.x).max(MIN_HIT) + SPACE_XXS
+        };
         let response = ui.add_sized(
             [
                 (ui.available_width() - clear_width).max(MIN_HIT * 2.0),
@@ -604,11 +742,12 @@ pub fn search_field(ui: &mut egui::Ui, text: &mut String, hint: &str) -> egui::R
             text.clear();
             response.request_focus();
         }
-        if !text.is_empty()
-            && icon_button(ui, "×", Text::ClearSearch.plain(), None, false).clicked()
-        {
+        if clear && icon_button(ui, "×", Text::ClearSearch.plain(), None, false).clicked() {
             text.clear();
             response.request_focus();
+        }
+        if clear == text.is_empty() {
+            ui.ctx().request_repaint();
         }
         response
     })

@@ -69,6 +69,11 @@ class WindowsEditor(Editor):
             return self
         except BaseException:
             self.cleanup()
+            # A startup crash shows only as an exited process; print the editor's own output.
+            log = self.run / "editor.log"
+            if log.exists():
+                print("--- editor.log, last 80 lines ---", flush=True)
+                print("\n".join(log.read_text(errors="replace").splitlines()[-80:]), flush=True)
             raise
 
     def cleanup(self):
@@ -150,9 +155,21 @@ def wait_until(fn, seconds=15):
 
 
 def menu(editor, category, prefix):
+    # A pane title or heading can share a menu item's text, and the tree's
+    # order is not fixed. Click only an item that appeared with the menu.
+    before = {node[0] for node in editor.nodes()}
     editor.click(category)
-    editor.click(wait_until(lambda: next((label for label in editor.labels()
-                                         if label.startswith(prefix)), None)))
+
+    def item():
+        nodes = editor.nodes()
+        for node in nodes:
+            if node[0] not in before and node[2].startswith(prefix):
+                same = [other[0] for other in nodes if other[2] == node[2]]
+                return node[2], same.index(node[0]) + 1
+        return None
+
+    label, nth = wait_until(item)
+    editor.click(label, nth=nth)
 
 
 def approval(editor, client, button, initial=None, *, capture=None):
@@ -207,7 +224,7 @@ def moved(transform, dx):
 
 def connection_panel(editor):
     if "Recent Activity" not in editor.labels():
-        menu(editor, "Window", "AI Connection")
+        menu(editor, "Window", "AI Connection…")
     editor.wait_for("Recent Activity")
 
 
@@ -730,7 +747,7 @@ def exercise_visual_script_review(editor, client):
         if check_agent:
             connection_labels = {"Recent Activity", "Connection Settings"}
             if connection_labels.intersection(editor.labels()):
-                menu(editor, "Window", "AI Connection")
+                menu(editor, "Window", "AI Connection…")
             show_scene_agent(editor, editor.scene.name)
             labels = editor.labels()
             assert (connection_labels | {COUNTER_REVIEW, COUNTER_APPLY}).isdisjoint(labels), labels
@@ -1026,6 +1043,108 @@ def open_compact_agent_review(editor, review, capture, *, focus_hint=None):
         assert editor.focused() == ["button", review], editor.focused()
         editor.shot(f"{capture}-focus")
     editor.key("Enter")
+
+
+def exercise_agent_goal(editor, verifier, provider_directory):
+    def allow():
+        editor.wait_for("Allow Once", seconds=25)
+        time.sleep(.75)
+        editor.click("Allow Once")
+
+    approval(editor, verifier, "Allow Once")
+    before = snapshot(verifier)
+    open_agent(editor)
+    set_agent_draft(editor, agent_fixture.GOAL_PROMPT)
+    editor.key("Enter")
+    allow()
+    editor.wait_for("Game brief", seconds=25)
+    editor.wait_for("Start")
+    editor.click("Start")
+    allow()
+    allow()
+    editor.wait_for(agent_fixture.GOAL_DONE, seconds=35)
+    editor.wait_for("AI · Done")
+    assert guards(snapshot(verifier)) == guards(before)
+    assert (provider_directory / "launches.txt").read_text().splitlines() == ["started"] * 3
+    editor.click("AI · Done")
+    editor.wait_for("All agreed checks passed.")
+    editor.shot("goal-compact")
+    if os.name == "nt" or editor.foreground:
+        editor.call({"Resize": {"width": 1920, "height": 1080}})
+    else:
+        editor.resize(1920, 1080)
+    editor.wait_for("Agent goal")
+    editor.shot("goal-full")
+    editor.key("Escape")
+    editor.wait_for("AI · Done")
+    wait_until(lambda: "Agent goal" not in editor.labels())
+    state = success(call(verifier, "behavior_runtime_inspect"))
+    success(call(verifier, "behavior_runtime_stop", {**guards(before), "expected_run_id": state["run_id"]}))
+    wait_until(lambda: not success(call(verifier, "behavior_runtime_inspect"))["busy"])
+    success(call(verifier, "scene_rename", {**guards(before), "object_id": "marker", "name": "Changed"}))
+    editor.wait_for("AI · Paused")
+    editor.click("AI · Paused")
+    editor.wait_for("Previous evidence")
+    editor.wait_for("Resume")
+    assert "All agreed checks passed." not in editor.labels()
+    assert (provider_directory / "launches.txt").read_text().splitlines() == ["started"] * 3
+
+
+def exercise_agent_brief(editor, verifier, provider_directory):
+    def allow():
+        editor.wait_for("Allow Once", seconds=25)
+        time.sleep(.75)
+        editor.click("Allow Once")
+
+    def focus_notes():
+        field = next(n[0] for n in editor.nodes()
+                     if n[1] == "multilineTextInput" and n[2] == "Other scope details…")
+        editor.events([{"AccessKitActionRequest": {
+            "action": "focus", "targetTree": bytes(16), "targetNode": field, "data": None,
+        }}])
+        return field
+
+    def ask():
+        set_agent_draft(editor, agent_fixture.BRIEF_PROMPT)
+        editor.key("Enter")
+        allow()
+        editor.wait_for("Game brief", seconds=25)
+        editor.wait_for("Start")
+        assert guards(snapshot(verifier)) == guards(before)
+
+    approval(editor, verifier, "Allow Once")
+    before = snapshot(verifier)
+    original = current_object(verifier, "marker")["transform"]
+    open_agent(editor)
+    ask()
+    editor.shot("brief-compact")
+    focus_notes()
+    editor.key("Tab")
+    assert editor.focused() is not None
+    focus_notes()
+    editor.key("Escape")
+    assert read_agent_draft(editor) == agent_fixture.BRIEF_PROMPT
+    ask()
+    if os.name == "nt" or editor.foreground:
+        editor.call({"Resize": {"width": 1920, "height": 1080}})
+    else:
+        editor.resize(1920, 1080)
+    editor.click("Full game")
+    editor.wait_for("Milestone 3")
+    editor.shot("brief-full")
+    field = focus_notes()
+    editor.events([{"AccessKitActionRequest": {
+        "action": "setValue", "targetTree": bytes(16), "targetNode": field,
+        "data": {"value": "No campaign"},
+    }}])
+    editor.click("Start")
+    allow()
+    editor.wait_for(agent_fixture.BRIEF_DONE, seconds=25)
+    editor.wait_for("Send")
+    assert current_object(verifier, "marker")["transform"] == moved(original, .25)
+    assert int(snapshot(verifier)["revision"]) == int(before["revision"]) + 1
+    assert (provider_directory / "launches.txt").read_text().splitlines() == ["started"] * 3
+    editor.shot("brief-executed")
 
 
 def exercise_agent_dock(editor, verifier, provider_directory, sample):
@@ -1758,7 +1877,7 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
 def seed_agent_fault(fixture):
     source = fixture / agent_fixture.FAULT_SOURCE
     original = source.read_bytes()
-    callback = b"        -- The Tally scene has no Press action."
+    callback = b"        -- The Tally scene has no Press action, so host.button fails there."
     assert original.count(callback) == 1
     line = original[:original.index(callback)].count(b"\n") + 1
     # Let Play accept the authored frame, then fault on its first update.
@@ -2585,19 +2704,93 @@ def exercise_agent_prefab(editor, verifier, provider_directory, expected):
 def seed_lua_repair(fixture):
     source = fixture / agent_fixture.FAULT_SOURCE
     repaired = source.read_bytes()
-    assert repaired.count(b"host.button(") == 1
-    typo = repaired.replace(b"host.button(", b"host.buton(")
+    # Marker reads its action inside pcall, so a misspelt host call is caught.
+    # Misspell pcall itself: the first update then calls a missing global.
+    assert repaired.count(agent_fixture.LUA_TYPO_FIXED) == 1
+    typo = repaired.replace(agent_fixture.LUA_TYPO_FIXED, agent_fixture.LUA_TYPO)
     source.write_bytes(typo)
     sidecar = json.loads(source.with_suffix(".lua.rotmeta").read_text(encoding="utf-8"))
     return {
-        "line": repaired[:repaired.index(b"host.button(")].count(b"\n") + 1,
+        "line": repaired[:repaired.index(agent_fixture.LUA_TYPO_FIXED)].count(b"\n") + 1,
         "source": {"asset_id": sidecar["id"], "source": agent_fixture.FAULT_SOURCE,
                    "accepted_hash": sha256(typo).hexdigest()},
         "repaired_hash": sha256(repaired).hexdigest(),
     }, repaired
 
 
+def enable_lua_review(editor):
+    connection_panel(editor)
+    row_button(editor, "Review each Lua edit", "Review each Lua edit")
+    menu(editor, "Window", "AI Connection…")
+    wait_until(lambda: "Recent Activity" not in editor.labels())
+
+
+def exercise_agent_consent(editor, verifier, provider_directory, fixture):
+    def send(prompt):
+        set_agent_draft(editor, prompt)
+        editor.click("Send")
+
+    source = fixture / agent_fixture.REVEAL_ASSET_SOURCE
+    identity = agent_fixture.REVEAL_ASSET_ID
+    before = source.read_bytes()
+    approval(editor, verifier, "Allow Once")
+    open_agent(editor)
+    send(agent_fixture.LUA_AUTO_PROMPT)
+    editor.wait_for("Allow for Session", seconds=25)
+    time.sleep(.75)
+    editor.shot("session-prompt")
+    editor.click("Allow for Session")
+    editor.wait_for(agent_fixture.LUA_AUTO_DONE, seconds=30)
+    editor.wait_for("Send")
+    changed = b"-- Marker test\n" + before
+    assert source.read_bytes() == changed
+
+    def inspect():
+        return success(call_extra(verifier, agent_fixture.LUA_INSPECT, {"asset_id": identity}))
+
+    def write(observed, text):
+        return call_extra(verifier, agent_fixture.LUA_PROPOSE, {
+            **guards(observed), "expected_asset_revision": observed["asset_revision"], "asset_id": identity,
+            "expected_source_digest": observed["source_digest"], "text": text})
+
+    observed = inspect()
+    assert observed["text"].encode() == changed
+    expect_error(write(observed, "return {"), "invalid_lua")
+    assert source.read_bytes() == changed
+    receipt = success(write(observed, before.decode()))
+    assert receipt["status"] == "applied" and receipt["source_digest"] == sha256(before).hexdigest()
+    assert source.read_bytes() == before
+    stale = write(observed, "return {}")
+    assert stale["error"]["code"] in ("stale_asset_revision", "source_changed")
+    assert source.read_bytes() == before
+
+    enable_lua_review(editor)
+    send(agent_fixture.LUA_STAGED_PROMPT)
+    editor.wait_for(agent_fixture.LUA_STAGED_DONE, seconds=30)
+    editor.wait_for("Send")
+    editor.wait_for(agent_fixture.LUA_REVIEW)
+    assert "Allow Once" not in editor.labels() and source.read_bytes() == before
+    connection_panel(editor)
+    editor.wait_for("Agent access for this session")
+    editor.shot("session-grant")
+    row_button(editor, "Agent access for this session", "Revoke")
+    wait_until(lambda: "Agent access for this session" not in editor.labels())
+    menu(editor, "Window", "AI Connection…")
+    wait_until(lambda: agent_fixture.LUA_REVIEW not in editor.labels())
+    send(agent_fixture.LUA_AUTO_PROMPT)
+    editor.wait_for("Allow for Session", seconds=25)
+    time.sleep(.75)
+    editor.click("Deny")
+    editor.wait_for("Send", seconds=25)
+    assert source.read_bytes() == before
+    result = success(write(inspect(), changed.decode()))
+    assert result["status"] == "awaiting_review" and source.read_bytes() == before
+    assert (provider_directory / "launches.txt").read_text().splitlines() == ["started"] * 3
+    print("Session approval, subsequent turn, revocation, independent external access and both Lua modes passed.", flush=True)
+
+
 def exercise_agent_lua_review(editor, verifier, provider_directory, fixture, expected, repaired, seeded):
+    enable_lua_review(editor)
     source = fixture / agent_fixture.FAULT_SOURCE
     location = f"{agent_fixture.FAULT_SOURCE}:{expected['line']}"
     caption = f"Lua fault · {location}"
@@ -2667,7 +2860,7 @@ def exercise_agent_lua_review(editor, verifier, provider_directory, fixture, exp
     editor.call({"Resize": {"width": 1280, "height": 800}})
     agent_composer(editor) or open_agent(editor)
     editor.click("Play")
-    select_agent_fault(editor, "'buton'", location)
+    select_agent_fault(editor, agent_fixture.LUA_TYPO_NAME, location)
     editor.shot("lua-review-console")
     editor.click("Draft in Agent")
     editor.wait_for(caption)
@@ -3505,6 +3698,9 @@ def main():
                           help="exercise creator review and Play in Button Counter")
     scenario.add_argument("--scene-open", action="store_true",
                           help="open saved Button Counter scenes from AI Connection and Agent")
+    scenario.add_argument("--agent-consent", action="store_true", help="Check Agent session access and both Lua modes")
+    scenario.add_argument("--agent-goal", action="store_true", help="Verify a typed goal after a promise")
+    scenario.add_argument("--agent-brief", action="store_true", help="Agree on a game brief and start work")
     scenario.add_argument("--agent-dock", action="store_true",
                           help="exercise the docked Agent with a private provider and stock MCP")
     scenario.add_argument("--agent-build", action="store_true",
@@ -3560,7 +3756,7 @@ def main():
     asset_attachment = (args.agent_imported_asset or args.agent_material
                         or args.agent_prefab_asset or args.agent_animation_clip)
     attachment_scenario = args.agent_fault or asset_attachment
-    agent_scenario = (args.agent_dock or args.agent_build or args.scene_open or attachment_scenario or args.agent_prefab
+    agent_scenario = (args.agent_consent or args.agent_goal or args.agent_brief or args.agent_dock or args.agent_build or args.scene_open or attachment_scenario or args.agent_prefab
                       or args.agent_lua_review or starter is not None)
     if args.agent_animation_clip:
         sample = ROOT / "examples" / "content" / "animation-clips"
@@ -3586,7 +3782,7 @@ def main():
             names = (f"Agent {starter.kind.title()} Starter Verifier",)
         elif args.agent_build:
             names = ("Agent Build Verifier",)
-        elif args.agent_dock:
+        elif args.agent_dock or args.agent_brief or args.agent_goal or args.agent_consent:
             names = ("Agent Dock Verifier",)
         elif args.scene_open:
             names = (SCENE_OPEN_ASSISTANT,)
@@ -3646,6 +3842,12 @@ def main():
                 exercise_visual_script_review(editor, clients[0])
             elif args.scene_open:
                 exercise_scene_open(editor, clients[0], provider_directory, seeded)
+            elif args.agent_consent:
+                exercise_agent_consent(editor, clients[0], provider_directory, fixture)
+            elif args.agent_goal:
+                exercise_agent_goal(editor, clients[0], provider_directory)
+            elif args.agent_brief:
+                exercise_agent_brief(editor, clients[0], provider_directory)
             elif args.agent_dock:
                 exercise_agent_dock(editor, clients[0], provider_directory, sample)
             elif args.agent_build:
@@ -3676,8 +3878,12 @@ def main():
                 progress = provider_directory / "progress.txt"
                 if progress.is_file():
                     print(progress.read_text(encoding="utf-8"), flush=True)
-            editor.dump_labels("failure")
-            editor.shot("failure")
+            # Keep the original error: a failed capture must not replace it.
+            for capture in (editor.shot, editor.dump_labels):
+                try:
+                    capture("failure")
+                except Exception as error:
+                    print(f"Could not save the failure capture: {error}", flush=True)
             raise
     if args.asset_move or args.scene_open or attachment_scenario or args.agent_prefab or args.agent_lua_review or starter is not None:
         if args.agent_lua_review:

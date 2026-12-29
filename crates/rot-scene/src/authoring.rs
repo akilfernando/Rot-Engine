@@ -13,6 +13,8 @@ pub const MAX_BINDINGS: usize = 256;
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
 pub const MAX_PROPERTIES: usize = 64;
 pub const MAX_PROPERTY_TEXT_BYTES: usize = 1024;
+/// Most named fields a group property holds.
+pub const MAX_GROUP_FIELDS: usize = 16;
 pub const AUTHORING_PAGE_LIMIT: usize = 16;
 pub const MAX_STATE_FIELDS: usize = 64;
 pub const MAX_BINDING_STATE_BYTES: usize = 16 * 1024;
@@ -196,6 +198,9 @@ pub enum PropertyValue {
     SceneList(Vec<Option<String>>),
     /// A float curve of 1 to 64 keys, read by a script with `evaluate(t)`.
     Curve(crate::Curve),
+    /// Named fields of the other kinds, up to [`MAX_GROUP_FIELDS`], such as
+    /// a wave's count, delay and prefab. A group never holds a group.
+    Group(BTreeMap<String, PropertyValue>),
 }
 
 /// Check a `SceneRef` value: one saved scene file directly in the project
@@ -242,26 +247,35 @@ impl PropertyValue {
     /// The object IDs this value names: an object or sensor reference, or
     /// the assigned entries of a list of objects. Duplicate, paste and
     /// prefabs remap exactly these.
-    pub fn object_ids(&self) -> impl Iterator<Item = &str> + '_ {
+    /// A group's object IDs are its fields'.
+    pub fn object_ids(&self) -> Box<dyn Iterator<Item = &str> + '_> {
         let (single, list): (Option<&String>, &[Option<String>]) = match self {
             Self::ObjectRef(Some(id)) | Self::SensorRef(id) => (Some(id), &[]),
             Self::ObjectList(entries) => (None, entries),
+            Self::Group(fields) => {
+                return Box::new(fields.values().flat_map(PropertyValue::object_ids))
+            }
             _ => (None, &[]),
         };
-        single
-            .into_iter()
-            .chain(list.iter().flatten())
-            .map(String::as_str)
+        Box::new(
+            single
+                .into_iter()
+                .chain(list.iter().flatten())
+                .map(String::as_str),
+        )
     }
 
     /// The object IDs of [`Self::object_ids`], to change in place.
-    pub fn object_ids_mut(&mut self) -> impl Iterator<Item = &mut String> + '_ {
+    pub fn object_ids_mut(&mut self) -> Box<dyn Iterator<Item = &mut String> + '_> {
         let (single, list): (Option<&mut String>, &mut [Option<String>]) = match self {
             Self::ObjectRef(Some(id)) | Self::SensorRef(id) => (Some(id), &mut []),
             Self::ObjectList(entries) => (None, entries.as_mut_slice()),
+            Self::Group(fields) => {
+                return Box::new(fields.values_mut().flat_map(PropertyValue::object_ids_mut))
+            }
             _ => (None, &mut []),
         };
-        single.into_iter().chain(list.iter_mut().flatten())
+        Box::new(single.into_iter().chain(list.iter_mut().flatten()))
     }
 
     pub fn same_kind(&self, other: &Self) -> bool {
@@ -331,6 +345,27 @@ impl PropertyValue {
             | Self::SensorRef(id) => validate_id(id)?,
             Self::SceneRef(Some(file)) => validate_scene_file(file)?,
             Self::Curve(curve) => curve.validate()?,
+            Self::Group(fields) => {
+                if fields.len() > MAX_GROUP_FIELDS {
+                    return Err(SceneError::Invalid(format!(
+                        "property group exceeds {MAX_GROUP_FIELDS} fields"
+                    )));
+                }
+                for (name, value) in fields {
+                    validate_id(name)?;
+                    if matches!(value, Self::Group(_)) {
+                        return Err(SceneError::Invalid(format!(
+                            "property group field {name:?} cannot be a group"
+                        )));
+                    }
+                    if matches!(value, Self::SensorRef(_)) {
+                        return Err(SceneError::Invalid(format!(
+                            "property group field {name:?} cannot be a sensor"
+                        )));
+                    }
+                    value.validate()?;
+                }
+            }
             Self::SoundRef(sound) => {
                 if !(0.0..=1.0).contains(&sound.gain) {
                     return Err(SceneError::Invalid(

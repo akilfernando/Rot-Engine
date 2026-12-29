@@ -125,9 +125,14 @@ fn shader_parameters(
         .collect()
 }
 
+/// A material from its wire form. Each `function` node of a graph takes
+/// its digest and stored copy from `functions`, the project's readable
+/// Material Function files; its shader may read the `shared` values.
 pub(super) fn material(
     value: &Value,
     prior: Option<&OpaqueMaterial>,
+    functions: &rot_scene::MaterialFunctionLibrary,
+    shared: Option<&rot_scene::shader_values::ShaderValues>,
 ) -> Result<OpaqueMaterial, CommandError> {
     let map = value
         .as_object()
@@ -146,7 +151,10 @@ pub(super) fn material(
                     "occlusion_texture",
                     "terrain_layers",
                     "terrain_layer_tiling",
+                    "terrain_layer_normals",
+                    "terrain_layer_normal_strength",
                     "shader_textures",
+                    "shader_switches",
                     "emission_color",
                     "emission_intensity",
                     "metallic",
@@ -335,6 +343,60 @@ pub(super) fn material(
                 ))
             }
         },
+        // Omitted keeps them, null or [] clears them; null in the list is a
+        // layer without one.
+        terrain_layer_normals: match map.get("terrain_layer_normals") {
+            None => prior.map_or_else(Vec::new, |prior| prior.terrain_layer_normals.clone()),
+            Some(Value::Null) => Vec::new(),
+            Some(Value::Array(maps)) if maps.len() <= rot_scene::MAX_TERRAIN_LAYERS => maps
+                .iter()
+                .map(|map| match map {
+                    Value::Null => Ok(None),
+                    map => id(map).map(|id| Some(id.to_owned())),
+                })
+                .collect::<Result<_, _>>()?,
+            Some(_) => {
+                return Err(error(
+                    "invalid_arguments",
+                    "terrain_layer_normals must be up to three texture IDs or nulls",
+                ))
+            }
+        },
+        // Omitted keeps them, null or [] resets every layer to 1.
+        terrain_layer_normal_strength: match map.get("terrain_layer_normal_strength") {
+            None => prior.map_or_else(Vec::new, |prior| {
+                prior.terrain_layer_normal_strength.clone()
+            }),
+            Some(Value::Null) => Vec::new(),
+            Some(Value::Array(values)) if values.len() <= rot_scene::MAX_TERRAIN_LAYERS => values
+                .iter()
+                .map(|value| {
+                    value.as_f64().map(|value| value as f32).ok_or_else(|| {
+                        error(
+                            "invalid_arguments",
+                            "terrain_layer_normal_strength must be up to three numbers or null",
+                        )
+                    })
+                })
+                .collect::<Result<_, _>>()?,
+            Some(_) => {
+                return Err(error(
+                    "invalid_arguments",
+                    "terrain_layer_normal_strength must be up to three numbers or null",
+                ))
+            }
+        },
+        // The same for its switches.
+        shader_switches: match map.get("shader_switches") {
+            None => prior.map_or_else(Default::default, |prior| prior.shader_switches.clone()),
+            Some(Value::Null) => Default::default(),
+            Some(wire) => serde_json::from_value(wire.clone()).map_err(|_| {
+                error(
+                    "invalid_arguments",
+                    "shader_switches must map names to true or false, or be null",
+                )
+            })?,
+        },
         // The same: omitted keeps them, null or [] clears them.
         shader_textures: match map.get("shader_textures") {
             None => prior.map_or_else(Vec::new, |prior| prior.shader_textures.clone()),
@@ -354,12 +416,18 @@ pub(super) fn material(
         address: serde_json::from_value(map["address"].clone())
             .map_err(|_| error("invalid_arguments", "Address must be repeat or clamp"))?,
     };
+    // Kept values follow the layers that remain.
+    let layers = candidate.terrain_layers.len();
     if !map.contains_key("terrain_layer_tiling") {
-        // Kept values follow the layers that remain.
-        let layers = candidate.terrain_layers.len();
         candidate.terrain_layer_tiling.truncate(layers);
     }
-    apply_shader_fields(&mut candidate, map)?;
+    if !map.contains_key("terrain_layer_normals") {
+        candidate.terrain_layer_normals.truncate(layers);
+    }
+    if !map.contains_key("terrain_layer_normal_strength") {
+        candidate.terrain_layer_normal_strength.truncate(layers);
+    }
+    apply_shader_fields(&mut candidate, map, functions, shared)?;
     candidate
         .restore_graph_parameter_defaults()
         .map_err(|failure| error("invalid_arguments", failure.to_string()))?;
@@ -396,6 +464,8 @@ fn shader_texture(value: &Value) -> Result<rot_scene::ShaderTexture, CommandErro
 fn apply_shader_fields(
     material: &mut OpaqueMaterial,
     map: &Map<String, Value>,
+    functions: &rot_scene::MaterialFunctionLibrary,
+    shared: Option<&rot_scene::shader_values::ShaderValues>,
 ) -> Result<(), CommandError> {
     let shader = map.get("surface_shader");
     let graph = map.get("material_graph");
@@ -406,7 +476,10 @@ fn apply_shader_fields(
                 "Choose a material graph or WGSL.",
             ));
         }
-        let graph: rot_scene::MaterialGraph = serde_json::from_value(graph.clone())
+        let mut graph: rot_scene::MaterialGraph = serde_json::from_value(graph.clone())
+            .map_err(|failure| error("invalid_graph", failure.to_string()))?;
+        graph
+            .fill_functions(functions)
             .map_err(|failure| error("invalid_graph", failure.to_string()))?;
         if material
             .material_graph
@@ -416,6 +489,8 @@ fn apply_shader_fields(
         {
             material
                 .set_material_graph(graph)
+                .map_err(|failure| error("invalid_graph", failure.to_string()))?;
+            super::component_material_graph::check_shared(material, shared)
                 .map_err(|failure| error("invalid_graph", failure.to_string()))?;
         }
         return Ok(());
@@ -437,7 +512,12 @@ fn apply_shader_fields(
                     "Pass material_graph:null to replace the graph with WGSL.",
                 ));
             }
-            rot_render::validate_surface_shader(source)
+            let resolved = rot_render::resolve_surface_shader(
+                &source.as_str().into(),
+                &material.shader_switches,
+                shared,
+            );
+            rot_render::validate_surface_shader(&resolved)
                 .map_err(|message| error("invalid_shader", message))?;
             set_raw_shader(material, Some(source))?;
         }

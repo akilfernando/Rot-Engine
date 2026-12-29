@@ -21,6 +21,7 @@ fn key(time: f32, y: f32) -> TimelineKey {
         rotation: [0.0; 3],
         scale: [1.0; 3],
         ease: TimelineEase::Linear,
+        curve: None,
     }
 }
 
@@ -153,6 +154,33 @@ fn one_clip_moves_two_objects_from_their_own_places_each_tick_looping_and_once()
     let fast = coins(|player| player.speed = 2.0);
     let (_, seen) = run(&fast, 31, "coin-a");
     assert!((seen[30][1] - 2.0).abs() < 1e-4, "{}", seen[30][1]);
+}
+
+/// A clip file with an Overshoot curve plays the same curve a Timeline key
+/// with those handles samples, from the object's own place.
+#[test]
+fn a_clip_files_curve_plays_as_the_timeline_samples_it() {
+    use rot_scene::timeline::{CurvePreset, TimelineTrack};
+    let mut scene = coins(|_| {});
+    let clip = scene.animation_clips.get_mut("clip-bob").unwrap();
+    clip.keys[0].ease = TimelineEase::Curve;
+    clip.keys[0].curve = Some(CurvePreset::Overshoot.handles());
+    let track = TimelineTrack {
+        target: "coin-b".into(),
+        keys: clip.keys.clone(),
+    };
+    scene.validate().unwrap();
+    let (_, seen) = run(&scene, 61, "coin-b");
+    for (tick, position) in seen.iter().enumerate() {
+        let wanted = 3.0 + track.sample(tick as f32 / 60.0).unwrap().translation[1] - 10.0;
+        assert!((position[1] - wanted).abs() < 1e-4, "tick {tick}");
+    }
+    let peak = seen
+        .iter()
+        .map(|position| position[1])
+        .fold(f32::MIN, f32::max);
+    assert!(peak > 5.1, "it passes the top at 5: {peak}");
+    assert!((seen[60][1] - 5.0).abs() < 1e-4, "and settles there");
 }
 
 #[test]
@@ -336,6 +364,7 @@ fn a_missing_clip_or_component_is_one_console_warning() {
                 time: 0.0,
                 value: rot_scene::timeline_property::TimelineValue::Number(1.0),
                 ease: TimelineEase::Linear,
+                curve: None,
             }],
         });
     if let Component::AnimationPlayer(player) =

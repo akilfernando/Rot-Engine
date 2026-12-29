@@ -3,7 +3,7 @@ use crate::{GameUiNavigation, TextureMap};
 use eframe::egui;
 use egui::{pos2, vec2, Align, Color32, FontId, Galley, Painter, Pos2, Rect, TextureHandle};
 use rot_scene::game_ui::{
-    UiAlignX, UiAlignY, UiElement, UiFillDirection, UiFrame, UiImage, UiImageDrawAs, UiRect, UiText,
+    UiAlignY, UiElement, UiFillDirection, UiFrame, UiImage, UiImageDrawAs, UiRect, UiRow, UiText,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -70,19 +70,127 @@ pub struct GameUiPainter {
     /// Texts and Input Fields whose Font is not in the Game Fonts list,
     /// with that path: each is warned about once.
     missing_fonts: std::cell::RefCell<HashSet<(String, String)>>,
-    /// Per row: the viewport its children scroll in, and the one that clips it.
+    /// Per row: the rectangle its children are cut to (a scrolling group's
+    /// viewport or a Clip Children rect, within what clips the row), and
+    /// the one that cuts the row itself.
     views: Vec<Option<Rect>>,
     clips: Vec<Option<Rect>>,
     plan: Option<Weak<rot_scene::game_ui::UiDrawPlan>>,
     textures: HashMap<String, (Weak<rot_assets::Texture>, TextureHandle)>,
     /// The project's fonts for game text; none uses the built-in font.
     fonts: Arc<crate::game_fonts::GameFonts>,
+    /// Rich Texts whose tags are a mistake, by component ID: each is
+    /// warned about once a session.
+    rich_mistakes: std::cell::RefCell<HashSet<String>>,
+    /// Fitted Texts' measured sizes and the plan last placed by them.
+    fit_cache: crate::game_ui_text::FitCache,
 }
 
 impl GameUiPainter {
     /// Draw game text with these fonts from the next frame.
     pub fn set_fonts(&mut self, fonts: Arc<crate::game_fonts::GameFonts>) {
         self.fonts = fonts;
+    }
+
+    /// Warn again about a Rich Text's mistakes: a new Play session.
+    pub fn start_session(&mut self) {
+        self.rich_mistakes.get_mut().clear();
+    }
+
+    /// Rich Texts warned about for tags that are a mistake, by component ID.
+    pub fn rich_mistakes(&self) -> Vec<String> {
+        let mut ids: Vec<_> = self.rich_mistakes.borrow().iter().cloned().collect();
+        ids.sort();
+        ids
+    }
+
+    /// How many times a fitted Text has been laid out to be measured.
+    pub fn measured(&self) -> u64 {
+        self.fit_cache.measured
+    }
+
+    /// The frame with each fitted Text's rectangle sized to its text, as
+    /// drawn on `screen`, or none when no Text fits (`fit` is the draw
+    /// frame's [`rot_scene::SceneDrawFrame::ui_fit`]). Use the result for
+    /// painting and for input alike. A Text is measured again only when its
+    /// text, tags, faces, size, wrap width or the Canvas scale changed, so
+    /// an unchanged frame measures nothing and keeps the same plan.
+    pub fn fit(
+        &mut self,
+        ctx: &egui::Context,
+        ui: &UiFrame,
+        fit: Option<&Arc<rot_scene::game_ui::fit::UiFitPlan>>,
+        screen: Rect,
+    ) -> Option<UiFrame> {
+        let fit = fit?;
+        let default = self.fonts.family(ctx);
+        let mut cache = std::mem::take(&mut self.fit_cache);
+        cache.begin(&ui.plan);
+        let fitted = ui.fit(fit, [screen.width(), screen.height()], &mut |request| {
+            let faces = self.faces(ctx, request.id, request.style, request.rich, &default);
+            cache.size(ctx, &request, &faces, || {
+                let runs = request
+                    .rich
+                    .then(|| self.runs(request.id, request.text))
+                    .flatten();
+                let width = request
+                    .wrap
+                    .map_or(f32::INFINITY, |wrap| wrap * request.scale);
+                crate::game_ui_text::layout_job(
+                    request.style,
+                    request.text,
+                    runs.as_deref(),
+                    &faces,
+                    request.scale,
+                    width,
+                    [1.0; 4],
+                    [1.0; 4],
+                )
+            })
+        });
+        let plan = cache.plan(&ui.plan, &fitted);
+        self.fit_cache = cache;
+        Some(ui.with_fitted(&fitted, plan))
+    }
+
+    /// The faces a Text draws with: its Font, and for a Rich Text its Bold
+    /// and Italic Fonts when they are in the Game Fonts list.
+    fn faces(
+        &self,
+        ctx: &egui::Context,
+        id: &str,
+        style: &UiText,
+        rich: bool,
+        default: &egui::FontFamily,
+    ) -> crate::game_ui_text::Faces {
+        let regular = self.font_family(ctx, id, &style.font, default);
+        let face = |path: &str| {
+            (rich && !path.is_empty())
+                .then(|| self.font_family(ctx, id, path, &regular))
+                .filter(|_| self.fonts.family_for(ctx, path).is_some())
+        };
+        crate::game_ui_text::Faces {
+            bold: face(&style.bold_font),
+            italic: face(&style.italic_font),
+            regular,
+        }
+    }
+
+    /// A Rich Text's runs, or none when its tags are a mistake: it then
+    /// shows as typed, with one warning naming it.
+    fn runs(&self, id: &str, text: &str) -> Option<Vec<rot_scene::game_ui::rich::UiRun>> {
+        match rot_scene::game_ui::rich::parse(text) {
+            Ok(runs) => Some(runs),
+            Err(mistake) => {
+                if self.rich_mistakes.borrow_mut().insert(id.to_owned()) {
+                    log::warn!(
+                        target: "rot_game_ui",
+                        "Text {id} shows its tags as typed: {mistake}"
+                    );
+                }
+                None
+            }
+        }
     }
 
     pub fn clear(&mut self) {
@@ -160,7 +268,8 @@ impl GameUiPainter {
                 }),
                 None => 0.0,
             };
-            for row in &layer.rows {
+            let clip_parents = ui.clip_parents(layer);
+            for (index, row) in layer.rows.iter().enumerate() {
                 let parent = row.parent.map_or(screen, |index| self.rects[index]);
                 let draft = if DESIGN && !row.layout_controlled {
                     design.as_ref().and_then(|design| {
@@ -187,7 +296,7 @@ impl GameUiPainter {
                     );
                 }
                 // A scrolling parent shifts this row; the nearest scrolling
-                // row above clips it.
+                // or Clip Children row above clips it.
                 if let Some(scroll) = row
                     .parent
                     .and_then(|index| layer.rows[index].scroll.as_ref())
@@ -195,11 +304,12 @@ impl GameUiPainter {
                     rect = rect
                         .translate(scroll_view(scroll, parent, scale, position(scroll, parent)).1);
                 }
-                let clip = row.clip.and_then(|index| self.views[index]);
-                self.views.push(row.scroll.as_ref().map(|scroll| {
-                    let viewport = scroll_view(scroll, rect, scale, 0.0).0;
-                    clip.map_or(viewport, |clip| viewport.intersect(clip))
-                }));
+                let clip = UiFrame::clip_parent(layer, clip_parents.as_deref(), index)
+                    .and_then(|index| self.views[index]);
+                self.views.push(
+                    cut_for_children(ui, row, rect, scale)
+                        .map(|cut| clip.map_or(cut, |clip| cut.intersect(clip))),
+                );
                 self.clips.push(clip);
                 self.rects.push(rect);
                 let opacity =
@@ -260,9 +370,11 @@ impl GameUiPainter {
                 for element in &row.elements {
                     match element {
                         UiElement::Text { id, value } => {
-                            let family = self.font_family(painter.ctx(), id, &value.font, &family);
                             let changed = ui.overrides.get(id);
                             let text = ui.text(id, value);
+                            let rich = ui.rich_text(id, value);
+                            let faces = self.faces(painter.ctx(), id, value, rich, &family);
+                            let runs = rich.then(|| self.runs(id, &text)).flatten();
                             let color =
                                 changed.and_then(|entry| entry.color).unwrap_or(value.color);
                             paint_text(
@@ -271,8 +383,9 @@ impl GameUiPainter {
                                 scale,
                                 value,
                                 &text,
-                                &family,
-                                rgba(multiply_color(color, tint)),
+                                runs.as_deref(),
+                                &faces,
+                                (color, tint),
                             );
                         }
                         UiElement::Image { id, value } => {
@@ -384,15 +497,16 @@ impl GameUiPainter {
                 if !rect.is_positive() || !painter.clip_rect().intersects(*rect) {
                     continue;
                 }
-                let typing = ui.interactable(button)
-                    && navigation.is_some_and(|navigation| navigation.typing_into(button));
+                let typing = navigation
+                    .filter(|_| ui.interactable(button))
+                    .and_then(|navigation| Some((navigation, navigation.caret(&button.owner)?)));
                 let text = navigation
                     .and_then(|navigation| navigation.input_text(&button.owner))
                     .or_else(|| ui.input_text(button))
                     .unwrap_or("");
                 // The placeholder shows until something is typed, focused or not.
                 let empty = text.is_empty();
-                let (text, color) = if empty {
+                let (shown, color) = if empty {
                     (field.placeholder.as_str(), field.placeholder_color)
                 } else {
                     (text, field.text_color)
@@ -401,34 +515,69 @@ impl GameUiPainter {
                 let inner = rect.shrink2(vec2(6.0 * scale, 0.0));
                 let family = self.font_family(painter.ctx(), &button.id, &field.font, &family);
                 let font = FontId::new(field.font_size * scale, family);
-                let galley = painter.layout_no_wrap(text.to_owned(), font, rgba(color));
+                let galley = painter.layout_no_wrap(shown.to_owned(), font, rgba(color));
                 let size = galley.size();
-                // Room for the caret; a text too long for the box shows its end.
                 let caret = 2.0 * scale;
-                let left = if size.x + caret > inner.width() {
-                    inner.right() - caret - size.x
-                } else {
-                    inner.left()
+                let room = inner.width() - caret;
+                let x_of = |at: usize| {
+                    let cursor =
+                        egui::text::CCursor::new(crate::game_ui_navigation::char_index(text, at));
+                    galley.pos_from_cursor(cursor).center().x
                 };
+                let scroll = match typing {
+                    // While typed in, the view moves only as far as it must
+                    // to keep the caret in sight, and no further than the end.
+                    Some((navigation, (selection, _))) if !empty => {
+                        let at = x_of(selection.caret);
+                        let scroll = navigation.field_scroll(&button.owner);
+                        let scroll = scroll.max(at - room).min(at);
+                        scroll.min(size.x - room).max(0.0)
+                    }
+                    Some(_) => 0.0,
+                    // Otherwise a text too long for the box shows its end.
+                    None => (size.x - room).max(0.0),
+                };
+                let left = inner.left() - scroll;
+                let origin = egui::pos2(left, inner.center().y - size.y * 0.5);
                 let clipped = painter.with_clip_rect(inner.intersect(painter.clip_rect()));
-                clipped.galley(
-                    egui::pos2(left, inner.center().y - size.y * 0.5),
-                    galley,
-                    rgba(color),
-                );
-                if typing {
-                    let height = field.font_size * scale;
+                let height = field.font_size * scale;
+                let line = |from: f32, width: f32| {
+                    Rect::from_min_size(
+                        egui::pos2(from, inner.center().y - height * 0.5),
+                        vec2(width, height),
+                    )
+                };
+                if let Some((_, (selection, _))) = typing.filter(|_| !empty) {
+                    let range = selection.range();
+                    if !range.is_empty() {
+                        let (from, to) = (x_of(range.start), x_of(range.end));
+                        clipped.rect_filled(
+                            line(left + from, to - from),
+                            0.0,
+                            rgba(fade(SELECTION, *opacity)),
+                        );
+                    }
+                }
+                clipped.galley(origin, Arc::clone(&galley), rgba(color));
+                if let Some((selection, true)) = typing.map(|(_, caret)| caret) {
+                    // Before the placeholder, else at the caret.
+                    let at = if empty { 0.0 } else { x_of(selection.caret) };
                     clipped.rect_filled(
-                        Rect::from_min_size(
-                            // Before the placeholder, after typed text.
-                            egui::pos2(
-                                if empty { left } else { left + size.x },
-                                inner.center().y - height * 0.5,
-                            ),
-                            vec2(caret, height),
-                        ),
+                        line(left + at, caret),
                         0.0,
                         rgba(fade(field.text_color, *opacity)),
+                    );
+                }
+                // Where a press finds a gap in the text, and where the view
+                // starts when the field takes focus.
+                if let Some(navigation) = navigation {
+                    navigation.place_field(
+                        &button.owner,
+                        crate::game_ui_navigation::FieldView {
+                            galley,
+                            origin,
+                            scroll,
+                        },
                     );
                 }
             }
@@ -628,6 +777,16 @@ impl GameUiPainter {
         self.textures
             .insert(id.into(), (Arc::downgrade(texture), handle));
         Some(texture_id)
+    }
+}
+
+/// The rectangle a row cuts its children to, before what clips the row: a
+/// scrolling group's viewport, else its own rectangle when Clip Children
+/// is on. None when its children are not cut.
+pub(crate) fn cut_for_children(ui: &UiFrame, row: &UiRow, rect: Rect, scale: f32) -> Option<Rect> {
+    match &row.scroll {
+        Some(scroll) => Some(scroll_view(scroll, rect, scale, 0.0).0),
+        None => ui.clips_children(row).then_some(rect),
     }
 }
 
@@ -895,36 +1054,58 @@ pub(crate) fn multiply_color(color: [f32; 4], tint: [f32; 4]) -> [f32; 4] {
     std::array::from_fn(|channel| color[channel] * tint[channel])
 }
 
+/// The tint behind selected Input Field text: Unity's default selection colour.
+pub(crate) const SELECTION: [f32; 4] = [168.0 / 255.0, 206.0 / 255.0, 1.0, 192.0 / 255.0];
+
+/// Paint a Timeline's screen fade over `picture`, the whole game picture.
+/// Call it after the Game UI and the HUD so it covers them; nothing is
+/// painted while the picture is clear.
+pub fn paint_screen_fade(painter: &Painter, picture: Rect, fade: Option<[f32; 4]>) {
+    let Some(fade) = fade.filter(|fade| fade[3] > 0.0) else {
+        return;
+    };
+    painter.rect_filled(picture, 0.0, rgba(fade.map(|v| v.clamp(0.0, 1.0))));
+}
+
 pub(crate) fn rgba(value: [f32; 4]) -> Color32 {
     let [r, g, b, a] = value.map(|v| (v * 255.0).round() as u8);
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
+/// A Text in its rectangle: one style, or a Rich Text's runs. A fitted
+/// Text sits inside its padding, and one whose width fits is not wrapped.
+#[allow(clippy::too_many_arguments)]
 fn paint_text(
     painter: &Painter,
     rect: Rect,
     scale: f32,
     style: &UiText,
     text: &str,
-    family: &egui::FontFamily,
-    color: Color32,
+    runs: Option<&[rot_scene::game_ui::rich::UiRun]>,
+    faces: &crate::game_ui_text::Faces,
+    (color, tint): ([f32; 4], [f32; 4]),
 ) {
-    if text.is_empty() || color == Color32::TRANSPARENT {
+    let plain = rgba(multiply_color(color, tint));
+    let hidden = match runs {
+        Some(_) => tint[3] <= 0.0,
+        None => plain == Color32::TRANSPARENT,
+    };
+    if text.is_empty() || hidden {
         return;
     }
-    let align = match style.align_x {
-        UiAlignX::Left => Align::Min,
-        UiAlignX::Center => Align::Center,
-        UiAlignX::Right => Align::Max,
+    let clip = rect;
+    let rect = if style.fits() {
+        rect.shrink2(vec2(style.fit_padding[0], style.fit_padding[1]) * scale)
+    } else {
+        rect
     };
-    let font = FontId::new(style.font_size * scale, family.clone());
-    let width = if style.wrap {
+    let width = if style.wrap && !style.fit_width {
         rect.width()
     } else {
         f32::INFINITY
     };
-    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, Color32::PLACEHOLDER, width);
-    job.halign = align;
+    let job = crate::game_ui_text::layout_job(style, text, runs, faces, scale, width, color, tint);
+    let align = job.halign;
     let galley: Arc<Galley> = painter.layout_job(job);
     let offset = |free, align| match align {
         Align::Min => 0.0,
@@ -940,8 +1121,8 @@ fn paint_text(
     let position =
         rect.min + vec2(offset(free.x, align), offset(free.y, y)) - galley.rect.min.to_vec2();
     painter
-        .with_clip_rect(rect.intersect(painter.clip_rect()))
-        .galley(position, galley, color);
+        .with_clip_rect(clip.intersect(painter.clip_rect()))
+        .galley(position, galley, plain);
 }
 
 #[cfg(test)]
@@ -1313,6 +1494,7 @@ mod tests {
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         };
         let textures = TextureMap::from([(
             "pixel".into(),
@@ -1437,6 +1619,7 @@ mod tests {
             overrides: Arc::default(),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         };
         let screen = rect([0.0, 0.0], [200.0, 100.0]);
         let ctx = egui::Context::default();
@@ -1628,6 +1811,7 @@ mod tests {
             overrides: Arc::new(overrides.clone()),
             strings: Arc::default(),
             language: Arc::default(),
+            prompts: Arc::default(),
         };
         // The Game content starts at 100, 50 in points; two pixels a point.
         let screen = rect([100.0, 50.0], [740.0, 410.0]);
@@ -1651,3 +1835,7 @@ mod tests {
 #[cfg(test)]
 #[path = "game_ui_opacity_tests.rs"]
 mod opacity_tests;
+
+#[cfg(test)]
+#[path = "game_ui_pixel_size_tests.rs"]
+mod pixel_size_tests;

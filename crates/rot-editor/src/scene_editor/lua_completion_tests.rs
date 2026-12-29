@@ -4,7 +4,7 @@ use super::*;
 /// an editor-script function or a handle method or field.
 fn names_api(signature: &str) -> bool {
     let head = signature.split(['(', ' ']).next().unwrap_or_default();
-    ["host.", "vec3.", "euler.", "editor.", "on_"]
+    ["host.", "vec3.", "euler.", "editor.", "canvas.", "on_"]
         .iter()
         .any(|prefix| head.starts_with(prefix))
         || head.split_once([':', '.']).is_some_and(|(class, member)| {
@@ -54,6 +54,10 @@ fn every_api_row_of_the_lua_reference_is_annotated() {
         "function vec3.add(a, b) end",
         "function euler.look(direction, up) end",
         "---@field on_update? fun(transform: RotTransform, properties: table, dt: number, host: RotHost)",
+        "---@field on_late_update? fun(transform: RotTransform, properties: table, dt: number, host: RotHost)",
+        "function Object:script(",
+        "---@class Script\n---@field properties any ",
+        "function Script:call(",
         "---@field ui RotHostUi",
         "---@field self Object",
         "---@type RotEditor\neditor = nil",

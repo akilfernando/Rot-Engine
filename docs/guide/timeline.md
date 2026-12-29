@@ -1,7 +1,7 @@
 # Direct with a timeline
 
-A **Timeline** component plays keyed motion, events, sounds, camera cuts and
-**Animator** states over time, with no script. Each section below says which
+A **Timeline** component plays keyed motion, events, sounds, camera cuts,
+**Animator** states and a model's clips over time, with no script. Each section below says which
 sample to open.
 
 ## Preview the lift and door
@@ -32,17 +32,22 @@ key, with no script.
    its **Time**. **Use Target's Pose** copies the object's present pose
    into a key you already have.
 4. Set a key's **Ease** to shape the stretch to the next key: **Linear**,
-   **Smooth** to start and stop gently, or **Step** to hold and jump.
+   **Smooth** to start and stop gently, **Ease In** to start slowly,
+   **Ease Out** to stop gently, **Step** to hold and jump, or **Curve**
+   to shape it yourself (see [Shape motion with curves](#shape-motion-with-curves)).
 5. The sheet under the settings shows when things happen: a ruler in
    seconds, a row for each track and for each list below, a diamond for
-   every key and entry, and a bar for each activation. Click or drag in
+   every key and entry, and a bar for each activation, trimmed sound and
+   clip. Click or drag in
    the ruler, or choose **Preview**, to see the objects at that moment in
    the Scene view. **Previous Key** and **Next Key** jump between keys.
    The scene is not changed, and physics does not run, so only the
    timeline's targets and their children move. **Exit Preview** or
    Escape ends it.
 6. Drag a mark to change its time; a key stays between its neighbours.
-   Drag an activation bar to move it, or one of its ends to resize it.
+   Drag a bar to move it, or one of its ends to resize it. Dragging the
+   start of a sound or clip bar trims what it plays: the rest stays
+   where it was in time.
    Escape during a drag puts the mark back, and **Undo** reverses a drag
    in one step. The preview stays open while you edit the timeline.
 7. Press **Play**. A timeline plays from the start unless **Play On
@@ -71,7 +76,7 @@ end,
 script that takes four arguments still runs. Text holds at most 128
 bytes.
 
-Four more lists under **Events** cover the rest of a cutscene, with no
+Eight more lists under **Events** cover the rest of a cutscene, with no
 script:
 
 - **Activation** switches an object on from **Start** until **End** and
@@ -80,7 +85,11 @@ script:
   `on_enable` and `on_disable`. It cannot switch the Timeline's own
   object or a parent of it.
 - **Audio** plays an **Audio Source** once at its **Time**, at its
-  **Volume**.
+  **Volume**. Tick **Trim** to play part of it instead: it sounds for
+  **Length** seconds from **Clip In** seconds into the sound, rising over
+  **Fade In** and falling over the last **Fade Out**. A trimmed sound
+  follows the timeline: pausing pauses it, stopping stops it, and a seek
+  into it starts it at that point.
 - **Camera Cuts** makes a **Camera** the active one at its **Time**.
   **Blend** is how many seconds the view takes to move to it; 0 cuts.
 - **Animations** starts an **Animator**'s **State** from its beginning
@@ -88,9 +97,28 @@ script:
   Animator needs a [state machine](animation.md#switch-clips-with-a-state-machine).
   **Cross-Fade** is how many seconds it blends from the state it was in;
   0 switches at once. The Animator's own transitions carry on from there.
+- **Clips** plays one of a model's clips on its **Animator** from
+  **Time** for **Length** seconds, with no state needed. **Clip In** is
+  where in the clip it starts and **Speed** how fast it plays; a clip
+  shorter than its **Length** repeats. While it plays it replaces what
+  the Animator shows, and the Animator carries on afterwards. Paused or
+  stopped inside a clip, the pose holds. With **Apply Root Motion** the
+  clip's travel moves the object. **Clip** lists the clips of the
+  Animator's model.
+- **Fades** fades the whole game picture to a **Color** (black unless you
+  pick one) from **Start** to **End**, Game UI included; see
+  [Fade the screen](#fade-the-screen).
+- **Effects** plays a **Particle System** from empty at **Start**. Tick
+  **Set End** to stop it emitting at **End**; its particles live out.
+  Without an End it stops at the Timeline's end. Looping or seeking back
+  before **Start** empties it. A seek while paused starts nothing; the
+  effect starts when playback goes on.
+- **Timelines** plays another **Timeline** inside this one from
+  **Start**; see [Play a Timeline inside another](#play-a-timeline-inside-another).
 
 Sounds, cuts and animations happen when playback passes them, once per
-loop. A seek from a script skips them, as it skips events. A disabled
+loop; trimmed sounds and clips play wherever the playhead is in them.
+A seek from a script skips the others, as it skips events. A disabled
 Audio Source, Camera or Animator is skipped. If you rename or remove a
 state, entries naming it show their **State** in the warning colour and
 are skipped until you pick another.
@@ -103,9 +131,92 @@ stands on it. A [script](scripting.md) can play, pause, stop and seek a
 timeline through the [Timeline API](../LUA-API.md#timeline). Open the
 [timeline sample](../../examples/content/timeline/lift-and-door.scene.json)
 for a lift that carries a ball, a door that opens, a script that hears
-two events, a lamp switched on while the lift is up, a chime, a cut to
-a second camera and a walker the timeline switches from idling to
-walking and back.
+two events, a lamp switched on while the lift is up, a trimmed chime
+that fades, a cut to a second camera and a walker the timeline switches
+from idling to walking and back, then plays a clip on it with no state.
+Sparks fly from the front post by the door as the lift rises, and the
+picture fades in from black over the first second of each loop.
+
+## Fade the screen
+
+A **Fades** entry is a stretch from **Start** to **End**. **Direction**
+**Out** fades the picture to its **Color**; **In** fades it back.
+**Ease** shapes the fade as it shapes keys, except **Curve**. After an
+Out the colour holds until the next In, so a fade to black, a hold and a
+fade back are two entries. The fade covers the whole game picture,
+Game UI included, in the **Game** view, in **Window → Timeline** while
+stopped and in a built game; with split screen it covers the whole
+window. **Pixel Size** bars stay black. The Scene view shows no fade.
+
+The fade follows the Playhead: scrubbing back before an Out removes it,
+and stopping the Timeline or destroying its object clears it. A paused
+Timeline holds its fade. Of two Timelines fading at once, the stronger
+fade shows.
+
+To fade only part of the picture, or to keep some Game UI above the
+fade, key a full-screen Game UI element's **Opacity** instead, as in
+[Dim a light or fade a title](#dim-a-light-or-fade-a-title).
+
+To try it in the timeline sample: press **Play** and watch the picture,
+Game UI included, fade in from black over the first second of each
+loop. Stopped, select **Director**, open **Window → Timeline** and drag
+the Playhead from 1 s back to 0 s: the preview darkens as you scrub.
+Under **Fades**, **Add Fade** adds one going Out over the first second.
+
+## Play a Timeline inside another
+
+A **Timelines** entry names another Timeline and a **Start**. From
+Start, the other Timeline's time is the time since Start times its own
+**Speed**, so pausing, seeking or scrubbing this Timeline moves it too.
+It plays to its own end, or to **End** with **Set End** ticked; a
+looping one plays until this Timeline ends. Before its entry it waits at
+its start, and after it at the time it ended, left as its own settings
+say. While it is played this way its **Play On Start** is ignored.
+
+Its events reach the scripts on its own object, and its sounds, cuts
+and animations play, once each, as when it plays alone. A Timeline
+cannot play itself, directly or through others: such a change is
+refused. Play refuses a loop it finds and more than 8 Timelines
+inside each other, with a warning in the Console.
+
+## Shape motion with curves
+
+A key whose **Ease** is **Curve** follows a curve you shape, like a key
+with tangents in Unity's Curves view or Unreal's Curve Editor. The
+sample's door opens on an **Overshoot** curve: it rises past its open
+height and settles back.
+
+1. Open a key in the Inspector and set **Ease** to **Curve**. A plot of
+   the stretch to the next key appears under it, from its start at the
+   bottom left to its end at the top right. The curve starts with the
+   shape of the key's old ease, so the motion does not change yet.
+2. Drag either handle. Left and right is time, up and down is how far
+   along the change it is: above the top line the value passes the next
+   key's and comes back, below the bottom line it first moves the other
+   way. Escape during a drag puts the handle back.
+3. **Preset** sets both handles at once: **Ease In**, **Ease Out**,
+   **Ease In Out**, **Overshoot** or **Anticipate**.
+
+To see a whole track, choose **Curves** in the **Window → Timeline**
+pane. It replaces the sheet with a plot of one track over the Timeline's
+length: a line for each of position, rotation (in degrees) and scale X,
+Y and Z, or for a property track's value or colour channels. Pick the
+track in the menu at its top, and click a channel's name to hide or show
+its line.
+
+- Drag a key's point up or down to change that channel's value at the
+  key, or sideways to move the key in time.
+- On the line you last dragged, a **Curve** stretch shows its two
+  handles; drag one to reshape the stretch.
+- Click elsewhere in the plot to move the playhead.
+
+Each drag is one **Undo** step, and Escape during a drag cancels it. The
+plot fits the track's time and values. A Timeline file's keys are edited
+here too, and each drag writes the file once.
+
+Each handle's time stays in 0 to 1 of the stretch and its value in -1
+to 2. Toggles and whole numbers still hold until the next key. Animation
+Clip and Timeline files use the same eases and curves.
 
 ## Record keys by moving objects
 
@@ -121,7 +232,7 @@ them, like Unity's Record button or Unreal's Auto Key.
    Local Transform menu's pastes and **Reset Local Transform**, or
    **Place Selection on Ground**. Its key
    at the Playhead is updated, or a new key is added there. A new key
-   takes the ease of the key before it.
+   takes the ease and curve of the key before it.
 4. **Undo** reverses the move and the key in one step.
 
 The Scene view keeps showing the objects as they are saved, not as they
@@ -129,19 +240,54 @@ are keyed at the Playhead. Only the numbers you change are keyed: the
 rest of the key comes from the track at that moment. So nudging a door
 up keys only its height, and its keyed rotation and scale stay.
 
+Changing a field the Timeline can key, such as a light's **Range**, on an
+object that is in the Timeline keys it too: the object has a track, a
+property track or an Activation, or one of its components has an Audio,
+Camera Cut or Animation entry. The field's property track gets a key at
+the Playhead, and is added at the end of the list when the field has none.
+The change and its key are one **Undo** step. On a Timeline that plays a
+Timeline file, the keys go into the file, in that same step.
+
 Objects without a track move as usual and are not keyed; add a track
-first to key one. A track that already has 256 keys gets a warning in
-the Console and the move is kept. **Record** turns off when you press
+first to key one. A track that already has 256 keys, or a new field when
+the Timeline has 64 property tracks, gets a warning in the Console and the
+change is kept. **Record** turns off when you press
 **Play**, close the pane or pin another Timeline, and is unavailable
 while the Timeline's object is locked. Edits from an AI app never record.
 
 ## Dim a light or fade a title
 
-A property track keys one value of one component: a light's intensity or
-colour, a mesh's tint, a camera's field of view, a sound's volume, pitch
-or looping, a sprite's frame, or a Game UI text or image colour, which
-holds its opacity. The timeline sample dims the sun while the lift is up
-and fades its title in over the first second.
+A property track keys one value of one component. Every number, whole
+number, toggle and colour a script can set can be keyed, such as a
+light's intensity, colour, range or spot angle, a camera's field of view,
+clip planes or orthographic size, a sound's volume, a sprite's frame, or
+a Game UI element's colour, opacity, position or size, one number at a
+time. The [Visual Script guide](visual-scripts.md) lists them all; its
+text fields cannot be keyed. The timeline sample dims the sun while the
+lift is up, fades its title in over the first second and dims the title's
+panel from 2.5 s to 5 s with its Opacity. To fade the whole picture, use
+[Fades](#fade-the-screen); a full-screen element's Opacity is the way
+to fade under part of the Game UI.
+
+To add a track from the **Window → Timeline** pane, choose **New Track**.
+It lists each field under its object and component; type in its search
+box, such as `range`, to narrow it. A field that has a track, or that the
+component's kind or view does not use, such as a directional light's
+range, is greyed out; hover it to see why. The new track starts with one
+key at the Playhead holding the field's present value. The sheet shows
+each property track's value at the Playhead at the right of its name, so
+values the views do not draw, such as a sound's volume, can be read while
+scrubbing.
+
+To key a light's range by hand in the timeline sample: select **Director**,
+open **Window → Timeline**, set the **Playhead** to 2.5 s (or choose
+**Next Key** twice), and choose **New Track**, type `range` and pick
+**Range** under the lamp's light (Lamp · Light). The row
+Lamp · kind.range appears with a key at 2.5 s holding 8; open it under
+the track in the Inspector and set its **Value**. With **Record** instead: choose **Record**, select
+the lamp, set its light's **Range** to 12, choose **Next Key** twice and
+set **Range** to 2. The track gets a key of 12 at 0 s and 2 at 2.5 s,
+and each change is one **Undo** step.
 
 1. Select the object with the **Timeline**. Under **Property Tracks**,
    pick the **Component** to change, such as the sun's light, then its
@@ -162,8 +308,9 @@ and fades its title in over the first second.
    moment, and the **Window → Timeline** pane shows them in Game. The
    scene is not changed; **Exit Preview** shows the saved values again.
 5. Press **Play**. Each tick the timeline plays, it writes the value where
-   the matching script setter writes, such as `Light:set_intensity`. A
-   script that calls that setter in the same tick wins for that tick.
+   the matching script setter writes, such as `Light:set_intensity` or
+   `Light:set_range`. A script that calls that setter in the same tick
+   wins for that tick.
 
 If the object, the component or the field is removed, the track says
 that it does nothing and why, and is skipped in play. Deleting the object or
@@ -243,6 +390,10 @@ How a clip moves an object:
   such as its first Light. When the object has none, that track is
   skipped with one Console warning. A player whose clip file is missing
   plays nothing and warns once.
+- Each key keeps its **Ease** and, for **Curve**, its two handles, so a
+  clip shapes each stretch as a Timeline does. The card's sheet moves
+  keys only; shape the curve on a Timeline track and choose **Save as
+  Animation Clip**, or edit the file.
 - Events reach `on_animation_event` on the player's object.
 - A clip with no keys does nothing.
 - On an object whose **Net Sync** follows another game, the received pose
@@ -296,12 +447,29 @@ How a slot is played:
   or a parent of it; the Inspector leaves those out.
 - Deleting a bound object clears its slot; **Undo** binds it again.
 
-**Window → Timeline** and **Preview** show the file as this scene binds
-it and scrub it, but the pane does not yet edit a file's keys: the pane
-says so. To change them, edit the file through an AI app or in a text
-editor, or switch the Timeline back to its own lists. **Find Uses** on the
-file in **Assets** lists the scenes and prefabs that play it, and renaming
-or moving it keeps them.
+**Window → Timeline** edits the file from any scene that plays it, as a
+Timeline Asset is edited in Unity's Timeline window. The pane shows the
+file as this scene binds it; its header names the file, says how many
+saved scenes play it, and holds the file's **Duration**.
+
+- Drag keys and entries, use **Curves**, delete marks with Delete, add a
+  field with **New Track** and use **Record**, as on a scene's own
+  Timeline. Each finished edit writes the file once, as one **Undo** step;
+  a drag writes when it ends.
+- An edit changes the file for every scene that plays it. Another open
+  editor that plays the file shows the new keys without reopening.
+- Entries of a slot this scene leaves unbound are kept as they are.
+- A track for an object without a slot offers a button, Add Slot
+  and the object's name: it binds a new slot named after the object and
+  makes the edit as one step. That
+  step changes the scene too. **Cancel** drops the edit.
+- An edit the file cannot hold is refused with the reason, for example a
+  second Camera or Light on one object: a slot uses only the first.
+- If another program changed the file since the editor read it, the edit
+  is refused; the editor reads it again on its next Assets scan.
+
+**Find Uses** on the file in **Assets** lists the scenes and prefabs that
+play it, and renaming or moving it keeps them.
 
 An AI app reaches files through `rot_tools`:
 `project_timeline_inspect` lists files with their slots or reads one,
@@ -316,21 +484,37 @@ from before Timeline files: that editor refuses fields it does not know.
 
 ## Limits
 
-- Property tracks key numbers, whole numbers, toggles and colours of the
-  fields Play can change, listed above. Text, vectors, references to
-  assets and fields inside lists cannot be keyed. There is no curve
-  editor; keys are shaped only by their ease.
-- **Preview** shows a keyed sound's volume, pitch and looping nowhere,
-  and the Game view does not show a keyed sprite frame.
+- Property tracks key the numbers, whole numbers, toggles and colours a
+  script can set. A field Play cannot change, such as a body's mass, is
+  refused: it cannot change during Play. Text, vectors, references to
+  assets and fields inside lists cannot be keyed. A light's shadow
+  strength has no field yet.
+- A curve shapes all of a key's channels together: there are no
+  separate tangents per channel, and no weighted or broken tangents. The
+  Curves view does not zoom or pan, and does not select several keys.
+- **Preview** plays no sound: a keyed sound's values show only beside its
+  track. Values that act on running systems, such as a navigation
+  agent's speed, show there too and are not simulated.
+- A keyed toggle does not switch the other toggles of its group off.
 - Keys are moved one at a time: there is no multi-select.
 - **Preview** does not run physics, scripts or sounds, and does not preview
-  Animator states.
-- An **Animations** entry needs an **Animator** with a state machine; a clip
-  without a state cannot be placed.
+  Animator states. It shows **Clips** poses; sounds are not heard while
+  scrubbing.
+- An **Animations** entry needs an **Animator** with a state machine; use
+  **Clips** for a clip without a state.
+- Clips that overlap on one Animator do not blend: the one that started
+  last shows. A clip saved as an Animation Clip file cannot go on the
+  **Clips** row.
 - An event carries a name and at most one number or text. An Animation
   Clip is the reusable form for one object's keys; a Timeline file for a
   whole sequence.
-- The pane and **Record** do not edit a Timeline file's keys yet. A slot
-  binds one object, and uses its first sound, camera or Animator.
-- **Record** keys object transforms only; it does not key property
-  tracks or make new tracks.
+- A slot binds one object, and uses its first sound, camera, Animator or
+  component of a kind. The Inspector's sheet of a Timeline file scrubs
+  only; edit it in **Window → Timeline**.
+- **Record** keys a field only on an object already in the Timeline.
+- A fade does not fade sound. **Preview** shows fades, but not
+  **Effects** or other Timelines played inside: those show in Play.
+- An effect starts and stops its Particle System; its fields cannot be
+  keyed. A Timeline can be played inside only one other.
+- The Timeline pane's scene count reads saved scenes; prefabs that play the
+  file are not counted.

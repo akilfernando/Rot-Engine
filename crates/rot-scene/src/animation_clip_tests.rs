@@ -10,6 +10,7 @@ fn key(time: f32, translation: [f32; 3], rotation_y: f32, scale: f32) -> Timelin
         rotation: [0.0, rotation_y, 0.0],
         scale: [scale; 3],
         ease: TimelineEase::Linear,
+        curve: None,
     }
 }
 
@@ -156,6 +157,7 @@ fn property_tracks_bind_the_first_component_of_their_kind() {
             time: 0.0,
             value: TimelineValue::Number(2.0),
             ease: TimelineEase::Linear,
+            curve: None,
         }],
     });
     clip.events.push(TimelineEvent {
@@ -196,6 +198,7 @@ fn a_timeline_track_saves_as_a_clip_and_edits_write_back_by_kind() {
                 time: 0.5,
                 value: TimelineValue::Number(4.0),
                 ease: TimelineEase::Smooth,
+                curve: None,
             }],
         });
     let clip = AnimationClip::from_timeline_track(&timeline, 0, &lamp);

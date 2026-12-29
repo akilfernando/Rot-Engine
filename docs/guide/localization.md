@@ -13,7 +13,15 @@ Open `menu.scene.json` from the
 Its table is [strings.csv](../../examples/content/localization/strings.csv),
 with English, French and Japanese columns. A Toggle switches the menu
 between English and French with `host.locale.set` (see
-`Assets/languages.lua`), and two Texts fill in a name and a coin count.
+`Assets/languages.lua`), and two Texts fill in a name and a coin count. The
+count is a styled place, so English shows `1,250 coins` and French
+`1 250 pièces`.
+
+Then open `sign.scene.json` in the same folder and press **Play**. Tick
+the French box: the sign's picture changes, and the button below it plays
+another tune. The date and the price below the sign are written the French
+way. [localized-assets.csv](../../examples/content/localization/localized-assets.csv)
+names the French picture and sound; no script does.
 
 ## Give a Text a key
 
@@ -56,6 +64,61 @@ spreadsheet or text editor, or hand it to a translator, then choose
 **Refresh Table** on the page. Play and a built game read the file with no
 script. A malformed file is one Console warning in Play, and Build refuses it
 with the line number.
+
+## Change pictures and sounds with the language
+
+A language can use another picture or sound in place of the one a scene
+names. The scene keeps naming the original; only what is drawn and heard
+changes.
+
+1. Choose **Edit → Project Settings…**, the **Localization** page and
+   **Pictures and Sounds**. Add the languages to the table first.
+2. Under **Add Asset** choose the picture or sound the scenes use.
+3. Beside each language choose the asset to use in it. Only assets of the
+   same kind are listed: a sound for a sound, and a texture with the same
+   **Texture Role** for a texture. **None** uses the Fallback Language's asset,
+   or the original when that has none.
+4. **Remove Asset** makes every language use the original again. It deletes
+   no file.
+
+Each change is one Undo step. **Pictures and Sounds** again shows the string
+table.
+
+What follows the language:
+
+- Pictures: every texture a scene or a script names by its asset, which
+  covers a UI **Image**, a **Sprite Renderer**, a **Tilemap**, a **Decal**, a
+  **Particle System** and every texture of a material, **Base Color** first.
+- Sounds: an **Audio Source** and its variations, `host.play_sound` and
+  a one shot.
+- Not fonts, render textures, baked lighting, meshes, prefabs or scenes. A
+  Reflection Probe or a bake made in the editor holds the originals.
+
+A change of language shows in the same tick. A sound already playing
+finishes; the next one is in the new language. A looping sound keeps its
+language until it is played again.
+
+A replacement may have another size. A Sprite Renderer keeps its **Size** in
+the scene, and its **Columns**, **Rows** and cut frames are shares of the
+sheet, so draw the other language's sheet with the same layout; it can have
+more pixels. A **Sliced** Image reads its borders in pixels of the picture
+shown, so keep those the same. Texture settings such as the filter are each
+file's own.
+
+A replacement is used as it is: an entry of its own is not followed. A
+picture or sound that is missing, or of another kind, is passed over, and the
+**Check** list and the build name it.
+
+Every language's assets are loaded with the scene, so a change reads nothing
+from disk and they count toward the scene's memory. A build packs them for
+the pictures and sounds its scenes use, in the folder `assets/languages`,
+and its result says how many files and bytes they add.
+
+`localized-assets.csv` beside `strings.csv` holds the table: an `asset`
+column and one column per language, with asset IDs in the cells, and at most
+64 languages, 4,096 assets and 4 MiB. IDs stay the same when a file is moved
+or renamed. **Find Uses** and the question before a delete count its entries.
+A project without the file is drawn, heard and built as before.
 
 ## Choose the starting language and a fallback
 
@@ -105,6 +168,51 @@ shows as written, such as `Bienvenue, {name}`, as a Text with no values
 shows it in Play. The Inspector still shows and edits the authored text.
 `project_localization_inspect` reports the choice as `preview_language`.
 
+### Find text that would not fit
+
+**Test: Long Text** at the end of the Language menu shows every string of
+the fallback language (else the starting language with no system language)
+about 40% longer, accented and in brackets: `Play` becomes `[Pĺåý~~]`.
+Brackets that are cut off, or a `~` hidden past an edge, show a Text too
+small for a longer translation; a Text with no brackets has no key.
+
+- Places, prompt places such as `{action:jump}`, plural forms, `#`, Rich Text tags and escapes stay as they are,
+  and each plural form is lengthened, so Play fills values as usual:
+  `[1,250 ćöîńš~~~]`. A string the formatter rejects shows as written.
+- Play starts in the base language, and `host.locale.language()` returns
+  it, such as `en`.
+- Nothing is written: the table, the project, the play save and a build are
+  unchanged. `project_localization_inspect` reports `preview_long_text`.
+- The accented letters are ones the built-in font draws. A Game Font that
+  lacks them shows boxes; the plain letters are kept for `b f m p q v x`.
+
+## Check for untranslated text
+
+The **Check** button on the Localization page lists what still needs work,
+in place of the table:
+
+- **No key**: a Text or Dropdown option with words and no Localization Key.
+  Text with no letters, such as a score's `0`, is left out.
+- **Missing key**: a key a Text uses that the table has no row for.
+- **Unknown action**: a Text or a string with a [prompt place](ui.md#show-the-button-to-press)
+  such as `{action:jump}` that names no Input Action. Choose the row to go to it.
+- **Untranslated**: a key with an empty cell in a language.
+- A picture or sound in **Pictures and Sounds** that is missing or not ready,
+  one that is not the same kind as the original, and a column that is not a
+  language of `strings.csv`. Choose the row to go to it.
+
+The list covers the open scene as it is now, unsaved edits included. **Check
+Scenes in Build** also reads every other scene in **Scenes in Build** from
+disk, one at a time, with a count while it reads. It does not open the
+scenes, change them or import anything. A scene that cannot be read is one
+row saying so. A Text inside a placed prefab is listed once for each
+placement, under the scene it is placed in; prefab files are not read.
+
+Choose a row to select its object, or for **Untranslated** to show the key
+in the table with that language's cell ready to type. A row in another scene
+opens that scene and selects the object, through the usual question about
+unsaved changes. Text that a script writes is not checked.
+
 ## Switch language from a script
 
 ```lua
@@ -140,6 +248,56 @@ Text or `host.locale.format(key, { name = "Ada" })`. A cell such as
 the shown language needs for the number. A place left without a value shows
 as written, and the Console names the key once.
 
+## Write numbers for the language
+
+A place can name a style, and the number is written the way the shown
+language writes it:
+
+| Place | English | French | German |
+| --- | --- | --- | --- |
+| `{score, number}` with 1234.5 | `1,234.5` | `1 234,5` | `1.234,5` |
+| `{share, percent}` with 0.25 | `25%` | `25 %` | `25 %` |
+| `{left, duration}` with 65 | `1:05` | `1:05` | `1:05` |
+
+A plain `{score}` and `#` are written as before, such as `1234.5`; inside a
+plural form write `{count, number}` to group the count. A number shows up to
+three decimals and a percent none. In a script,
+`host.locale.number(value, { style = "percent", decimals = 1 })` writes the
+same outside a string. The rules, rounding and the table of languages are in
+the [Lua API](../LUA-API.md#numbers). Nothing is asked of the operating
+system, so a number reads the same on every machine.
+
+## Write dates and money
+
+A place can also write a date, a time or an amount of money:
+
+| Place | English | French | Japanese |
+| --- | --- | --- | --- |
+| `{when, date}` | `12/9/2026` | `09/12/2026` | `2026/12/9` |
+| `{when, date, long}` | `December 9, 2026` | `9 décembre 2026` | `2026年12月9日` |
+| `{when, date, time}` | `3:05 PM` | `15:05` | `15:05` |
+| `{when, date, date and time}` | `12/9/2026, 3:05 PM` | `09/12/2026 15:05` | `2026/12/9 15:05` |
+| `{price, currency, EUR}` with 4.5 | `€4.50` | `4,50 €` | `€4.50` |
+
+Give a date as seconds since 1 January 1970, or as a table such as
+`{ year = 2026, month = 12, day = 9, hour = 15 }`. Seconds are written in UTC.
+For the player's own time, turn them into a table first:
+
+```lua
+local text = host.self:component("UiText")
+text:set_values({ when = host.locale.date_parts(seconds, "local") })
+```
+
+Outside a string use `host.locale.date(seconds, "long", "local")` and
+`host.locale.currency(4.5, "EUR")`. Nothing converts between currencies; the
+code only chooses the symbol and the decimals. The rules, rounding and the
+source of the tables are in the [Lua API](../LUA-API.md#dates-and-times).
+Nobody who reads all 22 languages has checked them, so have a reader look at
+the ones you ship.
+
+To put a player's typed text into `set_text` on a Text with **Rich Text** on,
+pass it through `host.locale.escape` first so a `<` in it stays a character.
+
 ## Show Japanese, Chinese, Korean and other scripts
 
 The built-in font has Latin, Greek and Cyrillic letters. For Japanese,
@@ -161,7 +319,10 @@ the same Undo history as your own edits:
   fallback language, the Game view's `preview_language` (`null` for
   Project Start), and the keys a page at a time. Give `key` for one
   key's translations, or `key` and `language` for one cell. It returns the
-  guards the edit command needs.
+  guards the edit command needs. Give `check` (a row number, `0` first)
+  with `limit` to read the Check list a page at a time; `next_check` is the
+  next page's row, and `0` reads Scenes in Build again when a file changed.
+  `scenes_read`, `scenes_total` and `complete` show progress.
 - `project_localization_edit` adds a language, adds a key, sets a
   translation or clears one. Pass the session, revision and table identity
   that inspect returned, so an edit made in the editor meanwhile is not
@@ -176,15 +337,24 @@ The default language, fallback language and font list are set through
 - The Scene view always shows a Text's authored text; only the Game view
   previews a language. The preview cannot be changed during Play or set
   through MCP, and it shows no values for places or plural forms.
+- Test: Long Text lengthens strings from the table only; a Text with no key
+  and text a script writes stay as they are.
 - Windows reports no system languages, so a Windows game starts in the
   default language. macOS reads the same variables as Linux and was not run.
-- Right-to-left text and shaping, and number and date formats, are not
-  supported.
+- Right-to-left text and shaping are not supported. Numbers use Western
+  digits and `-` in every language, and a duration uses `:`. Dates use the
+  Gregorian calendar.
+- A region has no rules of its own, except Portugal's: `en-GB` writes dates
+  as `en` does, month first.
+- On Windows, `"local"` uses the computer's offset from UTC now for every
+  date, so one on the other side of a clock change is an hour off.
+- The built-in font lacks some signs for money: ₩, ₪, ₫, ₱, ₽, ₺ and ฿.
+  Arabic, Thai, Chinese, Japanese and Korean month and day words need a font
+  under **Game Fonts**, as the rest of their text does.
 - Fonts are one list for the whole game, not one per language. With Game
   Fonts listed, Latin text also draws in the first listed font.
-- Images and sounds cannot be swapped per language.
-- Nothing gathers the text that needs translating or fills layouts with
-  generated long strings (pseudo-localization).
+- The table of pictures and sounds cannot be edited through MCP; an AI app
+  can read its problems in the Check list.
 - The whole-number plural rules for 22 languages were checked against
   [Unicode CLDR 49](https://www.unicode.org/cldr/charts/49/supplemental/language_plural_rules.html).
   Vietnamese uses `one` for 0 and 1. The Portuguese rule for 0 depends on

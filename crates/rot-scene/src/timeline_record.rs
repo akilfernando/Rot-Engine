@@ -1,5 +1,11 @@
 //! Recording a key from a moved object: the Timeline pane's Record.
-use crate::timeline::{Timeline, TimelineEase, TimelineKey, MAX_TIMELINE_KEYS};
+use crate::component_scene::ObjectNode;
+use crate::timeline::{
+    Timeline, TimelineEase, TimelineKey, MAX_TIMELINE_KEYS, MAX_TIMELINE_TRACKS,
+};
+use crate::timeline_property::{
+    self as property, TimelinePropertyKey, TimelinePropertyTrack, TimelineValue,
+};
 use crate::Transform;
 
 /// Keys closer than this to the recorded time are the same key.
@@ -80,6 +86,7 @@ impl Timeline {
             let key = &mut track.keys[at];
             let next = TimelineKey {
                 ease: key.ease,
+                curve: key.curve,
                 ..TimelineKey::at(time, &pose)
             };
             if *key == next {
@@ -91,14 +98,132 @@ impl Timeline {
         if track.keys.len() >= MAX_TIMELINE_KEYS {
             return RecordedKey::Full;
         }
-        let ease = at
+        let (ease, curve) = at
             .checked_sub(1)
-            .map_or(TimelineEase::Linear, |previous| track.keys[previous].ease);
+            .map_or((TimelineEase::Linear, None), |previous| {
+                (track.keys[previous].ease, track.keys[previous].curve)
+            });
         track.keys.insert(
             at,
             TimelineKey {
                 ease,
+                curve,
                 ..TimelineKey::at(time, &pose)
+            },
+        );
+        RecordedKey::Added
+    }
+
+    /// Whether the object is in this Timeline: a track moves it, a Property
+    /// Track keys one of its components, an Activation switches it, or an
+    /// Audio, Camera Cut or Animation entry names one of its components.
+    pub fn mentions(&self, object: &ObjectNode) -> bool {
+        let id = object.id.as_str();
+        let part = |name: &str| object.components.iter().any(|c| c.id == name);
+        self.tracks.iter().any(|track| track.target == id)
+            || self.property_tracks.iter().any(|track| track.target == id)
+            || self.activations.iter().any(|entry| entry.target == id)
+            || self.audio.iter().any(|entry| part(&entry.source))
+            || self.camera_cuts.iter().any(|entry| part(&entry.camera))
+            || self.animations.iter().any(|entry| part(&entry.animator))
+    }
+
+    /// Record the keyable fields that changed between `before` and `after`,
+    /// the same object, at `time`: each takes a key on its Property Track,
+    /// which is added at the end of the list when the object has none for
+    /// the field yet. An object not in the Timeline records nothing. A key
+    /// within [`RECORD_KEY_TOLERANCE`] is updated, keeping its ease;
+    /// otherwise one is inserted in order with the previous key's ease. A
+    /// Timeline that plays a shared Sequence keeps its tracks there and
+    /// records nothing here.
+    pub fn record_fields(
+        &mut self,
+        time: f32,
+        before: &ObjectNode,
+        after: &ObjectNode,
+    ) -> Vec<RecordedKey> {
+        let mut recorded = Vec::new();
+        if !self.sequence.is_empty() || !self.mentions(after) {
+            return recorded;
+        }
+        let time = time.clamp(0.0, self.duration);
+        for part in &after.components {
+            let Some(old) = before.components.iter().find(|c| c.id == part.id) else {
+                continue;
+            };
+            let kind = property::component_type(&part.kind);
+            for entry in property::keyable_fields().filter(|entry| entry.component == kind) {
+                let (Some(was), Some(now)) = (
+                    property::read_field(old, entry.field),
+                    property::read_field(part, entry.field),
+                ) else {
+                    continue;
+                };
+                if was == now {
+                    continue;
+                }
+                recorded.push(self.record_field(&after.id, &part.id, entry.field, time, now));
+            }
+        }
+        recorded
+    }
+
+    fn record_field(
+        &mut self,
+        target: &str,
+        component: &str,
+        field: &str,
+        time: f32,
+        value: TimelineValue,
+    ) -> RecordedKey {
+        let at = self
+            .property_tracks
+            .iter()
+            .position(|track| track.component == component && track.field == field);
+        let track = match at {
+            Some(at) => &mut self.property_tracks[at],
+            None if self.property_tracks.len() >= MAX_TIMELINE_TRACKS => {
+                return RecordedKey::Full;
+            }
+            None => {
+                self.property_tracks.push(TimelinePropertyTrack {
+                    target: target.into(),
+                    component: component.into(),
+                    field: field.into(),
+                    keys: Vec::new(),
+                });
+                self.property_tracks.last_mut().unwrap()
+            }
+        };
+        let at = track
+            .keys
+            .partition_point(|key| key.time < time - RECORD_KEY_TOLERANCE);
+        if let Some(key) = track
+            .keys
+            .get_mut(at)
+            .filter(|key| (key.time - time).abs() <= RECORD_KEY_TOLERANCE)
+        {
+            if key.value == value {
+                return RecordedKey::Unchanged;
+            }
+            key.value = value;
+            return RecordedKey::Updated;
+        }
+        if track.keys.len() >= MAX_TIMELINE_KEYS {
+            return RecordedKey::Full;
+        }
+        let (ease, curve) = at
+            .checked_sub(1)
+            .map_or((TimelineEase::Linear, None), |previous| {
+                (track.keys[previous].ease, track.keys[previous].curve)
+            });
+        track.keys.insert(
+            at,
+            TimelinePropertyKey {
+                time,
+                value,
+                ease,
+                curve,
             },
         );
         RecordedKey::Added
@@ -117,6 +242,7 @@ mod tests {
             rotation: [0.0, x, 0.0],
             scale: [1.0 + x; 3],
             ease,
+            curve: None,
         }
     }
 
@@ -244,5 +370,35 @@ mod tests {
             RecordedKey::Updated
         );
         assert_eq!(timeline.tracks[0].keys[3].translation, [1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_recorded_key_copies_the_previous_keys_curve_handles() {
+        let mut timeline = door();
+        let handles = crate::timeline::CurvePreset::Overshoot.handles();
+        timeline.tracks[0].keys[1].ease = TimelineEase::Curve;
+        timeline.tracks[0].keys[1].curve = Some(handles);
+        let before = authored();
+        let mut after = before.clone();
+        after.translation[2] = 7.0;
+        assert_eq!(
+            timeline.record_pose("door", 6.0, &before, &after),
+            RecordedKey::Added
+        );
+        let added = &timeline.tracks[0].keys[2];
+        assert_eq!(
+            (added.ease, added.curve),
+            (TimelineEase::Curve, Some(handles))
+        );
+        assert_eq!(
+            timeline.record_pose("door", 4.0, &before, &after),
+            RecordedKey::Updated
+        );
+        let kept = &timeline.tracks[0].keys[1];
+        assert_eq!(
+            (kept.ease, kept.curve),
+            (TimelineEase::Curve, Some(handles))
+        );
+        timeline.validate("t", &|_: &str| true).unwrap();
     }
 }

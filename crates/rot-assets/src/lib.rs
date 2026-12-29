@@ -28,14 +28,24 @@ pub mod cook_cache;
 pub mod music;
 use audio::SOUND_CACHE_VERSION;
 mod fbx;
+pub mod fracture;
 mod glb;
 mod glb_catalog;
 mod glb_lod;
 #[cfg(test)]
 mod glb_lod_tests;
+mod glb_retarget;
+#[cfg(test)]
+mod glb_retarget_tests;
+pub use glb_retarget::{retarget_clip, RetargetedClip};
+pub mod humanoid;
+#[cfg(test)]
+mod humanoid_tests;
 mod mutations;
 mod probe_panorama;
 mod project_files;
+#[cfg(test)]
+mod retarget_import_tests;
 pub mod simplify;
 #[cfg(test)]
 mod simplify_tests;
@@ -56,7 +66,9 @@ pub use probe_panorama::ProbePanoramaSource;
 pub mod fixtures;
 #[cfg(test)]
 mod import_scale_tests;
+pub mod runtime_fields;
 mod terrain;
+mod terrain_path;
 mod texture;
 #[cfg(test)]
 mod texture_settings_tests;
@@ -66,21 +78,28 @@ pub use mutations::{
     PreparedAsset,
 };
 pub use project_files::{
+    label_key, normalize_labels, ImportEdit, ImportValue, PublishedImports, MAX_IMPORT_EDITS,
+    MAX_LABELS, MAX_LABEL_BYTES,
+};
+pub use project_files::{
     project_move_recovery_name, publish_project_material, publish_project_prefab,
     verify_project_material, verify_project_material_sidecar, verify_project_prefab,
     verify_project_prefab_read_only, verify_project_prefab_sidecar, watched_project_source,
     MaterialFile, PrefabFile, ProjectFileIssue, MATERIAL_EXTENSION, MAX_PROJECT_SIDECAR_BYTES,
 };
 pub use project_files::{
-    publish_project_animation_clip, publish_project_timeline_file,
-    verify_project_animation_clip_sidecar, AnimationClipFile, TimelineFile,
-    ANIMATION_CLIP_EXTENSION, MAX_ANIMATION_CLIP_BYTES, MAX_TIMELINE_FILE_BYTES,
-    TIMELINE_FILE_EXTENSION,
+    publish_project_animation_clip, publish_project_material_function,
+    publish_project_physics_material, publish_project_timeline_file,
+    verify_project_animation_clip_sidecar, AnimationClipFile, MaterialFunctionFile,
+    PhysicsMaterialFile, TimelineFile, ANIMATION_CLIP_EXTENSION, MATERIAL_FUNCTION_EXTENSION,
+    MAX_ANIMATION_CLIP_BYTES, MAX_MATERIAL_FUNCTION_BYTES, MAX_PHYSICS_MATERIAL_BYTES,
+    MAX_TIMELINE_FILE_BYTES, PHYSICS_MATERIAL_EXTENSION, TIMELINE_FILE_EXTENSION,
 };
 pub use terrain::{
     publish_project_terrain, read_project_terrain, Terrain, TerrainBrush, TerrainBrushMode,
     MAX_TERRAIN_SAMPLES, MAX_TERRAIN_STROKE, TERRAIN_EXTENT,
 };
+pub use terrain_path::{TerrainPath, MAX_TERRAIN_PATH};
 pub use texture::cooked as cooked_texture;
 pub use texture::{
     cooked::{texture_build_cost, TextureBuildCost, Uncompressed},
@@ -2686,10 +2705,11 @@ fn validate_registry(registry: &Registry) -> Result<(), AssetError> {
         .assets
         .values()
         .any(|record| record.kind == AssetKind::Sound);
+    // Retargeted copies are never written, so they do not count.
     let has_clips = registry
         .models
         .values()
-        .any(|model| !model.clips.is_empty());
+        .any(|model| model.own_clips().next().is_some());
     if (registry.version == 7) != has_clips {
         return Err(error(
             "asset catalog version 7 requires model animation clips",

@@ -30,7 +30,9 @@ struct Instance {
 @group(2) @binding(1) var base_color_sampler: sampler;
 @group(2) @binding(2) var roughness_texture: texture_2d<f32>;
 @group(2) @binding(3) var metallic_texture: texture_2d<f32>;
-@group(2) @binding(4) var normal_texture: texture_2d<f32>;
+// Layer 0 is the Normal map; a terrain with layer normal maps adds them
+// as layers 1 to 3.
+@group(2) @binding(4) var normal_texture: texture_2d_array<f32>;
 @group(2) @binding(5) var emissive_texture: texture_2d<f32>;
 @group(2) @binding(6) var occlusion_texture: texture_2d<f32>;
 @group(2) @binding(7) var terrain_layer1: texture_2d<f32>;
@@ -153,12 +155,15 @@ fn rot_texture_b(uv: vec2<f32>) -> vec4<f32> {
 fn rot_texture_a_grad(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
     return textureSampleGrad(terrain_layer1, base_color_sampler, uv, dx, dy);
 }
+fn rot_texture_b_grad(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(terrain_layer2, base_color_sampler, uv, dx, dy);
+}
 fn rot_normal_texture(uv: vec2<f32>) -> vec3<f32> {
     let map = instances[material_instance].pbr_maps.y;
     if map < 0.5 {
         return vec3<f32>(0.0, 0.0, 1.0);
     }
-    var n = textureSampleGrad(normal_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy).xyz * 2.0 - vec3<f32>(1.0);
+    var n = textureSampleGrad(normal_texture, base_color_sampler, uv, 0, material_uv_dx, material_uv_dy).xyz * 2.0 - vec3<f32>(1.0);
     if map > 1.5 {
         n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0));
     }

@@ -377,3 +377,64 @@ fn a_visual_script_reading_a_game_variable_as_another_type_stops_with_its_name()
         "{failure:?}"
     );
 }
+
+#[test]
+fn variable_snapshots_share_storage_until_a_committed_write() {
+    let scene = scripted(
+        "room-a",
+        &[(
+            "counter",
+            r#"return {on_update=function(_,_,_,h)
+        h.vars.set("presses",h.vars.get("presses")+1) end}"#,
+        )],
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component_with_session(&scene, 0, false, session("a.scene.json"))
+        .unwrap();
+    let first = runtime.variable_snapshot();
+    assert!(std::sync::Arc::ptr_eq(&first, &runtime.variable_snapshot()));
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(first.value("presses"), Some(&GameValue::Number(0.0)));
+    assert_eq!(
+        runtime.variable_snapshot().value("presses"),
+        Some(&GameValue::Number(1.0))
+    );
+}
+
+#[test]
+#[ignore = "manual cost probe for publishing worker frames"]
+fn variable_frame_cost() {
+    use std::{hint::black_box, sync::Arc, time::Instant};
+    for count in [0, 3, 64] {
+        let data: Vec<_> = (0..count)
+            .map(|i| GameVariable {
+                name: format!("counter_{i}"),
+                ty: GameVariableType::Number,
+                default: GameValue::Number(0.0),
+            })
+            .collect();
+        let mut values = Arc::new(crate::GameVars::new(&data));
+        let n = 100_000;
+        let start = Instant::now();
+        for _ in 0..n {
+            black_box(Arc::make_mut(&mut values)).begin_tick();
+        }
+        let base = start.elapsed() / n;
+        let start = Instant::now();
+        for _ in 0..n {
+            black_box(Arc::clone(&values));
+        }
+        let publish = start.elapsed() / n;
+        let start = Instant::now();
+        for _ in 0..n {
+            let frame = Arc::clone(&values);
+            black_box(Arc::make_mut(&mut values)).begin_tick();
+            black_box(frame);
+        }
+        eprintln!(
+            "{count} numbers, exclusive {base:?}, publish {publish:?}, retain and write {:?}",
+            start.elapsed() / n
+        );
+    }
+}

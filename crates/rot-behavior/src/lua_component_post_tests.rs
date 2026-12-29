@@ -114,6 +114,31 @@ fn every_script_value_round_trips_and_is_drawn() {
     }
 }
 
+/// A settings menu switches to TAA by its name; a name that is not a
+/// choice is refused with the list.
+#[test]
+fn a_script_chooses_taa_by_name() {
+    let code = r#"return { on_update = function(_, _, _, host)
+        host.post.set({ anti_aliasing = "taa" })
+        assert(host.post.get().anti_aliasing == "taa")
+    end }"#;
+    let (mut engine, mut runtime) = start(&scene(code, None));
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(drawn(&runtime).anti_aliasing, rot_scene::AntiAliasing::Taa);
+    let code = r#"return { on_update = function(_, _, _, host)
+        host.post.set({ anti_aliasing = "tsr" })
+    end }"#;
+    let (mut engine, mut runtime) = start(&scene(code, None));
+    let error = engine.step(&mut runtime).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("anti_aliasing must be one of msaa4x, msaa2x, fxaa, taa, off"),
+        "{}",
+        error.message
+    );
+}
+
 #[test]
 fn host_post_refusals_are_named_errors() {
     for (call, message) in [

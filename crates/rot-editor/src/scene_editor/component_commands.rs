@@ -22,12 +22,6 @@ impl ObjectClipboard {
     }
 }
 
-/// Where the documentation lives. Opened with the platform's URL opener.
-pub(super) const DOCUMENTATION_URL: &str = concat!(
-    env!("CARGO_PKG_REPOSITORY"),
-    "/blob/main/docs/guide/README.md"
-);
-
 /// What `ComponentWorkspace::command` did with a command. Every registered
 /// command is `Done` or names the package that will build it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,6 +200,13 @@ impl ComponentWorkspace {
     /// Select every object the Hierarchy lists. Children of a collapsed
     /// object are not listed and stay unselected.
     pub(super) fn select_all(&mut self) {
+        if self.asset_browser.takes_select_all() {
+            // The Inspector turns to the assets, as a click on one does.
+            if self.apply() {
+                self.asset_browser.select_all_shown();
+            }
+            return;
+        }
         let objects = &self.session.scene().objects;
         let ids: Vec<String> = (0..self.visible_row_count())
             .map(|row| objects[self.row_at(row).0].id.clone())
@@ -273,7 +274,7 @@ impl ComponentWorkspace {
             return true;
         }
         #[cfg(any(target_os = "linux", windows))]
-        return !(self.asset_import.is_some() || self.asset_publish_pending())
+        return !(self.asset_worker_busy() || self.asset_publish_pending())
             || self.manual_script_create_publishing();
         #[cfg(not(any(target_os = "linux", windows)))]
         true
@@ -282,6 +283,7 @@ impl ComponentWorkspace {
     pub(in crate::scene_editor) fn resolve_native_close_without_ui(&mut self, ctx: &egui::Context) {
         if self.native_close_can_resolve()
             && !component_field::needs_resolution_before_close(ctx)
+            && !self.popped.input.field_pending
             && !self.authored_edit_pending()
             && self.hierarchy_rename.is_none()
             && !self.inspector_changed()
@@ -315,6 +317,7 @@ impl ComponentWorkspace {
         } else if self.surface_edit_pending()
             || self.inspector_changed()
             || component_field::needs_resolution_before_close(ctx)
+            || self.popped.input.field_pending
         {
             self.error = Some(Text::FinishPendingEditBeforeClose.plain().into());
         } else {
@@ -343,6 +346,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn approve_exit(&mut self) {
+        self.remember_view_camera();
         if std::mem::take(&mut self.close_to_hub) {
             self.hub_requested = true;
         } else {
@@ -775,6 +779,7 @@ mod tests {
                             | Action::ExportPackage
                             | Action::ImportPackage
                             | Action::BakeLightProbes
+                            | Action::BakeLighting
                     ),
                     "{action:?} is not routed through command_from_ui"
                 ),
@@ -794,6 +799,7 @@ mod tests {
         let workspace = include_str!("component_workspace.rs");
         let dock = include_str!("component_dock.rs");
         let chrome = include_str!("component_chrome.rs");
+        let component = include_str!("component_inspector/picker.rs");
         let slice = |text: &'static str, from: &str, to: &str| {
             let start = text.find(from).unwrap_or_else(|| panic!("missing {from}"));
             let end = start
@@ -809,6 +815,11 @@ mod tests {
                 "let marker = if self.session.is_dirty()",
             ),
             slice(workspace, "fn create_menu(", "fn add_component("),
+            slice(
+                component,
+                "if label == Text::ComponentMenu",
+                "self.tool = Some(action)",
+            ),
             slice(dock, "fn window_panel_items(", "fn assets_panel("),
             slice(chrome, "const TOOL_ACTIONS:", "impl ComponentWorkspace"),
             slice(

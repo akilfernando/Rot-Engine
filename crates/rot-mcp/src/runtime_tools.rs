@@ -5,6 +5,7 @@ pub(super) const AUDIO_INSPECT: &str = "behavior_runtime_audio_inspect";
 
 const TOOLS: &[(&str, &str, &[&str])] = &[
     ("behavior_runtime_state", "Read at most16 captured committed state fields from one binding. Pin inspect.frame_run_id, committed tick, source hash (nullable) and default-schema hash. Supply expected_commit_revision for captured runs, including historical reads. Explicitly labelled historical frames remain readable after errors or Stop. Changed-frame continuation rejects. Read-only snapshot access.", &["expected_run_id","expected_tick","binding_id","source_hash","schema_hash"]),
+    ("behavior_runtime_variables", "Read one committed Game Variable by variable name. Pin the current frame_run_id, tick and commit_revision from behavior_runtime_inspect. Historical frames and pending operations reject.", &["expected_run_id","expected_tick","expected_commit_revision","variable"]),
     ("behavior_runtime_inspect", "Inspect cached runtime state, bounded object and group-local transform pages and scalar operation receipts. Input metadata describes the accepted map/ownership epoch; last_committed_input describes only a matching committed tick, never current physical keys. Historical input details are available only while the current retained frame matches that receipt. Never waits on scripts.", &[]),
     (AUDIO_INSPECT, "Read the base and effective reverb target for one mixer bus on the current committed Play tick.", &["bus_id","expected_run_id"]),
     ("behavior_runtime_reset", "Queue an authored snapshot Reset. Returns operation/run identity immediately; inspect completion. Unfinished source is preserved on failure.", &[]),
@@ -12,9 +13,9 @@ const TOOLS: &[(&str, &str, &[&str])] = &[
     ("behavior_runtime_pause", "Pause between atomic ticks.", &["expected_run_id"]),
     ("behavior_runtime_step", "Queue one complete atomic fixed tick while paused. Omit all input fields for a neutral tick, or supply all four input fields to pin one frame to the exact run/map/ownership epoch/committed tick. Supplied input never becomes held native input. Playing, pending operations and physical input ownership reject without implicit pause; inspect the operation receipt before further work and never replay an unknown outcome.", &["expected_run_id"]),
     ("behavior_runtime_stop", "Cancel the inspected run immediately and return authored display; inspect asynchronous cleanup.", &["expected_run_id"]),
-    ("script_debugger_inspect", "Page through saved project breakpoints and identify the current stop. Pin expected_run_id and expected_stop_id to read a page of that stop's call stack and locals. Offset selects the page of breakpoints or Lua value nodes.", &[]),
-    ("script_debugger_breakpoint", "Set, enable, disable or remove one project breakpoint shared with the Script Debugger panel. Use an asset ID and a positive line number. Set requires the accepted Lua source hash and enabled flag. Remove also works if the asset is missing.", &["operation","asset_id","line"]),
-    ("script_debugger_resume", "Step over one Lua line or continue the exact current Script Debugger stop. Resuming consumes the stop identity. When the worker is busy, inspect before retrying.", &["mode","expected_run_id","expected_stop_id"]),
+    ("script_debugger_inspect", "Page through saved project breakpoints and watches and identify the current stop. Pin expected_run_id and expected_stop_id to read a page of that stop's call stack and locals, with each watch's value in the stopped frame. Offset selects the page of breakpoints or Lua value nodes. In a Visual Script, breakpoints, the stop and its frames name the action by its path in the file, such as events[0].actions[2]; watch v.name for a variable.", &[]),
+    ("script_debugger_breakpoint", "Set, enable, disable or remove one project breakpoint shared with the Script Debugger panel, or replace its watch list. Use an asset ID and a positive line number, or for a Visual Script the path of an action, such as events[0].actions[2].then[0]. Set requires the accepted Lua source hash and enabled flag. Remove also works if the asset is missing. Operation watches takes up to 32 dotted paths such as self.target.name: a local, then entry names or numbers. A watch is never run as code.", &["operation"]),
+    ("script_debugger_resume", "Resume the exact current Script Debugger stop: step over one Lua line, step into the next line that runs (inside a called function too), step out to the caller, or continue. In a Visual Script a step goes to the next action, after a wait too. Resuming consumes the stop identity. When the worker is busy, inspect before retrying.", &["mode","expected_run_id","expected_stop_id"]),
 ];
 const INPUT_FIELDS: &[&str] = &[
     "input_frame",
@@ -22,6 +23,37 @@ const INPUT_FIELDS: &[&str] = &[
     "expected_map_identity",
     "expected_input_epoch",
 ];
+
+/// The most watches the Script Debugger keeps.
+const MAX_WATCHES: usize = 32;
+/// A watch path: a local's name, then entry names or integer indexes.
+const WATCH_PATTERN: &str =
+    "^([0-9]+|[A-Za-z_][A-Za-z0-9_]*)(\\.([0-9]+|[A-Za-z_][A-Za-z0-9_]*))*$";
+
+fn valid_watches(value: &Value) -> bool {
+    value.as_array().is_some_and(|paths| {
+        paths.len() <= MAX_WATCHES
+            && paths.iter().enumerate().all(|(index, path)| {
+                path.as_str().is_some_and(valid_watch) && !paths[..index].contains(path)
+            })
+    })
+}
+
+/// The editor's rule (`rot_behavior::debug::valid_watch`), kept here so the
+/// adapter rejects a bad path before forwarding it.
+fn valid_watch(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 128
+        && path.split('.').all(|part| {
+            let bytes = part.as_bytes();
+            !bytes.is_empty()
+                && (bytes.iter().all(u8::is_ascii_digit)
+                    || (!bytes[0].is_ascii_digit()
+                        && bytes
+                            .iter()
+                            .all(|c| c.is_ascii_alphanumeric() || *c == b'_')))
+        })
+}
 
 pub fn supported(name: &str) -> bool {
     TOOLS.iter().any(|tool| tool.0 == name)
@@ -31,6 +63,7 @@ fn read_only(name: &str) -> bool {
         name,
         "behavior_runtime_inspect"
             | "behavior_runtime_state"
+            | "behavior_runtime_variables"
             | AUDIO_INSPECT
             | "script_debugger_inspect"
     )
@@ -49,14 +82,21 @@ fn optional(name: &str) -> &'static [&'static str] {
         AUDIO_INSPECT => &["expected_tick"],
         "behavior_runtime_step" => INPUT_FIELDS,
         "script_debugger_inspect" => &["expected_run_id", "expected_stop_id", "offset"],
-        "script_debugger_breakpoint" => &["expected_source_hash", "enabled"],
+        "script_debugger_breakpoint" => &[
+            "asset_id",
+            "line",
+            "action",
+            "expected_source_hash",
+            "enabled",
+            "watches",
+        ],
         _ => &[],
     }
 }
 fn input_frame_schema() -> Value {
     json!({"type":"object","maxProperties":rot_scene::input::MAX_ACTIONS,
         "propertyNames":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[$A-Za-z0-9_.-]+$"},
-        "properties":{"$keys":{},"$pads":{}},
+        "properties":{"$keys":{},"$pads":{},"$commands":{}},
         "additionalProperties":{"oneOf":[
             super::object_schema(json!({"type":{"const":"button"},"held":{"type":"boolean"},"pressed":{"type":"boolean"},"released":{"type":"boolean"}}), vec!["type","held","pressed","released"]),
             super::object_schema(json!({"type":{"const":"axis1d"},"value":{"type":"number","description":"Keyboard-only axes use -1, 0 or 1. Gamepad axes accept fractional values between -1 and 1. Mouse axes accept fractional deltas."}}), vec!["type","value"]),
@@ -90,19 +130,53 @@ fn valid_pads(value: &Value) -> bool {
     )
 }
 
+/// The `$commands` entry: typed lines for scripts' `host.commands`, run
+/// at the start of the tick this step takes.
+fn valid_commands(value: &Value) -> bool {
+    use rot_scene::input::{command_line_problem, ActionValue, MAX_COMMAND_LINES};
+    match serde_json::from_value::<ActionValue>(value.clone()) {
+        Ok(ActionValue::Commands { lines }) => {
+            lines.len() <= MAX_COMMAND_LINES
+                && lines
+                    .iter()
+                    .all(|line| command_line_problem(line).is_none())
+        }
+        _ => false,
+    }
+}
+
+/// The `$device` entry: which device `host.input_device` reads this tick.
+fn valid_device(value: &Value) -> bool {
+    matches!(
+        serde_json::from_value::<rot_scene::input::ActionValue>(value.clone()),
+        Ok(rot_scene::input::ActionValue::Device { .. })
+    )
+}
+
+fn special(id: &str) -> bool {
+    [
+        rot_scene::input::RAW_KEYS_ID,
+        rot_scene::input::PADS_ID,
+        rot_scene::input::COMMANDS_ID,
+        rot_scene::input::DEVICE_ID,
+    ]
+    .contains(&id)
+}
+
 fn valid_input_frame(value: &Value) -> bool {
     value.as_object().is_some_and(|frame| {
         let raw = frame.get(rot_scene::input::RAW_KEYS_ID);
         let pads = frame.get(rot_scene::input::PADS_ID);
-        frame.len() - usize::from(raw.is_some()) - usize::from(pads.is_some())
-            <= rot_scene::input::MAX_ACTIONS
+        let commands = frame.get(rot_scene::input::COMMANDS_ID);
+        let device = frame.get(rot_scene::input::DEVICE_ID);
+        frame.keys().filter(|id| !special(id)).count() <= rot_scene::input::MAX_ACTIONS
             && raw.is_none_or(valid_raw_keys)
             && pads.is_none_or(valid_pads)
+            && commands.is_none_or(valid_commands)
+            && device.is_none_or(valid_device)
             && frame
                 .iter()
-                .filter(|(id, _)| {
-                    *id != rot_scene::input::RAW_KEYS_ID && *id != rot_scene::input::PADS_ID
-                })
+                .filter(|(id, _)| !special(id))
                 .all(|(id, value)| {
                     !id.is_empty()
                         && id.len() <= 128
@@ -162,6 +236,30 @@ pub(super) fn step_hint(args: &Map<String, Value>) -> Option<String> {
             " Slots are 1 to 4. See topic:editor_context."
         ).into());
     }
+    if frame
+        .get("$commands")
+        .is_some_and(|lines| !valid_commands(lines))
+    {
+        return Some(
+            concat!(
+                r#"Typed commands use {"$commands":{"type":"commands","lines":["help"]}}: "#,
+                "up to 16 lines of at most 256 bytes. Replies show in the editor Console."
+            )
+            .into(),
+        );
+    }
+    if frame
+        .get("$device")
+        .is_some_and(|device| !valid_device(device))
+    {
+        return Some(
+            concat!(
+                r#"The device in use is {"$device":{"type":"device","device":"gamepad"}}, "#,
+                r#"or "keyboard", which a frame without it means."#
+            )
+            .into(),
+        );
+    }
     if frame.get("$keys").is_some_and(|raw| !valid_raw_keys(raw)) {
         return Some(concat!(
             r#"Raw input uses {"$keys":{"type":"keys","pressed":["space"]}}."#,
@@ -194,9 +292,14 @@ fn shape(field: &str) -> Value {
             json!({"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9_.-]+$"})
         }
         "line" => json!({"type":"string","pattern":"^[1-9][0-9]*$","maxLength":10}),
+        "action" => {
+            json!({"type":"string","minLength":1,"maxLength":256,"pattern":r"^[a-z0-9_.\[\]]+$"})
+        }
         "enabled" => json!({"type":"boolean"}),
-        "operation" => json!({"enum":["set","remove"]}),
-        "mode" => json!({"enum":["step","continue"]}),
+        "operation" => json!({"enum":["set","remove","watches"]}),
+        "mode" => json!({"enum":["step","step_into","step_out","continue"]}),
+        "watches" => json!({"type":"array","maxItems":MAX_WATCHES,"uniqueItems":true,
+            "items":{"type":"string","minLength":1,"maxLength":128,"pattern":WATCH_PATTERN}}),
         _ => {
             json!({"type":"string","minLength":1,"maxLength":if field=="expected_session_token" {256}else{128}})
         }
@@ -222,6 +325,11 @@ pub fn list() -> Vec<Value> {
                 "if":{"properties":{"operation":{"const":"set"}}},
                 "then":{"required":["enabled","expected_source_hash"]},
                 "else":{"not":{"anyOf":[{"required":["enabled"]},{"required":["expected_source_hash"]}]}}
+            },{
+                "if":{"properties":{"operation":{"const":"watches"}}},
+                "then":{"required":["watches"],"not":{"anyOf":[{"required":["asset_id"]},{"required":["line"]},{"required":["action"]}]}},
+                "else":{"required":["asset_id"],"not":{"required":["watches"]},
+                    "oneOf":[{"required":["line"]},{"required":["action"]}]}
             }]);
         }
         json!({"name":name,"description":description,"inputSchema":schema,"annotations":{"readOnlyHint":read_only(name),"openWorldHint":false}})
@@ -256,6 +364,14 @@ pub fn valid(name: &str, args: &Value) -> bool {
         if set != args.contains_key("expected_source_hash") || set != args.contains_key("enabled") {
             return false;
         }
+        let watches = args["operation"] == "watches";
+        if watches != args.contains_key("watches")
+            || watches == args.contains_key("asset_id")
+            || watches == (args.contains_key("line") || args.contains_key("action"))
+            || args.contains_key("line") && args.contains_key("action")
+        {
+            return false;
+        }
     }
     args.iter().all(|(field, value)| {
         if !required.contains(&field.as_str()) && !optional(name).contains(&field.as_str()) {
@@ -277,9 +393,21 @@ pub fn valid(name: &str, args: &Value) -> bool {
                         .and_then(|line| line.parse::<u32>().ok())
                         .is_some_and(|line| line > 0)
             }
+            "action" => value.as_str().is_some_and(|path| {
+                (1..=256).contains(&path.len())
+                    && path.bytes().all(|byte| {
+                        byte.is_ascii_lowercase()
+                            || byte.is_ascii_digit()
+                            || b"_.[]".contains(&byte)
+                    })
+            }),
             "enabled" => value.is_boolean(),
-            "operation" => matches!(value.as_str(), Some("set" | "remove")),
-            "mode" => matches!(value.as_str(), Some("step" | "continue")),
+            "operation" => matches!(value.as_str(), Some("set" | "remove" | "watches")),
+            "mode" => matches!(
+                value.as_str(),
+                Some("step" | "step_into" | "step_out" | "continue")
+            ),
+            "watches" => valid_watches(value),
             "asset_id" | "bus_id" => value
                 .as_str()
                 .is_some_and(|id| rot_scene::validate_id(id).is_ok()),
@@ -459,6 +587,105 @@ mod tests {
         ));
     }
 
+    // P5B-219: Step Into and Step Out reach the editor as resume modes, and the
+    // watch list is replaced through the breakpoint tool, never as code.
+    #[test]
+    fn debugger_steps_into_and_out_and_sets_watches() {
+        let mut server = super::super::tests::ready();
+        let request = |args: Value| {
+            serde_json::to_vec(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"rot_tools","arguments":args}}))
+            .unwrap()
+        };
+        let guards = json!({"expected_session_token":"session","expected_revision":"2"});
+        let with = |extra: Value| {
+            let mut args = guards.clone();
+            args.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            args
+        };
+        for mode in ["step", "step_into", "step_out", "continue"] {
+            let args = with(json!({"mode":mode,"expected_run_id":"1:2:3","expected_stop_id":"4"}));
+            assert!(valid("script_debugger_resume", &args), "{mode}");
+            let accepted = json!({"ok":true,"result":{"accepted":true}});
+            let response = server
+                .handle(
+                    &request(
+                        json!({"action":"call","name":"script_debugger_resume","arguments":args}),
+                    ),
+                    |forwarded, arguments| {
+                        assert_eq!(forwarded, "script_debugger_resume");
+                        assert_eq!(arguments["mode"], mode);
+                        accepted.clone()
+                    },
+                )
+                .unwrap();
+            assert_eq!(response["result"]["structuredContent"], accepted);
+        }
+        assert!(!valid(
+            "script_debugger_resume",
+            &with(json!({"mode":"step_over","expected_run_id":"1:2:3","expected_stop_id":"4"}))
+        ));
+        let name = "script_debugger_breakpoint";
+        let watches =
+            with(json!({"operation":"watches","watches":["speed","self.target.name","list.1"]}));
+        assert!(valid(name, &watches));
+        assert!(valid(
+            name,
+            &with(json!({"operation":"watches","watches":[]}))
+        ));
+        for bad in [
+            json!({"operation":"watches"}),
+            json!({"operation":"watches","watches":["speed + 1"]}),
+            json!({"operation":"watches","watches":["f()"]}),
+            json!({"operation":"watches","watches":["a","a"]}),
+            json!({"operation":"watches","watches":vec!["a"; 33]}),
+            json!({"operation":"watches","watches":["a"],"asset_id":"turn","line":"5"}),
+            json!({"operation":"remove","watches":["a"],"asset_id":"turn","line":"5"}),
+            json!({"operation":"remove"}),
+            json!({"operation":"remove","asset_id":"gate","line":"5","action":"events[0].actions[0]"}),
+            json!({"operation":"remove","asset_id":"gate","action":""}),
+            json!({"operation":"remove","asset_id":"gate","action":"events[0]; os.exit()"}),
+            json!({"operation":"watches","watches":["a"],"action":"events[0].actions[0]"}),
+        ] {
+            assert!(!valid(name, &with(bad.clone())), "{bad}");
+        }
+        // A Visual Script's breakpoint names an action in place of the line.
+        let action = "events[0].actions[2].then[0]";
+        assert!(valid(
+            name,
+            &with(
+                json!({"operation":"set","asset_id":"gate","action":action,"enabled":true,
+                "expected_source_hash":"ab".repeat(32)})
+            )
+        ));
+        assert!(valid(
+            name,
+            &with(json!({"operation":"remove","asset_id":"gate","action":action}))
+        ));
+        let changed = json!({"ok":true,"result":{"changed":true}});
+        let response = server
+            .handle(
+                &request(json!({"action":"call","name":name,"arguments":watches})),
+                |forwarded, arguments| {
+                    assert_eq!(forwarded, name);
+                    assert_eq!(arguments["watches"][1], "self.target.name");
+                    changed.clone()
+                },
+            )
+            .unwrap();
+        assert_eq!(response["result"]["structuredContent"], changed);
+        let schema = list()
+            .into_iter()
+            .find(|tool| tool["name"] == "script_debugger_resume")
+            .unwrap();
+        assert_eq!(
+            schema["inputSchema"]["properties"]["mode"]["enum"],
+            json!(["step", "step_into", "step_out", "continue"])
+        );
+    }
+
     // Unique adapter boundary: input pins are all-or-none, frames are bounded
     // before forwarding, and neutral legacy Step is not silently rewritten.
     #[test]
@@ -510,6 +737,53 @@ mod tests {
             assert!(!valid("behavior_runtime_step", &args), "{args}");
             assert!(super::step_hint(args.as_object().unwrap())
                 .is_some_and(|hint| hint.contains("$pads")));
+        }
+    }
+
+    #[test]
+    fn a_supplied_step_may_name_the_device_in_use() {
+        let mut args = json!({"expected_session_token":"session","expected_revision":"3",
+            "expected_run_id":"1:2:3","expected_tick":"4","expected_map_identity":"ab".repeat(32),
+            "expected_input_epoch":"1"});
+        for device in ["gamepad", "keyboard"] {
+            args["input_frame"] = json!({"$device":{"type":"device","device":device}});
+            assert!(valid("behavior_runtime_step", &args), "{args}");
+        }
+        for frame in [
+            json!({"$device":{"type":"device","device":"touch"}}),
+            json!({"$device":"gamepad"}),
+        ] {
+            args["input_frame"] = frame;
+            assert!(!valid("behavior_runtime_step", &args), "{args}");
+            assert!(super::step_hint(args.as_object().unwrap())
+                .is_some_and(|hint| hint.contains("$device")));
+        }
+    }
+
+    #[test]
+    fn a_supplied_step_may_carry_typed_commands() {
+        let mut args = json!({"expected_session_token":"session","expected_revision":"3",
+            "expected_run_id":"1:2:3","expected_tick":"4","expected_map_identity":"ab".repeat(32),
+            "expected_input_epoch":"1"});
+        for frame in [
+            json!({"$commands":{"type":"commands","lines":["help","speed 6"]}}),
+            json!({"$commands":{"type":"commands","lines":[]},"$keys":{"type":"keys"}}),
+        ] {
+            args["input_frame"] = frame;
+            assert!(valid("behavior_runtime_step", &args), "{args}");
+            assert_eq!(super::step_hint(args.as_object().unwrap()), None);
+        }
+        for frame in [
+            json!({"$commands":{"type":"commands","lines":["two\nlines"]}}),
+            json!({"$commands":{"type":"commands","lines":["x".repeat(257)]}}),
+            json!({"$commands":{"type":"commands","lines":vec!["a"; 17]}}),
+            json!({"$commands":{"type":"commands","lines":"help"}}),
+            json!({"$commands":{"type":"keys"}}),
+        ] {
+            args["input_frame"] = frame;
+            assert!(!valid("behavior_runtime_step", &args), "{args}");
+            assert!(super::step_hint(args.as_object().unwrap())
+                .is_some_and(|hint| hint.contains("$commands")));
         }
     }
 

@@ -62,6 +62,8 @@ fn draws_with(
 struct Extra {
     /// A Roughness map, sampled nearest.
     roughness: Option<Arc<rot_assets::Texture>>,
+    /// A Normal map, sampled nearest; the only extra a PBR pair carries.
+    normal: Option<Arc<rot_assets::Texture>>,
     parameters: BTreeMap<String, [f32; 4]>,
     /// The shader's own textures, sampled nearest; a Data texture is linear.
     shader_textures: Vec<Option<Arc<rot_assets::Texture>>>,
@@ -133,6 +135,10 @@ fn draws_extra(
                 material.roughness_texture = Some("rough".into());
                 material.filter = rot_scene::TextureFilter::Nearest;
             }
+            if extra.normal.is_some() {
+                material.normal_texture = Some("normal".into());
+                material.filter = rot_scene::TextureFilter::Nearest;
+            }
             material.shader_parameters = extra.parameters.clone();
             material.alpha_mode = extra.alpha_mode;
             material.shader_textures = extra
@@ -162,6 +168,12 @@ fn draws_extra(
         .roughness
         .iter()
         .map(|map| ("rough".into(), Arc::clone(map)))
+        .chain(
+            extra
+                .normal
+                .iter()
+                .map(|map| ("normal".into(), Arc::clone(map))),
+        )
         .chain(
             extra
                 .shader_textures
@@ -292,6 +304,7 @@ fn graph_sample_cases(
         metallic: None,
         opacity: None,
         vertex_offset: None,
+        normal: None,
     };
     // Green is light on the left and dark on the right, red the other way,
     // so reading the wrong channel fails.
@@ -328,8 +341,8 @@ fn graph_sample_cases(
         (
             vec![
                 ("g", sample(S::A, C::G, None, None)),
-                ("black", K::Color { value: [0.0; 3] }),
-                ("white", K::Color { value: [1.0; 3] }),
+                ("black", K::Color { value: [0.0; 3], parameter: None }),
+                ("white", K::Color { value: [1.0; 3], parameter: None }),
                 ("grey", K::Mix { a: Some("black".into()), b: Some("white".into()), weight: Some("g".into()) }),
                 ("out", output("grey")),
             ],
@@ -376,14 +389,22 @@ fn graph_output_cases() -> [(
         metallic,
         opacity,
         vertex_offset: None,
+        normal: None,
     };
     let mut glow = band();
     glow.extend([
-        ("black", K::Color { value: [0.0; 3] }),
+        (
+            "black",
+            K::Color {
+                value: [0.0; 3],
+                parameter: None,
+            },
+        ),
         (
             "green",
             K::Color {
                 value: [0.0, 0.5, 0.0],
+                parameter: None,
             },
         ),
         (
@@ -465,12 +486,25 @@ fn graph_maths_cases() -> Vec<MathsCase> {
         metallic: None,
         opacity: None,
         vertex_offset: None,
+        normal: None,
     };
     // `nodes` ending in Float node "w", mixing black to white by it.
     let grey = |mut nodes: Vec<(&'static str, K)>| {
         nodes.extend([
-            ("black", K::Color { value: [0.0; 3] }),
-            ("white", K::Color { value: [1.0; 3] }),
+            (
+                "black",
+                K::Color {
+                    value: [0.0; 3],
+                    parameter: None,
+                },
+            ),
+            (
+                "white",
+                K::Color {
+                    value: [1.0; 3],
+                    parameter: None,
+                },
+            ),
             (
                 "grey",
                 K::Mix {
@@ -598,6 +632,7 @@ fn graph_maths_cases() -> Vec<MathsCase> {
                     "tint",
                     K::Color {
                         value: [0.2, 0.6, 1.0],
+                        parameter: None,
                     },
                 ),
                 ("rest", K::OneMinus { value: id("tint") }),
@@ -664,10 +699,14 @@ fn render_planes(
     Option<[u8; 3]>,
 ) {
     let (groups, camera, view, projection) = if let Some([roughness, metallic]) = case.pbr {
-        draws_pair(
+        draws_extra(
             source,
             (MaterialResponse::Dielectric { roughness }, metallic),
             (MaterialResponse::Dielectric { roughness: 0.5 }, 0.),
+            &Extra {
+                normal: case.extra.normal.clone(),
+                ..Default::default()
+            },
         )
     } else {
         let response = if case.lit {
@@ -686,6 +725,7 @@ fn render_planes(
         material_probe::complete_submitted_assets(device, queue, context, resources);
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             fixed_size: None,
             particles: None,
             background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
@@ -694,6 +734,7 @@ fn render_planes(
             sky_image: None,
             reflection_probes: Default::default(),
             light_probes: Default::default(),
+            baked_lighting: Default::default(),
             fog: None,
             post_process: Some(PostProcess {
                 grading: ColorGradingSettings {
@@ -1038,6 +1079,60 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     assert!(
         near(flat, no_normal),
         "a result with no direction keeps the surface's own normal: {flat:?} {no_normal:?}"
+    );
+    // A graph's Normal output under the same sun: (0.5, 0.5, 1) is the flat
+    // tangent-space normal and draws as no normal; a constant tilt draws as
+    // a Normal map texel that stores the same vector.
+    let normal_graph = |value: [f32; 3]| {
+        use rot_scene::MaterialNodeKind as K;
+        graph_source(vec![
+            ("base", K::BaseColor),
+            (
+                "tilt",
+                K::Color {
+                    value,
+                    parameter: None,
+                },
+            ),
+            (
+                "out",
+                K::Output {
+                    color: Some("base".into()),
+                    emission: None,
+                    roughness: None,
+                    metallic: None,
+                    opacity: None,
+                    vertex_offset: None,
+                    normal: Some("tilt".into()),
+                },
+            ),
+        ])
+    };
+    let texel = [217_u8, 140, 222, 255];
+    let stored = [texel[0], texel[1], texel[2]].map(|byte| f32::from(byte) / 255.0);
+    pbr.set(Some([0.5, 0.0]));
+    let (_, graph_flat, _, _, _, _) = render(hdr, Some(&normal_graph([0.5, 0.5, 1.0])));
+    let (_, graph_tilt, _, _, _, _) = render(hdr, Some(&normal_graph(stored)));
+    extra.borrow_mut().normal = Some(row_texture(rot_assets::TextureRole::Normal, [texel; 2]));
+    let (_, mapped_tilt, _, _, _, _) = render(hdr, None);
+    extra.borrow_mut().normal = None;
+    pbr.set(None);
+    let within =
+        |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).map(|(&a, b)| a.abs_diff(b)).max().unwrap();
+    assert!(
+        within(flat, graph_flat) <= 3,
+        "a Normal of (0.5, 0.5, 1) draws as no normal: {flat:?} {graph_flat:?}"
+    );
+    assert!(
+        far(flat, graph_tilt),
+        "a tilted Normal is lit differently: {flat:?} {graph_tilt:?}"
+    );
+    assert!(
+        within(mapped_tilt, graph_tilt) <= 3,
+        "a tilted Normal matches a Normal map texel of the same vector: {mapped_tilt:?} {graph_tilt:?}"
+    );
+    eprintln!(
+        "GPU probe: graph Normal output passed; flat {flat:?} = (0.5, 0.5, 1) {graph_flat:?}, Normal map texel {texel:?} {mapped_tilt:?} = graph {graph_tilt:?}"
     );
     // A function that reads the material's texture compiles into the real
     // pipeline and samples what is bound: without a texture, the white
@@ -1405,12 +1500,260 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     );
 }
 
+/// Each of `uvs` on the right plane moved to the centre of the pixel it
+/// falls in, where the shader runs, so a value that changes quickly across
+/// the plane is predicted where it is drawn. The plane faces the camera, so
+/// the centre at the point's own depth lies on it.
+fn pixel_centres(uvs: [[f32; 2]; 2]) -> [[f32; 2]; 2] {
+    let mut camera = Camera {
+        distance: 2.25,
+        ..Default::default()
+    };
+    camera.set_preset(ViewPreset::Front);
+    let (view, projection, _) = camera.matrices(SIZE[0] as f32 / SIZE[1] as f32);
+    let clip = projection * view;
+    let inverse = clip.inverse();
+    let size = [SIZE[0] as f32, SIZE[1] as f32];
+    uvs.map(|[u, v]| {
+        let world = Vec3::new(
+            CENTER + (2. * u - 1.) * HALF_WIDTH,
+            (2. * v - 1.) * HALF_WIDTH,
+            0.5,
+        );
+        let ndc = clip.project_point3(world);
+        let x = ((ndc.x * 0.5 + 0.5) * size[0]).floor() + 0.5;
+        let y = ((0.5 - ndc.y * 0.5) * size[1]).floor() + 0.5;
+        let centre = inverse.project_point3(Vec3::new(
+            x / size[0] * 2. - 1.,
+            1. - y / size[1] * 2.,
+            ndc.z,
+        ));
+        assert!((centre.z - 0.5).abs() < 1e-4, "{centre}");
+        [
+            ((centre.x - CENTER) / HALF_WIDTH + 1.) / 2.,
+            (centre.y / HALF_WIDTH + 1.) / 2.,
+        ]
+    })
+}
+
+/// A named graph and the seconds of Play it is drawn at.
+type TimedGraph = (
+    &'static str,
+    Vec<(&'static str, rot_scene::MaterialNodeKind)>,
+    f32,
+);
+
+/// Gradient Noise and Voronoi graphs, each weighting a black to white Mix,
+/// with the seconds of Play each is drawn at: at the mesh UV, at a wired U,
+/// and scrolled by Time.
+fn graph_noise_cases() -> Vec<TimedGraph> {
+    use rot_scene::MaterialNodeKind as K;
+    let id = |id: &str| Some(id.to_owned());
+    let grey = |mut nodes: Vec<(&'static str, K)>| {
+        nodes.extend([
+            (
+                "black",
+                K::Color {
+                    value: [0.0; 3],
+                    parameter: None,
+                },
+            ),
+            (
+                "white",
+                K::Color {
+                    value: [1.0; 3],
+                    parameter: None,
+                },
+            ),
+            (
+                "grey",
+                K::Mix {
+                    a: id("black"),
+                    b: id("white"),
+                    weight: id("w"),
+                },
+            ),
+            (
+                "out",
+                K::Output {
+                    color: id("grey"),
+                    emission: None,
+                    roughness: None,
+                    metallic: None,
+                    opacity: None,
+                    vertex_offset: None,
+                    normal: None,
+                },
+            ),
+        ]);
+        nodes
+    };
+    vec![
+        (
+            "gradient noise at the mesh UV",
+            grey(vec![(
+                "w",
+                K::GradientNoise {
+                    u: None,
+                    v: None,
+                    scale: 8.0,
+                },
+            )]),
+            0.0,
+        ),
+        (
+            "voronoi at the mesh UV",
+            grey(vec![(
+                "w",
+                K::Voronoi {
+                    u: None,
+                    v: None,
+                    scale: 6.0,
+                },
+            )]),
+            0.0,
+        ),
+        (
+            "gradient noise across world Y",
+            grey(vec![
+                ("y", K::WorldY),
+                (
+                    "w",
+                    K::GradientNoise {
+                        u: id("y"),
+                        v: None,
+                        scale: 5.0,
+                    },
+                ),
+            ]),
+            0.0,
+        ),
+        (
+            "voronoi scrolled by time",
+            grey(vec![
+                ("u", K::UvU),
+                ("time", K::Time),
+                (
+                    "scrolled",
+                    K::Add {
+                        a: id("u"),
+                        b: id("time"),
+                    },
+                ),
+                (
+                    "w",
+                    K::Voronoi {
+                        u: id("scrolled"),
+                        v: None,
+                        scale: 4.0,
+                    },
+                ),
+            ]),
+            0.75,
+        ),
+    ]
+}
+
+/// Normal From Height graphs drawn as their colour, the normal stored 0 to
+/// 1, with the seconds of Play each is drawn at: over noise at the mesh UV,
+/// over Voronoi, and over noise read at World X scrolled by Time, which
+/// steps the world point along the plane.
+fn graph_height_cases() -> Vec<TimedGraph> {
+    use rot_scene::MaterialNodeKind as K;
+    let id = |id: &str| Some(id.to_owned());
+    let shown = |mut nodes: Vec<(&'static str, K)>, strength: f32| {
+        nodes.extend([
+            (
+                "bump",
+                K::NormalFromHeight {
+                    height: id("h"),
+                    strength: None,
+                    default_strength: strength,
+                },
+            ),
+            (
+                "out",
+                K::Output {
+                    color: id("bump"),
+                    emission: None,
+                    roughness: None,
+                    metallic: None,
+                    opacity: None,
+                    vertex_offset: None,
+                    normal: None,
+                },
+            ),
+        ]);
+        nodes
+    };
+    vec![
+        (
+            "normal from height of gradient noise at the mesh UV",
+            shown(
+                vec![(
+                    "h",
+                    K::GradientNoise {
+                        u: None,
+                        v: None,
+                        scale: 8.0,
+                    },
+                )],
+                0.1,
+            ),
+            0.0,
+        ),
+        (
+            "normal from height of voronoi at the mesh UV",
+            shown(
+                vec![(
+                    "h",
+                    K::Voronoi {
+                        u: None,
+                        v: None,
+                        scale: 6.0,
+                    },
+                )],
+                0.05,
+            ),
+            0.0,
+        ),
+        (
+            "normal from height of noise across the world, scrolled by time",
+            shown(
+                vec![
+                    ("x", K::WorldX),
+                    ("y", K::WorldY),
+                    ("time", K::Time),
+                    (
+                        "scrolled",
+                        K::Add {
+                            a: id("x"),
+                            b: id("time"),
+                        },
+                    ),
+                    (
+                        "h",
+                        K::GradientNoise {
+                            u: id("scrolled"),
+                            v: id("y"),
+                            scale: 5.0,
+                        },
+                    ),
+                ],
+                0.2,
+            ),
+            0.75,
+        ),
+    ]
+}
+
 /// The editor's Node Preview evaluator agrees with the shader: each maths
 /// case and each Sample Texture case, read back at its two samples on the
 /// right plane, matches the value the CPU evaluator gives the node feeding
 /// Output's Color at the same UV, world position and time. Readings and
 /// predictions are sRGB bytes; they agree within 3 of 255 in each channel.
-/// No sample sits on a Step or Fract edge.
+/// No sample sits on a Step or Fract edge. The noise and Normal From Height
+/// cases are read at eight points each.
 #[test]
 #[ignore = "requires a Vulkan device; root runs for rendering changes"]
 fn material_graph_preview_gpu_probe() {
@@ -1498,6 +1841,8 @@ fn material_graph_preview_gpu_probe() {
             let inputs = rot_scene::MaterialInputs {
                 base: TINT,
                 parameters: &parameters,
+                switches: &BTreeMap::new(),
+                shared: None,
                 sample,
             };
             uvs.map(|[u, v]| {
@@ -1539,6 +1884,50 @@ fn material_graph_preview_gpu_probe() {
         worst = worst.max(off);
         reads.push((case.name, gpu));
     }
+    // Noise across the plane, at points away from its edges.
+    let mut noise_worst = 0;
+    for (name, nodes, seconds) in graph_noise_cases() {
+        let source = graph_source(nodes.clone());
+        for uvs in [
+            [[0.13, 0.21], [0.62, 0.77]],
+            [[0.37, 0.55], [0.88, 0.12]],
+            [[0.21, 0.91], [0.71, 0.33]],
+            [[0.49, 0.08], [0.94, 0.64]],
+        ] {
+            let uvs = pixel_centres(uvs);
+            let gpu = read(&source, seconds, &Extra::default(), uvs);
+            let cpu = predict(&nodes, seconds, uvs, &white);
+            let off = difference(gpu, cpu);
+            assert!(off <= 3, "{name} at {uvs:?}: GPU {gpu:?}, CPU {cpu:?}");
+            noise_worst = noise_worst.max(off);
+            reads.push((name, gpu));
+        }
+    }
+    eprintln!("GPU probe: graph noise matched Node Preview within {noise_worst} of 255 (limit 3)");
+    worst = worst.max(noise_worst);
+    // Normal From Height's stepped copies, at the same points.
+    let mut height_worst = 0;
+    for (name, nodes, seconds) in graph_height_cases() {
+        let source = graph_source(nodes.clone());
+        for uvs in [
+            [[0.13, 0.21], [0.62, 0.77]],
+            [[0.37, 0.55], [0.88, 0.12]],
+            [[0.21, 0.91], [0.71, 0.33]],
+            [[0.49, 0.08], [0.94, 0.64]],
+        ] {
+            let uvs = pixel_centres(uvs);
+            let gpu = read(&source, seconds, &Extra::default(), uvs);
+            let cpu = predict(&nodes, seconds, uvs, &white);
+            let off = difference(gpu, cpu);
+            assert!(off <= 3, "{name} at {uvs:?}: GPU {gpu:?}, CPU {cpu:?}");
+            height_worst = height_worst.max(off);
+            reads.push((name, gpu));
+        }
+    }
+    eprintln!(
+        "GPU probe: Normal From Height matched Node Preview within {height_worst} of 255 (limit 3)"
+    );
+    worst = worst.max(height_worst);
     // The Sample Texture cases on a two-texel Data row sampled nearest
     // with Repeat: the CPU side reads the same texels.
     use rot_assets::TextureRole::Data;
@@ -1573,5 +1962,487 @@ fn material_graph_preview_gpu_probe() {
     eprintln!(
         "GPU probe: graph node preview matched the shader within {worst} of 255 (limit 3) over {} cases: {reads:?}",
         reads.len()
+    );
+}
+
+/// Belt Crossing's westbound belt as it was before its scrolling nodes
+/// moved into `Belt Scroll.matfn.json`: every node inline.
+fn belt_west_inline() -> rot_scene::MaterialGraph {
+    use rot_scene::MaterialNodeKind as K;
+    let id = |id: &str| Some(id.to_owned());
+    let nodes = [
+        ("uv", K::UvU),
+        (
+            "bands",
+            K::Float {
+                value: 4.0,
+                parameter: None,
+            },
+        ),
+        ("clock", K::Time),
+        (
+            "speed",
+            K::Float {
+                value: 1.0,
+                parameter: id("speed"),
+            },
+        ),
+        (
+            "repeat",
+            K::Multiply {
+                a: id("uv"),
+                b: id("bands"),
+            },
+        ),
+        (
+            "scroll",
+            K::Multiply {
+                a: id("clock"),
+                b: id("speed"),
+            },
+        ),
+        (
+            "phase",
+            K::Add {
+                a: id("repeat"),
+                b: id("scroll"),
+            },
+        ),
+        ("wrap", K::Fract { value: id("phase") }),
+        (
+            "edge",
+            K::Float {
+                value: 0.5,
+                parameter: None,
+            },
+        ),
+        (
+            "mask",
+            K::Step {
+                edge: id("edge"),
+                value: id("wrap"),
+            },
+        ),
+        (
+            "dark",
+            K::Color {
+                value: [0.03, 0.05, 0.055],
+                parameter: None,
+            },
+        ),
+        (
+            "amber",
+            K::Color {
+                value: [0.92, 0.43, 0.045],
+                parameter: None,
+            },
+        ),
+        (
+            "stripes",
+            K::Mix {
+                a: id("dark"),
+                b: id("amber"),
+                weight: id("mask"),
+            },
+        ),
+        (
+            "surface",
+            K::Output {
+                color: id("stripes"),
+                emission: None,
+                roughness: None,
+                metallic: None,
+                opacity: None,
+                vertex_offset: None,
+                normal: None,
+            },
+        ),
+    ];
+    rot_scene::MaterialGraph {
+        nodes: nodes
+            .into_iter()
+            .map(|(id, kind)| rot_scene::MaterialNode {
+                id: id.into(),
+                position: [0.0; 2],
+                kind,
+            })
+            .collect(),
+    }
+}
+
+/// A Function node draws the pixels its nodes draw inline: the westbound
+/// belt as the sample saves it, with its scrolling nodes in a function,
+/// and the same belt with every node inline give the same bytes at each
+/// reading, at two times and both speeds.
+#[test]
+#[ignore = "requires a Vulkan device; root runs for rendering changes"]
+fn material_function_gpu_probe() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter =
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .expect("Vulkan adapter");
+    let descriptor = wgpu::DeviceDescriptor {
+        required_features: adapter.features()
+            & (wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+                | wgpu::Features::POLYGON_MODE_LINE),
+        ..Default::default()
+    };
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&descriptor)).expect("Vulkan device");
+    let Some(hdr_samples) = supported_hdr_samples(&adapter, &device, 1) else {
+        eprintln!("GPU probe: HDR format unavailable; material function cases skipped");
+        return;
+    };
+    let mut r = Resources::new(&device, &queue, COLOR, 1);
+    r.enable_hdr(&device, hdr_samples);
+    let mut resources = egui_wgpu::CallbackResources::default();
+    resources.insert(r);
+    let context = egui::Context::default();
+    let hdr = DisplayProfile::SurfaceHdr { exposure_stops: 0. };
+
+    let [function, _] = belt_materials();
+    let authored = function.material_graph.as_ref().unwrap().authored();
+    assert!(
+        authored
+            .nodes
+            .iter()
+            .any(|node| matches!(node.kind, rot_scene::MaterialNodeKind::Function { .. })),
+        "the sample's belt places its function"
+    );
+    let mut inline = function.clone();
+    inline.set_material_graph(belt_west_inline()).unwrap();
+    // The same belt with Fract moved into an outer function that places
+    // Belt Scroll: a function inside a function.
+    let mut nested = function.clone();
+    nested
+        .set_material_graph(belt_west_nested(authored))
+        .unwrap();
+    let sources =
+        [&function, &inline, &nested].map(|material| material.surface_shader.clone().unwrap());
+
+    let gamma = egui::ecolor::gamma_u8_from_linear_f32;
+    let dark = [0.03, 0.05, 0.055].map(gamma);
+    let amber = [0.92, 0.43, 0.045].map(gamma);
+    let mut reads = Vec::new();
+    for (uvs, time, speed) in [
+        ([1. / 16., 3. / 16.], 0., 1.),
+        ([1. / 16., 3. / 16.], 0.5, 1.),
+        ([1. / 32., 1. / 32.], 0.25, 1.),
+        ([1. / 32., 1. / 32.], 0.25, -1.),
+    ] {
+        let mut extra = Extra::default();
+        extra.parameters.insert("speed".into(), [speed, 0., 0., 0.]);
+        let [placed, written, inner] = sources.each_ref().map(|source| {
+            let mut draw = || {
+                render_planes(
+                    &device,
+                    &queue,
+                    &context,
+                    &mut resources,
+                    hdr_samples,
+                    hdr,
+                    Some(source),
+                    time,
+                    PlaneCase {
+                        pbr: None,
+                        lit: false,
+                        extra: &extra,
+                        sample_uvs: uvs,
+                        sample_vs: [0.5, 0.5],
+                    },
+                )
+            };
+            draw();
+            let (_, left, right, _, _, _) = draw();
+            [left, right]
+        });
+        assert_eq!(
+            placed, written,
+            "U {uvs:?} at {time} s, speed {speed}: function {placed:?}, inline {written:?}"
+        );
+        assert_eq!(
+            inner, placed,
+            "U {uvs:?} at {time} s, speed {speed}: nested {inner:?}, function {placed:?}"
+        );
+        for reading in placed {
+            let near =
+                |colour: [u8; 3]| reading.iter().zip(colour).all(|(&a, b)| a.abs_diff(b) <= 2);
+            assert!(near(dark) || near(amber), "a stripe colour: {reading:?}");
+        }
+        reads.push(placed);
+    }
+    eprintln!(
+        "GPU probe: material function and nested function drew the inline belt's bytes at {} readings: {reads:?}; WGSL identical: {}",
+        reads.len() * 2,
+        sources[0] == sources[1]
+    );
+}
+
+/// The sample's westbound belt with its Belt Scroll node and the Fract
+/// after it replaced by one outer function that places Belt Scroll.
+fn belt_west_nested(authored: &rot_scene::MaterialGraph) -> rot_scene::MaterialGraph {
+    let phase = authored
+        .nodes
+        .iter()
+        .find(|node| node.id == "phase")
+        .expect("the belt's Belt Scroll node");
+    let outer = serde_json::json!({
+        "inputs": [{"name": "Speed", "type": "float"}],
+        "nodes": [
+            {"id": "speed", "position": [0.0, 0.0],
+             "kind": {"type": "function_input", "name": "Speed", "value_type": "float"}},
+            {"id": "phase", "position": [200.0, 0.0], "kind": phase.kind},
+            {"id": "wrap", "position": [400.0, 0.0], "kind": {"type": "fract", "value": "phase"}},
+        ],
+        "output": {"type": "float", "source": "wrap"},
+    });
+    let mut graph = authored.clone();
+    graph.nodes.retain(|node| node.id != "phase");
+    let wrap = graph
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == "wrap")
+        .unwrap();
+    wrap.kind = serde_json::from_value(serde_json::json!({
+        "type": "function", "function": "matfn-probe-wrapped-scroll",
+        "inputs": {"Speed": "speed"}, "digest": "probe", "body": outer,
+    }))
+    .unwrap();
+    graph
+}
+
+/// A Vulkan device with HDR scene targets, or `None` without the format.
+fn probe_device() -> Option<(wgpu::Device, wgpu::Queue, u32)> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter =
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .expect("Vulkan adapter");
+    let descriptor = wgpu::DeviceDescriptor {
+        required_features: adapter.features()
+            & (wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+                | wgpu::Features::POLYGON_MODE_LINE),
+        ..Default::default()
+    };
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&descriptor)).expect("Vulkan device");
+    let hdr_samples = supported_hdr_samples(&adapter, &device, 1)?;
+    Some((device, queue, hdr_samples))
+}
+
+/// One graph with a Color parameter gives two Material Instances that draw
+/// their own colours with the parent's one shader.
+#[test]
+#[ignore = "requires a Vulkan device; root runs for rendering changes"]
+fn material_graph_color_parameter_gpu_probe() {
+    use rot_scene::MaterialNodeKind as K;
+    let Some((device, queue, hdr_samples)) = probe_device() else {
+        eprintln!("GPU probe: HDR format unavailable; Color parameter cases skipped");
+        return;
+    };
+    let mut r = Resources::new(&device, &queue, COLOR, 1);
+    r.enable_hdr(&device, hdr_samples);
+    let mut resources = egui_wgpu::CallbackResources::default();
+    resources.insert(r);
+    let context = egui::Context::default();
+    let hdr = DisplayProfile::SurfaceHdr { exposure_stops: 0. };
+
+    let node = |id: &str, kind| rot_scene::MaterialNode {
+        id: id.into(),
+        position: [0.0; 2],
+        kind,
+    };
+    let graph = rot_scene::MaterialGraph {
+        nodes: vec![
+            node(
+                "paint",
+                K::Color {
+                    value: [0.5, 0.5, 0.5],
+                    parameter: Some("paint".into()),
+                },
+            ),
+            node(
+                "out",
+                K::Output {
+                    color: Some("paint".into()),
+                    emission: None,
+                    roughness: None,
+                    metallic: None,
+                    opacity: None,
+                    vertex_offset: None,
+                    normal: None,
+                },
+            ),
+        ],
+    };
+    let mut parent = OpaqueMaterial {
+        name: Some("Paint".into()),
+        tint: TINT,
+        response: MaterialResponse::Unlit,
+        ..Default::default()
+    };
+    parent.set_material_graph(graph).unwrap();
+    let source = parent.surface_shader.clone().unwrap();
+    assert!(source.contains("paint: vec3<f32>"), "{source}");
+    let mut library = rot_scene::MaterialLibrary::default();
+    let parent_bytes = rot_scene::MaterialSource::new(parent)
+        .unwrap()
+        .write_json()
+        .unwrap();
+    library.insert("paint", "paint", &parent_bytes, None);
+    let instances = [("red", [1., 0., 0., 0.]), ("blue", [0., 0., 1., 0.])].map(|(id, value)| {
+        let overrides = rot_scene::MaterialOverrides {
+            shader_parameters: BTreeMap::from([("paint".into(), value)]),
+            ..Default::default()
+        };
+        let bytes = rot_scene::MaterialInstance::new(None, "paint", overrides)
+            .unwrap()
+            .write_json()
+            .unwrap();
+        library.insert(id, id, &bytes, None);
+        library.resolve(id).unwrap().material
+    });
+    assert_eq!(instances[0].surface_shader, instances[1].surface_shader);
+    assert!(
+        instances[0].material_graph.is_some(),
+        "an instance keeps the graph"
+    );
+    let extra = Extra {
+        materials: Some(instances),
+        ..Default::default()
+    };
+    let mut draw = || {
+        render_planes(
+            &device,
+            &queue,
+            &context,
+            &mut resources,
+            hdr_samples,
+            hdr,
+            Some(&source),
+            0.0,
+            PlaneCase {
+                pbr: None,
+                lit: false,
+                extra: &extra,
+                sample_uvs: [0.25, 0.75],
+                sample_vs: [0.5, 0.5],
+            },
+        )
+    };
+    draw();
+    let (red, _, blue, _, _, compiled) = draw();
+    let near = |actual: [u8; 3], expected: [u8; 3]| {
+        actual
+            .iter()
+            .zip(expected)
+            .all(|(&a, b)| (i32::from(a) - i32::from(b)).abs() <= 3)
+    };
+    assert!(compiled.is_none(), "the second frame starts no compile");
+    assert!(
+        near(red, [255, 0, 0]) && near(blue, [0, 0, 255]),
+        "each instance draws its own Color parameter: {red:?} {blue:?}"
+    );
+    eprintln!("GPU probe: one graph's Color parameter drew {red:?} and {blue:?} in two instances");
+}
+
+/// The worn paint sample: a helper sums four layers of noise in a loop,
+/// and a branch draws rust where the sum is below `wear`. A pixel on each
+/// side of the branch, found from the engine's CPU noise, draws its side.
+#[test]
+#[ignore = "requires a Vulkan device; root runs for rendering changes"]
+fn worn_paint_sample_gpu_probe() {
+    let Some((device, queue, hdr_samples)) = probe_device() else {
+        eprintln!("GPU probe: HDR format unavailable; worn paint skipped");
+        return;
+    };
+    let mut r = Resources::new(&device, &queue, COLOR, 1);
+    r.enable_hdr(&device, hdr_samples);
+    let mut resources = egui_wgpu::CallbackResources::default();
+    resources.insert(r);
+    let context = egui::Context::default();
+    let hdr = DisplayProfile::SurfaceHdr { exposure_stops: 0. };
+    // The sample scene's own material, source and values.
+    let scene = rot_scene::component_scene::ComponentScene::read_json(
+        &include_bytes!("../../../examples/content/material-shader/crates.scene.json")[..],
+    )
+    .unwrap();
+    let worn = &scene.materials["worn-paint"];
+    let source = worn.surface_shader.as_deref().unwrap();
+    let rust = worn.shader_parameters["rust"];
+    let wear = worn.shader_parameters["wear"][0];
+    // The helper's sum at a UV, on the CPU.
+    let layered = |u: f32, v: f32| {
+        let (mut total, mut scale, mut weight) = (0.0, 1.0, 0.5);
+        for _ in 0..4 {
+            total += rot_scene::material_noise::gradient_noise([u * 5.0 * scale, v * 5.0 * scale])
+                * weight;
+            scale *= 2.0;
+            weight *= 0.5;
+        }
+        total / 0.9375
+    };
+    // A point well inside each side of the branch whichever way V runs:
+    // the noise at V and at 1 - V agree to within 0.01 there.
+    let find = |wanted: &dyn Fn(f32) -> bool| {
+        (5..95)
+            .flat_map(|v| (5..95).map(move |u| (u as f32 / 100.0, v as f32 / 100.0)))
+            .find(|&(u, v)| {
+                let (a, b) = (layered(u, v), layered(u, 1.0 - v));
+                wanted(a) && wanted(b) && (a - b).abs() < 0.01
+            })
+            .expect("the sample shows both sides")
+    };
+    let rusty = find(&|n| n < wear - 0.05);
+    let painted = find(&|n| n > wear + 0.05);
+    let extra = Extra {
+        parameters: worn.shader_parameters.clone(),
+        ..Default::default()
+    };
+    let (plain, rust_pixel, paint_pixel, _, built, _) = render_planes(
+        &device,
+        &queue,
+        &context,
+        &mut resources,
+        hdr_samples,
+        hdr,
+        Some(source),
+        0.0,
+        PlaneCase {
+            pbr: None,
+            lit: false,
+            extra: &extra,
+            sample_uvs: [rusty.0, painted.0],
+            sample_vs: [rusty.1, painted.1],
+        },
+    );
+    assert_eq!(built, Some(1), "the sample compiled");
+    let gamma = egui::ecolor::gamma_u8_from_linear_f32;
+    let n = layered(rusty.0, rusty.1);
+    let expected_rust = [0, 1, 2].map(|channel| gamma(rust[channel] * (0.5 + 0.5 * n / wear)));
+    let tint = TINT.map(gamma);
+    let near = |actual: [u8; 3], expected: [u8; 3], within: i32| {
+        actual
+            .iter()
+            .zip(expected)
+            .all(|(&a, e)| (i32::from(a) - i32::from(e)).abs() <= within)
+    };
+    assert!(near(plain, tint, 3), "the plain plane: {plain:?}");
+    assert!(
+        near(rust_pixel, expected_rust, 4),
+        "rust at UV {rusty:?} (noise {n:.3}): expected {expected_rust:?}, got {rust_pixel:?}"
+    );
+    assert!(
+        near(paint_pixel, tint, 3),
+        "paint at UV {painted:?} (noise {:.3}): expected {tint:?}, got {paint_pixel:?}",
+        layered(painted.0, painted.1)
+    );
+    eprintln!(
+        "GPU probe: worn paint drew rust {rust_pixel:?} at UV {rusty:?} and paint {paint_pixel:?} at UV {painted:?}"
     );
 }

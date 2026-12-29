@@ -1,4 +1,5 @@
-//! Window → Audio Mixer: one strip per project audio bus, Master first.
+//! Window → Audio Mixer: the Snapshots list, then one strip per project audio
+//! bus, Master first.
 //!
 //! Stopped, a strip's fader and effects make the Audio page's edits with the
 //! Audio page's controls. In Play they show the game's live values, read
@@ -6,9 +7,10 @@
 //! `rot_app::audio::BusMonitor`). The pane never asks for a repaint: Play
 //! repaints for each frame it publishes, and the meter falls once per frame.
 use super::component_audio_settings::{
-    effect_amount, filter_cutoff, filter_toggle, volume_fader, volume_number, AudioEdit, Effect,
-    Filter,
+    duck_controls, effect_amount, filter_cutoff, filter_toggle, volume_fader, volume_number,
+    AudioEdit, Effect, Filter,
 };
+use super::component_field;
 use super::ComponentWorkspace;
 use crate::{behavior_worker::AudioMix, strings::Text, ui_kit};
 use eframe::egui;
@@ -22,6 +24,11 @@ const STRIP_WIDTH: f32 = 150.0;
 /// volume and Mute and Solo show without scrolling where they fit.
 const FADER_LENGTH: std::ops::RangeInclusive<f32> = 60.0..=160.0;
 const METER_WIDTH: f32 = 8.0;
+/// How far a compressor's reduction reading falls for each Play frame
+/// received, in decibels, and the reduction a full bar shows.
+const REDUCTION_FALL: f32 = 0.5;
+const REDUCTION_FULL_SCALE: f32 = 24.0;
+const REDUCTION_HEIGHT: f32 = 6.0;
 
 #[derive(Default)]
 pub(in crate::scene_editor) struct MixerPane {
@@ -29,9 +36,29 @@ pub(in crate::scene_editor) struct MixerPane {
     seen: Option<Arc<AudioMix>>,
     /// Each bus's meter level, falling from its last peak.
     meters: BTreeMap<String, f32>,
+    /// Each compressor's reduction in decibels, falling from its last
+    /// reading.
+    reductions: BTreeMap<String, f32>,
+    /// How far each Duck holds its bus down, in decibels, falling as the
+    /// reductions do.
+    ducks: BTreeMap<String, f32>,
+    /// The name typed for the next Capture.
+    snapshot_name: String,
     /// What the last frame drew per bus.
     #[cfg(test)]
     pub(in crate::scene_editor) drawn: BTreeMap<String, Drawn>,
+    /// The Snapshots list as the last frame drew it.
+    #[cfg(test)]
+    pub(in crate::scene_editor) snapshots_drawn: DrawnSnapshots,
+}
+
+/// The Snapshots list's controls, by snapshot name.
+#[cfg(test)]
+#[derive(Clone, Debug, Default)]
+pub(in crate::scene_editor) struct DrawnSnapshots {
+    pub capture: Option<egui::Id>,
+    /// Apply and Remove for each snapshot.
+    pub rows: BTreeMap<String, (egui::Id, egui::Id)>,
 }
 
 /// One strip as the last frame drew it.
@@ -43,6 +70,10 @@ pub(in crate::scene_editor) struct Drawn {
     pub solo: Option<egui::Id>,
     pub volume: f32,
     pub meter: f32,
+    /// The compressor's reduction shown, for a bus with a compressor.
+    pub reduction: Option<f32>,
+    /// How far its Duck holds it down, for a bus with a Duck.
+    pub ducked: Option<f32>,
 }
 
 impl MixerPane {
@@ -51,6 +82,8 @@ impl MixerPane {
         let Some(mix) = mix else {
             self.seen = None;
             self.meters.clear();
+            self.reductions.clear();
+            self.ducks.clear();
             return;
         };
         if self
@@ -69,6 +102,22 @@ impl MixerPane {
             *level = level.max(peak.clamp(0.0, 1.0));
         }
         self.meters.retain(|_, level| *level > 0.0);
+        for reduction in self.reductions.values_mut() {
+            *reduction = (*reduction - REDUCTION_FALL).max(0.0);
+        }
+        for (bus, reading) in &mix.reductions {
+            let shown = self.reductions.entry(bus.clone()).or_default();
+            *shown = shown.max(reading.clamp(0.0, REDUCTION_FULL_SCALE));
+        }
+        self.reductions.retain(|_, reduction| *reduction > 0.0);
+        for held in self.ducks.values_mut() {
+            *held = (*held - REDUCTION_FALL).max(0.0);
+        }
+        for (bus, reading) in &mix.ducks {
+            let shown = self.ducks.entry(bus.clone()).or_default();
+            *shown = shown.max(reading.clamp(0.0, REDUCTION_FULL_SCALE));
+        }
+        self.ducks.retain(|_, held| *held > 0.0);
     }
 }
 
@@ -93,7 +142,9 @@ impl ComponentWorkspace {
             Some(mix) => mix.mixer.settings.buses.clone(),
             None => self.audio_settings.buses.clone(),
         };
+        let all = buses.clone();
         buses.sort_by_key(|bus| bus.id != MASTER_BUS);
+        let snapshots = self.audio_settings.snapshots.clone();
         let mut edit = None;
         let mut monitor = self.runtime.bus_monitor().clone();
         let mut mute_audio = self.workspace.prefs.mute_game_audio;
@@ -102,12 +153,28 @@ impl ComponentWorkspace {
             egui::ScrollArea::both().auto_shrink([false, false]),
             |ui| {
                 ui.horizontal_top(|ui| {
+                    // Snapshots first, at the left, as Unity's Audio Mixer
+                    // lists them beside its groups.
+                    edit = self.snapshot_list(ui, &snapshots, editable);
                     for bus in &buses {
                         // The live level, with any fade, in Play.
                         let volume = live
                             .as_ref()
                             .map_or(bus.volume, |mix| mix.mixer.level(&bus.id));
                         let meter = self.audio_mixer.meters.get(&bus.id).copied();
+                        // A bus with a compressor shows its reduction, 0
+                        // while stopped.
+                        let reduction = bus.compressor.is_some().then(|| {
+                            self.audio_mixer
+                                .reductions
+                                .get(&bus.id)
+                                .copied()
+                                .unwrap_or(0.0)
+                        });
+                        let ducked = bus
+                            .duck
+                            .is_some()
+                            .then(|| self.audio_mixer.ducks.get(&bus.id).copied().unwrap_or(0.0));
                         ui.push_id(&bus.id, |ui| {
                             ui_kit::section_card(ui).show(ui, |ui| {
                                 ui.set_width(STRIP_WIDTH);
@@ -115,8 +182,8 @@ impl ComponentWorkspace {
                                     let found = strip(
                                         ui,
                                         bus,
-                                        [volume, meter.unwrap_or(0.0)],
-                                        editable,
+                                        (volume, meter.unwrap_or(0.0), [reduction, ducked]),
+                                        (editable, &all),
                                         &mut monitor,
                                         &mut mute_audio,
                                         length,
@@ -130,6 +197,8 @@ impl ComponentWorkspace {
                                             solo: found.3,
                                             volume,
                                             meter: meter.unwrap_or(0.0),
+                                            reduction,
+                                            ducked,
                                         },
                                     );
                                     if found.0.is_some() {
@@ -148,11 +217,111 @@ impl ComponentWorkspace {
         }
         if let Some(edit) = edit.filter(|_| editable) {
             let before = self.audio_settings.clone();
+            let captured = matches!(edit, AudioEdit::CaptureSnapshot { .. });
             self.error = self
                 .publish_audio_edit(&before, edit)
                 .err()
                 .map(|failure| failure.to_string());
+            if captured && self.error.is_none() {
+                self.audio_mixer.snapshot_name.clear();
+            }
         }
+    }
+
+    /// The Snapshots list: a name and Capture, then each snapshot with its
+    /// name to rename it, Apply and Remove. Read only in Play.
+    fn snapshot_list(
+        &mut self,
+        ui: &mut egui::Ui,
+        snapshots: &[rot_scene::audio_mixer::AudioSnapshot],
+        editable: bool,
+    ) -> Option<AudioEdit> {
+        let mut edit = None;
+        #[cfg(test)]
+        {
+            self.audio_mixer.snapshots_drawn = DrawnSnapshots::default();
+        }
+        ui_kit::section_card(ui).show(ui, |ui| {
+            ui.set_width(STRIP_WIDTH * 1.4);
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new(Text::AudioSnapshots.plain()).strong())
+                    .on_hover_text(Text::AudioSnapshotsHelp.plain());
+                ui.add_enabled_ui(editable, |ui| {
+                    ui.horizontal(|ui| {
+                        let name = &mut self.audio_mixer.snapshot_name;
+                        component_field::text(ui, name, |text| {
+                            text.desired_width(STRIP_WIDTH * 0.8)
+                                .hint_text(Text::AudioSnapshotName.plain())
+                        })
+                        .on_hover_text(Text::AudioSnapshotName.plain());
+                        let capture = ui
+                            .button(Text::AudioSnapshotCapture.plain())
+                            .on_hover_text(Text::AudioSnapshotCaptureHelp.plain());
+                        let capture = stopped_hint(capture, editable);
+                        #[cfg(test)]
+                        {
+                            self.audio_mixer.snapshots_drawn.capture = Some(capture.id);
+                        }
+                        if capture.clicked() {
+                            let typed = name.trim();
+                            let name = if typed.is_empty() {
+                                (1..)
+                                    .map(|n| format!("Snapshot {n}"))
+                                    .find(|n| {
+                                        !snapshots.iter().any(|s| s.name.eq_ignore_ascii_case(n))
+                                    })
+                                    .expect("finite snapshots")
+                            } else {
+                                typed.to_owned()
+                            };
+                            edit = Some(AudioEdit::CaptureSnapshot { name });
+                        }
+                    });
+                    for snapshot in snapshots {
+                        ui.push_id(&snapshot.name, |ui| {
+                            ui.horizontal(|ui| {
+                                let mut name = snapshot.name.clone();
+                                component_field::text(ui, &mut name, |text| {
+                                    text.desired_width(STRIP_WIDTH * 0.6)
+                                        .hint_text(Text::AudioSnapshotName.plain())
+                                })
+                                .on_hover_text(Text::AudioSnapshotRenameHelp.plain());
+                                if name != snapshot.name {
+                                    edit = Some(AudioEdit::RenameSnapshot {
+                                        name: snapshot.name.clone(),
+                                        new_name: name,
+                                    });
+                                }
+                                let apply = ui
+                                    .button(Text::AudioSnapshotApply.plain())
+                                    .on_hover_text(Text::AudioSnapshotApplyHelp.plain());
+                                let apply = stopped_hint(apply, editable);
+                                let remove = ui
+                                    .button(Text::AudioSnapshotRemove.plain())
+                                    .on_hover_text(Text::AudioSnapshotRemoveHelp.plain());
+                                let remove = stopped_hint(remove, editable);
+                                #[cfg(test)]
+                                self.audio_mixer
+                                    .snapshots_drawn
+                                    .rows
+                                    .insert(snapshot.name.clone(), (apply.id, remove.id));
+                                if apply.clicked() {
+                                    edit = Some(AudioEdit::ApplySnapshot {
+                                        name: snapshot.name.clone(),
+                                    });
+                                }
+                                if remove.clicked() {
+                                    edit = Some(AudioEdit::RemoveSnapshot {
+                                        name: snapshot.name.clone(),
+                                    });
+                                }
+                            });
+                        });
+                    }
+                });
+            });
+        });
+        edit
     }
 }
 
@@ -161,8 +330,8 @@ impl ComponentWorkspace {
 fn strip(
     ui: &mut egui::Ui,
     bus: &AudioBus,
-    [volume, meter]: [f32; 2],
-    editable: bool,
+    (volume, meter, [reduction, ducked]): (f32, f32, [Option<f32>; 2]),
+    (editable, buses): (bool, &[AudioBus]),
     monitor: &mut rot_app::audio::BusMonitor,
     mute_audio: &mut bool,
     length: f32,
@@ -183,6 +352,12 @@ fn strip(
             .inner
         })
         .inner;
+    if let Some(reduction) = reduction {
+        reduction_bar(ui, &bus.name, reduction, Held::Compressor);
+    }
+    if let Some(ducked) = ducked {
+        reduction_bar(ui, &bus.name, ducked, Held::Duck);
+    }
     ui.add_enabled_ui(editable, |ui| {
         if let Some(volume) = volume_number(ui, volume) {
             edit = Some(volume);
@@ -235,6 +410,7 @@ fn strip(
                     edit = effect_amount(ui, bus, effect).or(edit.take());
                 });
             }
+            edit = duck_controls(ui, bus, buses).or(edit.take());
         });
     }
     (edit, fader, mute, solo)
@@ -279,6 +455,49 @@ fn meter_bar(ui: &mut egui::Ui, name: &str, level: f32, length: f32) {
     let label = Text::AudioMixerPeak.plain().replace("{name}", name);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Meter, true, &label));
     response.on_hover_text(format!("{label}: {level:.2}"));
+}
+
+/// What a held-down bar shows.
+#[derive(Clone, Copy)]
+enum Held {
+    Compressor,
+    Duck,
+}
+
+/// How far the bus's compressor or Duck is turning it down, as a bar that
+/// grows from the right and the number of decibels.
+fn reduction_bar(ui: &mut egui::Ui, name: &str, reduction: f32, held: Held) {
+    let (label, hint) = match held {
+        Held::Compressor => (Text::AudioMixerReduction, Text::AudioMixerReductionHint),
+        Held::Duck => (Text::AudioMixerDucked, Text::AudioMixerDuckedHint),
+    };
+    let label = label.plain().replace("{name}", name);
+    let response = ui
+        .horizontal(|ui| {
+            let width = (ui.available_width() - 56.0).max(24.0);
+            let (rect, response) =
+                ui.allocate_exact_size(egui::vec2(width, REDUCTION_HEIGHT), egui::Sense::hover());
+            let palette = crate::editor_theme::palette(ui.ctx());
+            let painter = ui.painter();
+            painter.rect_filled(rect, 2.0, palette.field);
+            let share = (reduction / REDUCTION_FULL_SCALE).clamp(0.0, 1.0);
+            if share > 0.0 {
+                let mut filled = rect;
+                filled.set_left(rect.right() - rect.width() * share);
+                painter.rect_filled(filled, 2.0, palette.warning);
+            }
+            painter.rect_stroke(
+                rect,
+                2.0,
+                egui::Stroke::new(1.0, palette.divider),
+                egui::StrokeKind::Inside,
+            );
+            ui.weak(format!("-{reduction:.1} dB"));
+            response
+        })
+        .inner;
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Meter, true, &label));
+    response.on_hover_text(format!("{label}: {reduction:.1} dB. {}", hint.plain()));
 }
 
 #[cfg(test)]

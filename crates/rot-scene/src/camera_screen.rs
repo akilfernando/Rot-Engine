@@ -319,6 +319,79 @@ pub fn world_to_screen(
     })
 }
 
+/// The pose a Snap to Pixels camera draws from: its position rounded, along
+/// its own right and up axes, to the world size of one drawn pixel, the
+/// view's vertical size divided by the `drawn` height in pixels. The grid is
+/// anchored on the world origin and, across an odd number of pixels, moved
+/// half a pixel, so the world's whole-pixel positions fall on pixel edges.
+/// A perspective pose, or an empty size, is returned unchanged. Only the
+/// renderer uses the result; the camera's own pose is not changed.
+pub fn snap_to_pixels(pose: TransformCameraPose, drawn: [u32; 2]) -> TransformCameraPose {
+    let TransformProjection::Orthographic { vertical_size } = pose.projection else {
+        return pose;
+    };
+    if drawn.contains(&0) || !(vertical_size.is_finite() && vertical_size > 0.0) {
+        return pose;
+    }
+    let unit = f64::from(vertical_size) / f64::from(drawn[1]);
+    let forward = DVec3::from_array(pose.forward.map(f64::from));
+    let Some(right) = forward
+        .cross(DVec3::from_array(pose.up.map(f64::from)))
+        .try_normalize()
+    else {
+        return pose;
+    };
+    let Some(up) = right.cross(forward).try_normalize() else {
+        return pose;
+    };
+    let eye = DVec3::from_array(pose.eye.map(f64::from));
+    let round = |along: DVec3, pixels: u32| {
+        let half = if pixels % 2 == 1 { 0.5 } else { 0.0 };
+        let at = eye.dot(along) / unit;
+        ((at - half).round() + half - at) * unit
+    };
+    let snapped = eye + right * round(right, drawn[0]) + up * round(up, drawn[1]);
+    if !snapped.is_finite() {
+        return pose;
+    }
+    TransformCameraPose {
+        eye: snapped.as_vec3().to_array(),
+        ..pose
+    }
+}
+
+/// The orthographic Transform cameras with Snap to Pixels, sorted by
+/// component ID; none when no camera snaps.
+pub fn pixel_snap_cameras(
+    scene: &crate::component_scene::ComponentScene,
+) -> Option<std::sync::Arc<[std::sync::Arc<str>]>> {
+    use crate::component_scene::{CameraView, Component, TransformLens};
+    let mut cameras: Vec<std::sync::Arc<str>> = scene
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .filter_map(|component| match &component.kind {
+            Component::Camera {
+                view: CameraView::Transform(TransformLens::Orthographic(lens)),
+                ..
+            } if lens.snap_to_pixels => Some(component.id.as_str().into()),
+            _ => None,
+        })
+        .collect();
+    cameras.sort();
+    (!cameras.is_empty()).then(|| cameras.into())
+}
+
+/// Whether the camera with component ID `camera` is in a sorted list from
+/// [`pixel_snap_cameras`].
+pub fn snaps_to_pixels(cameras: &[std::sync::Arc<str>], camera: Option<&str>) -> bool {
+    camera.is_some_and(|camera| {
+        cameras
+            .binary_search_by(|entry| entry.as_ref().cmp(camera))
+            .is_ok()
+    })
+}
+
 /// The pose an orbit camera draws with.
 pub fn orbit_pose(view: crate::ResolvedPlayerView) -> TransformCameraPose {
     crate::draw_frame::orbit_pose(view)

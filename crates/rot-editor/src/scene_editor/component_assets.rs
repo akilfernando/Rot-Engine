@@ -8,7 +8,9 @@ use super::super::agent_panel::{
 use super::super::asset_inspection::{import_issue_text, ImportIssue};
 use super::super::asset_thumbnails::{Recipe, TextureRevisions, Thumbnails};
 use super::super::assets_browser::asset_glyph;
+use super::super::project_assets::AssetLabels;
 use super::super::version_control::{FileStatus, Status as VersionControl};
+use super::component_asset_labels::{LabelDraft, LabelNames, Query};
 use super::{ComponentWorkspace, Geometry, Transform};
 use crate::ui_kit::tokens::{SPACE_L, SPACE_XS};
 use crate::{editor_theme, strings::Text};
@@ -79,6 +81,10 @@ enum ContextAction {
     CreateFolder(PathBuf),
     #[cfg(target_os = "linux")]
     CreateAnimationClip(PathBuf),
+    #[cfg(target_os = "linux")]
+    CreateMaterialFunction(PathBuf),
+    #[cfg(target_os = "linux")]
+    CreatePhysicsMaterial(PathBuf),
     #[cfg(target_os = "linux")]
     OpenScript {
         id: String,
@@ -352,10 +358,29 @@ impl AssetDrag {
     }
 }
 
+/// Assets selected together.
+#[derive(Default)]
+struct Selection {
+    primary: Option<String>,
+    several: BTreeSet<String>,
+    anchor: Option<String>,
+}
+
 pub(in crate::scene_editor) struct Browser {
     pub(super) open: bool,
     pub(super) focus_search: bool,
+    /// The primary asset: the one everything about a single asset reads.
     pub(super) selected: Option<String>,
+    /// Every selected asset when there are several, `selected` among them.
+    several: BTreeSet<String>,
+    /// Where a Shift click starts its range.
+    anchor: Option<String>,
+    /// The selection a click asks for, until the pane accepts it.
+    clicked: Option<Selection>,
+    /// The pane was drawn in the last frame.
+    shown: bool,
+    /// A tile held keyboard focus in the last frame.
+    tile_focused: bool,
     reveal_focus: Option<String>,
     edit_material: Option<String>,
     pub(super) open_prefab: Option<String>,
@@ -368,6 +393,13 @@ pub(in crate::scene_editor) struct Browser {
     folder: PathBuf,
     query: String,
     type_filter: Option<Text>,
+    /// Each asset's labels, and the labels in use.
+    pub(super) labels: AssetLabels,
+    pub(super) label_names: LabelNames,
+    /// The label the filter shows, as labels compare.
+    pub(super) label_filter: Option<String>,
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+    pub(super) label_draft: LabelDraft,
     pub(super) catalog: Option<AssetStateIdentity>,
     folders: Vec<PathBuf>,
     #[cfg(windows)]
@@ -404,14 +436,31 @@ pub(in crate::scene_editor) struct Browser {
 pub(super) const ANIMATION_CLIP_KIND: &str = "Animation Clip";
 /// The row kind of a Timeline file.
 pub(super) const TIMELINE_FILE_KIND: &str = "Timeline";
+/// The row kind of a Material Function file.
+pub(super) const MATERIAL_FUNCTION_KIND: &str = "Material Function";
+/// The row kind of a Physics Material file.
+pub(super) const PHYSICS_MATERIAL_KIND: &str = "Physics Material";
 
-/// The row kind of a keyed-motion file by its ending.
+/// The row kind of a keyed-motion or function file by its ending.
 fn motion_kind(source: &str) -> &'static str {
     if source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION) {
         TIMELINE_FILE_KIND
+    } else if source.ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION) {
+        MATERIAL_FUNCTION_KIND
+    } else if source.ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION) {
+        PHYSICS_MATERIAL_KIND
     } else {
         ANIMATION_CLIP_KIND
     }
+}
+
+/// Whether `source` is listed from the clips list: an Animation Clip,
+/// Timeline, Material Function or Physics Material file.
+fn listed_with_clips(source: &str) -> bool {
+    source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
+        || source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
+        || source.ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
+        || source.ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION)
 }
 
 impl Default for Browser {
@@ -420,6 +469,11 @@ impl Default for Browser {
             open: false,
             focus_search: false,
             selected: None,
+            several: BTreeSet::new(),
+            anchor: None,
+            clicked: None,
+            shown: false,
+            tile_focused: false,
             reveal_focus: None,
             edit_material: None,
             open_prefab: None,
@@ -430,6 +484,10 @@ impl Default for Browser {
             folder: "Assets".into(),
             query: String::new(),
             type_filter: None,
+            labels: AssetLabels::default(),
+            label_names: LabelNames::new(),
+            label_filter: None,
+            label_draft: LabelDraft::default(),
             catalog: None,
             folders: vec![PathBuf::new(), "Assets".into()],
             #[cfg(windows)]
@@ -567,9 +625,31 @@ impl Browser {
         });
     }
 
+    /// Create → Material Function: a name dialog for an empty function file.
+    #[cfg(target_os = "linux")]
+    pub(super) fn open_new_material_function(&mut self, parent: PathBuf) {
+        self.open = true;
+        self.start_file_dialog(FileDialog::MaterialFunction {
+            parent,
+            name: String::new(),
+        });
+    }
+
+    /// Create → Physics Material: a name dialog for a new file with the
+    /// plain Collider values.
+    #[cfg(target_os = "linux")]
+    pub(super) fn open_new_physics_material(&mut self, parent: PathBuf) {
+        self.open = true;
+        self.start_file_dialog(FileDialog::PhysicsMaterial {
+            parent,
+            name: String::new(),
+        });
+    }
+
     /// The selected image, when a terrain can be made from it.
     #[cfg(target_os = "linux")]
     pub(super) fn terrain_image(&self) -> Option<PathBuf> {
+        self.single()?;
         let row = &self.rows[*self.by_id.get(self.selected.as_ref()?)?];
         row.can_import_roughness.then(|| PathBuf::from(&row.source))
     }
@@ -899,9 +979,7 @@ impl Browser {
                 if represented {
                     return None;
                 }
-                let kind = if source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
-                    || source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
-                {
+                let kind = if listed_with_clips(source) {
                     motion_kind(source)
                 } else if source.ends_with(rot_assets::MATERIAL_EXTENSION) {
                     "Material"
@@ -1030,12 +1108,73 @@ impl Browser {
         self.filter_with_selection(preserve_selection);
     }
 
+    /// The files Assets shows, in order.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn visible_sources(&self) -> Vec<String> {
+        self.visible
+            .iter()
+            .map(|&index| self.rows[index].source.clone())
+            .collect()
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn search_for(&mut self, text: &str) {
+        self.query = text.to_owned();
+        self.filter();
+    }
+
+    /// The search field and the Label filter together.
+    fn search(&self) -> Query {
+        Query::parse(&self.query).with_filter(self.label_filter.as_deref())
+    }
+
+    pub(super) fn selected_ids(&self) -> Vec<String> {
+        if !self.has_several() {
+            return self.selected.iter().cloned().collect();
+        }
+        // In the order the pane lists them.
+        let mut rows: Vec<_> = self
+            .several
+            .iter()
+            .filter_map(|id| self.by_id.get(id).copied())
+            .collect();
+        rows.sort_unstable();
+        rows.into_iter()
+            .map(|index| self.rows[index].id.clone())
+            .collect()
+    }
+
+    /// The kinds of the assets in `ids`, and how many there are of each.
+    pub(super) fn kinds_of(&self, ids: &[String]) -> Vec<(&'static str, usize)> {
+        let mut kinds = BTreeMap::new();
+        for id in ids {
+            if let Some(&index) = self.by_id.get(id) {
+                *kinds.entry(self.rows[index].kind).or_insert(0) += 1;
+            }
+        }
+        kinds.into_iter().collect()
+    }
+
+    /// Whether every asset in `ids` has a settings file to keep labels in.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn can_label(&self, ids: &[String]) -> bool {
+        ids.iter().all(|id| {
+            self.by_id.get(id).is_some_and(|&index| {
+                let row = &self.rows[index];
+                row.registered
+                    && row.status != AssetStatus::Missing
+                    && row.source.starts_with("Assets/")
+                    && !self.ambiguous_agent_assets.contains(id)
+            })
+        })
+    }
+
     fn filter(&mut self) {
         self.filter_with_selection(false);
     }
 
     fn filter_with_selection(&mut self, preserve_selection: bool) {
-        let query = self.query.trim().to_lowercase();
+        let query = self.search();
         self.visible = self
             .rows
             .iter()
@@ -1047,7 +1186,7 @@ impl Browser {
                 }) && if query.is_empty() {
                     row.folder == self.folder
                 } else {
-                    row.searchable.contains(&query)
+                    query.matches(&row.searchable, self.labels_of(&row.id))
                 }
             })
             .map(|(index, _)| index)
@@ -1059,6 +1198,150 @@ impl Browser {
         }) {
             self.selected = None;
         }
+        let mut several = std::mem::take(&mut self.several);
+        several.retain(|id| {
+            self.by_id.get(id).is_some_and(|index| {
+                preserve_selection || self.visible.binary_search(index).is_ok()
+            })
+        });
+        self.several = several;
+        self.settle_selection();
+    }
+
+    /// `selected` can be set from outside, to another asset or to none: the
+    /// others are then no longer selected.
+    fn settle_selection(&mut self) {
+        if self.several.len() < 2
+            || self
+                .selected
+                .as_ref()
+                .is_none_or(|id| !self.several.contains(id))
+        {
+            self.several.clear();
+        }
+    }
+
+    /// Select one asset and nothing else.
+    pub(super) fn select_only(&mut self, id: String) {
+        self.several.clear();
+        self.anchor = Some(id.clone());
+        self.selected = Some(id);
+    }
+
+    /// Several assets are selected.
+    pub(super) fn has_several(&self) -> bool {
+        self.several.len() > 1
+            && self
+                .selected
+                .as_ref()
+                .is_some_and(|id| self.several.contains(id))
+    }
+
+    /// The selected asset when it is the only one. Commands for one asset
+    /// use this, so that they act on none of several rather than on one.
+    pub(super) fn single(&self) -> Option<&str> {
+        self.selected.as_deref().filter(|_| !self.has_several())
+    }
+
+    /// What a click on `id` selects: as in the Hierarchy, Ctrl adds or
+    /// removes it and Shift takes the shown assets from the last click.
+    fn selection_after(&self, id: &str, modifiers: egui::Modifiers) -> Selection {
+        let add = modifiers.command || modifiers.ctrl;
+        let mut several: BTreeSet<_> = self.selected_ids().into_iter().collect();
+        if modifiers.shift {
+            let position = |id: &str| {
+                let index = self.by_id.get(id)?;
+                self.visible.binary_search(index).ok()
+            };
+            let anchor = self
+                .anchor
+                .clone()
+                .or_else(|| self.selected.clone())
+                .filter(|anchor| position(anchor).is_some())
+                .unwrap_or_else(|| id.to_owned());
+            if !add {
+                several.clear();
+            }
+            if let (Some(from), Some(to)) = (position(&anchor), position(id)) {
+                several.extend(
+                    self.visible[from.min(to)..=from.max(to)]
+                        .iter()
+                        .map(|&index| self.rows[index].id.clone()),
+                );
+            }
+            several.insert(id.to_owned());
+            return Selection {
+                primary: Some(id.to_owned()),
+                several,
+                anchor: Some(anchor),
+            };
+        }
+        let anchor = Some(id.to_owned());
+        if !add {
+            return Selection {
+                primary: anchor.clone(),
+                several: BTreeSet::new(),
+                anchor,
+            };
+        }
+        let primary = if several.remove(id) {
+            // Keep the primary asset unless it is the one leaving.
+            self.selected
+                .clone()
+                .filter(|primary| primary != id)
+                .or_else(|| several.first().cloned())
+        } else {
+            several.insert(id.to_owned());
+            Some(id.to_owned())
+        };
+        Selection {
+            primary,
+            several,
+            anchor,
+        }
+    }
+
+    /// Accept the click `show` returned.
+    pub(super) fn accept_click(&mut self, id: String) {
+        match self.clicked.take() {
+            Some(selection) => {
+                self.selected = selection.primary;
+                self.several = selection.several;
+                self.anchor = selection.anchor;
+                self.settle_selection();
+            }
+            None => self.select_only(id),
+        }
+    }
+
+    /// Whether Select All means the assets shown here: the pane is open and
+    /// an asset was the last thing selected, or a tile has the keyboard.
+    pub(super) fn takes_select_all(&self) -> bool {
+        self.shown && (self.selected.is_some() || self.tile_focused)
+    }
+
+    /// Select every asset shown. The primary one stays when it is shown.
+    pub(super) fn select_all_shown(&mut self) {
+        let shown: Vec<_> = self
+            .visible
+            .iter()
+            .map(|&index| self.rows[index].id.clone())
+            .collect();
+        if shown.is_empty() {
+            return;
+        }
+        if self.selected.as_ref().is_none_or(|id| !shown.contains(id)) {
+            self.selected = shown.first().cloned();
+        }
+        self.anchor = shown.first().cloned();
+        self.several = shown.into_iter().collect();
+        self.settle_selection();
+    }
+
+    /// The pane is not drawn.
+    pub(super) fn hide(&mut self) {
+        self.shown = false;
+        self.tile_focused = false;
     }
 
     pub(super) fn reveal(&mut self, id: &str) -> bool {
@@ -1073,12 +1356,29 @@ impl Browser {
         self.folder.clone_from(&row.folder);
         self.query.clear();
         self.type_filter = None;
+        self.label_filter = None;
         self.focus_search = false;
         self.open = true;
-        self.selected = Some(id.to_owned());
+        self.select_only(id.to_owned());
         self.reveal_focus = Some(id.to_owned());
         self.filter();
         true
+    }
+
+    /// How Assets names an asset: its project path, or a model's mesh name.
+    pub(in crate::scene_editor) fn asset_label(&self, id: &str) -> Option<&str> {
+        self.model_mesh_labels
+            .get(id)
+            .map(String::as_str)
+            .or_else(|| {
+                let row = &self.rows[*self.by_id.get(id)?];
+                let name = if row.source.is_empty() {
+                    &row.label
+                } else {
+                    &row.source
+                };
+                row.registered.then_some(name.as_str())
+            })
     }
 
     pub(in crate::scene_editor) fn imported_mesh_label(&self, id: &str) -> Option<&str> {
@@ -1104,6 +1404,9 @@ impl Browser {
         failed: bool,
         actions: BrowserActions<'_>,
     ) -> (Option<String>, Option<AssetDrag>) {
+        self.settle_selection();
+        self.clicked = None;
+        self.shown = true;
         #[cfg(any(target_os = "linux", windows))]
         let mut folder_script = None;
         let mut opened_folder = None;
@@ -1120,7 +1423,11 @@ impl Browser {
                 if folder != Path::new("") {
                     ui.label("/");
                 }
-                if ui.button(folder_name(folder)).clicked() {
+                if ui
+                    .button(folder_name(folder))
+                    .on_hover_text(Text::AssetFolderTip.plain())
+                    .clicked()
+                {
                     opened_folder = Some(folder.to_owned());
                 }
             }
@@ -1132,6 +1439,13 @@ impl Browser {
                         .hint_text(Text::AssetSearch.plain())
                         .desired_width(128.0),
                 );
+                crate::ui_kit::name_control(
+                    &search,
+                    egui::Role::TextInput,
+                    Text::AssetSearch.plain(),
+                    Some(&self.query),
+                );
+                let search = search.on_hover_text(Text::AssetSearchTip.plain());
                 if std::mem::take(&mut self.focus_search) {
                     search.request_focus();
                 }
@@ -1195,12 +1509,23 @@ impl Browser {
                         }
                     });
                 focus.restore(ui, &combo.response, selected);
-                combo.response.labelled_by(label.id).on_hover_text(current);
+                combo
+                    .response
+                    .labelled_by(label.id)
+                    .on_hover_text(Text::AssetTypeFilterTip.plain());
                 if prior != self.type_filter {
                     filter_changed = true;
                     preserve_selection = false;
                 }
             });
+            if !self.label_names.is_empty() {
+                let prior = self.label_filter.clone();
+                self.label_filter_combo(ui);
+                if prior != self.label_filter {
+                    filter_changed = true;
+                    preserve_selection = false;
+                }
+            }
             // In a narrow dock the slider starts a new row instead of clipping.
             if ui.available_size_before_wrap().x < 205.0 {
                 ui.end_row();
@@ -1209,11 +1534,13 @@ impl Browser {
                 egui::Slider::new(&mut self.size, 40.0..=112.0)
                     .show_value(false)
                     .text(Text::ThumbnailSize.plain()),
-            );
+            )
+            .on_hover_text(Text::ThumbnailSizeTip.plain());
         });
         ui.separator();
         let mut selected = None;
         let mut place = None;
+        let showing_folder = self.query.is_empty() && self.label_filter.is_none();
         egui::Panel::left("v23_asset_folders")
             .default_size(150.0)
             .size_range(85.0..=240.0)
@@ -1230,12 +1557,12 @@ impl Browser {
                                 let row = ui
                                     .add(
                                         egui::Button::selectable(
-                                            self.query.is_empty() && *folder == self.folder,
+                                            showing_folder && *folder == self.folder,
                                             folder_name(folder),
                                         )
                                         .truncate(),
                                     )
-                                    .on_hover_text(folder.display().to_string());
+                                    .on_hover_text(folder_tip(folder));
                                 if row.clicked() {
                                     opened_folder = Some(folder.clone());
                                 }
@@ -1304,6 +1631,36 @@ impl Browser {
                                         ui.close();
                                     }
                                     #[cfg(target_os = "linux")]
+                                    if ui
+                                        .add_enabled(
+                                            folder.starts_with("Assets"),
+                                            egui::Button::new(
+                                                Text::AssetNewMaterialFunction.plain(),
+                                            ),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.context_action = Some(
+                                            ContextAction::CreateMaterialFunction(folder.clone()),
+                                        );
+                                        ui.close();
+                                    }
+                                    #[cfg(target_os = "linux")]
+                                    if ui
+                                        .add_enabled(
+                                            folder.starts_with("Assets"),
+                                            egui::Button::new(
+                                                Text::AssetNewPhysicsMaterial.plain(),
+                                            ),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.context_action = Some(
+                                            ContextAction::CreatePhysicsMaterial(folder.clone()),
+                                        );
+                                        ui.close();
+                                    }
+                                    #[cfg(target_os = "linux")]
                                     if ui.button(Text::AssetShowInFileManager.plain()).clicked() {
                                         self.context_action =
                                             Some(ContextAction::Reveal(folder.clone()));
@@ -1322,6 +1679,7 @@ impl Browser {
         if let Some(folder) = opened_folder {
             self.folder = folder;
             self.query.clear();
+            self.label_filter = None;
             filter_changed = true;
             preserve_selection = false;
         }
@@ -1338,7 +1696,7 @@ impl Browser {
                 Text::ImportingAssets
             } else if failed && self.catalog.is_none() {
                 Text::AssetsUnavailable
-            } else if !self.query.trim().is_empty() || self.type_filter.is_some() {
+            } else if !self.search().is_empty() || self.type_filter.is_some() {
                 Text::NoMatchingAssets
             } else if self.folder == Path::new("Assets") && self.rows.is_empty() {
                 Text::EmptyAssets
@@ -1365,6 +1723,9 @@ impl Browser {
         } else if filter_changed {
             scroll = scroll.vertical_scroll_offset(0.0);
         }
+        let mut clicked = None;
+        let mut tile_focused = false;
+        let has_several = self.has_several();
         let mut thumbnails = self.thumbnails.begin(self.size, ui.ctx());
         scroll.show_rows(
             ui,
@@ -1393,8 +1754,11 @@ impl Browser {
                                     egui::vec2(tile_width, tile_height),
                                     self.size,
                                     |ctx| thumbnails.image(ctx, row.thumbnail.as_ref()?),
-                                    self.selected.as_ref() == Some(&row.id),
+                                    self.selected.as_ref() == Some(&row.id)
+                                        || has_several && self.several.contains(&row.id),
                                 );
+                                tile_focused |= response.has_focus();
+                                let one_of_several = has_several && self.several.contains(&row.id);
                                 if reveal_index == Some(index) {
                                     response.request_focus();
                                 }
@@ -1419,12 +1783,20 @@ impl Browser {
                                         material: row.kind == "Material",
                                     })
                                 };
-                                if response.drag_started() && draggable {
+                                if one_of_several && draggable && response.dragged() {
+                                    response.show_tooltip_text(Text::AssetSelectOne.plain());
+                                }
+                                if response.drag_started() && draggable && !one_of_several {
                                     if let Some(payload) = drag() {
                                         response.dnd_set_drag_payload(payload);
                                     }
                                 }
                                 if response.clicked() {
+                                    let modifiers = ui.input(|input| {
+                                        super::component_dock::release_modifiers(input)
+                                            .unwrap_or(input.modifiers)
+                                    });
+                                    clicked = Some(modifiers);
                                     selected = Some(row.id.clone());
                                 }
                                 if openable
@@ -1444,6 +1816,10 @@ impl Browser {
                                     }
                                 }
                                 response.context_menu(|ui| {
+                                    if one_of_several {
+                                        ui.label(Text::AssetSelectOne.plain());
+                                        ui.disable();
+                                    }
                                     if prefab
                                         && ui
                                             .add_enabled(
@@ -1538,7 +1914,54 @@ impl Browser {
             },
         );
         thumbnails.finish(ui.ctx(), meshes, textures);
+        self.clicked = selected
+            .as_deref()
+            .zip(clicked)
+            .map(|(id, modifiers)| self.selection_after(id, modifiers));
+        self.tile_focused = tile_focused;
         (selected, place)
+    }
+
+    /// The Label filter beside Type, shown once the project has labels.
+    fn label_filter_combo(&mut self, ui: &mut egui::Ui) {
+        const SALT: &str = "asset_label_filter";
+        if ui.available_size_before_wrap().x < 150.0 {
+            ui.end_row();
+        }
+        ui.horizontal(|ui| {
+            let label = ui.label(Text::Label.plain());
+            let focus = crate::scene_editor::combo_focus::ComboFocus::capture(ui, SALT);
+            let shown = self
+                .label_filter
+                .as_ref()
+                .and_then(|key| self.label_names.get(key))
+                .map_or(Text::AssetAllLabels.plain(), |(name, _)| name.as_str());
+            let mut chosen = false;
+            let filter = &mut self.label_filter;
+            let names = &self.label_names;
+            let combo = egui::ComboBox::from_id_salt(SALT)
+                .selected_text(shown)
+                .width(90.0)
+                .truncate()
+                .show_ui(ui, |ui| {
+                    chosen |= ui
+                        .selectable_value(filter, None, Text::AssetAllLabels.plain())
+                        .clicked();
+                    for (key, (name, _)) in names {
+                        chosen |= ui
+                            .selectable_value(filter, Some(key.clone()), name)
+                            .clicked();
+                    }
+                    if chosen {
+                        ui.close();
+                    }
+                });
+            focus.restore(ui, &combo.response, chosen);
+            combo
+                .response
+                .labelled_by(label.id)
+                .on_hover_text(Text::AssetLabelFilterTip.plain());
+        });
     }
 
     pub(super) fn hide_thumbnails(&mut self) {
@@ -1551,8 +1974,7 @@ impl Browser {
 
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn selected_agent_asset(&self) -> Option<(&str, AssetAttachmentCategory)> {
-        let id = self.selected.as_ref()?;
-        let (row, category) = self.agent_asset_row(id)?;
+        let (row, category) = self.agent_asset_row(self.single()?)?;
         Some((&row.id, category))
     }
 
@@ -1857,8 +2279,7 @@ fn move_action(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         && (row.registered
             || row.model
             || row.source.ends_with(rot_assets::MATERIAL_EXTENSION)
-            || row.source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
-            || row.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
+            || listed_with_clips(&row.source)
             || row.source.ends_with(".prefab"));
     if ui
         .add_enabled(
@@ -1993,6 +2414,17 @@ fn find_uses_action(ui: &mut egui::Ui, row: &AssetRow, unique: bool) -> Option<C
 /// Lua and Visual Script rows are both Script assets.
 fn is_script_row(kind: &str) -> bool {
     kind == Text::ComponentScript.plain() || kind == Text::AssetVisualScript.plain()
+}
+
+/// A folder row's tip: its path, which a narrow column cuts short, and
+/// what selecting it does.
+fn folder_tip(folder: &Path) -> String {
+    let path = folder.display().to_string();
+    if path.is_empty() {
+        Text::AssetFolderTip.plain().to_owned()
+    } else {
+        format!("{path}\n{}", Text::AssetFolderTip.plain())
+    }
 }
 
 fn folder_name(folder: &Path) -> &str {
@@ -2428,6 +2860,16 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             Some(ContextAction::CreateAnimationClip(parent)) => {
                 self.asset_browser.open_new_animation_clip(parent);
+                ctx.request_repaint();
+            }
+            #[cfg(target_os = "linux")]
+            Some(ContextAction::CreateMaterialFunction(parent)) => {
+                self.asset_browser.open_new_material_function(parent);
+                ctx.request_repaint();
+            }
+            #[cfg(target_os = "linux")]
+            Some(ContextAction::CreatePhysicsMaterial(parent)) => {
+                self.asset_browser.open_new_physics_material(parent);
                 ctx.request_repaint();
             }
             #[cfg(target_os = "linux")]

@@ -191,8 +191,132 @@
             },
             "collision": {
               "bounce": 0.6,
-              "lifetime_loss": 0.0
+              "lifetime_loss": 0.25
+            },
+            "size_curve": {
+              "keys": [
+                {
+                  "time": 0.0,
+                  "value": 0.6,
+                  "ease": "ease_out"
+                },
+                {
+                  "time": 0.15,
+                  "value": 1.4,
+                  "ease": "smooth"
+                },
+                {
+                  "time": 1.0,
+                  "value": 0.4
+                }
+              ]
             }
+          },
+          {
+            "id": "fountain-floor-hits",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "fountain",
+              "source_id": "particle-collision-floor-hits-lua",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "hud",
+        "name": "HUD",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "sort_order": 0,
+            "reference_height": 1080.0
+          }
+        ]
+      },
+      {
+        "id": "floor-hits",
+        "name": "Floor Hits",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-hits-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              1.0
+            ],
+            "anchor_max": [
+              0.0,
+              1.0
+            ],
+            "offset_min": [
+              40.0,
+              -100.0
+            ],
+            "offset_max": [
+              520.0,
+              -40.0
+            ]
+          },
+          {
+            "id": "floor-hits-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Floor hits: 0",
+            "font_size": 36.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "left",
+            "align_y": "center",
+            "wrap": false
           }
         ]
       }

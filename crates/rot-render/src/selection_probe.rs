@@ -88,6 +88,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
                         emissive: None,
                         occlusion: None,
                         layers: Default::default(),
+                        layer_normals: Default::default(),
                         lod_bounds: None,
                         occluder_hint: Default::default(),
                         mesh: Some(mesh.clone()),
@@ -114,11 +115,13 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
                             response: [1., 0.5, 0., f32::from(u8::from(editor && index < 3))],
                         }],
                         casts_shadows: true,
+                        fade: Default::default(),
                     }
                 })
                 .collect();
             let callback = SceneCallback {
                 motion: None,
+                velocity: None,
                 particles: None,
                 background: None,
                 skin_matrices: Vec::new(),
@@ -126,6 +129,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
                 sky_image: None,
                 reflection_probes: Default::default(),
                 light_probes: Default::default(),
+                baked_lighting: Default::default(),
                 fog: None,
                 post_process: None,
                 post_extras: Default::default(),

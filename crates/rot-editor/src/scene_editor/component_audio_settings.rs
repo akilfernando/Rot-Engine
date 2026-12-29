@@ -4,7 +4,9 @@ use super::ComponentWorkspace;
 use crate::{scene_editor::component_field, strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::{
-    audio_mixer::{AudioBus, AudioMixerSettings, MASTER_BUS},
+    audio_mixer::{
+        AudioBus, AudioMixerSettings, AudioSnapshot, BusCompressor, BusDuck, BusEq, MASTER_BUS,
+    },
     component_scene::ProjectPlayerEdit,
     SceneError,
 };
@@ -48,25 +50,236 @@ pub(super) enum AudioEdit {
         #[serde(deserialize_with = "given")]
         cutoff_hz: Option<f32>,
     },
-    /// The share of the bus that is reverberated, 0 to 1.
+    /// The reverb: the share of the bus reverberated (0 to 1), its Size
+    /// and its Damping. Fields left out keep their values.
     SetReverb {
         bus_id: String,
-        amount: f32,
+        #[serde(default)]
+        amount: Option<f32>,
+        #[serde(default)]
+        size: Option<f32>,
+        #[serde(default)]
+        damping: Option<f32>,
     },
-    /// The share of the bus that is echoed, 0 to 1.
+    /// The echo: the share of the bus echoed (0 to 1), its time and its
+    /// feedback. Fields left out keep their values.
     SetEcho {
         bus_id: String,
-        amount: f32,
+        #[serde(default)]
+        amount: Option<f32>,
+        #[serde(default)]
+        time_ms: Option<f32>,
+        #[serde(default)]
+        feedback_db: Option<f32>,
+    },
+    /// Some of the equaliser's fields, the rest kept (or the defaults for a
+    /// bus without one); null removes it. The field must be given.
+    SetEq {
+        bus_id: String,
+        #[serde(deserialize_with = "given")]
+        eq: Option<EqPatch>,
+    },
+    /// The same for the compressor.
+    SetCompressor {
+        bus_id: String,
+        #[serde(deserialize_with = "given")]
+        compressor: Option<CompressorPatch>,
+    },
+    /// The same for the Duck; a new one needs `listen_to`.
+    SetDuck {
+        bus_id: String,
+        #[serde(deserialize_with = "given")]
+        duck: Option<DuckPatch>,
+    },
+    /// Store every bus's volume now under `name`, replacing a snapshot of
+    /// that name.
+    CaptureSnapshot {
+        name: String,
+    },
+    /// Set every bus the snapshot names to its volume there.
+    ApplySnapshot {
+        name: String,
+    },
+    RenameSnapshot {
+        name: String,
+        new_name: String,
+    },
+    RemoveSnapshot {
+        name: String,
     },
 }
 
 /// An optional value that must still appear in the request, as a value or null.
-fn given<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<f32>, D::Error> {
+fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
     Option::deserialize(deserializer)
+}
+
+/// Some of an equaliser's fields.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub(super) struct EqPatch {
+    low_hz: Option<f32>,
+    low_db: Option<f32>,
+    mid_hz: Option<f32>,
+    mid_db: Option<f32>,
+    mid_octaves: Option<f32>,
+    high_hz: Option<f32>,
+    high_db: Option<f32>,
+}
+
+impl EqPatch {
+    fn over(self, eq: BusEq) -> BusEq {
+        BusEq {
+            low_hz: self.low_hz.unwrap_or(eq.low_hz),
+            low_db: self.low_db.unwrap_or(eq.low_db),
+            mid_hz: self.mid_hz.unwrap_or(eq.mid_hz),
+            mid_db: self.mid_db.unwrap_or(eq.mid_db),
+            mid_octaves: self.mid_octaves.unwrap_or(eq.mid_octaves),
+            high_hz: self.high_hz.unwrap_or(eq.high_hz),
+            high_db: self.high_db.unwrap_or(eq.high_db),
+        }
+    }
+
+    pub(super) fn whole(eq: BusEq) -> Self {
+        Self {
+            low_hz: Some(eq.low_hz),
+            low_db: Some(eq.low_db),
+            mid_hz: Some(eq.mid_hz),
+            mid_db: Some(eq.mid_db),
+            mid_octaves: Some(eq.mid_octaves),
+            high_hz: Some(eq.high_hz),
+            high_db: Some(eq.high_db),
+        }
+    }
+}
+
+/// Some of a compressor's fields.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub(super) struct CompressorPatch {
+    threshold_db: Option<f32>,
+    ratio: Option<f32>,
+    attack_ms: Option<f32>,
+    release_ms: Option<f32>,
+    makeup_db: Option<f32>,
+}
+
+impl CompressorPatch {
+    fn over(self, compressor: BusCompressor) -> BusCompressor {
+        BusCompressor {
+            threshold_db: self.threshold_db.unwrap_or(compressor.threshold_db),
+            ratio: self.ratio.unwrap_or(compressor.ratio),
+            attack_ms: self.attack_ms.unwrap_or(compressor.attack_ms),
+            release_ms: self.release_ms.unwrap_or(compressor.release_ms),
+            makeup_db: self.makeup_db.unwrap_or(compressor.makeup_db),
+        }
+    }
+
+    pub(super) fn whole(compressor: BusCompressor) -> Self {
+        Self {
+            threshold_db: Some(compressor.threshold_db),
+            ratio: Some(compressor.ratio),
+            attack_ms: Some(compressor.attack_ms),
+            release_ms: Some(compressor.release_ms),
+            makeup_db: Some(compressor.makeup_db),
+        }
+    }
+}
+
+/// Some of a Duck's fields.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub(super) struct DuckPatch {
+    listen_to: Option<String>,
+    threshold_db: Option<f32>,
+    amount_db: Option<f32>,
+    attack_ms: Option<f32>,
+    release_ms: Option<f32>,
+}
+
+impl DuckPatch {
+    fn over(self, duck: Option<BusDuck>) -> Result<BusDuck, SceneError> {
+        let duck = match (duck, self.listen_to) {
+            (duck, Some(listen_to)) => BusDuck {
+                listen_to,
+                ..duck.unwrap_or_else(|| BusDuck::under(""))
+            },
+            (Some(duck), None) => duck,
+            (None, None) => {
+                return Err(SceneError::Invalid(
+                    "Give listen_to, the bus to duck under, for a new Duck.".into(),
+                ))
+            }
+        };
+        Ok(BusDuck {
+            threshold_db: self.threshold_db.unwrap_or(duck.threshold_db),
+            amount_db: self.amount_db.unwrap_or(duck.amount_db),
+            attack_ms: self.attack_ms.unwrap_or(duck.attack_ms),
+            release_ms: self.release_ms.unwrap_or(duck.release_ms),
+            ..duck
+        })
+    }
+
+    pub(super) fn whole(duck: BusDuck) -> Self {
+        Self {
+            listen_to: Some(duck.listen_to),
+            threshold_db: Some(duck.threshold_db),
+            amount_db: Some(duck.amount_db),
+            attack_ms: Some(duck.attack_ms),
+            release_ms: Some(duck.release_ms),
+        }
+    }
 }
 
 impl AudioEdit {
     fn apply(self, settings: &mut AudioMixerSettings) -> Result<(), SceneError> {
+        let snapshot = |settings: &AudioMixerSettings, name: &str| {
+            settings
+                .snapshots
+                .iter()
+                .position(|snapshot| snapshot.name == name)
+                .ok_or_else(|| {
+                    SceneError::Invalid(format!("Audio snapshot {name:?} no longer exists."))
+                })
+        };
+        match self {
+            Self::CaptureSnapshot { name } => {
+                let name = name.trim().to_owned();
+                let volumes = settings
+                    .buses
+                    .iter()
+                    .map(|bus| (bus.id.clone(), bus.volume))
+                    .collect();
+                match settings.snapshots.iter_mut().find(|s| s.name == name) {
+                    Some(existing) => existing.volumes = volumes,
+                    None => settings.snapshots.push(AudioSnapshot { name, volumes }),
+                }
+                return settings.validate();
+            }
+            Self::ApplySnapshot { name } => {
+                let index = snapshot(settings, &name)?;
+                let volumes = settings.snapshots[index].volumes.clone();
+                for bus in &mut settings.buses {
+                    if let Some(volume) = volumes.get(&bus.id) {
+                        bus.volume = *volume;
+                    }
+                }
+                return settings.validate();
+            }
+            Self::RenameSnapshot { name, new_name } => {
+                let index = snapshot(settings, &name)?;
+                settings.snapshots[index].name = new_name.trim().into();
+                return settings.validate();
+            }
+            Self::RemoveSnapshot { name } => {
+                let index = snapshot(settings, &name)?;
+                settings.snapshots.remove(index);
+                return settings.validate();
+            }
+            _ => {}
+        }
         let id = match &self {
             Self::Add { bus_id, .. }
             | Self::Rename { bus_id, .. }
@@ -75,10 +288,34 @@ impl AudioEdit {
             | Self::SetLowPass { bus_id, .. }
             | Self::SetHighPass { bus_id, .. }
             | Self::SetReverb { bus_id, .. }
-            | Self::SetEcho { bus_id, .. } => bus_id,
-        };
-        let index = settings.buses.iter().position(|bus| &bus.id == id);
+            | Self::SetEcho { bus_id, .. }
+            | Self::SetEq { bus_id, .. }
+            | Self::SetCompressor { bus_id, .. }
+            | Self::SetDuck { bus_id, .. } => bus_id,
+            Self::CaptureSnapshot { .. }
+            | Self::ApplySnapshot { .. }
+            | Self::RenameSnapshot { .. }
+            | Self::RemoveSnapshot { .. } => unreachable!("handled above"),
+        }
+        .clone();
+        let index = settings.buses.iter().position(|bus| bus.id == id);
         let missing = || SceneError::Invalid(format!("Audio bus {id:?} no longer exists."));
+        let nothing = |fields: &str| SceneError::Invalid(format!("Give at least one of {fields}."));
+        match self {
+            Self::SetReverb {
+                amount: None,
+                size: None,
+                damping: None,
+                ..
+            } => return Err(nothing("amount, size or damping")),
+            Self::SetEcho {
+                amount: None,
+                time_ms: None,
+                feedback_db: None,
+                ..
+            } => return Err(nothing("amount, time_ms or feedback_db")),
+            _ => {}
+        }
         match self {
             Self::Add { bus_id, name } => {
                 if bus_id.bytes().any(|byte| byte.is_ascii_uppercase()) {
@@ -86,21 +323,17 @@ impl AudioEdit {
                         "Audio bus IDs use lowercase letters.".into(),
                     ));
                 }
-                settings.buses.push(AudioBus {
-                    id: bus_id,
-                    name: name.trim().into(),
-                    volume: 1.0,
-                    low_pass_hz: None,
-                    high_pass_hz: None,
-                    reverb: 0.0,
-                    echo: 0.0,
-                });
+                settings.buses.push(AudioBus::new(bus_id, name.trim()));
             }
             Self::Rename { ref name, .. } => {
                 settings.buses[index.ok_or_else(missing)?].name = name.trim().into()
             }
-            Self::Remove { .. } => {
+            Self::Remove { ref bus_id } => {
                 settings.buses.remove(index.ok_or_else(missing)?);
+                // Snapshots drop the removed bus's volume with it.
+                for snapshot in &mut settings.snapshots {
+                    snapshot.volumes.remove(bus_id);
+                }
             }
             Self::SetVolume { volume, .. } => {
                 settings.buses[index.ok_or_else(missing)?].volume = volume
@@ -111,12 +344,45 @@ impl AudioEdit {
             Self::SetHighPass { cutoff_hz, .. } => {
                 settings.buses[index.ok_or_else(missing)?].high_pass_hz = cutoff_hz
             }
-            Self::SetReverb { amount, .. } => {
-                settings.buses[index.ok_or_else(missing)?].reverb = amount
+            Self::SetReverb {
+                amount,
+                size,
+                damping,
+                ..
+            } => {
+                let bus = &mut settings.buses[index.ok_or_else(missing)?];
+                bus.reverb = amount.unwrap_or(bus.reverb);
+                bus.reverb_size = size.unwrap_or(bus.reverb_size);
+                bus.reverb_damping = damping.unwrap_or(bus.reverb_damping);
             }
-            Self::SetEcho { amount, .. } => {
-                settings.buses[index.ok_or_else(missing)?].echo = amount
+            Self::SetEcho {
+                amount,
+                time_ms,
+                feedback_db,
+                ..
+            } => {
+                let bus = &mut settings.buses[index.ok_or_else(missing)?];
+                bus.echo = amount.unwrap_or(bus.echo);
+                bus.echo_ms = time_ms.unwrap_or(bus.echo_ms);
+                bus.echo_feedback_db = feedback_db.unwrap_or(bus.echo_feedback_db);
             }
+            Self::SetEq { eq, .. } => {
+                let bus = &mut settings.buses[index.ok_or_else(missing)?];
+                bus.eq = eq.map(|patch| patch.over(bus.eq.unwrap_or_default()));
+            }
+            Self::SetCompressor { compressor, .. } => {
+                let bus = &mut settings.buses[index.ok_or_else(missing)?];
+                bus.compressor =
+                    compressor.map(|patch| patch.over(bus.compressor.unwrap_or_default()));
+            }
+            Self::SetDuck { duck, .. } => {
+                let bus = &mut settings.buses[index.ok_or_else(missing)?];
+                bus.duck = duck.map(|patch| patch.over(bus.duck.take())).transpose()?;
+            }
+            Self::CaptureSnapshot { .. }
+            | Self::ApplySnapshot { .. }
+            | Self::RenameSnapshot { .. }
+            | Self::RemoveSnapshot { .. } => unreachable!("handled above"),
         }
         settings.validate()
     }
@@ -155,7 +421,11 @@ impl ComponentWorkspace {
             .and_then(|observed| observed.audio_settings().map_err(SceneError::Invalid))
         {
             Ok(settings) => {
-                serde_json::json!({"buses": settings.buses, "fingerprint": fingerprint(&settings)})
+                serde_json::json!({
+                    "buses": settings.buses,
+                    "snapshots": settings.snapshots,
+                    "fingerprint": fingerprint(&settings),
+                })
             }
             Err(error) => serde_json::json!({"error": error.to_string()}),
         }
@@ -265,9 +535,14 @@ impl ComponentWorkspace {
                             });
                         }
                     });
+                    // Every bus, Master too, may have an equaliser and a
+                    // compressor, each on its own lines.
+                    edit = eq_controls(ui, bus).or(edit.take());
+                    edit = compressor_controls(ui, bus).or(edit.take());
                     if bus.id == MASTER_BUS {
                         return;
                     }
+                    edit = duck_controls(ui, bus, &self.audio_settings.buses).or(edit.take());
                     // The bus's effects, on their own line under its name.
                     ui.horizontal(|ui| {
                         ui.add_space(EFFECTS_INDENT);
@@ -291,6 +566,9 @@ impl ComponentWorkspace {
                             edit = found.or(edit.take());
                         }
                     });
+                    // Reverb and echo tuning, while each is heard.
+                    edit = reverb_tuning(ui, bus).or(edit.take());
+                    edit = echo_tuning(ui, bus).or(edit.take());
                 });
             }
             if ui.button(Text::AudioAddBus.plain()).clicked() {
@@ -473,9 +751,26 @@ pub(super) fn effect_amount(
     component_field::number(ui, &mut amount, label, 0.01, 0.0..=1.0);
     (amount != current).then(|| {
         let bus_id = bus.id.clone();
+        let amount = Some(amount);
         match effect {
-            Effect::Reverb => AudioEdit::SetReverb { bus_id, amount },
-            Effect::Echo => AudioEdit::SetEcho { bus_id, amount },
+            Effect::Reverb => AudioEdit::SetReverb {
+                bus_id,
+                amount,
+                size: None,
+                damping: None,
+            },
+            Effect::Echo => AudioEdit::SetEcho {
+                bus_id,
+                amount,
+                time_ms: None,
+                feedback_db: None,
+            },
         }
     })
 }
+
+#[path = "component_audio_effects.rs"]
+mod effects;
+pub(super) use effects::{
+    compressor_controls, duck_controls, echo_tuning, eq_controls, reverb_tuning,
+};

@@ -405,6 +405,46 @@
         ]
       },
       {
+        "id": "worn",
+        "name": "Worn Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.2,
+            0.4,
+            1.6
+          ],
+          "rotation": [
+            0.0,
+            -0.4,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "worn-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "worn-paint"
+          }
+        ]
+      },
+      {
         "id": "floor",
         "name": "Floor",
         "enabled": true,
@@ -442,6 +482,125 @@
               1.0
             ],
             "material": "floor-paint"
+          }
+        ]
+      },
+      {
+        "id": "mossy-rock",
+        "name": "Mossy Rock",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.15,
+            0.0,
+            2.1
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            0.6,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "mossy-rock-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "mossy-rock-paint"
+          }
+        ]
+      },
+      {
+        "id": "clean-rock",
+        "name": "Clean Rock",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.15,
+            0.0,
+            2.1
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            0.6,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "clean-rock-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "clean-rock-paint"
+          }
+        ]
+      },
+      {
+        "id": "rain",
+        "name": "Rain",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "rain-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "rain",
+              "source_id": "asset-3f1c7a90b2d45e68a1c0f972",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
           }
         ]
       }
@@ -631,6 +790,68 @@
             0.0,
             0.0
           ]
+        }
+      },
+      "worn-paint": {
+        "name": "Worn Paint",
+        "tint": [
+          0.12,
+          0.42,
+          0.48
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.5
+        },
+        "surface_shader": "// Rust showing through worn paint. A helper sums four layers of noise in\n// a for loop; where the result is below wear, a branch draws rough rust.\n// Paste into a material's Surface Shader, Apply, then set rust and wear\n// under Shader Parameters.\n\n// Noise from 0 to 1 in four layers, each twice as fine and half as strong.\nfn layered_noise(p: vec2<f32>) -> f32 {\n    var total = 0.0;\n    var scale = 1.0;\n    var weight = 0.5;\n    for (var i = 0; i < 4; i++) {\n        total += gradient_noise(p * scale) * weight;\n        scale *= 2.0;\n        weight *= 0.5;\n    }\n    return total / 0.9375;\n}\n\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, rust: vec3<f32>, wear: f32) -> vec3<f32> {\n    let n = layered_noise(uv * 5.0);\n    if n < wear {\n        // Darker where the rust is deepest.\n        return rust * (0.5 + 0.5 * n / wear);\n    }\n    return base;\n}\n\nfn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>, wear: f32) -> f32 {\n    if layered_noise(uv * 5.0) < wear {\n        return 0.95;\n    }\n    return base;\n}\n",
+        "shader_parameters": {
+          "rust": [
+            0.42,
+            0.16,
+            0.05,
+            0.0
+          ],
+          "wear": [
+            0.45,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "mossy-rock-paint": {
+        "name": "Mossy Rock Paint",
+        "tint": [
+          0.42,
+          0.4,
+          0.37
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.9
+        },
+        "surface_shader": "// Rock with moss growing over it. The moss switch leaves the moss out of a\n// material that is clean, and shared.wetness, one value for the whole\n// project, darkens and polishes every material that reads it.\n// Add wetness, a Number, under Project Settings > Shader Values, then paste\n// into a material's Surface Shader, Apply, and set moss under Shader Switches.\noverride moss: bool = true;\n\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {\n    var color = base * (0.7 + 0.6 * gradient_noise(uv * 14.0));\n    if moss {\n        let cover = smoothstep(0.4, 0.55, gradient_noise(uv * 6.0));\n        let green = vec3<f32>(0.1, 0.24, 0.04) * (0.6 + 0.8 * cell_noise(uv * 40.0));\n        color = mix(color, green, cover);\n    }\n    return color * (1.0 - 0.55 * shared.wetness);\n}\n\nfn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 {\n    return mix(base, 0.12, shared.wetness);\n}\n"
+      },
+      "clean-rock-paint": {
+        "name": "Clean Rock Paint",
+        "tint": [
+          0.42,
+          0.4,
+          0.37
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.9
+        },
+        "surface_shader": "// Rock with moss growing over it. The moss switch leaves the moss out of a\n// material that is clean, and shared.wetness, one value for the whole\n// project, darkens and polishes every material that reads it.\n// Add wetness, a Number, under Project Settings > Shader Values, then paste\n// into a material's Surface Shader, Apply, and set moss under Shader Switches.\noverride moss: bool = true;\n\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {\n    var color = base * (0.7 + 0.6 * gradient_noise(uv * 14.0));\n    if moss {\n        let cover = smoothstep(0.4, 0.55, gradient_noise(uv * 6.0));\n        let green = vec3<f32>(0.1, 0.24, 0.04) * (0.6 + 0.8 * cell_noise(uv * 40.0));\n        color = mix(color, green, cover);\n    }\n    return color * (1.0 - 0.55 * shared.wetness);\n}\n\nfn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 {\n    return mix(base, 0.12, shared.wetness);\n}\n",
+        "shader_switches": {
+          "moss": false
         }
       }
     },

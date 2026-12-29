@@ -39,10 +39,9 @@ pub(super) fn measure<T, E>(
     engine.begin_script_profile();
     let result = run(engine);
     let report = engine.finish_script_profile();
-    (
-        result,
-        (report.totals.calls != 0).then_some((epoch, report)),
-    )
+    // A tick with no Lua still has its systems' spans.
+    let recorded = report.totals.calls != 0 || !report.ticks.is_empty();
+    (result, recorded.then_some((epoch, report)))
 }
 
 impl Shared {

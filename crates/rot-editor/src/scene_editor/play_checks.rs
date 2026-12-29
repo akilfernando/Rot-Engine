@@ -161,6 +161,8 @@ pub(super) struct CheckResources {
     /// The project's Game Variables, part of the identity; a run starts at
     /// their defaults.
     game_variables: Arc<[rot_scene::game_variables::GameVariable]>,
+    /// The project's Shader Values, part of the identity when it has any.
+    shader_values: Arc<[rot_scene::shader_values::ShaderValue]>,
     /// The project's Input Actions, part of the identity; every scene the
     /// check runs gets them.
     actions: Arc<rot_scene::input::ActionMap>,
@@ -174,6 +176,14 @@ impl CheckResources {
         variables: &[rot_scene::game_variables::GameVariable],
     ) -> Self {
         self.game_variables = variables.into();
+        self
+    }
+
+    pub(super) fn with_shader_values(
+        mut self,
+        values: &[rot_scene::shader_values::ShaderValue],
+    ) -> Self {
+        self.shader_values = values.into();
         self
     }
 
@@ -214,7 +224,12 @@ impl CheckResources {
         let identity = CheckIdentity::for_saved_scene(
             saved.sha256(),
             &self.actions,
-            check::component_resource_identity(hash, physics, &self.game_variables)?,
+            check::component_resource_identity(
+                hash,
+                physics,
+                &self.game_variables,
+                &self.shader_values,
+            )?,
             rot_behavior::DEFAULT_FIXED_TICK.as_nanos() as u64,
         )?;
         Ok((identity, scripts))
@@ -243,6 +258,7 @@ impl CheckResources {
             sound_durations: self.sound_durations.clone(),
             physics: Arc::clone(physics),
             game_variables: Arc::clone(&self.game_variables),
+            shader_values: Arc::clone(&self.shader_values),
         }
     }
 }
@@ -396,6 +412,7 @@ fn collect_check_assets(
         meshes: Arc::new(meshes),
         sound_durations,
         game_variables: Arc::default(),
+        shader_values: Arc::default(),
         actions: Arc::default(),
     })
 }
@@ -762,6 +779,7 @@ fn execute_guarded(
             component_check_assets(snapshot.saved.scene(), snapshot.store())
         }?
         .with_game_variables(&game_variables)
+        .with_shader_values(&observed.shader_values()?)
         .with_actions(&actions);
         let (identity, scripts) = resources.identity(&snapshot.saved, &physics)?;
         Ok((project, physics, resources, identity, scripts))
@@ -951,6 +969,7 @@ fn execute_guarded(
                         let observed = project.observe()?;
                         if observed.input_actions()? != *resources.actions()
                             || observed.game_variables()?.as_slice() != resources.game_variables.as_ref()
+                            || observed.shader_values()?.as_slice() != resources.shader_values.as_ref()
                             || resources.identity(&snapshot.saved, &physics)?.0 != identity
                         {
                             return Err("Play Check inputs changed before publication. Request a new refresh.".into());
@@ -1998,6 +2017,12 @@ fn edit_frame_action(
                 }
                 ActionValue::Pads(pads) => {
                     ui.label(pads.describe());
+                }
+                ActionValue::Commands { lines } => {
+                    ui.label(lines.join(" · "));
+                }
+                ActionValue::Device { device } => {
+                    ui.label(device.id());
                 }
             }
             !Icon::Remove
@@ -3221,6 +3246,7 @@ mod tests {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         });
         let assets = root.path().join("Assets");

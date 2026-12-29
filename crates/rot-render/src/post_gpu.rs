@@ -67,6 +67,7 @@ pub(super) struct PostGpuShared {
     linear_sampler: wgpu::Sampler,
     neutral_ao_view: wgpu::TextureView,
     neutral_bloom_view: wgpu::TextureView,
+    neutral_velocity_view: wgpu::TextureView,
     ssao_raw_layout: wgpu::BindGroupLayout,
     ssao_msaa_layout: wgpu::BindGroupLayout,
     ssao_blur_layout: wgpu::BindGroupLayout,
@@ -84,6 +85,8 @@ pub(super) struct PostGpu {
     linear_sampler: wgpu::Sampler,
     neutral_ao_view: wgpu::TextureView,
     neutral_bloom_view: wgpu::TextureView,
+    /// Bound where a view draws no motion vectors; never read.
+    neutral_velocity_view: wgpu::TextureView,
     ssao_uniform: wgpu::Buffer,
     ssao_raw_layout: wgpu::BindGroupLayout,
     ssao_msaa_layout: wgpu::BindGroupLayout,
@@ -107,6 +110,8 @@ pub(super) struct PostGpu {
 
     lens_shared: post_lens::LensShared,
     lens: post_lens::Lens,
+    /// Temporal anti-aliasing's history: nothing until TAA is chosen.
+    pub taa: super::post_taa::Taa,
     view_generation: u64,
     bound_ssao_live: bool,
     bound_bloom_live: bool,
@@ -205,6 +210,14 @@ impl PostGpu {
             "neutral 1x1 black bloom",
             BLOOM_FORMAT,
             &[0_u8; 8],
+        );
+        // Half-float 32768, the velocity image's "no vector".
+        let neutral_velocity_view = solid_1x1(
+            device,
+            queue,
+            "neutral 1x1 velocity",
+            super::post_velocity::FORMAT,
+            &[0x00, 0x78, 0x00, 0x78],
         );
 
         let ssao_src = include_str!("post_ssao.wgsl");
@@ -379,6 +392,7 @@ impl PostGpu {
             linear_sampler,
             neutral_ao_view,
             neutral_bloom_view,
+            neutral_velocity_view,
             ssao_raw_layout,
             ssao_msaa_layout,
             ssao_blur_layout,
@@ -396,6 +410,7 @@ impl PostGpu {
         let linear_sampler = shared.linear_sampler.clone();
         let neutral_ao_view = shared.neutral_ao_view.clone();
         let neutral_bloom_view = shared.neutral_bloom_view.clone();
+        let neutral_velocity_view = shared.neutral_velocity_view.clone();
         let ssao_raw_layout = shared.ssao_raw_layout.clone();
         let ssao_msaa_layout = shared.ssao_msaa_layout.clone();
         let ssao_blur_layout = shared.ssao_blur_layout.clone();
@@ -423,9 +438,11 @@ impl PostGpu {
         Self {
             lens_shared: shared.lens.clone(),
             lens: post_lens::Lens::new(device, linear_sampler.clone()),
+            taa: Default::default(),
             linear_sampler,
             neutral_ao_view,
             neutral_bloom_view,
+            neutral_velocity_view,
             ssao_uniform,
             ssao_raw_layout,
             ssao_msaa_layout,
@@ -473,8 +490,15 @@ impl PostGpu {
         self.lens.motion_allocated()
     }
 
+    /// Whether this view holds temporal anti-aliasing history images.
+    #[cfg(test)]
+    pub fn taa_allocated(&self) -> bool {
+        self.taa.allocated()
+    }
+
     pub fn invalidate_views(&mut self) {
         self.lens.invalidate_views();
+        self.taa.invalidate_views();
         self.ssao_cached_depth_id = None;
         self.ssao_depth_bind = None;
         self.bloom_cached_color_id = None;
@@ -494,10 +518,42 @@ impl PostGpu {
         depth_view: &wgpu::TextureView,
         projection: Mat4,
         post: Option<&rot_scene::PostProcess>,
+        taa: Option<(&super::post_taa::TaaShared, super::post_taa::Plan)>,
         scene: SceneChange,
+        velocity: Option<super::post_velocity::Output<'_>>,
         mut debugger: Option<&mut crate::frame_debugger::Builder>,
+        timer: &mut crate::profiler::PassTimer<'_>,
     ) -> PostOutputs<'a> {
+        use super::post_velocity::Vectors;
         use crate::frame_debugger::{Pass, Preview};
+        use crate::profiler::GpuPass;
+        let neutral_velocity = self.neutral_velocity_view.clone();
+        let velocity_view = velocity.map_or(&neutral_velocity, |output| output.view);
+        // Temporal anti-aliasing first: everything after it reads the
+        // resolved scene colour.
+        if let Some((shared, plan)) = taa {
+            self.taa.run(
+                device,
+                queue,
+                encoder,
+                super::post_taa::TaaInput {
+                    shared,
+                    sampler: &self.linear_sampler,
+                    plan,
+                    size: target_size,
+                    color: color_view,
+                    depth: depth_view,
+                    // The vectors reach back to the last draw only on the
+                    // first draw of a step of game time.
+                    velocity: Vectors {
+                        view: velocity_view,
+                        set: velocity.is_some_and(|output| output.set && output.advanced),
+                    },
+                },
+                debugger.as_deref_mut(),
+                timer,
+            );
+        }
         let ssao = post
             .filter(|_| applied_hdr)
             .map(|p| p.ssao)
@@ -617,6 +673,7 @@ impl PostGpu {
                             store: wgpu::StoreOp::Store,
                         },
                     })],
+                    timestamp_writes: timer.render(GpuPass::Occlusion),
                     ..Default::default()
                 });
                 pass.set_pipeline(if samples > 1 {
@@ -649,6 +706,7 @@ impl PostGpu {
                             store: wgpu::StoreOp::Store,
                         },
                     })],
+                    timestamp_writes: timer.render(GpuPass::Occlusion),
                     ..Default::default()
                 });
                 pass.set_pipeline(&self.ssao_blur_pipeline);
@@ -691,12 +749,17 @@ impl PostGpu {
                     .map(|p| p.motion_blur)
                     .filter(|blur| blur.strength > 0.0)
                     .zip(scene.motion),
+                velocity: Vectors {
+                    view: velocity_view,
+                    set: velocity.is_some_and(|output| output.set),
+                },
                 auto_exposure: post.filter(|_| applied_hdr).map(|p| p.auto_exposure),
                 scene_signature: scene.signature,
                 scene_content: scene.content,
                 scene_changed: scene.changed,
             },
             debugger.as_deref_mut(),
+            timer,
         );
         if lens.rebind {
             self.bloom_cached_color_id = None;
@@ -826,6 +889,7 @@ impl PostGpu {
                             store: wgpu::StoreOp::Store,
                         },
                     })],
+                    timestamp_writes: timer.render(GpuPass::Bloom),
                     ..Default::default()
                 });
                 pass.set_pipeline(if mip == 0 {
@@ -864,6 +928,7 @@ impl PostGpu {
                             store: wgpu::StoreOp::Store,
                         },
                     })],
+                    timestamp_writes: timer.render(GpuPass::Bloom),
                     ..Default::default()
                 });
                 pass.set_pipeline(&self.bloom_up_pipeline);
@@ -978,6 +1043,7 @@ mod tests {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 lod_bounds: None,
                 occluder_hint: Default::default(),
                 mesh: None,
@@ -985,6 +1051,7 @@ mod tests {
                 visible_range: 0..count,
                 instances,
                 casts_shadows: true,
+                fade: Default::default(),
             }
         };
         let ambient_packed = PackedLighting::try_pack(&Lighting::Authored {
@@ -1009,6 +1076,7 @@ mod tests {
                 .drop_without_applying_deltas();
             let cb = SceneCallback {
                 motion: None,
+                velocity: None,
                 particles: None,
                 background: Some(BackgroundColor::new(bg).unwrap()),
                 skin_matrices: Vec::new(),
@@ -1016,6 +1084,7 @@ mod tests {
                 sky_image: None,
                 reflection_probes: Default::default(),
                 light_probes: Default::default(),
+                baked_lighting: Default::default(),
                 fog: None,
                 post_process: post,
                 post_extras: Default::default(),

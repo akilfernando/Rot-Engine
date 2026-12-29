@@ -1,6 +1,6 @@
 //! Add Component and Choose Script share one popup and one search field.
 use super::{script_filename, AddComponent, Component, ObjectNode, RigidBodyType, Text};
-use crate::{scene_editor::component_workspace, ui_kit};
+use crate::{scene_editor::component_workspace, ui_kit, workspace::Action};
 use eframe::egui;
 use std::collections::BTreeMap;
 
@@ -10,8 +10,8 @@ pub(in crate::scene_editor) struct ComponentPicker {
     open: bool,
     picking_script: bool,
     scroll_id: Option<egui::Id>,
-    /// Component > Create Ragdoll was chosen.
-    ragdoll: bool,
+    /// A command of the Component menu was chosen.
+    tool: Option<Action>,
 }
 
 fn chosen(ui: &mut egui::Ui, label: &str, script: Option<(&str, &str)>) -> bool {
@@ -47,9 +47,9 @@ fn chosen(ui: &mut egui::Ui, label: &str, script: Option<(&str, &str)>) -> bool 
 }
 
 impl ComponentPicker {
-    /// Whether Create Ragdoll was chosen since the last call.
-    pub(in crate::scene_editor) fn take_ragdoll(&mut self) -> bool {
-        std::mem::take(&mut self.ragdoll)
+    /// The command under the components chosen since the last call.
+    pub(in crate::scene_editor) fn take_tool(&mut self) -> Option<Action> {
+        self.tool.take()
     }
 
     pub(in crate::scene_editor) fn show(
@@ -175,6 +175,7 @@ impl ComponentPicker {
                     AddComponent::AudioListener,
                     AddComponent::AudioReverbZone,
                     AddComponent::PostProcessVolume,
+                    AddComponent::CameraArea,
                     AddComponent::ParticleSystem,
                     AddComponent::SpriteRenderer,
                     AddComponent::Tilemap,
@@ -183,6 +184,7 @@ impl ComponentPicker {
                     AddComponent::LineRenderer,
                     AddComponent::TrailRenderer,
                     AddComponent::TwoBoneIk,
+                    AddComponent::LookAt,
                     AddComponent::Vehicle,
                     AddComponent::UiButton,
                     AddComponent::UiSlider,
@@ -194,6 +196,8 @@ impl ComponentPicker {
                     AddComponent::RigidBody,
                     AddComponent::Joint,
                     AddComponent::CharacterController,
+                    AddComponent::ForceVolume,
+                    AddComponent::Breakable,
                     AddComponent::NavAgent,
                     AddComponent::NavLink,
                     AddComponent::NavArea,
@@ -209,7 +213,11 @@ impl ComponentPicker {
                     AddComponent::SpotLight,
                     AddComponent::ReflectionProbe,
                     AddComponent::LightProbe,
+                    AddComponent::LightProbeVolume,
                     AddComponent::KeepAcrossScenes,
+                    AddComponent::Path,
+                    AddComponent::PathMesh,
+                    AddComponent::TargetGroup,
                 ] {
                     // A Button, a Slider, a Toggle or an Input Field needs a Rect
                     // Transform and excludes the others.
@@ -242,6 +250,38 @@ impl ComponentPicker {
                             .components
                             .iter()
                             .any(|part| matches!(part.kind, Component::Foliage(_)))
+                    {
+                        continue;
+                    }
+                    if matches!(kind, AddComponent::PathMesh)
+                        && owner
+                            .components
+                            .iter()
+                            .any(|part| matches!(part.kind, Component::PathMesh(_)))
+                    {
+                        continue;
+                    }
+                    if matches!(kind, AddComponent::Path)
+                        && owner
+                            .components
+                            .iter()
+                            .any(|part| matches!(part.kind, Component::Path(_)))
+                    {
+                        continue;
+                    }
+                    // A group moves its object, so it takes a root object
+                    // without physics, and one group on it.
+                    if matches!(kind, AddComponent::TargetGroup)
+                        && (owner.parent.is_some()
+                            || owner.components.iter().any(|part| {
+                                matches!(
+                                    part.kind,
+                                    Component::TargetGroup(_)
+                                        | Component::RigidBody { .. }
+                                        | Component::Collider { .. }
+                                        | Component::CharacterController { .. }
+                                )
+                            }))
                     {
                         continue;
                     }
@@ -303,6 +343,15 @@ impl ComponentPicker {
                     {
                         continue;
                     }
+                    // One Look At per bone.
+                    if matches!(kind, AddComponent::LookAt)
+                        && owner
+                            .components
+                            .iter()
+                            .any(|part| matches!(part.kind, Component::LookAt(_)))
+                    {
+                        continue;
+                    }
                     // One Vehicle per car, beside its Dynamic Rigid Body.
                     if matches!(kind, AddComponent::Vehicle)
                         && owner
@@ -352,23 +401,48 @@ impl ComponentPicker {
                     edit.request_focus();
                     enter_script_picker = true;
                 }
-                // Component > Create Ragdoll, on an Animator's object.
-                if label == Text::ComponentMenu
-                    && owner
-                        .components
-                        .iter()
-                        .any(|part| matches!(part.kind, Component::Animator { .. }))
-                    && Text::LabelCreateRagdoll
-                        .plain()
-                        .to_ascii_lowercase()
-                        .contains(&search)
-                {
-                    ui.separator();
-                    if chosen(ui, Text::LabelCreateRagdoll.plain(), None)
-                        || submit && add.is_none() && !enter_script_picker
-                    {
-                        self.ragdoll = true;
-                        ui.close();
+                // Component > Create Ragdoll, on an Animator's object,
+                // Create Pieces, on one with a mesh, and Flatten Along Path,
+                // on one with a Path Mesh.
+                if label == Text::ComponentMenu {
+                    let has = |wanted: fn(&Component) -> bool| {
+                        owner.components.iter().any(|part| wanted(&part.kind))
+                    };
+                    let mut first = true;
+                    for (name, action, offered) in [
+                        (
+                            Text::LabelCreateRagdoll,
+                            Action::CreateRagdoll,
+                            has(|part| matches!(part, Component::Animator { .. })),
+                        ),
+                        (
+                            Text::LabelCreatePieces,
+                            Action::CreatePieces,
+                            has(|part| matches!(part, Component::MeshRenderer { .. }))
+                                && !has(|part| matches!(part, Component::PathMesh(_))),
+                        ),
+                        (
+                            Text::PathMeshFlatten,
+                            Action::FlattenAlongPath,
+                            cfg!(target_os = "linux")
+                                && has(|part| matches!(part, Component::PathMesh(_))),
+                        ),
+                    ] {
+                        if !offered || !name.plain().to_ascii_lowercase().contains(&search) {
+                            continue;
+                        }
+                        if std::mem::take(&mut first) {
+                            ui.separator();
+                        }
+                        if chosen(ui, name.plain(), None)
+                            || submit
+                                && add.is_none()
+                                && self.tool.is_none()
+                                && !enter_script_picker
+                        {
+                            self.tool = Some(action);
+                            ui.close();
+                        }
                     }
                 }
             });
@@ -378,7 +452,7 @@ impl ComponentPicker {
         // closes it from inside, so the search field also stays usable.
         let config = egui::menu::MenuConfig::find(ui)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-        let (_, popup) = if egui::menu::is_in_menu(ui) {
+        let (button, popup) = if egui::menu::is_in_menu(ui) {
             egui::menu::SubMenuButton::new(label.plain())
                 .config(config)
                 .ui(ui, contents)
@@ -387,8 +461,12 @@ impl ComponentPicker {
                 .config(config)
                 .ui(ui, contents)
         };
-        let visible =
-            popup.is_some_and(|p| !p.response.should_close()) && add.is_none() && !self.ragdoll;
+        if label == Text::ComponentAdd {
+            button.on_hover_text(Text::ComponentAddTip.plain());
+        }
+        let visible = popup.is_some_and(|p| !p.response.should_close())
+            && add.is_none()
+            && self.tool.is_none();
         // A menu bar opens the popup in a hidden sizing pass. It can drop
         // focus when the rest of the editor handles the opening click.
         self.open = visible && !sizing && !enter_script_picker;

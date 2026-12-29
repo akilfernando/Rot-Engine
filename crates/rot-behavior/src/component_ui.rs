@@ -50,6 +50,9 @@ impl Engine {
                 }),
                 UiInput::Menu => runtime.ui_session.menu_enabled,
                 UiInput::BindingChange => devices.binding_change.is_some(),
+                UiInput::DeviceChange => devices
+                    .device
+                    .is_some_and(|device| device != runtime.input_device()),
                 UiInput::CancelCapture => true,
             };
         if !accepted {
@@ -112,7 +115,7 @@ pub(super) fn invoke(
             ("ui_scrolled", Some(owner.as_str()))
         }
         UiInput::Menu => ("ui_menu", None),
-        UiInput::BindingChange => return Ok(()),
+        UiInput::BindingChange | UiInput::DeviceChange => return Ok(()),
         UiInput::CancelCapture => ("binding_capture_cancelled", None),
     };
     // The changed control first, then each toggle its group switched off:
@@ -150,6 +153,8 @@ pub(super) fn invoke(
                 let before = transforms.as_deref().unwrap_or(&world.local_transforms)
                     [slot.owner_index]
                     .clone();
+                let snapshot = callback.snapshot();
+                let _debug = lua_component::debug_script(&engine.lua, &snapshot, index);
                 let output = if changed {
                     module.invoke_value_changed(engine, &before, attempt)
                 } else if submitted {

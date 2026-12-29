@@ -34,8 +34,11 @@ fn history_edit_label(op: &str) -> Text {
         "scene_display_set" => Text::SceneDisplay,
         "project_localization_edit" => Text::LocalizationPage,
         "project_animation_clip_edit" => Text::AnimationClip,
+        "project_material_function_edit" => Text::MaterialFunctionEdit,
+        "project_physics_material_edit" => Text::PhysicsMaterialEdit,
         "project_sorting_layers_set" => Text::SortingLayers,
         "project_game_variables_set" => Text::GameVariablesPage,
+        "project_shader_values_set" => Text::ShaderValuesPage,
         "scene_material_set" | "scene_material_assign" | "scene_material_copy" => {
             Text::ComponentMaterial
         }
@@ -115,6 +118,11 @@ impl ComponentWorkspace {
                     | "project_localization_edit"
                     | "project_sorting_layers_set"
                     | "project_game_variables_set"
+                    | "project_shader_values_set"
+                    | "project_material_function_create"
+                    | "project_material_function_edit"
+                    | "project_physics_material_create"
+                    | "project_physics_material_edit"
             )
         {
             if args["expected_session_token"].as_str() != Some(token) {
@@ -143,12 +151,17 @@ impl ComponentWorkspace {
             self.animation_clip_command(token, op, args)
         } else if super::component_timeline_file::supported(op) {
             self.timeline_file_command(token, op, args)
+        } else if super::component_material::material_function_files::mcp::supported(op) {
+            self.material_function_command(token, op, args)
+        } else if super::physics_material_files::mcp::supported(op) {
+            self.physics_material_command(token, op, args)
         } else if matches!(
             op,
             "behavior_runtime_inspect"
                 | "behavior_runtime_audio_inspect"
                 | "hud_activate"
                 | "behavior_runtime_state"
+                | "behavior_runtime_variables"
                 | "behavior_runtime_reset"
                 | "behavior_runtime_play"
                 | "behavior_runtime_pause"
@@ -194,7 +207,7 @@ impl ComponentWorkspace {
         }
     }
 
-    pub(super) fn ai_response(
+    pub(in crate::scene_editor) fn ai_response(
         &self,
         token: &str,
         result: Result<Value, (String, String)>,
@@ -296,6 +309,11 @@ impl ComponentWorkspace {
         ) {
             self.clear_animation_preview();
         }
+        let mut value = value;
+        if op == "behavior_runtime_inspect" {
+            self.sync_runtime_rows();
+            self.report_runtime_objects(&mut value, args);
+        }
         if serde_json::to_vec(&value).map_or(true, |bytes| bytes.len() > 60000) {
             return Err(fail("output_limit", "The runtime response is too large."));
         }
@@ -321,9 +339,14 @@ impl ComponentWorkspace {
             );
         }
         if op == "editor_profiler_inspect" {
-            return map
-                .is_empty()
-                .then(|| self.profiler.inspect_frame())
+            // `memory_rows` asks for the latest memory snapshot's largest rows.
+            let rows = match map.get("memory_rows") {
+                None => Some(0),
+                Some(value) => value.as_u64().filter(|rows| (1..=100).contains(rows)),
+            };
+            return rows
+                .filter(|_| map.keys().all(|key| key == "memory_rows"))
+                .map(|rows| self.profiler.inspect(rows as usize))
                 .ok_or_else(invalid);
         }
         if op == nav_path_mcp::NAME {
@@ -374,6 +397,7 @@ impl ComponentWorkspace {
                     "gamepad_buttons": rot_scene::input::GamepadButton::ALL,
                     "gamepad_axes": rot_scene::input::GamepadAxis::ALL,
                     "gamepad_dead_zone": self.runtime.input_settings().gamepad_dead_zone,
+                    "gamepad_labels": self.runtime.input_settings().gamepad_labels,
                     "file_lua_api": 2,
                 },
             }));
@@ -412,10 +436,19 @@ impl ComponentWorkspace {
                 .iter()
                 .flat_map(|(root, instance)| {
                     instance.parts.values().map(move |part| {
-                        let changed = super::prefab_marks::override_count(part);
+                        let mut changed = super::prefab_marks::override_count(part);
+                        if &part.object == root {
+                            changed +=
+                                instance.added_objects.len() + instance.removed_objects.len();
+                        }
                         (part.object.as_str(), (root, changed))
                     })
                 })
+                .collect();
+            let added: HashMap<&str, &String> = scene
+                .prefabs
+                .iter()
+                .flat_map(|(root, link)| link.added_objects.iter().map(move |id| (&**id, root)))
                 .collect();
             let objects = scene.objects.get(offset..).ok_or_else(invalid)?;
             let page: Vec<_> = objects
@@ -430,6 +463,9 @@ impl ComponentWorkspace {
                     });
                     if !object.tags.is_empty() {
                         result["tags"] = json!(object.tags);
+                    }
+                    if let Some(root) = added.get(object.id.as_str()) {
+                        result["prefab_added_to"] = json!(root);
                     }
                     if let Some((root, changed)) = linked.get(object.id.as_str()) {
                         result["prefab_root_id"] = json!(root);
@@ -459,6 +495,7 @@ impl ComponentWorkspace {
                 result["project_audio"] = self.inspect_project_audio();
                 result["project_player"] = self.inspect_project_player();
                 result["project_game_variables"] = self.inspect_game_variables();
+                result["project_shader_values"] = self.inspect_shader_values();
                 result["project_physics"] = match physics {
                     Ok(settings) => {
                         let layer_names: [_; LAYER_COUNT] =
@@ -569,6 +606,19 @@ impl ComponentWorkspace {
             Some("save") => &["object_id", "source"],
             Some("place") => &["asset_id", "object_id", "parent_id", "transform"],
             Some("unpack") => &["object_id", "asset_id", "expected_source_hash"],
+            Some("change") => &["object_ids", "asset_id", "preview"],
+            Some("apply") if map.contains_key("prefab_id") => &[
+                "object_id",
+                "property",
+                "component_id",
+                "field",
+                "script_property",
+                "removed_id",
+                "prefab_id",
+            ],
+            Some("revert") if args["property"] == "removed_object" => {
+                &["object_id", "property", "removed_id"]
+            }
             Some("apply" | "revert") if args["property"] == "material" => &[
                 "object_id",
                 "property",
@@ -624,7 +674,9 @@ impl ComponentWorkspace {
             }
             "scene_undo" | "scene_redo" => 2,
             "project_audio_edit" | "project_player_edit" | "project_localization_edit" => 4,
-            "project_sorting_layers_set" | "project_game_variables_set" => 3,
+            "project_sorting_layers_set"
+            | "project_game_variables_set"
+            | "project_shader_values_set" => 3,
             "project_lua_completion_write" => 2,
             "behavior_action" | "behavior_action_remove" => 3,
             "behavior_action_set" => 4,
@@ -687,6 +739,9 @@ impl ComponentWorkspace {
         }
         if op == "project_game_variables_set" {
             return self.edit_game_variables(&args["variables"]);
+        }
+        if op == "project_shader_values_set" {
+            return self.edit_shader_values(&args["values"]);
         }
         if op == super::lua_completion::OPERATION {
             return self.ai_lua_completion();
@@ -1019,6 +1074,88 @@ impl ComponentWorkspace {
                         .create_prefab_variant(base, name)
                         .map_err(stage_error)?;
                     return Ok(json!({"asset_id":asset,"source":source,"base_asset_id":base}));
+                }
+                // What it drops is in the reply, before the change too when
+                // asked with preview.
+                "change" => {
+                    let asset = string("asset_id")?;
+                    let roots = args["object_ids"]
+                        .as_array()
+                        .filter(|ids| (1..=256).contains(&ids.len()))
+                        .and_then(|ids| ids.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
+                        .ok_or_else(invalid)?;
+                    let preview = match args.get("preview") {
+                        None => false,
+                        Some(value) => value.as_bool().ok_or_else(invalid)?,
+                    };
+                    let planned = self
+                        .plan_prefab_change(&roots, asset)
+                        .map_err(stage_error)?;
+                    let mut reply = json!({
+                        "asset_id": asset,
+                        "object_ids": planned.plan().roots,
+                        "kept": planned.plan().kept,
+                        "dropped": planned.lost,
+                        "changed": !preview && !planned.plan().roots.is_empty(),
+                    });
+                    if !preview {
+                        self.commit_prefab_change(planned).map_err(stage_error)?;
+                    }
+                    reply["dirty"] = json!(self.session.is_dirty());
+                    return Ok(reply);
+                }
+                // An added or removed child, as scene_components_inspect
+                // lists it.
+                "apply" | "revert"
+                    if matches!(string("property")?, "added_object" | "removed_object")
+                        && (action == "revert" || map.contains_key("prefab_id")) =>
+                {
+                    let object = string("object_id")?;
+                    let removed = args.get("removed_id").map(|_| string("removed_id"));
+                    let removed = removed.transpose()?;
+                    if removed.is_some() != (args["property"] == "removed_object") {
+                        return Err(invalid());
+                    }
+                    let (part, property) =
+                        self.child_override(object, removed).ok_or_else(invalid)?;
+                    if action == "revert" {
+                        self.change_prefab_override(&part, &property, false, None)
+                    } else {
+                        self.apply_override_to(&part, &property, string("prefab_id")?)
+                    }
+                    .map_err(stage_error)?;
+                    let mut reply = json!({"object_id":object,"property":args["property"],
+                        "dirty":self.session.is_dirty()});
+                    if let Some(level) = args.get("prefab_id") {
+                        reply["prefab_id"] = level.clone();
+                    }
+                    return Ok(reply);
+                }
+                "apply" if map.contains_key("prefab_id") => {
+                    let object = string("object_id")?;
+                    let level = string("prefab_id")?;
+                    let component = || string("component_id").map(str::to_owned);
+                    let property = match string("property")? {
+                        "position" => PrefabProperty::Transform(PrefabFields::Position),
+                        "rotation" => PrefabProperty::Transform(PrefabFields::Rotation),
+                        "scale" => PrefabProperty::Transform(PrefabFields::Scale),
+                        "tags" => PrefabProperty::Tags,
+                        "layer" => PrefabProperty::Layer,
+                        "tint" => PrefabProperty::Tint(component()?),
+                        "static" => PrefabProperty::Static(component()?),
+                        "material" => PrefabProperty::Material(component()?),
+                        "added" => PrefabProperty::Added(component()?),
+                        "removed" => PrefabProperty::Removed(component()?),
+                        "field" => PrefabProperty::Field(component()?, string("field")?.into()),
+                        "script" => {
+                            PrefabProperty::Script(component()?, string("script_property")?.into())
+                        }
+                        _ => return Err(invalid()),
+                    };
+                    self.apply_override_to(object, &property, level)
+                        .map_err(stage_error)?;
+                    return Ok(json!({"object_id":object,"property":args["property"],
+                        "prefab_id":level,"dirty":self.session.is_dirty()}));
                 }
                 _ => {}
             }
@@ -1714,7 +1851,18 @@ impl ComponentWorkspace {
         self.assets.as_ref().ok_or_else(assets_unavailable)
     }
 
+    /// An asset's labels, left out when it has none.
+    fn add_labels(&self, row: &mut Value) {
+        let labels = row["id"]
+            .as_str()
+            .map_or(&[][..], |id| self.asset_browser.labels_of(id));
+        if !labels.is_empty() {
+            row["labels"] = json!(labels);
+        }
+    }
+
     fn add_source_vcs(&self, row: &mut Value) {
+        self.add_labels(row);
         if let Some(vcs) = self.version_control.status().and_then(|status| {
             row["source"]
                 .as_str()
@@ -1830,7 +1978,9 @@ impl ComponentWorkspace {
                 let hash = resolved[file.id.as_str()]
                     .as_ref()
                     .map_or(&file.hash, |resolved| &resolved.hash);
-                json!({"id":file.id,"source":file.source,"hash":hash})
+                let mut row = json!({"id":file.id,"source":file.source,"hash":hash});
+                self.add_labels(&mut row);
+                row
             })
             .collect::<Vec<_>>());
         result["prefab_count"] = json!(self.prefab_files.len());
@@ -1845,7 +1995,12 @@ impl ComponentWorkspace {
             .values()
             .skip(material_offset)
             .take(16)
-            .map(|file| asset_inspection::material_row(file, self.material_resolved.get(&file.id)))
+            .map(|file| {
+                let resolved = self.material_resolved.get(&file.id);
+                let mut row = asset_inspection::material_row(file, resolved);
+                self.add_labels(&mut row);
+                row
+            })
             .collect::<Vec<_>>());
         result["material_count"] = json!(self.material_files.len());
         result["material_next_offset"] = json!((material_offset + 16 < self.material_files.len())
@@ -2171,6 +2326,22 @@ impl ComponentWorkspace {
                     "running":state.and_then(|state| state.running.as_deref()),
                     "blackboard":blackboard,
                 });
+                let spots: Vec<_> = state
+                    .map_or(&[][..], |state| state.spots.as_slice())
+                    .iter()
+                    .map(|(node, report)| {
+                        let passed = report.candidates.iter().filter(|c| c.score.is_some());
+                        let best = report.best.map(|best| {
+                            let best = report.candidates[best];
+                            json!({"position":best.position,"score":best.score})
+                        });
+                        json!({"node":node,"points":report.candidates.len(),
+                            "passed":passed.count(),"best":best})
+                    })
+                    .collect();
+                if !spots.is_empty() {
+                    response["play"]["spots"] = json!(spots);
+                }
             }
             if matches!(
                 &component.kind,
@@ -2220,12 +2391,16 @@ impl ComponentWorkspace {
                                         Some(rot_behavior::PropertyHint::Options(options)) => {
                                             row["options"] = json!(options);
                                         }
+                                        Some(rot_behavior::PropertyHint::Group { order, hints }) => {
+                                            row["fields"] = group_fields(name, default, saved.as_deref(), order, hints);
+                                        }
                                         None => {}
                                     }
                                     let edit = match default {
                                         PropertyValue::TextList(_) => Some(json!({"operation":"set_script_text_list"})),
                                         PropertyValue::NumberList(_) => Some(json!({"operation":"set_script_number"})),
                                         PropertyValue::Curve(_) => Some(json!({"operation":"set_script_curve"})),
+                                        PropertyValue::Group(_) => None,
                                         _ => ReferenceKind::of_list(default).map(|kind| {
                                             json!({"operation":"set_script_reference","reference_kind":kind})
                                         }),
@@ -2271,6 +2446,7 @@ impl ComponentWorkspace {
                 response["text_property_guidance"] = json!("Use set_script_text with object_id, component_id, name and a string value (one of the row's options when it has them), or set_script_text_list with an array of strings for a list. Use null to reset to the declaration.");
                 response["reference_property_guidance"] = json!("Use set_script_reference with object_id, component_id, name, reference_kind (object, asset, prefab, scene or sound) and a stable ID in value; a scene is a saved scene's file name. Use null to clear. Inspect Assets and pass expected_asset_revision for an asset, prefab or sound.");
                 response["list_property_guidance"] = json!("Describe scene_components_edit in rot_tools with arguments.operation set to the row's edit.operation. Replace the whole list with up to 64 entries using set_script_text_list for text, set_script_number for numbers, or set_script_reference with its reference_kind for references. Use null for an empty reference entry or value:null to reset the list.");
+                response["group_property_guidance"] = json!("A group row lists its fields. Set one with its row's edit.operation and name \"group.field\", as wave.count. Use null to reset the field.");
                 response["curve_property_guidance"] = json!("Read properties.jump:evaluate(t) in Lua. Use set_script_curve with value {keys:[{time,value,ease}]}: 1 to 64 keys, times rising, the whole curve at once. Use null to reset.");
                 response["sensor_property_guidance"] = json!("For Kinematic Sphere only, use scene_components_edit operation create_and_bind_box_sensor with exact object_id, component_id and a free property_name. Optionally supply a fresh sensor_object_id. The new unit Box Sensor starts at the scene origin.");
                 response["movement_guidance"] = json!("An exact replace can set component.movement to kinematic_sphere or ordinary (omission keeps it). Kinematic Sphere needs a flat scene, one enabled mover, an enabled uniformly scaled Blocker Sphere, and stationary blockers. Call host.move_and_slide({dx,dy,dz}) once per Step in on_update and set transform.translation = result.suggested_translation (or return {transform=object} in legacy update).");
@@ -2351,6 +2527,24 @@ impl ComponentWorkspace {
                             "center":world.center, "rotation_xyzw":world.rotation,
                             "radius":radius, "height":2.0 * (radius + half_height)})
                     }
+                    Ok(WorldCollider::Polygon(world, outline, depth)) => {
+                        let corners: Vec<_> = outline
+                            .points()
+                            .iter()
+                            .map(|&[x, y]| {
+                                world
+                                    .transform_point3(glam::DVec3::new(
+                                        f64::from(x),
+                                        f64::from(y),
+                                        0.0,
+                                    ))
+                                    .to_array()
+                            })
+                            .collect();
+                        json!({"status":"resolved", "effective_enabled":enabled, "shape":"polygon",
+                            "world_matrix":world.to_cols_array(), "points":corners,
+                            "local_depth":depth, "convex":outline.is_convex()})
+                    }
                     Ok(WorldCollider::Mesh(world)) => {
                         let geometry = self.session.scene().objects[row].collider_geometry();
                         json!({"status":if geometry.is_some() {"resolved"} else {"missing_mesh_renderer"},
@@ -2371,7 +2565,8 @@ impl ComponentWorkspace {
                     rot_scene::ColliderShape::Box { .. } => Some("fit_box_to_mesh"),
                     rot_scene::ColliderShape::Sphere { .. } => Some("fit_sphere_to_mesh"),
                     rot_scene::ColliderShape::Capsule { .. } => Some("fit_capsule_to_mesh"),
-                    rot_scene::ColliderShape::Mesh { .. } => None,
+                    rot_scene::ColliderShape::Mesh { .. }
+                    | rot_scene::ColliderShape::Polygon { .. } => None,
                 };
                 if let Some(operation) = fit_operation {
                     response["fit_to_mesh"] = json!(format!("Use one scene_components_edit {operation} with object_id and component_id. Include renderer_component_id for multiple same-owner Mesh Renderers and expected_asset_revision for an imported mesh. Fits indexed object-local geometry."));
@@ -2469,6 +2664,22 @@ impl ComponentWorkspace {
         Ok(response)
     }
 
+    /// Queue a Console note for group fields an edit dropped.
+    pub(in crate::scene_editor) fn note_dropped_group_fields(
+        &self,
+        object: &str,
+        dropped: Vec<String>,
+    ) {
+        if !dropped.is_empty() {
+            self.group_notes.borrow_mut().push(
+                Text::ScriptGroupDropped
+                    .plain()
+                    .replace("{fields}", &dropped.join(", "))
+                    .replace("{object}", object),
+            );
+        }
+    }
+
     fn apply_script_property(
         &self,
         object: &mut ObjectNode,
@@ -2477,6 +2688,7 @@ impl ComponentWorkspace {
     ) -> Result<(), CommandError> {
         rot_scene::validate_id(edit.name)
             .map_err(|error| ("invalid_arguments", error.to_string()))?;
+        let object_name = object.name.clone();
         let Some(Component::Script {
             binding,
             source_kind: Some(ScriptSourceKind::Asset),
@@ -2490,18 +2702,53 @@ impl ComponentWorkspace {
             return Err(component_not_found());
         };
         let metadata = self.property_metadata(&binding.source_id);
-        let (declared, hint) = match metadata.as_deref() {
+        // `group.field` names one field of a declared group.
+        let lookup = |name: &str| match metadata.as_deref() {
             Some(Ok(Some(properties))) => (
                 properties
                     .fields
                     .iter()
-                    .find(|(name, _)| name == edit.name)
+                    .find(|(field, _)| field == name)
                     .map(|(_, value)| value),
-                properties.hint(edit.name),
+                properties.hint(name),
             ),
             _ => (None, None),
         };
-        let prior = binding.properties.get(edit.name);
+        let mut group = None;
+        let (declared, hint) = match lookup(edit.name) {
+            (None, hint) => {
+                let found = edit.name.match_indices('.').find_map(|(at, _)| {
+                    let (group_name, field) = (&edit.name[..at], &edit.name[at + 1..]);
+                    match lookup(group_name) {
+                        (Some(PropertyValue::Group(fields)), group_hint) => {
+                            Some((group_name, field, fields, group_hint))
+                        }
+                        _ => None,
+                    }
+                });
+                match found {
+                    Some((group_name, field, fields, group_hint)) => {
+                        let Some(default) = fields.get(field) else {
+                            return Err((
+                                "invalid_arguments",
+                                format!("The group {group_name} has no field {field:?}."),
+                            ));
+                        };
+                        group = Some((group_name, field, group_hint));
+                        (Some(default), group_hint.and_then(|hint| hint.field(field)))
+                    }
+                    None => (None, hint),
+                }
+            }
+            found => found,
+        };
+        let prior = match group {
+            None => binding.properties.get(edit.name),
+            Some((group_name, field, _)) => match binding.properties.get(group_name) {
+                Some(PropertyValue::Group(saved)) => saved.get(field),
+                _ => None,
+            },
+        };
         // value:null resets a list too: set_script_number for a list of
         // numbers, set_script_reference for a list of that kind.
         let list_reset = |prior: &PropertyValue| {
@@ -2522,6 +2769,21 @@ impl ComponentWorkspace {
                 "invalid_arguments",
                 "The property has a different type.".into(),
             ));
+        }
+        if let (Some((group_name, field, group_hint)), None) = (group, edit.value.as_ref()) {
+            let (Some(group_default), _) = lookup(group_name) else {
+                unreachable!("checked group")
+            };
+            let default = declared.expect("checked field").clone();
+            let dropped = write_group_field(
+                &mut binding.properties,
+                (group_name, field),
+                group_default,
+                group_hint,
+                default,
+            )?;
+            self.note_dropped_group_fields(&object_name, dropped);
+            return Ok(());
         }
         let Some(mut value) = edit.value else {
             binding.properties.remove(edit.name);
@@ -2570,6 +2832,20 @@ impl ComponentWorkspace {
                 "invalid_arguments",
                 format!("{} needs {}.", edit.name, hint.describe()),
             ));
+        }
+        if let Some((group_name, field, group_hint)) = group {
+            let (Some(group_default), _) = lookup(group_name) else {
+                unreachable!("checked group")
+            };
+            let dropped = write_group_field(
+                &mut binding.properties,
+                (group_name, field),
+                group_default,
+                group_hint,
+                value,
+            )?;
+            self.note_dropped_group_fields(&object_name, dropped);
+            return Ok(());
         }
         if declared == Some(&value) {
             binding.properties.remove(edit.name);
@@ -2651,8 +2927,14 @@ impl ComponentWorkspace {
                     &changed[index],
                     fields,
                 );
+                let kept_light = crate::scene_editor::component_shadows::light_layers_to_keep(
+                    &changed[index],
+                    fields,
+                );
                 let kept_look =
                     super::component_post_volume::camera_post_to_keep(&changed[index], fields);
+                let kept_culling =
+                    super::component_camera::camera_culling_to_keep(&changed[index], fields);
                 action.apply(
                     &mut changed[index],
                     fields.get("movement").is_some(),
@@ -2665,8 +2947,17 @@ impl ComponentWorkspace {
                         kept,
                     );
                 }
+                if let Some(kept) = kept_light {
+                    crate::scene_editor::component_shadows::keep_light_layers(
+                        &mut changed[index],
+                        kept,
+                    );
+                }
                 if let Some((id, post)) = kept_look {
                     super::component_post_volume::keep_camera_post(&mut changed[index], &id, post);
+                }
+                if let Some((id, hidden)) = kept_culling {
+                    super::component_camera::keep_camera_culling(&mut changed[index], &id, hidden);
                 }
             }
         }
@@ -2898,6 +3189,17 @@ impl ComponentWorkspace {
                     ));
                 }
             }
+            // A camera's or a volume's own Screen Color Shader is checked as
+            // Scene Display checks the scene's.
+            for (component, source) in super::component_post_volume::changed_shaders(before, object)
+            {
+                rot_render::validate_screen_color(source).map_err(|error| {
+                    (
+                        "invalid_shader",
+                        format!("{component} screen_color: {error}"),
+                    )
+                })?;
+            }
             let mut cues = super::component_sound::changed_cues(before, object).peekable();
             let mut animations = component_animation::changed_bindings(before, object).peekable();
             if self.changes_textured_binding(before, object)
@@ -3010,6 +3312,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Light { .. } => "light",
         Component::ReflectionProbe(_) => "reflection_probe",
         Component::LightProbe(_) => "light_probe",
+        Component::LightProbeVolume(_) => "light_probe_volume",
         Component::Animator { .. } => "animator",
         Component::Skin { .. } => "skin",
         Component::AudioSource(_) => "audio_source",
@@ -3017,7 +3320,13 @@ fn component_type(component: &Component) -> &'static str {
         Component::KeepAcrossScenes => "keep_across_scenes",
         Component::AudioReverbZone(_) => "audio_reverb_zone",
         Component::PostProcessVolume(_) => "post_process_volume",
+        Component::CameraArea(_) => "camera_area",
+        Component::ForceVolume(_) => "force_volume",
+        Component::Breakable(_) => "breakable",
         Component::AnimationPlayer(_) => "animation_player",
+        Component::Path(_) => "path",
+        Component::PathMesh(_) => "path_mesh",
+        Component::TargetGroup(_) => "target_group",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",
         Component::Tilemap(_) => "tilemap",
@@ -3026,6 +3335,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::LineRenderer(_) => "line_renderer",
         Component::TrailRenderer(_) => "trail_renderer",
         Component::TwoBoneIk(_) => "two_bone_ik",
+        Component::LookAt(_) => "look_at",
         Component::Vehicle(_) => "vehicle",
         Component::UiCanvas(_) => "ui_canvas",
         Component::UiRect(_) => "ui_rect",
@@ -3121,6 +3431,91 @@ enum ComponentEdit {
         object_id: String,
         component_id: String,
     },
+}
+
+/// Set one field of a group: the group is written with every field it
+/// declares, each its saved value or default, and none it no longer
+/// declares. The default group is not saved.
+fn write_group_field(
+    properties: &mut BTreeMap<String, PropertyValue>,
+    (group_name, field): (&str, &str),
+    default: &PropertyValue,
+    hint: Option<&rot_behavior::PropertyHint>,
+    value: PropertyValue,
+) -> Result<Vec<String>, CommandError> {
+    let saved = properties.get(group_name);
+    let dropped = super::component_declared_properties::dropped_fields(group_name, saved, default);
+    let mut merged = rot_behavior::fitted_property(saved, default, hint)
+        .map_or_else(|| default.clone(), std::borrow::Cow::into_owned);
+    if let PropertyValue::Group(fields) = &mut merged {
+        fields.insert(field.to_owned(), value);
+    }
+    if &merged == default {
+        properties.remove(group_name);
+    } else {
+        if saved.is_none() && properties.len() == rot_scene::MAX_PROPERTIES {
+            return Err((
+                "invalid_arguments",
+                "The script has reached its property limit.".into(),
+            ));
+        }
+        properties.insert(group_name.to_owned(), merged);
+    }
+    Ok(dropped)
+}
+
+/// A group row's fields for MCP, each with the name and operation that
+/// set it.
+fn group_fields(
+    name: &str,
+    default: &PropertyValue,
+    saved: Option<&PropertyValue>,
+    order: &[String],
+    hints: &BTreeMap<String, rot_behavior::PropertyHint>,
+) -> Value {
+    let (PropertyValue::Group(defaults), value) = (default, saved.unwrap_or(default)) else {
+        return json!([]);
+    };
+    let PropertyValue::Group(values) = value else {
+        return json!([]);
+    };
+    let rows: Vec<_> = order
+        .iter()
+        .filter_map(|field| {
+            let default = defaults.get(field)?;
+            let mut row = json!({
+                "name": format!("{name}.{field}"),
+                "default": default,
+                "value": values.get(field).unwrap_or(default),
+            });
+            let operation = match default {
+                PropertyValue::Number(_) | PropertyValue::NumberList(_) => "set_script_number",
+                PropertyValue::Bool(_) => "set_script_bool",
+                PropertyValue::Vec3(_) => "set_script_vec3",
+                PropertyValue::Text(_) => "set_script_text",
+                PropertyValue::TextList(_) => "set_script_text_list",
+                PropertyValue::Curve(_) => "set_script_curve",
+                _ => "set_script_reference",
+            };
+            row["edit"] = json!({"operation": operation});
+            if let Some(kind) = ReferenceKind::of_list(default)
+                .or_else(|| ReferenceKind::from_value(default).map(|(kind, _)| kind))
+            {
+                row["edit"]["reference_kind"] = json!(kind);
+            }
+            match hints.get(field) {
+                Some(rot_behavior::PropertyHint::Range { min, max }) => {
+                    row["range"] = json!({"min": min, "max": max});
+                }
+                Some(rot_behavior::PropertyHint::Options(options)) => {
+                    row["options"] = json!(options);
+                }
+                _ => {}
+            }
+            Some(row)
+        })
+        .collect();
+    json!(rows)
 }
 
 struct ScriptPropertyEdit<'a> {
@@ -4229,6 +4624,257 @@ mod tests {
     }
 
     #[test]
+    fn project_audio_edit_tunes_effects_and_sets_an_eq_and_compressor_in_one_undo_step_each() {
+        use rot_scene::audio_mixer::{AudioBus, BusCompressor, BusEq};
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("audio-effects")).unwrap())
+                .unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let edit = |editor: &mut ComponentWorkspace, edit: Value| {
+            let observed =
+                editor.ai_command("session", "scene_inspect", &json!({}))["result"].clone();
+            editor.ai_command(
+                "session",
+                "project_audio_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":observed["revision"],
+                    "expected_audio_fingerprint":observed["project_audio"]["fingerprint"],
+                    "edit":edit,
+                }),
+            )
+        };
+        let bus = |editor: &ComponentWorkspace, id: &str| -> AudioBus {
+            editor
+                .audio_settings
+                .buses
+                .iter()
+                .find(|bus| bus.id == id)
+                .unwrap()
+                .clone()
+        };
+        let untouched = |id: &str, name: &str| AudioBus::new(id, name);
+
+        // Each change is one Undo step, and fields left out are kept.
+        let steps = [
+            json!({"action":"set_reverb", "bus_id":"sfx", "amount":0.5, "size":0.8}),
+            json!({"action":"set_reverb", "bus_id":"sfx", "damping":0.6}),
+            json!({"action":"set_echo", "bus_id":"sfx", "time_ms":120, "feedback_db":-3}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"low_db":-6}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"high_db":4}}),
+            json!({"action":"set_compressor", "bus_id":"master", "compressor":{"ratio":3}}),
+        ];
+        for step in &steps {
+            let done = edit(&mut editor, step.clone());
+            assert_eq!(done["ok"], true, "{step}: {done}");
+        }
+        let sfx = bus(&editor, "sfx");
+        assert_eq!(
+            [
+                sfx.reverb,
+                sfx.reverb_size,
+                sfx.reverb_damping,
+                sfx.echo,
+                sfx.echo_ms,
+                sfx.echo_feedback_db
+            ],
+            [0.5, 0.8, 0.6, 0.0, 120.0, -3.0]
+        );
+        assert_eq!(
+            bus(&editor, "music").eq,
+            Some(BusEq {
+                low_db: -6.0,
+                high_db: 4.0,
+                ..BusEq::default()
+            })
+        );
+        assert_eq!(
+            bus(&editor, "master").compressor,
+            Some(BusCompressor {
+                ratio: 3.0,
+                ..BusCompressor::default()
+            })
+        );
+        let observed = editor.ai_command("session", "scene_inspect", &json!({}))["result"].clone();
+        let listed = observed["project_audio"]["buses"].to_string();
+        for field in [
+            "\"reverb_size\":0.8",
+            "\"echo_ms\":120",
+            "\"low_db\":-6",
+            "\"ratio\":3",
+        ] {
+            assert!(listed.contains(field), "{field}: {listed}");
+        }
+        editor.command(Action::Undo);
+        assert_eq!(bus(&editor, "master"), untouched("master", "Master"));
+        editor.command(Action::Undo);
+        assert_eq!(bus(&editor, "music").eq.map(|eq| eq.high_db), Some(0.0));
+        editor.command(Action::Undo);
+        assert_eq!(bus(&editor, "music"), untouched("music", "Music"));
+        editor.command(Action::Redo);
+
+        for (bad, why) in [
+            (
+                json!({"action":"set_reverb", "bus_id":"sfx"}),
+                "no field given",
+            ),
+            (
+                json!({"action":"set_reverb", "bus_id":"sfx", "size":2}),
+                "size too large",
+            ),
+            (
+                json!({"action":"set_echo", "bus_id":"sfx", "time_ms":5}),
+                "time too short",
+            ),
+            (
+                json!({"action":"set_echo", "bus_id":"sfx", "feedback_db":0}),
+                "feedback",
+            ),
+            (
+                json!({"action":"set_reverb", "bus_id":"master", "size":0.8}),
+                "Master reverb",
+            ),
+            (
+                json!({"action":"set_echo", "bus_id":"master", "time_ms":100}),
+                "Master echo",
+            ),
+            (
+                json!({"action":"set_eq", "bus_id":"music", "eq":{"low_db":30}}),
+                "gain",
+            ),
+            (
+                json!({"action":"set_eq", "bus_id":"music", "eq":{"bass":1}}),
+                "unknown field",
+            ),
+            (json!({"action":"set_eq", "bus_id":"music"}), "no eq given"),
+            (
+                json!({"action":"set_compressor", "bus_id":"master", "compressor":{"ratio":0}}),
+                "ratio",
+            ),
+        ] {
+            let before = editor.audio_settings.clone();
+            let refused = edit(&mut editor, bad);
+            assert_eq!(refused["ok"], false, "{why}: {refused}");
+            assert_eq!(editor.audio_settings, before, "{why}");
+        }
+
+        // Null removes the EQ and the compressor; Master may have both.
+        for step in [
+            json!({"action":"set_eq", "bus_id":"master", "eq":{}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":null}),
+        ] {
+            assert_eq!(edit(&mut editor, step.clone())["ok"], true, "{step}");
+        }
+        assert_eq!(bus(&editor, "master").eq, Some(BusEq::default()));
+        assert_eq!(bus(&editor, "music").eq, None);
+    }
+
+    #[test]
+    fn project_audio_edit_round_trips_a_duck_and_a_snapshot() {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::empty("audio-duck")).unwrap())
+            .unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let inspect = |editor: &mut ComponentWorkspace| {
+            editor.ai_command("session", "scene_inspect", &json!({}))["result"].clone()
+        };
+        let edit = |editor: &mut ComponentWorkspace, edit: Value| {
+            let observed = inspect(editor);
+            editor.ai_command(
+                "session",
+                "project_audio_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":observed["revision"],
+                    "expected_audio_fingerprint":observed["project_audio"]["fingerprint"],
+                    "edit":edit,
+                }),
+            )
+        };
+        for step in [
+            json!({"action":"add", "bus_id":"voice", "name":"Voice"}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"listen_to":"voice"}}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"amount_db":14}}),
+            json!({"action":"set_volume", "bus_id":"sfx", "volume":0.5}),
+            json!({"action":"capture_snapshot", "name":"Calm"}),
+            json!({"action":"set_volume", "bus_id":"sfx", "volume":1}),
+            json!({"action":"apply_snapshot", "name":"Calm"}),
+            json!({"action":"capture_snapshot", "name":"Busy"}),
+            json!({"action":"rename_snapshot", "name":"Busy", "new_name":"Loud"}),
+            json!({"action":"remove_snapshot", "name":"Loud"}),
+        ] {
+            let done = edit(&mut editor, step.clone());
+            assert_eq!(done["ok"], true, "{step}: {done}");
+        }
+        // The agent reads back what it wrote, in the file's own form.
+        let audio = inspect(&mut editor)["project_audio"].clone();
+        let music = audio["buses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|bus| bus["id"] == "music")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            music["duck"],
+            json!({"listen_to":"voice","threshold_db":-30.0,"amount_db":14.0,"attack_ms":50.0,"release_ms":500.0})
+        );
+        assert_eq!(
+            audio["snapshots"],
+            json!([{"name":"Calm","volumes":{"master":1.0,"music":1.0,"sfx":0.5,"ui":1.0,"voice":1.0}}])
+        );
+        let sfx = |editor: &ComponentWorkspace| {
+            editor
+                .audio_settings
+                .buses
+                .iter()
+                .find(|bus| bus.id == "sfx")
+                .unwrap()
+                .volume
+        };
+        assert_eq!(sfx(&editor), 0.5, "Calm was applied");
+        // Shared Undo takes back the removal, then the rename.
+        editor.command(Action::Undo);
+        assert_eq!(editor.audio_settings.snapshots[1].name, "Loud");
+        editor.command(Action::Undo);
+        assert_eq!(editor.audio_settings.snapshots[1].name, "Busy");
+        for (bad, why) in [
+            (
+                json!({"action":"apply_snapshot", "name":"Combat"}),
+                "unknown",
+            ),
+            (
+                json!({"action":"rename_snapshot", "name":"Busy", "new_name":"calm"}),
+                "a clash",
+            ),
+            (
+                json!({"action":"set_duck", "bus_id":"sfx", "duck":{"amount_db":3}}),
+                "a new duck without listen_to",
+            ),
+            (
+                json!({"action":"set_duck", "bus_id":"voice", "duck":{"listen_to":"music"}}),
+                "a ring",
+            ),
+            (
+                json!({"action":"remove", "bus_id":"voice"}),
+                "a listened bus",
+            ),
+        ] {
+            let before = editor.audio_settings.clone();
+            let refused = edit(&mut editor, bad);
+            assert_eq!(refused["ok"], false, "{why}: {refused}");
+            assert_eq!(editor.audio_settings, before, "{why}");
+        }
+    }
+
+    #[test]
     fn project_audio_edits_share_history_and_reject_crossed_profiles() {
         use rot_scene::component_audio::AudioSource;
         let project = tempfile::tempdir().unwrap();
@@ -5206,7 +5852,7 @@ mod tests {
         };
         let tracks = json!([
             {"target":"door", "keys":[
-                {"time":0, "translation":[0, 0, 0]},
+                {"time":0, "translation":[0, 0, 0], "ease":"curve", "curve":[0.34, 1.56, 0.64, 1]},
                 {"time":2, "translation":[0, 3, 0], "ease":"smooth"}]},
             {"target":"lift", "keys":[{"time":1, "rotation":[0, 1.5, 0], "scale":[2, 2, 2]}]}
         ]);
@@ -5236,6 +5882,7 @@ mod tests {
             (2.0, true, 2)
         );
         assert_eq!(made.tracks[0].keys[1].translation, [0.0, 3.0, 0.0]);
+        assert_eq!(made.tracks[0].keys[0].curve, Some([0.34, 1.56, 0.64, 1.0]));
         let events: Vec<_> = made
             .events
             .iter()
@@ -5259,6 +5906,13 @@ mod tests {
         let component = &inspected["result"]["component"];
         assert_eq!(component["type"], "timeline", "{inspected}");
         assert_eq!(component["tracks"][0]["keys"][1]["ease"], "smooth");
+        assert_eq!(component["tracks"][0]["keys"][0]["ease"], "curve");
+        assert_eq!(
+            serde_json::from_value::<[f32; 4]>(component["tracks"][0]["keys"][0]["curve"].clone())
+                .unwrap(),
+            [0.34, 1.56, 0.64, 1.0]
+        );
+        assert!(component["tracks"][0]["keys"][1].get("curve").is_none());
         assert_eq!(component["tracks"][1]["target"], "lift");
         assert_eq!(
             component["events"],
@@ -5275,6 +5929,11 @@ mod tests {
             json!({"duration":2, "tracks":[
                 {"target":"door", "keys":[{"time":0}]}, {"target":"door", "keys":[{"time":1}]}]}),
             json!({"duration":2, "tracks":[{"target":"door", "keys":[{"time":0, "ease":"bounce"}]}]}),
+            json!({"duration":2, "tracks":[{"target":"door", "keys":[
+                {"time":0, "ease":"curve", "curve":[1.5, 0, 1, 1]}]}]}),
+            json!({"duration":2, "tracks":[{"target":"door", "keys":[
+                {"time":0, "ease":"smooth", "curve":[0.5, 0, 0.5, 1]}]}]}),
+            json!({"duration":2, "tracks":[{"target":"door", "keys":[{"time":0, "ease":"curve"}]}]}),
             json!({"curve":"linear"}),
             json!({"duration":2, "events":[{"time":2.5, "name":"late"}]}),
             json!({"duration":2, "events":[{"time":1, "name":""}]}),
@@ -7078,6 +7737,7 @@ mod tests {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -7231,6 +7891,7 @@ mod tests {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -7646,6 +8307,7 @@ mod tests {
                         events: Vec::new(),
                         looping: true,
                         speed: 1.0,
+                        position: None,
                     },
                     rot_scene::AnimatorState {
                         name: "Run".into(),
@@ -7654,6 +8316,7 @@ mod tests {
                         events: Vec::new(),
                         looping: true,
                         speed: 1.5,
+                        position: None,
                     },
                 ],
                 transitions: vec![rot_scene::AnimatorTransition {

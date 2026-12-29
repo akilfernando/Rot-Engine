@@ -162,6 +162,7 @@ fn sprite_sheet_order_probe() {
             SpriteRenderer::material_id("sheet-sprite"),
             SpriteDraw {
                 uv_transform: Some(authored.uv_transform_flipped(cell, true, false)),
+                quad: None,
                 sorting_order: 0,
             },
         );
@@ -172,5 +173,79 @@ fn sprite_sheet_order_probe() {
             "runtime cell {cell}: {shown:?}"
         );
         assert!(close(over, red), "the orders survive: {over:?}");
+    }
+}
+
+/// A one-pixel red frame standing on a bottom-centre pivot at y -0.5 spans
+/// y -0.5 to 0.5: its bottom edge is the object's origin. A runtime frame
+/// two pixels wide on a bottom-left pivot then draws from the origin to the
+/// right, through the same renderer path Play uses.
+#[test]
+#[ignore = "offscreen Vulkan sprite frame pivot readback"]
+fn sprite_frame_pivot_probe() {
+    use rot_scene::sprite::SheetFrame;
+    // Pixel filtering, as pixel art uses, so a one-pixel frame does not
+    // blend with its neighbours near its edges.
+    let mut pixel = sheet().as_ref().clone();
+    pixel.sampling.filter = rot_assets::TextureFilterMode::Pixel;
+    let textures = [("sheet".into(), Arc::new(pixel))].into();
+    let harness = Harness::new([256, 192], 1);
+    let cut = SpriteRenderer {
+        texture: Some("sheet".into()),
+        sheet_size: [4, 2],
+        frames: vec![
+            SheetFrame {
+                rect: [0, 0, 1, 1],
+                pivot: [0.5, 0.0],
+            },
+            SheetFrame {
+                rect: [1, 0, 2, 1],
+                pivot: [0.0, 0.0],
+            },
+        ],
+        pixels_per_unit: 1.0,
+        ..SpriteRenderer::default()
+    };
+    let mut scene =
+        ComponentScene::from_legacy(&rot_scene::Session::new(Scene::empty("pivot")).unwrap())
+            .unwrap();
+    scene.objects = vec![sprite("cut", [0.0, -0.5], cut.clone())];
+    scene.validate().unwrap();
+    let mut frame = ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
+    let image = harness.draw(&frame, &textures, true);
+    let at = |image: &[u8], x: f32, y: f32| harness.pixel(image, x, y);
+    let background = at(&image, -1.8, 1.2);
+    let red = colour(0);
+    assert!(!close(background, red), "{background:?}");
+    // Inside: just above the origin and just below the top.
+    for y in [-0.4, 0.4] {
+        let found = at(&image, 0.0, y);
+        assert!(close(found, red), "red at y {y}: {found:?}");
+    }
+    // Outside: just below the origin and just above the top. A centred
+    // frame would cover y -1 to 0 and fail the first of these.
+    for y in [-0.6, 0.6] {
+        let found = at(&image, 0.0, y);
+        assert!(close(found, background), "clear at y {y}: {found:?}");
+    }
+    // The runtime shows frame 1 (green then blue) on its bottom-left pivot.
+    let draw = SpriteDraw {
+        uv_transform: Some(cut.uv_transform(1)),
+        quad: cut.quad_change(1, false, false),
+        sorting_order: 0,
+    };
+    assert!(draw.quad.is_some());
+    let table = SpriteFrame([(SpriteRenderer::material_id("cut-sprite"), draw)].into());
+    frame.set_sprites(Some(Arc::new(table)));
+    let image = harness.draw(&frame, &textures, true);
+    for (x, y, expected) in [
+        (0.3, -0.2, Some(colour(1))),
+        (1.7, 0.3, Some(colour(2))),
+        (-0.3, 0.0, None),
+        (1.0, -0.7, None),
+    ] {
+        let found = at(&image, x, y);
+        let expected = expected.unwrap_or(background);
+        assert!(close(found, expected), "({x}, {y}): {found:?}");
     }
 }

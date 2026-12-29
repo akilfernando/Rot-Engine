@@ -279,7 +279,7 @@ fn choice_name<T: Serialize>(names: &'static [&'static str], value: &T) -> &'sta
         .unwrap_or(names[0])
 }
 
-const ANTI_ALIASING: &[&str] = &["msaa4x", "msaa2x", "fxaa", "off"];
+const ANTI_ALIASING: &[&str] = &["msaa4x", "msaa2x", "fxaa", "taa", "off"];
 const TONEMAPPERS: &[&str] = &["pbr_neutral", "aces_fitted", "reinhard", "none"];
 const MOTION_BLUR_QUALITIES: &[&str] = &["low", "medium", "high"];
 
@@ -518,6 +518,37 @@ pub(crate) fn validate(post: &PostProcess) -> Result<(), SceneError> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Each anti-aliasing choice has its file name in the table that
+    /// validation, `host.post` and the MCP schema read, TAA included.
+    #[test]
+    fn every_anti_aliasing_choice_is_named() {
+        use crate::AntiAliasing;
+        let field = post_field("anti_aliasing").unwrap();
+        let PostKind::Choice(names) = field.kind else {
+            panic!("anti_aliasing is a choice");
+        };
+        let choices = [
+            (AntiAliasing::Msaa4x, "msaa4x"),
+            (AntiAliasing::Msaa2x, "msaa2x"),
+            (AntiAliasing::Fxaa, "fxaa"),
+            (AntiAliasing::Taa, "taa"),
+            (AntiAliasing::Off, "off"),
+        ];
+        assert_eq!(names, choices.map(|(_, name)| name));
+        for (choice, name) in choices {
+            assert_eq!(serde_json::to_value(choice).unwrap(), json!(name));
+            let value = choice_value(field, name).unwrap();
+            check_value(field, &value).unwrap();
+            let mut post = PostProcess::default();
+            (field.set)(&mut post, value.clone());
+            assert_eq!(post.anti_aliasing, choice);
+            assert_eq!((field.get)(&post), value);
+        }
+        let taa: PostProcess = serde_json::from_value(json!({"anti_aliasing": "taa"})).unwrap();
+        assert_eq!(taa.anti_aliasing, AntiAliasing::Taa);
+        assert!(check_value(field, &PostValue::Choice("tsr")).is_err());
+    }
 
     #[test]
     fn lut_layout_accepts_strips_and_names_the_sizes_that_work() {
@@ -772,20 +803,26 @@ mod tests {
     #[test]
     fn the_motion_blur_sample_loads_and_saves_to_the_same_bytes() {
         use crate::component_scene::ComponentScene;
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/content/graded-look/turn.scene.json");
-        let source = std::fs::read(path).unwrap();
-        let scene = ComponentScene::read_json(source.as_slice()).unwrap();
-        scene.validate().unwrap();
-        let post = scene.post_process.as_ref().unwrap();
-        assert_eq!(post.motion_blur.strength, 1.0);
-        assert_eq!(post.motion_blur.quality, MotionBlurQuality::Medium);
-        let mut saved = Vec::new();
-        scene.write_json(&mut saved).unwrap();
-        assert_eq!(
-            String::from_utf8_lossy(saved.trim_ascii_end()),
-            String::from_utf8_lossy(source.trim_ascii_end())
-        );
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/graded-look")
+            .canonicalize()
+            .unwrap();
+        // The turning camera, and the block sliding past a still one.
+        for file in ["turn.scene.json", "moving.scene.json"] {
+            let source = std::fs::read(folder.join(file)).unwrap();
+            let scene = ComponentScene::read_json(source.as_slice()).unwrap();
+            scene.validate().unwrap();
+            let post = scene.post_process.as_ref().unwrap();
+            assert_eq!(post.motion_blur.strength, 1.0);
+            assert_eq!(post.motion_blur.quality, MotionBlurQuality::Medium);
+            let mut saved = Vec::new();
+            scene.write_json(&mut saved).unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(saved.trim_ascii_end()),
+                String::from_utf8_lossy(source.trim_ascii_end()),
+                "{file}"
+            );
+        }
     }
 
     #[test]

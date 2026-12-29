@@ -254,6 +254,7 @@ fn positional_cue_uses_same_commit_grouped_emitter_and_moving_camera() {
             output: None,
             view: CameraView::transform_perspective(45.),
             post_processing: Default::default(),
+            hidden_layers: 0,
         },
     });
     let err = engine

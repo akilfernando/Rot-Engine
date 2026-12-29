@@ -1,7 +1,9 @@
 //! Capture a build from the project's saved files. Build and
 //! `rot-editor --build` both call these, so a command-line build is the same
 //! request, staging and publication as the dialog's.
-use super::super::project_startup::{Observation, ProjectDirectory};
+use super::super::project_startup::{
+    configurations::DEFAULT_CONFIGURATION, BuildFormat, Observation, ProjectDirectory,
+};
 use super::*;
 
 /// Read the Startup Scene, its Start Transition target and Scenes in Build
@@ -49,6 +51,11 @@ pub(crate) fn installed_player() -> Result<PathBuf, ProjectBuildError> {
     Ok(player_beside_editor()?)
 }
 
+pub(super) enum CapturePurpose {
+    Export,
+    EditorPlay,
+}
+
 impl BuildStartup {
     /// The request for this project. `session` is the scene open in the
     /// editor, built when the project names no Startup Scene.
@@ -56,6 +63,7 @@ impl BuildStartup {
         &self,
         session: &ComponentSession,
         assets: Option<&AssetStore>,
+        purpose: CapturePurpose,
     ) -> Result<BuildRequest, BuildFailure> {
         let observation = self;
         // Keep typed build asset failures distinct from settings conflicts.
@@ -65,33 +73,47 @@ impl BuildStartup {
                 observation.observed.verify_transition_target()?;
                 let source = observation.saved.as_deref().unwrap_or(session);
                 let player = observation.observed.player_window()?.clone();
-                let game_key = observation.observed.build_game_key()?;
+                let game_key = match purpose {
+                    CapturePurpose::Export => Some(observation.observed.build_game_key()?),
+                    CapturePurpose::EditorPlay => {
+                        observation.observed.game_identity().map(|id| id.raw_key())
+                    }
+                };
                 let input = observation.observed.input_settings()?;
                 let audio = observation.observed.audio_settings()?;
                 let physics = observation.observed.physics_settings()?;
                 let game_variables = observation.observed.game_variables()?;
-                let request = BuildRequest::capture(source, assets).and_then(|mut request| {
+                let shader_values = observation.observed.shader_values()?;
+                let languages = observation.observed.language_assets();
+                let capture = |scene: &ComponentSession| {
+                    let languages = languages
+                        .as_ref()
+                        .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
+                    BuildRequest::capture_with(scene, assets, languages.as_ref())
+                };
+                let request = capture(source).and_then(|mut request| {
                     request.project_root = observation.observed.project_root().to_owned();
-                    request.game_name = Some(game_key);
+                    request.game_name = game_key;
                     request.player = player;
                     request.input = input;
                     request.audio = audio.clone();
                     request.physics = physics.clone();
                     request.game_variables.clone_from(&game_variables);
+                    request.shader_values.clone_from(&shader_values);
                     request.strings = observation
                         .observed
                         .string_table()
                         .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
                     if let Some(transition) = &observation.transition {
-                        let mut target = BuildRequest::capture(&transition.session, assets)
-                            .map_err(|failure| {
-                                failure.at_transition_target(&transition.session.scene().id)
-                            })?;
+                        let mut target = capture(&transition.session).map_err(|failure| {
+                            failure.at_transition_target(&transition.session.scene().id)
+                        })?;
                         target.project_root = request.project_root.clone();
                         target.input = input;
                         target.audio = audio.clone();
                         target.physics = physics.clone();
                         target.game_variables.clone_from(&game_variables);
+                        target.shader_values.clone_from(&shader_values);
                         target.strings.clone_from(&request.strings);
                         let route = StartupTransition::new(
                             source.scene().id.clone(),
@@ -125,12 +147,13 @@ impl BuildStartup {
                                 manifest,
                             });
                             if index > 0 && !reused_transition {
-                                let mut extra = BuildRequest::capture(scene, assets)?;
+                                let mut extra = capture(scene)?;
                                 extra.project_root = request.project_root.clone();
                                 extra.input = input;
                                 extra.audio = audio.clone();
                                 extra.physics = physics.clone();
                                 extra.game_variables.clone_from(&game_variables);
+                                extra.shader_values.clone_from(&shader_values);
                                 extra.run_lifecycle = false;
                                 requests.push((format!("scenes/{index}"), extra));
                             }
@@ -154,6 +177,8 @@ pub(crate) struct ProjectBuild {
     pub(crate) path: PathBuf,
     pub(crate) archive: bool,
     pub(crate) development: bool,
+    /// The build configuration, when the command line named one.
+    pub(crate) configuration: Option<String>,
     pub(crate) scenes: usize,
     /// The project's scene files this build does not include.
     pub(crate) left_out: Vec<String>,
@@ -233,7 +258,8 @@ impl BuildRequest {
         }
     }
 
-    /// One line per missing inner prefab, naming the scene that holds it.
+    /// One line per missing inner prefab, and per picture or sound a
+    /// language cannot use, naming the scene that holds it.
     pub(super) fn prefab_warnings(&self) -> Vec<String> {
         let mut lines = Vec::new();
         self.collect_prefab_warnings(&mut lines);
@@ -249,7 +275,8 @@ impl BuildRequest {
             .placed_prefabs
             .warnings()
             .iter()
-            .chain(self.script_prefabs.warnings());
+            .chain(self.script_prefabs.warnings())
+            .chain(&self.language_assets.warnings);
         for warning in warnings {
             let line = Text::BuildSceneWarning
                 .plain()
@@ -277,6 +304,7 @@ pub(crate) struct ProjectBuildError {
 }
 
 const EXIT_FAILED: u8 = 1;
+const EXIT_ARGUMENTS: u8 = 2;
 const EXIT_PROJECT: u8 = 3;
 const EXIT_DESTINATION: u8 = 4;
 const EXIT_PLAYER: u8 = 5;
@@ -287,6 +315,14 @@ impl ProjectBuildError {
         Self {
             code: "project_unavailable",
             exit: EXIT_PROJECT,
+            message: message.into(),
+        }
+    }
+
+    fn arguments(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            exit: EXIT_ARGUMENTS,
             message: message.into(),
         }
     }
@@ -345,13 +381,120 @@ pub(crate) fn build_project_with(
     development: bool,
     player: &Path,
     cancel: &AtomicBool,
+    progress: impl FnMut(&str),
+) -> Result<ProjectBuild, ProjectBuildError> {
+    let observed = observe_project(project)?;
+    build_observed(
+        observed,
+        destination,
+        archive,
+        development,
+        player,
+        cancel,
+        progress,
+    )
+}
+
+fn observe_project(project: &Path) -> Result<Observation, ProjectBuildError> {
+    ProjectDirectory::capture(project)
+        .and_then(|directory| directory.observe())
+        .map_err(|error| ProjectBuildError::project(format!("{}: {error}", project.display())))
+}
+
+/// A project seen through the build configuration a command line named.
+pub(crate) struct ConfiguredProject {
+    observed: Observation,
+    pub(crate) name: String,
+    pub(crate) archive: bool,
+    pub(crate) development: bool,
+}
+
+impl ConfiguredProject {
+    /// Unlike a build without `--config`, Default here means the options the
+    /// Build dialog and Project Settings keep for it.
+    pub(crate) fn open(project: &Path, name: &str) -> Result<Self, ProjectBuildError> {
+        let observed = observe_project(project)?;
+        let found = observed
+            .configurations()
+            .map_err(ProjectBuildError::project)?
+            .find(name)
+            .map_err(|message| ProjectBuildError::arguments("unknown_configuration", message))?
+            .cloned();
+        let observed = observed.with_configuration(found);
+        let options = observed
+            .build_preferences()
+            .map_err(ProjectBuildError::project)?;
+        Ok(Self {
+            name: observed
+                .configuration()
+                .map_or(DEFAULT_CONFIGURATION, |one| one.name())
+                .to_owned(),
+            archive: options.format == BuildFormat::LinuxArchive,
+            development: options.development,
+            observed,
+        })
+    }
+
+    /// The configuration's own output folder.
+    pub(crate) fn output(&self) -> Result<PathBuf, ProjectBuildError> {
+        match self.observed.output_folder() {
+            Ok(Some(folder)) => Ok(folder),
+            Ok(None) => Err(ProjectBuildError::arguments(
+                "output_folder_missing",
+                format!(
+                    "Configuration {} has no output folder. Add --out DESTINATION.",
+                    self.name
+                ),
+            )),
+            Err(message) => Err(ProjectBuildError {
+                code: "invalid_destination",
+                exit: EXIT_DESTINATION,
+                message: format!("Configuration {}: {message}", self.name),
+            }),
+        }
+    }
+
+    pub(crate) fn build(
+        self,
+        destination: &Path,
+        archive: bool,
+        development: bool,
+        player: &Path,
+        cancel: &AtomicBool,
+        progress: impl FnMut(&str),
+    ) -> Result<ProjectBuild, ProjectBuildError> {
+        if archive && !cfg!(target_os = "linux") {
+            return Err(ProjectBuildError::arguments(
+                "unsupported_format",
+                format!(
+                    "Configuration {} makes a Linux archive. Add --format folder.",
+                    self.name
+                ),
+            ));
+        }
+        let mut built = build_observed(
+            self.observed,
+            destination,
+            archive,
+            development,
+            player,
+            cancel,
+            progress,
+        )?;
+        built.configuration = Some(self.name);
+        Ok(built)
+    }
+}
+
+fn build_observed(
+    observed: Observation,
+    destination: &Path,
+    archive: bool,
+    development: bool,
+    player: &Path,
+    cancel: &AtomicBool,
     mut progress: impl FnMut(&str),
 ) -> Result<ProjectBuild, ProjectBuildError> {
-    let unreadable =
-        |error: String| ProjectBuildError::project(format!("{}: {error}", project.display()));
-    let observed = ProjectDirectory::capture(project)
-        .and_then(|directory| directory.observe())
-        .map_err(unreadable)?;
     let root = observed.project_root().to_owned();
     refuse_destination_in_assets(&root, destination).map_err(ProjectBuildError::from)?;
     observed
@@ -380,7 +523,7 @@ pub(crate) fn build_project_with(
     for issue in issues {
         progress(&format!("warning: {issue}"));
     }
-    let mut request = startup.capture_request(session, Some(&assets))?;
+    let mut request = startup.capture_request(session, Some(&assets), CapturePurpose::Export)?;
     let left_out = startup.scenes_left_out(Some("scene.json"), &request);
     let missing_prefabs = request.prefab_warnings();
     request.prepare_development(development, Some(&assets));
@@ -421,6 +564,7 @@ pub(crate) fn build_project_with(
         path,
         archive: format.is_archive(),
         development,
+        configuration: None,
         scenes,
         left_out,
         missing_prefabs,

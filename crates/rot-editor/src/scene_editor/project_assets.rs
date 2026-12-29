@@ -25,7 +25,7 @@ use std::io::Write;
 use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     mpsc::{self, Receiver, SyncSender},
     Arc, Mutex,
 };
@@ -51,13 +51,21 @@ pub(super) use script_starter::{CreatedScriptStarter, PreparedScriptStarter};
 #[cfg(target_os = "linux")]
 mod reviewed_source_write;
 
-/// Animation Clip files, then Timeline files: both are keyed-motion JSON
-/// files with a sidecar ID, carried in one list and told apart by ending.
+/// Animation Clip files, Timeline files, Material Function files, then
+/// Physics Material files:
+/// JSON files with a sidecar ID, carried in one list and told apart by
+/// ending.
 fn read_motion_files(store: &AssetStore) -> (Vec<AnimationClipFile>, Vec<ProjectFileIssue>) {
     let (mut files, mut issues) = store.read_project_animation_clips();
     let (timelines, timeline_issues) = store.read_project_timeline_files();
     files.extend(timelines);
     issues.extend(timeline_issues);
+    let (functions, function_issues) = store.read_project_material_functions();
+    files.extend(functions);
+    issues.extend(function_issues);
+    let (physics, physics_issues) = store.read_project_physics_materials();
+    files.extend(physics);
+    issues.extend(physics_issues);
     (files, issues)
 }
 
@@ -72,7 +80,11 @@ pub(super) struct Snapshot {
     pub(super) materials: Vec<MaterialFile>,
     /// Animation Clip and Timeline files.
     pub(super) clips: Vec<AnimationClipFile>,
+    pub(super) labels: AssetLabels,
 }
+
+/// Each labelled asset's labels, by asset ID.
+pub(super) type AssetLabels = Arc<std::collections::BTreeMap<String, Vec<String>>>;
 
 type Update = Result<Snapshot, String>;
 type Mailbox = Arc<Mutex<Option<Update>>>;
@@ -101,8 +113,8 @@ pub(super) struct TerrainStroke {
     pub(super) source: PathBuf,
     pub(super) before: std::sync::Arc<[u8]>,
     pub(super) after: std::sync::Arc<[u8]>,
-    /// Every stamp painted a layer; none moved the ground.
-    pub(super) paint: bool,
+    /// What the step on Undo is called.
+    pub(super) label: crate::strings::Text,
 }
 
 /// What Create Terrain may be told. Anything left out takes its default:
@@ -121,6 +133,26 @@ struct ImportBatch {
     folder: PathBuf,
     files: Vec<PathBuf>,
     result: SyncSender<ImportResult>,
+}
+
+/// How far a batch of import edits is, for the status bar.
+#[derive(Default)]
+pub(super) struct ImportProgress {
+    pub(super) done: AtomicUsize,
+}
+
+pub(super) struct ImportEditsFailure {
+    pub(super) message: String,
+    pub(super) cancelled: bool,
+}
+
+pub(super) type ImportEditsResult = Result<(), ImportEditsFailure>;
+
+struct ImportEditsJob {
+    edits: Vec<rot_assets::ImportEdit>,
+    cancel: Arc<AtomicBool>,
+    progress: Arc<ImportProgress>,
+    result: SyncSender<ImportEditsResult>,
 }
 
 pub(super) struct PublishedAsset {
@@ -163,6 +195,11 @@ pub(super) enum FileAction {
         source: PathBuf,
         brushes: Vec<rot_assets::TerrainBrush>,
     },
+    /// Level a `.terrain` along a line with one write, as a stroke is.
+    LevelTerrain {
+        source: PathBuf,
+        path: rot_assets::TerrainPath,
+    },
     /// Replace a `.vscript` with text that compiles, then reimport it.
     WriteVisualScript {
         source: PathBuf,
@@ -199,6 +236,16 @@ pub(super) enum FileAction {
     },
     /// An empty Animation Clip file named `<name>.anim.json`.
     CreateAnimationClip {
+        parent: PathBuf,
+        name: String,
+    },
+    /// An empty Material Function file.
+    CreateMaterialFunction {
+        parent: PathBuf,
+        name: String,
+    },
+    /// A Physics Material file with the plain Collider values.
+    CreatePhysicsMaterial {
         parent: PathBuf,
         name: String,
     },
@@ -293,6 +340,7 @@ enum Job {
     #[cfg(windows)]
     MoveAsset(Box<MoveRequest>, SyncSender<ImportResult>),
     AssetWrite(Box<AssetJob>),
+    ImportEdits(ImportEditsJob),
     VisualScriptWrite(VisualScriptWrite, SyncSender<VisualScriptResult>),
     ReviewedScriptWrite(ReviewedScriptWrite, SyncSender<ReviewedScriptWriteResult>),
     #[cfg(windows)]
@@ -305,6 +353,8 @@ enum Job {
         bytes: Vec<u8>,
         catalog: rot_assets::AssetStateIdentity,
         reply: SyncSender<ReflectionResult>,
+        /// A lighting bake's texture rather than a probe panorama.
+        lighting: bool,
     },
 }
 
@@ -376,6 +426,24 @@ impl ProjectAssets {
             cancel,
             folder,
             files,
+            result,
+        }))?;
+        Ok(reply)
+    }
+
+    /// Change many sidecars as one, then import each changed file again.
+    /// A cancel or a failure leaves every file as it was.
+    pub(super) fn edit_imports(
+        &self,
+        edits: Vec<rot_assets::ImportEdit>,
+        cancel: Arc<AtomicBool>,
+        progress: Arc<ImportProgress>,
+    ) -> Result<Receiver<ImportEditsResult>, String> {
+        let (result, reply) = mpsc::sync_channel(1);
+        self.submit(Job::ImportEdits(ImportEditsJob {
+            edits,
+            cancel,
+            progress,
             result,
         }))?;
         Ok(reply)
@@ -521,6 +589,24 @@ impl ProjectAssets {
             bytes,
             catalog,
             reply,
+            lighting: false,
+        })?;
+        Ok(receiver)
+    }
+
+    /// Publish a lighting bake's HDR to `Assets/BakedLighting` the way a
+    /// probe panorama publishes, and confirm its imported texture.
+    pub(super) fn publish_baked_lighting(
+        &self,
+        bytes: Vec<u8>,
+        catalog: rot_assets::AssetStateIdentity,
+    ) -> Result<Receiver<ReflectionResult>, String> {
+        let (reply, receiver) = mpsc::sync_channel(1);
+        self.submit(Job::PublishReflection {
+            bytes,
+            catalog,
+            reply,
+            lighting: true,
         })?;
         Ok(receiver)
     }
@@ -555,6 +641,53 @@ impl ProjectAssets {
             let _ = worker.join();
         }
     }
+}
+
+/// What the asset store says of a batch stopped between files.
+const CANCELLED: &str = "Cancelled.";
+
+/// Write every sidecar of a batch, then import the changed files one at a
+/// time. A cancel or a failed import puts every sidecar back.
+fn apply_import_edits(
+    store: &mut AssetStore,
+    job: &ImportEditsJob,
+    keep: &(dyn Fn() -> bool + Sync),
+    context: &Context,
+) -> ImportEditsResult {
+    let failed = |message: String| ImportEditsFailure {
+        // A file that could not be put back is a failure to report.
+        cancelled: message == CANCELLED,
+        message,
+    };
+    let published = store
+        .publish_import_edits(&job.edits, keep)
+        .map_err(|error| failed(error.to_string()))?;
+    // A label is not an import setting.
+    if job
+        .edits
+        .iter()
+        .all(|edit| matches!(edit.after, rot_assets::ImportValue::Labels(_)))
+    {
+        return Ok(());
+    }
+    for (index, source) in published.sources().enumerate() {
+        let imported = if keep() {
+            store
+                .reimport_project_source(source, keep)
+                .map_err(|error| error.to_string())
+        } else {
+            Err(CANCELLED.to_owned())
+        };
+        if let Err(mut message) = imported {
+            if let Err(error) = store.restore_import_edits(&published) {
+                message = format!("{message} {error}");
+            }
+            return Err(failed(message));
+        }
+        job.progress.done.store(index + 1, Ordering::Release);
+        context.request_repaint();
+    }
+    Ok(())
 }
 
 /// Wait for changes under Assets. Changes to editor scripts are counted
@@ -603,6 +736,8 @@ fn run(
     let mut store = AssetStore::open(&root).map_err(|err| err.to_string())?;
     let mut paths = BTreeSet::new();
     let mut delivered = None;
+    let mut labels = AssetLabels::default();
+    let mut delivered_labels = AssetLabels::default();
     #[cfg(windows)]
     let mut delivered_folders = Arc::default();
     let mut watcher = match watcher {
@@ -615,6 +750,7 @@ fn run(
             issues.extend(material_issues);
             let (clips, clip_issues) = read_motion_files(&store);
             issues.extend(clip_issues);
+            let labels = Arc::new(store.read_project_labels());
             let warning = Some(format!("Couldn't watch Assets: {error}"));
             send(Ok(Snapshot {
                 store,
@@ -626,6 +762,7 @@ fn run(
                 prefabs,
                 materials,
                 clips,
+                labels,
             }));
             return Ok(());
         }
@@ -661,6 +798,7 @@ fn run(
         #[cfg(windows)]
         let mut material_result = None;
         let mut reflection_write = None;
+        let mut import_edits = None;
         let mut reimport = None;
         let mut moved = None;
         #[cfg(target_os = "linux")]
@@ -746,6 +884,7 @@ fn run(
                     &job.action,
                     FileAction::Reimport(_)
                         | FileAction::SculptTerrain { .. }
+                        | FileAction::LevelTerrain { .. }
                         | FileAction::WriteVisualScript { .. }
                 );
                 let move_source = match &job.action {
@@ -886,6 +1025,7 @@ fn run(
                 bytes,
                 catalog,
                 reply,
+                lighting,
             }) => {
                 // A queued disk event may have arrived while the GPU was busy.
                 // Reconcile it before trusting the pinned accepted inputs.
@@ -893,9 +1033,12 @@ fn run(
                     store.reconcile_project_files_with_reimport(&paths, None, active);
                 }
                 let outcome = if store.matches_identity(&catalog) {
-                    store
-                        .publish_probe_panorama(&bytes, active)
-                        .map_err(|error| ("asset_error", error.to_string()))
+                    if lighting {
+                        store.publish_baked_lighting(&bytes, active)
+                    } else {
+                        store.publish_probe_panorama(&bytes, active)
+                    }
+                    .map_err(|error| ("asset_error", error.to_string()))
                 } else {
                     Err((
                         "stale_asset_revision",
@@ -907,6 +1050,14 @@ fn run(
                     paths.insert(PathBuf::from(&source.source));
                 }
                 reflection_write = Some((reply, outcome));
+            }
+            Ok(Job::ImportEdits(job)) => {
+                let keep = || active() && !job.cancel.load(Ordering::Acquire);
+                let outcome = apply_import_edits(&mut store, &job, &keep, _context);
+                // One scan for the whole batch: it confirms the new files, or
+                // imports the old settings again after a cancel.
+                paths.extend(job.edits.iter().map(|edit| PathBuf::from(&edit.source)));
+                import_edits = Some((job.result, outcome));
             }
             Ok(Job::AssetWrite(job)) => {
                 let outcome = finish_asset_write(
@@ -926,6 +1077,7 @@ fn run(
             || visual_script_write.is_some()
             || reviewed_source_write.is_some()
             || reflection_write.is_some()
+            || import_edits.is_some()
             || import.is_some();
         #[cfg(windows)]
         let operation_pending =
@@ -970,6 +1122,7 @@ fn run(
                     (materials, material_issues)
                 };
             issues.extend(material_issues);
+            labels = Arc::new(store.read_project_labels());
             (issues, prefabs, materials, clips)
         } else {
             delivered.as_ref().map_or_else(
@@ -1021,26 +1174,29 @@ fn run(
                 || prefabs.iter().any(|item| matches(&item.id, &item.source));
             (id, path, hash, authored)
         });
-        if delivered.as_ref().is_none_or(
-            |(
-                previous,
-                previous_issues,
-                previous_warning,
-                previous_folders,
-                previous_prefabs,
-                previous_materials,
-                previous_clips,
-            )| {
-                previous != &state
-                    || previous_issues != &issues
-                    || previous_warning != &warning
-                    || folders_replaced
-                    || previous_folders != &folders
-                    || previous_prefabs != &prefabs
-                    || previous_materials != &materials
-                    || previous_clips != &clips
-            },
-        ) {
+        let labels_changed = labels != delivered_labels;
+        if labels_changed
+            || delivered.as_ref().is_none_or(
+                |(
+                    previous,
+                    previous_issues,
+                    previous_warning,
+                    previous_folders,
+                    previous_prefabs,
+                    previous_materials,
+                    previous_clips,
+                )| {
+                    previous != &state
+                        || previous_issues != &issues
+                        || previous_warning != &warning
+                        || folders_replaced
+                        || previous_folders != &folders
+                        || previous_prefabs != &prefabs
+                        || previous_materials != &materials
+                        || previous_clips != &clips
+                },
+            )
+        {
             send(Ok(Snapshot {
                 store: store.project_snapshot(),
                 issues: issues.clone(),
@@ -1051,7 +1207,9 @@ fn run(
                 prefabs: prefabs.clone(),
                 materials: materials.clone(),
                 clips: clips.clone(),
+                labels: labels.clone(),
             }));
+            delivered_labels = labels.clone();
             #[cfg(windows)]
             {
                 delivered_folders = folder_ids;
@@ -1189,6 +1347,10 @@ fn run(
         #[cfg(windows)]
         if let Some((reply, result)) = material_result {
             let _ = reply.try_send(result);
+            _context.request_repaint();
+        }
+        if let Some((result, outcome)) = import_edits {
+            let _ = result.try_send(outcome);
             _context.request_repaint();
         }
         if let Some((reply, outcome)) = reflection_write {
@@ -1407,15 +1569,32 @@ fn file_action(
 ) -> Result<PathBuf, String> {
     let root = store.root();
     match action {
-        FileAction::SculptTerrain { source, brushes } => {
+        FileAction::SculptTerrain { .. } | FileAction::LevelTerrain { .. } => {
+            use crate::strings::Text;
+            type Change =
+                Box<dyn FnOnce(&mut rot_assets::Terrain) -> Result<bool, rot_assets::AssetError>>;
+            let (source, label, change): (PathBuf, Text, Change) = match action {
+                FileAction::LevelTerrain { source, path } => (
+                    source,
+                    Text::PathMeshFlatten,
+                    Box::new(move |terrain| terrain.level_along(&path)),
+                ),
+                FileAction::SculptTerrain { source, brushes } => (
+                    source,
+                    // Every stamp painted a layer; none moved the ground.
+                    if brushes.iter().all(|brush| brush.mode.paints()) {
+                        Text::HistoryPaintTerrain
+                    } else {
+                        Text::TerrainSculpt
+                    },
+                    Box::new(move |terrain| terrain.sculpt_stroke(&brushes)),
+                ),
+                _ => unreachable!("matched above"),
+            };
             let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
             let (mut terrain, before) = rot_assets::read_project_terrain(root, relative)
                 .map_err(|error| error.to_string())?;
-            let paint = brushes.iter().all(|brush| brush.mode.paints());
-            if !terrain
-                .sculpt_stroke(&brushes)
-                .map_err(|error| error.to_string())?
-            {
+            if !change(&mut terrain).map_err(|error| error.to_string())? {
                 return Err(crate::strings::Text::TerrainSculptNothing.plain().into());
             }
             let after = terrain.to_bytes().map_err(|error| error.to_string())?;
@@ -1428,7 +1607,7 @@ fn file_action(
                 source: source.clone(),
                 before: before.into(),
                 after: after.into(),
-                paint,
+                label,
             });
             Ok(source)
         }
@@ -1576,6 +1755,30 @@ fn file_action(
                 active,
             )
         }
+        FileAction::CreateMaterialFunction { parent, name } => {
+            let file_name = text_asset_filename(&name, rot_assets::MATERIAL_FUNCTION_EXTENSION)?;
+            let bytes = rot_scene::MaterialFunction::default().to_json();
+            create_project_text_asset(
+                store,
+                held_root,
+                &parent,
+                &file_name,
+                bytes.as_bytes(),
+                active,
+            )
+        }
+        FileAction::CreatePhysicsMaterial { parent, name } => {
+            let file_name = text_asset_filename(&name, rot_assets::PHYSICS_MATERIAL_EXTENSION)?;
+            let bytes = rot_scene::physics_material::PhysicsMaterial::default().to_json();
+            create_project_text_asset(
+                store,
+                held_root,
+                &parent,
+                &file_name,
+                bytes.as_bytes(),
+                active,
+            )
+        }
         FileAction::CreateMaterialInstance {
             parent,
             name,
@@ -1709,6 +1912,8 @@ pub(super) fn split_asset_filename(leaf: &str) -> Option<(&str, &str)> {
         MATERIAL_EXTENSION,
         rot_assets::ANIMATION_CLIP_EXTENSION,
         rot_assets::TIMELINE_FILE_EXTENSION,
+        rot_assets::MATERIAL_FUNCTION_EXTENSION,
+        rot_assets::PHYSICS_MATERIAL_EXTENSION,
     ] {
         if let Some(stem) = leaf.strip_suffix(extension) {
             return (!stem.is_empty()).then_some((stem, &extension[1..]));
@@ -1736,7 +1941,12 @@ pub(super) fn material_filename(input: &str) -> Result<String, String> {
 /// `<stem>.anim.json` for a typed clip name, with or without the extension.
 #[cfg(target_os = "linux")]
 pub(super) fn animation_clip_filename(input: &str) -> Result<String, String> {
-    let extension = rot_assets::ANIMATION_CLIP_EXTENSION;
+    text_asset_filename(input, rot_assets::ANIMATION_CLIP_EXTENSION)
+}
+
+/// The file name for a new JSON asset named `input` with `extension`.
+#[cfg(target_os = "linux")]
+pub(super) fn text_asset_filename(input: &str, extension: &str) -> Result<String, String> {
     let input = input.trim();
     let stem = input.strip_suffix(extension).unwrap_or(input);
     validate_leaf(stem)?;
@@ -2325,6 +2535,8 @@ fn movable_identity(store: &AssetStore, id: &str, source: &Path) -> Result<Optio
         || relative.ends_with(".prefab")
         || relative.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
         || relative.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
+        || relative.ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
+        || relative.ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION)
     {
         return Ok(None);
     }
@@ -3458,6 +3670,7 @@ mod tests {
             rows: 9,
             heights: vec![0; 81],
             weights: None,
+            holes: None,
         };
         let file = root.join("Assets/Field.terrain");
         let first = flat.to_bytes().unwrap();
@@ -3514,7 +3727,7 @@ mod tests {
         let stroke = sculpted.terrain_stroke.expect("the stroke is reported");
         assert_eq!(stroke.source, Path::new("Assets/Field.terrain"));
         assert_eq!((&*stroke.before, &*stroke.after), (&*first, &*second));
-        assert!(!stroke.paint);
+        assert_eq!(stroke.label, crate::strings::Text::TerrainSculpt);
 
         // A stamp that reaches nothing says so and changes nothing.
         let missed = run(&snapshot, stamp([100.0, 0.0]));
@@ -3548,7 +3761,10 @@ mod tests {
             },
         );
         assert!(painted.errors.is_empty(), "{:?}", painted.errors);
-        assert!(painted.terrain_stroke.expect("reported").paint);
+        assert_eq!(
+            painted.terrain_stroke.expect("reported").label,
+            crate::strings::Text::HistoryPaintTerrain
+        );
     }
 
     #[test]
@@ -3563,6 +3779,7 @@ mod tests {
             rows: 9,
             heights: vec![0; 81],
             weights: None,
+            holes: None,
         };
         let file = root.join("Assets/Field.terrain");
         let first = flat.to_bytes().unwrap();

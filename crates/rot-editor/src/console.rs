@@ -165,7 +165,16 @@ pub struct Console {
     selected: Option<usize>,
     collapse: bool,
     hide: [bool; 3],
+    /// Whether the game is in Play: only then the command line shows.
+    play: bool,
+    command: String,
+    /// Lines run, oldest first, and the one Up and Down have recalled.
+    history: Vec<String>,
+    recalled: Option<usize>,
 }
+
+/// Command lines the Console remembers for Up and Down.
+const HISTORY: usize = 32;
 
 impl Default for Console {
     fn default() -> Self {
@@ -179,6 +188,10 @@ impl Default for Console {
             focus_query: false,
             collapse: false,
             hide: [false; 3],
+            play: false,
+            command: String::new(),
+            history: Vec::new(),
+            recalled: None,
         }
     }
 }
@@ -189,6 +202,8 @@ pub enum Request {
     OpenSource(Location),
     #[cfg(any(target_os = "linux", windows))]
     DraftInAgent(ScriptFault),
+    /// Run this line as a typed command at Play's next tick.
+    RunCommand(String),
 }
 
 impl Console {
@@ -352,6 +367,101 @@ impl Console {
         }
     }
 
+    /// Show the command line while the game is in Play.
+    pub fn set_play(&mut self, play: bool) {
+        if !play {
+            self.recalled = None;
+        }
+        self.play = play;
+    }
+
+    /// The command line under the messages: Enter runs, Up and Down walk
+    /// the lines run before.
+    fn command_line(&mut self, ui: &mut egui::Ui) -> Option<Request> {
+        let id = ui.make_persistent_id("console_command");
+        if ui.memory(|memory| memory.has_focus(id)) {
+            let (up, down) = ui.input_mut(|input| {
+                (
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
+                )
+            });
+            let last = self.history.len().checked_sub(1);
+            let recalled = if up {
+                self.recalled.map_or(last, |at| Some(at.saturating_sub(1)))
+            } else if down {
+                self.recalled
+                    .and_then(|at| (at + 1 < self.history.len()).then_some(at + 1))
+            } else {
+                self.recalled
+            };
+            if up || down {
+                self.recalled = recalled;
+                self.command = recalled.map_or_else(String::new, |at| self.history[at].clone());
+                let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+                let end = egui::text::CCursor::new(self.command.chars().count());
+                state
+                    .cursor
+                    .set_char_range(Some(egui::text::CCursorRange::one(end)));
+                state.store(ui.ctx(), id);
+            }
+        }
+        // Up and Down recall lines rather than move focus to another control.
+        let arrows = egui::EventFilter {
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            ..Default::default()
+        };
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut self.command)
+                .id(id)
+                .event_filter(arrows)
+                .hint_text(Text::ConsoleCommandHint.plain())
+                .font(egui::TextStyle::Monospace)
+                .desired_width(f32::INFINITY),
+        );
+        crate::ui_kit::name_control(
+            &response,
+            egui::Role::TextInput,
+            Text::ConsoleCommand.plain(),
+            Some(&self.command),
+        );
+        let response = response.on_hover_text(Text::ConsoleCommandTip.plain());
+        // Typing over a recalled line starts a new one.
+        if self.recalled.and_then(|at| self.history.get(at)) != Some(&self.command) {
+            self.recalled = None;
+        }
+        if !(response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter))) {
+            return None;
+        }
+        // Enter keeps the line focused for the next command, with Up and
+        // Down still held by it.
+        response.request_focus();
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(id, arrows));
+        let line = self.command.trim().to_owned();
+        self.command.clear();
+        self.recalled = None;
+        if line.is_empty() {
+            return None;
+        }
+        if self.history.last() != Some(&line) {
+            if self.history.len() == HISTORY {
+                self.history.remove(0);
+            }
+            self.history.push(line.clone());
+        }
+        Some(Request::RunCommand(line))
+    }
+
+    /// Show that `line` was sent, or why it was not.
+    pub fn command_sent(&mut self, line: &str, result: Result<(), &str>) {
+        let source = Text::ConsoleCommandSource.plain();
+        match result {
+            Ok(()) => self.push(Level::Info, source, format!("> {line}")),
+            Err(problem) => self.push(Level::Warning, source, format!("{line}: {problem}")),
+        }
+    }
+
     pub fn search_shortcut(&mut self, ctx: &egui::Context) {
         self.focus_query |=
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::F));
@@ -360,8 +470,16 @@ impl Console {
     /// The Console panel: toolbar, message list and the selected message.
     pub fn ui(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         let mut request = None;
+        if self.play {
+            egui::Panel::bottom(ui.make_persistent_id("console_command_bar"))
+                .show_separator_line(false)
+                .show(ui, |ui| request = self.command_line(ui));
+        }
         ui.horizontal_wrapped(|ui| {
-            if crate::ui_kit::button(ui, Text::Clear.plain()).clicked() {
+            if crate::ui_kit::button(ui, Text::Clear.plain())
+                .on_hover_text(Text::ConsoleClearTip.plain())
+                .clicked()
+            {
                 self.clear();
             }
             ui.toggle_value(&mut self.collapse, Text::ConsoleCollapse.plain())
@@ -389,14 +507,19 @@ impl Console {
             if std::mem::take(&mut self.focus_query) {
                 ui.memory_mut(|memory| memory.request_focus(id));
             }
-            let search = ui
-                .add(
-                    egui::TextEdit::singleline(&mut self.query)
-                        .id(id)
-                        .hint_text(Text::ConsoleSearch.plain())
-                        .desired_width(120.0),
-                )
-                .on_hover_text(Text::ConsoleSearchHint.plain());
+            let search = ui.add(
+                egui::TextEdit::singleline(&mut self.query)
+                    .id(id)
+                    .hint_text(Text::ConsoleSearch.plain())
+                    .desired_width(120.0),
+            );
+            crate::ui_kit::name_control(
+                &search,
+                egui::Role::TextInput,
+                Text::ConsoleSearch.plain(),
+                Some(&self.query),
+            );
+            let search = search.on_hover_text(Text::ConsoleSearchTip.plain());
             if search.lost_focus()
                 && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
                 && !self.query.is_empty()
@@ -444,7 +567,7 @@ impl Console {
                 .plain(),
                 None,
             );
-            return None;
+            return request;
         }
         let detail_height = (ui.available_height() * 0.55).max(ROW_HEIGHT * 3.0);
         let list_height = if self.selected.is_some() {
@@ -571,6 +694,119 @@ impl Console {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn key(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// One frame of the Console with `events`; returns its request and
+    /// where the command line's text sits, if it shows.
+    fn command_frame(
+        ctx: &egui::Context,
+        console: &mut Console,
+        events: Vec<egui::Event>,
+    ) -> (Option<Request>, Option<egui::Pos2>) {
+        let mut request = None;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| request = console.ui(ui),
+        );
+        output.textures_delta.clear();
+        let field = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == Text::ConsoleCommandHint.plain() => {
+                Some(text.pos + text.galley.size() / 2.0)
+            }
+            _ => None,
+        });
+        (request, field)
+    }
+
+    fn click(at: egui::Pos2) -> Vec<egui::Event> {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        vec![egui::Event::PointerMoved(at), button(true), button(false)]
+    }
+
+    fn run(ctx: &egui::Context, console: &mut Console, line: &str) -> Option<Request> {
+        command_frame(ctx, console, vec![egui::Event::Text(line.into())]);
+        command_frame(ctx, console, vec![key(egui::Key::Enter)]).0
+    }
+
+    #[test]
+    fn the_command_line_shows_only_in_play_and_runs_a_line_on_enter() {
+        let ctx = egui::Context::default();
+        let mut console = Console::default();
+        assert_eq!(command_frame(&ctx, &mut console, Vec::new()).1, None);
+        console.set_play(true);
+        let field = command_frame(&ctx, &mut console, Vec::new())
+            .1
+            .expect("Play shows the command line");
+        command_frame(&ctx, &mut console, click(field));
+        match run(&ctx, &mut console, " speed 6 ") {
+            Some(Request::RunCommand(line)) => assert_eq!(line, "speed 6"),
+            _ => panic!("Enter must run the typed line"),
+        }
+        // Focus stays, so the next line needs no click; a blank line runs nothing.
+        assert!(run(&ctx, &mut console, "  ").is_none());
+        assert!(matches!(
+            run(&ctx, &mut console, "help"),
+            Some(Request::RunCommand(line)) if line == "help"
+        ));
+        console.command_sent("help", Ok(()));
+        console.command_sent("warp", Err("Commands run while the game plays"));
+        assert_eq!(console.entries[0].text, "> help");
+        assert_eq!(console.entries[1].level, Level::Warning);
+        console.set_play(false);
+        assert_eq!(command_frame(&ctx, &mut console, Vec::new()).1, None);
+    }
+
+    #[test]
+    fn up_and_down_recall_earlier_lines_without_repeats() {
+        let ctx = egui::Context::default();
+        let mut console = Console::default();
+        console.set_play(true);
+        let field = command_frame(&ctx, &mut console, Vec::new()).1.unwrap();
+        command_frame(&ctx, &mut console, click(field));
+        for line in ["speed 6", "echo a", "echo a"] {
+            assert!(run(&ctx, &mut console, line).is_some());
+        }
+        assert_eq!(console.history, ["speed 6", "echo a"]);
+        let recall = |console: &mut Console, key_name| {
+            command_frame(&ctx, console, vec![key(key_name)]);
+            console.command.clone()
+        };
+        assert_eq!(recall(&mut console, egui::Key::ArrowUp), "echo a");
+        assert_eq!(recall(&mut console, egui::Key::ArrowUp), "speed 6");
+        assert_eq!(recall(&mut console, egui::Key::ArrowUp), "speed 6");
+        assert_eq!(recall(&mut console, egui::Key::ArrowDown), "echo a");
+        assert_eq!(recall(&mut console, egui::Key::ArrowDown), "");
+        assert_eq!(recall(&mut console, egui::Key::ArrowUp), "echo a");
+        assert!(matches!(
+            command_frame(&ctx, &mut console, vec![key(egui::Key::Enter)]).0,
+            Some(Request::RunCommand(line)) if line == "echo a"
+        ));
+        for index in 0..HISTORY + 4 {
+            run(&ctx, &mut console, &format!("line {index}"));
+        }
+        assert_eq!(console.history.len(), HISTORY);
+        assert_eq!(
+            console.history.last().unwrap(),
+            &format!("line {}", HISTORY + 3)
+        );
+    }
 
     #[test]
     fn stripes_follow_filtered_row_order_and_yield_to_selection() {

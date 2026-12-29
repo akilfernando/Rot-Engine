@@ -14,6 +14,7 @@ use std::sync::Arc;
 mod canvas_design;
 #[path = "game_language.rs"]
 mod language;
+pub(in crate::scene_editor) use language::PreviewChoice;
 
 type GamePreview = (u64, Result<SceneDrawFrame, rot_scene::SceneError>);
 
@@ -30,6 +31,11 @@ pub(super) struct GameView {
     /// The Sorting Layers `preview` was drawn with.
     preview_layers: rot_scene::sorting_layers::SortingLayers,
     pub(super) project_size: Option<PlayerWindowSize>,
+    /// The project's Pixel Size, read with `project_size`.
+    pub(super) project_pixel_size: Option<Option<[u32; 2]>>,
+    /// Where the last frame drew the game's picture.
+    #[cfg(test)]
+    pub(super) picture: Option<egui::Rect>,
     /// What the game draws with when it starts, from Project Settings.
     pub(super) project_quality: Option<rot_scene::quality::ResolvedQuality>,
     /// The fonts for game text from Project Settings → Localization, loaded
@@ -53,9 +59,11 @@ impl GameView {
     fn prepare_preview(
         &mut self,
         session: &ComponentSession,
-        layers: &rot_scene::sorting_layers::SortingLayers,
+        settings: &rot_scene::physics_settings::PhysicsSettings,
+        shader_values: Option<std::sync::Arc<rot_scene::shader_values::ShaderValues>>,
         needed: bool,
     ) {
+        let layers = settings.sorting_layers();
         let revision = session.revision();
         let relayered = &self.preview_layers != layers;
         if needed
@@ -73,8 +81,16 @@ impl GameView {
                 frame.set_particles(
                     rot_scene::ribbon::authored_lines(session.scene()).map(Arc::new),
                 );
+                frame.set_object_layers(rot_scene::camera_culling::object_layers(
+                    session.scene(),
+                    settings,
+                    None,
+                ));
             }
             self.preview = Some((revision, frame));
+        }
+        if let Some((_, Ok(frame))) = &mut self.preview {
+            frame.set_shader_values(shader_values);
         }
     }
 
@@ -108,6 +124,9 @@ impl Default for GameView {
                 wording: &crate::strings::VIEWPORT,
                 player_view: true,
                 show_controls: false,
+                // A scene that chooses TAA keeps its history here; the
+                // Scene view draws FXAA in its place.
+                temporal_aa: true,
                 ..Default::default()
             },
             show_stats: false,
@@ -119,6 +138,9 @@ impl Default for GameView {
             preview: None,
             preview_layers: Default::default(),
             project_size: None,
+            project_pixel_size: None,
+            #[cfg(test)]
+            picture: None,
             project_quality: None,
             project_fonts: None,
             font_revision: 0,
@@ -156,6 +178,7 @@ impl GameAspect {
                 size.height
             )
             .into(),
+            Self::PixelSize => Text::PlayerPixelSize.plain().into(),
         }
     }
 
@@ -166,6 +189,8 @@ impl GameAspect {
             Self::Ratio16x10 => Some(16.0 / 10.0),
             Self::Ratio4x3 => Some(4.0 / 3.0),
             Self::Project => Some(size.width as f32 / size.height as f32),
+            // With no Pixel Size in the project, the whole pane.
+            Self::PixelSize => None,
         }
     }
 }
@@ -174,11 +199,31 @@ impl GameViewSize {
     /// The resolutions the menu offers below the aspect ratios.
     const RESOLUTIONS: [[u32; 2]; 4] = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160]];
 
-    fn label(self, size: PlayerWindowSize) -> egui::WidgetText {
+    pub(super) fn label(self, size: PlayerWindowSize) -> egui::WidgetText {
         match self.resolution {
+            Some([width, height]) if self.aspect == GameAspect::PixelSize => {
+                format!("{} ({width} × {height})", Text::PlayerPixelSize.plain()).into()
+            }
             Some([width, height]) => format!("{width} × {height}").into(),
             None => self.aspect.label(size),
         }
+    }
+
+    /// The Pixel Size choice with the project's size as its resolution;
+    /// any other choice as it is.
+    pub(super) fn resolve(self, pixel_size: Option<[u32; 2]>) -> Self {
+        match self.aspect {
+            GameAspect::PixelSize => Self {
+                aspect: GameAspect::PixelSize,
+                resolution: pixel_size,
+            },
+            _ => self,
+        }
+    }
+
+    /// Whether the view shows its resolution in whole-number steps.
+    fn whole_steps(self) -> bool {
+        self.aspect == GameAspect::PixelSize && self.resolution.is_some()
     }
 
     /// A fixed resolution supplies its own ratio.
@@ -229,11 +274,20 @@ fn game_size_menu(
     choice: &mut GameViewSize,
     custom: &mut CustomResolution,
     size: PlayerWindowSize,
+    pixel_size: Option<[u32; 2]>,
 ) -> bool {
     let mut submitted = false;
     for aspect in GameAspect::ALL {
         submitted |= ui
             .selectable_value(choice, GameViewSize::aspect(aspect), aspect.label(size))
+            .clicked();
+    }
+    // Offered when the project sets a Pixel Size.
+    if pixel_size.is_some() {
+        let pixel = GameViewSize::aspect(GameAspect::PixelSize);
+        submitted |= ui
+            .selectable_value(choice, pixel, pixel.resolve(pixel_size).label(size))
+            .on_hover_text(Text::GameAspectPixelSizeHint.plain())
             .clicked();
     }
     ui.separator();
@@ -453,6 +507,22 @@ impl ComponentWorkspace {
         })
     }
 
+    fn game_project_pixel_size(&mut self) -> Option<[u32; 2]> {
+        *self.game_view.project_pixel_size.get_or_insert_with(|| {
+            self.startup_project
+                .as_ref()
+                .ok()
+                .and_then(|project| project.observe().ok())
+                .and_then(|observed| observed.player_window().ok()?.pixel_size())
+        })
+    }
+
+    /// The Game view's size choice with the project's Pixel Size filled in.
+    pub(super) fn game_view_size(&mut self) -> GameViewSize {
+        let pixel_size = self.game_project_pixel_size();
+        self.workspace.prefs.game_size.resolve(pixel_size)
+    }
+
     fn game_project_quality(&mut self) -> rot_scene::quality::ResolvedQuality {
         *self.game_view.project_quality.get_or_insert_with(|| {
             self.startup_project
@@ -503,7 +573,8 @@ impl ComponentWorkspace {
         if let Some(layout) = self.capture.visible_canvas_layout() {
             return Ok(layout);
         }
-        project_capture_layout(self.game_project_size(), self.workspace.prefs.game_size)
+        let game_size = self.game_view_size();
+        project_capture_layout(self.game_project_size(), game_size)
     }
 
     #[cfg(any(unix, windows))]
@@ -522,10 +593,12 @@ impl ComponentWorkspace {
         if in_play && frame.is_none() {
             return Err("game_frame_unavailable");
         }
+        self.sequencer.show_shader_values(&self.shader_values);
         let timeline = self.sequencer.frame().filter(|_| !in_play);
         self.game_view.prepare_preview(
             &self.session,
-            self.physics_settings.sorting_layers(),
+            &self.physics_settings,
+            self.shader_values.shown(),
             frame.is_none() && timeline.is_none(),
         );
         let (draw, source) = game_draw_frame(frame, timeline, self.game_view.preview.as_ref())
@@ -607,6 +680,11 @@ impl ComponentWorkspace {
         // Game view is sharp, as the Scene view always is.
         self.game_view.navigation.motion_blur =
             game_motion_blur(playing, frame.as_ref().map(|frame| &frame.ui_session));
+        self.game_view.navigation.lod_switching = if self.runtime.in_play_mode() {
+            rot_render::LodSwitching::Play
+        } else {
+            rot_render::LodSwitching::Steady
+        };
         // Play draws at the player's choice; otherwise the project's level.
         self.game_view.navigation.quality = match frame.as_ref().and_then(|frame| frame.quality) {
             Some(quality) => quality,
@@ -624,13 +702,25 @@ impl ComponentWorkspace {
             pane.max,
         );
         let dpi = ctx.pixels_per_point();
-        let game_size = self.workspace.prefs.game_size;
-        let output = aspect_rect(rect, dpi, game_size.ratio(size));
+        let game_size = self.game_view_size();
+        // A Pixel Size shows in whole-number steps, as the player does.
+        let output = match game_size.resolution.filter(|_| game_size.whole_steps()) {
+            Some(pixels) => {
+                rot_render::pixel_size_layout(rect, dpi, pixels).map_or(rect, |layout| layout.rect)
+            }
+            None => aspect_rect(rect, dpi, game_size.ratio(size)),
+        };
         self.game_view.navigation.fixed_resolution = game_size.resolution;
+        self.game_view.navigation.pixel_perfect = game_size.whole_steps();
+        #[cfg(test)]
+        {
+            self.game_view.picture = Some(output);
+        }
         ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
         self.game_view.prepare_preview(
             &self.session,
-            self.physics_settings.sorting_layers(),
+            &self.physics_settings,
+            self.shader_values.shown(),
             frame.is_none() && !directing,
         );
         // A stopped Canvas shows the Language menu's choice.
@@ -639,6 +729,17 @@ impl ComponentWorkspace {
         } else {
             None
         };
+        let language_assets = match frame.as_ref().and_then(|frame| frame.draw_frame.as_ref()) {
+            Some(draw) => draw.language_assets().cloned(),
+            None if frame.is_none() => self.preview_assets(),
+            None => None,
+        };
+        self.shown_textures
+            .follow(&self.textures, language_assets.as_ref());
+        // Fitting below measures with the game's fonts, loaded once here
+        // while the view is not yet borrowed.
+        self.game_project_fonts();
+        self.sequencer.show_shader_values(&self.shader_values);
         let timeline = if directing {
             self.sequencer.frame()
         } else {
@@ -648,7 +749,12 @@ impl ComponentWorkspace {
         let drawn = game_draw_frame(frame.as_ref(), timeline, self.game_view.preview.as_ref()).map(
             |(draw, _)| {
                 let draw = if show_debug_draw {
-                    std::borrow::Cow::Borrowed(draw)
+                    super::component_markers::ai_overlay::with_agents(
+                        std::borrow::Cow::Borrowed(draw),
+                        frame.as_ref(),
+                        &self.selection,
+                        crate::editor_theme::colors(ui),
+                    )
                 } else {
                     draw.without_debug_shapes()
                 };
@@ -660,6 +766,7 @@ impl ComponentWorkspace {
             },
         );
         let draw = drawn.as_deref();
+        let screen_fade = draw.and_then(SceneDrawFrame::screen_fade);
         let camera = draw.and_then(|draw| game_camera(draw, &ctx));
         let split = draw.is_some_and(SceneDrawFrame::has_screen_camera_outputs);
         let draws_world = draw.is_some_and(|frame| split || has_game_camera(frame));
@@ -671,6 +778,9 @@ impl ComponentWorkspace {
         if let (Some(canvas), Some((strings, language))) = (canvas.as_mut(), preview_strings) {
             canvas.strings = strings;
             canvas.language = language;
+        }
+        if let Some(canvas) = canvas.as_mut().filter(|_| frame.is_none()) {
+            canvas.prompts = self.preview_prompts(canvas);
         }
         #[cfg(any(unix, windows))]
         if !draws_world && canvas.is_some() && ui.clip_rect().intersect(output).is_positive() {
@@ -744,6 +854,39 @@ impl ComponentWorkspace {
         if self.game_view.ui_source != ui_source {
             self.game_view.ui_source = ui_source;
             self.game_view.ui_navigation = Default::default();
+            self.game_view.ui_painter.start_session();
+        }
+        // Fitted Texts size their rectangles, measured with the game's
+        // fonts, for input, the Edit Canvas and painting alike.
+        let mut fitted_canvas = false;
+        if let Some(fit) = draw.and_then(SceneDrawFrame::ui_fit) {
+            if let Some(fitted) = canvas.as_ref().and_then(|canvas| {
+                self.game_view
+                    .ui_painter
+                    .fit(&ctx, canvas, Some(fit), content)
+            }) {
+                canvas = Some(fitted);
+                fitted_canvas = true;
+            }
+        }
+        // Followed elements sit over their objects, except in Edit Canvas,
+        // which shows and edits where they are authored.
+        if let Some(follow) = draw
+            .and_then(SceneDrawFrame::ui_follow)
+            .filter(|_| !designing)
+        {
+            if let Some(shown) = canvas.as_ref() {
+                canvas = Some(rot_app::follow_on(
+                    shown,
+                    follow,
+                    camera
+                        .or_else(|| draw.and_then(SceneDrawFrame::camera_pose))
+                        .as_ref(),
+                    content,
+                    split,
+                ));
+                fitted_canvas = true;
+            }
         }
         let mut hud_owns = false;
         let mut keep_game_keyboard = false;
@@ -794,6 +937,7 @@ impl ComponentWorkspace {
                     || self.focus_game_requested && self.runtime.input_owned());
             game_input = self.runtime.game_ui_input(
                 frame,
+                canvas.as_ref().filter(|_| fitted_canvas),
                 &mut self.game_view.ui_navigation,
                 &mut viewport_ui,
                 content,
@@ -822,12 +966,25 @@ impl ComponentWorkspace {
                     )
                 },
             );
+            self.game_view.navigation.screen_colors = self.screen_color.for_sources(
+                self.screen_color_renderer.as_ref(),
+                &ctx,
+                rot_render::frame_screen_colors(draw),
+                |error| {
+                    self.console.push(
+                        crate::console::Level::Warning,
+                        Text::ScreenColorShader.plain(),
+                        error,
+                    )
+                },
+            );
             rot_render::render_game_draw_frame(
                 &mut viewport_ui,
                 draw,
                 &[],
                 &self.meshes,
-                &self.textures,
+                self.shown_textures
+                    .textures(&self.textures, language_assets.as_ref()),
                 &mut self.game_view.navigation,
                 surface,
             )
@@ -891,7 +1048,8 @@ impl ComponentWorkspace {
                 viewport_ui.painter(),
                 content,
                 canvas,
-                &self.textures,
+                self.shown_textures
+                    .textures(&self.textures, language_assets.as_ref()),
                 frame.as_ref().map(|_| &self.game_view.ui_navigation),
             );
         }
@@ -918,6 +1076,9 @@ impl ComponentWorkspace {
         } else {
             self.game_empty_state(ui, rect, blocked);
         }
+        // A Timeline fade covers the whole picture, Game UI and HUD
+        // included, in Play and in the stopped Timeline preview.
+        rot_app::hud::paint_screen_fade(viewport_ui.painter(), output, screen_fade);
         self.runtime.paint_play_border(ui, rect);
 
         #[cfg(any(unix, windows))]
@@ -1003,8 +1164,9 @@ impl ComponentWorkspace {
         }
         let languages = self.preview_languages();
         let mut language = None;
-        let language_choice = self.preview_language().map(str::to_owned);
+        let language_choice = self.preview_choice().clone();
         let in_play = self.runtime.in_play_mode();
+        let pixel_size = self.game_project_pixel_size();
         let prefs = &mut self.workspace.prefs;
         let before = (
             prefs.game_size,
@@ -1019,13 +1181,14 @@ impl ComponentWorkspace {
             .show(&mut overlay, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let aspect = egui::ComboBox::from_id_salt("game-aspect")
-                        .selected_text(prefs.game_size.label(size))
+                        .selected_text(prefs.game_size.resolve(pixel_size).label(size))
                         .width(54.0)
                         // Every ratio, resolution and the Custom row, unscrolled.
                         .height(480.0)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show_ui(ui, |ui| {
-                            let submitted = game_size_menu(ui, &mut prefs.game_size, custom, size);
+                            let submitted =
+                                game_size_menu(ui, &mut prefs.game_size, custom, size, pixel_size);
                             if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
                                 custom.open = false;
                             }
@@ -1044,7 +1207,7 @@ impl ComponentWorkspace {
                         response.request_focus();
                     }
                     editor_theme::paint_focus_ring(ui, &response);
-                    language = language::menu(ui, language_choice.as_deref(), &languages, !in_play);
+                    language = language::choice_menu(ui, &language_choice, &languages, !in_play);
                     let canvas = &mut self.game_view.canvas_design;
                     let edit = ui
                         .add_enabled(
@@ -1115,7 +1278,7 @@ impl ComponentWorkspace {
             })
             .response;
         if let Some(language) = language {
-            self.set_preview_language(language);
+            self.set_preview_choice(language);
         }
         let prefs = &mut self.workspace.prefs;
         if before.2 != prefs.mute_game_audio {

@@ -31,6 +31,8 @@ pub const NO_AUDIO_VERSION: u32 = 5;
 pub const NO_ANIMATION_VERSION: u32 = 6;
 pub const VERSION: u32 = 7;
 pub const MAX_DESCRIPTOR_BYTES: usize = 8 * 1024 * 1024;
+/// Where a build keeps what only other languages use, beside `assets`.
+pub const LANGUAGE_ASSETS_DIRECTORY: &str = "assets/languages";
 pub const STARTUP_TRANSITION_NAME: &str = "startup-transition.json";
 pub const STARTUP_TARGET_DIRECTORY: &str = "transition";
 const STARTUP_TARGET_MANIFEST: &str = "transition/app.json";
@@ -105,7 +107,8 @@ impl StartupTransition {
         let scene = manifest.runtime_scene(SceneSnapshot::Components(target))?;
         let dependencies = scene.draw_dependencies()?;
         if !dependencies.matches_meshes(&manifest.meshes)
-            || manifest.texture_roles.as_ref() != Some(&dependencies.texture_roles)
+            || manifest.texture_roles.is_none()
+            || !manifest.scene_textures().eq(&dependencies.texture_roles)
         {
             return Err(
                 "Start Transition resources differ from the destination scene dependencies".into(),
@@ -464,6 +467,10 @@ impl DrawDependencies {
                 Component::ReflectionProbe(probe) => {
                     probe.panorama.as_ref().map(|id| (id, "Reflection Probe"))
                 }
+                Component::LightProbeVolume(volume) => volume
+                    .baked
+                    .as_ref()
+                    .map(|baked| (&baked.texture, "Light Probe Volume")),
                 Component::UiImage(image) => image.texture.as_ref().map(|id| (id, "UI")),
                 Component::ParticleSystem(system) => {
                     system.texture.as_ref().map(|id| (id, "Particle System"))
@@ -476,6 +483,12 @@ impl DrawDependencies {
                 _ => None,
             })
             .chain(scene.sky_image.iter().map(|image| (&image.texture, "Sky")))
+            .chain(
+                scene
+                    .baked_lighting
+                    .iter()
+                    .map(|baked| (&baked.texture, "Baked lighting")),
+            )
         {
             if dependencies.meshes.contains(id)
                 || dependencies.lod_meshes.contains(id)
@@ -489,11 +502,26 @@ impl DrawDependencies {
                 ));
             }
         }
-        // A lookup table is read as stored, so it is packaged as Linear data.
-        if let Some(id) = scene
+        // A lookup table and a decal's Normal Map are read as stored, so
+        // they are packaged as Linear data.
+        for (id, use_name) in scene
             .post_process
             .as_ref()
             .and_then(|post| post.color_lookup.texture.as_ref())
+            .map(|id| (id, "Lookup table"))
+            .into_iter()
+            .chain(
+                documents()
+                    .flat_map(|scene| scene.objects.iter())
+                    .flat_map(|object| &object.components)
+                    .filter_map(|component| match &component.kind {
+                        Component::Decal(decal) => decal
+                            .normal_texture
+                            .as_ref()
+                            .map(|id| (id, "Decal Normal Map")),
+                        _ => None,
+                    }),
+            )
         {
             if dependencies.meshes.contains(id)
                 || dependencies.lod_meshes.contains(id)
@@ -503,7 +531,7 @@ impl DrawDependencies {
                     .is_some_and(|role| role != TextureRole::Data)
             {
                 return Err(format!(
-                    "Lookup table texture {id} requires the Linear data import role."
+                    "{use_name} texture {id} requires the Linear data import role."
                 ));
             }
         }
@@ -566,6 +594,13 @@ pub fn material_textures(
             .terrain_layers
             .iter()
             .map(|id| (id, TextureRole::BaseColor)),
+    )
+    .chain(
+        material
+            .terrain_layer_normals
+            .iter()
+            .flatten()
+            .map(|id| (id, TextureRole::Normal)),
     )
     .chain(material.shader_textures.iter().filter_map(|slot| {
         slot.texture
@@ -742,7 +777,29 @@ pub struct PlayerWindow {
         skip_serializing_if = "rot_scene::localization::LocalizationSettings::is_default"
     )]
     pub localization: rot_scene::localization::LocalizationSettings,
+    /// The size in pixels a pixel art game is drawn at, shown at the largest
+    /// whole-number multiple that fits the window. None draws at the
+    /// window's own size.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_player_value"
+    )]
+    pub pixel_size: Option<PlayerWindowSize>,
+    /// The project's Save Version and edited save check.
+    #[serde(
+        default,
+        skip_serializing_if = "rot_support::save_data::SaveSettings::is_default"
+    )]
+    pub saves: rot_support::save_data::SaveSettings,
 }
+
+/// The smallest and largest Pixel Size edges, in pixels.
+pub const MIN_PIXEL_SIZE: PlayerWindowSize = PlayerWindowSize {
+    width: 16,
+    height: 16,
+};
+pub const MAX_PIXEL_SIZE: PlayerWindowSize = MAX_WINDOW_SIZE;
 
 fn present_player_value<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
@@ -785,6 +842,7 @@ impl PlayerWindow {
             validate_icon_path(path)?;
         }
         self.localization.validate()?;
+        self.saves.validate()?;
         if let Some(size) = self.initial_size {
             if !(MIN_WINDOW_SIZE.width..=MAX_WINDOW_SIZE.width).contains(&size.width)
                 || !(MIN_WINDOW_SIZE.height..=MAX_WINDOW_SIZE.height).contains(&size.height)
@@ -798,7 +856,25 @@ impl PlayerWindow {
                 ));
             }
         }
+        if let Some(size) = self.pixel_size {
+            if !(MIN_PIXEL_SIZE.width..=MAX_PIXEL_SIZE.width).contains(&size.width)
+                || !(MIN_PIXEL_SIZE.height..=MAX_PIXEL_SIZE.height).contains(&size.height)
+            {
+                return Err(format!(
+                    "Pixel size must be {}–{} wide and {}–{} high in pixels.",
+                    MIN_PIXEL_SIZE.width,
+                    MAX_PIXEL_SIZE.width,
+                    MIN_PIXEL_SIZE.height,
+                    MAX_PIXEL_SIZE.height
+                ));
+            }
+        }
         Ok(())
+    }
+
+    /// The Pixel Size as width and height, when one is set.
+    pub fn pixel_size(&self) -> Option<[u32; 2]> {
+        self.pixel_size.map(|size| [size.width, size.height])
     }
 
     pub fn effective_title(&self, default_title: &str) -> String {
@@ -936,6 +1012,13 @@ pub struct CreationManifest {
         deserialize_with = "rot_scene::game_variables::deserialize_checked"
     )]
     pub game_variables: Vec<rot_scene::game_variables::GameVariable>,
+    /// The project's Shader Values and their defaults.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "rot_scene::shader_values::deserialize_checked"
+    )]
+    pub shader_values: Vec<rot_scene::shader_values::ShaderValue>,
     pub scene: String,
     #[serde(deserialize_with = "unique_meshes")]
     pub meshes: BTreeMap<String, String>,
@@ -1009,6 +1092,11 @@ pub struct CreationManifest {
     /// them. Omitted when none does, so an existing descriptor is unchanged.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub texture_settings: BTreeMap<String, rot_assets::TextureImportSettings>,
+    /// The textures and sounds above that no scene names: another language
+    /// uses them instead of one it does (`localized-assets.csv`). Omitted
+    /// when there are none, so an existing descriptor is unchanged.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub language_assets: BTreeSet<String>,
 }
 
 // A present null is invalid, rather than becoming an omitted time unit.
@@ -1130,6 +1218,15 @@ impl CreationManifest {
                 .is_none_or(|sounds| !sounds.contains_key(id))
         }) {
             return Err("Streamed sounds must be present in the sound map".into());
+        }
+        if self.language_assets.iter().any(|id| {
+            !self.textures.contains_key(id)
+                && !self
+                    .sounds
+                    .as_ref()
+                    .is_some_and(|sounds| sounds.contains_key(id))
+        }) {
+            return Err("Language assets must be present in the texture or sound map".into());
         }
         for (id, pin) in &self.cooked_sounds {
             let path = self.sounds.as_ref().and_then(|sounds| sounds.get(id));
@@ -1331,8 +1428,7 @@ impl CreationManifest {
         }
         let referenced = scene.sound_asset_references();
         match &self.sounds {
-            Some(sounds) if referenced.uses_sound && sounds.keys().eq(referenced.assets.iter()) => {
-            }
+            Some(_) if referenced.uses_sound && self.scene_sounds().eq(&referenced.assets) => {}
             None if !referenced.uses_sound => {}
             _ => {
                 return Err(
@@ -1421,8 +1517,7 @@ impl CreationManifest {
         }
         let referenced = session.sound_asset_references();
         match &self.sounds {
-            Some(sounds) if referenced.uses_sound && sounds.keys().eq(referenced.assets.iter()) => {
-            }
+            Some(_) if referenced.uses_sound && self.scene_sounds().eq(&referenced.assets) => {}
             None if !referenced.uses_sound => {}
             _ => {
                 return Err(
@@ -1437,6 +1532,22 @@ impl CreationManifest {
             );
         }
         Ok(())
+    }
+
+    /// The textures a scene itself names, with their roles.
+    fn scene_textures(&self) -> impl Iterator<Item = (&String, &rot_assets::TextureRole)> {
+        self.texture_roles
+            .iter()
+            .flatten()
+            .filter(|(id, _)| !self.language_assets.contains(*id))
+    }
+
+    /// The sounds a scene itself names.
+    fn scene_sounds(&self) -> impl Iterator<Item = &String> {
+        self.sounds
+            .iter()
+            .flat_map(BTreeMap::keys)
+            .filter(|id| !self.language_assets.contains(*id))
     }
 
     pub fn sound_pin(
@@ -1723,6 +1834,57 @@ mod tests {
         );
     }
 
+    /// What `Object:add_component` lets a script name is what a build
+    /// packages, whether or not the object that names it is drawn.
+    #[test]
+    fn everything_an_added_component_can_name_is_packaged() {
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("kit")).unwrap()).unwrap();
+        scene.materials.insert(
+            "brick".into(),
+            OpaqueMaterial {
+                base_color_texture: Some("brick-image".into()),
+                ..Default::default()
+            },
+        );
+        let rows = [
+            serde_json::json!({"type": "mesh_renderer", "tint": [1, 1, 1, 1], "material": "brick",
+                "geometry": {"type": "imported", "asset": "rock"}}),
+            serde_json::json!({"type": "sprite_renderer", "texture": "logo"}),
+            serde_json::json!({"type": "particle_system", "texture": "smoke"}),
+            serde_json::json!({"type": "tilemap", "texture": "tiles"}),
+            serde_json::json!({"type": "decal", "texture": "crack",
+                "normal_texture": "crack-normal"}),
+            serde_json::json!({"type": "audio_source", "clip": "hum"}),
+        ];
+        for mut part in rows {
+            let id = part["type"].as_str().unwrap().to_owned();
+            part["id"] = format!("{id}-part").into();
+            part["enabled"] = false.into();
+            scene.objects.push(
+                serde_json::from_value(serde_json::json!({"id": id, "name": id, "enabled": false,
+                    "parent": null, "components": [part], "transform": {"translation": [0, 0, 0],
+                        "rotation": [0, 0, 0], "scale": [1, 1, 1]}}))
+                .unwrap(),
+            );
+        }
+        let packaged = DrawDependencies::from_components(&scene).unwrap();
+        let carried = rot_scene::component_edit::CarriedAssets::of(&scene);
+        let role = |ids: &BTreeSet<String>, role| {
+            assert!(!ids.is_empty());
+            for id in ids {
+                assert_eq!(packaged.texture_roles.get(id), Some(&role), "{id}");
+            }
+        };
+        assert_eq!(carried.meshes, packaged.meshes);
+        role(&carried.pictures, TextureRole::BaseColor);
+        role(&carried.normal_maps, TextureRole::Data);
+        role(&["brick-image".into()].into(), TextureRole::BaseColor);
+        assert!(carried.materials.contains("brick"));
+        assert_eq!(carried.sounds, scene.sound_asset_references().assets);
+        assert!(carried.sounds.contains("hum"));
+    }
+
     #[test]
     fn a_lookup_table_is_a_linear_data_dependency() {
         let mut scene =
@@ -1755,6 +1917,52 @@ mod tests {
             .unwrap()
             .texture_roles
             .is_empty());
+    }
+
+    #[test]
+    fn a_decal_normal_map_is_a_linear_data_dependency() {
+        use rot_scene::component_scene::{Component, ComponentInstance};
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("dents")).unwrap()).unwrap();
+        let decal = |texture: &str| rot_scene::decal::Decal {
+            texture: Some(texture.into()),
+            normal_texture: Some("crack-normal".into()),
+            ..Default::default()
+        };
+        scene.objects = vec![rot_scene::component_scene::ObjectNode {
+            tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
+            id: "floor-crack".into(),
+            name: "Crack".into(),
+            enabled: true,
+            parent: None,
+            transform: Default::default(),
+            components: vec![ComponentInstance {
+                id: "crack".into(),
+                enabled: true,
+                kind: Component::Decal(decal("crack")),
+            }],
+        }];
+        assert_eq!(
+            DrawDependencies::from_components(&scene)
+                .unwrap()
+                .texture_roles,
+            [
+                ("crack".into(), TextureRole::BaseColor),
+                ("crack-normal".into(), TextureRole::Data)
+            ]
+            .into()
+        );
+        // The same texture as a decal's colour and its Normal Map is refused.
+        scene.objects[0].components[0].kind = Component::Decal(decal("crack-normal"));
+        let Err(error) = DrawDependencies::from_components(&scene) else {
+            panic!("one texture as colour and normal map was accepted");
+        };
+        assert_eq!(
+            error,
+            "Decal Normal Map texture crack-normal requires the Linear data import role."
+        );
     }
 
     #[test]
@@ -1852,6 +2060,31 @@ mod tests {
     }
 
     #[test]
+    fn terrain_layer_normal_maps_are_normal_dependencies() {
+        let layered = OpaqueMaterial {
+            terrain_layers: vec!["grass".into(), "rock".into()],
+            terrain_layer_normals: vec![None, Some("rock-normal".into())],
+            ..Default::default()
+        };
+        assert_eq!(
+            texture_roles([&layered].into_iter()).unwrap(),
+            [
+                ("grass".into(), TextureRole::BaseColor),
+                ("rock".into(), TextureRole::BaseColor),
+                ("rock-normal".into(), TextureRole::Normal)
+            ]
+            .into()
+        );
+        // The same texture as a layer's colour and another's normal map is
+        // refused, as for any two roles.
+        let mixed = OpaqueMaterial {
+            terrain_layer_normals: vec![Some("rock".into())],
+            ..layered.clone()
+        };
+        assert!(texture_roles([&mixed].into_iter()).is_err());
+    }
+
+    #[test]
     fn a_sprite_texture_is_a_base_color_dependency() {
         use rot_scene::{
             component_scene::{ComponentInstance, ObjectNode},
@@ -1912,6 +2145,7 @@ mod tests {
                     tint: [1.0; 4],
                     material: Some("metal".into()),
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -2019,6 +2253,7 @@ mod tests {
                 tint: [1.0; 4],
                 material: Some("metal".into()),
                 lod_levels: Vec::new(),
+                cross_fade: false,
                 cast_shadows: Default::default(),
                 is_static: false,
             },
@@ -2161,6 +2396,7 @@ mod tests {
                             tint: [1.0; 4],
                             material: None,
                             lod_levels: Vec::new(),
+                            cross_fade: false,
                             cast_shadows: Default::default(),
                             is_static: false,
                         },
@@ -2244,6 +2480,7 @@ mod tests {
                             tint: [1.0; 4],
                             material: None,
                             lod_levels: Vec::new(),
+                            cross_fade: false,
                             cast_shadows: Default::default(),
                             is_static: false,
                         },
@@ -2328,6 +2565,7 @@ mod tests {
                     output: None,
                     view: CameraView::transform_perspective(45.),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }],
         });
@@ -2694,6 +2932,20 @@ mod tests {
             default.resolved_quality(),
             rot_scene::quality::ResolvedQuality::default()
         );
+        let saves =
+            |value| serde_json::from_value::<PlayerWindow>(serde_json::json!({ "saves": value }));
+        let versioned = saves(serde_json::json!({"version":3})).unwrap();
+        assert_eq!(versioned.saves.version, 3);
+        assert!(versioned.validate().is_ok());
+        assert_eq!(
+            serde_json::to_value(&versioned).unwrap(),
+            serde_json::json!({"saves":{"version":3}})
+        );
+        assert!(saves(serde_json::json!({"version":0}))
+            .unwrap()
+            .validate()
+            .is_err());
+        assert!(saves(serde_json::json!({"unknown":1})).is_err());
         let scaled: PlayerWindow =
             serde_json::from_value(serde_json::json!({"render_scale":0.5})).unwrap();
         assert_eq!(scaled.effective_render_scale().get(), 0.5);
@@ -2787,6 +3039,7 @@ mod tests {
             audio: Default::default(),
             physics: Default::default(),
             game_variables: Vec::new(),
+            shader_values: Vec::new(),
             player: PlayerWindow::default(),
             scene: "scene.json".into(),
             meshes: [("marker".into(), "marker.obj".into())].into(),
@@ -2802,6 +3055,7 @@ mod tests {
             initial_camera: None,
             development: false,
             texture_settings: BTreeMap::new(),
+            language_assets: BTreeSet::new(),
         };
         std::fs::write(
             directory.path().join(DESCRIPTOR_NAME),

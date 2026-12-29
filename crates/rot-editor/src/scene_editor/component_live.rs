@@ -1,7 +1,11 @@
 //! Live inspection and editing of the running/paused Play snapshot (`Play Values`).
 use super::component_inspector::{self, TransformEdit};
 use super::component_workspace::{
-    component_audio, component_game_ui, component_particles, viewport_transform::PointerRelease,
+    component_audio,
+    component_declared_properties::Metadata,
+    component_game_ui, component_particles,
+    editor_scripts::{canvas, EditorScripts},
+    viewport_transform::PointerRelease,
 };
 use crate::behavior_worker::{Frame, RunKey};
 use crate::{strings::Text, ui_kit};
@@ -9,7 +13,7 @@ use eframe::egui;
 use rot_behavior::{LiveAnimatorParamPatch, LiveComponentPatch, RuntimeParamValue};
 use rot_scene::component_scene::{CameraView, Component, ObjectNode, TransformLens};
 use rot_scene::{PropertyValue, StateValue, Transform};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(Default)]
 pub(super) struct LiveInspectorState {
@@ -118,7 +122,10 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
         for component in &mut object.components {
             match &mut component.kind {
                 Component::Light {
-                    color, intensity, ..
+                    color,
+                    intensity,
+                    affects_layers,
+                    ..
                 } => {
                     if let Some(ov) = overrides.lights.get(&component.id) {
                         if let Some(v) = ov.intensity {
@@ -126,6 +133,9 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
                         }
                         if let Some(c) = ov.color {
                             *color = c;
+                        }
+                        if let Some(layers) = ov.affects_layers {
+                            *affects_layers = layers;
                         }
                         if let Some(e) = ov.enabled {
                             component.enabled = e;
@@ -276,13 +286,20 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::LineRenderer(_), Component::LineRenderer(_))
             | (Component::TrailRenderer(_), Component::TrailRenderer(_))
             | (Component::TwoBoneIk(_), Component::TwoBoneIk(_))
+            | (Component::LookAt(_), Component::LookAt(_))
             | (Component::Vehicle(_), Component::Vehicle(_))
             | (Component::AudioSource(_), Component::AudioSource(_))
             | (Component::AudioListener, Component::AudioListener)
             | (Component::KeepAcrossScenes, Component::KeepAcrossScenes)
             | (Component::AudioReverbZone(_), Component::AudioReverbZone(_))
             | (Component::PostProcessVolume(_), Component::PostProcessVolume(_))
+            | (Component::CameraArea(_), Component::CameraArea(_))
+            | (Component::ForceVolume(_), Component::ForceVolume(_))
+            | (Component::Breakable(_), Component::Breakable(_))
             | (Component::AnimationPlayer(_), Component::AnimationPlayer(_))
+            | (Component::Path(_), Component::Path(_))
+            | (Component::PathMesh(_), Component::PathMesh(_))
+            | (Component::TargetGroup(_), Component::TargetGroup(_))
             | (Component::UiCanvas(_), Component::UiCanvas(_))
             | (Component::UiRect(_), Component::UiRect(_))
             | (Component::UiText(_), Component::UiText(_))
@@ -348,14 +365,34 @@ pub(super) fn show(
     selection: &HashSet<String>,
     selected_index: Option<usize>,
     authored: Option<&ObjectNode>,
+    runtime: Option<usize>,
     assets: Option<&rot_assets::AssetStore>,
     layers: &rot_scene::sorting_layers::SortingLayers,
+    (scripts, declared): (&EditorScripts, &BTreeMap<String, Metadata>),
     state: &mut LiveInspectorState,
 ) -> LiveOutcome {
     let mut outcome = LiveOutcome::default();
+    // An object only the game has: shown read-only, with no Apply to Scene.
+    let runtime = frame
+        .zip(runtime)
+        .filter(|_| authored.is_none() && selection.len() == 1)
+        .and_then(|(frame, index)| effective_live_object(frame, index))
+        .filter(|live| selection.contains(&live.id));
     if let Some(object) = authored {
         ui.add(egui::Label::new(&object.name).truncate())
             .on_hover_text(&object.name);
+    } else if let Some(object) = &runtime {
+        let name = if object.name.trim().is_empty() {
+            &object.id
+        } else {
+            &object.name
+        };
+        ui.horizontal(|ui| {
+            ui.add(egui::Label::new(name).truncate())
+                .on_hover_text(name);
+            ui.weak(Text::HierarchyRuntimeTag.plain())
+                .on_hover_text(Text::HierarchyRuntimeTip.plain());
+        });
     } else if selection.len() > 1 {
         ui.label(format!(
             "{} {}",
@@ -373,9 +410,11 @@ pub(super) fn show(
     };
     state.sync_context(frame.key, selection);
 
+    let read_only = runtime.is_some();
     let live_object = selected_index
         .and_then(|idx| effective_live_object(frame, idx))
-        .filter(|live| authored.is_some_and(|a| a.id == live.id));
+        .filter(|live| authored.is_some_and(|a| a.id == live.id))
+        .or(runtime);
     let merged_for_scene = authored
         .zip(live_object.as_ref())
         .map(|(auth, live)| merge_live_into_authored(auth, live));
@@ -405,6 +444,9 @@ pub(super) fn show(
 
     let mut patch = LiveComponentPatch::default();
     let mut patch_dirty = false;
+    if read_only {
+        ui.disable();
+    }
 
     if let Some(mut live) = live_object.clone() {
         let mut enabled = live.enabled;
@@ -421,6 +463,13 @@ pub(super) fn show(
             patch_dirty = true;
         }
 
+        let fitted_axes = component_game_ui::fitted_axes(
+            &live,
+            frame
+                .component_scene
+                .as_deref()
+                .map_or(&[], |scene| scene.objects.as_slice()),
+        );
         for component in &mut live.components {
             let comp_id = component.id.clone();
             ui.push_id(("live_component", &comp_id), |ui| {
@@ -438,19 +487,33 @@ pub(super) fn show(
                         | Component::CharacterController { .. }
                         | Component::Skin { .. }
                         | Component::ParticleSystem(_)
-                        | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
+                        | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::LookAt(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::BehaviorTree(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
                 );
-                if !collapsible_open {
+                // A script added it to this object in Play: shown read-only,
+                // as an object the game created is.
+                let added = rot_behavior::is_added_component(&comp_id)
+                    && authored.is_some_and(|object| {
+                        object.components.iter().all(|part| part.id != comp_id)
+                    });
+                if !collapsible_open && !added {
                     return;
                 }
                 let mut before_comp = component.clone();
                 let mut card = ui_kit::inspector_card(ui).begin(ui);
                 card.content_ui.set_min_width(card.content_ui.available_width());
-                egui::CollapsingHeader::new(egui::RichText::new(heading).strong())
+                let title = if added {
+                    format!("{heading} · {}", Text::HierarchyRuntimeTag.plain())
+                } else {
+                    heading.to_owned()
+                };
+                let header = egui::CollapsingHeader::new(egui::RichText::new(title).strong())
                     .id_salt(("live_header", &component.id))
                     .default_open(true)
                     .show_unindented(&mut card.content_ui, |ui| {
+                        if added {
+                            ui.disable();
+                        }
                         let supports_toggle = matches!(
                             component.kind,
                             Component::Light { .. }
@@ -463,7 +526,7 @@ pub(super) fn show(
                                 | Component::CharacterController { .. }
                                 | Component::Skin { .. }
                                 | Component::ParticleSystem(_)
-                                | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
+                                | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::LookAt(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::BehaviorTree(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
                         );
                         if supports_toggle {
@@ -501,6 +564,13 @@ pub(super) fn show(
                                 &comp_id,
                                 frame.component_scene.as_deref().map_or(&[], |scene| scene.objects.as_slice()),
                             ),
+                            Component::LookAt(look) => super::component_look_at::fields(
+                                ui,
+                                look,
+                                &live.id,
+                                &comp_id,
+                                frame.component_scene.as_deref().map_or(&[], |scene| scene.objects.as_slice()),
+                            ),
                             Component::Vehicle(vehicle) => super::component_vehicle::fields(
                                 ui,
                                 vehicle,
@@ -513,9 +583,27 @@ pub(super) fn show(
                             | Component::KeepAcrossScenes
                             | Component::AudioReverbZone(_)
                             | Component::PostProcessVolume(_)
-                            | Component::AnimationPlayer(_) => {}
+                            | Component::CameraArea(_)
+                            | Component::AnimationPlayer(_)
+                            | Component::Path(_)
+                            | Component::TargetGroup(_) => {}
+                            Component::PathMesh(mesh) => {
+                                super::component_path_mesh::numbers(ui, mesh);
+                            }
+                            Component::ForceVolume(volume) => {
+                                super::component_force_volume::fields(ui, volume);
+                            }
+                            Component::Breakable(breakable) => {
+                                super::component_breakable::numbers(ui, breakable);
+                            }
                             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
-                            Component::UiRect(value) => component_game_ui::rect_fields(ui, value),
+                            Component::UiRect(value) => component_game_ui::rect_fields(
+                                ui,
+                                value,
+                                fitted_axes,
+                                &live.id,
+                                frame.component_scene.as_deref().map_or(&[], |scene| scene.objects.as_slice()),
+                            ),
                             Component::UiText(value) => component_game_ui::text_fields(ui, value),
                             Component::UiImage(value) => component_game_ui::image_play_fields(ui, value),
                             Component::UiButton(value) => component_game_ui::button_fields(ui, value),
@@ -542,13 +630,17 @@ pub(super) fn show(
                             }
                             Component::Timeline(value) => crate::scene_editor::component_workspace::component_timeline::timeline_play_fields(ui, value),
 
-                            Component::Collider { friction, bounciness, .. } => {
-                                component_inspector::collider_material_fields(ui, friction, bounciness);
+                            Component::Collider { friction, bounciness, material, .. } => {
+                                // A Physics Material file sets these; edit the file instead.
+                                ui.add_enabled_ui(material.is_none(), |ui| {
+                                    component_inspector::collider_material_fields(ui, friction, bounciness);
+                                });
                             }
                             Component::Light {
                                 color,
                                 intensity,
                                 kind,
+                                ..
                             } => {
                                 component_inspector::light_fields(ui, color, intensity, kind);
                             }
@@ -761,6 +853,8 @@ pub(super) fn show(
                                 damping,
                                 collide_connected,
                                 motor,
+                                break_force,
+                                break_torque,
                             } => {
                                 let scene_objects = frame
                                     .component_scene
@@ -782,6 +876,11 @@ pub(super) fn show(
                                     damping,
                                     collide_connected,
                                     motor,
+                                );
+                                super::component_breakable::joint_limits(
+                                    ui,
+                                    break_force,
+                                    break_torque,
                                 );
                             }
                             Component::CharacterController {
@@ -814,6 +913,35 @@ pub(super) fn show(
                                         value,
                                         &mut state.text_draft,
                                     );
+                                }
+                                // Play names the script by its own id; the
+                                // scene's Script names the asset.
+                                let source_id = authored
+                                    .and_then(|object| {
+                                        object.components.iter().find(|item| item.id == comp_id)
+                                    })
+                                    .and_then(|item| match &item.kind {
+                                        Component::Script { binding, .. } => {
+                                            Some(binding.source_id.clone())
+                                        }
+                                        _ => None,
+                                    })
+                                    .unwrap_or_else(|| binding.source_id.clone());
+                                if let Some(info) =
+                                    assets.and_then(|store| store.asset_info(&source_id))
+                                {
+                                    let section = canvas::Section {
+                                        source: &info.source,
+                                        object: &live.id,
+                                        name: &live.name,
+                                        component: &comp_id,
+                                        declared: declared
+                                            .get(&source_id)
+                                            .and_then(|metadata| metadata.as_ref().as_ref().ok())
+                                            .and_then(Option::as_ref),
+                                        saved: &binding.properties,
+                                    };
+                                    canvas::inspector_drawings(ui, scripts, section);
                                 }
                                 if let Some(runtime_state) = frame.state.binding(&component.id) {
                                     if !runtime_state.is_empty() {
@@ -850,9 +978,16 @@ pub(super) fn show(
                                     .map_or(&[][..], |scene| &scene.objects);
                                 component_inspector::skin_fields(ui, joints, scene_objects);
                             }
-                            Component::ReflectionProbe(_) | Component::LightProbe(_) => {}
+                            Component::ReflectionProbe(_)
+                            | Component::LightProbe(_)
+                            | Component::LightProbeVolume(_) => {}
                         }
                     });
+                if added {
+                    header
+                        .header_response
+                        .on_hover_text(Text::ComponentAddedInPlayTip.plain());
+                }
                 card.end(ui);
                 if let (Component::AudioSource(before), Component::AudioSource(after)) =
                     (&mut before_comp.kind, &mut component.kind)
@@ -922,7 +1057,7 @@ pub(super) fn show(
         ui.label(Text::ComponentNoPlayTransform.plain());
     }
 
-    if patch_dirty && !patch.is_empty() {
+    if patch_dirty && !patch.is_empty() && !read_only {
         outcome.patch = Some(patch);
     }
     outcome

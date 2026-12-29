@@ -96,6 +96,7 @@ fn invoke(
     let binding = &authoring.bindings[&slot.component_id];
     let snapshot = callback.snapshot();
     let _slot_guard = lua_component::push_slot_override(&snapshot, index);
+    let _debug = lua_component::debug_script(&engine.lua, &snapshot, index);
     engine.binding_count.set(0);
     module.last_attempt = tick;
     let original = &transforms.as_deref().unwrap_or(committed)[slot.owner_index];
@@ -165,7 +166,8 @@ impl Engine {
                         &error.to_string(),
                     )
                 })?
-                .with_devices(runtime.input_bindings(), false),
+                .with_devices(runtime.input_bindings(), false)
+                .with_input_device(runtime.input_device()),
         );
         let queries = self
             .query_invocation_component(
@@ -204,13 +206,17 @@ impl Engine {
                 ribbon_states: world.particles.ribbon_states(),
                 sprite_states: world.sprites.states(),
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
+                look_at: Arc::clone(world.two_bone_ik.looks()),
                 blackboards: Arc::clone(world.ai.trees.boards()),
+                noise_room: world.ai.trees.noise_room(),
+                target_groups: Arc::clone(world.target_groups.members()),
                 nav: Arc::clone(&world.nav.states),
                 nav_queries: crate::navigation::NavQueries::for_world(world),
                 timelines: Arc::clone(&world.timeline.states),
                 events: Some(Rc::clone(&modules.events)),
                 coroutines: Some(Rc::clone(&modules.coroutines)),
                 host_per_slot: Some(Rc::clone(&modules.host_per_slot)),
+                calls: Some(Rc::clone(&modules.calls)),
                 batch_state: None,
                 batch_slots: None,
                 chase_cameras: runtime.draw_frame.chase_camera_samples().cloned(),

@@ -19,6 +19,31 @@ determines how it moves. A solid floor can use a Collider by itself.
 To make a body float, put it over a Water surface with **Buoyancy**
 above 0; see [Add water](look.md#add-water).
 
+## Share friction and bounce with a Physics Material
+
+1. Choose **Assets → Create → Physics Material…** and name the file, for
+   example `Bouncy`. It is saved as `Assets/Bouncy.physmat.json`.
+2. Select the file in **Assets**. Set **Friction** and **Bounciness**
+   from 0 to 1, and choose **Friction Combine** and **Bounce Combine**:
+   **Average**, **Minimum**, **Multiply** or **Maximum**. Each change is
+   one Undo step.
+3. On each Collider that should use it, set **Material** to the file. The
+   Collider's own **Friction** and **Bounciness** rows turn grey: the
+   file's values are used instead.
+
+A combine rule says how two touching colliders mix their values. When the
+two rules differ, the one later in this list wins: Average, Minimum,
+Multiply, Maximum. A file that leaves a rule out, and every Collider with
+no Material, uses Minimum for friction and Maximum for bounce, so two
+plain colliders behave as before.
+
+Edit the file during **Play** and every Collider that uses it changes at
+once, without restarting. If the file is missing when Play starts, Play
+stops with an error naming the Collider and the file. Builds include the
+file. **Find Uses** on the file lists the scenes and prefabs that use it.
+The [Debug Draw sample](../../examples/content/debug-draw/scanner.scene.json)
+has two balls that share one file.
+
 ## Constrain a body
 
 1. On the cube with a **Dynamic** Rigid Body, choose **Add Component →
@@ -28,6 +53,91 @@ above 0; see [Add water](look.md#add-water).
    and **Connected Anchor** is the point it connects to.
 3. Use the **Connected Body** dropdown to join it to another body in the
    scene instead. Press **Play** again to test the connection.
+
+## Break a joint
+
+Tick **Break Force** or **Break Torque** on a **Joint** to let it go when it
+carries too much: a rope bridge that snaps, a sign torn off its hook. Both
+objects stay in the scene and stop holding each other. Ticked, each starts at
+1000. Without them a joint never breaks.
+
+- **Break Force** is a pull in newtons. A hanging mass pulls with its mass
+  times gravity, 9.81: a 2 kg sign pulls 20 N, so 60 N holds the sign and
+  lets go when something about 4 kg more hangs on it. A blow counts too, as
+  mass times change of speed times 60: stopping a 0.5 kg ball that comes in at
+  20 units a second takes 600 N for one tick.
+- **Break Torque** is a twist about the anchor in newton metres: the pull
+  times how far out it is. Only a joint that stops some turning feels one, so
+  a **Ball** or **Spring** never breaks by it.
+
+A rope or bridge pulls far harder along its length than it weighs, and
+harder the straighter it hangs. Start with a high limit and lower it until it
+holds alone and snaps under the load you want.
+
+Scripts on both objects hear `on_joint_break`; see
+[Joint](../LUA-API.md#joint). The joint stays broken for the rest of Play,
+also when its object is switched off and on.
+
+## Break an object into pieces
+
+A **Breakable** swaps its object for a prefab of pieces when something hits
+it hard enough: a crate, a pot, a window.
+
+1. Select the object, which needs a **Mesh Renderer** and a **Collider**, and
+   choose **Component → Create Pieces**.
+2. Choose how many **Pieces**, 4 to 32, and a **Seed**: the same seed cuts the
+   same pieces. Select **Create**.
+3. Set **Strength** on the **Breakable** the object now has.
+
+**Strength** is the hardest push one contact may give it in one tick: a mass
+times the speed it loses. A 2 kg ball that stops from 10 units a second
+pushes with 20. A light object that is free to move gets out of the way, so
+the same ball pushes a loose 4 kg crate with only 13. Weight resting on it
+counts as mass times 0.16, so 100 kg on top pushes with 16. The default is
+10. To see what a hit measures, log `contact.impulse` in a script's
+`on_collision_enter`.
+
+- **Carry Speed**: on, the pieces keep the speed and spin the object had. Off,
+  they start still. Either way the pieces near the hit are pushed on.
+- **Pieces Last**: seconds until the pieces go again. `0` keeps them; many
+  pieces cost time every tick, so a few seconds is better in a busy scene.
+
+The pieces appear in the tick after the hit and collide with everything at
+once, the object that broke them too. What hit the object loses only what the
+object withstood and goes on into the pieces, so a fast ball flies through a
+weak crate. Pieces right under the prefab's root start 2 percent further
+apart than laid out, so that pieces side by side do not push each other. They
+take the object's size as well; a round Collider cannot be stretched
+unevenly, and then the object breaks without pieces and the Console says why.
+The object's children go with it. A piece can have a Breakable of its own,
+but not one that leads back to the same prefab.
+
+Scripts on the object hear `on_break` first and can break it themselves with
+`break_now`; see [Breakable](../LUA-API.md#breakable).
+
+### What Create Pieces makes
+
+**Create Pieces** cuts the mesh of the object's first Mesh Renderer at the
+size it has in the scene and saves two files in Assets: the pieces' meshes,
+such as `Crate Pieces.glb`, and `Crate Pieces.prefab`. Each piece has a
+Rigid Body with its share of the object's mass (1 kg a piece without one),
+a convex Collider and two Mesh Renderers: the first keeps the object's
+material, and the second, for the cut faces, has a **Material** of its own
+to set. A third Mesh Renderer, switched off, holds the Collider's shape.
+Undo takes back the prefab and the Breakable; the mesh file stays in Assets.
+
+The mesh must be closed and convex, as a box, cylinder or sphere is, with up
+to 5,000 triangles; otherwise the window says what is wrong. Vertex colours
+are not kept.
+
+You can also make the pieces by hand: an empty object with a child for each
+piece, laid out as the whole object is and centred on the empty object. Give
+each child a **Rigid Body** and a **Collider**, drag the empty object into
+**Assets** to make a prefab, delete it from the scene, and pick the prefab as
+**Pieces** on a **Breakable**.
+
+The [breakables sample](../../examples/content/breakables/README.md) has a
+wall of crates to break and a sign on a weak joint.
 
 ## Freeze axes
 
@@ -59,6 +169,41 @@ direction now runs the other way and needs its sign flipped. A
 [Joint API](../LUA-API.md#joint). Open the
 [joint motor sample](../../examples/content/joint-motor/wheel-and-piston.scene.json)
 for a spinning wheel and a piston that reverses at each end.
+
+## Push bodies with a Force Volume
+
+A **Force Volume** pushes every Dynamic Rigid Body whose centre is inside
+its box: wind, a fan, an updraft or thick air that slows things down, like
+Unity's area effectors or Unreal's physics volumes. Select an object,
+choose **Add Component → Force Volume** in the Inspector and set:
+
+- **Size**: the box, centred on the object. The object's scale stretches
+  it and its rotation turns it.
+- **Force**: the push along the volume's own axes, so turning the object
+  turns the push. Its scale does not change the push.
+- **Force Is Acceleration**: on, every body speeds up at the same rate
+  whatever its mass; off, Force is in newtons and heavy bodies move less.
+- **Falloff**: from `0` to `1`. At `0` the push is the same everywhere in
+  the box; at `1` it fades from full in the middle to nothing at the faces.
+- **Drag**: slows bodies inside in proportion to their speed, per second.
+  With no Force, a falling body settles at a steady speed of about
+  `9.81 / Drag` m/s. Drag never makes a body turn back.
+
+The volume needs no Collider or Rigid Body. Overlapping volumes add their
+pushes. A sleeping body wakes when a volume starts pushing it. Kinematic
+and Static bodies, and a body another game controls through Net Sync, are
+not pushed; a body a script or a joint motor drives is pushed like any
+other. Particles, foliage, cloth and Character Controllers are not pushed
+yet, and the box is the only shape.
+
+Select the object to see the box in the **Scene** view, with an arrow along
+the push. In Play, turn on **View Presets → Physics Diagnostics → Force
+Volumes** to see every enabled volume. A [script](scripting.md) switches a
+volume or changes its push with the
+[ForceVolume API](../LUA-API.md#forcevolume), and `host.save.objects`
+keeps those changes. Open the
+[force volumes sample](../../examples/content/force-volumes/README.md) for
+a fan that F switches on, an updraft that holds a ball up and a slow patch.
 
 ## Make a ragdoll
 
@@ -111,8 +256,8 @@ its up is `+Y`, so model or turn the body to face `-Z`.
 1. Give the car's object a **Rigid Body** (Dynamic, with its real mass)
    and a box **Collider** for the body, then choose
    **Add Component → Vehicle**. It starts with four wheels for a car about
-   1.6 m wide with a 2.6 m wheelbase: the front pair steers and the rear
-   pair drives.
+   1.6 m wide with a 2.6 m wheelbase, the front pair steering and the rear
+   pair driving, and an **Engine** with five gears.
 2. Each wheel's **Position** is the top of its spring, in the object's own
    space. The tyre hangs **Rest Length** below it. **Stiffness** (N/m) and
    **Damping** (N·s/m) set the spring; the defaults suit a 1,000 kg car.
@@ -133,16 +278,45 @@ its up is `+Y`, so model or turn the body to face `-Z`.
    car.brake = host.button("brake").held and 1 or 0
    ```
 
-**Max Engine Force** is shared between the driving wheels; with nothing to
-hold it back the car speeds up for as long as you press. The Rigid Body's
-**Linear Damping** gives the car a top speed: the engine force divided by
-mass times damping, 6 m/s for the defaults with damping 1. A parked car
-falls asleep, and any throttle wakes it.
+### Engine and gears
+
+With **Engine** on, the car pulls with an engine's torque through a
+gearbox, as Unreal's Chaos Vehicle does:
+
+- **Torque Curve** is the engine's torque in newton-metres (value) at each
+  RPM (time); click it to edit its keys. The revs follow the driving
+  wheels' speed through the current gear, held between **Idle RPM** and
+  **Max RPM**, and the engine stops pushing at Max RPM.
+- The force at each driving wheel is the torque times the gear's ratio
+  times **Final Drive**, shared between the driving wheels and divided by
+  the wheel's radius. **Add Gear** and **Remove Gear** change the forward
+  gears, up to eight; **Reverse Ratio** is the reverse gear's.
+- Shifting is automatic: up a gear at **Shift Up RPM**, down at **Shift
+  Down RPM**, and the engine does not push for **Shift Time** after each
+  change. A shift only happens when the new gear's revs land between the
+  two, so it does not hunt. Negative throttle near a standstill selects
+  reverse, positive selects first, and throttle against the gear brakes.
+- The top speed is set by Max RPM in the top gear: Max RPM times 2π / 60
+  divided by the top gear ratio and Final Drive, times the wheel radius.
+  The default engine gives about 6,000 N in first gear, like the default
+  Max Engine Force, and tops out near 80 m/s on a 0.35 m wheel.
+
+Scripts read `car.rpm` and `car.gear` (to pitch an engine sound, for
+example), hold `car.handbrake = true` to lock the wheels that do not
+steer, and can set `car.automatic = false` and call `car:shift(gear)` to
+shift by hand.
+
+Without an Engine, **Max Engine Force** is shared between the driving
+wheels and the car speeds up for as long as you press. The Rigid Body's
+**Linear Damping** then gives the car its top speed: the engine force
+divided by mass times damping, 6 m/s for the defaults with damping 1. A
+parked car falls asleep, and any throttle wakes it.
 
 Open the [vehicle sample](../../examples/content/vehicle/README.md): a
-buggy on a course with a ramp and bumps, driven with the keys or a
-gamepad, with a camera that follows it. There are no gears, engine curve,
-differentials, anti-roll bars or tyre models yet.
+buggy with a four-gear engine on a course with a ramp and bumps, driven
+with the keys or a gamepad, with an engine sound that follows the revs
+and a camera that follows the car. There are no clutch, differentials,
+anti-roll bars or tyre models yet.
 
 ## Set up a character or a sensor
 
@@ -155,6 +329,21 @@ differentials, anti-roll bars or tyre models yet.
 3. Attach a [Lua script](scripting.md) to respond to physics. The
    [Lua API](../LUA-API.md#script-lifecycle) lists collision and trigger
    callbacks and the [Controller API](../LUA-API.md#charactercontroller) shows movement calls.
+
+To find everything inside an area from a script, call
+`host.overlap_all` with a sphere, box or capsule. It returns each object
+inside once, in Hierarchy order, and takes the same `layers`,
+`include_sensors`, `exclude_self` and `exclude` options as
+`host.raycast`:
+
+```lua
+local inside = host.overlap_all({type = "box", half_extents = {2, 1, 2}}, {0, 1, 0},
+    {layers = {"Pickup"}, include_sensors = true})
+for _, hit in ipairs(inside) do host.log(hit.object_id) end
+```
+
+It lists up to 256 objects and raises an error past that; see
+[Physics queries](../LUA-API.md#physics-queries-and-kinematic-sphere-movement).
 
 Terrain, sculpting, ground textures and foliage have their own page: [Make a terrain](terrain.md).
 
@@ -358,12 +547,73 @@ Each tick the tree runs from the root:
 | **Selector** | Tries its children from the top and stops at the first that does not fail. A higher child takes over from a lower one that is running. |
 | **Sequence** | Runs its children in order and stops at the first that does not succeed. On the next tick it carries on with the child that was running, and checks the conditions above it again. |
 | **Target Within** | Succeeds when the nearest object with the **Target Tag** is within the **Distance**. |
-| **Can See** | As Target Within, and one ray from the agent to that object hits nothing else first. The agent's own colliders and those of the object and its children do not block it. **Store In** puts the object in an Object key. |
+| **Can See** | As Target Within, and one ray from the agent to that object hits nothing else first. The agent's own colliders and those of the object and its children do not block it. **Angle**, **Eye Height**, **Target Height** and **Blocking Layers** narrow it; see below. **Store In** puts the object in an Object key. |
+| **Heard Noise** | Succeeds when a noise a script made reached the agent this tick or within the last **Memory** seconds. With a **Noise Tag** it hears only noises made with that tag. **Store In** puts where the noise was in a Vector key. |
 | **Blackboard Is Set** | Succeeds when the **Key** has a value. An Object key whose object is inactive counts as unset. |
 | **Move To Tag** | Walks to the nearest object with the tag. It runs until the agent arrives, then succeeds; it fails when there is no such object or no path. |
 | **Move To** | Walks to the object or position in an Object or Vector **Key**, as Move To Tag. |
+| **Find Spot** | Scores points on the ground around the agent by its rules, puts the best in a Vector key and succeeds. It fails when no point passes. |
 | **Wait** | Runs for the **Seconds** of scaled game time, then succeeds. |
 | **Set Blackboard** | Sets the **Key** to the **Value**, or clears it with **Clear Key**, and succeeds. |
+| **Script Check** | Calls the **Function** a Script on the same object offers; `true` succeeds and `false` fails. |
+| **Script Task** | Calls the **Function** each tick it runs; it returns `"running"`, `"success"` or `"failure"`. |
+
+**Can See** starts out seeing all round. Lower its **Angle** to give the
+agent a cone that many degrees across, centred on its forward. Forward is
+its +Z axis, the way a Nav Agent faces when it walks. The angle is measured
+on the ground plane, so a target higher or lower is judged by its direction
+alone. A target exactly on the edge is inside, and one straight above or
+below the agent is never left out by the cone. **Eye Height** is added to
+the height of the agent's position, where the ray starts, and **Target
+Height** to the target's, where it ends: with the two at head height a
+target behind a low wall is seen, and with **Target Height** at 0 it is
+hidden. Clear a layer under **Blocking Layers** to see through its
+colliders. While the agent is selected the Scene view outlines what each
+Can See covers, at eye height.
+
+**Heard Noise** listens for noises scripts make with
+[`host.ai.noise(position, radius[, tag])`](../LUA-API.md#noises-for-behavior-trees),
+such as a thrown stone landing or a footstep. An Audio Source does not make
+one by itself: call `host.ai.noise` where you play the sound if agents
+should hear it. A noise reaches every agent within its radius in a straight
+line, through walls. When several arrive in one tick the agent takes the
+nearest, and a noise in a later tick replaces the one it remembers. Follow
+Heard Noise with a **Move To** on the same Vector key to send the agent to
+look, and make **Memory** long enough for the walk: when it runs out the
+condition fails and the agent goes back to what it was doing.
+
+**Find Spot** picks a place to go, like Unreal's Environment Query System
+with a few fixed tests. Give the blackboard a Vector key, choose it in
+**Store In**, and follow Find Spot with a **Move To** on that key. It looks
+at up to **Points** places spread evenly over a circle of the **Radius**
+around the agent, and leaves out those off the walkable ground or with no
+route from the agent. Each rule gives a place 0 to 1, times its **Weight**,
+and the highest total wins; the place nearer the agent wins a tie.
+
+| Rule | What it scores |
+| --- | --- |
+| **Agent Distance** | How **Near** the agent the place is, or how **Far** from it: 1 for the best of the places left, 0 for the worst. |
+| **Tag Distance** | The same, measured from the nearest object with the tag. |
+| **Hidden From** | 1 when a collider is between the nearest object with the tag and the place. |
+| **Visible To** | 1 when nothing is between them. |
+
+With **Required** ticked, Hidden From and Visible To leave out the places
+that fail them, so no **Weight** is needed. Untick it to have them only
+add to the score. The line runs
+from the object's position to where the agent's position would be at the
+place, so a wall lower than both hides nothing.
+
+Find Spot keeps its answer for the **Interval** and looks again when it is
+reached after that. The searches share the budget
+[path queries](../LUA-API.md#path-queries) have each tick: when it is spent
+the node runs until the next tick with room for the whole search.
+[`host.nav.sample`](../LUA-API.md#path-queries) gives a script the same
+places to score its own way.
+
+In Play, select the agent to see its Can See cones and the places Find Spot
+last looked at, each with its score: the larger green mark is the one it
+stored, and a faint dot without a score failed a rule. The Scene view always draws
+them, and the Game view while its **Debug Draw** is on.
 
 A Move To that loses to a higher branch stops the agent on that tick,
 unless the new branch sends it somewhere else in the same tick. Like an AI
@@ -376,9 +626,42 @@ A script reads and writes the blackboard through
 `get(key)` and `set(key, value)`. Scripts run before the tree, so the
 tree reads a value a script set in the same tick.
 
+For a task or check of your own, add a Script to the agent that offers a
+function in its `functions` table, then add a **Script Task** or **Script
+Check** and type the function's name in **Function**. A task is called
+with `(properties, host, seconds)`, where `seconds` is how long it has been
+running; a check with `(properties, host)`. A missing function, an error,
+a function that runs past the instruction budget, or any other answer
+fails the node and logs one warning naming its path. See
+[Script Task and Script Check](../LUA-API.md#script-task-and-script-check).
+
+### Edit the tree as a graph
+
+Choose **Edit Graph…** on the Behavior Tree card, or **Window → Behavior
+Tree**, to see the selected object's tree as boxes: the root at the top
+and each node's children below it, left to right in list order. Each box
+shows the node's kind and a short summary. Select a box to edit its
+fields beside the graph. The graph and the list edit the same tree, and
+each change is one Undo step.
+
+- Drag from the pin under a Selector or Sequence to empty space and pick
+  a node to add it as the last child.
+- Drag a box onto a Selector or Sequence to move it there with its
+  children, or left or right past a sibling to reorder it.
+- Press **Delete** to remove the selected node and its children. The root
+  stays.
+
+Boxes are placed from the tree each time, so the graph saves nothing of
+its own. In Play the running node's box is lit and the path to it from
+the root marked; the graph cannot be edited until Play stops.
+
 Open [Guard Patrol Tree](../../examples/content/guard-patrol/guard-patrol-tree.scene.json)
 to watch a guard patrol two posts, chase a visitor it can see and go back
-to its posts when the wall hides it.
+to its posts when the wall hides it. Its last patrol node is a Script
+Task that counts the rounds in the **rounds** key.
+[Guard Senses](../../examples/content/guard-senses/guard-senses.scene.json)
+gives the guard a cone and a noise to investigate, and the visitor a Find
+Spot that hides it behind the wall.
 
 ## Control which layers collide
 

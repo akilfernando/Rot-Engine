@@ -17,6 +17,8 @@ const WALK_CONTROLLER_TOPIC: &str = "topic:walk_controller";
 const HARBOR_BELL_LIGHTING_TOPIC: &str = "topic:harbor_bell_lighting";
 const CAMERA_FRAMING_TOPIC: &str = "topic:camera_framing";
 const AUTHORING_GUIDES_TOPIC: &str = "topic:authoring_guides";
+const DOCS_TOPIC: &str = "topic:docs";
+const DOCS_MATCH_LIMIT: usize = 10;
 const COMMAND_QUERY_LIMIT: usize = 120;
 const COMMAND_MATCH_LIMIT: usize = 12;
 
@@ -29,12 +31,16 @@ pub(super) fn explicit_scene_guards(name: &str) -> bool {
             | "project_localization_edit"
             | super::sorting_layer_tools::SET
             | super::game_variable_tools::SET
+            | super::shader_value_tools::SET
             | "visual_script_source_replace"
+            | rot_support::agent_brief::REQUEST
+            | rot_support::agent_brief::PROGRESS
             | super::asset_reveal_tools::REQUEST
             | super::asset_reveal_tools::OBJECT_REQUEST
             | super::build_request_tools::REQUEST
             | super::play_check_tools::REFRESH_REQUEST
             | super::runtime_tools::AUDIO_INSPECT
+            | "behavior_runtime_variables"
             | super::visual_script_tools::CREATE
             | super::visual_script_tools::LUA_CREATE
             | super::visual_script_tools::PROPOSE
@@ -44,6 +50,7 @@ pub(super) fn explicit_scene_guards(name: &str) -> bool {
         || name == super::timeline_tools::SHOT_INSPECT
         || name == super::reflection_tools::BAKE
         || name == super::reflection_tools::LIGHT_BAKE
+        || name == super::reflection_tools::LIGHTING_BAKE
         || name == super::nav_tools::PATH
 }
 
@@ -142,6 +149,19 @@ pub(super) fn definition() -> Value {
     })
 }
 
+/// How component edits behave on an object of a placed prefab or of an
+/// open Prefab Variant.
+const PREFAB_PARTS: &str = concat!(
+    "On an object of a placed prefab, or in a Prefab Variant opened with scene_prefab open, ",
+    "scene_components_edit replace, add and remove work as on any object. The instance or variant ",
+    "records each changed field, added component and removed base component as an override; ",
+    "an unchanged field follows the prefab. Reordering base components is refused, as is adding or ",
+    "removing child objects. scene_components_inspect lists them with property field, added ",
+    "or removed. scene_prefab revert and plain apply take the earlier kinds only. ",
+    "apply_to lists the prefabs that could own a value; scene_prefab apply with prefab_id takes ",
+    "any kind."
+);
+
 fn describe_authoring_guides(args: &Map<String, Value>) -> Option<Value> {
     if !exact_keys(args, &["action", "name"], &["arguments"]) || args["action"] != "describe" {
         return None;
@@ -161,6 +181,42 @@ fn describe_authoring_guides(args: &Map<String, Value>) -> Option<Value> {
     }
     Some(json!({"ok":true,"result":{
         "name":AUTHORING_GUIDES_TOPIC,"format":"json","content":{"entries":search(query)}
+    }}))
+}
+
+/// Search the guide and references the editor's Documentation window shows.
+fn describe_docs(args: &Map<String, Value>) -> Option<Value> {
+    if !exact_keys(args, &["action", "name", "arguments"], &[]) || args["action"] != "describe" {
+        return None;
+    }
+    let arguments = args["arguments"].as_object()?;
+    if !exact_keys(arguments, &["query"], &[]) {
+        return None;
+    }
+    let query = arguments["query"]
+        .as_str()
+        .filter(|query| !query.trim().is_empty())?;
+    if query.chars().take(QUERY_LIMIT + 1).count() > QUERY_LIMIT {
+        return None;
+    }
+    let corpus = rot_support::docs::corpus();
+    let entries: Vec<_> = corpus
+        .search(query)
+        .into_iter()
+        .take(DOCS_MATCH_LIMIT)
+        .map(|hit| {
+            let section = &corpus.sections()[hit.section];
+            json!({
+                "page":rot_support::docs::PAGES[section.page].path,
+                "page_title":corpus.page_title(section.page),
+                "heading":section.title,
+                "anchor":section.anchor,
+                "snippet":hit.snippet,
+            })
+        })
+        .collect();
+    Some(json!({"ok":true,"result":{
+        "name":DOCS_TOPIC,"format":"json","content":{"entries":entries}
     }}))
 }
 
@@ -190,6 +246,7 @@ fn describe_components(args: &Map<String, Value>) -> Option<Value> {
         let fields = catalog().as_object_mut()?.remove(kind)?;
         return Some(json!({"ok":true,"result":{
             "name":COMPONENT_TOPIC,"components":{(kind):fields},
+            "prefab_parts":PREFAB_PARTS,
             "add":{
                 "tool":"scene_components_edit",
                 "arguments_template":{
@@ -210,6 +267,7 @@ fn describe_components(args: &Map<String, Value>) -> Option<Value> {
     }
     Some(json!({"ok":true,"result":{
         "name":COMPONENT_TOPIC,"components":catalog(),
+        "prefab_parts":PREFAB_PARTS,
         "object_fields":{
             "tags":{"kind":"array of unique names","default":[],"edit":"scene_components_edit set_tags"},
             "layer":{"kind":"collision layer name","default":"Default","edit":"scene_components_edit set_layer",
@@ -415,7 +473,8 @@ pub(super) fn handle(
             {"name":HARBOR_BELL_LIGHTING_TOPIC,"description":"Compare cool overcast and warm low sun in Harbor Bell, then tune stone roughness."},
             {"name":WALK_CONTROLLER_TOPIC,"description":"Create a Walk Controller in Basic 3D, then bind controls, fit collision and test a third-person route."},
             {"name":CAMERA_FRAMING_TOPIC,"description":"Follow-camera framings to try: arm distances, trade-offs and the guarded edit."},
-            {"name":AUTHORING_GUIDES_TOPIC,"description":"Find guides for movement, camera framing and lighting. Describe with optional arguments.query."}
+            {"name":AUTHORING_GUIDES_TOPIC,"description":"Find guides for movement, camera framing and lighting. Describe with optional arguments.query."},
+            {"name":DOCS_TOPIC,"description":"Search the user guide, Lua API and Visual Script references. Describe with arguments.query."}
         ]}});
     }
     let Some(name) = args["name"].as_str() else {
@@ -434,6 +493,16 @@ pub(super) fn handle(
             domain_error(
                 "invalid_arguments",
                 &format!("Use describe with an optional arguments.query string up to {QUERY_LIMIT} characters."),
+            )
+        });
+    }
+    if name == DOCS_TOPIC {
+        return describe_docs(map).unwrap_or_else(|| {
+            domain_error(
+                "invalid_arguments",
+                &format!(
+                    "Describe topic:docs with arguments.query, 1 to {QUERY_LIMIT} characters."
+                ),
             )
         });
     }
@@ -947,8 +1016,14 @@ mod tests {
             "expected_revision":"1",
             "expected_player_fingerprint":"a".repeat(64),
             "profile":{"initial_size":{"width":800,"height":620},"quality":"medium","render_scale":0.5,
-                "quality_levels":{"low":{"anti_aliasing":1,"render_scale":0.6,"shadow_resolution":256,"lod_bias":0.5}}}
+                "quality_levels":{"low":{"anti_aliasing":1,"render_scale":0.6,"shadow_resolution":256,"lod_bias":0.5}},
+                "pixel_size":{"width":320,"height":180},"saves":{"version":3,"notice_edits":true,"key":"blue"}}
         });
+        assert_eq!(
+            describe["result"]["inputSchema"]["properties"]["profile"]["properties"]["pixel_size"]
+                ["properties"]["width"]["minimum"],
+            16
+        );
         for (key, malformed) in [
             ("expected_session_token", Value::Null),
             ("expected_player_fingerprint", Value::Null),
@@ -967,6 +1042,15 @@ mod tests {
                 json!({"quality_levels":{"low":{"shadow_resolution":300}}}),
             ),
             ("profile", json!({"quality_levels":{"high":{"lod_bias":9}}})),
+            ("profile", json!({"pixel_size":{"width":8,"height":180}})),
+            ("profile", json!({"pixel_size":{"width":320,"height":2161}})),
+            ("profile", json!({"pixel_size":{"width":320}})),
+            ("profile", json!({"pixel_size":[320,180]})),
+            ("profile", json!({"saves":{"version":0}})),
+            ("profile", json!({"saves":{"version":1.5}})),
+            ("profile", json!({"saves":{"versions":2}})),
+            ("profile", json!({"saves":{"key":"a\nb"}})),
+            ("profile", json!({"saves":{"notice_edits":"yes"}})),
         ] {
             let mut invalid = valid.clone();
             invalid[key] = malformed;
@@ -1053,10 +1137,24 @@ mod tests {
             WALK_CONTROLLER_TOPIC,
             CAMERA_FRAMING_TOPIC,
             AUTHORING_GUIDES_TOPIC,
+            DOCS_TOPIC,
         ] {
             assert!(topics.iter().any(|topic| topic["name"] == name));
             let refused = catalog(json!({"action":"call","name":name,"arguments":{}}));
             assert_eq!(refused["error"]["code"], "invalid_arguments");
+        }
+        let docs = catalog(json!({"action":"describe","name":DOCS_TOPIC,
+            "arguments":{"query":"rigid body"}}));
+        let first = &docs["result"]["content"]["entries"][0];
+        assert_eq!(first["page"], "docs/guide/components.md");
+        assert_eq!(first["anchor"], "rigid-body");
+        assert!(!first["snippet"].as_str().unwrap().is_empty());
+        for refused in [
+            json!({"action":"describe","name":DOCS_TOPIC}),
+            json!({"action":"describe","name":DOCS_TOPIC,"arguments":{"query":" "}}),
+            json!({"action":"describe","name":DOCS_TOPIC,"arguments":{"page":"x"}}),
+        ] {
+            assert_eq!(catalog(refused)["error"]["code"], "invalid_arguments");
         }
         let context = catalog(json!({"action":"describe","name":EDITOR_CONTEXT_TOPIC}));
         assert_eq!(context["result"]["format"], "markdown");

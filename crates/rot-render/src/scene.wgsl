@@ -32,6 +32,9 @@ struct Lighting {
     directional_color_intensity: vec4<f32>,
     points: array<PointLight, 4>,
     spot_cones: array<vec4<f32>, 4>,
+    // The layers each of points leaves out, then in x the Sun's.
+    point_excluded_layers: vec4<u32>,
+    sun_excluded_layers: vec4<u32>,
 };
 @group(2) @binding(0) var<uniform> lighting: Lighting;
 struct Vertex {
@@ -57,6 +60,7 @@ struct Output {
     @location(4) world_position: vec3<f32>,
     @location(6) @interpolate(flat) emission_color: vec3<f32>,
     @location(7) @interpolate(flat) alpha_params: vec3<f32>,
+    @location(8) @interpolate(flat) layer: u32,
 };
 // Foliage wind. A Foliage instance with a Wind Response carries -1 in
 // color.w, the response in color.x and its mesh's lowest Y in color.y; every
@@ -87,6 +91,12 @@ fn foliage_sway(tag: vec4<f32>, model: mat4x4<f32>, local: vec3<f32>, wind: vec4
 }
 @vertex fn vs_white(v: VertexWhite, @builtin(instance_index) instance_index: u32) -> Output {
     return emit_vertex(Vertex(v.position, v.normal, v.uv, v.joints, v.weights, vec4<f32>(1.0)), instance_index);
+}
+// The layer of the object an instance draws, 0 to 31. normal2.w holds it
+// beside the terrain layer flag: -layer, or 1 + layer for a draw with
+// terrain layers (light_layers.rs).
+fn object_layer(inst: Instance) -> u32 {
+    return u32(select(-inst.normal2.w, inst.normal2.w - 1.0, inst.normal2.w > 0.5));
 }
 fn emit_vertex(v: Vertex, instance_index: u32) -> Output {
     var o: Output;
@@ -127,6 +137,7 @@ fn emit_vertex(v: Vertex, instance_index: u32) -> Output {
     let selection = select(inst.base_color.a, 0.0, inst.response.w > 0.5);
     o.alpha_params = vec3<f32>(selection, inst.pbr_maps.w, inst.response.x);
     o.world_position = world_pos;
+    o.layer = object_layer(inst);
     return o;
 }
 @fragment fn fs(v: Output) -> @location(0) vec4<f32> {
@@ -155,12 +166,17 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     }
     let n = normal / sqrt(max(dot(normal, normal), 1e-8));
     var light_sum = lighting.ambient.rgb;
-    if lighting.mode_counts.z != 0u {
+    // A light that leaves the object's layer out adds nothing to it.
+    let layer_bit = 1u << v.layer;
+    if lighting.mode_counts.z != 0u && (lighting.sun_excluded_layers.x & layer_bit) == 0u {
         var direct = lighting.directional_color_intensity.rgb * max(dot(n, lighting.direction_to_light.xyz), 0.0);
         if sun_shadow.parameters.x > 0.5 { direct *= sun_visibility(v.world_position, n); }
         light_sum += direct;
     }
     for (var i = 0u; i < min(lighting.mode_counts.y, 4u); i++) {
+        if (lighting.point_excluded_layers[i] & layer_bit) != 0u {
+            continue;
+        }
         let point = lighting.points[i];
         let delta = point.position_inverse_range_squared.xyz - v.world_position;
         let d2 = dot(delta, delta);

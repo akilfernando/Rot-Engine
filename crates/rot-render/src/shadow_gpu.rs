@@ -3,7 +3,7 @@ use super::*;
 #[path = "shadow_gpu/frame_debugger.rs"]
 mod capture;
 use crate::frustum::{skinned_world_aabb, world_aabb, Frustum};
-use crate::lighting_gpu::{LocalLightGpu, LocalShadowCaster};
+use crate::lighting_gpu::{LocalLightGpu, LocalShadowCaster, SHARED_BYTES};
 use crate::shadow_math::{
     fit_cascaded_directional_shadows_within, fit_directional_shadow, fit_point_shadow_faces,
     fit_spot_shadow, ShadowFitError, MAX_CSM_CASCADES,
@@ -13,6 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 pub(super) const UNIFORM_BYTES: u64 = 80;
+/// The depth passes' binding for the project's Shader Values.
+pub(super) const SHARED_BINDING: u32 = 1;
 pub(super) const CSM_UNIFORM_BYTES: u64 = size_of::<CsmShadowUniform>() as u64;
 pub(super) const LOCAL_SHADOW_ENTRY_BYTES: u64 = size_of::<LocalShadowEntry>() as u64;
 pub(super) const ATLAS_SIZE: u32 = 2048;
@@ -341,11 +343,12 @@ pub(super) struct Request<'a> {
     pub camera_projection: Mat4,
     pub local_casters: &'a [LocalShadowCaster],
     pub context: &'a egui::Context,
-    pub timestamps: Option<&'a wgpu::QuerySet>,
     /// The seconds of Play the frame's material shaders see.
     pub shader_time: f32,
     /// The wind Foliage sways in now (`foliage_wind::uniform`).
     pub wind: [f32; 4],
+    /// Objects on these layers cast no shadow from the Sun.
+    pub sun_excluded: u32,
     /// The largest Sun shadow map the player's quality level allows.
     pub max_sun_size: Option<u32>,
     /// The scene's Shadow Distance in metres; None keeps the automatic reach.
@@ -380,6 +383,15 @@ pub(super) fn local_soft(caster: &LocalShadowCaster, fov: f32) -> [f32; 4] {
 /// A Sun map size no larger than the quality level's cap.
 pub(super) fn capped_size(desired: u32, cap: Option<u32>) -> u32 {
     cap.map_or(desired, |cap| desired.min(cap.max(1)))
+}
+
+/// One depth pass: a cascade, a tile of the local atlas or the whole map.
+struct DepthView<'a> {
+    slot: usize,
+    /// Casters outside are not drawn; None draws every one.
+    frustum: Option<&'a Frustum>,
+    /// Objects on the layers its light leaves out are not drawn either.
+    excluded: u32,
 }
 
 pub(super) struct ShadowGpuShared {
@@ -434,6 +446,20 @@ pub(super) struct ShadowGpu {
 }
 
 impl ShadowGpu {
+    /// Bytes of the shadow maps in use and of those waiting to be freed.
+    pub fn bytes(&self) -> (u64, u64) {
+        let live = self.active.as_ref().map_or(0, Map::bytes)
+            + self.csm_active.as_ref().map_or(0, CsmMap::bytes)
+            + self.atlas_active.as_ref().map_or(0, AtlasMap::bytes);
+        let retiring = self.retiring.as_ref().map_or(0, |r| r.resource.bytes())
+            + self.csm_retiring.as_ref().map_or(0, |r| r.resource.bytes())
+            + self
+                .atlas_retiring
+                .as_ref()
+                .map_or(0, |r| r.resource.bytes());
+        (live, retiring)
+    }
+
     #[cfg(test)]
     pub fn new(
         device: &wgpu::Device,
@@ -442,7 +468,13 @@ impl ShadowGpu {
         material_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let shared = Self::shared(device, queue, instance_layout, material_layout);
-        Self::new_view(device, queue, &shared)
+        let shared_values = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Shader Values"),
+            size: SHARED_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM,
+            mapped_at_creation: false,
+        });
+        Self::new_view(device, queue, &shared, &shared_values)
     }
     pub fn shared(
         device: &wgpu::Device,
@@ -566,7 +598,21 @@ impl ShadowGpu {
         };
         let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow depth-only dynamic uniform"),
-            entries: &[depth_entry],
+            entries: &[
+                depth_entry,
+                // Shader Values. Only a material's own shadow shader that
+                // reads one declares it.
+                wgpu::BindGroupLayoutEntry {
+                    binding: SHARED_BINDING,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(SHARED_BYTES),
+                    },
+                    count: None,
+                },
+            ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Sun depth ABI without sampled attachment"),
@@ -638,7 +684,13 @@ impl ShadowGpu {
             mask_layout: mask_pipeline_layout,
         }
     }
-    pub fn new_view(device: &wgpu::Device, queue: &wgpu::Queue, shared: &ShadowGpuShared) -> Self {
+    /// `shared_values` is the view's buffer of Shader Values.
+    pub fn new_view(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        shared: &ShadowGpuShared,
+        shared_values: &wgpu::Buffer,
+    ) -> Self {
         let layout = shared.layout.clone();
         let depth_layout = shared.depth_layout.clone();
         let sampler = shared.sampler.clone();
@@ -699,14 +751,20 @@ impl ShadowGpu {
         let depth_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("dynamic shadow depth projection"),
             layout: &depth_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &dynamic_uniform,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(UNIFORM_BYTES),
-                }),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &dynamic_uniform,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(UNIFORM_BYTES),
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: SHARED_BINDING,
+                    resource: shared_values.as_entire_binding(),
+                },
+            ],
         });
         Self {
             layout,
@@ -996,11 +1054,15 @@ impl ShadowGpu {
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         geometry: &Geometry<'_>,
-        slot: usize,
-        frustum: Option<&Frustum>,
+        view: DepthView<'_>,
         mut trace: Option<&mut frame_debugger::Trace<capture::Draw>>,
         tile: Option<[u32; 4]>,
     ) -> usize {
+        let DepthView {
+            slot,
+            frustum,
+            excluded,
+        } = view;
         self.bind_shadow_slot(pass, geometry, slot);
         let mut draw_calls = 0;
         for (index, group) in geometry
@@ -1026,13 +1088,16 @@ impl ShadowGpu {
                     });
                 }
             };
-            if let Some(frustum) = frustum {
+            if frustum.is_some() || excluded != 0 {
                 let mut cursor = 0_usize;
                 let visible = &group.instances;
                 let pad = Vec3::splat(vertex_pad(group));
                 let mut hits = |inst: &Instance| {
-                    let (c, e) = geometry.instance_world_bounds(group, mesh, inst);
-                    frustum.intersects_aabb(c, e + pad)
+                    light_layers::reaches(excluded, inst)
+                        && frustum.is_none_or(|frustum| {
+                            let (c, e) = geometry.instance_world_bounds(group, mesh, inst);
+                            frustum.intersects_aabb(c, e + pad)
+                        })
                 };
                 while cursor < visible.len() {
                     let Some(rel_start) = visible[cursor..].iter().position(&mut hits) else {
@@ -1112,6 +1177,7 @@ impl ShadowGpu {
         request: Request<'_>,
         local_lights_out: &mut [LocalLightGpu],
         mut debugger: Option<&mut frame_debugger::Builder>,
+        timer: &mut crate::profiler::PassTimer<'_>,
     ) -> Frame {
         reap_slot(&mut self.retiring);
         reap_slot(&mut self.csm_retiring);
@@ -1294,7 +1360,7 @@ impl ShadowGpu {
                                 bias_params: [depth_bias, normal_bias, inv_atlas, 1.0],
                                 soft: local_soft(caster, (2.0 * caster.outer_degrees).to_radians()),
                             });
-                            tile_vps.push((base_tile, vp));
+                            tile_vps.push((base_tile, vp, caster.excluded_layers));
                             self.write_slot(queue, MAX_CSM_CASCADES + base_tile, vp);
                             next_tile += 1;
                         } else {
@@ -1315,7 +1381,7 @@ impl ShadowGpu {
                                     bias_params: [depth_bias, normal_bias, inv_atlas, 0.0],
                                     soft: local_soft(caster, std::f32::consts::FRAC_PI_2),
                                 });
-                                tile_vps.push((tile_idx, vp));
+                                tile_vps.push((tile_idx, vp, caster.excluded_layers));
                                 self.write_slot(queue, MAX_CSM_CASCADES + tile_idx, vp);
                             }
                             next_tile += 6;
@@ -1343,22 +1409,8 @@ impl ShadowGpu {
             }
 
             let has_atlas = !tile_vps.is_empty() && self.atlas_active.is_some();
-            let total_passes = planned_cascades.len() + usize::from(has_atlas);
-            let mut pass_index = 0_usize;
-            let pass_timestamps = |index: usize| {
-                let begin = (index == 0).then_some(0);
-                let end = (index + 1 == total_passes).then_some(1);
-                if begin.is_none() && end.is_none() {
-                    return None;
-                }
-                request
-                    .timestamps
-                    .map(|query_set| wgpu::RenderPassTimestampWrites {
-                        query_set,
-                        beginning_of_pass_write_index: begin,
-                        end_of_pass_write_index: end,
-                    })
-            };
+            // Every cascade and the local atlas are timed as one group.
+            use crate::profiler::GpuPass;
 
             if let Some(csm) = self
                 .csm_active
@@ -1377,7 +1429,7 @@ impl ShadowGpu {
                             }),
                             stencil_ops: None,
                         }),
-                        timestamp_writes: pass_timestamps(pass_index),
+                        timestamp_writes: timer.render(GpuPass::Shadows),
                         ..Default::default()
                     });
                     let frustum = Frustum::from_view_projection(cascade.view_projection);
@@ -1385,8 +1437,11 @@ impl ShadowGpu {
                     frame.draw_calls += self.draw_shadow_groups(
                         &mut pass,
                         &geometry,
-                        c,
-                        frustum.as_ref(),
+                        DepthView {
+                            slot: c,
+                            frustum: frustum.as_ref(),
+                            excluded: request.sun_excluded,
+                        },
                         trace.as_mut(),
                         None,
                     );
@@ -1401,7 +1456,6 @@ impl ShadowGpu {
                             trace,
                         );
                     }
-                    pass_index += 1;
                 }
                 self.passes += 1;
                 frame.rendered = true;
@@ -1420,11 +1474,11 @@ impl ShadowGpu {
                         }),
                         stencil_ops: None,
                     }),
-                    timestamp_writes: pass_timestamps(pass_index),
+                    timestamp_writes: timer.render(GpuPass::Shadows),
                     ..Default::default()
                 });
                 let mut trace = debugger.as_ref().map(|_| frame_debugger::Trace::default());
-                for (tile_idx, vp) in tile_vps {
+                for (tile_idx, vp, excluded) in tile_vps {
                     let tx = (tile_idx as u32 % ATLAS_GRID) * ATLAS_TILE_SIZE;
                     let ty = (tile_idx as u32 / ATLAS_GRID) * ATLAS_TILE_SIZE;
                     pass.set_viewport(
@@ -1440,8 +1494,11 @@ impl ShadowGpu {
                     frame.draw_calls += self.draw_shadow_groups(
                         &mut pass,
                         &geometry,
-                        MAX_CSM_CASCADES + tile_idx,
-                        frustum.as_ref(),
+                        DepthView {
+                            slot: MAX_CSM_CASCADES + tile_idx,
+                            frustum: frustum.as_ref(),
+                            excluded,
+                        },
                         trace.as_mut(),
                         Some([tx, ty, ATLAS_TILE_SIZE, ATLAS_TILE_SIZE]),
                     );
@@ -1541,13 +1598,7 @@ impl ShadowGpu {
                                 0,
                                 bytemuck::bytes_of(&packet),
                             );
-                            let ts = request.timestamps.map(|query_set| {
-                                wgpu::RenderPassTimestampWrites {
-                                    query_set,
-                                    beginning_of_pass_write_index: Some(0),
-                                    end_of_pass_write_index: Some(1),
-                                }
-                            });
+                            let ts = timer.render(crate::profiler::GpuPass::Shadows);
                             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                                 label: Some("opaque Sun shadow depth"),
                                 color_attachments: &[],
@@ -1569,8 +1620,11 @@ impl ShadowGpu {
                             frame.draw_calls += self.draw_shadow_groups(
                                 &mut pass,
                                 &geometry,
-                                0,
-                                None,
+                                DepthView {
+                                    slot: 0,
+                                    frustum: None,
+                                    excluded: request.sun_excluded,
+                                },
                                 trace.as_mut(),
                                 None,
                             );
@@ -1623,15 +1677,7 @@ impl ShadowGpu {
         }
 
         self.sync_sample_bind(device);
-        frame.live_bytes = self.active.as_ref().map_or(0, Map::bytes)
-            + self.csm_active.as_ref().map_or(0, CsmMap::bytes)
-            + self.atlas_active.as_ref().map_or(0, AtlasMap::bytes);
-        frame.retiring_bytes = self.retiring.as_ref().map_or(0, |r| r.resource.bytes())
-            + self.csm_retiring.as_ref().map_or(0, |r| r.resource.bytes())
-            + self
-                .atlas_retiring
-                .as_ref()
-                .map_or(0, |r| r.resource.bytes());
+        (frame.live_bytes, frame.retiring_bytes) = self.bytes();
         frame.allocations = self.allocations;
         frame.passes = self.passes;
         frame.uniform_uploads = self.uniform_uploads;
@@ -1713,6 +1759,7 @@ mod tests {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 mesh: None,
                 range: 0..count,
                 visible_range: 0..count,
@@ -1720,6 +1767,7 @@ mod tests {
                 occluder_hint: Default::default(),
                 instances,
                 casts_shadows: true,
+                fade: Default::default(),
             }
         };
 
@@ -1751,6 +1799,7 @@ mod tests {
                 .drop_without_applying_deltas();
             let cb = SceneCallback {
                 motion: None,
+                velocity: None,
                 particles: None,
                 background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
                 skin_matrices: Vec::new(),
@@ -1758,6 +1807,7 @@ mod tests {
                 sky_image: None,
                 reflection_probes: Default::default(),
                 light_probes: Default::default(),
+                baked_lighting: Default::default(),
                 fog: None,
                 post_process: None,
                 post_extras: Default::default(),
@@ -2151,6 +2201,7 @@ mod tests {
                     emissive: None,
                     occlusion: None,
                     layers: Default::default(),
+                    layer_normals: Default::default(),
                     mesh: Some(Arc::clone(&quad_mesh)),
                     range: 1..2,
                     visible_range: 1..2,
@@ -2158,6 +2209,7 @@ mod tests {
                     occluder_hint: Default::default(),
                     instances: vec![make_instance(Mat4::IDENTITY, [1., 1., 1., 0.], pbr_w)],
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
             ]
         };
@@ -2386,6 +2438,7 @@ mod tests {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 mesh: None,
                 range: 0..1,
                 visible_range: 0..1,
@@ -2393,6 +2446,7 @@ mod tests {
                 occluder_hint: Default::default(),
                 instances: vec![floor_inst],
                 casts_shadows: true,
+                fade: Default::default(),
             },
             DrawGroup {
                 alpha_mode: AlphaMode::Opaque,
@@ -2407,6 +2461,7 @@ mod tests {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 mesh: Some(quad),
                 range: 1..2,
                 visible_range: 1..2,
@@ -2414,6 +2469,7 @@ mod tests {
                 occluder_hint: Default::default(),
                 instances: vec![skinned_inst],
                 casts_shadows: true,
+                fade: Default::default(),
             },
         ];
 
@@ -2423,6 +2479,7 @@ mod tests {
                 .drop_without_applying_deltas();
             let cb = SceneCallback {
                 motion: None,
+                velocity: None,
                 fixed_size: None,
                 particles: None,
                 background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
@@ -2431,6 +2488,7 @@ mod tests {
                 sky_image: None,
                 reflection_probes: Default::default(),
                 light_probes: Default::default(),
+                baked_lighting: Default::default(),
                 fog: None,
                 post_process: None,
                 post_extras: Default::default(),
@@ -2673,12 +2731,26 @@ impl MaskBanks {
         pending
     }
 
-    /// The pipelines for `source`, once compiled.
+    /// The pipelines for `source`, once compiled. While they compile, those
+    /// of the same shader with the nearest other switches, so a changed
+    /// switch keeps the shadow it had.
     pub fn get(&self, source: &str) -> Option<&[[wgpu::RenderPipeline; 2]; 2]> {
         match self.slots.get(source)? {
             MaskSlot::Ready(pipelines) => pipelines.as_ref(),
-            MaskSlot::Pending(_) => None,
+            MaskSlot::Pending(_) => shader_variant::nearest(
+                source,
+                self.slots.iter().filter_map(|(known, slot)| match slot {
+                    MaskSlot::Ready(Some(pipelines)) => Some((known.as_str(), pipelines)),
+                    _ => None,
+                }),
+            ),
         }
+    }
+
+    /// How many sources the store holds.
+    #[cfg(test)]
+    pub fn sources(&self) -> usize {
+        self.slots.len()
     }
 
     /// Promote all outstanding results. Workers may still be cleaning up.

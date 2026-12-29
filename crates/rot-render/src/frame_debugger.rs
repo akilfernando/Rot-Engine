@@ -23,10 +23,12 @@ pub enum Pass {
     Cluster,
     Color,
     Selection,
+    Velocity,
     Occlusion,
     OcclusionBlur,
     BloomDown(usize),
     BloomUp(usize),
+    TemporalAa,
     DofPrefilter,
     DofBlur,
     DofComposite,
@@ -475,7 +477,7 @@ impl Builder {
         encoder: &mut wgpu::CommandEncoder,
         pipeline: &wgpu::RenderPipeline,
         binding: &wgpu::BindGroup,
-        post_effects: Option<&wgpu::BindGroup>,
+        groups: [Option<&wgpu::BindGroup>; 2],
         invocation: &Invocation,
         ctx: &egui::Context,
     ) {
@@ -499,8 +501,8 @@ impl Builder {
             pass.set_scissor_rect(self.clip[0], self.clip[1], self.clip[2], self.clip[3]);
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, binding, &[]);
-            if let Some(post_effects) = post_effects {
-                pass.set_bind_group(1, post_effects, &[]);
+            for (index, group) in groups.into_iter().flatten().enumerate() {
+                pass.set_bind_group(1 + index as u32, group, &[]);
             }
             pass.draw(0..3, 0..1);
         }
@@ -736,6 +738,8 @@ pub(super) enum Preview {
     Color,
     Mask,
     Depth,
+    /// Motion vectors: unset pixels black, offsets as red and green.
+    Velocity,
 }
 
 struct Atlas {
@@ -745,6 +749,7 @@ struct Atlas {
     color: wgpu::RenderPipeline,
     mask: wgpu::RenderPipeline,
     depth: wgpu::RenderPipeline,
+    velocity: wgpu::RenderPipeline,
     count: u64,
 }
 
@@ -790,6 +795,7 @@ impl Atlas {
             color: make("color"),
             mask: make("mask"),
             depth: make("depth"),
+            velocity: make("velocity"),
             count: 0,
         }
     }
@@ -808,6 +814,7 @@ impl Atlas {
             Preview::Color => &self.color,
             Preview::Mask => &self.mask,
             Preview::Depth => &self.depth,
+            Preview::Velocity => &self.velocity,
         };
         let binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Frame Debugger attachment preview binding"),

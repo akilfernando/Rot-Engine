@@ -94,6 +94,7 @@ fn verify_mesh_memory_accounting(device: &wgpu::Device, queue: &wgpu::Queue) {
         emissive: None,
         occlusion: None,
         layers: Default::default(),
+        layer_normals: Default::default(),
         lod_bounds: None,
         occluder_hint: Default::default(),
         mesh: Some(mesh.clone()),
@@ -101,6 +102,7 @@ fn verify_mesh_memory_accounting(device: &wgpu::Device, queue: &wgpu::Queue) {
         range: 0..0,
         visible_range: 0..0,
         casts_shadows: true,
+        fade: Default::default(),
     };
     let context = egui::Context::default();
     let mut r = Resources::new(device, queue, COLOR, 1);
@@ -245,6 +247,7 @@ fn verify_case(
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 lod_bounds: None,
                 occluder_hint: Default::default(),
                 mesh: Some(mesh),
@@ -266,6 +269,7 @@ fn verify_case(
                 range: index as u32..index as u32 + 1,
                 visible_range: index as u32..index as u32 + 1,
                 casts_shadows: true,
+                fade: Default::default(),
             }
         })
         .collect();
@@ -294,6 +298,7 @@ fn verify_case(
     resources.insert(r);
     let callback = SceneCallback {
         motion: None,
+        velocity: None,
         particles: None,
         background: None,
         skin_matrices: Vec::new(),
@@ -301,6 +306,7 @@ fn verify_case(
         sky_image: None,
         reflection_probes: Default::default(),
         light_probes: Default::default(),
+        baked_lighting: Default::default(),
         fog: None,
         post_process: None,
         post_extras: Default::default(),

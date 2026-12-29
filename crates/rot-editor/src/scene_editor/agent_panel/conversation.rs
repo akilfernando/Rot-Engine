@@ -340,6 +340,38 @@ fn conversation_store(
     persistence::Store::for_scene(project.root(), project.conversation_identity()?, &key.file)
 }
 
+impl super::goal::Tracker {
+    pub(in crate::scene_editor) fn sync_record(
+        &mut self,
+        project: &ProjectDirectory,
+        key: &SavedSceneKey,
+    ) -> Result<(), String> {
+        let store = conversation_store(project, key)?.goal_slot();
+        if !self.observed {
+            let read = store.read_payload(key, |goal: &super::goal::Goal| {
+                goal.valid()
+                    .then_some(())
+                    .ok_or_else(|| Text::GoalPrivate.plain().to_owned())
+            })?;
+            let record = read.conversation?;
+            self.stamp = read.stamp;
+            if self.record.is_none() {
+                if let Some(goal) = record {
+                    self.restore(goal);
+                }
+            }
+            self.observed = true;
+        }
+        if self.dirty {
+            if let Some(goal) = &self.record {
+                self.stamp = Some(store.publish_payload(key, goal, self.stamp)?);
+            }
+            self.dirty = false;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

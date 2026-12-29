@@ -161,6 +161,7 @@ fn entry(signature: &str, description: &str) -> Option<Entry> {
         let class = match path {
             "vec3" | "euler" => path.to_owned(),
             "editor" => "RotEditor".into(),
+            "canvas" => "RotCanvas".into(),
             _ if path == "host" || path.starts_with("host.") => host_class(path),
             _ if path.chars().next().is_some_and(|c| c.is_ascii_uppercase())
                 && !path.contains('.') =>
@@ -177,6 +178,9 @@ fn entry(signature: &str, description: &str) -> Option<Entry> {
     }
     if path == "host" || path.starts_with("host.") {
         return Some(make(host_class(path), name, Kind::Field));
+    }
+    if path == "canvas" {
+        return Some(make("RotCanvas".into(), name, Kind::Field));
     }
     (path.chars().next().is_some_and(|c| c.is_ascii_uppercase()) && !path.contains('.'))
         .then(|| make(path.to_owned(), name, Kind::Field))

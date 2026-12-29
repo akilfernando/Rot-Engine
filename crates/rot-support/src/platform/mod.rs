@@ -11,8 +11,12 @@ pub use open_files::{
 };
 #[cfg(feature = "ipc")]
 pub mod ipc;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod local_time;
 pub mod locale;
 pub(crate) mod save_files;
+pub mod time_zone;
 
 /// Keeps an existing Windows directory and its ancestors in place for
 /// operations that must use a pathname.

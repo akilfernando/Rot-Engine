@@ -9,6 +9,7 @@
 //! and starts it with [`crate::SceneSession::with_kept`]. Scripts start again
 //! in the destination's new Lua VM; their properties are what the scene held.
 use crate::lua_component::{current_callback, push_script_log, ObjectHandle};
+use crate::source_audio::SourceStates;
 use crate::{Runtime, ScriptLogLevel};
 use mlua::{AnyUserData, Lua, Table, Value};
 use rot_scene::camera_output::CameraOutput;
@@ -27,6 +28,8 @@ pub(super) struct KeptMarks {
     pub(super) marked: Arc<BTreeSet<String>>,
     /// Every object that arrived kept in this scene, roots and children.
     pub(super) arrived: Arc<BTreeSet<String>>,
+    /// What arrived scripts carried, by Script component ID (`host.carried`).
+    pub(super) carried: crate::carried::CarriedData,
 }
 
 impl KeptMarks {
@@ -35,9 +38,11 @@ impl KeptMarks {
     pub(super) fn new(scene: &ComponentScene, arrival: Option<&KeptArrival>) -> Self {
         let mut marked = BTreeSet::new();
         let mut arrived = BTreeSet::new();
+        let mut carried = crate::carried::CarriedData::default();
         if let Some(arrival) = arrival {
             marked.extend(arrival.roots.iter().cloned());
             arrived.extend(arrival.objects.iter().cloned());
+            carried = Arc::clone(&arrival.carried);
         }
         for object in &scene.objects {
             if object.components.iter().any(|component| {
@@ -49,6 +54,7 @@ impl KeptMarks {
         Self {
             marked: Arc::new(marked),
             arrived: Arc::new(arrived),
+            carried,
         }
     }
 
@@ -76,6 +82,10 @@ pub struct KeptArrival {
     objects: BTreeSet<String>,
     /// Rigid Body velocities by component ID: linear, then angular.
     pub(super) velocities: BTreeMap<String, ([f32; 3], [f32; 3])>,
+    /// What each kept script's `on_carry` returned, by component ID.
+    pub(super) carried: crate::carried::CarriedData,
+    /// Kept Audio Sources' playback, by component ID.
+    pub(super) audio: Arc<SourceStates>,
 }
 
 impl KeptArrival {
@@ -100,6 +110,11 @@ pub struct KeptObjects {
     script_modules: BTreeMap<String, ScriptFile>,
     materials: BTreeMap<String, OpaqueMaterial>,
     runtime_prefabs: BTreeMap<String, RuntimePrefab>,
+    /// What each kept script's `on_carry` returned, by component ID.
+    carried: crate::carried::CarriedData,
+    /// Kept Audio Sources' playback at the last committed tick, by
+    /// component ID: transport, seconds, variation, fade and volume.
+    audio: Arc<SourceStates>,
 }
 
 impl KeptObjects {
@@ -292,6 +307,8 @@ impl KeptObjects {
             roots: self.roots.clone(),
             objects: kept.into_iter().map(str::to_owned).collect(),
             velocities: self.velocities.clone(),
+            carried: Arc::clone(&self.carried),
+            audio: Arc::clone(&self.audio),
         })
     }
 }
@@ -311,6 +328,8 @@ fn references(component: &Component) -> Vec<&str> {
         Component::Camera { view, output, .. } => {
             ids.extend(view.followed_target());
             ids.extend(view.look_at_target());
+            ids.extend(view.follow_2d_target());
+            ids.extend(view.confine_object());
             if let Some(CameraOutput::Texture {
                 excluded_objects, ..
             }) = output
@@ -335,6 +354,7 @@ fn references(component: &Component) -> Vec<&str> {
             ids.extend(ik.target.as_deref());
             ids.extend(ik.pole.as_deref());
         }
+        Component::CameraArea(area) => ids.extend(area.target.as_deref()),
         Component::Vehicle(vehicle) => {
             ids.extend(
                 vehicle
@@ -383,21 +403,26 @@ fn refusal(scene: &ComponentScene, kept: &[bool], source: &str) -> Option<String
                     }
                 }
             }
-            if let Component::Timeline(timeline) = &component.kind {
-                if let Some(id) = timeline
-                    .component_ids()
-                    .find(|id| !kept_components.contains(id.as_str()))
-                {
-                    let owner = scene
-                        .objects
-                        .iter()
-                        .find(|o| o.components.iter().any(|c| &c.id == id))
-                        .map_or(id.as_str(), |o| o.name.as_str());
-                    return Some(format!(
-                        "Kept object \"{}\" refers to \"{owner}\", which stays in {source}. Keep \"{owner}\" too or clear the reference.",
-                        object.name
-                    ));
-                }
+            // Components named on other objects: a Timeline's, a Camera
+            // Area's camera.
+            let named: Vec<&String> = match &component.kind {
+                Component::Timeline(timeline) => timeline.component_ids().collect(),
+                Component::CameraArea(area) => area.camera.iter().collect(),
+                _ => Vec::new(),
+            };
+            if let Some(id) = named
+                .into_iter()
+                .find(|id| !kept_components.contains(id.as_str()))
+            {
+                let owner = scene
+                    .objects
+                    .iter()
+                    .find(|o| o.components.iter().any(|c| &c.id == id))
+                    .map_or(id.as_str(), |o| o.name.as_str());
+                return Some(format!(
+                    "Kept object \"{}\" refers to \"{owner}\", which stays in {source}. Keep \"{owner}\" too or clear the reference.",
+                    object.name
+                ));
             }
         }
     }
@@ -405,7 +430,7 @@ fn refusal(scene: &ComponentScene, kept: &[bool], source: &str) -> Option<String
 }
 
 /// Mark kept objects: an object is kept when it or an ancestor is marked.
-fn kept_flags(scene: &ComponentScene, marked: &BTreeSet<String>) -> Vec<bool> {
+pub(crate) fn kept_flags(scene: &ComponentScene, marked: &BTreeSet<String>) -> Vec<bool> {
     let index: HashMap<&str, usize> = scene
         .objects
         .iter()
@@ -528,6 +553,31 @@ impl Runtime {
                 _ => None,
             })
             .collect();
+        let components: BTreeSet<&str> = objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .map(|component| component.id.as_str())
+            .collect();
+        let carry = &self.scene_flow.carry;
+        let carried = if carry.keys().all(|id| components.contains(id.as_str())) {
+            Arc::clone(carry)
+        } else {
+            Arc::new(
+                carry
+                    .iter()
+                    .filter(|(id, _)| components.contains(id.as_str()))
+                    .map(|(id, value)| (id.clone(), Arc::clone(value)))
+                    .collect(),
+            )
+        };
+        let audio = Arc::new(
+            self.source_audio
+                .states
+                .iter()
+                .filter(|(id, _)| components.contains(id.as_str()))
+                .map(|(id, state)| (id.clone(), state.clone()))
+                .collect(),
+        );
         let pick = |map: &BTreeMap<String, ScriptFile>| -> BTreeMap<String, ScriptFile> {
             map.iter()
                 .filter(|(id, _)| used.contains(id.as_str()))
@@ -553,6 +603,8 @@ impl Runtime {
             materials: scene.materials.clone(),
             runtime_prefabs: scene.runtime_prefabs.clone(),
             objects,
+            carried,
+            audio,
         })))
     }
 
@@ -567,6 +619,26 @@ impl Runtime {
             message: format!("Scene load refused. {message}"),
             location: None,
         });
+    }
+
+    /// The Audio Sources that arrived on kept objects and still play or are
+    /// paused, by component ID. A host keeps their voices when this scene
+    /// replaces the one they came from and retires every other voice.
+    pub fn kept_sounds(&self) -> BTreeSet<String> {
+        let Some(arrival) = self.scene_flow.arrival.as_ref() else {
+            return BTreeSet::new();
+        };
+        arrival
+            .audio
+            .keys()
+            .filter(|id| {
+                self.source_audio
+                    .states
+                    .get(*id)
+                    .is_some_and(|state| state.is_started())
+            })
+            .cloned()
+            .collect()
     }
 
     /// Kept objects and merge them into `destination`: one call for hosts

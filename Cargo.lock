@@ -3586,8 +3586,10 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "unicode-segmentation",
  "wgpu",
  "winit",
+ "winsafe",
  "x11rb",
 ]
 
@@ -3661,7 +3663,6 @@ dependencies = [
  "transform-gizmo-egui",
  "wgpu",
  "wgpu-hal",
- "winsafe",
 ]
 
 [[package]]
@@ -3719,6 +3720,8 @@ dependencies = [
  "pollster 0.4.0",
  "rot-assets",
  "rot-scene",
+ "serde_json",
+ "sha2",
  "tempfile",
  "wgpu",
 ]

@@ -163,7 +163,7 @@ class SmokeFixtures(unittest.TestCase):
                                                {"id": "tally", "transform": {"scale": [1.25, 0.5, 0.5]}}]}}
         logs = "\n".join(["[Script][counter] 1", "[Script][counter] 2", "[Script][counter] 3",
                           "[Script][counter] Door open", "[Script][tally] Presses carried over",
-                          "[Script][tally] 3", "[Script][marker] Marker kept at 2.50"])
+                          "[Script][tally] 3", "[Script][marker] Marker kept at 2.50 after 3 rises"])
         smoke.verify_replay(subprocess.CompletedProcess([], 0, json.dumps(report), logs), count, frames)
         with self.assertRaisesRegex(ValueError, "carried count"):
             smoke.verify_replay(subprocess.CompletedProcess([], 0, json.dumps(report), logs.replace("[tally] 3", "[tally] 2")),

@@ -1,14 +1,17 @@
 //! A ring of the last 300 frames' timings and the chart that draws it.
 //! The editor's Profiler pane and a Development Build's Profiler both use it.
 
-use super::{AssetBytes, Gpu, Receipt, Sample};
+use super::{AssetBytes, CpuFrame, Gpu, Receipt, Sample};
 use eframe::egui;
 use std::{
     collections::VecDeque,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 pub const CAPACITY: usize = 300;
+/// GPU readbacks a recorder waits for; each view keeps a ring of three.
+const MAX_GPU_PENDING: usize = 8;
 const RSS_INTERVAL: Duration = Duration::from_millis(250);
 const MIB: f64 = 1024.0 * 1024.0;
 
@@ -19,8 +22,8 @@ pub struct Recorder {
     /// The frame the chart shows; `None` follows the latest.
     pub selected: Option<u64>,
     pub pending: Option<Pending>,
-    /// The one frame whose GPU readback is still in flight.
-    pub gpu_pending: Option<(u64, Receipt)>,
+    /// Frames whose GPU readback is still in flight, oldest first.
+    pub gpu_pending: VecDeque<(u64, Receipt)>,
     last_present: Option<Instant>,
     pub resident: Option<Resident>,
 }
@@ -32,8 +35,10 @@ pub struct Pending {
     pub resident: Option<(u64, Duration)>,
     pub armed: bool,
     pub lua_ms: Option<f64>,
+    pub cpu: Option<Arc<CpuFrame>>,
 }
 
+#[derive(Clone)]
 pub struct Frame {
     pub id: u64,
     pub cpu_ms: Option<f64>,
@@ -43,6 +48,8 @@ pub struct Frame {
     pub lua_ms: Option<f64>,
     pub render: Sample,
     pub resident: Option<(u64, Duration)>,
+    /// The ticks' systems and Lua callbacks, while a tick was profiled.
+    pub cpu: Option<Arc<CpuFrame>>,
 }
 
 pub struct Resident {
@@ -105,7 +112,7 @@ impl Recorder {
 
     /// Drop observations that would otherwise land on a later frame.
     pub fn forget_in_flight(&mut self) {
-        self.gpu_pending = None;
+        self.gpu_pending.clear();
         self.last_present = None;
         self.resident = None;
     }
@@ -145,8 +152,16 @@ impl Recorder {
             resident: None,
             armed: false,
             lua_ms: None,
+            cpu: None,
         });
         render
+    }
+
+    /// Set the systems and callbacks of the frame being drawn.
+    pub fn set_cpu(&mut self, cpu: Arc<CpuFrame>) {
+        if let Some(pending) = &mut self.pending {
+            pending.cpu = Some(cpu);
+        }
     }
 
     /// Called after the frame's UI work. Samples process memory at most
@@ -203,10 +218,12 @@ impl Recorder {
             });
         let render = pending.render.sample();
         if render.gpu == Gpu::Pending {
-            // The renderer permits only one GPU readback in flight. The
-            // preceding receipt may have completed during this paint's prepare.
+            // An earlier receipt may have completed during this paint's prepare.
             self.collect_gpu();
-            self.gpu_pending = Some((pending.id, pending.render));
+            if self.gpu_pending.len() == MAX_GPU_PENDING {
+                self.gpu_pending.pop_front();
+            }
+            self.gpu_pending.push_back((pending.id, pending.render));
         }
         if self.frames.len() == CAPACITY {
             self.frames.pop_front();
@@ -220,24 +237,27 @@ impl Recorder {
             lua_ms: pending.lua_ms,
             render,
             resident: pending.resident,
+            cpu: pending.cpu,
         });
         if let Some(selected) = &mut self.selected {
             *selected = (*selected).max(self.frames[0].id);
         }
     }
 
-    /// Land a completed GPU readback on the frame that asked for it.
+    /// Land completed GPU readbacks on the frames that asked for them.
     pub fn collect_gpu(&mut self) {
-        let Some((id, receipt)) = &self.gpu_pending else {
-            return;
-        };
-        let gpu = receipt.sample().gpu;
-        if gpu != Gpu::Pending {
-            if let Some(frame) = self.frames.iter_mut().rev().find(|frame| frame.id == *id) {
-                frame.render.gpu = gpu;
+        let frames = &mut self.frames;
+        self.gpu_pending.retain(|(id, receipt)| {
+            let sample = receipt.sample();
+            if sample.gpu == Gpu::Pending {
+                return true;
             }
-            self.gpu_pending = None;
-        }
+            if let Some(frame) = frames.iter_mut().rev().find(|frame| frame.id == *id) {
+                frame.render.gpu = sample.gpu;
+                frame.render.passes = sample.passes;
+            }
+            false
+        });
     }
 
     /// Index of the frame the chart shows.
@@ -254,14 +274,8 @@ impl Recorder {
             Gpu::Unsupported => "Unavailable",
             Gpu::Busy => "Readback Busy",
             Gpu::Failed => "Readback Failed",
-            Gpu::Pending
-                if self
-                    .gpu_pending
-                    .as_ref()
-                    .is_some_and(|(id, _)| *id == frame.id) =>
-            {
-                "Pending"
-            }
+            Gpu::Captured => "Frame Debugger Capture",
+            Gpu::Pending if self.gpu_pending.iter().any(|(id, _)| *id == frame.id) => "Pending",
             Gpu::Pending => "Unresolved at Pause",
             Gpu::MeasuredUs(_) => "Measured",
         }
@@ -477,16 +491,35 @@ mod tests {
         let mut recorder = Recorder::default();
         recorder.set_recording(true);
         let first = recorder.begin_frame(1, None, Instant::now()).unwrap();
-        first.prepared(100.0, &timing, true);
+        first.prepared(100.0, &timing, true, false);
         let second = recorder.begin_frame(2, None, Instant::now()).unwrap();
-        assert_eq!(recorder.gpu_pending.as_ref().map(|(id, _)| *id), Some(1));
-        // Only one readback is in flight; the next frame reports Busy.
-        second.prepared(100.0, &timing, false);
-        first.complete(Some(725.0));
-        recorder.begin_frame(3, None, Instant::now());
+        assert_eq!(recorder.gpu_pending.front().map(|(id, _)| *id), Some(1));
+        // Readbacks overlap: the second frame waits beside the first.
+        second.prepared(100.0, &timing, true, false);
+        let third = recorder.begin_frame(3, None, Instant::now()).unwrap();
+        assert_eq!(recorder.gpu_pending.len(), 2);
+        // With every slot in flight a frame reports Busy.
+        third.prepared(100.0, &timing, false, false);
+        let mut passes = super::super::PassTimes::default();
+        passes.push(super::super::GpuPass::Scene, 600.0);
+        // They may complete out of order.
+        second.complete(Some(650.0), passes);
+        recorder.begin_frame(4, None, Instant::now());
+        assert_eq!(recorder.frames[1].render.gpu, Gpu::MeasuredUs(650.0));
+        assert_eq!(recorder.frames[0].render.gpu, Gpu::Pending);
+        assert_eq!(recorder.gpu_state_label(&recorder.frames[0]), "Pending");
+        first.complete(Some(725.0), passes);
+        recorder.begin_frame(5, None, Instant::now());
         assert_eq!(recorder.frames[0].render.gpu, Gpu::MeasuredUs(725.0));
-        assert_eq!(recorder.frames[1].render.gpu, Gpu::Busy);
-        assert!(recorder.gpu_pending.is_none());
+        assert_eq!(
+            recorder.frames[0]
+                .render
+                .passes
+                .get(super::super::GpuPass::Scene),
+            Some(600.0)
+        );
+        assert_eq!(recorder.frames[2].render.gpu, Gpu::Busy);
+        assert!(recorder.gpu_pending.is_empty());
     }
 
     #[cfg(target_os = "linux")]

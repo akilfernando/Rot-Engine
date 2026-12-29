@@ -38,6 +38,15 @@ unchosen, in the Edit-mode Scene view only. Safe because it only draws: no
 16 MiB and 16 lines per file per pass, 1,024 shapes in all; an error turns
 it off until the file changes; View Presets → Script Gizmos turns it off.
 
+**Amended 2026-12-29 (P5B-276, agent).** `rot-editor --run PROJECT
+--script NAME` runs one named script on a saved scene with no window. The
+rule stands: a script runs because a person chose it, here by typing its
+name. Same loader, operations, limits and one-step result; only the named
+file is read, and only `--save` keeps anything. Opening, building, testing,
+importing and project settings cannot start it, and MCP has no tool, field
+or message for it. An AI app that a person lets run shell commands could
+type the command, as it could any program.
+
 **Cost.** Opening a project from someone else and choosing one of its
 Tools commands runs that project's code with the right to change the open
 scene (which Undo and not saving reverse). It cannot touch files, processes

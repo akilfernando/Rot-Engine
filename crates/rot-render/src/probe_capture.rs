@@ -205,6 +205,7 @@ impl CaptureGpu {
             camera_outputs: &[],
             reflection_probes: &[],
             light_probes: &[],
+            light_probe_volumes: &[],
             post_volumes: &[],
             ..DrawScene::from_frame(inputs.frame)
         };
@@ -232,6 +233,8 @@ impl CaptureGpu {
                 exposure_stops: 0.0,
             };
             packet.fog = None;
+            // A bake lights every layer, as Baked Lighting does.
+            packet.lighting.light_every_layer();
             packet.post_process = None;
             packet.screen_color = None;
             while self.shared.prepare_assets(device, queue, [&packet]) {
@@ -241,21 +244,16 @@ impl CaptureGpu {
                     .map_err(|error| format!("{} assets could not upload: {error}", job.kind))?;
                 std::thread::sleep(POLL_INTERVAL);
             }
-            packet.prepare_surface_shaders(
-                device,
-                &mut self.shared,
-                (1, crate::LocalVariant::default()),
-            );
+            // Static scenery with a loaded bake draws with baked lighting:
+            // compile material shaders for that variant.
+            let variant = crate::LocalVariant::new(false, false, !packet.baked_lighting.is_empty());
+            packet.prepare_surface_shaders(device, &mut self.shared, (1, variant));
             while self.shared.surface_banks.pending() {
                 job.check()?;
                 std::thread::sleep(POLL_INTERVAL);
             }
             // A finished worker is promoted by the next prepare.
-            packet.prepare_surface_shaders(
-                device,
-                &mut self.shared,
-                (1, crate::LocalVariant::default()),
-            );
+            packet.prepare_surface_shaders(device, &mut self.shared, (1, variant));
             if packet.groups.iter().any(|group| {
                 group
                     .binding
@@ -486,7 +484,7 @@ fn encode_panorama(faces: &[Vec3], job: &Job<'_>) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use rot_assets::{decode_texture_source, TextureFormat, TextureRole, TextureSourceFormat};
     use rot_scene::{Fog, Object, OpaqueMaterial, Scene, Sky, Transform};
@@ -657,7 +655,7 @@ mod tests {
         scene
     }
 
-    fn vulkan_baker() -> ProbeBaker {
+    pub(crate) fn vulkan_baker() -> ProbeBaker {
         let mut setup = eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
         setup.instance_descriptor.backends = wgpu::Backends::VULKAN;
         crate::configure_setup(&mut setup);

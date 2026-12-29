@@ -61,6 +61,7 @@ fn frame(panel: f32, child: f32) -> UiFrame {
         overrides: Arc::default(),
         strings: Arc::default(),
         language: Arc::default(),
+        prompts: Arc::default(),
     }
 }
 

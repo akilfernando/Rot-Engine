@@ -365,6 +365,7 @@ fn reflection_shader_specialization_gpu_probe() {
     let mut graph = rot_scene::MaterialGraph::default();
     graph.nodes[0].kind = rot_scene::MaterialNodeKind::Color {
         value: [0.35, 0.7, 0.8],
+        parameter: None,
     };
     chrome.set_material_graph(graph).unwrap();
     let source = chrome.surface_shader.clone().unwrap();
@@ -386,7 +387,7 @@ fn reflection_shader_specialization_gpu_probe() {
             .surface_banks;
         [false, true].map(|local| {
             banks
-                .get_for((1, crate::LocalVariant::new(local, false)), &source)
+                .get_for((1, crate::LocalVariant::new(local, false, false)), &source)
                 .map_or(0, |bank| bank.built_variant_count())
         })
     };

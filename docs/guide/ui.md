@@ -109,21 +109,60 @@ Localization**. The table, the starting and fallback languages, switching
 language from a script, plurals and fonts for other scripts are on the
 [Translate the game](localization.md) page.
 
+## Show the button to press
+
+Type `{action:jump}` in a Text, with an Input Action's ID in place of
+`jump`, to show what the player presses for it. `Press {action:jump} to
+jump` reads `Press Space to jump`, and `Press South to jump` from the moment
+the player picks up a gamepad. It changes back when they touch the keyboard
+or mouse, and it follows a control the player rebinds. No script is needed.
+
+- It works in a **Localization Key**'s string too, so each language puts the
+  place where its grammar wants it, and in **Rich Text**:
+  `<b>{action:jump}</b>`. A Text with **Fit Width** or **Fit Height**
+  resizes with the name.
+- An action with several controls on the device shows the first one. An axis
+  shows its keys, such as `W/A/S/D`, or its stick.
+- The place must be typed exactly so, with no spaces. One that names no
+  Input Action shows as typed, and **Check** in **Edit → Project Settings… →
+  Localization** lists it.
+- To show the characters `{action:jump}` themselves, type
+  `\{action:jump\}`.
+- While stopped, the Game view shows the keyboard and mouse names.
+
+**Gamepad Labels** in **Edit → Project Settings… → Input Actions** names
+gamepad buttons the way one maker does. See
+[Set up input](input.md#show-the-control-for-the-device-in-use) for the names,
+translating them and the device in use.
+
 ## Let the player type
 
 Choose **Object → UI → Input Field** for a name, a seed or a search box.
 Set **Placeholder** for the hint shown while it is empty and **Max
 Length** for the most characters a player may type. In Play, click the
-field or move focus to it, type, remove the last character with Backspace
-and press Enter to submit; Up, Down and Tab move focus on. On a gamepad,
-South submits and Up and Down move focus; no other button or stick
-reaches the game while the field has focus. Attach a Script
+field or move focus to it, type and press Enter to submit; Up, Down and
+Tab move focus on.
+
+Inside the field the caret works as in any text box. A click puts it at
+the nearest gap, a drag selects, and a double click selects a word. Left
+and Right move one character, Ctrl+Left and Ctrl+Right a word (Alt on a
+Mac), and Home and End go to either end; with Shift they select. Ctrl+A
+selects everything. Backspace and Delete remove the selection or the
+character before or after the caret, and with Ctrl a word. Typing replaces
+the selection. Copy, cut and paste use the system clipboard; a paste is
+put on one line and cut to the room left. A held key repeats. An accented
+letter or an emoji counts as one character for the caret, though **Max
+Length** counts its Unicode code points. The caret blinks on the game's
+tick and holds still while the game is paused.
+
+On a gamepad, South submits and Up and Down move focus; no other button or
+stick reaches the game while the field has focus. Attach a Script
 with `on_value_changed` and `on_submit` callbacks and read
 `host.self:component("UiInputField").text`, as the
-[Lua API](../LUA-API.md#canvas-input-fields) describes. The caret stays at
-the end of the text: there is no selection, copy, paste or IME yet. Open
-the [Input Field sample](../../examples/content/ui-input/name-entry.scene.json)
-as a project for a name box that greets whoever types.
+[Lua API](../LUA-API.md#canvas-input-fields) describes. Text composed with
+an input method (IME), as for Chinese or Japanese, is not supported. Open
+the [Input Field sample](../../examples/content/ui-input/README.md) for a
+name box that greets whoever types.
 
 ## Line items up
 
@@ -182,6 +221,70 @@ Each pair of borders must fit within the texture; the Inspector and MCP
 refuse a pair that does not. `scripts/make_ui_panel.py` writes a rounded
 panel texture whose borders are 10 pixels.
 
+## Cut contents off at a panel's edge
+
+Tick **Clip Children** in a panel's **Rect Transform** to draw everything
+under it only inside its rectangle: a window whose text runs on, a minimap
+frame, or a progress bar whose fill slides in from outside. It works on any
+element, without making it a scrolling list. Clicks follow what shows, and
+a control cut away entirely takes no click and no keyboard or gamepad
+focus. A panel inside a panel, or inside a scrolling list, is cut by both.
+The cut is always the rectangle, not the shape of a picture or rounded
+corners. From a script, call `rect:set_clip_children(true)` on a `UiRect`
+handle.
+
+Open `window.scene.json` in the
+[layout sample](../../examples/content/ui-layout/) for a window that cuts a
+long heading, a badge, a button and a sliding progress bar.
+
+## Keep a bar or a name over a character
+
+1. Add an Image or a Text directly under a **Canvas** and set its
+   **Anchor Preset** to the middle, with **Pos X** and **Pos Y** at 0.
+2. In its **Rect Transform**, choose the character in **Follow**.
+3. Set **Follow Offset** in world units. A **Y** of 2 puts the bar two
+   units above the character's position.
+
+The element's anchor point then sits where that point appears on screen,
+moving with the character and the camera in the same frame. Its size and
+children do not change, so a bar keeps its size at any distance, and
+**Pos X** and **Pos Y** still nudge it on screen. **Hide If Behind**
+hides it, and its clicks, while the point is behind the camera; turned off,
+the element waits at the place you gave it. It also hides while the
+character is disabled and after it is destroyed. Walls do not hide it.
+
+**Follow** works only directly under a Canvas; children move with the
+element. In **Edit Canvas** the element shows where you placed it, with a
+note naming what it follows. A split **Game** view has one Canvas, over the
+primary camera's view, and the element follows in that view.
+
+A script can choose the object as the game runs, such as for an enemy it
+has just spawned:
+
+```lua
+local rect = host.find("health-bar"):component("UiRect")
+rect:set_follow(enemy, { 0, 2, 0 })
+-- Later:
+rect:clear_follow()
+```
+
+To use your own rule, such as fading a label with distance or keeping it at
+the edge of the screen, ask the camera where a point appears and place the
+Text yourself on every update:
+
+```lua
+local x, y, depth, visible = camera:world_to_screen({ px, py + 2, pz })
+if x and visible then
+    label:set_screen_position(x, y)
+    label:set_color({ 1, 1, 1, math.max(0, 1 - depth / 40) })
+else
+    label:set_color({ 1, 1, 1, 0 })
+end
+```
+
+The `examples/content/camera-tools` sample keeps a label over a moving cart
+with **Follow**.
+
 ## Offer a list of choices
 
 Choose **Object → UI → Dropdown**. It makes a box that shows the chosen
@@ -223,18 +326,75 @@ lacks comes from the rest of the list, then the built-in font. If a font
 is later removed from the list, the Text draws with the default and the
 game's log warns once, naming the Text and the font.
 
+## Styles in one text
+
+Tick a Text's **Rich Text** to style parts of it with tags:
+
+| Tag | Draws |
+| --- | --- |
+| `<b>…</b>` | Bold, with the Text's **Bold Font** |
+| `<i>…</i>` | Italic, with the Text's **Italic Font** |
+| `<color=yellow>…</color>` | A named colour, or `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa` |
+| `<size=150%>…</size>` | A share of the Text's size, from 1% to 1000% |
+
+For example, `Press <color=yellow><b>E</b></color> to open` draws the key
+name yellow and bold. Tags nest and must close in the reverse order they
+opened. A tag that is unknown, unclosed or closed out of order shows the
+whole text as typed, brackets and all, and the Console warns once, naming
+the Text's component and where the mistake is. Write `&lt;` for a literal
+`<`, and `&amp;` for a literal `&` before `lt;`, `gt;` or `amp;`.
+
+**Bold Font** and **Italic Font** list the project's Game Fonts. Without
+a Bold Font, bold text draws in the Text's own font; without an Italic
+Font, italic text is the Text's font slanted. A Localization Key's string
+reads the same tags. Values a script gives with `set_values`, such as a
+player's name, are always drawn as typed and never read as tags. Text a
+script builds itself is read as tags, so a script that puts a typed name
+into `set_text` passes it through `host.locale.escape` first:
+`host.locale.escape("<b>Ada</b> & Bo")` gives `&lt;b>Ada&lt;/b> &amp; Bo`,
+which draws as typed. `host.locale.format` does not escape its values.
+Rich Text is off by default, so a `<` in an older Text stays a character.
+
+## Size a box to its text
+
+Tick a Text's **Fit Width** to make its Rect Transform as wide as the text
+on one line, or **Fit Height** to make it as tall as the text. With Wrap on
+and only Fit Height, the width stays the Rect Transform's and the height
+follows the wrapped lines. **Padding X** and **Padding Y** add room on each
+side of a fitted axis. A fitted axis's size fields in the Inspector are
+read only and say why; the Game view and **Edit Canvas** show the fitted
+size. A Layout Group places fitted children by their fitted sizes, so a
+row of labels does not overlap.
+
+To make a button fit its label, put Fit Width on the Text of the button
+itself, or on a child Text with **Size Parent** ticked: the parent then
+takes the child's size, and the child fills it. Size Parent is used only
+when the parent has no Layout Group. The size is measured as the text is
+drawn, with the fonts and language of that frame, so switching language
+resizes the box on the same frame. Open `prompt.scene.json` in the
+[layout sample](../../examples/content/ui-layout/) and switch the Game
+view's language to German to see its button grow with its longer label.
+
 ## Limits
 
-- An **Input Field** is one line with the caret at the end: no selection,
-  copy, paste, IME or masking.
-- A **Layout Group** has no wrapping, flexible sizes, fit to content or
-  per-child alignment, and a grid has no fixed row count.
+- An **Input Field** is one line: no IME composition, masking, number-only
+  mode, Undo inside the field or caret moves from a gamepad. Its selection
+  tint and caret colour are fixed.
+- A **Layout Group** has no wrapping, flexible sizes or per-child
+  alignment, and a grid has no fixed row count.
+- Rich Text has no images, links, underline or strikethrough. Fitting
+  grows a box; it does not shrink the text to fit, and a parent fits one
+  child Text, not several.
 - Scrolling has no inertia or overscroll. Below 6 units of trailing
   padding the scroll bar covers the children; the Inspector warns.
 - A script cannot turn every Toggle of a group off.
+- `{action:jump}` is filled in a Text only, not in a Dropdown's options or an
+  Input Field's placeholder, and shows a name, not a picture of the button.
 - A Dropdown chooses one option; there is no multiple choice, search or
   images in the list.
 - A Sliced Image does not tile its edges or middle, and has no pixels-per-
   unit setting: borders are always texture pixels times the Canvas scale.
+- **Clip Children** cuts to a rectangle only. **Follow** does not scale with
+  distance, hide behind walls, or draw the Canvas as a surface in the world.
 - Timed changes have three eases and no delay or sequence; at most 1024
   run at once.

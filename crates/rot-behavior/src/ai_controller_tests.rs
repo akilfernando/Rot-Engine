@@ -541,6 +541,7 @@ fn bench_100_ai_controllers() {
         rotation: [0.0; 3],
         scale: [1.0; 3],
         ease: TimelineEase::Linear,
+        curve: None,
     };
     director.components.push(component(
         "director-timeline",

@@ -29,10 +29,26 @@ pub(super) fn validate_runtime_args(op: &str, args: &Value) -> Result<()> {
         "behavior_runtime_audio_inspect" => (&["bus_id", "expected_run_id"], &["expected_tick"]),
         "script_debugger_inspect" => (&[], &["expected_run_id", "expected_stop_id", "offset"]),
         "script_debugger_breakpoint" => (
-            &["operation", "asset_id", "line"],
-            &["expected_source_hash", "enabled"],
+            &["operation"],
+            &[
+                "asset_id",
+                "line",
+                "action",
+                "expected_source_hash",
+                "enabled",
+                "watches",
+            ],
         ),
         "script_debugger_resume" => (&["mode", "expected_run_id", "expected_stop_id"], &[]),
+        "behavior_runtime_variables" => (
+            &[
+                "expected_run_id",
+                "expected_tick",
+                "expected_commit_revision",
+                "variable",
+            ],
+            &[],
+        ),
         "behavior_runtime_state" => (
             &[
                 "expected_run_id",
@@ -95,6 +111,14 @@ pub(super) fn validate_runtime_args(op: &str, args: &Value) -> Result<()> {
         if set != map.contains_key("expected_source_hash") || set != map.contains_key("enabled") {
             return Err(fail("invalid_arguments"));
         }
+        let watches = map["operation"] == "watches";
+        if watches != map.contains_key("watches")
+            || watches == map.contains_key("asset_id")
+            || watches == (map.contains_key("line") || map.contains_key("action"))
+            || map.contains_key("line") && map.contains_key("action")
+        {
+            return Err(fail("invalid_arguments"));
+        }
     }
     for (field, value) in map {
         let valid = match field.as_str() {
@@ -109,9 +133,26 @@ pub(super) fn validate_runtime_args(op: &str, args: &Value) -> Result<()> {
             "line" => number(value)
                 .and_then(|line| u32::try_from(line).ok())
                 .is_some_and(|line| line > 0),
+            "action" => value.as_str().is_some_and(|path| {
+                (1..=256).contains(&path.len())
+                    && path.bytes().all(|byte| {
+                        byte.is_ascii_lowercase()
+                            || byte.is_ascii_digit()
+                            || b"_.[]".contains(&byte)
+                    })
+            }),
             "enabled" => value.is_boolean(),
-            "operation" => matches!(value.as_str(), Some("set" | "remove")),
-            "mode" => matches!(value.as_str(), Some("step" | "continue")),
+            "operation" => matches!(value.as_str(), Some("set" | "remove" | "watches")),
+            "mode" => matches!(
+                value.as_str(),
+                Some("step" | "step_into" | "step_out" | "continue")
+            ),
+            "watches" => value.as_array().is_some_and(|paths| {
+                paths.len() <= rot_behavior::debug::MAX_WATCHES
+                    && paths
+                        .iter()
+                        .all(|path| path.as_str().is_some_and(rot_behavior::debug::valid_watch))
+            }),
             "bus_id" => value
                 .as_str()
                 .is_some_and(|id| rot_scene::validate_id(id).is_ok()),

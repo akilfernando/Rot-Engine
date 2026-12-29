@@ -1,0 +1,6 @@
+{
+  "id": "mannequin",
+  "retarget_from": [
+    "runner"
+  ]
+}

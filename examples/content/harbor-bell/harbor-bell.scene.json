@@ -22,7 +22,7 @@
         "enabled": true,
         "parent": null,
         "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
-        "components": [{"id": "cue-component", "enabled": true, "type": "audio_source", "clip": "harbor-bell-cue", "play_on_start": true, "spatial_blend": 0.0, "volume": 0.9}]
+        "components": [{"id": "cue-component", "enabled": true, "type": "audio_source", "clip": "harbor-bell-cue", "bus": "voice", "play_on_start": true, "spatial_blend": 0.0, "volume": 0.9}, {"id": "cue-mix-script", "enabled": true, "type": "script", "source_kind": "asset", "binding": {"object_id": "cue", "source_id": "harbor-mix", "enabled": true, "properties": {}}}]
       },
       {
         "id": "sun",
@@ -207,6 +207,30 @@
         "parent": "boathouse",
         "transform": {"translation": [0, 0, -1.5], "rotation": [0, 0, 0], "scale": [3.2, 2.4, 0.12]},
         "components": [{"id": "boathouse-back-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "planks"}]
+      },
+      {
+        "id": "motorboat",
+        "name": "Motorboat",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-14, 0.15, -7], "rotation": [0, 0, 0], "scale": [2.2, 0.4, 0.9]},
+        "components": [{"id": "motorboat-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "sphere"}, "tint": [1, 1, 1, 1], "material": "hull"}, {"id": "motorboat-engine", "enabled": true, "type": "audio_source", "clip": "harbor-motor", "volume": 0.6, "looping": true, "spatial_blend": 1, "min_distance": 2, "max_distance": 40, "doppler": 2}, {"id": "motorboat-script", "enabled": true, "type": "script", "source_kind": "asset", "binding": {"object_id": "motorboat", "source_id": "harbor-motorboat", "enabled": true, "properties": {}}}]
+      },
+      {
+        "id": "sea-wall",
+        "name": "Sea Wall",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3.5, 1, 3.5], "rotation": [0, 0, 0], "scale": [0.15, 2, 5]},
+        "components": [{"id": "sea-wall-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "stone"}, {"id": "sea-wall-collider", "enabled": true, "type": "collider", "role": "blocker", "offset": [0, 0, 0], "shape": {"type": "box", "half_extents": [0.5, 0.5, 0.5]}}]
+      },
+      {
+        "id": "radio",
+        "name": "Radio",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [5, 0.3, 2], "rotation": [0, 0, 0], "scale": [0.4, 0.4, 0.4]},
+        "components": [{"id": "radio-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "brass"}, {"id": "radio-music", "enabled": true, "type": "audio_source", "clip": "harbor-radio", "volume": 0.7, "looping": true, "spatial_blend": 1, "max_distance": 30, "occlusion": 1}]
       }
     ],
     "materials": {

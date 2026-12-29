@@ -58,6 +58,7 @@ fn run(options: &Options) -> Result<Report, String> {
         })?;
     let invalid_case =
         |error| format!("Invalid packaged Play Check: {error}. Fix the saved case and rebuild.");
+    refuse_typed_commands(&root, &case_bytes)?;
     let cancel = Arc::new(AtomicBool::new(false));
     if let Some(stamp) = stamp {
         return component_play_check::run(&root, &case_bytes, &stamp, cancel).map_err(invalid_case);
@@ -76,6 +77,29 @@ fn run(options: &Options) -> Result<Report, String> {
     run_legacy(&root, &manifest, &case, cancel).map_err(|error| {
         format!("Cannot run the packaged Play Check: {error} Rebuild the package.")
     })
+}
+
+/// A build that is not a Development Build runs no typed commands, so a
+/// recording that carries them cannot be checked there: the check fails
+/// with this message rather than passing or failing for another reason.
+pub(super) const TYPED_COMMANDS_NEED_DEVELOPMENT: &str = "The packaged Play Check's recording has typed commands; they run only in a Development Build. Rebuild as a Development Build or record the check without commands.";
+
+fn refuse_typed_commands(root: &ResourceRoot, case_bytes: &[u8]) -> Result<(), String> {
+    // A case that does not decode is reported by the run as before.
+    let Ok(case) = PlayCheck::decode(case_bytes) else {
+        return Ok(());
+    };
+    if !case.has_typed_commands() {
+        return Ok(());
+    }
+    let development = CreationManifest::load(root)
+        .map(|manifest| manifest.development)
+        .unwrap_or(false);
+    if development {
+        Ok(())
+    } else {
+        Err(TYPED_COMMANDS_NEED_DEVELOPMENT.into())
+    }
 }
 
 fn run_legacy(

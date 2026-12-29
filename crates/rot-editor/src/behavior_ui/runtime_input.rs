@@ -35,6 +35,9 @@ pub(super) struct InputControl {
     help_activation_frame: Option<u64>,
     help_return_focus: Option<egui::Id>,
     help_close: Option<egui::Id>,
+    /// The Game view is in a window of its own: the main window's focus and
+    /// raw input say nothing about the game's input.
+    elsewhere: bool,
 }
 impl RuntimeUi {
     pub(crate) fn input_owned(&self) -> bool {
@@ -62,9 +65,13 @@ impl RuntimeUi {
             .is_some_and(rot_scene::game_ui::UiFrame::has_buttons)
     }
 
+    /// `fitted` is the frame's Canvas with fitted Texts sized, when it has
+    /// any; input then hits the rectangles as drawn.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn game_ui_input(
         &mut self,
         frame: &crate::behavior_worker::Frame,
+        fitted: Option<&rot_scene::game_ui::UiFrame>,
         navigation: &mut rot_app::GameUiNavigation,
         ui: &mut egui::Ui,
         rect: egui::Rect,
@@ -85,10 +92,12 @@ impl RuntimeUi {
         let input = navigation.interact(
             ui,
             rect,
-            frame
-                .draw_frame
-                .as_ref()
-                .and_then(rot_scene::SceneDrawFrame::ui),
+            fitted.or_else(|| {
+                frame
+                    .draw_frame
+                    .as_ref()
+                    .and_then(rot_scene::SceneDrawFrame::ui)
+            }),
             &frame.ui_session,
             self.input_control.gamepad.as_mut(),
             keyboard,
@@ -118,7 +127,7 @@ impl RuntimeUi {
         if self.input_control.raw_escape {
             self.release_input(ctx);
         }
-        if focus_lost(raw.focused, &raw.events) {
+        if !self.input_control.elsewhere && focus_lost(raw.focused, &raw.events) {
             self.cancel_native_hud_activation();
             self.release_input(ctx);
             self.cancel_control_focus();
@@ -127,6 +136,16 @@ impl RuntimeUi {
 
     pub(crate) fn attach_input_window(&mut self, frame: &eframe::Frame, ctx: &egui::Context) {
         self.input_control.native.attach_window(frame, ctx);
+    }
+
+    /// The Game view is drawn in `ctx`'s current window this frame, which
+    /// is not the main one when `elsewhere`. The cursor grab follows it.
+    pub(crate) fn set_input_window(&mut self, ctx: &egui::Context, elsewhere: bool) {
+        self.input_control.elsewhere = elsewhere;
+        self.input_control.native.set_cursor_viewport(ctx);
+        if elsewhere {
+            self.input_control.native.sync_cursor_policy(ctx);
+        }
     }
 
     pub(crate) fn observe_gamepad(&mut self, frame: GamepadFrame) {
@@ -480,6 +499,8 @@ impl RuntimeUi {
                                     ActionValue::Axis2d { x, y } => format!("{id} · X {x:.3} · Y {y:.3}"),
                                     ActionValue::Keys(keys) => format!("{id} · {}", keys.describe()),
                                     ActionValue::Pads(pads) => format!("{id} · {}", pads.describe()),
+                                    ActionValue::Commands { lines } => format!("{id} · {}", lines.join(" · ")),
+                                    ActionValue::Device { device } => format!("{id} · {}", device.id()),
                                 });
                             }
                         } else {
@@ -671,11 +692,13 @@ impl RuntimeUi {
             || !events.transitions.is_empty()
             || events.motion != [0.0; 2]
             || events.scroll != 0.0
+            || !events.menu.is_empty()
             || events.gamepad.is_some();
         if let Some(pending) = pending_motion {
             events.motion[0] += pending.motion[0];
             events.motion[1] += pending.motion[1];
             events.scroll += pending.scroll;
+            events.menu.absorb(pending.menu);
             if let Some(old) = pending.gamepad {
                 if let Some(new) = events.gamepad.as_mut() {
                     new.absorb_older(old);
@@ -1143,6 +1166,7 @@ mod tests {
                     .into();
                 runtime.visible = true;
                 runtime.frame = Some(Frame {
+                    variables: Default::default(),
                     scene_visit: None,
                     commit_revision: 0,
                     last_step_commit_revision: None,

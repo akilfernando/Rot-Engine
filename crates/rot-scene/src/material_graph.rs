@@ -1,9 +1,11 @@
 //! Typed authored graphs and deterministic compilation of the reachable surface.
+use crate::shader_values::is_shader_name;
 use crate::{
     validate_id, OpaqueMaterial, SceneError, MAX_SHADER_PARAMETER_NAME_BYTES,
     MAX_SURFACE_SHADER_BYTES,
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 use std::ops::Deref;
@@ -13,9 +15,24 @@ pub const MAX_MATERIAL_GRAPH_NODES: usize = 128;
 pub const MAX_MATERIAL_GRAPH_PARAMETERS: usize = 4;
 /// The Power a Fresnel node uses while its Power input is unconnected.
 pub const DEFAULT_FRESNEL_POWER: f32 = 5.0;
+/// The Scale a new Gradient Noise or Voronoi node starts with: features
+/// about an eighth of the UV square across.
+pub const DEFAULT_NOISE_SCALE: f32 = 8.0;
 
 fn default_fresnel_power() -> f32 {
     DEFAULT_FRESNEL_POWER
+}
+
+fn default_noise_scale() -> f32 {
+    DEFAULT_NOISE_SCALE
+}
+
+/// The Strength a Normal From Height node uses while its Strength input is
+/// unconnected.
+pub const DEFAULT_NORMAL_STRENGTH: f32 = 1.0;
+
+fn default_normal_strength() -> f32 {
+    DEFAULT_NORMAL_STRENGTH
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -43,6 +60,7 @@ impl Default for MaterialGraph {
                         metallic: None,
                         opacity: None,
                         vertex_offset: None,
+                        normal: None,
                     },
                 },
             ],
@@ -102,8 +120,11 @@ pub enum MaterialNodeKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parameter: Option<String>,
     },
+    /// A colour; with `parameter`, a named Color the material sets.
     Color {
         value: [f32; 3],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parameter: Option<String>,
     },
     #[serde(deserialize_with = "crate::surface::deserialize_empty_variant")]
     BaseColor,
@@ -180,6 +201,57 @@ pub enum MaterialNodeKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         weight: Option<String>,
     },
+    /// A project Shader Value by name, as `shared.name` reads it: a Float
+    /// reads a Number, a Color a Color or a Vector 3.
+    SharedValue {
+        name: String,
+        value_type: MaterialValueType,
+    },
+    /// `on` or `off` by one of the shader's switches, which each material
+    /// sets. What only the other input reads is not compiled. Nodes with one
+    /// name are one switch.
+    Switch {
+        name: String,
+        /// What a material that does not set the switch uses.
+        default: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        off: Option<String>,
+    },
+    /// Smooth noise from 0 to 1 at (U, V) times `scale`: the engine's
+    /// `gradient_noise`. An unconnected `u` or `v` reads the mesh UV.
+    GradientNoise {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        u: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        v: Option<String>,
+        #[serde(default = "default_noise_scale")]
+        scale: f32,
+    },
+    /// The distance from (U, V) times `scale` to the nearest of points
+    /// scattered one to a unit cell, at most 1: the engine's `cell_noise`.
+    /// An unconnected `u` or `v` reads the mesh UV.
+    Voronoi {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        u: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        v: Option<String>,
+        #[serde(default = "default_noise_scale")]
+        scale: f32,
+    },
+    /// A tangent-space normal, 0 to 1 per axis as Output's Normal takes
+    /// it, for the surface raised by Height: the Height chain is read again
+    /// one small step along +U and +V, and the slopes times Strength (or
+    /// `default_strength` while it is unconnected) tilt the normal.
+    NormalFromHeight {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        strength: Option<String>,
+        #[serde(default = "default_normal_strength")]
+        default_strength: f32,
+    },
     /// Reads one of the material's two shader textures. An unconnected
     /// `u` or `v` reads the mesh UV.
     SampleTexture {
@@ -201,6 +273,11 @@ pub enum MaterialNodeKind {
         roughness: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         metallic: Option<String>,
+        /// Which way the surface seems to face: a Color in tangent space,
+        /// 0 to 1 per axis as a normal map stores it, applied on top of the
+        /// material's own normal. Its chain may not use Base Color.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        normal: Option<String>,
         /// Blend materials only; other alpha modes ignore it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         opacity: Option<String>,
@@ -209,6 +286,25 @@ pub enum MaterialNodeKind {
         /// Base Color, Sample Texture or Fresnel.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         vertex_offset: Option<String>,
+    },
+    /// Inside a function file only: the value of the function's input
+    /// `name`, which takes `value_type`.
+    FunctionInput {
+        name: String,
+        value_type: MaterialValueType,
+    },
+    /// A function file's nodes placed as one node. `function` is the file's
+    /// asset ID, `inputs` connects each named input to a source node, and
+    /// `body` is a copy of the file as it was when `digest` (the SHA-256 of
+    /// its bytes) was read, so the material compiles without the project.
+    Function {
+        function: String,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        inputs: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        digest: String,
+        #[serde(default)]
+        body: Arc<MaterialFunction>,
     },
 }
 
@@ -289,9 +385,18 @@ pub enum MaterialPort {
     Opacity,
     Power,
     VertexOffset,
+    Normal,
+    Height,
+    Strength,
+    On,
+    Off,
+    /// A Function node's named input, by its index in the function.
+    Input(u8),
 }
 
 impl MaterialPort {
+    /// The port's name; a Function node's input is named by
+    /// [`MaterialNodeKind::port_label`].
     pub fn label(self) -> &'static str {
         match self {
             Self::A => "A",
@@ -308,11 +413,18 @@ impl MaterialPort {
             Self::Opacity => "Opacity",
             Self::Power => "Power",
             Self::VertexOffset => "Vertex Offset",
+            Self::Normal => "Normal",
+            Self::Height => "Height",
+            Self::Strength => "Strength",
+            Self::On => "On",
+            Self::Off => "Off",
+            Self::Input(_) => "Input",
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MaterialValueType {
     Float,
     Color,
@@ -371,21 +483,51 @@ macro_rules! input_slot {
             (Self::Output { emission, .. }, MaterialPort::Emission) => emission,
             (Self::Output { roughness, .. }, MaterialPort::Roughness) => roughness,
             (Self::Output { metallic, .. }, MaterialPort::Metallic) => metallic,
+            (Self::Output { normal, .. }, MaterialPort::Normal) => normal,
             (Self::Output { opacity, .. }, MaterialPort::Opacity) => opacity,
             (Self::Output { vertex_offset, .. }, MaterialPort::VertexOffset) => vertex_offset,
-            (Self::SampleTexture { u, .. }, MaterialPort::U) => u,
-            (Self::SampleTexture { v, .. }, MaterialPort::V) => v,
+            (
+                Self::SampleTexture { u, .. }
+                | Self::GradientNoise { u, .. }
+                | Self::Voronoi { u, .. },
+                MaterialPort::U,
+            ) => u,
+            (
+                Self::SampleTexture { v, .. }
+                | Self::GradientNoise { v, .. }
+                | Self::Voronoi { v, .. },
+                MaterialPort::V,
+            ) => v,
             (Self::Fresnel { power, .. }, MaterialPort::Power) => power,
+            (Self::Switch { on, .. }, MaterialPort::On) => on,
+            (Self::Switch { off, .. }, MaterialPort::Off) => off,
+            (Self::NormalFromHeight { height, .. }, MaterialPort::Height) => height,
+            (Self::NormalFromHeight { strength, .. }, MaterialPort::Strength) => strength,
             _ => return $missing,
         }
     };
 }
 
 impl MaterialNodeKind {
-    pub fn ports(&self) -> &'static [(MaterialPort, MaterialValueType)] {
+    /// The node's inputs in card order: a fixed list per node type, and for
+    /// a Function node its function's named inputs.
+    pub fn ports(&self) -> Cow<'static, [(MaterialPort, MaterialValueType)]> {
+        if let Self::Function { body, .. } = self {
+            return Cow::Owned(
+                body.inputs
+                    .iter()
+                    .enumerate()
+                    .map(|(index, input)| (MaterialPort::Input(index as u8), input.value_type))
+                    .collect(),
+            );
+        }
+        Cow::Borrowed(self.fixed_ports())
+    }
+
+    fn fixed_ports(&self) -> &'static [(MaterialPort, MaterialValueType)] {
         use MaterialPort::{
-            Color, Edge, Emission, Metallic, Opacity, Power, Roughness, Value, VertexOffset,
-            Weight, A, B, U, V,
+            Color, Edge, Emission, Height, Metallic, Normal, Off, On, Opacity, Power, Roughness,
+            Strength, Value, VertexOffset, Weight, A, B, U, V,
         };
         use MaterialValueType::{Color as Rgb, Float};
         match self {
@@ -406,11 +548,16 @@ impl MaterialNodeKind {
                 (Emission, Rgb),
                 (Roughness, Float),
                 (Metallic, Float),
+                (Normal, Rgb),
                 (Opacity, Float),
                 (VertexOffset, Rgb),
             ],
-            Self::SampleTexture { .. } => &[(U, Float), (V, Float)],
+            Self::SampleTexture { .. } | Self::GradientNoise { .. } | Self::Voronoi { .. } => {
+                &[(U, Float), (V, Float)]
+            }
+            Self::Switch { .. } => &[(On, Float), (Off, Float)],
             Self::Fresnel { .. } => &[(Power, Float)],
+            Self::NormalFromHeight { .. } => &[(Height, Float), (Strength, Float)],
             Self::UvU
             | Self::UvV
             | Self::WorldX
@@ -419,7 +566,21 @@ impl MaterialNodeKind {
             | Self::Time
             | Self::Float { .. }
             | Self::Color { .. }
-            | Self::BaseColor => &[],
+            | Self::BaseColor
+            | Self::SharedValue { .. }
+            | Self::FunctionInput { .. }
+            | Self::Function { .. } => &[],
+        }
+    }
+
+    /// A port's name on this node: a Function node's input by its name.
+    pub fn port_label(&self, port: MaterialPort) -> &str {
+        match (self, port) {
+            (Self::Function { body, .. }, MaterialPort::Input(index)) => body
+                .inputs
+                .get(index as usize)
+                .map_or(port.label(), |input| input.name.as_str()),
+            _ => port.label(),
         }
     }
 
@@ -431,20 +592,45 @@ impl MaterialNodeKind {
             Self::Color { .. }
             | Self::BaseColor
             | Self::Mix { .. }
+            | Self::NormalFromHeight { .. }
             | Self::SampleTexture {
                 channel: MaterialTextureChannel::Color,
                 ..
             } => Some(MaterialValueType::Color),
             Self::Output { .. } => None,
+            Self::FunctionInput { value_type, .. } | Self::SharedValue { value_type, .. } => {
+                Some(*value_type)
+            }
+            Self::Function { body, .. } => Some(body.output.value_type),
             _ => Some(MaterialValueType::Float),
         }
     }
 
     pub fn input(&self, port: MaterialPort) -> Option<&str> {
+        if let Self::Function { inputs, body, .. } = self {
+            let MaterialPort::Input(index) = port else {
+                return None;
+            };
+            let input = body.inputs.get(index as usize)?;
+            return inputs.get(&input.name).map(String::as_str);
+        }
         input_slot!(self, port, None).as_deref()
     }
 
     pub fn set_input(&mut self, port: MaterialPort, source: Option<String>) -> bool {
+        if let Self::Function { inputs, body, .. } = self {
+            let MaterialPort::Input(index) = port else {
+                return false;
+            };
+            let Some(input) = body.inputs.get(index as usize) else {
+                return false;
+            };
+            match source {
+                Some(source) => inputs.insert(input.name.clone(), source),
+                None => inputs.remove(&input.name),
+            };
+            return true;
+        }
         *input_slot!(self, port, false) = source;
         true
     }
@@ -460,6 +646,7 @@ impl MaterialNodeKind {
                 | Self::Divide { .. }
                 | Self::OneMinus { .. }
                 | Self::Clamp { .. }
+                | Self::Switch { .. }
         )
     }
 
@@ -472,20 +659,22 @@ impl MaterialNodeKind {
     }
 
     /// Whether an unconnected `port` has a default instead of being an error:
-    /// the mesh UV for Sample Texture, the material's own value for Output,
-    /// the node's Default Power for Fresnel.
+    /// the mesh UV for Sample Texture and the noise nodes, the material's own
+    /// value for Output, the node's Default Power for Fresnel.
     pub fn input_is_optional(&self, port: MaterialPort) -> bool {
         matches!(
             (self, port),
             (
-                Self::SampleTexture { .. },
+                Self::SampleTexture { .. } | Self::GradientNoise { .. } | Self::Voronoi { .. },
                 MaterialPort::U | MaterialPort::V
             ) | (Self::Fresnel { .. }, MaterialPort::Power)
+                | (Self::NormalFromHeight { .. }, MaterialPort::Strength)
                 | (
                     Self::Output { .. },
                     MaterialPort::Emission
                         | MaterialPort::Roughness
                         | MaterialPort::Metallic
+                        | MaterialPort::Normal
                         | MaterialPort::Opacity
                         | MaterialPort::VertexOffset
                 )
@@ -497,6 +686,8 @@ impl MaterialNodeKind {
 pub struct MaterialGraphError {
     pub node: Option<String>,
     pub port: Option<MaterialPort>,
+    /// The input's name when `port` is a Function node's named input.
+    pub input: Option<String>,
     pub message: String,
 }
 
@@ -505,6 +696,7 @@ impl MaterialGraphError {
         Self {
             node: node.map(str::to_owned),
             port,
+            input: None,
             message: message.into(),
         }
     }
@@ -514,7 +706,9 @@ impl fmt::Display for MaterialGraphError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(node) = &self.node {
             write!(formatter, "Node {node:?}")?;
-            if let Some(port) = self.port {
+            if let Some(input) = &self.input {
+                write!(formatter, " / {input}")?;
+            } else if let Some(port) = self.port {
                 write!(formatter, " / {}", port.label())?;
             }
             write!(formatter, ": ")?;
@@ -538,7 +732,7 @@ pub struct PublishedMaterialGraph {
     #[serde(skip)]
     source: Arc<str>,
     #[serde(skip)]
-    defaults: BTreeMap<String, f32>,
+    defaults: BTreeMap<String, GraphParameter>,
     #[serde(skip)]
     textures: [bool; crate::MAX_SHADER_TEXTURES],
 }
@@ -557,11 +751,12 @@ impl PublishedMaterialGraph {
         &self.source
     }
 
-    /// Exposed Float names and defaults in the emitted shader's parameter order.
-    pub fn scalar_parameters(&self) -> impl Iterator<Item = (&str, f32)> + '_ {
+    /// Exposed names, types and defaults in the emitted shader's parameter
+    /// order: one uniform slot each, by name.
+    pub fn parameters(&self) -> impl Iterator<Item = (&str, GraphParameter)> + '_ {
         self.defaults
             .iter()
-            .map(|(name, &value)| (name.as_str(), value))
+            .map(|(name, &parameter)| (name.as_str(), parameter))
     }
 }
 
@@ -573,9 +768,28 @@ impl Deref for PublishedMaterialGraph {
     }
 }
 
+/// One exposed graph parameter: a Float or a Color, and the value its node
+/// holds, used while the material sets none.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GraphParameter {
+    pub value_type: MaterialValueType,
+    /// The node's value, zero-padded to the four numbers a material stores.
+    pub default: [f32; 4],
+}
+
+impl GraphParameter {
+    /// How many of the stored numbers the shader reads: 1 or 3.
+    pub fn lanes(self) -> usize {
+        match self.value_type {
+            MaterialValueType::Float => 1,
+            MaterialValueType::Color => 3,
+        }
+    }
+}
+
 struct CompiledGraph {
     source: String,
-    defaults: BTreeMap<String, f32>,
+    defaults: BTreeMap<String, GraphParameter>,
     textures: [bool; crate::MAX_SHADER_TEXTURES],
 }
 
@@ -592,7 +806,24 @@ impl MaterialGraph {
         self.compile().map(|compiled| compiled.source)
     }
 
+    /// Compile the graph; a graph with Function nodes compiles as its
+    /// [expansion](Self::expanded), with errors naming the authored nodes.
     fn compile(&self) -> Result<CompiledGraph, MaterialGraphError> {
+        if !self.has_functions() {
+            return self.compile_nodes();
+        }
+        let expanded = self.expanded()?;
+        expanded.check_wires()?;
+        expanded
+            .graph
+            .compile_nodes()
+            .map_err(|error| match error.message.as_str() {
+                TOO_MUCH_WGSL => expanded.too_much_wgsl(),
+                _ => expanded.authored_error(error),
+            })
+    }
+
+    fn compile_nodes(&self) -> Result<CompiledGraph, MaterialGraphError> {
         if self.nodes.len() > MAX_MATERIAL_GRAPH_NODES {
             return Err(MaterialGraphError::new(
                 None,
@@ -627,6 +858,7 @@ impl MaterialGraph {
             }
         }
         let output = output.ok_or_else(|| MaterialGraphError::new(None, None, "Add an Output."))?;
+        self.check_heights(&by_id, &vec![true; self.nodes.len()])?;
         let types = self.resolve_types(&by_id);
         let links = &Links {
             by_id: &by_id,
@@ -648,6 +880,9 @@ impl MaterialGraph {
             self.visit_input(output, port, links, &mut chain_marks, Some(&mut order))?;
             if port == MaterialPort::VertexOffset {
                 vertex_chain_allowed(&self.nodes, &order)?;
+            }
+            if port == MaterialPort::Normal {
+                normal_chain_allowed(&self.nodes, &order)?;
             }
             order.push(output);
             for &index in &order {
@@ -762,7 +997,7 @@ impl MaterialGraph {
         mut order: Option<&mut Vec<usize>>,
     ) -> Result<(), MaterialGraphError> {
         marks[index] = Visit::Visiting;
-        for &(port, _) in self.nodes[index].kind.ports() {
+        for &(port, _) in self.nodes[index].kind.ports().iter() {
             self.visit_input(index, port, links, marks, order.as_deref_mut())?;
         }
         marks[index] = Visit::Finished;
@@ -818,6 +1053,7 @@ impl MaterialGraph {
 
     fn emit(&self, links: &Links, chains: &[Chain]) -> Result<CompiledGraph, MaterialGraphError> {
         let mut defaults = BTreeMap::new();
+        let mut switches: BTreeMap<&str, bool> = BTreeMap::new();
         let mut textures = [false; crate::MAX_SHADER_TEXTURES];
         let mut seen = vec![false; self.nodes.len()];
         for &index in chains.iter().flat_map(|chain| &chain.order) {
@@ -828,26 +1064,68 @@ impl MaterialGraph {
             if let MaterialNodeKind::SampleTexture { slot, .. } = &node.kind {
                 textures[slot.index()] = true;
             }
-            if let MaterialNodeKind::Float {
-                value,
-                parameter: Some(name),
-            } = &node.kind
-            {
+            if let MaterialNodeKind::Switch { name, default, .. } = &node.kind {
                 let error = |message| MaterialGraphError::new(Some(&node.id), None, message);
-                if defaults.insert(name.to_owned(), *value).is_some() {
-                    return Err(error(format!("Parameter {name:?} is already exposed by another node. Use one Float with multiple connections.")));
+                if switches
+                    .insert(name, *default)
+                    .is_some_and(|other| other != *default)
+                {
+                    return Err(error(format!(
+                        "Switch {name:?} is on by default in one node and off in another. Give both the same default."
+                    )));
+                }
+                if switches.len() > crate::MAX_SHADER_SWITCHES {
+                    return Err(error(format!(
+                        "Use at most {} switches; {name:?} would be one more.",
+                        crate::MAX_SHADER_SWITCHES
+                    )));
+                }
+            }
+            let exposed = match &node.kind {
+                MaterialNodeKind::Float {
+                    value,
+                    parameter: Some(name),
+                } => Some((name, MaterialValueType::Float, [*value, 0.0, 0.0, 0.0])),
+                MaterialNodeKind::Color {
+                    value: [r, g, b],
+                    parameter: Some(name),
+                } => Some((name, MaterialValueType::Color, [*r, *g, *b, 0.0])),
+                _ => None,
+            };
+            if let Some((name, value_type, default)) = exposed {
+                let error = |message| MaterialGraphError::new(Some(&node.id), None, message);
+                let parameter = GraphParameter {
+                    value_type,
+                    default,
+                };
+                if defaults.insert(name.to_owned(), parameter).is_some() {
+                    return Err(error(format!("Parameter {name:?} is already exposed by another node. Use one {} with multiple connections.", value_type.label())));
                 }
                 if defaults.len() > MAX_MATERIAL_GRAPH_PARAMETERS {
                     return Err(error(format!(
-                        "Expose at most {MAX_MATERIAL_GRAPH_PARAMETERS} Float parameters."
+                        "Expose at most {MAX_MATERIAL_GRAPH_PARAMETERS} parameters; {name:?} would be one more."
                     )));
                 }
             }
         }
 
+        if let Some(node) = self.nodes.iter().find(|node| {
+            matches!(&node.kind, MaterialNodeKind::Switch { name, .. }
+                if switches.contains_key(name.as_str()) && defaults.contains_key(name))
+        }) {
+            return Err(MaterialGraphError::new(
+                Some(&node.id),
+                None,
+                "A parameter already has this switch's name. Rename one of them.",
+            ));
+        }
+
         // Every function takes the same parameters and `surface` comes
         // first, so the uniform lanes follow the parameters' sorted names.
         let mut source = String::new();
+        for (name, default) in &switches {
+            writeln!(source, "override {name}: bool = {default};").unwrap();
+        }
         let mut ordinal = vec![0; self.nodes.len()];
         for chain in chains {
             let output = *chain.order.last().expect("a chain ends at its Output");
@@ -858,16 +1136,30 @@ impl MaterialGraph {
                 chain.function
             )
             .expect("writing to String is infallible");
-            for name in defaults.keys() {
-                write!(source, ", {name}: f32").unwrap();
+            for (name, parameter) in &defaults {
+                write!(source, ", {name}: {}", parameter.value_type.wgsl()).unwrap();
             }
             writeln!(source, ") -> {result} {{").unwrap();
             for (number, &index) in chain.order.iter().enumerate() {
                 ordinal[index] = number;
             }
-            for (number, &index) in chain.order.iter().enumerate() {
-                self.emit_node(&mut source, links, &ordinal, number, index, chain.port);
-            }
+            let naming = Naming {
+                ordinal: &ordinal,
+                order: &chain.order,
+                suffix: "",
+                moved: &[],
+                uv: "uv",
+                world: "world",
+            };
+            let blocks = self.blocks(links.by_id, &chain.order);
+            self.emit_block(
+                &mut source,
+                links,
+                &naming,
+                &chain.order,
+                (&blocks, &[]),
+                chain.port,
+            );
             writeln!(
                 source,
                 "    return graph_node_{};\n}}",
@@ -876,7 +1168,7 @@ impl MaterialGraph {
             .unwrap();
         }
         if source.len() > MAX_SURFACE_SHADER_BYTES {
-            return Err(MaterialGraphError::new(None, None, "The connected graph produces more than 8 KiB of WGSL. Simplify the connections feeding the Output."));
+            return Err(MaterialGraphError::new(None, None, TOO_MUCH_WGSL));
         }
         Ok(CompiledGraph {
             source,
@@ -885,26 +1177,135 @@ impl MaterialGraph {
         })
     }
 
+    /// Which side of which Switch each node of `order` is written in, from
+    /// the outermost: the innermost place every node that reads it can see.
+    /// `order` lists sources first and ends with the node that is read.
+    fn blocks(&self, by_id: &BTreeMap<&str, usize>, order: &[usize]) -> BTreeMap<usize, Block> {
+        let mut blocks: BTreeMap<usize, Block> = BTreeMap::new();
+        if !order
+            .iter()
+            .any(|&at| matches!(self.nodes[at].kind, MaterialNodeKind::Switch { .. }))
+        {
+            return blocks;
+        }
+        let place = |blocks: &mut BTreeMap<usize, Block>, source: usize, from: Block| {
+            blocks
+                .entry(source)
+                .and_modify(|block| {
+                    let shared = block.iter().zip(&from).take_while(|(a, b)| a == b);
+                    block.truncate(shared.count());
+                })
+                .or_insert(from);
+        };
+        for &index in order.iter().rev() {
+            // Every node that reads this one has placed it by now.
+            let block = blocks.entry(index).or_default().clone();
+            let kind = &self.nodes[index].kind;
+            for &(port, _) in kind.ports().iter() {
+                let Some(&source) = kind.input(port).and_then(|id| by_id.get(id)) else {
+                    continue;
+                };
+                let mut from = block.clone();
+                if matches!(kind, MaterialNodeKind::Switch { .. }) {
+                    from.push((index, port == MaterialPort::On));
+                }
+                place(&mut blocks, source, from);
+            }
+            // The copies a Normal From Height makes read the nodes that do
+            // not change with the point from outside any Switch among them.
+            if matches!(kind, MaterialNodeKind::NormalFromHeight { .. }) {
+                let reads = self.height_reads(by_id, index).unwrap_or_default();
+                let stepped = match reads.is_empty() {
+                    true => Vec::new(),
+                    false => self.stepped_nodes(by_id, &reads, order),
+                };
+                for &moved in &stepped {
+                    let kind = &self.nodes[moved].kind;
+                    for &(port, _) in kind.ports().iter() {
+                        let source = kind.input(port).and_then(|id| by_id.get(id));
+                        if let Some(&source) = source.filter(|at| !stepped.contains(at)) {
+                            place(&mut blocks, source, block.clone());
+                        }
+                    }
+                }
+            }
+        }
+        blocks
+    }
+
+    /// The nodes of `order` that belong in `block`, each Switch with the
+    /// nodes of its two sides inside it.
+    fn emit_block(
+        &self,
+        source: &mut String,
+        links: &Links,
+        naming: &Naming,
+        order: &[usize],
+        (blocks, block): (&BTreeMap<usize, Block>, &[(usize, bool)]),
+        output: MaterialPort,
+    ) {
+        for &index in order {
+            if blocks.get(&index).map_or(&[][..], Vec::as_slice) != block {
+                continue;
+            }
+            let kind = &self.nodes[index].kind;
+            let MaterialNodeKind::Switch { name, .. } = kind else {
+                let number = naming.ordinal[index];
+                self.emit_node(source, links, naming, number, index, output);
+                continue;
+            };
+            let result = format!("graph_node_{}{}", naming.ordinal[index], naming.suffix);
+            let ty = links.types[index].unwrap_or(MaterialValueType::Float);
+            writeln!(source, "    var {result}: {};", ty.wgsl()).unwrap();
+            for (on, open) in [
+                (true, format!("    if {name} {{")),
+                (false, "    } else {".into()),
+            ] {
+                writeln!(source, "{open}").unwrap();
+                let mut inner = block.to_vec();
+                inner.push((index, on));
+                self.emit_block(source, links, naming, order, (blocks, &inner), output);
+                let port = if on {
+                    MaterialPort::On
+                } else {
+                    MaterialPort::Off
+                };
+                let id = kind.input(port).expect("validated required input");
+                writeln!(source, "    {result} = {};", naming.of(links.by_id[id])).unwrap();
+            }
+            source.push_str("    }\n");
+        }
+    }
+
     /// One `let` for node `index`, numbered `number` in a function that
-    /// returns the Output's `output` input.
+    /// returns the Output's `output` input, reading what `naming` names.
     fn emit_node(
         &self,
         source: &mut String,
         links: &Links,
-        ordinal: &[usize],
+        naming: &Naming,
         number: usize,
         index: usize,
         output: MaterialPort,
     ) {
         let node = &self.nodes[index];
         let by_id = links.by_id;
-        let input = |port| ordinal[by_id[node.kind.input(port).expect("validated required input")]];
-        let coordinate = |port, mesh: &str| {
-            node.kind.input(port).map_or_else(
-                || mesh.to_owned(),
-                |source| format!("graph_node_{}", ordinal[by_id[source]]),
-            )
+        if let MaterialNodeKind::NormalFromHeight {
+            default_strength, ..
+        } = &node.kind
+        {
+            self.emit_normal_from_height(source, links, naming, number, index, *default_strength);
+            return;
+        }
+        let input =
+            |port| naming.of(by_id[node.kind.input(port).expect("validated required input")]);
+        let coordinate = |port, mesh: String| {
+            node.kind
+                .input(port)
+                .map_or(mesh, |source| naming.of(by_id[source]))
         };
+        let (uv, world) = (naming.uv, naming.world);
+        let name = format!("graph_node_{number}{}", naming.suffix);
         let kind = links.types[index].unwrap_or_else(|| node.kind.input_type(output));
         // A Float literal, or for a Color node every channel set to it.
         let splat = |value: f32| match kind {
@@ -916,31 +1317,43 @@ impl MaterialGraph {
             // reversed edges on some drivers.
             writeln!(
                 source,
-                "    let graph_node_{number}_t: f32 = clamp((graph_node_{} - ({edge0:?})) / ({:?}), 0.0, 1.0);",
+                "    let {name}_t: f32 = clamp(({} - ({edge0:?})) / ({:?}), 0.0, 1.0);",
                 input(Value),
                 edge1 - edge0
             )
             .unwrap();
         }
-        write!(source, "    let graph_node_{number}: {} = ", kind.wgsl()).unwrap();
+        write!(source, "    let {name}: {} = ", kind.wgsl()).unwrap();
         use MaterialPort::{Edge, Power, Value, Weight, A, B, U, V};
+        // (U, V) for a node that reads the mesh UV where they are unconnected.
+        let at = |u: &Option<String>, v: &Option<String>| {
+            if u.is_none() && v.is_none() {
+                uv.to_owned()
+            } else {
+                format!(
+                    "vec2<f32>({}, {})",
+                    coordinate(U, format!("{uv}.x")),
+                    coordinate(V, format!("{uv}.y"))
+                )
+            }
+        };
         match &node.kind {
             // The engine's fresnel(world, power); a power at or below 0
             // from a wire counts as 0.001 there.
             MaterialNodeKind::Fresnel { default_power, .. } => {
-                let power = node.kind.input(Power).map_or_else(
-                    || format!("{default_power:?}"),
-                    |source| format!("graph_node_{}", ordinal[by_id[source]]),
-                );
+                let power = node
+                    .kind
+                    .input(Power)
+                    .map_or_else(|| format!("{default_power:?}"), |_| input(Power));
                 write!(source, "fresnel(world, {power})").unwrap();
             }
-            MaterialNodeKind::UvU => source.push_str("uv.x"),
-            MaterialNodeKind::UvV => source.push_str("uv.y"),
-            MaterialNodeKind::WorldX => source.push_str("world.x"),
-            MaterialNodeKind::WorldY => source.push_str("world.y"),
-            MaterialNodeKind::WorldZ => source.push_str("world.z"),
+            MaterialNodeKind::UvU => write!(source, "{uv}.x").unwrap(),
+            MaterialNodeKind::UvV => write!(source, "{uv}.y").unwrap(),
+            MaterialNodeKind::WorldX => write!(source, "{world}.x").unwrap(),
+            MaterialNodeKind::WorldY => write!(source, "{world}.y").unwrap(),
+            MaterialNodeKind::WorldZ => write!(source, "{world}.z").unwrap(),
             MaterialNodeKind::Subtract { .. } => {
-                write!(source, "graph_node_{} - graph_node_{}", input(A), input(B)).unwrap();
+                write!(source, "{} - {}", input(A), input(B)).unwrap();
             }
             MaterialNodeKind::Divide { .. } => {
                 // Never divides by 0, even when a compiler folds a constant B.
@@ -948,28 +1361,23 @@ impl MaterialGraph {
                 let (a, b) = (input(A), input(B));
                 write!(
                     source,
-                    "select(graph_node_{a} / select(graph_node_{b}, {one}, graph_node_{b} == {zero}), {zero}, graph_node_{b} == {zero})"
+                    "select({a} / select({b}, {one}, {b} == {zero}), {zero}, {b} == {zero})"
                 )
                 .unwrap();
             }
             MaterialNodeKind::OneMinus { .. } => {
-                write!(source, "{} - graph_node_{}", splat(1.0), input(Value)).unwrap();
+                write!(source, "{} - {}", splat(1.0), input(Value)).unwrap();
             }
             MaterialNodeKind::Sine { .. } => {
-                write!(source, "sin(graph_node_{} * 6.2831855)", input(Value)).unwrap();
+                write!(source, "sin({} * 6.2831855)", input(Value)).unwrap();
             }
             MaterialNodeKind::Power { exponent, .. } => {
-                write!(
-                    source,
-                    "pow(max(graph_node_{}, 0.0), {exponent:?})",
-                    input(Value)
-                )
-                .unwrap();
+                write!(source, "pow(max({}, 0.0), {exponent:?})", input(Value)).unwrap();
             }
             MaterialNodeKind::Clamp { min, max, .. } => {
                 write!(
                     source,
-                    "clamp(graph_node_{}, {}, {})",
+                    "clamp({}, {}, {})",
                     input(Value),
                     splat(*min),
                     splat(*max)
@@ -977,11 +1385,7 @@ impl MaterialGraph {
                 .unwrap();
             }
             MaterialNodeKind::Smoothstep { .. } => {
-                write!(
-                    source,
-                    "graph_node_{number}_t * graph_node_{number}_t * (3.0 - 2.0 * graph_node_{number}_t)"
-                )
-                .unwrap();
+                write!(source, "{name}_t * {name}_t * (3.0 - 2.0 * {name}_t)").unwrap();
             }
             MaterialNodeKind::SampleTexture {
                 slot,
@@ -990,18 +1394,22 @@ impl MaterialGraph {
                 v,
             } => {
                 let function = crate::SHADER_TEXTURE_NAMES[slot.index()];
-                let at = if u.is_none() && v.is_none() {
-                    "uv".to_owned()
+                write!(source, "{function}({}).{}", at(u, v), channel.swizzle()).unwrap();
+            }
+            // The engine's noise at (U, V) times Scale.
+            MaterialNodeKind::GradientNoise { u, v, scale }
+            | MaterialNodeKind::Voronoi { u, v, scale } => {
+                let function = if matches!(node.kind, MaterialNodeKind::Voronoi { .. }) {
+                    "cell_noise"
                 } else {
-                    format!(
-                        "vec2<f32>({}, {})",
-                        coordinate(U, "uv.x"),
-                        coordinate(V, "uv.y")
-                    )
+                    "gradient_noise"
                 };
-                write!(source, "{function}({at}).{}", channel.swizzle()).unwrap();
+                write!(source, "{function}({} * {scale:?})", at(u, v)).unwrap();
             }
             MaterialNodeKind::Time => source.push_str("time"),
+            MaterialNodeKind::SharedValue { name, .. } => {
+                write!(source, "shared.{name}").unwrap();
+            }
             // Each function's own base: the material's colour, emission,
             // roughness, metallic or coverage. Only Colour inputs reach it.
             MaterialNodeKind::BaseColor => source.push_str("base"),
@@ -1012,51 +1420,301 @@ impl MaterialGraph {
                     write!(source, "{value:?}").unwrap();
                 }
             }
-            MaterialNodeKind::Color { value: [r, g, b] } => {
+            MaterialNodeKind::Color {
+                parameter: Some(parameter),
+                ..
+            } => source.push_str(parameter),
+            MaterialNodeKind::Color {
+                value: [r, g, b], ..
+            } => {
                 write!(source, "vec3<f32>({r:?}, {g:?}, {b:?})").unwrap();
             }
             MaterialNodeKind::Add { .. } => {
-                write!(source, "graph_node_{} + graph_node_{}", input(A), input(B)).unwrap();
+                write!(source, "{} + {}", input(A), input(B)).unwrap();
             }
             MaterialNodeKind::Multiply { .. } => {
-                write!(source, "graph_node_{} * graph_node_{}", input(A), input(B)).unwrap();
+                write!(source, "{} * {}", input(A), input(B)).unwrap();
             }
             MaterialNodeKind::Fract { .. } => {
-                write!(source, "fract(graph_node_{})", input(Value)).unwrap();
+                write!(source, "fract({})", input(Value)).unwrap();
             }
             MaterialNodeKind::Step { .. } => {
-                write!(
-                    source,
-                    "step(graph_node_{}, graph_node_{})",
-                    input(Edge),
-                    input(Value)
-                )
-                .unwrap();
+                write!(source, "step({}, {})", input(Edge), input(Value)).unwrap();
             }
             MaterialNodeKind::Mix { .. } => {
+                write!(source, "mix({}, {}, {})", input(A), input(B), input(Weight)).unwrap();
+            }
+            // A Normal is stored 0 to 1 per axis, as a normal map is; the
+            // engine turns it into world space around the material's normal.
+            MaterialNodeKind::Output { .. } if output == MaterialPort::Normal => {
                 write!(
                     source,
-                    "mix(graph_node_{}, graph_node_{}, graph_node_{})",
-                    input(A),
-                    input(B),
-                    input(Weight)
+                    "tangent_to_world(base, {} * 2.0 - vec3<f32>(1.0))",
+                    input(output)
                 )
                 .unwrap();
             }
             MaterialNodeKind::Output { .. } => {
-                write!(source, "graph_node_{}", input(output)).unwrap();
+                write!(source, "{}", input(output)).unwrap();
+            }
+            MaterialNodeKind::NormalFromHeight { .. } => unreachable!("emitted above"),
+            MaterialNodeKind::Switch { .. } => unreachable!("emitted by emit_block"),
+            MaterialNodeKind::FunctionInput { .. } | MaterialNodeKind::Function { .. } => {
+                unreachable!("functions are expanded before emission")
             }
         }
         source.push_str(";\n");
     }
+
+    /// Normal From Height node `index`, numbered `number`: the nodes its
+    /// Height reads that change with the point are emitted again one
+    /// [`HEIGHT_STEP`] along +U and along +V, at the UV moved that far and
+    /// the world point moved that many metres along the surface by
+    /// `surface_point`, and the slopes between the three Heights give the
+    /// tangent-space normal, 0 to 1 per axis. No screen derivatives are
+    /// used, so it runs after a discard or an early return.
+    fn emit_normal_from_height(
+        &self,
+        source: &mut String,
+        links: &Links,
+        naming: &Naming,
+        number: usize,
+        index: usize,
+        default_strength: f32,
+    ) {
+        let node = &self.nodes[index];
+        let by_id = links.by_id;
+        let reads = self
+            .height_reads(by_id, index)
+            .expect("checked when the chain was built");
+        let stepped = self.stepped_nodes(by_id, &reads, naming.order);
+        let mut moved = vec![false; self.nodes.len()];
+        for &at in &stepped {
+            moved[at] = true;
+        }
+        let height = by_id[node
+            .kind
+            .input(MaterialPort::Height)
+            .expect("validated required input")];
+        let blocks = self.blocks(by_id, &stepped);
+        let mut ends = Vec::with_capacity(2);
+        for (axis, offset) in [
+            ("u", format!("vec2<f32>({HEIGHT_STEP:?}, 0.0)")),
+            ("v", format!("vec2<f32>(0.0, {HEIGHT_STEP:?})")),
+        ] {
+            let suffix = format!("_{axis}{number}");
+            let uv = format!("graph_node_{number}_{axis}_uv");
+            let world = format!("graph_node_{number}_{axis}_world");
+            if stepped
+                .iter()
+                .any(|&at| reads_point_uv(&self.nodes[at].kind))
+            {
+                writeln!(source, "    let {uv}: vec2<f32> = uv + {offset};").unwrap();
+            }
+            if stepped
+                .iter()
+                .any(|&at| reads_point_world(&self.nodes[at].kind))
+            {
+                writeln!(
+                    source,
+                    "    let {world}: vec3<f32> = surface_point(world, {offset});"
+                )
+                .unwrap();
+            }
+            let copy = Naming {
+                ordinal: naming.ordinal,
+                order: naming.order,
+                suffix: &suffix,
+                moved: &moved,
+                uv: &uv,
+                world: &world,
+            };
+            self.emit_block(
+                source,
+                links,
+                &copy,
+                &stepped,
+                (&blocks, &[]),
+                MaterialPort::Height,
+            );
+            ends.push(copy.of(height));
+        }
+        let point = naming.of(height);
+        let strength = node.kind.input(MaterialPort::Strength).map_or_else(
+            || format!("{default_strength:?}"),
+            |source| naming.of(by_id[source]),
+        );
+        let steps = 1.0 / HEIGHT_STEP;
+        writeln!(
+            source,
+            "    let graph_node_{number}{}: vec3<f32> = normalize(vec3<f32>(({point} - {}) * {strength} * {steps:?}, ({} - {point}) * {strength} * {steps:?}, 1.0)) * 0.5 + vec3<f32>(0.5);",
+            naming.suffix, ends[0], ends[1]
+        )
+        .unwrap();
+    }
+
+    /// The nodes `from` and every node they read, by graph index, without
+    /// `skip`: found by following wires, whatever their types, so a cycle
+    /// or a wrong type does not stop it.
+    fn upstream(
+        &self,
+        by_id: &BTreeMap<&str, usize>,
+        from: impl IntoIterator<Item = usize>,
+        skip: Option<usize>,
+    ) -> Vec<bool> {
+        let mut reads = vec![false; self.nodes.len()];
+        let mut pending: Vec<usize> = from.into_iter().collect();
+        while let Some(at) = pending.pop() {
+            if Some(at) == skip || std::mem::replace(&mut reads[at], true) {
+                continue;
+            }
+            let kind = &self.nodes[at].kind;
+            pending.extend(
+                kind.ports()
+                    .iter()
+                    .filter_map(|&(port, _)| by_id.get(kind.input(port)?).copied()),
+            );
+        }
+        reads
+    }
+
+    /// The nodes Normal From Height node `index` reads through its Height,
+    /// by graph index; refused when one of them is another Normal From
+    /// Height, whose stepped copies would need copies of their own.
+    fn height_reads(
+        &self,
+        by_id: &BTreeMap<&str, usize>,
+        index: usize,
+    ) -> Result<Vec<bool>, MaterialGraphError> {
+        let node = &self.nodes[index];
+        let height = node
+            .kind
+            .input(MaterialPort::Height)
+            .and_then(|id| by_id.get(id))
+            .copied();
+        let reads = self.upstream(by_id, height, Some(index));
+        if let Some(inner) = (0..self.nodes.len()).find(|&at| {
+            reads[at]
+                && matches!(
+                    self.nodes[at].kind,
+                    MaterialNodeKind::NormalFromHeight { .. }
+                )
+        }) {
+            return Err(MaterialGraphError::new(
+                Some(&node.id),
+                Some(MaterialPort::Height),
+                format!(
+                    "Height cannot use another Normal From Height ({:?}).",
+                    self.nodes[inner].id
+                ),
+            ));
+        }
+        Ok(reads)
+    }
+
+    /// Refuse a Normal From Height among `reads` whose Height uses another,
+    /// before types are checked: no wire makes that work.
+    fn check_heights(
+        &self,
+        by_id: &BTreeMap<&str, usize>,
+        reads: &[bool],
+    ) -> Result<(), MaterialGraphError> {
+        for (index, node) in self.nodes.iter().enumerate() {
+            if reads[index] && matches!(node.kind, MaterialNodeKind::NormalFromHeight { .. }) {
+                self.height_reads(by_id, index)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Of the nodes in `reads`, those that change with the point, in
+    /// `order`: each reads the mesh UV or World itself or reads one that
+    /// does. Fresnel, Time and constants keep their value at the point.
+    fn stepped_nodes(
+        &self,
+        by_id: &BTreeMap<&str, usize>,
+        reads: &[bool],
+        order: &[usize],
+    ) -> Vec<usize> {
+        let mut moves = vec![false; self.nodes.len()];
+        let mut stepped = Vec::new();
+        for &at in order {
+            if !reads[at] {
+                continue;
+            }
+            let kind = &self.nodes[at].kind;
+            let wired = kind.ports().iter().any(|&(port, _)| {
+                kind.input(port)
+                    .and_then(|id| by_id.get(id))
+                    .is_some_and(|&source| moves[source])
+            });
+            if wired || reads_point_uv(kind) || reads_point_world(kind) {
+                moves[at] = true;
+                stepped.push(at);
+            }
+        }
+        stepped
+    }
 }
 
+/// How far Normal From Height steps along U and V to read its Height again:
+/// in UV units for what reads the UV, and in metres along the surface for
+/// what reads World.
+pub const HEIGHT_STEP: f32 = 1.0 / 1024.0;
+
+/// Whether a node reads the mesh UV itself: a UV node, or one whose U or V
+/// is unconnected.
+fn reads_point_uv(kind: &MaterialNodeKind) -> bool {
+    match kind {
+        MaterialNodeKind::UvU | MaterialNodeKind::UvV => true,
+        MaterialNodeKind::SampleTexture { u, v, .. }
+        | MaterialNodeKind::GradientNoise { u, v, .. }
+        | MaterialNodeKind::Voronoi { u, v, .. } => u.is_none() || v.is_none(),
+        _ => false,
+    }
+}
+
+fn reads_point_world(kind: &MaterialNodeKind) -> bool {
+    matches!(
+        kind,
+        MaterialNodeKind::WorldX | MaterialNodeKind::WorldY | MaterialNodeKind::WorldZ
+    )
+}
+
+/// How `emit_node` names what a node reads: the values at the point, or a
+/// Normal From Height's copies read one step away.
+struct Naming<'a> {
+    /// Each node's number in the function being emitted.
+    ordinal: &'a [usize],
+    /// The function's nodes in emission order.
+    order: &'a [usize],
+    /// Added to the name of each node in `moved`: `_u7` for the copies read
+    /// one step along +U for node 7. Empty at the point.
+    suffix: &'a str,
+    moved: &'a [bool],
+    uv: &'a str,
+    world: &'a str,
+}
+
+impl Naming<'_> {
+    fn of(&self, index: usize) -> String {
+        if self.moved.get(index).copied().unwrap_or(false) {
+            format!("graph_node_{}{}", self.ordinal[index], self.suffix)
+        } else {
+            format!("graph_node_{}", self.ordinal[index])
+        }
+    }
+}
+
+pub(crate) const TOO_MUCH_WGSL: &str = "The connected graph produces more than 8 KiB of WGSL. Simplify the connections feeding the Output.";
+
 /// The Output node's inputs and the material function each one emits.
-const OUTPUT_FUNCTIONS: [(MaterialPort, &str); 6] = [
+const OUTPUT_FUNCTIONS: [(MaterialPort, &str); 7] = [
     (MaterialPort::Color, "surface"),
     (MaterialPort::Emission, "emission"),
     (MaterialPort::Roughness, "roughness"),
     (MaterialPort::Metallic, "metallic"),
+    (MaterialPort::Normal, "normal"),
     (MaterialPort::Opacity, "alpha"),
     (MaterialPort::VertexOffset, "vertex_offset"),
 ];
@@ -1071,7 +1729,20 @@ fn settings_error(kind: &MaterialNodeKind) -> Option<&'static str> {
             parameter: Some(name),
             ..
         } if !valid_parameter(name) => "Choose a valid WGSL identifier for the Float parameter.",
-        MaterialNodeKind::Color { value } if !value.iter().all(|value| value.is_finite()) => {
+        MaterialNodeKind::Color {
+            parameter: Some(name),
+            ..
+        } if !valid_parameter(name) => "Choose a valid WGSL identifier for the Color parameter.",
+        MaterialNodeKind::SharedValue { name, .. } if name.is_empty() => {
+            "Choose a Shader Value of the project."
+        }
+        MaterialNodeKind::SharedValue { name, .. } if !is_shader_name(name) => {
+            "Choose a Shader Value's name: letters, digits and _."
+        }
+        MaterialNodeKind::Switch { name, .. } if !is_shader_name(name) => {
+            "Name the switch with letters, digits and _, not a shader word."
+        }
+        MaterialNodeKind::Color { value, .. } if !value.iter().all(|value| value.is_finite()) => {
             "Color channels must be finite."
         }
         MaterialNodeKind::Power { exponent, .. } if !(exponent.is_finite() && *exponent > 0.0) => {
@@ -1082,6 +1753,14 @@ fn settings_error(kind: &MaterialNodeKind) -> Option<&'static str> {
         {
             "Default Power must be a finite number above 0."
         }
+        MaterialNodeKind::GradientNoise { scale, .. } | MaterialNodeKind::Voronoi { scale, .. }
+            if !scale.is_finite() =>
+        {
+            "Scale must be finite."
+        }
+        MaterialNodeKind::NormalFromHeight {
+            default_strength, ..
+        } if !default_strength.is_finite() => "Default Strength must be finite.",
         MaterialNodeKind::Clamp { min, max, .. } if !(min.is_finite() && max.is_finite()) => {
             "Min and Max must be finite."
         }
@@ -1105,6 +1784,7 @@ fn vertex_chain_allowed(nodes: &[MaterialNode], order: &[usize]) -> Result<(), M
             MaterialNodeKind::BaseColor => "Base Color",
             MaterialNodeKind::SampleTexture { .. } => "Sample Texture",
             MaterialNodeKind::Fresnel { .. } => "Fresnel",
+            MaterialNodeKind::NormalFromHeight { .. } => "Normal From Height",
             _ => continue,
         };
         return Err(MaterialGraphError::new(
@@ -1118,12 +1798,32 @@ fn vertex_chain_allowed(nodes: &[MaterialNode], order: &[usize]) -> Result<(), M
     Ok(())
 }
 
+/// Refuse Base Color in the Normal chain: the `normal` function's `base` is
+/// the surface's normal, not a colour.
+fn normal_chain_allowed(nodes: &[MaterialNode], order: &[usize]) -> Result<(), MaterialGraphError> {
+    match order
+        .iter()
+        .find(|&&index| matches!(nodes[index].kind, MaterialNodeKind::BaseColor))
+    {
+        Some(&index) => Err(MaterialGraphError::new(
+            Some(&nodes[index].id),
+            None,
+            "Normal cannot use a Base Color node: there it reads the surface's normal.",
+        )),
+        None => Ok(()),
+    }
+}
+
 /// How a validated graph's inputs connect: node indexes by ID and each
 /// node's output type with generic nodes resolved.
 struct Links<'a> {
     by_id: &'a BTreeMap<&'a str, usize>,
     types: &'a [Option<MaterialValueType>],
 }
+
+/// The Switch sides a node is written inside, from the outermost: each
+/// Switch by graph index, and whether it is its On side.
+type Block = Vec<(usize, bool)>;
 
 /// The nodes one connected Output input depends on, in emission order,
 /// ending with the Output node.
@@ -1198,7 +1898,7 @@ impl OpaqueMaterial {
                 .any(|name| !self.shader_parameters.contains_key(name))
             {
                 return Err(SceneError::Invalid(
-                    "A material graph is missing an exposed Float value.".into(),
+                    "A material graph is missing an exposed parameter value.".into(),
                 ));
             }
             if !self.terrain_layers.is_empty() && graph.textures.contains(&true) {
@@ -1214,17 +1914,17 @@ pub(crate) const TEXTURE_BINDINGS_SHARED: &str =
 
 fn with_parameter_defaults(
     values: &BTreeMap<String, [f32; 4]>,
-    defaults: &BTreeMap<String, f32>,
+    defaults: &BTreeMap<String, GraphParameter>,
 ) -> Result<BTreeMap<String, [f32; 4]>, SceneError> {
     let mut values = values.clone();
-    for (name, &value) in defaults {
-        values.entry(name.clone()).or_insert([value, 0.0, 0.0, 0.0]);
+    for (name, parameter) in defaults {
+        values.entry(name.clone()).or_insert(parameter.default);
     }
     crate::material_asset::validate_shader_parameters(&values)?;
     Ok(values)
 }
 
-fn valid_parameter(name: &str) -> bool {
+pub(crate) fn valid_parameter(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_SHADER_PARAMETER_NAME_BYTES
         && name
@@ -1269,6 +1969,11 @@ fn valid_parameter(name: &str) -> bool {
                 | "texture_b"
                 | "view_direction"
                 | "fresnel"
+                | "gradient_noise"
+                | "cell_noise"
+                | "tangent_to_world"
+                | "surface_point"
+                | "normalize"
                 | "f32"
                 | "vec2"
                 | "vec3"
@@ -1301,6 +2006,48 @@ unsized use using varying virtual volatile wgsl where with writeonly yield
 mod eval;
 pub use eval::{MaterialInputs, MaterialPoint, MaterialValue, NodeEvaluator, NodeSwatch};
 
+#[path = "material_function.rs"]
+mod function;
+pub use function::{
+    link_material_functions, material_function_digest, ExpandedGraph, LoadedMaterialFunction,
+    MaterialFunction, MaterialFunctionInput, MaterialFunctionLibrary, MaterialFunctionOutput,
+    MATERIAL_FUNCTION_EXTENSION, MATERIAL_FUNCTION_FORMAT, MATERIAL_FUNCTION_VERSION,
+    MAX_MATERIAL_FUNCTION_BYTES, MAX_MATERIAL_FUNCTION_DEPTH, MAX_MATERIAL_FUNCTION_INPUTS,
+    MAX_MATERIAL_FUNCTION_INPUT_NAME_BYTES,
+};
+
 #[cfg(test)]
 #[path = "material_graph_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "material_function_tests.rs"]
+mod function_tests;
+
+#[cfg(test)]
+#[path = "material_graph_noise_tests.rs"]
+mod noise_tests;
+
+#[cfg(test)]
+#[path = "material_graph_normal_tests.rs"]
+mod normal_tests;
+
+#[cfg(test)]
+#[path = "material_graph_height_tests.rs"]
+mod height_tests;
+
+#[cfg(test)]
+#[path = "material_graph_variant_tests.rs"]
+mod variant_tests;
+
+#[cfg(test)]
+#[path = "material_graph_golden_tests.rs"]
+mod golden_tests;
+
+#[cfg(test)]
+#[path = "material_graph_color_tests.rs"]
+mod color_tests;
+
+#[cfg(test)]
+#[path = "material_function_nest_tests.rs"]
+mod nest_tests;

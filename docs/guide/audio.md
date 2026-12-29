@@ -18,6 +18,10 @@ through buses you set up for the project.
    **Clips** and varies each step's pitch and volume. When it walks in,
    the pier music crossfades into the boathouse music, and the
    **Audio Reverb Zone** on **Boathouse** makes the footsteps ring.
+5. Listen to **Motorboat** as it crosses the harbour: its engine is higher
+   while it comes toward the Walker and lower as it goes away. **Radio**
+   sits behind **Sea Wall**, so it sounds quiet and dull until the Walker
+   passes the end of the wall, about a metre past the bell.
 
 ## Import a sound
 
@@ -35,6 +39,8 @@ Choose **Add Component → Audio Source** on the emitting object and select
 the imported sound in **Audio Clip**. Use **Preview**
 to hear the clip with its current volume and pitch. **Play On Start** starts
 the sound when the source becomes active. Enable **Loop** for ambience.
+For music that plays on from one scene into the next, add **Keep Across
+Scenes** to its object; see [Play and build](play-and-build.md).
 
 Set **Spatial Blend** to 1 for 3D sound. The **Min Distance** sphere marks
 where falloff begins and **Max Distance** marks where fully 3D sound becomes
@@ -55,9 +61,35 @@ telephone voice; `host.audio.set_bus_high_pass("SFX", 500)` does the same
 from a script. **Reverb**
 from 0 to 1 makes a bus ring on, as in a cave or a hall;
 `host.audio.set_bus_reverb("SFX", 0.4)` does the same from a script.
-**Echo** from 0 to 1 repeats a bus a third of a second later, each repeat
-quieter, as across a canyon; `host.audio.set_bus_echo("SFX", 0.4)` does
-the same from a script.
+**Echo** from 0 to 1 repeats a bus, each repeat quieter, as across a
+canyon; `host.audio.set_bus_echo("SFX", 0.4)` does the same from a script.
+
+While a bus has reverb, **Size** sets how long it rings, from a small room
+at 0 to a long hall at 1, and **Damping** how quickly its tail loses its
+highs, so a stone cave can ring long and bright and a curtained room short
+and dull. While it has an echo, **Time** sets the gap between repeats (20
+to 1000 ms, 330 by default) and **Feedback** how much quieter each repeat
+is than the one before (-40 to -1 dB, -7 by default). Changing **Time**
+during Play crosses over to the new time in 50 ms, so it does not click;
+repeats already in the echo come at the new time. Buses without these
+fields sound as they did before they existed.
+
+Tick **EQ** to shape a bus's tone with three bands: **Low**, a shelf that
+raises or lowers everything below its frequency, **Mid**, a band around
+its frequency as wide as **Mid Width** in octaves, and **High**, a shelf
+above its frequency. Gains run from -24 to 24 dB; a band at 0 dB changes
+nothing and costs nothing. Cut **Low** on SFX to take the rumble out of
+effects, or raise **High** on Music to brighten it. Tick **Compressor** to
+keep a busy bus from jumping in loudness: above **Threshold** the level
+rises by one decibel for each **Ratio** decibels that go in, **Attack** and
+**Release** set how quickly it turns down and lets go, and **Makeup** adds
+gain back afterwards. Master may have an EQ and a compressor too, which
+act on everything you hear; it has no filters, reverb or echo. Scripts set
+them with `host.audio.set_bus_eq` and `host.audio.set_bus_compressor`.
+
+On every bus the sound passes through High Pass, Low Pass, EQ, Echo,
+Reverb, Compressor and Duck, in that order, then the bus volume. Master's
+EQ and compressor come before Master's volume.
 
 **Window → Audio Mixer** shows the same buses side by side, Master first,
 each with its volume fader, its effects, **Mute**, **Solo** and a level
@@ -66,12 +98,52 @@ Audio page does, and a fader drag is one Undo step. During Play the strips
 show the values the game has now, including a script's
 `host.audio.set_bus_volume` or `fade_bus`, and cannot be changed; the
 meters show each bus's loudest sample, and Master's is measured before
-**Mute Audio**. **Mute** silences a bus and **Solo** lets you hear only the
+**Mute Audio**. A bus with a compressor shows a second, sideways bar and
+the number of decibels it is turning the bus down now. **Mute** silences a bus and **Solo** lets you hear only the
 soloed buses. Both are for listening only: they are not saved, scripts and
 volumes do not see them, and a built game never uses them. Sounds routed
 straight to Master are silent while any bus is soloed. Master's **Mute** is
 the Game view's **Mute Audio**. In Harbor Bell, solo **Music** to hear the
-pier music without the bell and the footsteps.
+pier music without the bell and the footsteps; Music has an EQ that
+lowers its lows and lifts its highs, and Master a compressor whose
+reduction shows under Master's fader while the bell rings.
+
+## Lower music while a voice plays
+
+Choose a bus in **Duck Under** to make this bus drop while that one is
+loud, as Unity's Duck Volume does. Put voice lines on a Voice bus and
+set Music's **Duck Under** to Voice: while Voice is louder than
+**Threshold** (-30 dB by default), Music drops by **Drop** (10 dB), taking
+**Attack** (50 ms) to go all the way down and **Release** (500 ms) to come
+back once Voice is quiet. It changes only what you hear: scripts read the
+same bus volumes, saves keep the same values, and a game with sound muted
+or no audio device runs the same. A bus cannot duck under itself or
+Master, buses cannot duck under each other in a ring, and a bus cannot be
+removed while another ducks under it; change that bus's **Duck Under**
+first. The Duck listens to the bus after its own volume, so the editor's
+**Mute** and **Solo** do not change it. During Play, **Window → Audio
+Mixer** shows a second bar under a ducked bus's fader with how many
+decibels its Duck is holding it down.
+
+## Switch the whole mix with snapshots
+
+A snapshot stores the volume of every bus under a name, such as Calm
+or Combat. In **Window → Audio Mixer**, type a name under
+**Snapshots** and choose **Capture** (with no name it is called
+Snapshot 1, and capturing an existing name replaces it). **Apply**
+sets the buses to a snapshot's volumes, the name field renames it and
+**Remove** deletes it; each is one Undo step, and none can be changed
+during Play. From a script,
+`host.audio.set_snapshot("Combat", 1.5)` fades every bus to the
+snapshot's volumes over a second and a half, as one `fade_bus` a bus. A
+later `fade_bus` or `set_bus_volume` on one bus takes over that bus. A bus
+added after the snapshot was captured keeps its volume, and a bus removed
+since is passed over.
+
+In Harbor Bell, the bell plays on Voice and Music ducks under it by
+9 dB, so the pier music dips while the bell rings and comes back over
+0.8 seconds. Press B to ring it again. M switches between the
+Calm snapshot (Music 0.6, SFX 0.5) and Lively (everything at 1).
 
 ## Check reverb during Play
 
@@ -130,6 +202,41 @@ that share. The picks follow the same order every time you press Play, so
 a recorded run sounds the same when you play it again. A source without
 these fields saves exactly as before.
 
+## Shift pitch with motion
+
+Set **Doppler** on a spatial **Audio Source** to raise its pitch while it and
+the listener close in and lower it while they part, as a passing car does. 1
+is true to life and higher values exaggerate the shift; 0, the default, turns
+it off. The shift follows each tick's movement along the line between the
+two, glides over a tenth of a second, and stays between half and twice the
+pitch. A source that jumps more than 2.5 metres in one tick at 60 ticks a
+second, such as a respawn, keeps the shift it had, and a source seen for
+the first time has none. Only the spatial share moves, so **Spatial Blend**
+0 leaves the pitch alone.
+
+## Muffle a sound behind a wall
+
+Set **Occlusion** on a spatial **Audio Source** to make it quieter and
+duller while a collider stands between it and the listener. At 1 a blocked
+sound is 12 dB lower and loses the tones above about 500 Hz; smaller values
+do less. The change eases in and out over 0.15 seconds, so walking round a
+corner clears the sound smoothly. **Blocking Layers** picks which collision
+layers count, as **Culling Layers** does on a camera. Sensors never block,
+nor do the listener's object, the source's object, or the Rigid Body
+either one moves with.
+
+Each tick tests at most 32 sources, and only those playing within **Max
+Distance**. With more, the rest wait their turn and keep their last
+result; a source not yet tested plays clear. A source with **Occlusion**
+has its own filter on its spatial share; with **Spatial Blend** below 1 the
+2D share is not muffled. Raising **Occlusion** from 0 while a source plays
+takes effect from its next play.
+
+Doppler and Occlusion only change what you hear: no script, save or Play
+Check sees them, and a game plays the same ticks with them on or off.
+**Preview** on the **Audio Source** plays the clip without either; press
+Play to hear them.
+
 ## Fade and crossfade
 
 From a script, `fade_in(seconds)` starts a source from silence and raises
@@ -164,13 +271,20 @@ which has no reverb.
 
 ## Limits
 
-- **Reverb** and **Echo** have one amount each: no size, decay, delay or
-  feedback controls. An **Audio Reverb Zone** sets only a bus's **Reverb**
-  amount.
+- An **Audio Reverb Zone** sets only a bus's **Reverb** amount.
+- **Master** has only an EQ and a compressor: no filters, reverb, echo or
+  Duck.
+- A Duck listens to one whole bus, by its loudest sample in each short
+  block; it has no ratio or knee, and a single sound cannot duck on its
+  own.
+- Snapshots hold bus volumes only, not filters, reverb, echo, EQ or
+  compressor settings, and two snapshots cannot be blended by a weight.
 - **Clips** picks evenly at random; there are no weights and no set
   sequence.
 - Fades last at most 600 seconds.
-- There is no equalizer, no effect on the **Master** bus and no mixer
-  snapshots. The **Audio Mixer** cannot change values during Play, its
-  meter shows linear peaks with no decibel scale, and built games have no
-  meter.
+- Occlusion has one amount for every collider: sound does not bend round
+  corners or through doorways, and walls of different materials muffle it
+  the same. Reverb does not change with it.
+- Doppler does not apply to music or other 2D sound.
+- The **Audio Mixer** cannot change values during Play, its meter shows
+  linear peaks with no decibel scale, and built games have no meter.

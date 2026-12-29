@@ -1,6 +1,6 @@
 area,kind,item,from,size,status
-Audio,left out,"Reverb size and decay, echo time and feedback controls",,package,open
-Audio,left out,A parametric EQ and effects on the Master bus,,package,open
+Audio,left out,"Reverb size and decay, echo time and feedback controls",,package,done
+Audio,left out,A parametric EQ and effects on the Master bus,,package,done
 Audio,left out,Mixer snapshots,,package,open
 Audio,not verified,"Nobody has listened to bus effects; tests measure rendered audio only, and no build with one was captured",,user,open
 Shaders,left out,"Animate Materials in the Game view's edit preview, and remembering the setting",,small,open
@@ -24,7 +24,7 @@ Shaders,not verified,No release benchmark for graph outputs; the colour-only WGS
 Shaders,flaw,The material editor offers Terrain Layers on a material that has shader textures; choosing one is refused,P5B-92,small,open
 Shaders,not verified,Material Graph with a real AI client and in a built game,"P5B-92, 95, 99",user,open
 Shaders,flaw,A Sample Texture card does not show its slot or channel until selected,P5B-92,small,open
-Build and platforms,left out,Build profiles with several saved configurations,,package,open
+Build and platforms,left out,Build profiles with several saved configurations,,package,done
 Build and platforms,left out,An installer,,package,open
 Build and platforms,flaw,`rot-editor --build` uses a debug binary and is Linux only,P5B-89,package,open
 Build and platforms,flaw,The Build dialog does not refuse a destination inside `Assets`,P5B-89,small,done
@@ -43,7 +43,7 @@ Game UI,left out,"Drag to scroll, a draggable bar and scroll position from Lua",
 Game UI,left out,Scroll inertia and overscroll,,small,open
 Game UI,flaw,"Under 6 units of trailing padding the scroll bar still overlays the children; the Inspector now warns (P5B-126), MCP does not, and no width is reserved",,small,open
 Game UI,not verified,The scroll wheel was tested with injected events only,,user,open
-Game UI,left out,"Layout: fixed row count and fill direction for grids, wrapping, flexible sizes, fit to content, per-child alignment",,package,open
+Game UI,left out,"Layout: fixed row count and fill direction for grids, wrapping, flexible sizes, per-child alignment",,package,open
 Game UI,not verified,"Slider drag and keys, Input Field typing and Toggle clicks in the Game view and a built game (focused window)","P5B-13, 36, 46",user,open
 Extensibility,left out,"Packages: an MCP tool, picking single assets, dependencies outside the folder, Windows",,package,open
 Extensibility,not verified,Package dialogs were not driven natively,,user,open
@@ -53,50 +53,50 @@ Extensibility,not verified,"Script Panels: keyboard reach, scale 1.5 and the pal
 Extensibility,not verified,`refresh_prefab` inside a rollback is untested,,small,done
 Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Prefab Mode",R-REDO,small,done
 2D,left out,Rule tiles and animated tiles,,package,open
-2D,left out,Tilemap layers inside one Tilemap,,package,open
+2D,left out,Tilemap layers inside one Tilemap,,package,done
 2D,left out,Sorting layers,,package,done
-2D,left out,Named sprite clips and an edit-mode animation preview,,package,open
+2D,left out,Named sprite clips and an edit-mode animation preview,,package,done
 2D,left out,A Character Controller plane lock,,small,open
 2D,flaw,`paint_tiles` arguments appear only in `rot_tools describe`,,small,open
 2D,not verified,Tilemap strokes were exercised by tests only,,user,open
 2D,flaw,"Play Values shows the authored sprite Frame, not the live one",,small,done
 2D,not verified,Constrain to 2D and the Create items were not clicked natively,P5B-71,user,open
-Localization,left out,Right-to-left text and shaping; number and date formats,,package,open
+Localization,left out,Right-to-left text and shaping,,package,open
 Localization,flaw,"With no save store, Reset returns to the first language",R-LOCALE,small,done
 Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,done
-Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,open
+Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,done
 Particles and effects,left out,Sub-emitters,"P5B-42, 43",package,done
-Scripting,left out,"Script list properties: lists of vectors and of sounds, nested fields; MCP replaces a whole list, not one entry",P5B-150,small,open
-Physics,left out,"Joint position and spring drives, Ball joints, breakable joints",P5B-20,package,open
+Scripting,left out,"Script list properties: lists of vectors, of sounds and of groups; MCP replaces a whole list, not one entry",P5B-150,small,open
+Physics,left out,"Joint position and spring drives (Ball joints and breakable joints have landed)",P5B-20,package,open
 Physics,flaw,"Joint Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard",,small,done
 Physics,flaw,Scripts that set a motor velocity reversed in P5B-61; only files were converted,P5B-61,small,open
 Timeline and cinematics,left out,"Curves, multi-select, Animator state previews, clips without states, event parameters, reusable sequence assets",,package,open
-"Terrain, foliage, water",left out,Water sun glint and vertex waves,,package,open
+"Terrain, foliage, water",left out,Water sun glint,,package,open
 "Terrain, foliage, water",flaw,Water looks quilted from above,,small,open
 "Terrain, foliage, water",not verified,Water was never run in a built game (also buoyancy and foam),"P5B-80, 97, 100",small,done
 "Terrain, foliage, water",not verified,Water in a second camera or render texture is unprobed,R-CAM-TIME,small,open
 "Terrain, foliage, water",not verified,P5B-88 measured the frame about 3% slower without water in a noisy run,P5B-88,small,open
 "Terrain, foliage, water",flaw,"Foam reads as a thin stylised band with a regular scalloped edge, not lacy foam",P5B-100,small,open
 "Terrain, foliage, water",not verified,Foam's cost per water pixel was not timed in release,P5B-100,small,open
-"Terrain, foliage, water",flaw,"Lift acts at the centre of mass, so a floating body tumbles and never rights itself",P5B-97,package,open
-"Terrain, foliage, water",flaw,Raising Buoyancy from 0 during Play needs a physics rebuild,P5B-97,small,open
+"Terrain, foliage, water",flaw,"Lift acts at the centre of mass, so a floating body tumbles and never rights itself",P5B-97,package,done
+"Terrain, foliage, water",flaw,Raising Buoyancy from 0 during Play needs a physics rebuild,P5B-97,small,done
 "Terrain, foliage, water",left out,"Large worlds: a grid above 257 × 257 with chunks and level of detail (LOD alone buys little at 131,072 triangles)",,package,open
-"Terrain, foliage, water",left out,Per-layer normal maps and a height field collider,,package,open
+"Terrain, foliage, water",left out,A height field collider for terrain (per-layer normal maps landed in P5B-228),,package,open
 "Terrain, foliage, water",not verified,Shift-click and the menu-bar Terrain from Selected Image in a focused window,,user,open
 "Terrain, foliage, water",not verified,Painted layers in a standalone build,P5B-66,small,done
 "Terrain, foliage, water",not verified,Sculpt and paint drags were injected events only,P5B-83,user,open
 "Terrain, foliage, water",not verified,Sculpt preview cost at 257 × 257 is unmeasured,,small,open
 "Terrain, foliage, water",flaw,"The default `ui_drive.py` copy omits `.rotmeta` assets, so terrain samples need `--in-place`",,small,open
 "Terrain, foliage, water",not verified,The per-layer Tiling field was drawn but never typed into or dragged,P5B-93,user,open
-"Terrain, foliage, water",flaw,A terrain layer's pattern shifts when the material's UV offset is not zero,P5B-93,small,open
-"Terrain, foliage, water",flaw,The per-layer Tiling number has no label of its own,P5B-93,small,open
+"Terrain, foliage, water",flaw,A terrain layer's pattern shifts when the material's UV offset is not zero,P5B-93,small,done
+"Terrain, foliage, water",flaw,The per-layer Tiling number has no label of its own,P5B-93,small,done
 Navigation and AI,left out,Ground under roofs and bridges (needs stacked ground; agent height waits on it),,package,open
 Navigation and AI,left out,Moving obstacles and crowd avoidance,,package,done
 Navigation and AI,left out,MCP path queries,,small,done
 Navigation and AI,left out,Behavior trees,,package,done
 Lighting and shadows,not verified,First-frame time of a new shadowed Basic 3D project in a focused window,P5B-11,user,open
 Scene view,not verified,Open time and idle frames of the new-scene look in a focused window,P5B-08,user,open
-Visual scripting,left out,"A node canvas, drag to reorder, breakpoints on actions",,package,open
+Visual scripting,left out,"A node canvas (planned as P5B-245), drag to reorder",,package,open
 Visual scripting,not verified,Typing in the editor and the Create menu item were tested in-process only,,user,open
 Visual scripting,flaw,A combo opened by an injected click swallowed the first Escape,,small,open
 Networking,left out,"UDP gameplay traffic, encryption, client prediction",,package,open
@@ -145,11 +145,11 @@ Prefabs,flaw,A build with a missing inner prefab goes ahead with the saved objec
 Prefabs,flaw,The nested-prefabs sample is rough: the awning floats above the counter and the second lantern sits at the stall origin,P5B-104,small,done
 Prefabs,not verified,Nested prefabs with a real AI client (a built game was seen in P5B-121),P5B-104,small,open
 Prefabs,left out,A Hierarchy icon for prefab instances (P5B-145 marks them with italic names and a text tag),,small,open
-Materials,left out,"Decals: normal-map and roughness decals, decals on blended surfaces, receiving layers, Legacy SDR",P5B-105,package,open
+Materials,left out,"Decals: decals on blended surfaces, receiving layers, Legacy SDR",P5B-105,package,open
 Materials,flaw,"Clicking inside a decal's box in the Scene view selects the decal, not the surface under it",P5B-105,small,done
-Materials,not verified,Decal cost: every scene pipeline's fragment stage now reads the instance buffer and each decal pixel does 8 depth reads; the render benchmark was not run,P5B-105,small,open
+Materials,not verified,"Decal cost: each decal pixel calls scene_position 25 times in the source; measured under load only (see the P5B-227 row), never on a quiet machine",P5B-105,small,open
 Materials,not verified,The decal probe catches large wrong-mip jumps only; no real AI client was run,P5B-105,small,open
-Animation,left out,"Root motion: vertical travel, a script callback for the change, layers, networked root motion",P5B-106,package,open
+Animation,left out,"Root motion: a script callback for the change, networked root motion",P5B-106,package,open
 Animation,not verified,"Root motion on a skinned mesh, in a blend-tree state in a sample, and onto a Kinematic body",P5B-106,small,done
 Animation,not verified,"Root motion costs about 1.9 µs per Animator per tick (0.105 to 0.291 ms for 100), measured on a busy machine",P5B-106,small,open
 Editor shell,not verified,Ctrl+Z sent by the UI driver did not undo an Inspector edit while Edit → Undo did; may be the driver or focus,P5B-106,small,done
@@ -158,7 +158,7 @@ Scenes and game flow,flaw,"A Timeline inside an additive part or a spawned prefa
 Scenes and game flow,left out,Streaming: loading a part's assets on demand or in the background; objects that survive `load_scene`,P5B-108,package,open
 Scenes and game flow,flaw,"Loading a 1,001-object part into a 5,001-object scene took about 50 ms in one tick (busy machine); every spawn rebuilds the population",P5B-108,package,open
 Scenes and game flow,not verified,Additive parts with a real AI client; loading the same part twice with a skinned character in it (joint ids remapped) has no test,P5B-108,small,open
-Scenes and game flow,flaw,The Hierarchy does not list runtime-loaded objects in Play; an inline script inside a placed prefab still shows an internal id in the Console,P5B-108,small,open
+Scenes and game flow,flaw,The Hierarchy does not list runtime-loaded objects in Play; an inline script inside a placed prefab still shows an internal id in the Console,P5B-108,small,done
 Materials,flaw,The plain material editor's colour button may drift a colour by a rounding step when only drawn (fixed for instance rows only),P5B-110,small,done
 Materials,flaw,MCP cannot override a map to no texture on an instance (null means revert); creating an instance file is not an Undo step,P5B-110,small,open
 Materials,not verified,Assets > Create > Material Instance and Open Parent were not driven in the real editor; only tests cover them,P5B-110,small,done
@@ -170,7 +170,7 @@ Post-processing,not verified,Cost of depth of field and auto exposure on a quiet
 Post-processing,left out,"Bokeh shapes, physical aperture and focal length, metering modes, exposure compensation curves, per-camera lens settings",P5B-107,package,open
 Animation,flaw,Two Bone IK is approximate under non-uniform ancestor scale,P5B-109,small,open
 Animation,not verified,Two Bone IK cost on a quiet machine (about 1.8 us per chain on a busy one); pole on the other side in the real editor; a human look,P5B-109,small,open
-Animation,left out,"Foot placement on ground (raycast targets and hip offset), look-at, longer IK chains; a hand target offset from the wrist pivot",P5B-109,package,open
+Animation,left out,"Longer IK chains; a hand target offset from the wrist pivot (foot placement and look-at landed in P5B-252)",P5B-109,package,open
 Editor shell,flaw,"Git status is off for a repository whose own config sets core.fsmonitor to true (Git's built-in monitor), which is harmless",P5B-112,small,done
 Editor shell,flaw,Git status is off when a repository sets up Git LFS or another filter only in its own config; there is no per-project trust switch,P5B-112,user,open
 Editor shell,not verified,Git status on Windows and macOS; the 5 s kill; refresh on focus and after save in a real window; the MCP vcs field; that config reads run nothing (argued only),P5B-112,small,open
@@ -189,10 +189,10 @@ Physics,not verified,Ragdoll skin at hips and shoulders up close; rigs other tha
 Physics,left out,"Getting up or blending back to animation, partial ragdolls, self-collision control, an MCP Create Ragdoll operation",P5B-111,package,open
 Post-processing,flaw,"With auto exposure on, any redraw after it settles (pointer movement included) keeps the view repainting for the adaptation window",P5B-116,small,done
 Post-processing,not verified,Auto exposure after a real material edit in the editor (the restart rule is unit-tested only); its idle cost on a quiet machine,P5B-116,small,open
-Lighting and shadows,flaw,The Beacon Workshop kiln probe changes the cart's light only modestly because the room is open to the sky; no sample shows a strong case,P5B-113,small,open
+Lighting and shadows,flaw,"Beacon Workshop's kiln Light Probe Volume (P5B-229) changes the cart's light only modestly: the sun lights it directly, and the probes change only its soft light",P5B-113,small,open
 Lighting and shadows,not verified,An object moving through a Light Probe in a built game (seen at two fixed spots only); MCP bake against a live editor; CPU cost on a quiet machine,P5B-113,small,open
-Lighting and shadows,left out,"Probe grids or volumes, per-pixel sampling, more than one bounce, baked lightmaps, probes lighting particles and foliage",P5B-113,package,open
-Lighting and shadows,flaw,"A large object is lit as a whole from its centre, so it changes light in one step when it crosses a probe's edge",P5B-113,package,open
+Lighting and shadows,left out,"Per-pixel probe sampling, more than one bounce, baked lightmaps, probes lighting particles and foliage (Light Probe Volumes landed in P5B-229)",P5B-113,package,open
+Lighting and shadows,flaw,"A large object is lit as a whole from its centre: inside a Light Probe Volume its light changes smoothly as it moves, but not across its surface",P5B-113,package,open
 Assets and import,left out,"FBX blend shapes, lights and cameras (warned and skipped today); text FBX and versions before 7.0 are refused by name",P5B-117,package,open
 Assets and import,not verified,"FBX written by Maya, 3ds Max or Mixamo: only Blender 5.3 exports were compared with GLB twins. Needs sample files from the user",P5B-117,user,open
 Assets and import,not verified,"FBX pivots and geometric transforms are tested only with files the tests write; RotationActive, vertex colour space and CullingOff are guesses",P5B-117,small,open
@@ -223,8 +223,8 @@ Editor shell,left out,"Crash recovery offers Recover as New Scene but no Restore
 Lighting and shadows,flaw,"Quality levels have no editor preview: a creator sees Low, Medium or High only in Play or a build",dry run 2026-12-04,small,open
 Physics,not verified,"Vehicle wheels from the side (steer angle, spin, suspension travel) and the Wheels debug overlay were never seen on screen; tests only",P5B-115,small,done
 Physics,not verified,How the buggy sample feels with real keys or a gamepad; it was driven by a script and by tests,P5B-115,user,open
-Physics,left out,"Vehicle gears and an engine curve, anti-roll bars, handbrake and drift tuning, wheel particles and skid sounds, tracked or two-wheeled vehicles",P5B-115,package,open
-Physics,flaw,A Vehicle's top speed comes only from the Rigid Body's linear damping; there is no speed or power setting,P5B-115,small,open
+Physics,left out,"Vehicle anti-roll bars, drift tuning, wheel particles and skid sounds, tracked or two-wheeled vehicles",P5B-115,package,open
+Physics,flaw,A Vehicle's top speed comes only from the Rigid Body's linear damping; there is no speed or power setting,P5B-115,small,done
 Physics,not verified,"Three existing benches panicked under load in the vehicles helper's run (script updates, nav agents, triangle mesh); cause not examined",P5B-115,small,open
 Physics,not verified,Cost of 50 driving Vehicles against a like-for-like awake baseline on a quiet machine (0.22 to 0.27 ms a step measured under load),P5B-115,small,open
 AI workflow,not verified,"A graph made through MCP driven by a real held key in ordinary Play; the hidden test window never has focus, so only stepped input was checked",P5B-MCP-BEHAVIOR,user,open
@@ -242,7 +242,7 @@ Build and platforms,not verified,The left-out-scenes line on the Build result ca
 Scenes and game flow,flaw,Scenes made before this change still lack another scene's input actions; nothing copies actions between two existing scenes,P5B-118,small,done
 Physics,not verified,Physical keyboard walkthrough of the Walk Controller in focused Play and the relocated build,P5B-GUIDANCE-WALK,user,open
 AI workflow,flaw,"The flattened tools/list merges every edit operation's fields into one list, so it shows name and property_name without saying which operation takes which",P5B-120,small,open
-Inspector,flaw,"The Inspector status line cuts a long refusal at 1280 px, so range messages were shortened to 'Enter 0 to 16.'; multi-object and LOD fields still show no range",P5B-120,small,open
+Inspector,flaw,"The Inspector status line cuts a long refusal at 1280 px, so range messages were shortened to 'Enter 0 to 16.'; LOD fields still show no range",P5B-120,small,open
 Prefabs,left out,Save as Prefab takes exactly one selected object; Unity saves several roots at once,P5B-120,small,open
 AI workflow,not verified,"The new refusal texts with a real AI client; the five malformed calls were rebuilt from the brief, not replayed from the dry-run transcripts",P5B-120,small,open
 Game view and Play,left out,"A failed check on a script's state reports its tick but no position, because it names no object",P5B-120,small,open
@@ -321,8 +321,8 @@ Extensibility,not verified,"Editor-script file writes and the Editor/ watcher we
 Extensibility,flaw,"A crash during an editor-script run can leave hidden .rot-script-*.tmp files in Assets; nothing sweeps them. Containment uses canonical paths and a final check, not directory handles",P5B-136,small,open
 Extensibility,left out,"Editor scripts cannot create materials or binary assets, or delete or move files; the Console's wrote line lists text files, not prefabs",P5B-136,package,open
 Extensibility,flaw,Opening the Tools menu still rescans Editor/ during Play or an open dialog (it did before); only reload on save waits. The P5B-136 tests were not checked by breaking the code,P5B-136,small,open
-Timeline and cinematics,left out,"Property tracks play only eleven listed fields (PLAYED_FIELDS in timeline_property.rs): Play has no general write path, so each new keyable field needs its own route",P5B-137,package,open
-Timeline and cinematics,flaw,"An older editor refuses to open a scene that has property tracks (unknown field); Preview does not show sound values, and the Game view preview does not show a keyed sprite frame",P5B-137,small,open
+Timeline and cinematics,left out,"Property tracks played only eleven listed fields; P5B-233 keys every number, whole number, toggle and colour in the runtime field table",P5B-137,package,done
+Timeline and cinematics,flaw,"An older editor refuses to open a scene that has property tracks (unknown field). P5B-233 shows sound values beside the track and keyed sprite frames in the Game preview",P5B-137,small,open
 Timeline and cinematics,not verified,"A property key's Value was set by an injected set-value event, not typed; the built-game captures are not tied to a known timeline time (the player test proves the values)",P5B-137,user,open
 Timeline and cinematics,flaw,"Refusing to key a non-number field says it 'holds object', a technical word; Add Key always lands one second after the last key (the helper's choice)",P5B-137,small,open
 Particles and effects,flaw,"Two Particle Systems on one object raise egui widget ID warnings in the Inspector because sections are keyed by title (found by P5B-138, older than it)",P5B-138,small,open
@@ -374,7 +374,7 @@ AI workflow,left out,Resume Agent conversations after reopening through the Hub 
 Visual scripting,left out,"Game Variables (P5B-144 step 4) were not built. Helper's design: game-variables.json at the project root, game.<name> in scripts, host.vars.get and set, change events on the next tick",P5B-144,package,done
 Visual scripting,not verified,"Variable and event name fields in the Visual Script editor could not be typed into by the driver, so the driven script kept default names; names are covered by MCP and the sample",P5B-144,user,open
 Visual scripting,flaw,"rot-editor --build opens scene.json when a project has no startup settings, so a sample whose scene has another name builds only from a renamed copy (seen in P5B-137, 141 and 144)",P5B-144,small,open
-Prefabs,left out,"Tags, layer and script overrides cannot be applied or reverted through MCP (scene_prefab's advertised list is at the tool list cap); a missing prefab file is not reported through MCP",P5B-145,small,open
+Prefabs,left out,"Tags, layer and script overrides cannot be reverted through MCP (apply takes them with a prefab_id); a missing prefab file is not reported through MCP",P5B-145,small,open
 Prefabs,flaw,"A prefab nested in a scene instance shows as an italic part with no tag, while Find Uses lists it as an instance inside the outer prefab",P5B-145,small,open
 Prefabs,left out,Select All Instances is only in the Uses dialog and Find Uses only in the Assets context menu; neither is in the Inspector's Prefab section,P5B-145,small,open
 Prefabs,not verified,The override in the Overrides captures was made through MCP (Inspector number fields did not take injected drags); nobody has changed a value by hand and used Apply or Revert from the list,P5B-145,user,open
@@ -498,7 +498,7 @@ Navigation and AI,not verified,"Navigation Obstacles were not run in a built gam
 Input,flaw,"A saved player rebinding is dropped when only the action's label or control set changes, not just its keys, interaction or processors: it compares the whole definition",P5B-173,small,open
 Documentation,left out,"The AI guide (ai.md) has no section on the localization commands or the Player profile localization settings; the localization page names them",P5B-173,small,open
 Documentation,not verified,"Steps on the input and localization pages were checked against editor source and strings, not driven in the editor",P5B-173,user,open
-Profiling and debugging,left out,"A built game's Profiler reads Process Resident on Linux only; a Windows Development Build shows Unavailable (the editor reads the working set)",P5B-171,small,open
+Profiling and debugging,not verified,"Since P5B-239 a Windows Development Build reads the working set as Process Resident, but nobody has run that read on Windows yet",P5B-171,small,open
 Profiling and debugging,not verified,The cost of recording and drawing the built game's Profiler panel while it is on was not measured in a release build,P5B-171,small,open
 Profiling and debugging,not verified,"The built game's Profiler panel was not reviewed at 960x1080 or UI scale 1.5, and its Tab order was not walked",P5B-171,small,open
 Profiling and debugging,flaw,"In a built game Stats shows dashes for GPU and Draw Calls: the host never sets navigation.metrics (seen in the P5B-171 Development Build capture)",P5B-171,small,open
@@ -519,17 +519,17 @@ Animation,left out,Save as Animation Clip saves the track as the scene holds it;
 Animation,left out,Rotation offsets are added as Euler angles; a two-axis turn on an already turned object differs from a quaternion offset,P5B-172,package,open
 Animation,flaw,"The Animation Player card's dope sheet shows the Timeline-only rows (Activation, Audio, Camera Cuts, Animations), empty",P5B-172,small,open
 Animation,left out,Play Values in the Inspector does not list an Animation Player's time or playing state during Play,P5B-172,small,open
-Scenes and game flow,left out,"A kept Audio Source stops at a scene change and, with Play On Start, plays again from the start; the brief asked for sound that continues without a gap",P5B-176,package,open
+Scenes and game flow,left out,"A kept Audio Source stops at a scene change and, with Play On Start, plays again from the start; the brief asked for sound that continues without a gap",P5B-176,package,done
 Scenes and game flow,left out,A scene the network session host chooses (NetLoad) and a legacy Start Transition do not carry kept objects,P5B-176,small,open
 Scenes and game flow,not verified,"Editor Play into another Scenes in Build scene with a kept object is tested only through a reload; the load path is covered by rot-behavior, Play Check and player tests",P5B-176,small,open
 Scenes and game flow,not verified,"ui_drive Play of the Button Counter: injected Space presses did not reach the game, so the Marker arriving in Tally was not seen in the editor window",P5B-176,small,open
 Prefabs,flaw,"An object a base gains goes after a variant's or instance's other objects under its parent, so sibling order can differ from the base",P5B-178,small,open
 Prefabs,left out,"Create Prefab Variant is in the Assets context menu on Linux only, like the other Assets file commands; MCP works everywhere",P5B-178,small,open
 Prefabs,not verified,Prefab Variants with a real AI client and by hand; checks were tests and injected events,P5B-178,small,open
-Prefabs,left out,"A variant cannot add or remove objects or components, or change lights, colliders or other fields",P5B-178,package,open
+Prefabs,left out,"A variant cannot add or remove objects or components, or change lights, colliders or other fields",P5B-178,package,done
 Prefabs,flaw,"Find Uses on a base lists a placed variant root as ""Blue Stall · Scene Root · inside Blue Stall"" rather than naming it a variant",P5B-178,small,open
 Prefabs,left out,"The nested-prefabs sample variant changes tints only; the sample has no scripts, so no Script value override is shown",P5B-178,small,open
-Particles and effects,left out,Multi-object editing leaves out Noise and Sub Emitters; the Inspector shows both for one Particle System at a time,P5B-177,small,open
+Particles and effects,left out,"Multi-object editing leaves out Noise and Sub Emitters; P5B-221 added Noise and each Sub Emitter's Trigger and Count",P5B-177,small,done
 Particles and effects,left out,"Noise has one octave and drifts position only: no damping, per-axis strength, octaves, or noise on rotation and size as in Unity",P5B-177,package,open
 Particles and effects,left out,"Sub emitters have no birth trigger, no emit probability and pass no velocity, colour, size or lifetime from the parent particle",P5B-177,package,open
 Particles and effects,flaw,"The noise scroll offset wraps every 4,096 swirls (about 68 minutes at scroll speed 1), a jump in the field",P5B-177,small,open
@@ -538,7 +538,7 @@ Particles and effects,not verified,"Noise and Sub Emitters were not tried from a
 Particles and effects,flaw,"When Play destroys a sub emitter's target, the source system's settings change, which restarts its live trails once",P5B-177,small,open
 Audio,not verified,"Nobody has listened to the Audio Mixer's Mute and Solo or watched its meters move on a real device; tests render offline and inject peaks",P5B-179,user,open
 Audio,left out,"The Audio Mixer has no bus add, rename or remove (the Audio page has them), no decibel scale, no editing during Play and no peak readout through MCP",P5B-179,small,open
-Visual scripting,left out,"UI Text set through Set Component Property is not cut to 16 KiB; a longer value stops the script with set_text's error",P5B-180,small,open
+Visual scripting,left out,"Set Component Property does not cut Text past 16 KiB, Input Field text past its length or a Sprite frame past the last; the setter's error stops the script",P5B-180,small,open
 Visual scripting,left out,"The editor warns of a missing component only for the script's own object, not for Object variables, Other or Current Object",P5B-180,small,open
 Visual scripting,not verified,"Whether a Timeline or Animation Player track on the same field overrides a Set Component Property in the same tick",P5B-180,small,open
 Visual scripting,not verified,"A Component Property read of Audio Source volume while a fade runs (the Lua getter gives the fading level)",P5B-180,small,open
@@ -601,7 +601,7 @@ Navigation and AI,left out,Floors inside one Mesh collider are one solid between
 Navigation and AI,left out,"Headroom is a fixed 2.0 and is checked at each cell's centre; agents have no Height field, so a short agent cannot use a lower gap",P5B-193,package,open
 Navigation and AI,not verified,scene_nav_path and host.nav with heights on stacked floors were not tried from a real AI client; only Lua and Rust tests ran,P5B-193,small,open
 Navigation and AI,not verified,"Moving-obstacle benchmark median was 4.1 ms in one busy-machine run after P5B-193 against about 3 ms recorded before; rerun on a quiet machine",P5B-193,small,open
-Timeline and cinematics,left out,The Timeline pane and Record do not edit a Timeline file's keys; the file is changed through MCP or by hand (P5B-192 Not now),P5B-192,package,open
+Timeline and cinematics,left out,The Timeline pane and Record do not edit a Timeline file's keys; P5B-230 edits them in the pane and Record keys them,P5B-192,package,done
 Timeline and cinematics,left out,"A slot uses the first Audio Source, Camera or Animator on its object; Save as Timeline File rebinds a second one to the first",P5B-192,small,open
 Timeline and cinematics,left out,Save as Timeline File has no MCP route of its own; an AI app creates the file and sets sequence and bindings in two Undo steps,P5B-192,small,open
 Timeline and cinematics,not verified,"A kept object (Keep Across Scenes) whose Timeline plays a file was not tried across a scene load; the next scene may lack the file",P5B-192,small,open
@@ -629,7 +629,7 @@ AI workflow,flaw,At 1280×800 the default Agent dock showed a single clipped rep
 AI workflow,not verified,Antigravity ACP signed-in session with the Rot-only adapter plus native approval and Stop,P5B-AGENT-ANTIGRAVITY-ACP,package,open
 AI workflow,flaw,An exact asset_inspect of the attached material returned asset_not_found before the paged catalog succeeded.,P5B-AGENT-MATERIAL-ATTACHMENT,small,done
 Rendering at scale,left out,"Static batching (brief steps 3-5) not built: on the modular kit it could save at most 0.06 ms CPU a frame; revisit with a scene of many one-off meshes",P5B-196,package,open
-Rendering at scale,flaw,"The Static checkbox changes nothing until batching exists; whether to keep it, hide it or build batching is the user's call",P5B-196,user,open
+Rendering at scale,flaw,"The Static checkbox changes nothing until batching exists; whether to keep it, hide it or build batching is the user's call",P5B-196,user,done
 Rendering at scale,left out,"viewport_inspect reports draw calls only for a Scene or Game view that has drawn a frame; the offscreen Game capture and the Profiler have none",P5B-196,small,open
 Rendering at scale,not verified,"Kit numbers are one release run each on a shared machine (load about 7); GPU time was not compared on a quiet machine",P5B-196,small,open
 Rendering at scale,left out,"Lua and Visual Script cannot read or set a Mesh Renderer's Static, and Cast Shadows is still not a prefab override",P5B-196,small,open
@@ -666,3 +666,586 @@ Assets and import,flaw,"In Move to Folder show the current source. The selected 
 AI workflow,left out,"Support approved Windows imports, refreshes, texture settings, scale and LOD edits. Check file identities, case aliases, Undo and app permissions.",P5A-APP-TOOLS,package,open
 AI workflow,left out,"Give Windows apps an approved in-place scene save with a pinned document and a receipt. Keep permission to save distinct from the connection itself.",P5A-APP-TOOLS,package,open
 "Terrain, foliage, water",left out,"Bring terrain creation, sculpting and ground painting to Windows in both the editor and approved apps. Existing meshes can already be placed.",P5A-APP-TOOLS,package,open
+Animation,left out,"Take Clips From picks one model in the Inspector; taking clips from several models needs the sidecar or MCP retarget_from",P5B-198,small,open
+Animation,flaw,"Removing a model from Take Clips From is refused only while the open scene plays one of its copies; saved scenes and prefabs that play one lose the clip",P5B-198,small,open
+Animation,flaw,"Hips travel scales by the rest hips height above the model origin, so a model whose origin is not at its feet gets the wrong ratio",P5B-198,small,open
+Animation,not verified,"A retargeted copy in Preview, a Timeline track and an exported build; the player, editor Play's engine and the export snapshot were checked",P5B-198,small,open
+Animation,not verified,Project open time with many models that take clips; every copy is baked again on each open,P5B-198,small,open
+Shaders,left out,"Edit Function checks the open scene and material files only; a rename used by a scene that is not open is not refused, and its copy refreshes by digest on open",P5B-199,small,open
+Shaders,left out,".material.json files keep the function copy saved in them; the editor refreshes it in memory and the file changes only when saved again",P5B-199,small,open
+Shaders,left out,"A missing function file cannot be relinked to another file; the Function node keeps its ID and stored copy until it is replaced",P5B-199,small,open
+Shaders,flaw,"material_inspect returns each Function node's stored copy in full, so a graph page with several functions is larger",P5B-199,small,open
+Shaders,not verified,"Edit Function from an open prefab stage was not exercised; MCP refuses function create and edit while a stage is open",P5B-199,small,open
+Shaders,not verified,No human walkthrough of the Function card or Edit Function; only injected ui_drive input and in-process tests,P5B-199,user,open
+Shaders,not verified,"An injected ctrl+Z right after Done on the material editor did not undo Edit Function; Edit → Undo did. Keyboard focus after the dialog was not traced",P5B-199,small,open
+Post-processing,left out,"TAA knows only the camera's motion: no velocity vectors or reactive mask, so an object moving under a still camera can trail and particles and transparent surfaces blend like the rest",P5B-201,package,open
+Post-processing,left out,"TAA is one scene-wide choice: no quality-level or per-camera choice, no sharpening, texture mip bias or upscaling (TSR), and no MSAA with TAA",P5B-201,package,open
+Post-processing,flaw,A viewport_screenshot of the Game view on screen returns the TAA image it shows; only the offscreen_game capture draws FXAA in its place,P5B-201,small,open
+Post-processing,flaw,An offscreen Game view capture between two TAA draws makes the next visible draw blend as a moving frame and settle again over 8 draws,P5B-201,small,open
+Post-processing,flaw,"A held TAA frame still draws the whole scene, then copies the history over it; it could skip the scene pass",P5B-201,small,open
+Post-processing,flaw,"A frame that samples a render texture never holds under TAA: it blends at the moving weight, so its redraws are not byte-identical",P5B-201,small,open
+Post-processing,not verified,TAA in split-screen views (each keeps its own history) has no GPU probe; only the single Game view is probed,P5B-201,small,open
+Post-processing,not verified,"TAA judged by eye in a running game: ghosting on fast turns, sub-pixel detail fading while panning, and the softness of moving edges",P5B-201,user,open
+Post-processing,flaw,"TAA copies its result back into the scene colour, 0.73 ms of its 3.1 ms at 1920x1080 on Intel Iris Xe; later passes could read the history instead",P5B-201,small,open
+Editor shell,not verified,"A person must try Pop Out in a real window: move it to another monitor, edit, Ctrl+Z, close it to dock back, and restart to see it reopen. Tests used a test renderer",P5B-200,user,open
+Editor shell,not verified,"Pop Out on Windows and on X11, where the saved window position should be restored; only a test renderer reported a position",P5B-200,user,open
+Editor shell,left out,The Inspector's camera preview is not drawn in a popped-out Inspector; it paints only in the main window,P5B-200,small,open
+Editor shell,flaw,Typing in a popped-out window does not hold back AI requests the way typing in the main window does; the raw input hook sees the main window only,P5B-200,small,open
+Editor shell,flaw,"Dialogs opened from a popped-out pane, such as Edit Material or the command palette, open in the main window, which may need a click before typing",P5B-200,small,open
+Editor shell,flaw,Popped-out windows close while Open Project's chooser shows and reopen at their first size and place when it is cancelled,P5B-200,small,open
+Editor shell,left out,"On Wayland a popped-out window's position is not saved or restored, because the editor cannot place windows there; only its size is kept",P5B-200,small,open
+Editor shell,flaw,A popped-out window's new size is saved after it holds still for half a second; quitting sooner keeps the size saved before,P5B-200,small,open
+Editor shell,not verified,"Script Panels, Profiler, Frame Debugger, Audio Mixer and Undo History popped out: tests drew Inspector, Hierarchy, Console, Assets and Timeline windows",P5B-200,small,open
+Editor shell,flaw,An editor built before P5B-200 that rewrites layout.json drops the popped list; those panes open docked next time,P5B-200,small,open
+Shaders,flaw,"Node Preview steps a World-driven Height as on its square (+U is World +X, +V is World -Y); on a mesh with other tangents the shader steps along them, so the two can differ",P5B-204,small,open
+Shaders,flaw,"Normal From Height emits the position-dependent part of its Height chain twice more, so such a graph reaches the 8 KiB WGSL limit sooner; that refusal does not name the node",P5B-204,small,open
+Shaders,flaw,"Normal From Height steps a UV-driven Height per unit of UV and a World-driven one per metre, so one Strength tilts differently on a mesh whose UV does not span 1 m",P5B-204,small,open
+Shaders,flaw,"surface_point, normalize, gradient_noise, cell_noise and tangent_to_world are now reserved Float parameter names; a saved graph that used one is refused until renamed",P5B-204,small,open
+Shaders,not verified,Dark spots where Normal From Height tilts steeply (Strength 0.15 on Scale 7 noise in Belt Crossing) were not traced in the lighting or shadow code,P5B-204,small,open
+Shaders,not verified,"No human walkthrough of the Normals group, the puddle or the cobbles; only injected ui_drive input on the Intel adapter and in-process tests",P5B-204,user,open
+Shaders,not verified,"GPU checks for the noise, Normal From Height and the Normal output ran on the Intel adapter only; the NVIDIA driver here reports a library version mismatch",P5B-204,small,open
+Shaders,not verified,The puddle's drifting ripples were not watched moving; the screenshots are stills with Animate Materials off,P5B-204,small,open
+Lighting and shadows,not verified,"Nobody judged the per-vertex bake by eye; P5B-247 bakes flat faces per texel instead, and its own user row asks for the by-eye check",P5B-202,user,done
+Lighting and shadows,left out,"A lighting bake reads each material texture as one mean colour and ignores metallic and occlusion textures, so a patterned wall bounces its average",P5B-202,small,open
+Lighting and shadows,left out,MCP scene inspection does not say whether baked lighting is out of date; only the Scene view shows it,P5B-202,small,open
+Lighting and shadows,not verified,"The out-of-date check rebuilds the scene's frame on a worker after each change while a bake exists; it was never timed on a large scene",P5B-202,small,open
+Lighting and shadows,flaw,"Bake Lighting shows progress and Cancel Bake only over the Scene view; with the Scene view closed there is no progress or way to cancel",P5B-202,small,open
+Lighting and shadows,left out,"Lighting bakes only the open scene: additive scene parts and prefab stages cannot bake, and a part's scenery does not block or bounce light",P5B-202,small,open
+Lighting and shadows,left out,"Beacon Workshop's kiln Light Probe was rebaked in the editor after the room's P5B-247 lightmap bake, but its export test helper still ignores baked lighting",P5B-202,small,open
+Post-processing,left out,"Motion blur stays within a moving object's outline: no tile-max dilation, so the blur does not spread over the background beside it",P5B-203,package,open
+Post-processing,left out,"No motion vectors for transparent objects, sprites, water, particles, Foliage wind or materials that move vertices, and no TAA reactive mask",P5B-203,package,open
+Post-processing,left out,"No teleport or camera-cut API: an object jump under 10 m a tick blurs for one frame, and a camera jump is not detected",P5B-203,small,open
+Post-processing,left out,"No per-renderer Motion Vectors setting; objects dragged in Edit mode draw no vectors, so under TAA in the Game view they trail as before",P5B-203,small,open
+Post-processing,flaw,"Mask materials draw motion vectors without their cutout: a cut-out pixel takes the object's vector where the surface behind is within the depth tolerance",P5B-203,small,open
+Post-processing,not verified,"Motion vectors for occlusion copies, split-screen views and render scale have unit tests or reasoning only, no GPU probe",P5B-203,small,open
+Post-processing,not verified,"The Velocity pass's own GPU cost is not timed; bench_taa_pass times only the TAA resolve reading the vectors",P5B-203,small,open
+Post-processing,not verified,"Object motion blur and TAA judged by eye in a running game: the graded-look Moving scene and an animated character",P5B-203,user,open
+Scripting,flaw,A breakpoint in a script's function does not stop while another script runs it through Script:call; the debugger keeps the caller's context,P5B-205,small,done
+Scripting,left out,"In on_late_update, Object reads see poses staged this tick but raycasts, overlaps and sweeps still read the tick-start world",P5B-205,small,open
+Scripting,flaw,"A Script:call error cannot be caught: the sandbox has no pcall, so a caller must check Script.enabled and the object first",P5B-205,small,done
+Scripting,not verified,"Event-listener set_transform order against another script's write to the same object was not compared between the batch and per-slot paths; Script:call writes were",P5B-205,small,open
+Scripting,not verified,Script calls and on_late_update were checked headlessly and in the player's play test only; not seen in an editor window or a built game window,P5B-205,small,open
+Scripting,not verified,"The on_late_update pose refresh was timed on a busy shared machine (about 0.1 ms a tick at 10,000 objects), not in a quiet interval",P5B-205,small,open
+Profiling and debugging,not verified,GPU pass times were probed on the Intel Iris Xe adapter only; the NVIDIA adapter was not run (driver mismatch on this machine),P5B-207,hardware,open
+Profiling and debugging,flaw,"The Frame Debugger lists a Temporal AA event on Reset and Hold frames, which run no TAA pass, so GPU Passes and the debugger differ on those frames",P5B-207,small,open
+Profiling and debugging,not verified,"Open Capture… goes through the native file dialog, which no test drives; tests open the file directly. A running build's frames now arrive by Attach to Running Game (P5B-240)",P5B-207,small,open
+Profiling and debugging,not verified,"The GPU cost of the timestamp writes themselves was not measured; only the tick's CPU cost with system spans on and off was",P5B-207,small,open
+Profiling and debugging,left out,"The editor's Systems tab shows the Play tick drawn in the frame; ticks the worker ran between editor frames are not shown, as in Scripts",P5B-207,small,open
+Profiling and debugging,flaw,"While following the newest frame, GPU Passes shows Pending, and after Pause the newest frames show Unresolved at Pause; select an earlier frame to read passes",P5B-207,small,open
+Profiling and debugging,not verified,"The built game's GPU Passes and Systems sections and Save Capture were checked in an egui test only, not in a running Development Build",P5B-207,small,open
+Cameras,flaw,"Deleting a layer clears its Culling Layers tick only from cameras in the open scene; cameras in other scenes keep it and hide a new layer that reuses the slot",P5B-206,small,open
+Cameras,flaw,"host.active_camera() reports the camera beneath a Camera Area that holds its target, not the one shown; Lua cannot read which area holds (the helper's choice)",P5B-206,small,open
+Cameras,left out,"Spawn templates holding a Camera Area are refused, as Cameras are; areas placed in the editor, prefab instances included, work",P5B-206,small,open
+Cameras,flaw,"A Camera Area tests only its target's origin, not its collider or bounds; a large object counts as inside when its origin is (the helper's choice)",P5B-206,small,open
+Cameras,left out,"2D follow bounds are typed in the Inspector and not drawn in the Scene view; there are no handles for them or for the Camera Area box",P5B-206,small,done
+Cameras,flaw,"2D follow damps on the unscaled tick, as Third Person Follow and Look At do, so a slower time scale does not slow the camera (the helper's choice)",P5B-206,small,open
+Cameras,not verified,"Camera Area blends and 2D follow have not been watched by a person in a running game; tests checked poses, active cameras and blend lengths tick by tick",P5B-206,user,open
+Timeline and cinematics,left out,"A Timeline switched off or removed mid sound clip leaves the clip's voice playing to its own end; only pause, stop and seek reach it",P5B-210,small,open
+Timeline and cinematics,not verified,A sound clip whose Length runs past the end of its sound was not tried with a looping or a one-shot source,P5B-210,small,open
+Timeline and cinematics,left out,Timeline clips that overlap on one Animator do not blend; the later start shows (brief: not now),P5B-210,package,open
+Timeline and cinematics,left out,The Clips row takes model clips only; an Animation Clip file (.anim.json) cannot be placed on it (brief: not now),P5B-210,small,open
+Timeline and cinematics,left out,Scrubbing a Timeline with sound clips in Edit mode is silent (brief: not now),P5B-210,small,open
+Timeline and cinematics,left out,The Timeline pane draws no fade ramps on sound clip bars; Fade In and Fade Out are set in the Inspector only,P5B-210,small,open
+Timeline and cinematics,not verified,A Timeline clip on an Animator whose bones also take Two Bone IK or Look At was not tried,P5B-210,small,open
+Timeline and cinematics,not verified,"A Timeline clip on a Net Sync follower shows the pose but its travel was reasoned about, not run across two games",P5B-210,small,open
+Timeline and cinematics,flaw,"The timeline sample had no README and no saved Play Check, though the P5B-210 brief asked to keep both current",P5B-210,small,open
+Timeline and cinematics,not verified,"Sound clip trim and fades have not been heard, nor a clip's pose watched, by a person; tests checked mixer commands, an offline render and bone values",P5B-210,user,open
+2D,not verified,"The Sprite Editor, clip rows and the Scene view Preview bar were driven by tests and injected input only; no person has cut a sheet or watched a preview",P5B-209,user,open
+2D,left out,The Sprite Editor has no zoom or pan and snaps to whole pixels; frames on a large sheet are small to drag,P5B-209,small,open
+2D,left out,Auto Slice reads uncompressed RGBA sheets only and joins pixels touching at corners; it has no alpha threshold,P5B-209,small,open
+2D,flaw,A Clip Frames entry that does not parse shows its message under the row until a valid entry replaces it,P5B-209,small,open
+2D,flaw,"The Scene view Preview plays only the first Sprite Renderer with clips or an Animation on the selected object, and starts paused",P5B-209,small,open
+2D,not verified,"The Preview reaches the renderer through set_preview_sprite in the Scene view; tests checked the table it draws and picking, not a GPU frame",P5B-209,small,open
+2D,not verified,Edit Frames… and the clip rows in Play Values during Play were not tried,P5B-209,small,open
+2D,flaw,Clearing frames or slicing fewer drops clip frames past the new count without asking; a clip left empty keeps frame 0,P5B-209,small,open
+Particles and effects,flaw,"The particle Preview overlay in the Scene view may stay clickable under an open dialog, as the sprite Preview bar did before P5B-209 disabled it; not checked",P5B-209,small,open
+Documentation,left out,"The Documentation window has no Back or history: following a link replaces the page, and the way back is the contents list or the search",P5B-208,small,open
+Documentation,not verified,"Documentation search and page drawing were timed only in debug builds (search 0.5 to 2 ms; Lua API page 16 ms to open, 21 to 23 ms per scrolled frame at load 11); release was not timed",P5B-208,small,open
+Documentation,flaw,"A Markdown table is laid out as one block, so the Lua API's longest table took up to 129 ms in one debug frame while the page measured in the background",P5B-208,small,open
+Documentation,left out,"The tooltip audit allows Hierarchy object rows (tip is the full name), the Inspector scroll bar and the Assets panel divider; egui has no tooltip hook for the last two",P5B-208,small,open
+Documentation,not verified,"Opening a component scene newer than version 23 was not tried; rot-scene's version error reads supported versions are 1 through 22, the legacy limit",P5B-208,small,open
+Documentation,not verified,"The Documentation window and the new tips were checked with injected events and screenshots at 1280x800, not by a person; panes outside the core six were not audited",P5B-208,user,open
+Documentation,left out,"The tooltip audit covers six core panes; Timeline, Profiler, Project Settings, Agent and the other windows have no such test",P5B-208,small,open
+Timeline and cinematics,left out,"A curve shapes all of a key's channels together; no separate tangents per channel, weighted or broken tangents (brief: not now)",P5B-211,package,open
+Timeline and cinematics,left out,"The Curves view has no zoom or pan, no multi-key selection and no automatic smooth curve through keys (brief: not now)",P5B-211,package,open
+Timeline and cinematics,left out,The Animation Player card's clip sheet moves keys only; a clip key's ease and curve are set on a Timeline then saved as a clip,P5B-211,small,open
+Timeline and cinematics,left out,Lua UI tweens (set_position and similar) still take linear/smooth/step only; ease_in/ease_out/curve are not offered there,P5B-211,small,open
+Timeline and cinematics,not verified,"The Curves view and key curve plot were driven by injected events and tests; no person has dragged them, and the Curves keyboard path was not checked",P5B-211,user,open
+Timeline and cinematics,not verified,The new MCP-visible curve field was tested through ai_command in-process; no real AI client authored a curve in this package,P5B-211,small,open
+Physics,left out,"Mesh-shaped and cone overlap volumes, overlap in Visual Scripts, and a raycast that returns every hit",P5B-212,package,open
+Physics,not verified,"Physics Material Inspector editing driven by injected input only; dragging Friction and choosing a combine rule by hand, then Undo, not walked through by a person",P5B-212,user,open
+Physics,left out,"Physics Material files have no rename-safe picker search; the Collider's Material list shows every file by name, which gets long in big projects",P5B-212,small,open
+Extensibility,not verified,"Script handles, asset copy/move/delete and create_material were not built or run on Windows; Linux tests and gate only",P5B-213,small,open
+Extensibility,left out,"MCP cannot drag script handles or list them; an AI app changes the same values through scene_components_edit",P5B-213,small,open
+Extensibility,left out,"Undo does not restore files a script copied, moved, deleted or created; the Console says so and the trash keeps deletes",P5B-213,package,open
+Extensibility,not verified,"Handle drags were checked with injected pointer events and ui_drive captures, not a human walkthrough of feel and pick size",P5B-213,user,open
+Particles and effects,left out,"Curves only for size: speed, rotation, colour and noise have none, and there is no random value between two curves as in Unity",P5B-214,package,open
+Particles and effects,flaw,"Collision casts a ray, not a sphere: a resting particle that grows sinks into the surface, and a fast large one can clip an edge",P5B-214,package,open
+Particles and effects,flaw,"A particle resting on a surface hits it every tick, so on_particle_hit hears it every tick until Lifetime Loss ends it",P5B-214,small,open
+Particles and effects,left out,"Scene preview colliders stay where the scene places them; bodies that move in Play, and scripts, do not move them",P5B-214,small,open
+Particles and effects,not verified,"Preview collision and the Size Curve editor were checked with injected events and screenshots, not by a person in the editor",P5B-214,user,open
+Particles and effects,not verified,"on_particle_hit was not tried from a real AI client or in a packaged build on Windows; covered by player and engine tests",P5B-214,small,open
+Particles and effects,flaw,"In the Size Curve editor the value-axis labels 0.4 and 0 overlap at the bottom left of the plot",P5B-214,small,open
+Particles and effects,not verified,"100,000 particle bench read 2.09 ms before and 2.22 ms after the size curve with other builds running (load 7 to 13); not rerun on a quiet machine",P5B-214,small,open
+Shaders,left out,"Edit Function… is hidden while editing a function file, so an inner function is opened from Assets rather than from its card",P5B-215,small,open
+Shaders,left out,"A function file on disk keeps the nested copy it was saved with; the editor relinks it in memory and the file changes only when written again",P5B-215,small,open
+Shaders,left out,"After an inner function edit, function files that no open material places are not rechecked for the depth and size limits until they are next placed",P5B-215,small,open
+Shaders,not verified,"scene_color, time and the Color parameter ran on the Intel adapter only; the NVIDIA driver here reports a library version mismatch",P5B-215,small,open
+Shaders,not verified,"No human walkthrough of the Color parameter, nested functions or the outline scene; only injected ui_drive input and in-process tests",P5B-215,user,open
+Shaders,not verified,"A 9-tap scene_color blur at 1080p cost less than the run-to-run noise of whole-frame time on Intel (debug build under load); the composite pass has no GPU timer",P5B-215,small,open
+Animation,left out,"Include Height has no Inspector warning when the target has gravity from a script; the guide says to skip gravity while a climb plays",P5B-216,small,open
+Animation,left out,"Root motion from a layer always reads the layer clip as looping, as layer poses do; a one-shot climb needs a script to turn the layer off",P5B-216,small,open
+Animation,left out,"The Humanoid map picker lists every candidate node in one flat menu; no search or hierarchy view for large rigs",P5B-216,small,open
+Animation,left out,"Finger bones carry turns only; a finger the source has and the target lacks is dropped, and there is no finger spread or curl control",P5B-216,small,open
+Animation,not verified,"Nobody has picked a Humanoid bone by hand, used Reset to Automatic or watched the climb sample; driven screenshots and in-process tests only",P5B-216,user,open
+Animation,not verified,"The climb sample rests 0.1 mm higher on its ledge in the player than in editor Play at 3 s (y 0.5201 against 0.5200); the test allows 1e-3 there",P5B-216,small,open
+Animation,not verified,"100 Animators with root motion read 0.166 ms median after and 0.156 ms before, at load averages 5 and 11; the difference is inside the noise",P5B-216,small,open
+Scripting,left out,"pcall returns an error value as text: a table passed to error() arrives as its text, not the table",P5B-217,small,open
+Scripting,left out,"host.wait and coroutine.yield inside pcall fail the tick instead of yielding through it",P5B-217,small,open
+Scripting,not verified,"The debugger call depth restored after a caught error and pcall inside editor.call in editor scripts have no tests",P5B-217,small,open
+Scripting,not verified,"A group's dropped fields leave the scene file only when the group is next edited, not on a plain save",P5B-217,small,open
+Scripting,not verified,"Editing one group field with several objects selected was not tried; group rows follow the single-field rule by reasoning",P5B-217,small,open
+Scenes and game flow,left out,"on_carry data does not travel with a scene the network session host chooses, as kept objects do not",P5B-217,small,open
+Scenes and game flow,not verified,"The group foldout and on_carry were checked with injected events and tests, not by a person in the editor",P5B-217,user,open
+2D,not verified,"No human walkthrough of the Tilemap Layers list or Polygon point editing; only injected ui_drive input and in-process tests",P5B-218,user,open
+2D,left out,"Fit to Sprite has no MCP operation (one would grow the advertised tool list); AI apps write Polygon points directly",P5B-218,small,open
+2D,left out,"Polygon points and depth are not edited across a multi-selection; only switching the shape is",P5B-218,small,open
+2D,flaw,"With friction 0.5 a rotation-locked dynamic box creeps down a 14-degree slope, rotated Box and Polygon alike; friction 1 holds it",P5B-218,small,open
+2D,left out,"One Way on a Polygon Collider is not tested; it goes through the same per-collider contact rule as other shapes",P5B-218,small,open
+2D,not verified,"Four full 256x256 layers timed only in debug at load 14 (Intel): 154 ms mesh build, 148 ms per draw vs 81 ms empty; no release or quiet figure",P5B-218,small,open
+2D,not verified,"A four-layer 256x256 Tilemap took 4.3 s to draw its first frame in a debug build under load (Intel); later frames 148 ms; first-frame cost in release is unmeasured",P5B-218,small,open
+"Terrain, foliage, water",flaw,"Buoyancy treats a body as the box around its colliders, so a ball floats like a cube and turns toward its own level",P5B-220,small,open
+"Terrain, foliage, water",left out,"The water grid stops at 128 by 128 cells, so a large surface shows its shortest waves only in its shading; chunks or LOD would fix it",P5B-220,package,open
+"Terrain, foliage, water",left out,"Grid density is set from Size before the object's scale, so a scaled-up pond has coarser cells than its waves need",P5B-220,small,open
+"Terrain, foliage, water",left out,"Picking and the Scene view's vertex snap use the water at rest, not the moved surface",P5B-220,small,open
+"Terrain, foliage, water",flaw,"A moving water grid at its 128 by 128 cap costs about 4 ms more GPU time at 1080p on an Intel iGPU, noisy debug-build run",P5B-220,small,open
+"Terrain, foliage, water",not verified,"Nobody has watched the pond's waves move or the raft right itself; driven screenshots and tests only",P5B-220,user,open
+"Terrain, foliage, water",not verified,"On waves the raft sample is held to a late average lean under 8 degrees, not the 3 degrees asked for; calm water is held to 3",P5B-220,small,open
+"Terrain, foliage, water",not verified,"200 floating bodies: step 0.344 ms median of which water 0.146 ms (release; load 6); no budget row yet",P5B-220,small,open
+Audio,not verified,"Nobody has listened to the bus EQ, compressor or reverb and echo tuning, or to Harbor Bell with them; tests measure rendered audio only",P5B-223,user,open
+Audio,left out,"The Audio Mixer pane shows a compressor's reduction but does not edit EQ, compressor or reverb and echo tuning; the Audio page does",P5B-223,small,open
+Audio,left out,"The EQ has three fixed bands and the compressor no knee, sidechain or lookahead; effect order on a bus is fixed",P5B-223,package,open
+Audio,left out,Compressor reduction is not readable through MCP or Lua; only the Audio Mixer pane shows it,P5B-223,small,open
+Audio,flaw,"On the Audio page a Master compressor's line wraps Release back to the left edge",P5B-223,small,open
+Audio,not verified,"Every bus effect on four buses: 58 ms to render 1 s of 48 kHz audio vs 53 ms with none; scaled from an 8 kHz render in release at load 8",P5B-223,small,open
+Inspector,left out,"Multi-selection still shows only Enabled for Directional Light, Tilemap, Water, Decal, Line and Trail Renderers, probes, Joints, Vehicle and the other remaining kinds",P5B-221,package,open
+Inspector,left out,"Multi-selection leaves out the Animator controller, Start Playback, Sprite size, Text font and localization key, and Camera output and layers",P5B-221,small,open
+Inspector,flaw,"Scrubbing a component number on several objects updates the field live but the Scene view only on release",P5B-221,small,open
+Inspector,left out,"Perspective clip planes stay read-only with several cameras selected, as with one",P5B-221,small,open
+Inspector,flaw,"Shared script properties drop their layout headings and show as one flat list",P5B-221,small,open
+Inspector,not verified,"Shared script and Camera fields were checked with tests and ui_drive.py screenshots, not by a person in the editor",P5B-221,user,open
+Profiling and debugging,left out,"Watches read the picked frame's locals only: upvalues such as a script's file-level locals and globals are not searched, and keys that are not names or integers cannot be named",P5B-219,small,open
+Profiling and debugging,left out,"MCP reports watch values for the stopped frame only; script_debugger_inspect has no frame argument",P5B-219,small,open
+Profiling and debugging,not verified,"Rot Yard has no Lua function of its own to step into; the recorded run used a copy of the Lift scene with a helper added to Sliding Gate Motion.lua",P5B-219,small,open
+Profiling and debugging,not verified,"Step Into, Step Out and watches were checked with tests and injected events, not by a person in the editor",P5B-219,user,open
+Profiling and debugging,not verified,"F10, F11 and Shift+F11 were checked by injected key events in tests; the driven run used the buttons and has not been repeated with ROT_EDITOR_DRIVEN_FOCUS",P5B-219,small,open
+Profiling and debugging,flaw,"With three watches the Script Debugger's last Remove button is cut off at the pane's edge at 1600 px wide",P5B-219,small,open
+Game UI,not verified,"Nobody has typed into an Input Field by hand: caret, selection, pointer, copy and paste were checked with injected events and in-process tests",P5B-222,user,open
+Game UI,not verified,"Input Field copy and paste were not tried against the real system clipboard in editor Play or a built game; tests read egui's copy command in-process",P5B-222,user,open
+Game UI,left out,Input Field Max Length counts Unicode code points: an accented letter typed as two code points or an emoji family uses more than one,P5B-222,small,open
+Game UI,left out,"Input Field selection tint and caret colour are fixed (Unity's default selection blue, the text colour); they are not authored",P5B-222,small,open
+Game UI,flaw,"Input Field caret blinks 30 ticks on, 30 off at any fixed tick length, and can stay dark while the editor's Pause stops ticks",P5B-222,small,open
+Game UI,left out,"Input Field has no triple click, no Ctrl+Z inside the field and no IME composition; word moves stop at word ends as in egui, not Windows-style word starts",P5B-222,package,open
+Game UI,not verified,"No screenshot of an Input Field selection with the caret mid-text: the Game view takes keys and pointer only in a focused window, and ui_drive ran hidden",P5B-222,small,done
+Physics,not verified,Nobody has driven the buggy by hand with the new gearbox and handbrake or heard its engine sound; tests drove it with scripts,P5B-224,user,open
+Physics,left out,"Engine braking, a clutch and stalling, and free revving in neutral; revs sit at idle while the driving wheels are still",P5B-224,package,open
+Physics,not verified,The Vehicle Engine fields were not edited from a real AI client; MCP edit and inspect were checked in editor tests only,P5B-224,small,open
+Physics,not verified,"The buggy settles at 30.87 m/s on a long flat floor: 2.6% above the 30.08 m/s its top gear and maximum revs give; cause not examined",P5B-224,small,open
+Save data,left out,"A restore spawns a saved prefab's children as the prefab has them; changes to a spawned object's children are not saved",P5B-225,package,open
+Save data,left out,An object spawned under another spawned object is refused by host.save.objects instead of being saved with its parent,P5B-225,small,open
+Save data,left out,Objects from host.net.spawn cannot be saved; host.save.objects refuses them with an error,P5B-225,small,open
+Save data,left out,"An authored object destroyed since the save does not come back on restore; a Console warning says so",P5B-225,small,open
+Save data,left out,"A save by a list of objects does not remove spawns made since the save; only a save by tag does",P5B-225,small,open
+Save data,not verified,"A restored body is woken, but that it falls asleep again on its own was not asserted",P5B-225,small,open
+Save data,flaw,"Physics after a restore can differ from the first run in the last bits, as poses are saved as f32 and Rapier runs in f64",P5B-225,small,open
+Save data,not verified,"The Save Objects sample was checked with tests and injected input screenshots, not played by a person",P5B-225,user,open
+Save data,not verified,"No knocked-over or after-Load screenshot: ui_drive's hidden window has no OS focus, so injected clicks and keys do not reach the Game view; tests cover it",P5B-225,small,done
+Save data,flaw,"In the Save Objects sample the first yellow Marker lies partly behind the Throw button at the default Game view size; seen in a driven screenshot",P5B-225,small,open
+Hierarchy,not verified,"Nobody has watched runtime rows appear, select and go by hand; tests and ui_drive.py used injected events",P5B-226,user,open
+Hierarchy,not verified,"Play after host.load_scene (and Keep Across Scenes) was not tried: the visited scene's objects would list as runtime rows beside the opened scene",P5B-226,small,open
+Hierarchy,left out,"Runtime rows have no disclosure arrow, so a spawned branch cannot be collapsed; Shift or Ctrl+click on one selects it alone",P5B-226,small,open
+Hierarchy,left out,"Runtime objects are read-only in Play Values, where authored objects can be tried live",P5B-226,small,open
+Hierarchy,not verified,"A runtime row's context menu was not captured on screen, and a runtime object's Scene view outline and network spawns have no test",P5B-226,small,open
+Visual scripting,left out,"A Collider has no Lua handle, so neither scripts nor Set Component Property can switch it on or off",P5B-232,package,open
+Visual scripting,left out,"Enabled has a Lua getter but no setter on Joint, Nav Agent, Timeline, Animation Player, Rigid Body and Character Controller, so it is not settable",P5B-232,package,open
+Visual scripting,left out,"Dropdown value has no runtime field: Lua counts options from 1 while the file counts from 0, and set_value raises past the last option",P5B-232,small,open
+Visual scripting,left out,"Animator speed has no runtime field: assigning 0 raises an error and the catalog's playback_speed gives no range to hold it to",P5B-232,small,open
+Visual scripting,flaw,"Runtime field kinds and ranges are written in rot-assets, which cannot read the catalog in rot-scene; a rot-scene test holds them equal",P5B-232,small,open
+Visual scripting,not verified,"Nobody has picked the new Set Component Property and Component Property fields by hand in the editor; only tests and injected input",P5B-232,user,open
+Visual scripting,not verified,"The property hover tips and keyboard use of the Component search box were not checked; the sample ran from project files, not a packaged build",P5B-232,small,open
+Visual scripting,left out,"Setters that take a vector, an asset, a list or several arguments are not runtime fields; the table lists each with its reason",P5B-232,package,open
+Prefabs,not verified,"Nobody has changed a field or added or removed a component by hand in a variant or on a placed prefab, or used the new Overrides rows; checks were tests and injected events",P5B-231,user,open
+Prefabs,left out,"A variant or instance cannot reorder base components, rename a part, move a part to another parent or change a child part's active state (P5B-281 brought added and removed child objects)",P5B-231,package,open
+Prefabs,left out,"scene_prefab revert does not take changed fields or added or removed components (apply does, with a prefab_id); the Overrides list and the Inspector do",P5B-231,small,open
+Prefabs,flaw,"Apply refuses a changed field or added component whose value contains a scene object, component or material ID; a plain text equal to an ID is refused too",P5B-231,small,open
+Prefabs,flaw,A changed field the base no longer has is dropped with a Console warning only; the Overrides list shows nothing for it,P5B-231,small,open
+Prefabs,left out,The Canvas view still refuses moving a rect transform on a prefab part,P5B-231,small,open
+Prefabs,not verified,"The Console warning for a changed field the base no longer has was not seen after a real Save Prefab or an editor refresh; rot-scene tests only",P5B-231,small,open
+Prefabs,not verified,"The built nested-prefabs sample was checked by its cooked scene, not by running the game and looking at the Fire Brazier",P5B-231,small,done
+Materials,not verified,Nobody has judged the dented crack and wet patch decals in the decals sample by eye; only probes and screenshots were read,P5B-227,user,open
+Materials,not verified,"Decal cost under load 14-18 (Intel Iris Xe, 1080p Scene pass): 10 plain 2.52 ms, 10 dented 2.60; 50 plain 2.81, 50 dented 2.91; none 1.10. Rerun decal_cost_timing quiet",P5B-227,small,open
+Materials,not verified,The decal normal-map shader and texture_b_grad were not compiled through naga's HLSL output for DX12; only Vulkan and Naga WGSL validation ran,P5B-227,small,open
+Materials,not verified,No real AI client set a decal's normal_texture or roughness; MCP was checked by an in-process round trip only,P5B-227,small,open
+Materials,flaw,"A decal lit as Dielectric picks up sky reflection the Legacy-lit floor lacks, so the sample's crack walls show a faint blue rim",P5B-227,small,open
+Materials,left out,Decal Metallic has no GPU probe; only its value reaching the material is tested,P5B-227,small,open
+Audio,not verified,"Nobody has listened to the kept music across a scene change; the Kept Music sample was checked by offline renders and voice positions only",P5B-236,user,open
+Scenes and game flow,not verified,"A kept spatial source following its object to the next scene's listener and Audio Reverb Zones is reasoned from the shared frame path, not tested",P5B-236,small,open
+Audio,not verified,A kept Audio Source playing a streamed sound across a scene change is not tested; its voice keeps its stream and should carry on,P5B-236,small,open
+Scenes and game flow,not verified,"Editor Play's kept voice was tested on an offline output, not on an audio device",P5B-236,small,open
+Scenes and game flow,left out,"A kept Timeline's sound clips, and crossfading one scene's music into the next's, are not carried",P5B-236,package,open
+Scenes and game flow,flaw,"P5B-236's brief said Play Checks render audio; they render none, so kept sound in a Play Check is checked by runtime state only",P5B-236,small,open
+Animation,not verified,Nobody has dragged states or transitions by hand in the Animator graph; tests and ui_drive sent injected pointer events,P5B-234,user,open
+Animation,left out,"Animator layers play one clip each and have no states, so the graph shows another layer as one box; layer state machines need a package",P5B-234,package,open
+Animation,left out,Sub-state machines and editing a Blend Tree as a graph in the Animator pane,P5B-234,package,open
+Animation,flaw,"Graph boxes and arrows are named for screen readers but Tab does not reach them; keyboard users edit through the Inspector lists",P5B-234,small,open
+Animation,flaw,Arrows are straight lines between box edges and can pass under other boxes; there is no routing around them,P5B-234,small,open
+Animation,not verified,"The Play test of the lit state and blend arrow injects a runtime snapshot; real Play was checked only in ui_drive screenshots",P5B-234,small,open
+Animation,flaw,"Double-click on empty graph space did not add a state when sent by ui_drive (its clicks may be too far apart); Add State in the menu did",P5B-234,small,open
+Shaders,not verified,"The Material Graph gained box select, moving several nodes, Delete and F from the shared canvas (the helper's choice); tests cover them and nobody has tried them by hand",P5B-234,small,open
+Animation,flaw,"P5B-234's screenshots of adding a state and of Run lit in Play predate the edge-to-edge arrows; only the cross-fade pair shows the final drawing",P5B-234,small,open
+Timeline and cinematics,left out,A light's shadow strength cannot be keyed: lights have no shadow strength setting to drive; the P5B-233 brief named it,P5B-233,small,open
+Timeline and cinematics,left out,"A keyed UI toggle's is_on does not switch the other toggles of its group off, unlike a click or Lua",P5B-233,small,open
+Timeline and cinematics,left out,"The stopped preview shows non-drawn values (sound, nav agent speed, area cost, animator, IK weight) beside the track only; nothing is simulated",P5B-233,small,open
+Timeline and cinematics,left out,"Record keys fields only on objects already in the Timeline; since P5B-230 it keys a Timeline file's tracks too",P5B-233,small,open
+Timeline and cinematics,flaw,"A perspective camera whose clip has no far plane reads far_clip as math.huge in Lua, but the Timeline's present value for a new key is 1000",P5B-233,small,open
+Timeline and cinematics,not verified,Nobody has keyed or recorded the new light and camera fields or a UI rect number by hand; the editor checks were tests and injected ui_drive events,P5B-233,user,open
+Timeline and cinematics,not verified,"The timeline sample's keyed title opacity was checked by a test in the player runtime, not in a packaged game as the P5B-233 brief asked",P5B-233,small,open
+Scenes and game flow,flaw,"Under load three editor tests each failed once and passed alone: music_mcp_pins_score, the_first_run_after_save_check_runs_the_saved_check, editor_play_carries_the_markers_count_into_tally",P5B-233,small,open
+Networking,not verified,"Nobody has pressed Play with Players at 2 and seen the extra window open, join and close on Stop; tests ran the extra player headless",P5B-242,user,open
+Networking,left out,"Extra players run the saved scenes: unsaved edits in the open scene reach the editor game only, and the Console says so",P5B-242,small,open
+Networking,left out,"MCP Play does not start extra players; only the Play button, its shortcut and a Play restart do",P5B-242,small,open
+Networking,flaw,"Extra players share the built game save folder and write no log file; two players saving at once can overwrite each other",P5B-242,small,open
+Networking,flaw,"If the editor crashes, its extra players keep running; they are ended only by Stop, restart, a failed start or a normal close",P5B-242,small,open
+Networking,not verified,"Play with several players was not built or run on Windows here; its tests are listed in the Windows CI job",P5B-242,small,open
+Networking,not verified,"The two-player editor Play test is ignored without a built player; it ran once here against a debug player and is listed by name in the Windows CI job",P5B-242,small,open
+Profiling and debugging,not verified,Nobody has yet taken two memory snapshots and compared them by hand in the editor or opened one saved by a built game,P5B-239,user,open
+Profiling and debugging,left out,"Memory snapshots skip post-processing targets (HDR, bloom, TAA history, motion vectors) and views being retired",P5B-239,small,open
+Profiling and debugging,left out,Agents can read the latest snapshot through editor_profiler_inspect but cannot take one; a person clicks Take Snapshot,P5B-239,small,open
+Profiling and debugging,not verified,Snapshot cost was timed in a debug build only (1000 meshes and 1000 textures); not measured in release,P5B-239,small,open
+Profiling and debugging,not verified,"The Open Snapshot dialog was not driven; tests open the file directly, and the screenshots cover Take Snapshot and Compare",P5B-239,small,open
+Profiling and debugging,flaw,"In a memory comparison an unchanged row reads +0.00 MiB, and Other (resident minus Lua, sounds and clips) was 196 of 197 MiB in the Rot Yard capture",P5B-239,small,open
+Profiling and debugging,not verified,"P5B-239 moved the Windows working-set read and the winsafe dependency from rot-editor to rot-app; only the Windows CI build has compiled it",P5B-239,small,open
+"Terrain, foliage, water",not verified,Nobody has judged the painted layers' normal maps by eye in the editor or a built game,P5B-228,user,open
+"Terrain, foliage, water",not verified,"Layer normal map cost was measured under load (load average about 25); rerun the hills sample at 1080p on a quiet machine",P5B-228,small,open
+"Terrain, foliage, water",left out,"Layer normal maps are resampled into one RGBA8 stack, not kept as BC5, so a terrain with them uses more memory",P5B-228,small,open
+"Terrain, foliage, water",not verified,"Full-screen terrain pass at 1080p (Intel Iris Xe, under load): medians 1.62 to 1.63 ms before layer normals and 1.80 to 2.18 ms after; about +0.2 ms with a wide spread",P5B-228,small,open
+Materials,not verified,"P5B-228 made every material's Normal map binding a one-layer texture array; probes pass on Vulkan, and its cost for non-terrain materials was not measured",P5B-228,small,open
+"Terrain, foliage, water",not verified,"A layer's Normal Map and Normal Strength Undo test applies the draft directly; nobody typed or dragged the fields, and no built game was run",P5B-228,small,open
+Timeline and cinematics,not verified,Nobody has dragged a Timeline file's keys in the Timeline pane by hand or watched a second open scene pick up the change; checks were tests and injected ui_drive events,P5B-230,user,open
+Timeline and cinematics,left out,"The pane header counts saved scenes in the project that play the file, plus the open one; it does not count other open editors or prefabs (the brief said open scenes)",P5B-230,small,open
+Timeline and cinematics,left out,The Inspector's sheet of a Timeline file still only scrubs; its keys are edited in Window > Timeline,P5B-230,small,open
+Timeline and cinematics,not verified,"Deleting a file track whose object a second slot also moves lets the second slot's skipped track play; not tried in the pane",P5B-230,small,open
+Timeline and cinematics,left out,"Duration in the Timeline pane is shown only for a Timeline file; a scene's own Timeline keeps its Duration in the Inspector",P5B-230,small,open
+Timeline and cinematics,not verified,The Add Slot offer and refusal line in the pane were checked by calling the pane's write path in tests; the buttons were not clicked in a test,P5B-230,small,open
+Timeline and cinematics,left out,"Record writes a Timeline file after the scene step commits; if the file changed on disk the move is kept and the Console warns (the helper's choice, not reviewed by a person)",P5B-230,small,open
+Extensibility,not verified,"Nobody has written a draw function by hand or judged whether lines, rectangles, circles and text are enough for a real tool",P5B-241,user,open
+Extensibility,left out,"Drawings take no clicks or drags and show no images; a tool that needs to pick a point in the box cannot yet",P5B-241,package,open
+Extensibility,left out,"Editor-script arguments have no layout: no notes, rows side by side or read-only fields in the Tools dialog or a panel",P5B-241,package,open
+Extensibility,flaw,"A read-only layout row stops only Inspector edits; MCP, Lua and the scene file still change it (the helper's choice)",P5B-241,small,open
+Extensibility,flaw,"An Inspector drawing does not run again when the scene changes elsewhere, only when its object, name or values change",P5B-241,small,open
+Extensibility,flaw,"Side-by-side number fields leave each slider about 30 points wide in a 400-point Inspector; the value is readable but dragging is fiddly",P5B-241,small,open
+Extensibility,not verified,"P5B-241: only its first commit was built and tested alone; a draw function that runs out of memory was reasoned about and not run",P5B-241,small,open
+Extensibility,left out,"A row's show_if now hides only that row and a group's own show_if hides the group (the helper's choice; old layouts are pinned by the existing tests)",P5B-241,small,open
+Lighting and shadows,not verified,Nobody has watched the cart warm and dim across the Beacon Workshop kiln room by eye; ui_drive screenshots and tests only,P5B-229,user,open
+Lighting and shadows,not verified,"Light Probe Volume cost measured on a loaded machine (load 16-23, debug build, Intel): 4x4x4 bake 7.4-8.6 s; 200 moving objects 26.1-26.4 ms unbaked vs 27.3-30.9 ms baked a frame. Rerun quiet",P5B-229,small,open
+Lighting and shadows,not verified,"The built game's cart light was checked by the shared draw path and a file and weight test, not by comparing pixels with editor Play",P5B-229,small,open
+Lighting and shadows,left out,"Light Probe Volume probes are not placed by the scene's shape, and only Static scenery marks a probe unusable",P5B-229,package,open
+Lighting and shadows,flaw,"In Beacon Workshop the Light Probe Volume changes the cart by only a few pixel levels because the sun lights it directly; the sample does not show the feature clearly",P5B-229,small,open
+Lighting and shadows,left out,"P5B-229 shrank the kiln single probe from radius 3.8 to 1.1 so the volume could show (a single probe wins inside its radius); the helper's choice",P5B-229,small,open
+Lighting and shadows,not verified,"The Light Probe Volume bake test uses a stand-in capture, not the GPU; a real bake ran only in the cost measurement and by hand through ui_drive",P5B-229,small,open
+Assets and import,flaw,"sound_undo_checks_which_settings_another_import_occupies fails now and then in Windows CI (PR #271, #282): the Undo of a sound import returns a file lock error (os error 33); cause not found",P5B-230,small,open
+Profiling and debugging,not verified,Nobody has attached the editor's Profiler to a visible running Development Build by hand; tests drive a headless runtime and the screenshot used injected input,P5B-240,user,open
+Profiling and debugging,not verified,"The Windows named-pipe link of Attach to Running Game was compiled and its tests run only by hosted CI, never on this machine",P5B-240,small,open
+Profiling and debugging,flaw,On Windows the editor does not check the locator file's permissions as Linux does; only the pipe's security and the peer check limit it to the same user,P5B-240,small,open
+Profiling and debugging,flaw,On Windows a locator whose process cannot be queried (another integrity level) is treated as stale and removed,P5B-240,small,open
+Profiling and debugging,left out,An agent cannot attach the Profiler to a running build over MCP; editor_profiler_inspect only reports whether the pane is attached,P5B-240,small,open
+Profiling and debugging,left out,"Only runs with a logs folder offer the link, so headless runs and extra Play players cannot be attached; builds are found under the user's data folder only",P5B-240,small,open
+Profiling and debugging,not verified,"Attach to Running Game cost: 2.386 ms a frame alone and 2.398 ms with a reader (debug build, headless test app, 600 frames, load 6); not a release build or a real sample",P5B-240,small,open
+Profiling and debugging,left out,"The attached Profiler's Save Capture writes into the game's logs folder with no save dialog (the helper's choice)",P5B-240,small,open
+Build and platforms,not verified,"rot-app now enables rot-support's ipc feature, so rot-player links the Windows ipc dependencies; the Windows build was checked only by hosted CI",P5B-240,small,open
+Shaders,not verified,"Nobody has written a material shader with a branch, a loop and a helper by hand in the editor; only tests, MCP and injected ui_drive input ran",P5B-237,user,open
+Shaders,left out,"The Screen Color Shader keeps straight-line functions; vars, branches, loops and helpers are for material shaders only",P5B-237,small,open
+Shaders,left out,Material Graph nodes for branches and loops,P5B-237,package,open
+Shaders,flaw,"The shader cost budget counts each expression, store and call as one; a texture read or noise call counts the same as an add",P5B-237,small,open
+Shaders,not verified,"The 4,096 cost limit was measured on the Intel adapter only, in a debug build under load (average 6 to 13); no release or NVIDIA figure",P5B-237,small,open
+Shaders,flaw,"const is refused inside a shader function, so a loop bound is named with let; integers only count for loops",P5B-237,small,open
+Shaders,flaw,"Recursion through two helpers is reported at the first helper Naga visits, which may not be the one the message names",P5B-237,small,open
+Shaders,not verified,"Material shader cost on Intel Iris Xe at 1080p under load: scene pass 0.98 ms plain and 3.0 12.4 46.5 187 ms at cost 1.5k 6.2k 24.7k 98.8k; the 4,096 limit is about 7.6 ms",P5B-237,small,open
+Shaders,not verified,"The new shader statements were never translated to HLSL: Windows CI draws through Vulkan (SwiftShader); no editor screenshot was taken for P5B-237",P5B-237,small,open
+Shaders,flaw,"while loop switch and const are refused by scanning the source for the word because Naga lowers them to the same IR as for; the loop bound itself is proved on the IR",P5B-237,small,open
+Rendering at scale,not verified,Nobody has walked a level of imported wall pieces looking for objects that vanish wrongly with occlusion on,P5B-243,user,open
+Rendering at scale,left out,"Wall pieces are stamped one mesh at a time, so the joins between neighbouring pieces leave unmarked cells and hide less than one mesh would",P5B-243,small,open
+Rendering at scale,flaw,"A mesh occluder is ranked by its projected box; one whose box crosses the near plane is skipped whole, so a wall running past the camera hides nothing",P5B-243,small,open
+Rendering at scale,left out,"Occlusion stamps the level of detail being drawn, not the coarsest (a coarser level can stick out); a drawn level over 256 triangles hides nothing",P5B-243,small,open
+Rendering at scale,flaw,"Any surface shader whose text contains position is kept out of mesh occluders, to avoid a parse each frame; a precomputed flag would be exact",P5B-243,small,open
+Rendering at scale,not verified,"Swaying Foliage is now never hidden by occlusion and never hides anything; no test covers it",P5B-243,small,open
+Rendering at scale,not verified,"The P5B-243 wall-piece benchmark ran on Intel Iris Xe under load (load average 15 to 18); not repeated quiet or on the NVIDIA GPU",P5B-243,small,open
+Rendering at scale,left out,"The P5B-243 brief asked for the coarsest level of detail to be stamped; the helper stamps the drawn level because a coarser one can stick out past it",P5B-243,small,open
+Rendering at scale,not verified,"Mesh occluders keep corner positions and neighbours for each mesh of at most 256 triangles: 16,788 bytes for 19 sample OBJs; not measured on a large project",P5B-243,small,open
+Navigation and AI,not verified,Nobody has dragged nodes by hand in the behaviour tree graph or written a Script Task by hand; injected-input tests and ui_drive screenshots only,P5B-246,user,open
+Navigation and AI,left out,"A Script Task or Script Check can set only its own tree's blackboard during the call; setting another tree's key raises an error",P5B-246,small,open
+Navigation and AI,left out,"The Function field is typed by hand; it does not list the functions the object's Scripts offer, and a typo shows only as a Console warning in Play",P5B-246,small,open
+Navigation and AI,left out,"A Script Task pre-empted by a higher branch is not told it stopped; the function is simply not called again",P5B-246,small,open
+Navigation and AI,flaw,"Object toggles a Script Task makes during the tree pass reach Nav Agents at the commit, not in the same AI pass",P5B-246,small,open
+Navigation and AI,not verified,"The guard-patrol-tree sample test now bakes the sample script before its Play Check and its scene and resources hashes changed; the guard position did not",P5B-246,small,open
+Navigation and AI,left out,"The behaviour tree graph is its own pane with one selected node and no selectable links; it is read-only in Play (helper choices in P5B-246)",P5B-246,small,open
+Navigation and AI,not verified,"Script Task and Script Check nodes ran in tests and headless through the player Runtime; not in a packaged build and not on Windows beyond CI",P5B-246,small,open
+Shaders,not verified,"Nobody has written a depth-reading Screen Color Shader by hand or judged a camera's or volume's own shader by eye",P5B-238,user,open
+Shaders,left out,"A render texture camera draws no Screen Color Shader, its own or the scene's; the Inspector names it",P5B-238,small,open
+Shaders,left out,"A volume's Screen Color Shader switches at the box edge; Blend Distance and Weight do not fade it",P5B-238,package,open
+Shaders,flaw,"The Scene view in Edit draws only the scene's and volumes' shaders, not a camera's own; the Game view and Camera Preview do",P5B-238,small,open
+Shaders,flaw,"Under MSAA scene_depth reads sample 0 of the depth, so an edge pixel reads one surface rather than a blend",P5B-238,small,open
+Shaders,flaw,"A camera's or volume's shader that is still compiling draws no shader for those frames rather than the scene's",P5B-238,small,open
+Shaders,not verified,"Depth-reading Screen Color Shader at 1080p on Iris Xe, debug, load 4.9: frame 4.7 ms none, 4.4 scene_color, 6.9 depth; 4x MSAA 6.1, 5.7, 11.8 ms. Not timed in release",P5B-238,small,open
+Shaders,flaw,"P5B-238 commit 7f810e9c (camera and volume shaders) was split without being built by itself; the branch head passed both gates",P5B-238,small,open
+Shaders,left out,"The P5B-238 brief said Legacy SDR has no usable depth; it has, and scene_depth and scene_position work there (helper finding)",P5B-238,small,open
+Editor shell,not verified,"Nobody has worked in a popped-out Scene or Game view in a real window or on a second monitor: orbit, gizmos, drops, Play, pointer lock; tests and one injected ui_drive run only",P5B-248,user,open
+Editor shell,left out,"MCP cannot screenshot a popped-out Scene view: eframe takes no screenshot of a second window, so the capture is refused as viewport_in_own_window until Scene docks",P5B-248,package,open
+Editor shell,flaw,"A popped-out Game view's MCP screenshot is drawn off screen, as for a hidden Game view, not read from its window; it can differ from what the window shows",P5B-248,small,open
+Editor shell,not verified,"Popped-out Scene and Game views on Windows and X11, including the pointer lock sent as a window command; only Wayland and a test renderer ran",P5B-248,user,open
+Editor shell,flaw,"Popping out the Scene view drops one frame with a MultipleViewports notice: the renderer's per-frame claims key on the main window's frame number",P5B-248,small,open
+Editor shell,flaw,"An Assets drag released over a popped-out Scene window is held for one second and placed when the pointer next enters the view; the drop is not at the release point",P5B-248,small,open
+Editor shell,left out,"ui_drive.py cannot click, type in or screenshot a popped-out window: inspection input and screenshots go to the main window; it reads the popped window's labels only",P5B-248,small,open
+Editor shell,not verified,"The Stats overlay, box select, fly mode and sound with a popped-out view were not driven in a test; they share the docked view's code",P5B-248,small,open
+Editor shell,flaw,"P5B-248 brief line not met: a popped-out view has no MCP screenshot to compare with the docked one; Scene is refused and Game is drawn off screen",P5B-248,small,open
+Editor shell,flaw,"Two existing Pop Out tests changed in P5B-248: the Scene and Game refusal test now covers Agent only and the damaged-entries test names a pane that does not exist",P5B-248,small,open
+Editor shell,flaw,"ui_drive.py --isolate-windows adds a Hyprland window rule for the run and disables it after; disabled rules stay in the compositor until it reloads",P5B-248,small,open
+Lighting and shadows,not verified,"Nobody has judged a per-texel bake of a room by eye for seams, light leaks under walls or blockiness; the probes compare pixels only",P5B-247,user,open
+Lighting and shadows,left out,"Rounded meshes whose triangles share vertices (spheres, cylinder sides, smooth imported props) keep the per-vertex bake; no chart splitting",P5B-247,package,open
+Lighting and shadows,left out,"MCP cannot set Texels per Metre; scene_lighting_bake only reports it, and an agent changes it through the scene file",P5B-247,small,open
+Lighting and shadows,not verified,"Charts are not checked for folding over themselves; a flat chart whose triangles overlap in its plane would share texels",P5B-247,small,open
+Lighting and shadows,not verified,"Each frame recopies every drawn lightmap's vertex coordinates into the rows buffer; not timed on a scene with many large meshes",P5B-247,small,open
+Lighting and shadows,flaw,"The baked surface shader now reads 8 storage buffers in the fragment stage, which is the default limit; one more needs a different design",P5B-247,small,open
+Lighting and shadows,not verified,"A per-texel bake drawn in a built game: the build test checks the shipped lightmap and setting; the player was not run with it",P5B-247,small,open
+Lighting and shadows,not verified,"P5B-247 closed the P5B-202 by-eye row without a person looking; the helper replaced it with its own row for the per-texel bake",P5B-247,small,open
+Physics,not verified,"Nobody has placed a Force Volume by hand or judged how the sample's fan, updraft or slow patch feel in Play",P5B-250,user,open
+Physics,left out,"host.save.restore puts back Force Volume values on objects in the scene only, not on respawned spawns",P5B-250,small,open
+Physics,left out,"Force Volume Enabled, Force and Drag are not Visual Script or Timeline fields; set_force, set_drag and set_enabled are Lua only",P5B-250,small,open
+Physics,not verified,"There is no networked rollback to cross a push; the check clones the physics state mid-push and steps both copies to the same bodies",P5B-250,package,open
+Physics,flaw,"Force Volumes skip only Net Sync bodies another game drives, as Water does; bodies a script or a joint motor drives are pushed like any other",P5B-250,small,open
+Physics,left out,"A Force Volume pushes no particles, foliage, cloth or Character Controllers, has only a box shape, and has no attractor, explosion or turbulence",P5B-250,package,open
+Physics,not verified,"Force Volume step cost was measured in a test build (unoptimised) only; no release timing was taken under the no-release rule",P5B-250,small,open
+Physics,flaw,"A switched-off Force Volume draws no box when selected, as other switched-off components draw none, so the sample's Fan shows nothing until F turns it on",P5B-250,small,open
+Physics,flaw,"The Inspector cuts the Force Is Acceleration label to ""Force Is Acceler..."" at the default Inspector width; the hover tip shows the full meaning",P5B-250,small,open
+Physics,left out,"The P5B-250 brief said networking rolls back through a clone of the physics state; no rollback exists, so that check was replaced by stepping a clone",P5B-250,small,open
+Physics,flaw,"P5B-250 commit 368289f1 fails component_reference_matches_the_catalog by itself; the reference page lands in the next commit",P5B-250,small,open
+Audio,not verified,"Nobody has listened to a ducked bus or a snapshot change, in the editor or Harbor Bell; the Duck's attack and release defaults (50 ms, 500 ms) were not judged by ear",P5B-249,user,open
+Audio,left out,"The Duck has no ratio, knee or lookahead and listens to block peaks; it ducks by a whole bus only, and Master cannot duck or be listened to",P5B-249,package,open
+Audio,left out,"Snapshots hold bus volumes only and cannot be blended by weight; scripts cannot read the current snapshot or list snapshot names",P5B-249,small,open
+Audio,left out,How far a Duck holds its bus down is shown only in the Audio Mixer pane; not through MCP or Lua,P5B-249,small,open
+Audio,flaw,"host.audio.set_snapshot writes its targets to the player's saved bus volumes, as fade_bus does, so the next session starts in the last snapshot",P5B-249,user,open
+Audio,not verified,"P5B-249: old projects saving the same bytes rests on the new fields being left out when unset; no old project file was written and compared",P5B-249,small,open
+Audio,not verified,"The P5B-249 helper gate failed three times on a behaviour tree graph test that was order-dependent; fixed in the coordinator and gated there",P5B-249,small,open
+Networking,not verified,"Nobody has played a session under the Connection presets to judge how they feel, and the server was never run on a second machine",P5B-251,user,open
+Networking,flaw,"Extra players of editor Play accept the test conditions without being Development Builds, so any build started with --play-player does too",P5B-251,user,open
+Networking,left out,"Ctrl+C ends a --server at once with no handler (no new dependency); only stop or the end of its input stops it in order",P5B-251,small,open
+Networking,flaw,"Under test conditions a client that fails to load the host's scene leaves before its held reason is sent; the host only sees it leave",P5B-251,small,open
+Networking,left out,"A --server whose session ends (host.load_scene, host.net.leave) stops with the reason rather than hosting again",P5B-251,small,open
+Networking,not verified,"The server's no-sound-device check only shows no sound library was loaded in a scene with no sounds; a playing sound on a server was not run",P5B-251,small,open
+Networking,not verified,"The --server stdin stop and the conditions were not run on Windows here; their tests are listed in the Windows CI job",P5B-251,small,open
+Networking,not verified,"The P5B-251 preset numbers (Fair 40 ms, Slow 120 ms with stalls, Poor 250 ms) and the fixed 300 ms stall are a helper's choice, not measured from real connections",P5B-251,small,open
+Networking,not verified,"rot-player --server takes --address, so a creator can host on another interface; only 127.0.0.1 was run, and nothing here checks what is exposed",P5B-251,small,open
+Animation,not verified,Nobody has watched a head follow a target or feet settle on a step and a slope by eye,P5B-252,user,open
+Animation,left out,"Look At aim offsets, eye bones as a group, and blending Look At by an Animator parameter or curve",P5B-252,package,open
+Animation,left out,Foot locking against sliding and full-body IK beside Stick to Ground,P5B-252,package,open
+Animation,flaw,"Lowered hips also lower a lifted foot; the foot's lift is measured before the hips move",P5B-252,small,open
+Animation,flaw,"Stick to Ground skips only colliders under the character's top object; a prop parented under it is skipped too",P5B-252,small,open
+Animation,flaw,A save keeps Look At weight but still not Two Bone IK weight,P5B-252,small,open
+Animation,flaw,"The look-and-stand sample has no clip: the runner model has only Run and Wave and Wave lifts a leg, so nobody has seen Stick to Ground under a playing walk",P5B-252,small,open
+Animation,not verified,"P5B-252 defaults (Look At 70 and 40 degree limits at 240 degrees a second; Stick to Ground reach 0.5 m) are a helper's choice, not tuned by eye",P5B-252,small,open
+Game UI,not verified,"Nobody has typed Rich Text tags by hand or judged a fitted button and a styled line by eye; checks so far are tests and injected events",P5B-253,user,open
+Game UI,left out,"host.locale.format does not escape its values; set_text with its result on a Rich Text reads tags a value carries. set_values escapes them",P5B-253,small,done
+Game UI,left out,"Bold without a Bold Font draws in the regular font: egui cannot thicken a face. Italic without a face is the regular font slanted",P5B-253,small,open
+Game UI,flaw,The Rich Text warning names the Text's component ID rather than its object's name; the painter has no object names,P5B-253,small,open
+Game UI,left out,"Edit Canvas still offers resize handles on a fitted axis; the drag saves a size the fit then overrides",P5B-253,small,open
+Game UI,left out,UiRect.size and get_size read the authored or script size; a script cannot read a Text's fitted size,P5B-253,small,open
+Game UI,not verified,"P5B-253 Rich Text tag names and the Unity colour names are a helper's choice; no creator was asked which syntax they expect",P5B-253,small,open
+Profiling and debugging,not verified,Nobody has typed a command into a running game by hand or read a marker row in the Profiler to judge whether either is useful,P5B-254,user,open
+Profiling and debugging,left out,"A typed command runs only in the game where it was typed; in a networked session other players see only what Net Sync sends of its result",P5B-254,small,open
+Profiling and debugging,left out,"An agent sees a typed command's effect in behavior_runtime_inspect but cannot read its reply text over MCP",P5B-254,small,open
+Profiling and debugging,left out,"Only help is built in; engine settings are not commands, and a built game's own window has no command line",P5B-254,package,open
+Profiling and debugging,not verified,"P5B-254 marker cost is from a debug build under load (about 4 us a call with the Profiler open and 0.4 us closed); no release figure",P5B-254,small,open
+Profiling and debugging,not verified,"An older editor ignoring the new markers list in a capture was reasoned from the reader and not run against an old build",P5B-254,small,open
+Cameras,not verified,"Nobody has laid out a Path by hand in the editor or watched a camera ride one in a running game; tests checked poses tick by tick and the sample's dolly camera",P5B-255,user,open
+Cameras,left out,"A camera on a Path moves only its drawn view; the camera object's Transform, and so the audio listener on it, stays where it was authored (as with Look At)",P5B-255,small,open
+Cameras,left out,"host.save.objects does not save how far a camera on a Path has eased; after a restore it starts level with its target again",P5B-255,small,open
+Cameras,left out,"Path points are moved one by one with the Move tool; there are no handles to add, insert or drag points in the Scene view, and no per-point tangents",P5B-255,package,open
+Cameras,flaw,"Path damping runs on the unscaled tick, as Look At and 2D follow do, so a slower time scale does not slow the camera (the helper's choice)",P5B-255,small,open
+Cameras,left out,"Only cameras ride a Path; moving other objects along one needs a script with Path:position_at, and there is no Path for Nav Agents or Timeline position tracks",P5B-255,package,open
+Cameras,not verified,"P5B-255 cost (about 214 us a tick for one camera on a 64-point smooth path) is from a debug build under heavy load; no quiet or release figure",P5B-255,small,open
+2D,not verified,"Nobody has set up an animated tile by hand or watched one play; the Inspector path was driven by in-process clicks and ui_drive injected input only",P5B-256,user,open
+2D,left out,"Animated tiles: no per-cell speed or start offset, no random start, no ping-pong or one-shot; every cell of a tile plays from game time 0",P5B-256,package,open
+2D,left out,"Animated Tiles in the Inspector add or remove only the last frame; frames cannot be reordered or replaced in place, and are picked through the Tile Palette",P5B-256,small,open
+2D,flaw,"Picking a frame in the Tile Palette also arms Paint Tiles, as any palette click does",P5B-256,small,open
+2D,not verified,"Animated tile cost figures are debug builds under load 16 to 30 on the Intel GPU; no release or quiet figure",P5B-256,small,open
+2D,not verified,"Two networked games show the same tile frame only as far as their game times agree; frame selection adds nothing to the net session and was not run over a network",P5B-256,small,open
+Audio,not verified,"Nobody has listened to Harbor Bell's passing Motorboat or the Radio behind the Sea Wall; only offline renders were measured",P5B-258,user,open
+Audio,flaw,"Raising Occlusion from 0 while a source plays has no effect until its next play, as its voice was built without a filter",P5B-258,small,open
+Audio,flaw,"The occlusion cutoff glides linearly in hertz, so muffling lands late in its 0.15 s and clearing early",P5B-258,small,open
+Audio,left out,Blocking Layers cannot be read or set from Lua; only the Inspector and MCP set them,P5B-258,small,open
+Audio,flaw,"A source's clip position counts at its authored rate, so a Doppler shift drifts it a little from what the voice plays",P5B-258,small,open
+Audio,not verified,"Play Check results with Doppler and Occlusion on were not compared; only the per-tick state hash was",P5B-258,small,open
+Audio,not verified,"P5B-258 figures (a drop of 12 dB and a 500 Hz cutoff at full Occlusion; 100 ms pitch glide; 32 rays a tick) are a helper's choice, not tuned by ear",P5B-258,small,open
+2D,not verified,"Nobody has resized a Pixel Size game window by hand, on a scaled display, or watched a Snap to Pixels camera scroll the platformer",P5B-257,user,open
+2D,not verified,Pixel Size and Snap to Pixels on Windows are covered only by hosted CI builds; no Windows window or GPU drew them,P5B-257,small,open
+2D,left out,"TAA with a Pixel Size blends across frames at the game's pixels and can soften moving pixel art; nothing warns or turns it off",P5B-257,small,open
+2D,left out,"Snap to Pixels rounds only the camera; sprites and objects at fractional positions are not snapped, and there is no per-sprite pixel snap",P5B-257,small,open
+2D,left out,"Game UI draws at the screen's resolution over a Pixel Size picture; there is no option to draw the Canvas in game pixels",P5B-257,small,open
+2D,left out,"A window smaller than the Pixel Size shows the picture scaled down and blended; no setting picks crop or a fixed 1x instead",P5B-257,small,open
+2D,not verified,"Pixel Size and Snap to Pixels with split-screen cameras or render texture cameras are not tested; only a single game camera is",P5B-257,small,open
+2D,flaw,"The platformer's runner-sheet.png keeps smooth texture filtering, so at Pixel Size the runner's edges blend inside game pixels; its texture filter could be Pixel",P5B-257,small,open
+2D,not verified,"P5B-257 choices (a small window shows the picture scaled down and blended; the Canvas draws at window resolution) are a helper's, not a creator's",P5B-257,small,open
+Scene view,not verified,"Nobody has saved and gone back to a Scene view, or measured a distance, by hand; only tests and injected events have",P5B-259,user,open
+Scene view,flaw,"An older editor that rewrites scene-views/<hash>.json keeps hidden and locked objects but drops the remembered camera and saved views",P5B-259,small,open
+Scene view,left out,"Measure offers no vertex snap during Play; points sit on the running game's surfaces only",P5B-259,small,open
+Scene view,left out,"The camera is written on scene switch, close and quit, and on the first frame after the view has been still a second; an idle editor that then crashes keeps the older camera",P5B-259,small,open
+Scene view,flaw,"Measure places no point on the back of a one-sided surface, so the outside of a room's walls cannot be measured; found on rot-yard",P5B-259,small,open
+Localization,not verified,"Nobody looked at a menu in Test: Long Text, read the formatted numbers as a native reader or used the Check list by hand; the number marks are a helper's table needing a native check",P5B-261,user,open
+Localization,flaw,"French, Swedish and others group with a no-break space where custom uses a narrow one (U+202F), which the built-in font lacks",P5B-261,small,open
+Localization,left out,"Numbers use Western digits and an ASCII minus in every language (Arabic included); a duration uses : everywhere, though Finnish writes a period",P5B-261,small,open
+Localization,left out,"A template place cannot fix decimals ({x, number} shows up to 3); calendars other than the Gregorian are not written",P5B-261,package,open
+Localization,left out,The Check list does not read prefab files or strings typed in Lua; Test: Long Text lengthens only table strings,P5B-261,small,open
+Localization,flaw,"The Check list reads the open scene on the frame when it changes, unlike the build scan; a scene of thousands of Texts may hitch once per edit",P5B-261,small,open
+Localization,left out,"Test: Long Text uses only accents the built-in font draws, but does not fall back to plain letters for a Game Font that lacks them; those show boxes",P5B-261,small,open
+Hierarchy,not verified,"Nobody has sorted a real scene's Hierarchy by name by hand; tests and ui_drive.py used injected events",P5B-260,user,open
+Hierarchy,left out,"In Name order, objects the game creates in Play are sorted among themselves after a parent's own children, not mixed in with them",P5B-260,small,open
+Hierarchy,flaw,"A settings file saved with Name order (or with the new Search Inspector shortcut) asks an older editor to reset its preferences",P5B-260,small,open
+Inspector,not verified,"Nobody has searched the Inspector by hand; tests and ui_drive.py used injected events and set text",P5B-260,user,open
+Inspector,left out,"Play Values and an asset's import settings have no search field",P5B-260,small,open
+Inspector,left out,"Controls that are not property rows stay shown: Local Transform, Parent, material buttons, list entries, axis ticks and sub-headings",P5B-260,small,open
+Inspector,left out,"Check boxes drawn with plain ui.checkbox in Animator state rows, Tilemap layer rows and camera culling layers are not filtered by their own text",P5B-260,small,open
+Inspector,flaw,"A card that newly matches the search text appears one frame after the text changes",P5B-260,small,open
+Cameras,not verified,"Nobody has watched a camera frame a moving group or stop at a box by hand; checks are tests and captures",P5B-262,user,open
+Cameras,left out,"host.save.objects keeps a Target Group object's pose but not members a script added or removed; a restore goes on with the current list",P5B-262,small,open
+Cameras,flaw,"Fit Group with Snap to Pixels or a Pixel Size shimmers while the size changes, as the drawn pixel changes size",P5B-262,small,open
+Cameras,flaw,"A blend between two cameras confined to different boxes eases in a straight line and can pass outside both boxes",P5B-262,small,open
+Cameras,left out,"Confine To and Target Groups act only in Play; the stopped Game view and Camera Preview show the camera unheld and the group object where it was put",P5B-262,small,open
+Cameras,left out,"Confine To has no Scene view handles for the box, and cannot use a Box Collider or any other shape",P5B-262,small,open
+Cameras,left out,"Fit Group does not change the Third Person Follow arm length or an orbit's distance; only a 2D follow's size and a Look At's field of view",P5B-262,small,open
+Cameras,flaw,"After host.save.restore a damped camera view eases from where it was, over about 2 seconds, instead of showing the saved view at once",P5B-262,small,open
+Cameras,left out,"There are no Scene view handles for a 2D follow's bounds or the Camera Area box; the bounds are drawn since P5B-262",P5B-206,small,open
+Game UI,not verified,"Nobody has looked at a clipped panel, or watched a bar or name follow a moving object, by hand: only tests, injected events and captures",P5B-264,user,open
+Game UI,left out,"Follow has no Scale With Distance: a followed bar keeps its pixel size however far its object is",P5B-264,small,open
+Game UI,left out,"With Hide If Behind off, a followed element whose object is behind the camera waits at its authored place; none can be kept at the screen edge",P5B-264,small,open
+Game UI,flaw,"With Pixel Size and a Snap to Pixels camera, a followed element uses the unsnapped camera and can sit up to one drawn pixel off its object",P5B-264,small,open
+Game UI,left out,Follow cannot be keyed on a Timeline or set by a Visual Script node; a script sets it,P5B-264,small,open
+Game UI,left out,"No Canvas is drawn as a surface in the world: a followed element is flat on the screen and walls do not hide it",P5B-264,package,open
+Timeline and cinematics,not verified,"Nobody has watched or scrubbed a fade, an effect start or a nested Timeline by hand; tests and injected editor events only",P5B-263,user,open
+Timeline and cinematics,left out,host.screen.fade was left out: a fade comes only from a Timeline's Fades list,P5B-263,small,open
+Timeline and cinematics,left out,The stopped Timeline preview draws fades but not Effects or Timelines played inside; those show in Play only,P5B-263,small,open
+Timeline and cinematics,left out,"A Timeline can be played inside only one other; a second driver, and a chain over 8 deep, is refused only at Play with a warning",P5B-263,small,open
+Timeline and cinematics,left out,"The Timelines picker lists every other Timeline, including ones that would play this one back; such a pick is refused when checked",P5B-263,small,open
+Timeline and cinematics,not verified,"Save and load mid-fade and mid-child were tested as a script seeking the Timeline on load; Rot saves no Timeline state of its own",P5B-263,small,open
+Timeline and cinematics,not verified,"The Fades, Effects and Timelines sheet rows were not seen in a screenshot: injected wheel events did not scroll the pane's sheet",P5B-263,small,done
+Timeline and cinematics,left out,"A seek while a Timeline is paused starts no effect; it starts when playback goes on",P5B-263,small,open
+Assets and import,not verified,"The Windows CI check that moves a prefab back to Assets once timed out waiting for the folder list to open (PR #291); cause not found, and its labels were not saved",P5B-262,small,open
+Input,not verified,Nobody has switched between a real keyboard and a real gamepad and watched a prompt change; tests inject the input,P5B-265,user,open
+Input,not verified,"The 24-pixel mouse and 0.15 stick thresholds were chosen by reasoning, not tried with a real drifting stick or a desk bump",P5B-265,hardware,open
+Input,left out,Pictures of buttons in prompts; {action:id} shows a name only,P5B-265,package,open
+Input,left out,"Detecting a gamepad's make: gilrs gives a name and sometimes a USB vendor ID, not a make; Gamepad Labels is one project choice",P5B-265,small,open
+Input,left out,{action:id} places in Dropdown options and an Input Field's placeholder show as typed,P5B-265,small,open
+Input,left out,A player cannot choose Gamepad Labels in the game: scripts read the project's choice only,P5B-265,small,open
+Input,left out,Gamepad Labels and Gamepad Dead Zone cannot be set through MCP; behavior_inspect reports them,P5B-265,small,open
+Input,left out,"Play Checks run with Neutral labels and no string table, so a script that branches on host.binding_prompt text can differ",P5B-265,small,open
+Input,left out,Prompts in a Text follow the main player; a Text cannot show gamepad slot 2's prompt without a script,P5B-265,small,open
+Game view and Play,flaw,"A key pressed while the game worker holds the input lock is refused as Busy and the Game view loses control until clicked; seen once in a loaded gate; a test pins no retry (P4-08b)",P5B-265,small,open
+Editor shell,flaw,Flaky under load: manual_script_starter_cancels_native_close_until_both_worker_and_recovery_finish did not wait for its held step to begin; now it does,P5B-265,small,done
+Save data,not verified,"Nobody has upgraded an old save, edited one, or played with a large save by hand",P5B-266,user,open
+Save data,not verified,"The save writer thread, its waits and the newer save format have not run on Windows; hosted CI is the only check there",P5B-266,small,open
+Save data,flaw,"Each host.save.set still copies and measures the whole slot during the tick, so changing a slot of several MiB takes long however it is written",P5B-266,package,open
+Save data,left out,"The edit check does not notice a removed check value, an older copy of a file put back, or two slot files swapped",P5B-266,small,open
+Save data,left out,"The edit check's key uses the project folder's name, as projects have no ID; a renamed project whose saves are carried over sees them as edited",P5B-266,small,open
+Save data,left out,"Play Checks and recorded checks run without save files, so they cannot test on_upgrade, edited or on_save_edited",P5B-266,package,open
+Save data,left out,"A game or editor killed by the system can lose saves still queued for the writer thread, normally only the last tick's",P5B-266,small,open
+Save data,left out,"Games built before Save Version treat a newer format save as damaged: they open an old .json.bak or start empty and set the file aside",P5B-266,small,open
+Navigation and AI,not verified,"Nobody has watched a guard see by its cone, go to a noise or pick a spot by hand; tests, headless runs and injected-event captures only",P5B-267,user,open
+Navigation and AI,left out,"Find Spot has no eye height, target height or blocking layers: its rays run between the two positions and every layer blocks",P5B-267,small,open
+Navigation and AI,left out,Behavior Tree noises are not sent to other players: each game hears only the noises its own scripts make,P5B-267,small,open
+Navigation and AI,flaw,Agents whose Find Spot first runs together search on the same tick again each Interval: 32 took about 12 ms in a debug build; no spreading,P5B-267,small,open
+Navigation and AI,flaw,"A sight ray that first hits the watching agent's own child collider counts as a clear view, in Can See and Find Spot",P5B-267,small,open
+Navigation and AI,left out,"AI Controller states have no cone, hearing or spot scoring; walls do not muffle noises and agents do not share what they know",P5B-267,package,open
+Navigation and AI,not verified,Find Spot timing was taken only in debug builds on a busy machine; no release figure,P5B-267,small,open
+Scripting,not verified,"Nobody has added or removed a component in a running game by hand, in the editor or in a built game",P5B-268,user,open
+Scripting,left out,"A mesh or texture named only by an ""asset"" script property is not loaded or packaged; add_component refuses it by name",P5B-268,small,open
+Scripting,left out,"Scripts, Animators, Skins, Joints, UI, Cameras, Water and the other kinds cannot be added or removed in Play; a prefab brings them",P5B-268,package,open
+Scripting,flaw,"A Collider added under a parent spawned in the same tick is sized only at the commit; a bad scale there stops Play and pcall cannot catch it",P5B-268,small,open
+Scripting,left out,"Saves do not record added or removed components: a script saves what it needs and adds them again in on_load",P5B-268,small,open
+Physics,flaw,"A spawn, destroy or enabled change rebuilds physics and every touching pair gives on_collision_enter again; only add and remove carry pairs over",P5B-268,small,open
+Scripting,flaw,"One add or remove rebuilds the world as a spawn does: about 110 ms among 10,000 objects in a debug build, so a change every few ticks in a large scene stutters",P5B-268,package,open
+Lighting and shadows,left out,"Baked Lighting, Light Probes, Light Probe Volumes and Reflection Probes ignore a light's Affects Layers, so a bake can add its bounce to an object the light leaves out",P5B-269,package,open
+Lighting and shadows,left out,"Fog, the sky's sun disc and the Cascades debug view do not read a sun's Affects Layers",P5B-269,small,open
+Lighting and shadows,left out,Affects Layers is not in multi-select editing and Play Values does not show it; Apply to Scene does save a value a script set,P5B-269,small,open
+Lighting and shadows,left out,"A light still takes a place in the clusters (64 lights each) near objects it leaves out, and a Sun or shadow map is still fitted to casters it leaves out",P5B-269,small,open
+Lighting and shadows,flaw,"A change to only the fifth or later local light (colour, range, layers) does not tell TAA's still test or auto exposure that the picture changed; older than P5B-269",P5B-269,small,open
+Lighting and shadows,not verified,The many-lights scene cost of Affects Layers was timed only on Intel in a debug build under load 4-7 (median 4.52 ms before and after); not on NVIDIA or AMD,P5B-269,small,open
+Lighting and shadows,not verified,Nobody has limited a light to a layer and looked at the result by hand,P5B-269,user,open
+Lighting and shadows,flaw,"Block sides nearly edge-on to the sun show dark stripes in camera-looks split.scene.json (its sun sets low shadow biases); an editor from before P5B-269 shows the same",P5B-269,small,open
+Prefabs,not verified,"Nobody has changed an instance's prefab, or applied a value to a chosen prefab, by hand; checks were tests and injected events",P5B-270,user,open
+Prefabs,left out,"Apply All still writes only the instance's own prefab and leaves rows of inner prefabs and variants; it has no choice of prefab",P5B-270,small,open
+Prefabs,left out,"Change Prefab keeps an instance's own name, so a Lantern made a Brazier is still called Lantern until renamed",P5B-270,small,open
+Assets and import,not verified,Nobody has labelled assets or changed the settings of several at once by hand; the tests and screenshots use injected events,P5B-271,user,open
+Assets and import,left out,"With several assets selected, Delete, Move, Duplicate, drag and place act on none and say to select one; each needs its own all-or-none form",P5B-271,package,open
+Assets and import,flaw,"A bulk change imports one file at a time: 200 textures of 512 pixels took 34 s in a debug build, and 48 to 59 s among 5,000 assets, as each import writes the whole catalog; release was not timed",P5B-271,small,open
+Assets and import,left out,"An editor or computer that stops during a bulk change leaves some files new and some old with no Undo step; nothing at the next start says so",P5B-271,small,open
+Assets and import,left out,"Labels are compared after lower-casing only: two spellings of one accented letter in different Unicode forms count as two labels",P5B-271,small,open
+Assets and import,not verified,Labels and bulk changes were never run on Windows: hosted CI builds the editor code there but its new tests are for Linux only,P5B-271,hardware,open
+Assets and import,flaw,"With one asset selected, Delete and Ctrl+D act on the objects still selected in the Hierarchy, not on the asset, as they did before P5B-271",P5B-271,small,open
+Build and platforms,not verified,Nobody has made two build configurations or run an editor script from a terminal by hand; checks were tests and injected events,P5B-276,user,open
+Build and platforms,not verified,"Building configurations and running an editor script from a Windows terminal, with a drive-letter output folder, was only read, not run on a Windows machine",P5B-276,hardware,open
+Build and platforms,left out,"Player settings such as name, icon and window size are shared by every build configuration",P5B-276,package,open
+Build and platforms,left out,"No flag turns Development off for --build --config when the configuration has it on, and an AI build request cannot name a configuration",P5B-276,small,open
+Extensibility,left out,rot-editor --run --save sees an open editor only while that editor lets AI apps connect; otherwise only the guarded save protects the scene,P5B-276,small,open
+Extensibility,left out,"--arg cannot give an editor script a list of objects, assets, prefabs or scenes, or one scene; those keep their defaults",P5B-276,small,open
+Extensibility,left out,rot-editor --run edits one scene per command; a script over every scene needs a loop in the shell,P5B-276,small,open
+Physics,not verified,"Nobody has broken a crate or a joint in a running game by hand; tests and injected keys did, and how a hit looks and feels is not judged",P5B-275,user,open
+Physics,left out,"A Breakable cannot be added or removed while the game runs, and its fields have no Visual Script or Timeline rows",P5B-275,small,open
+Physics,left out,"host.save keeps no Pieces Last countdown: pieces a script saves and brings back stay until something destroys them",P5B-275,small,open
+Physics,left out,"In a networked game a hit breaks an object only in the game that controls it; other copies need a message and break_now",P5B-275,package,open
+Physics,flaw,"A joint's load is what gravity, forces, damping and contacts do not explain; friction is approximate, so a body scraping along something may read some percent off",P5B-275,small,open
+Physics,not verified,"The cost of 1, 10 and 50 crates breaking at once was measured in a test build (unoptimised) under load only; no release timing was taken",P5B-275,small,open
+Physics,left out,"Create Pieces drops vertex colours, takes only the first Mesh Renderer, refuses concave meshes and leaves its mesh file in Assets after Undo",P5B-275,package,open
+Physics,left out,"There is no MCP command for Create Pieces, as there is none for Create Ragdoll",P5B-275,small,open
+Physics,flaw,"The mesh file Create Pieces saves has every piece at its own centre, so its Assets thumbnail shows a heap; the prefab lays them out",P5B-275,small,open
+Shaders,not verified,Nobody has set a shared Shader Value or a material's Shader Switches by hand; only injected ui_drive input and in-process tests,P5B-272,user,open
+Shaders,left out,"A Timeline cannot key a Shader Value; a script sets it with host.shader.set",P5B-272,package,open
+Shaders,left out,"A Material Graph reads Number, Vector 3 and Color Shader Values; Vector 2 and Vector 4 need WGSL",P5B-272,small,open
+Shaders,not verified,"Shader Values and switches were drawn on Intel Iris Xe only, not on NVIDIA, AMD or a Windows build",P5B-272,small,open
+Build and platforms,flaw,"The build's startup check gets no Game Variables (component_build/publish.rs), so a script reading one at start may fail it; read in code, not run",P5B-272,small,open
+Localization,not verified,"Nobody has changed the language by hand and watched a picture and a sound follow; only tests and injected events have",P5B-278,user,open
+Localization,not verified,"The date and money tables for 22 languages are copied from Unicode CLDR 49; nobody who reads those languages has reviewed what they write",P5B-278,user,open
+Localization,not verified,"Local time on Windows was type-checked but never run; it uses the computer's offset now for every date, so a date across a clock change is an hour off",P5B-278,small,open
+Localization,left out,"MCP cannot edit localized-assets.csv; an AI app only reads its problems in the Check list",P5B-278,small,open
+Localization,left out,"Scripts have no clock, so a game cannot show today's date or when a save was made; dates come from the game's own numbers",P5B-278,small,open
+Localization,left out,"Only Portugal has rules of its own beside its language: en-GB writes dates month first and es-MX writes money as Spain does",P5B-278,small,open
+Localization,flaw,"Italian numbers and money write 1.234 where CLDR 49 writes four digits whole, 1234",P5B-278,small,open
+Localization,left out,"Fonts, render textures, baked lighting, prefabs and scenes do not change with the language",P5B-278,package,open
+Localization,left out,"Every language's pictures and sounds are in memory from scene load; none is loaded only when its language is chosen",P5B-278,package,open
+Localization,flaw,"The built-in font lacks the signs of the won, shekel, dong, peso, rouble, lira and baht, so those prices show a box without a Game Font",P5B-278,small,open
+Visual scripting,not verified,"Nobody has called a Lua function from a Visual Script or stopped on an action by hand; tests and ui_drive sent injected events",P5B-279,user,open
+Visual scripting,left out,"Breakpoints never stop in On Start or on_start before its first wait, as Play starts with stops off (decision 0024); the mark's tip says so",P5B-279,package,open
+Visual scripting,not verified,"The Visual Script Save that carries breakpoints to moved actions has a second path off Linux; the hosted Windows job now runs its test",P5B-279,hardware,done
+Visual scripting,left out,"The dialog cannot switch a breakpoint off without removing it, or name the object a stop is on; the Script Debugger does the first",P5B-279,small,open
+"Terrain, foliage, water",not verified,"Nobody has cut a hole with the brush, made a road, moved its points or flattened ground under it by hand; tests and driven screenshots only",P5B-277,user,open
+"Terrain, foliage, water",left out,"Plants already painted stay where they are when a hole is cut under them, so they float over it",P5B-277,small,open
+"Terrain, foliage, water",left out,"A Path Mesh is not baked: lightmaps leave it out both as a surface that takes light and as one that casts shadow",P5B-277,package,open
+"Terrain, foliage, water",left out,"Navigation keeps the road it was built from when a script moves path points in Play; the drawing and the collider follow",P5B-277,small,open
+"Terrain, foliage, water",left out,"Lua and Visual Script cannot read or change a Path Mesh's settings in Play; only its path points can move",P5B-277,small,open
+"Terrain, foliage, water",left out,"Follow Ground lies on terrains only, not on models or boxes, and a road cannot bank in its bends",P5B-277,small,open
+"Terrain, foliage, water",left out,"Flatten Along Path has no MCP operation; a connected app can level with terrain_sculpt strokes",P5B-277,small,open
+"Terrain, foliage, water",not verified,"Moving a point of a 588 metre road every tick in Play cost 158 ms a tick in a debug build under load; no release timing was taken",P5B-277,small,open
+"Terrain, foliage, water",left out,"Path Mesh has no junctions between roads, and Flatten Along Path levels only the one terrain under most of the road",P5B-277,package,open
+"Terrain, foliage, water",flaw,"Beside a Path Mesh the Mesh Renderer still shows its unused Geometry, such as Cube, and lets it be changed; nothing says the road replaces it",P5B-277,small,open
+"Terrain, foliage, water",flaw,"While a terrain is selected its Collider wireframe covers the ground, so it is hard to see what a sculpt or Hole stroke does",P5B-277,small,open
+Prefabs,not verified,"Nobody has added or removed a child object on a placed prefab or variant by hand, or used the Added and Removed rows; checks were tests and injected events",P5B-281,user,open
+Prefabs,left out,"An added child cannot be applied while it points outside the prefab, has a camera that draws to a texture or has a script without a file",P5B-281,small,open
+Prefabs,flaw,"An object put back with Revert goes last under its parent, not where the prefab has it",P5B-281,small,open
+Prefabs,flaw,"Deleting an object in Prefab Mode that a Script in the prefab names is refused only at Save Prefab, with a component ID in the message",P5B-281,small,open
+Rendering at scale,not verified,"Nobody has watched a cross-fade between levels of detail while moving a camera by hand",P5B-273,user,open
+Rendering at scale,left out,"Cross-fade shadows switch at once to the arriving level; a level with a very different outline can still show a jump in its shadow",P5B-273,small,open
+Rendering at scale,left out,"Skinned renderers draw their base geometry at every distance, so levels and Cross-Fade do nothing for characters",P5B-273,package,open
+Rendering at scale,left out,"Foliage has no levels of detail, so its grass and trees cannot cross-fade",P5B-273,package,open
+Rendering at scale,flaw,"Scene view picking chooses the level for the height alone, so inside the tenth margin it can test another mesh than the one drawn",P5B-273,small,open
+Rendering at scale,left out,"Lua and Visual Script cannot read or set Cross-Fade, as with the levels themselves and Static",P5B-273,small,open
+Rendering at scale,not verified,"Cross-fade cost was measured in a debug build on a busy machine on Intel; not in release, on NVIDIA or on Windows",P5B-273,hardware,open
+Rendering at scale,flaw,"With TAA the outline of a faded object keeps a trace of the old level's colour: 62 of 255 at the end of a fade, 9 after 40 frames, 0 after 120",P5B-273,small,open
+Rendering at scale,not verified,"Cross-fade was seen slowed down in the editor's Game view only; not in a built player, split screen or a render texture",P5B-273,small,open

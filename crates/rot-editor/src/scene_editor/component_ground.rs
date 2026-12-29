@@ -115,7 +115,10 @@ impl ComponentWorkspace {
                 let Component::MeshRenderer { geometry, .. } = &component.kind else {
                     continue;
                 };
+                // A Path Mesh is drawn in place of the Geometry.
+                let made = self.drawn_path_mesh(index, &component.id);
                 let mesh = match geometry {
+                    _ if made.is_some() => made.as_deref().expect("checked above"),
                     Geometry::Cube => rot_render::builtin_cube(),
                     Geometry::Primitive { shape } => rot_render::builtin_mesh(*shape).as_ref(),
                     Geometry::Imported { asset } => {
@@ -252,6 +255,7 @@ impl ComponentWorkspace {
             .put_objects(revision, edits)
             .map_err(|error| ("invalid_placement", error.to_string()))?;
         if next != revision {
+            self.finish_record(revision);
             self.refresh();
         }
         Ok(Placement {
@@ -459,6 +463,7 @@ mod tests {
                 color: light.color,
                 intensity: light.intensity,
                 kind: light.kind,
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         }];
         // A mesh-less group between the selected root and light places the

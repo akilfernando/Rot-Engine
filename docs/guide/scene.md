@@ -46,6 +46,23 @@ so an object called `t:rex` is still found. The **Type** menu beside the box
 lists **All Types** and the types in the scene; choosing one writes its
 `t:` token into the box. Escape or the clear button removes it.
 
+### Sort the list by name
+
+The menu at the right of the Hierarchy's header switches between **Scene
+Order** and **Name**. By **Name**, the objects under each parent are listed
+A to Z, ignoring case, with numbers in names read as numbers, so `Crate 2`
+comes before `Crate 10`. Objects with the same name keep their scene order.
+Objects the game creates in Play are sorted the same way among themselves.
+Search results follow the order shown.
+
+Sorting changes only the list. The scene file, the order objects are drawn
+in and what scripts see stay in scene order, and the scene is not marked
+changed. While sorted, dragging onto an object still makes it the parent,
+and Shift-click selects the rows as shown. Dropping between rows and
+**Move Up** and **Move Down** are off, because a sorted list cannot show
+where the object would go; switch back to **Scene Order** to arrange
+objects. The choice is kept with the editor's settings.
+
 ### Expand or collapse a branch
 
 Alt+click an arrow to open or close that object and everything under it.
@@ -54,6 +71,25 @@ context menu has **Expand Branch** and **Collapse Branch**, and
 **Object → Expand All** and **Object → Collapse All** act on the whole
 tree. They are also in the command palette and can be given a shortcut in
 **Help → Keyboard Shortcuts**.
+
+### See objects the game creates
+
+During Play, with the Inspector on **Play Values**, the Hierarchy also lists
+the objects the running game made: copies from `host.spawn`, network spawns,
+and the objects of scenes loaded with `host.load_additive`. Each sits under
+its parent, after the parent's own children, or at the top level when it has
+none. Its name is in italics with a **Runtime** tag; hover it for details. A
+spawned prefab shows the prefab's name.
+
+Click a runtime row, or reach it with the arrow keys, to see its components
+and live values in the Inspector, read-only, and its outline in the Scene
+view. **Frame Selected** works on it. It cannot be renamed, dragged,
+duplicated, deleted or saved as a prefab; its context menu says why. When
+the game destroys it, or Play stops, its row goes and the selection clears.
+The search box finds runtime objects by name, ID, `t:` type and `tag:` tag
+and lists them after the scene's own. **Scene Values** shows the scene's
+objects alone. The Hierarchy lists the first 2,000 runtime objects; one row
+counts the rest, and search still finds them.
 
 ## Position the assembly
 
@@ -89,6 +125,54 @@ tree. They are also in the command palette and can be given a shortcut in
    the Scene view sees. Each is one Undo step, and both wait for Stop
    during Play.
 
+## Find a property in the Inspector
+
+Type part of a property's name in the **Search Inspector** field at the top
+right of the Inspector, beside the object's name, or press **Ctrl+I** to go
+to it. Only rows whose names
+contain the text stay, in any case, and a component with no matching row is
+hidden. When a component's title matches, all of its rows show. Collapsed
+components with a match open while the search is on and close again when it
+is cleared. Escape or the clear button brings every row back.
+
+The text stays when you select another object, so you can compare one
+property across objects. It works with several objects selected and with
+Script properties. A field you are typing in is never hidden while you type.
+Buttons and other controls that are not property rows stay in any component
+that is shown. **Add Component** still works; a component added during a
+search shows if it matches.
+
+## Edit several objects at once
+
+Select several objects and the Inspector shows the components they share.
+A field whose values differ reads **Mixed**. Type a value to set it on
+every object, or type `+=1` to add to each one's own value. Each edit is
+one Undo step, and fields you leave alone keep each object's own value.
+Drag a number's label to scrub it on every object; the change is saved
+when you let go. A number out of range is refused, and the field names
+the range, such as "Enter 0 to 16."
+
+A multi-selection can edit these components:
+
+- **Transform**, **Collider**, **Rigid Body**, **Light** (not
+  Directional), **Audio Source**, **Particle System** with Noise and the
+  Trigger and Count of each Sub Emitter, and the Game UI **Canvas**,
+  **Text**, **Image** and **Button**.
+- **Camera**: Priority, Projection, Vertical FOV or Size, and the
+  orthographic clip planes.
+- **Sprite Renderer**: Texture, Color, Flip X and Y, Sorting Layer and
+  Sorting Order.
+- **Animator**: Playback Speed, Apply Root Motion and Include Height.
+- **Animation Player**, **Character Controller** and **Nav Agent**: their
+  numbers and switches.
+- **Script**, when every object runs the same script at the same place in
+  its component list. Numbers, switches, text, choices, vectors and
+  references are shared; a property an object never changed shows the
+  script's default. Lists, curves and groups say **Edit one object at a
+  time**.
+
+Other components, and scripts that differ, show only their Enabled switch.
+
 ## Drop assets into the Scene view
 
 Drag a model, mesh or prefab from **Assets** and release it over the
@@ -118,6 +202,40 @@ XY plane.
 the running game has it in the current frame. Objects removed by the game
 are skipped, and objects the game creates do not appear in the Hierarchy,
 so they cannot be selected.
+
+### Come back to a view
+
+Each scene remembers its Scene view camera. Close the scene, switch to
+another or quit, and the scene opens again where you left it. The editor
+also writes the camera when it next draws once the view has been still for
+a second. A scene you have never opened starts with the default view.
+
+To keep a view by name, choose **View Presets → Saved Views → Save View…**,
+type a name and press **Enter**. A scene keeps up to ten saved views. Choose
+a name under **Saved Views** to go back to it at once, or use **Rename View**
+and **Remove View** there. **Shift+F1** to **Shift+F4** go to the first four
+saved views, in the Scene view and during Play. Change these keys under
+**Help → Keyboard Shortcuts**. Saving, renaming and going to a view are not
+Undo steps and do not mark the scene changed. Saved views are not offered
+while you edit a prefab in isolation.
+
+### Measure a distance
+
+Choose **Measure** in the viewport's **Tools** menu, then click two points.
+The Scene view draws a line between them and shows the distance with its X,
+Y and Z parts. A point sits on the surface under the pointer. Press
+**Shift+V** (**Snap Vertex to Vertex**) while measuring to snap points to
+the nearest corner instead, and press it again to turn that off. A third
+click starts a new measurement.
+
+The measurement stays until you press **Escape** or choose another tool.
+Measuring never selects, moves or changes anything, and you can still orbit,
+pan and zoom.
+
+In **Orthographic**, a click where there is no surface uses the point on the
+plane facing you through the view's center. In perspective, such a click
+places no point. During Play, Measure reads the running game's surfaces;
+vertex snapping is not offered then.
 
 ## Isolate the selection
 
@@ -261,6 +379,196 @@ Camera with its complete `view`, adding
 `look_at: {target, offset, damping}`. `describe topic:components` through
 `rot_tools` lists the fields.
 
+An orthographic camera can instead slide across and up to keep an object
+in view, with a dead zone and level bounds: see
+[Follow the player with the camera](2d.md#follow-the-player-with-the-camera).
+
+## Move a camera along a path
+
+A **Path** is a line through points you place in the scene, like a Unity
+spline or a dolly track. Add a **Path** component to an empty object, then
+add child objects under it: each enabled child is a point, in Hierarchy
+order. Move the points with the Move tool and reorder them in the
+Hierarchy to change the line. Every enabled Path is drawn in the Scene
+view, brighter while its object or one of its points is selected; the
+Game view never shows it. **Smooth** curves through every point; untick it
+for straight lines between them. **Closed** joins the last point back to
+the first; an open path ends at its first and last points. A disabled
+child is skipped. A child that has its own components, a camera or
+another Path, is still only a point. A Path takes up to 1000 points and
+needs two to have a line; the card says how many it has.
+
+To put a Transform camera on it, open the camera's **Path** and pick the
+Path's object. With no **Path Target**, the camera sits **Path Position**
+world units along the line from its first point, facing along it. Pick a
+**Path Target** and the camera moves along the line to the place nearest
+that object every tick, so it keeps level with it; it never leaves the
+line, and stops at an end when the object goes past it. **Path Offset**
+places it that far ahead along the line, or behind with a negative
+number. **Path Damping** is how many seconds it takes to cover most of
+the way when the target moves; 0 keeps up at once. A camera that keeps
+level with a target follows its own stretch of the line and does not jump
+to another stretch that passes close by. Add **Look At** as well to turn
+the camera toward the target while it rides; without it, the camera faces
+along the line. A Path and an orthographic **Follow Target** do not go
+together: picking one clears the other.
+
+Only the drawn view moves along the line: the camera object's Transform
+stays where it was authored, as with **Look At**. If the Path's object is
+missing or has fewer than two points, the camera stays where its object
+is and the Console shows one warning.
+
+Scripts read and set the position: `camera.path_position` and
+`camera:set_path_position(distance)`. A Timeline property track on the
+camera's **Path Position** moves it along the line over time, like a
+dolly shot. `host.find("rail"):component("Path")` measures the line:
+`length`, `position_at(distance)`, `direction_at(distance)` and
+`nearest_distance(point)`; see the [Lua reference](../LUA-API.md#path).
+
+A connected AI app adds a Path with `scene_components_edit`, `type:
+"path"` with `smooth` and `closed`, and creates the points as child
+objects. It puts a camera on it by replacing the Camera with its
+complete `view`, adding `path: {object, position, target, offset,
+damping}`.
+
+## Make a road along a path
+
+A **Path Mesh** makes a road, a track, a kerb or a wall along the
+[Path](#move-a-camera-along-a-path) on the same object. The object's first
+**Mesh Renderer** draws it in place of its own **Geometry**, so **Material**,
+**Tint** and **Cast Shadows** work as usual. **Static** and the levels of
+detail do nothing on it.
+
+**Object → 3D Object → Road Along Path** makes all of it in one Undo step: a
+smooth Path with three points, a Path Mesh that follows the ground, a dark
+grey Mesh Renderer and a Mesh Collider. Move the points with the Move tool,
+duplicate one to add another, and reorder them in the Hierarchy. On a path
+you already have, add **Path Mesh** and **Mesh Renderer** from **Component**,
+and a **Collider** with the **Mesh** shape to stand on it.
+
+| Setting | What it does |
+| --- | --- |
+| **Width** | Metres from edge to edge, 0.05 to 100. |
+| **Thickness** | Metres from the top down to the underside, up to 50. 0 makes a sheet with a top only, which is not seen or stood on from below. |
+| **Texture Length** | Metres of path one copy of the material's texture covers. The texture goes once across the width. |
+| **Follow Ground** | Lies on the terrain under the path, at the middle and at both edges. |
+| **Height Offset** | Metres above the ground, or above the path without Follow Ground. A little keeps the ground from showing through. |
+
+Corners keep the road's width without folding. The outer edge of a sharp
+corner is cut short at twice the half width, and a turn of 150 degrees or
+more starts a new piece. A closed path has no seam: its texture is
+stretched a little so that a whole number of copies fits. A road
+never banks in a bend: across, it is level, or as the ground is with Follow
+Ground. Very long paths get fewer points; the Inspector says so.
+
+**What counts as ground.** Only terrains do: the enabled Mesh Renderers of
+enabled objects that show a `.terrain`, wherever they stand and however they
+are turned or scaled. Boxes, models, water and other roads do not. Where
+two terrains overlap the road takes the higher. Over a [hole](terrain.md#cut-holes)
+or past the edge of a terrain it runs straight from the ground on one side
+to the ground on the other, so it bridges the gap; with no terrain at all it
+keeps the path's own height. A coarse terrain can still show through a road
+between its samples: raise **Height Offset**.
+
+A **Mesh Collider** on the object uses the road as it is drawn, so cars and
+characters drive and walk on it, and [navigation](physics.md) treats it as
+ground. The road is made again when a point, the path or a terrain changes,
+at most once a frame, and is the same in the editor, Play and a built game.
+In Play a script can move the points: the road and its collider follow in
+the same tick, at a cost that grows with its length. Navigation keeps the
+ground it was built from, as with any other moved scenery.
+
+A connected AI app adds one with `scene_components_edit`, `type:
+"path_mesh"`, beside a `path` and a `mesh_renderer`.
+
+**Component → Flatten Along Path** (Linux) levels the terrain under the
+selected road and blends it back over half the road's width, in one Undo
+step. A road that follows the ground gets its own height, evened out; one
+that does not brings the ground up or down to the path. It changes the one
+terrain under most of the road, which may be moved, turned about Y or scaled
+but not tilted. Paint and holes stay.
+
+The [Hill Road sample](../../examples/content/hill-road/README.md) has a car
+driving round a closed road over hills, beside a hole into a cellar.
+
+## Frame several objects with one camera
+
+A **Target Group** stands for several objects, like Unity's Cinemachine
+Target Group, for a couch co-op or fighting game where one camera shows
+every player. Add a **Target Group** component to an empty object at the
+top of the Hierarchy (it cannot have a parent, a Rigid Body, a Collider
+or a Character Controller, since it moves its object), then press **Add
+Member** for each object it stands for, up to 16, and pick the object in
+each member's row. **Weight** is how hard a member pulls the centre
+toward itself; 0 leaves it out. **Radius** is the room around a member
+that a camera fitting the group keeps in view. **Remove Member** takes
+one out. Each change is one Undo step.
+
+In **Play**, each fixed tick after scripts and physics, the group's
+object moves to the weighted centre of its members that are in the
+scene and enabled. A member that is destroyed, disabled or weighs 0 is
+left out; with none left the object stays where it was. The move is not
+saved into the scene and does not mark it changed; Stop puts the object
+back. Name the group's object as any camera's target: a Look At, a 2D
+follow, a Path target, Third Person Follow or an orbit's anchor follows
+the centre as it would follow one object.
+
+To widen and narrow the view so every member stays in it, turn on **Fit
+Group** under a 2D follow, which changes the orthographic size, or under
+**Look At** on a perspective camera, which changes the field of view.
+**Fit Min** and **Fit Max** are the smallest and largest view it uses;
+**Fit Margin** is the world units kept clear beyond each member's
+radius; **Fit Damping** is how many seconds the view takes to cover
+most of a change. A 2D follow with **Level Bounds** never fits a view
+larger than the bounds, so it stays inside them; at an edge a member
+may leave the view before the view leaves the level, and a **Fit Min**
+larger than the bounds wins, centring the view on them. A view without
+its own aspect ratio is fitted for a 16:9 window. A size or field of
+view a script or a Timeline sets wins over the fit for the Play
+session. With **Snap to Pixels** or a project **Pixel Size**, pixel art
+shimmers while the size changes, since the drawn pixel changes size;
+give a pixel-art camera a fixed size or a high **Fit Damping**.
+
+Scripts change the members during Play:
+`host.find("pair"):component("TargetGroup")` has `add(object, weight,
+radius)`, `remove(object)` and `members()`; a change counts from the
+next tick. See the [Lua reference](../LUA-API.md#targetgroup).
+
+## Keep a camera inside a box
+
+**Confine To** holds a camera's position inside a box, like Unity's
+Cinemachine Confiner: it stops at the walls of a room while its target
+walks on. It works on every **Camera Mode**. Pick the object the box
+belongs to, often an empty object placed in the room, and set **Confine
+Size**, the box's width, height and depth; the box is centred on that
+object and turns and scales with it. While the camera is selected the
+Scene view draws the box, and a 2D follow's **Level Bounds** as a
+rectangle at its target's depth.
+
+In **Play** the position is held inside the box each tick after
+everything else that moves the camera: its parent, 2D follow, Path,
+Look At, the Third Person Follow arm and its collision probe, an orbit,
+and shake. At a face the camera slides along it and comes back with its
+target. A camera that looks at something, a Look At target, an orbit's
+anchor or the Third Person Follow pivot, turns to keep looking at it
+from where it is held; others keep their turn. While stopped, **Game**
+and **Camera Preview** show the camera where it would be without the
+box. A blend between two cameras eases between their held views; two
+cameras held in different boxes can pass outside both while it eases.
+Deleting the box's object while a camera names it is refused.
+
+A connected AI app sets both with `scene_components_edit`: add a
+component `type: "target_group"` with `members: [{object, weight,
+radius}]`, and replace a Camera with its complete `view`, adding
+`fit: {min, max, margin, damping}` under `follow` or `look_at`, and
+`confine: {object, size}`.
+
+The `examples/content/camera-tools` sample's `group-and-box.scene.json`
+shows both: two characters walk apart and together, a third joins the
+group from its script for a while, the main camera widens to keep them
+in view and stops at the back of the arena box, and the top view in the
+corner changes its size to fit them.
+
 ## Click the world and pin labels to objects
 
 Scripts convert between pixels of **Game** and the world through a
@@ -269,8 +577,10 @@ ray under the pointer; pass it to `host.raycast` to find what was
 clicked. `camera:world_to_screen(point)` returns the pixel where a world
 point is drawn, with a flag that is false when the point is behind the
 camera or off screen. `label:set_screen_position(x, y)` on a UI Text or
-Image centres its object on that pixel, so a name or health bar stays
-over a moving object. Pixels are measured from the top left of the
+Image centres its object on that pixel. To keep a name or health bar over
+a moving object without a script, use **Follow**
+([Keep a bar or a name over a character](ui.md#keep-a-bar-or-a-name-over-a-character)).
+Pixels are measured from the top left of the
 picture, as `host.mouse_position()` measures them, and follow split
 viewports, bars and **Render Scale**.
 
@@ -286,8 +596,10 @@ clicks keep the steady view. A shake pauses with the game and ends at
 choice is saved with the other player settings.
 
 The `examples/content/camera-tools` sample clicks the ground to move a
-marker, pins a label over a moving cart, aims a second camera at the cart
-with **Look At**, and shakes on Space; C turns shake off or on.
+marker, keeps a label over a moving cart with **Follow**, aims a second camera at the cart
+with **Look At**, rides a third along the curved **Camera Rail** beside the
+cart (see [Move a camera along a path](#move-a-camera-along-a-path)), and
+shakes on Space; C turns shake off or on.
 
 ## Split Game or show a camera on a monitor
 
@@ -311,6 +623,62 @@ Add children separately when they draw their own geometry. If the editor
 reports a cycle, exclude the display objects that would make a camera
 sample its own image, directly or through another camera.
 
+## Hide layers from one camera
+
+A camera can leave out whole layers, for example a minimap that skips the
+player's weapon. Name a layer under **Edit → Project Settings → Physics**
+and choose it in each object's **Layer** row. Then select the camera and
+untick the layer under **Culling Layers**. The camera, its **Viewport**
+region, its **Render Texture** and **Camera Preview** stop drawing those
+objects, their shadows and their particles.
+Other cameras and the **Scene** view still draw them. Lights, the Canvas
+and debug shapes are never hidden; a hidden object's own light still
+shines. To keep a light off some objects, see
+[Light only some objects](look.md#light-only-some-objects).
+
+Each Culling Layers change is one Undo step. The camera stores the layers
+it hides, so a layer you add later is drawn until you untick it. Deleting
+a layer shows its objects again everywhere and clears it from cameras in
+the open scene, and its lights reach that slot again. In **Play**,
+`object:set_layer` moves an object between layers from the next frame. A render texture's cycle check still reads
+only **Exclude Object**: hiding a monitor's layer does not stop a cycle
+report, so exclude the monitor itself.
+
+A connected AI app sets `hidden_layers` on the Camera with
+`scene_components_edit`: bit `n` hides layer `n`, and a replacement that
+leaves it out keeps it. The `examples/content/camera-looks` sample's right
+view hides one layer.
+
+## Switch cameras when the player enters an area
+
+A **Camera Area** shows its own camera while the player is inside a box,
+for example a fixed view of a room, and hands back when they leave. Add
+one with **Add Component** on an object placed in the room. The box is
+centred on the object and turns and scales with it; while the object is
+selected, the **Scene** view draws it. Set its **Size**, choose the
+**Camera** to show, then the **Target**: an object, or **Object with Tag**
+and a **Target Tag** such as `player`. Render texture cameras are not
+listed, since they never become the Game view.
+
+In **Play**, each fixed tick tests the target's position against every
+enabled area; no collider is needed. While the target is inside, the
+area's camera is shown over every camera **Priority**, blending in over
+**Blend In** seconds. When it leaves, the camera beneath comes back,
+blending over the area's **Blend Out** seconds. The camera beneath is the
+one priorities and `host.set_active_camera` choose; scripts keep changing
+it while an area holds, and `host.active_camera()` reports it. Where areas
+holding the target overlap, the highest **Priority** wins, then the first
+in the Hierarchy. A game that starts with the target inside an area shows
+that area's camera at once. A selected camera's **Active Camera** row
+reads *A Camera Area holds its target* while one does. Deleting an area's
+target or camera is refused while the area names it; a target or camera
+destroyed in **Play** is cleared from the area.
+
+A connected AI app adds `camera_area` with `scene_components_edit`:
+`size`, `camera`, `target` or `tag` (not both), `priority`, `blend_in` and
+`blend_out`. The `examples/content/platformer-2d` sample switches to a
+fixed camera in its back room.
+
 ## Reuse the assembly as a prefab
 
 1. Right-click the assembly's root in **Hierarchy** and choose **Save as
@@ -323,6 +691,76 @@ sample its own image, directly or through another camera.
    Prefab Root** to find the instance it belongs to.
 4. Use **File → Save** to keep your scene changes. Keep the prefab's
    `.prefab` file and its `.rotmeta` file together.
+
+### Add and remove objects on one instance
+
+Hang a lantern on one house and take the door off another. Both houses stay
+linked to their prefab.
+
+- **Add.** Create, drag in, paste, duplicate or move an object under any
+  object of the instance, as anywhere in the Hierarchy. A prefab you drop
+  there stays an instance of its own. The row shows **Added** and its name
+  is not in italics.
+- **Remove.** Delete one of the prefab's objects. Everything under it goes
+  too, and the Console names each child you had added there. Undo brings
+  it all back.
+
+The **Overrides** list has a row for each: `Lantern · Added` and
+`Door · Removed`. **Revert** deletes the lantern, or puts the door back with
+the objects under it, at the end of its parent's list. They keep the IDs
+they had. **Apply** puts the lantern in the prefab, or takes the door out of
+it, for every instance.
+
+When the prefab changes, an added object stays on its parent. If the prefab
+no longer has that parent, the object moves to the nearest one above that
+is still there and keeps its place in the scene; the Console says so. A
+removed object the prefab no longer has is forgotten.
+
+- A prefab's own object cannot move to another parent on an instance. Move
+  it in the prefab, or unpack the instance.
+- A Timeline loses its tracks for a deleted object, and Scripts on the
+  instance lose their references to it. If another component needs it, such
+  as a Joint or a model's Skin, the deletion is refused and the message
+  names the component. Revert restores the tracks and references.
+- An added object cannot be applied while it points at an object outside
+  the prefab, has a camera that draws to a texture, or has a script without
+  a file. Hover **Apply** for the reason.
+
+A scene or prefab with such changes does not open in a version of Rot from
+before they existed. Without them the file is the same as before.
+
+### Change an instance's prefab
+
+Select an instance's root. The **Prefab** row in the Inspector names its
+prefab: pick another one there, or drop a prefab on it from **Assets**. A
+crate becomes a barrel in the same place. With several instances selected,
+the row changes them all in one Undo step.
+
+- The root keeps its ID, name, parent, place in the Hierarchy and
+  Transform, and any tags or layer you changed on it.
+- An object inside carries over when the new prefab has the same object,
+  as a variant of the same base does, or one at the same path of names,
+  such as `Lantern/Flame`. When two objects have that path, neither is
+  matched: Rot does not guess.
+- A matched object keeps your changes, the components you added, and
+  everything that points at it: Joints, Script properties, Timelines,
+  cameras and the rest.
+- Objects you added stay. An object you removed stays removed when the new
+  prefab has a match for it.
+
+If something cannot carry over, **Change Prefab** lists it and asks first:
+changes to objects or components the new prefab does not have, and fields
+elsewhere in the scene that point at an object that goes. It also names an
+added object that moves because its parent goes. Those fields
+become empty. A field that must point at something, such as a follow
+camera's target, points at the instance's root instead. The Console shows
+the same list afterwards. A renderer that gets another mesh loses its
+baked light until you bake again.
+
+An object that comes with a larger prefab has no row of its own: open that
+prefab and change it there, and its placed copies follow when you save. A
+prefab that contains the open one is refused, and the root of an open
+Prefab Variant keeps its base. Stop Play and finish other edits first.
 
 ### Edit a prefab in isolation
 
@@ -357,11 +795,12 @@ new door in the same Undo step. Position, rotation, scale, tint and
 material changes you make to the door inside the house are kept.
 
 Inside the open house, the door's **Prefab** section offers **Revert** and
-**Unpack Prefab Instance…**. **Apply** is not available there: open the
-door prefab to change the door. A prefab cannot contain itself, directly
-or through another prefab, and prefabs nest at most eight deep. Saving
-a prefab that would push a prefab containing it past that is refused,
-naming the outer prefab, and nothing is written. If an
+**Unpack Prefab Instance…**, and its **Prefab** row changes it to another
+prefab. **Apply** is not available there: open the door prefab to change
+the door, or apply from an instance in a scene. A prefab cannot contain
+itself, directly or through another prefab, and prefabs nest at most
+eight deep. Saving a prefab that would push a prefab containing it past
+that is refused, naming the outer prefab, and nothing is written. If an
 inner prefab file is deleted, the outer prefab keeps the door's saved
 objects and the Console says which prefab is missing.
 
@@ -380,16 +819,21 @@ keeps only the values you change: a red lantern made from Lantern.
    beside the base. Creating it is not an Undo step.
 2. Open the variant. Its root's **Prefab** section reads **Variant of**
    and the base's name, and the root shows **Variant** in the Hierarchy.
-3. Change position, rotation, scale, tint, material, tags, layer or Script
-   values. Each shows in the **Overrides** list, where **Revert** sets it
-   back to the base's value. A variant can change these values only:
-   adding or removing objects or components is refused, naming the base.
-   Open the base for those.
+3. Change any value in the Inspector: a Light's range, a Collider's size,
+   a tint or a Script value. Add components with **Add Component** and
+   remove the base's own with the component's menu. Each change shows in
+   the **Overrides** list, where **Revert** sets it back to the base.
+   [Add and remove objects](#add-and-remove-objects-on-one-instance) as on
+   a placed prefab. The base's own objects cannot move to another parent.
 4. Choose **Save Prefab**. Place the variant like any prefab.
 
 When you save the base, the variant and every placed copy of it take the
-change and keep their own values, in one Undo step. An object the base
-gains is added after the variant's other objects under its parent.
+change and keep their own values, in one Undo step. A field the variant
+did not change follows the base. An object the base gains is added after
+the variant's other objects under its parent, and a component it gains
+goes before the variant's added ones. If the base deletes a component the
+variant removed, the variant forgets it. If the base no longer has a field
+the variant changed, the change is dropped and the Console names it.
 Removing a base object whose values a variant changes is refused, naming
 the variant. If the base changes outside the editor so that the variant
 no longer fits it, the variant keeps its saved objects and the Console
@@ -398,8 +842,8 @@ the same way. A variant can be the base of another variant. A base cannot
 be made a variant of its own variant: the prefab cannot contain itself.
 
 A placed variant has the usual Overrides, **Revert** and **Unpack Prefab
-Instance…**. **Apply** is not available on it: open the variant to change
-its values. In an approved AI connection, `scene_prefab` with
+Instance…**. **Apply** asks whether the variant or its base takes the
+value. In an approved AI connection, `scene_prefab` with
 `action: variant`, a base `asset_id` and an optional `name` creates the
 file and returns its `asset_id` and `source`.
 
@@ -418,25 +862,55 @@ In the **Hierarchy**, an instance's name is in italics and its root shows
 inside the prefab open in Prefab Mode. Its other objects are in italics
 too. A row whose values differ from the prefab adds **Changed**. If the
 prefab file is missing from Assets the root shows **Missing Prefab** and
-the objects stay as they are. Hover a row for the prefab's name and how
+the objects stay as they are. An object added to an instance shows
+**Added**, and a root whose prefab objects were removed adds **Changed**.
+Hover a row for the prefab's name and how
 many values differ. The marks also appear in Hierarchy search results.
 
 Select any object of an instance. Under its **Prefab** section, the
 **Overrides** list names every value the instance keeps apart from its
-prefab, by object and field, such as `Flame · Scale` or `Post · Tint`. It
-covers position, rotation, scale, tint, material, tags, layer and Script
-property values. An instance refuses other changes, such as added
-children or components, until you unpack it, so nothing else can differ.
+prefab, by object and field, such as `Flame · Scale` or `Post · Tint`. A
+changed component field shows the prefab's value and the instance's, as
+`Fire · Point Light Range 3 → 8`. A component you add reads
+`Fire · Particle System · Added`, one you take away
+`Fire · Mesh Renderer · Removed`. A child object reads
+`Lantern · Added` or `Door · Removed`.
 
 - **Revert** sets one value back to the prefab's. **Apply** writes it to
   the prefab file, so every instance of the prefab, in every scene, takes
   it. Each is one Undo step.
+- **Apply** is a menu when more than one prefab could take the value. See
+  [below](#choose-which-prefab-takes-a-change).
 - **Revert All** and **Apply All** do every row in one Undo step.
   **Apply All** first lists the saved scenes and prefabs that use the
   prefab and their instances, and asks before it writes the file.
-- Hover a disabled **Apply** for why. It is not available in Prefab Mode,
-  for a value of an object that comes from an inner prefab (open that
-  prefab instead), or for a Script value that points at another object.
+  **Apply All** writes to the instance's own prefab and leaves the rows
+  that need a choice.
+- Hover a disabled **Apply** for why. It is not available in Prefab Mode
+  or for a value that points at another object.
+
+#### Choose which prefab takes a change
+
+A flame can come from a Lantern, inside a Market Stall, whose variant is
+the Blue Stall you placed. Its **Apply** menu names all three, the inner
+one first, and says under each how many other prefabs and copies in the
+open scene use it.
+
+A value belongs to the outermost of these prefabs that changes it, or to
+the innermost one when none does. Applying to a prefab clears the same
+value in the ones around it, because theirs would hide it; the menu says
+when it does. Your instance looks the same afterwards and no longer has
+the override.
+
+An added or removed object works the same way: the menu names each prefab
+its parent comes through.
+
+A prefab that cannot hold the value is not in the menu. A Lantern has no
+say over where a stall puts it, or over a component the stall added.
+Everything that uses the chosen prefab follows, and one Undo step puts the
+scene and every file back. If any of the prefab files changed on disk, or one
+cannot be written, nothing changes. Saved scenes that are not open show the
+new value when you open them.
 
 To find the instances of a prefab, select it in **Assets** and choose
 [**Find Uses**](assets.md#find-where-an-asset-is-used). Under each saved scene and prefab
@@ -451,7 +925,21 @@ the instances in the scene you have open. If the search is incomplete,
 In an approved AI connection, `scene_inspect` gives an instance object's
 `prefab_root_id` and, when its values differ, `prefab_overrides`.
 `scene_components_inspect` lists the instance's overrides, and
-`asset_find_uses` lists a prefab's instances in each file.
+`asset_find_uses` lists a prefab's instances in each file. On a placed
+prefab or in an open variant, `scene_components_edit` `replace`, `add` and
+`remove` record changed fields and added or removed components the same
+way; `scene_prefab` `revert` and plain `apply` take the other kinds only.
+`scene_prefab` `change` takes the instance roots as `object_ids` and the
+new prefab's `asset_id`. Its reply lists what was `dropped`; with
+`preview: true` it changes nothing. An override in `prefab_overrides` with
+a choice of prefabs lists them under `apply_to`: pass one's `prefab_id`
+with `apply`, which then takes every kind. The instance's own prefab ID
+works there too. Creating, pasting, moving and deleting objects under an
+instance records them as added and removed. `scene_inspect` gives an added
+object's `prefab_added_to`. In `prefab_overrides` it is an `added_object`
+with its own `object_id`; a `removed_object` has the root's `object_id` and
+a `removed_id`. `scene_prefab` takes both with `revert`, and with `apply`
+and a `prefab_id`.
 
 ## Load another scene beside this one
 

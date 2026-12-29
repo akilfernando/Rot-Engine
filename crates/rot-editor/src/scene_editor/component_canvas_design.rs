@@ -344,17 +344,22 @@ impl ComponentWorkspace {
         }
         if let Some(canvas) = canvas {
             self.game_project_fonts();
+            let language = self.preview_assets();
+            self.shown_textures
+                .follow(&self.textures, language.as_ref());
             self.game_view.ui_painter.paint_design(
                 ui.painter(),
                 content,
                 canvas,
-                &self.textures,
+                self.shown_textures
+                    .textures(&self.textures, language.as_ref()),
                 design.drag.as_ref().map(|drag| (drag.owner, &drag.draft)),
                 &mut design.geometry,
             );
         } else {
             design.geometry.rows.clear();
         }
+        self.draw_follow_notes(ui, &design.geometry);
         if design.active && !blocked && focused && !ctx.will_discard() {
             if released {
                 if let Some(drag) = design.drag.take() {
@@ -410,6 +415,48 @@ impl ComponentWorkspace {
             }
         }
         self.game_view.canvas_design = design;
+    }
+
+    /// Beside each element that follows an object: which one, since Edit
+    /// Canvas shows the element where it is authored.
+    fn draw_follow_notes(&self, ui: &egui::Ui, geometry: &CanvasGeometry) {
+        let objects = &self.session.scene().objects;
+        for row in &geometry.rows {
+            let Some(follow) = objects
+                .get(row.owner_index)
+                .and_then(rect_component)
+                .and_then(|(_, rect)| rect.follow.as_ref())
+                .filter(|_| super::component_game_ui::top_level(row.owner_index, objects))
+            else {
+                continue;
+            };
+            let name = objects
+                .iter()
+                .find(|object| object.id == follow.object)
+                .map_or(follow.object.as_str(), |object| object.name.as_str());
+            let theme = editor_theme::colors(ui);
+            let painter = ui
+                .painter()
+                .with_clip_rect(row.clip.intersect(ui.clip_rect()));
+            let text = painter.layout_no_wrap(
+                Text::UiFollowNote.plain().replace("{name}", name),
+                egui::TextStyle::Small.resolve(ui.style()),
+                theme.text,
+            );
+            // Above the element, or under it when there is no room.
+            let above = row.rect.left_top() - egui::vec2(0.0, text.size().y + 4.0);
+            let at = if above.y < row.clip.top() {
+                row.rect.left_bottom() + egui::vec2(0.0, 4.0)
+            } else {
+                above
+            };
+            painter.rect_filled(
+                Rect::from_min_size(at, text.size()).expand(2.0),
+                2.0,
+                theme.raised,
+            );
+            painter.galley(at, text, theme.text);
+        }
     }
 
     fn start_canvas_drag(

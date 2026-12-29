@@ -1,0 +1,63 @@
+{
+  "tempo_bpm": 120.0,
+  "instrument": "pulse",
+  "patterns": [
+    {
+      "id": "a",
+      "name": "A",
+      "notes": [
+        {
+          "pitch": 72,
+          "start": 0,
+          "duration": 2,
+          "velocity": 90
+        },
+        {
+          "pitch": 76,
+          "start": 2,
+          "duration": 2,
+          "velocity": 90
+        },
+        {
+          "pitch": 79,
+          "start": 4,
+          "duration": 2,
+          "velocity": 90
+        },
+        {
+          "pitch": 76,
+          "start": 6,
+          "duration": 2,
+          "velocity": 90
+        },
+        {
+          "pitch": 74,
+          "start": 8,
+          "duration": 2,
+          "velocity": 90
+        },
+        {
+          "pitch": 77,
+          "start": 10,
+          "duration": 2,
+          "velocity": 90
+        },
+        {
+          "pitch": 81,
+          "start": 12,
+          "duration": 2,
+          "velocity": 90
+        },
+        {
+          "pitch": 77,
+          "start": 14,
+          "duration": 2,
+          "velocity": 90
+        }
+      ]
+    }
+  ],
+  "arrangement": [
+    "a"
+  ]
+}

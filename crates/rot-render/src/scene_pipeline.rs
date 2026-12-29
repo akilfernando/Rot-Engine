@@ -53,15 +53,33 @@ impl ScenePipelines {
 
     /// Which pipeline a draw of this mesh uses, for preparing it ahead.
     pub(super) fn warm_key(mesh: &GpuMesh, double_sided: bool, alpha_mode: AlphaMode) -> WarmKey {
+        Self::warm_key_for(MeshLayout::of_gpu(mesh), double_sided, alpha_mode)
+    }
+
+    /// The same for a mesh that may not have been uploaded yet.
+    pub(super) fn warm_key_for(
+        layout: MeshLayout,
+        double_sided: bool,
+        alpha_mode: AlphaMode,
+    ) -> WarmKey {
         WarmKey {
-            variant: PipelineVariant::new(mesh, double_sided, alpha_mode).0,
-            painted: mesh.has_colors,
+            variant: PipelineVariant::for_layout(layout, double_sided, alpha_mode).0,
+            painted: layout.colors,
         }
     }
 
     /// Compile a pipeline before the first draw that needs it.
     pub(super) fn warm(&self, key: WarmKey) {
         self.pipeline(key);
+    }
+
+    /// Whether a pipeline is compiled, without waiting for it.
+    pub(super) fn is_warm(&self, key: WarmKey) -> bool {
+        let slots = match &self.0.painted {
+            Some(painted) if key.painted => &painted.variants,
+            _ => &self.0.eager,
+        };
+        slots[key.variant].get().is_some()
     }
 
     fn pipeline(&self, key: WarmKey) -> &wgpu::RenderPipeline {
@@ -116,6 +134,37 @@ pub(super) struct WarmKey {
     painted: bool,
 }
 
+/// Which optional vertex attributes a mesh has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct MeshLayout {
+    uvs: bool,
+    tangents: bool,
+    skin: bool,
+    colors: bool,
+}
+
+impl MeshLayout {
+    pub(super) fn of(mesh: &rot_assets::Mesh) -> Self {
+        let whole = |count: Option<usize>| count == Some(mesh.vertices.len());
+        Self {
+            uvs: mesh.texcoords.is_some(),
+            tangents: mesh.tangents.is_some(),
+            skin: whole(mesh.skin_joints.as_ref().map(Vec::len))
+                && whole(mesh.skin_weights.as_ref().map(Vec::len)),
+            colors: mesh.colors.is_some(),
+        }
+    }
+
+    pub(super) fn of_gpu(mesh: &GpuMesh) -> Self {
+        Self {
+            uvs: mesh.uvs.is_some(),
+            tangents: mesh.tangents.is_some(),
+            skin: mesh.skin.is_some(),
+            colors: mesh.has_colors,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct PipelineVariant(usize);
 
@@ -126,11 +175,11 @@ impl PipelineVariant {
     const DOUBLE_SIDED: usize = 1 << 3;
     const BLEND: usize = 1 << 4;
 
-    fn new(mesh: &GpuMesh, double_sided: bool, alpha_mode: AlphaMode) -> Self {
+    fn for_layout(layout: MeshLayout, double_sided: bool, alpha_mode: AlphaMode) -> Self {
         Self(
-            usize::from(mesh.skin.is_some()) * Self::SKIN
-                + usize::from(mesh.tangents.is_some()) * Self::TANGENT
-                + usize::from(mesh.uvs.is_some()) * Self::UV
+            usize::from(layout.skin) * Self::SKIN
+                + usize::from(layout.tangents) * Self::TANGENT
+                + usize::from(layout.uvs) * Self::UV
                 + usize::from(double_sided) * Self::DOUBLE_SIDED
                 + usize::from(alpha_mode == AlphaMode::Blend) * Self::BLEND,
         )

@@ -27,6 +27,8 @@ mod additive_sample_tests;
 #[cfg(test)]
 mod animation_clips_sample_tests;
 #[cfg(test)]
+mod breakables_sample_tests;
+#[cfg(test)]
 mod button_counter_sample_tests;
 #[cfg(test)]
 mod camera_tools_sample_tests;
@@ -35,10 +37,22 @@ mod commands;
 mod debug_draw_sample_tests;
 #[cfg(test)]
 mod decal_sample_tests;
+#[cfg(test)]
+mod force_volume_sample_tests;
+#[cfg(test)]
+mod hill_road_sample_tests;
 mod hud_controls;
 #[cfg(test)]
+mod input_device_tests;
+#[cfg(test)]
 mod input_modes_sample_tests;
+#[cfg(test)]
+mod joint_break_tests;
 mod kept;
+#[cfg(test)]
+mod kept_music_sample_tests;
+#[cfg(test)]
+mod language_assets_tests;
 #[cfg(test)]
 mod lens_sample_tests;
 #[cfg(test)]
@@ -59,7 +73,12 @@ mod platformer_2d_tests;
 mod reference_sample_tests;
 #[cfg(test)]
 mod ribbon_sample_tests;
+#[cfg(test)]
+mod save_objects_sample_tests;
 mod scene_load;
+mod server_log;
+#[cfg(test)]
+mod shader_value_tests;
 #[cfg(test)]
 mod sprite_sample_tests;
 #[cfg(test)]
@@ -68,6 +87,8 @@ mod timeline_files_sample_tests;
 mod timeline_sample_tests;
 #[cfg(test)]
 mod two_players_sample_tests;
+#[cfg(test)]
+mod ui_input_sample_tests;
 #[cfg(test)]
 mod visual_script_test;
 #[cfg(test)]
@@ -156,6 +177,9 @@ enum SavePublication {
     Discard,
 }
 
+/// Tick reports a Development Build keeps until its Profiler takes them.
+const MAX_SCRIPT_REPORTS: usize = 64;
+
 /// Standalone runtime application driving a packaged v23 scene.
 pub struct PlayerApp {
     /// Rumble from the last committed tick, for the native host only.
@@ -173,9 +197,13 @@ pub struct PlayerApp {
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     physics_settings: rot_scene::physics_settings::PhysicsSettings,
     game_variables: Vec<rot_scene::game_variables::GameVariable>,
+    shader_values: Vec<rot_scene::shader_values::ShaderValue>,
     string_table: Option<Arc<rot_scene::localization::StringTable>>,
+    language_assets: Option<Arc<rot_scene::localization::assets::LanguageAssets>>,
     localization: rot_scene::localization::LocalizationSettings,
     system_languages: Arc<[String]>,
+    /// What `"local"` means in a script's dates; UTC when not given.
+    time_zone: Arc<rot_support::platform::time_zone::TimeZone>,
     quality_settings: rot_scene::quality::QualitySettings,
     /// The window the host last reported, for `host.window.get()`.
     window_state: Option<rot_scene::window_settings::WindowState>,
@@ -188,12 +216,22 @@ pub struct PlayerApp {
     script_logs_to_stderr: bool,
     /// Whether `host.debug` shapes are queued and drawn (`--debug-draw`).
     debug_draw: bool,
-    /// The Development Build's Profiler is on: ticks time their Lua.
+    /// The Development Build's Profiler is on: ticks time their systems
+    /// and Lua.
     script_timing: bool,
-    /// Lua time of the ticks since the host last took it.
-    script_time: std::time::Duration,
+    /// Each tick's report since the host last took them, by game tick.
+    script_reports: Vec<(u64, rot_behavior::script_profile::Report)>,
+    /// Typed commands: allowed only in a Development Build, queued for the
+    /// next ticks, and what the ticks that ran them logged.
+    commands: TypedCommands,
     /// The log file `host.log_path()` returns.
     log_path: Option<String>,
+    /// `host.net.play_player` and `host.net.play_players`: (1, 1) unless
+    /// the editor started this game as an extra player.
+    play_players: (u8, u8),
+    /// A server with no window (`--server`): what its session does is
+    /// written to standard output, and why it ended is kept here.
+    server: Option<server_log::ServerLog>,
     pending_input: Option<ActionFrame>,
     last_input: Option<(u64, ActionFrame, &'static str)>,
     run_epoch: u64,
@@ -278,9 +316,12 @@ impl PlayerApp {
             audio_settings: Default::default(),
             physics_settings: Default::default(),
             game_variables: Vec::new(),
+            shader_values: Vec::new(),
             string_table: None,
+            language_assets: None,
             localization: Default::default(),
             system_languages: Arc::default(),
+            time_zone: Arc::default(),
             quality_settings: Default::default(),
             window_state: None,
             gamepad_connected: false,
@@ -290,8 +331,11 @@ impl PlayerApp {
             script_logs_to_stderr: false,
             debug_draw: false,
             script_timing: false,
-            script_time: std::time::Duration::ZERO,
+            script_reports: Vec::new(),
+            commands: TypedCommands::default(),
             log_path: None,
+            play_players: (1, 1),
+            server: None,
             pending_input: None,
             last_input: None,
             run_epoch: 0,
@@ -341,12 +385,40 @@ impl PlayerApp {
         }
     }
 
+    /// Take typed commands (`host.commands`), as a Development Build does.
+    /// Off, every line is refused and no handler runs.
+    pub fn allow_commands(&mut self, allowed: bool) {
+        self.commands.allowed = allowed;
+        if let Some(engine) = &mut self.engine {
+            engine.set_commands_enabled(allowed);
+        }
+    }
+
     /// The log file scripts read with `host.log_path()`.
     pub fn set_log_path(&mut self, path: Option<String>) {
         self.log_path = path.clone();
         if let Some(engine) = &mut self.engine {
             engine.set_log_path(path);
         }
+    }
+
+    /// Which player of the editor's Play this game is, and how many there
+    /// are (`--play-player`, `--play-players`). Fixed for the run.
+    pub fn set_play_players(&mut self, player: u8, players: u8) {
+        self.play_players = (player, players);
+        if let Some(engine) = &mut self.engine {
+            engine.set_play_players(player, players);
+        }
+    }
+
+    /// Each Net Sync object's owner while in a session: (peer, this game).
+    pub fn net_owners(&self) -> Option<std::collections::BTreeMap<String, (u32, bool)>> {
+        self.runtime.as_ref()?.net_owners()
+    }
+
+    /// Silence everything this game plays (`--mute`).
+    pub fn set_audio_muted(&mut self, muted: bool) {
+        self.audio.set_muted(muted);
     }
 
     /// Keep headless stdout available for the JSON report, including during scene transitions.
@@ -551,6 +623,8 @@ impl PlayerApp {
             .run_epoch
             .checked_add(1)
             .ok_or("Runtime identity exhausted")?;
+        // The old scene's saves are on disk before the new one starts.
+        self.finish_saves();
         let mut candidate =
             Self::with_content(target.title, target.prepared, target.content, self.fixed_dt)?;
         candidate.save_publication = SavePublication::Candidate;
@@ -568,6 +642,10 @@ impl PlayerApp {
         // A later Reset rebuilds the session from this table and the saved
         // language; without it every localized key would resolve to nothing.
         candidate.string_table = self.string_table.clone();
+        candidate.language_assets = self.language_assets.clone();
+        candidate.localization = self.localization.clone();
+        candidate.system_languages = self.system_languages.clone();
+        candidate.time_zone = self.time_zone.clone();
         candidate.quality_settings = self.quality_settings;
         candidate.window_state = self.window_state;
         candidate.asynchronous_start = self.asynchronous_start;
@@ -587,12 +665,19 @@ impl PlayerApp {
         candidate.script_logs_to_stderr = self.script_logs_to_stderr;
         candidate.debug_draw = self.debug_draw;
         candidate.log_path = self.log_path.clone();
+        candidate.play_players = self.play_players;
+        if self.server.is_some() {
+            candidate.server = self.server.clone();
+            candidate.audio = AudioOutput::offline(Default::default());
+        }
+        candidate.audio.set_muted(self.audio.muted());
         candidate.set_sounds(target.sounds);
         candidate.set_clips(target.clips);
         candidate.set_input_settings(self.input_settings);
         candidate.set_audio_settings(self.audio_settings.clone());
         candidate.set_physics_settings(self.physics_settings.clone());
         candidate.set_game_variables(self.game_variables.clone());
+        candidate.set_shader_values(self.shader_values.clone());
         candidate.gamepad_connected = self.gamepad_connected;
         candidate.gamepad_slots = self.gamepad_slots;
         let started = candidate
@@ -609,6 +694,7 @@ impl PlayerApp {
             net.scene_ready();
             candidate.net = Some(net);
         }
+        candidate.carry_audio(&mut self.audio);
         candidate.physical_input_owned = self.physical_input_owned;
         let next_keys = std::mem::replace(
             &mut candidate.action_keys,
@@ -625,7 +711,7 @@ impl PlayerApp {
         self.save_publication = SavePublication::Discard;
         candidate.save_publication = SavePublication::Accepted;
         *self = candidate;
-        self.flush_saves();
+        self.queue_saves();
         Ok(())
     }
 
@@ -747,10 +833,27 @@ impl PlayerApp {
         self.game_variables = variables;
     }
 
+    /// The project's Shader Values; a new Play session starts at their
+    /// defaults.
+    pub fn set_shader_values(&mut self, values: Vec<rot_scene::shader_values::ShaderValue>) {
+        self.shader_values = values;
+    }
+
     /// The game's `strings.csv`, shown in its first language until the
     /// player's saved choice or a script says otherwise.
     pub fn set_string_table(&mut self, table: Arc<rot_scene::localization::StringTable>) {
         self.string_table = Some(table);
+        self.needs_reset = true;
+    }
+
+    /// The game's `localized-assets.csv`: the pictures and sounds each
+    /// language uses instead of the ones the game names. Their textures and
+    /// sounds are loaded with the scene's own.
+    pub fn set_language_assets(
+        &mut self,
+        assets: Arc<rot_scene::localization::assets::LanguageAssets>,
+    ) {
+        self.language_assets = Some(assets);
         self.needs_reset = true;
     }
 
@@ -764,6 +867,13 @@ impl PlayerApp {
     ) {
         self.localization = settings;
         self.system_languages = system_languages;
+        self.needs_reset = true;
+    }
+
+    /// The player's time zone, for scripts that write local dates. Pass none
+    /// for a run that must not depend on the machine: it stays in UTC.
+    pub fn set_time_zone(&mut self, zone: Arc<rot_support::platform::time_zone::TimeZone>) {
+        self.time_zone = zone;
         self.needs_reset = true;
     }
 
@@ -958,6 +1068,8 @@ impl PlayerApp {
                                 ActionValue::Axis2d { x, y } => format!("X {x:.3} · Y {y:.3}"),
                                 ActionValue::Keys(keys) => keys.describe(),
                                 ActionValue::Pads(pads) => pads.describe(),
+                                ActionValue::Commands { lines } => lines.join(" · "),
+                                ActionValue::Device { device } => device.id().to_owned(),
                             };
                             ui.label(text);
                         }
@@ -1095,6 +1207,50 @@ impl PlayerApp {
     }
 }
 
+/// Lines typed into a Development Build over its Profiler link.
+#[derive(Default)]
+struct TypedCommands {
+    allowed: bool,
+    queued: std::collections::VecDeque<String>,
+    /// What the ticks that ran typed lines logged, for the link to send back.
+    output: Vec<String>,
+}
+
+/// Lines one game keeps waiting for ticks; more are refused.
+const MAX_QUEUED_COMMANDS: usize = 64;
+/// Reply lines kept for the link between frames.
+const MAX_COMMAND_OUTPUT: usize = 64;
+
+impl TypedCommands {
+    fn queue(&mut self, line: String) -> Result<(), String> {
+        if !self.allowed {
+            return Err("Commands run only in a Development Build.".into());
+        }
+        if let Some(problem) = rot_scene::input::command_line_problem(&line) {
+            return Err(problem.into());
+        }
+        if self.queued.len() >= MAX_QUEUED_COMMANDS {
+            return Err("Too many commands are waiting; try again.".into());
+        }
+        self.queued.push_back(line);
+        Ok(())
+    }
+
+    /// The lines the next tick runs, oldest first.
+    fn take_tick(&mut self) -> Vec<String> {
+        let count = self.queued.len().min(rot_scene::input::MAX_COMMAND_LINES);
+        self.queued.drain(..count).collect()
+    }
+
+    fn note_output(&mut self, logs: &[rot_behavior::ScriptLog]) {
+        for log in logs {
+            if self.output.len() < MAX_COMMAND_OUTPUT {
+                self.output.push(log.message.clone());
+            }
+        }
+    }
+}
+
 fn emit_script_logs(runtime: &Runtime, to_stderr: bool) {
     emit_script_entries(runtime.script_logs(), to_stderr, runtime);
 }
@@ -1148,16 +1304,22 @@ impl PlayerApp {
             .inspect_err(|_| self.save_publication = SavePublication::Discard)
     }
 
-    fn flush_saves(&self) {
+    /// Hand an accepted tick's saves to the writer thread.
+    fn queue_saves(&self) {
         if self.save_publication == SavePublication::Accepted {
             if let Some(runtime) = &self.runtime {
-                for warning in runtime.flush_saves() {
-                    eprintln!("[Save] {warning}");
-                    crate::log_file::line(
-                        crate::log_file::Level::Warning,
-                        &format!("[Save] {warning}"),
-                    );
-                }
+                runtime.queue_saves().into_iter().for_each(warn_save);
+            }
+        }
+    }
+
+    /// Wait until every accepted save is written.
+    fn finish_saves(&self) {
+        if let Some(runtime) = &self.runtime {
+            if self.save_publication == SavePublication::Accepted {
+                runtime.finish_saves(warn_save);
+            } else {
+                runtime.settle_saves(warn_save);
             }
         }
     }
@@ -1170,9 +1332,17 @@ impl PlayerApp {
                 eprintln!("{error}");
                 crate::log_file::line(crate::log_file::Level::Error, &error.to_string());
             }
-            self.flush_saves();
         }
+        self.finish_saves();
     }
+}
+
+fn warn_save(warning: String) {
+    eprintln!("[Save] {warning}");
+    crate::log_file::line(
+        crate::log_file::Level::Warning,
+        &format!("[Save] {warning}"),
+    );
 }
 
 impl Drop for PlayerApp {
@@ -1227,8 +1397,8 @@ impl Application for PlayerApp {
         if let Some(runtime) = &mut self.runtime {
             runtime.remember_window(change);
         }
-        // Outside a tick, so written now rather than with the next tick.
-        self.flush_saves();
+        // Outside a tick, so handed over now rather than with the next tick.
+        self.queue_saves();
     }
 
     fn set_window_state(&mut self, state: rot_scene::window_settings::WindowState) {
@@ -1240,12 +1410,38 @@ impl Application for PlayerApp {
 
     fn set_script_timing(&mut self, on: bool) {
         self.script_timing = on;
-        self.script_time = std::time::Duration::ZERO;
+        self.script_reports.clear();
     }
 
-    fn take_script_time(&mut self) -> Option<std::time::Duration> {
+    fn type_command(&mut self, line: String) -> Result<(), String> {
+        self.commands.queue(line)
+    }
+
+    fn take_command_output(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.commands.output)
+    }
+
+    fn take_script_reports(&mut self) -> Option<Vec<(u64, rot_behavior::script_profile::Report)>> {
         self.script_timing
-            .then(|| std::mem::take(&mut self.script_time))
+            .then(|| std::mem::take(&mut self.script_reports))
+    }
+
+    fn memory_rows(&self) -> Vec<rot_app::memory_snapshot::MemoryRow> {
+        let mut rows = self
+            .engine
+            .as_ref()
+            .map(rot_app::memory_snapshot::engine_rows)
+            .unwrap_or_default();
+        rows.extend(rot_app::memory_snapshot::sound_rows(&self.sounds));
+        rows
+    }
+
+    fn script_path(&self, source_id: &str) -> Option<String> {
+        let scene = self.prepared.scene();
+        scene
+            .script_files
+            .get(source_id)
+            .map(|file| file.path.clone())
     }
 
     fn service_network(&mut self) -> bool {
@@ -1289,7 +1485,10 @@ impl Application for PlayerApp {
             });
             let mut engine = self.report(result)?;
             engine.set_debug_draw(self.debug_draw);
+            engine.set_commands_enabled(self.commands.allowed);
             engine.set_log_path(self.log_path.clone());
+            engine.set_play_players(self.play_players.0, self.play_players.1);
+            engine.set_net_server(self.server.is_some());
             self.engine = Some(engine);
         }
         // Without a save store nothing remembers the player's language, so
@@ -1323,7 +1522,13 @@ impl Application for PlayerApp {
             let mut session = SceneSession::new(entries, file)
                 .with_audio_settings(self.audio_settings.clone())
                 .with_physics_settings(self.physics_settings.clone())
-                .with_game_variables(&self.game_variables);
+                .with_game_variables(&self.game_variables)
+                .with_shader_values(&self.shader_values)
+                .with_time_zone(self.time_zone.clone())
+                .with_gamepad_labels(self.input_settings.gamepad_labels);
+            if let Some(assets) = &self.language_assets {
+                session = session.with_language_assets(assets.clone());
+            }
             if let Some(table) = &self.string_table {
                 session = session.with_string_table(table.clone()).with_localization(
                     &self.localization,
@@ -1389,7 +1594,7 @@ impl Application for PlayerApp {
         if self.save_publication != SavePublication::Candidate {
             self.save_publication = SavePublication::Accepted;
         }
-        self.flush_saves();
+        self.queue_saves();
         Ok(())
     }
 
@@ -1421,7 +1626,7 @@ impl Application for PlayerApp {
             net.apply(commands);
         }
         let runtime = self.runtime.as_ref().expect("checked above");
-        self.flush_saves();
+        self.queue_saves();
         self.audio
             .frame(runtime.draw_frame(), std::time::Instant::now());
         self.audio.set_mixer(
@@ -1509,11 +1714,19 @@ impl Application for PlayerApp {
         };
         let frame = self.content.draw_frame();
         let screen = canvas_rect(frame, rect, ui.ctx());
+        // The caret blinks on the game's tick.
+        let session = rot_scene::game_ui::UiSession {
+            tick: runtime.tick(),
+            ..runtime.ui_session().clone()
+        };
+        // Fitted Texts size their rectangles, and followed elements move
+        // over their objects, before anything is hit.
+        let fitted = self.ui_painter.place(ui.ctx(), frame, screen);
         let input = self.ui_navigation.interact(
             ui,
             screen,
-            frame.ui(),
-            runtime.ui_session(),
+            fitted.as_ref().or(frame.ui()),
+            &session,
             pad,
             keyboard,
             pointer,
@@ -1527,6 +1740,7 @@ impl Application for PlayerApp {
                     binding_change: None,
                     mouse_motion: [0.0; 3],
                     game_screen: self.game_screen,
+                    device: None,
                 },
             )?;
         }
@@ -1568,10 +1782,11 @@ impl Application for PlayerApp {
         }
         if let Some(canvas) = frame.ui() {
             let screen = canvas_rect(frame, rect, painter.ctx());
+            let fitted = self.ui_painter.place(painter.ctx(), frame, screen);
             self.ui_painter.paint_with_navigation(
                 painter,
                 screen,
-                canvas,
+                fitted.as_ref().unwrap_or(canvas),
                 self.content.textures(),
                 Some(&self.ui_navigation),
             );
@@ -1649,6 +1864,26 @@ impl Application for PlayerApp {
             let devices = self.action_keys.take_devices();
             if devices.binding_change.is_some() {
                 self.dispatch_game_ui(rot_scene::game_ui::UiInput::BindingChange, devices)?;
+            }
+        }
+        // Prompts in a paused menu follow the player too; a game that ticks
+        // reads the device from its next frame.
+        if self.game_ui_session().is_some_and(|ui| ui.paused) {
+            let device = self.action_keys.input_device();
+            if self
+                .runtime
+                .as_ref()
+                .is_some_and(|runtime| runtime.input_device() != device)
+            {
+                self.dispatch_game_ui(
+                    rot_scene::game_ui::UiInput::DeviceChange,
+                    rot_scene::input::InputDevices {
+                        gamepad_connected: self.gamepad_connected,
+                        game_screen: self.game_screen,
+                        device: Some(device),
+                        ..Default::default()
+                    },
+                )?;
             }
         }
         Ok(())
@@ -1752,6 +1987,15 @@ impl Application for PlayerApp {
         if let Some(runtime) = &mut self.runtime {
             runtime.merge_hud_action(&mut input);
         }
+        let typed = self.commands.take_tick();
+        if !typed.is_empty() {
+            input.0.insert(
+                rot_scene::input::COMMANDS_ID.into(),
+                ActionValue::Commands {
+                    lines: typed.clone(),
+                },
+            );
+        }
         if std::mem::take(&mut self.ui_start) || self.start_transition.as_ref().is_some_and(|(_, route)| {
             self.prepared.scene().id == route.source_scene_id && matches!(input.0.get(&route.action_id), Some(ActionValue::Button(state)) if state.pressed)
         }) {
@@ -1760,7 +2004,11 @@ impl Application for PlayerApp {
         self.report_scene_load();
         let runtime = self.runtime.as_mut().ok_or("Reset before running")?;
         if let Some(net) = &mut self.net {
-            runtime.set_net_inbox(net.poll());
+            let events = net.poll();
+            if let Some(server) = &mut self.server {
+                server.events(&events);
+            }
+            runtime.set_net_inbox(events);
             self.net_polled = true;
         }
         let engine = self.engine.as_mut().expect("Reset initialized engine");
@@ -1769,7 +2017,12 @@ impl Application for PlayerApp {
         }
         let result = engine.step_with_device_input(runtime, &input, mouse_position, &devices);
         if self.script_timing {
-            self.script_time += engine.finish_script_profile().totals.time;
+            let report = engine.finish_script_profile();
+            // A host that stops taking reports keeps only the latest ticks.
+            if self.script_reports.len() == MAX_SCRIPT_REPORTS {
+                self.script_reports.remove(0);
+            }
+            self.script_reports.push((runtime.tick(), report));
         }
         if result.is_err() {
             self.cancel_action_input();
@@ -1789,6 +2042,9 @@ impl Application for PlayerApp {
             self.rumble = Some(command);
         }
         emit_script_logs(runtime, self.script_logs_to_stderr);
+        if !typed.is_empty() {
+            self.commands.note_output(runtime.script_logs());
+        }
         self.content.set_behavior_draw_frame(runtime.draw_frame());
         self.validate_save_boundary()?;
         self.diagnostic = None;
@@ -2383,8 +2639,13 @@ mod tests {
             let mut lua = Vec::new();
             for _ in 0..5 {
                 runtime.step().unwrap();
-                lua.push(runtime.app_mut().take_script_time());
+                lua.push(runtime.app_mut().take_script_reports());
             }
+            // The Profiler names the callback rows by project path.
+            assert_eq!(
+                runtime.app().script_path("debug-probe").as_deref(),
+                Some("Assets/DebugProbe.lua")
+            );
             let game = runtime.app().runtime.as_ref().unwrap();
             let scene = game.updated_component_scene().unwrap();
             let moved = scene.objects[0].transform.translation;
@@ -2393,12 +2654,21 @@ mod tests {
         let (off_tick, off_moved, off_lua) = run(false);
         let (on_tick, on_moved, on_lua) = run(true);
         assert!(off_lua.iter().all(Option::is_none), "off, nothing is timed");
-        assert!(
-            on_lua
+        // The built game keeps each tick's whole report: its callbacks and
+        // its systems' spans.
+        for reports in &on_lua {
+            let [(tick, report)] = reports.as_deref().unwrap() else {
+                panic!("one tick per step: {reports:?}");
+            };
+            assert!(*tick > 0);
+            assert!(!report.totals.time.is_zero() && report.rows.len() == 1);
+            assert_eq!(report.rows[0].source_id, "debug-probe");
+            assert_eq!(report.ticks.len(), 1);
+            assert!(report.ticks[0]
+                .spans
                 .iter()
-                .all(|time| time.is_some_and(|time| !time.is_zero())),
-            "{on_lua:?}"
-        );
+                .any(|span| span.system == rot_behavior::system_profile::System::Scripts));
+        }
         assert_eq!(off_tick, on_tick);
         assert_eq!(off_moved, on_moved);
         assert!(on_moved[0] > 0.0, "the script ran: {on_moved:?}");
@@ -2541,11 +2811,18 @@ mod tests {
         let shown = |runtime: &rot_app::Runtime<PlayerApp>| {
             localization_texts(runtime, &["play-text", "coins-text", "welcome-text"])
         };
-        assert_eq!(shown(&runtime), ["プレイ", "コイン2枚", "ようこそ、Ada"]);
+        assert_eq!(
+            shown(&runtime),
+            ["プレイ", "コイン1,250枚", "ようこそ、Ada"]
+        );
         choose_french(&mut runtime, true);
-        assert_eq!(shown(&runtime), ["Jouer", "3 pièces", "Bienvenue, Ada"]);
+        // French groups with a no-break space.
+        assert_eq!(
+            shown(&runtime),
+            ["Jouer", "1\u{a0}251 pièces", "Bienvenue, Ada"]
+        );
         choose_french(&mut runtime, false);
-        assert_eq!(shown(&runtime), ["Play", "4 coins", "Welcome, Ada"]);
+        assert_eq!(shown(&runtime), ["Play", "1,252 coins", "Welcome, Ada"]);
         let logs = &runtime.app().runtime.as_ref().unwrap().script_logs();
         assert!(
             logs.iter()
@@ -3106,13 +3383,88 @@ mod tests {
         assert_eq!(hint(&runtime), "Drag the list or its bar");
     }
 
+    /// The fountain scene with its hit-counting script, as a build holds it.
+    fn baked_fountain() -> ComponentScene {
+        let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/particle-collision")
+            .canonicalize()
+            .unwrap();
+        let mut scene =
+            ComponentScene::read_project_scene(&example.join("fountain.scene.json")).unwrap();
+        let path = "Assets/floor-hits.lua";
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                assert_eq!(id, "particle-collision-floor-hits-lua");
+                let file = rot_scene::component_scene::ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: path.into(),
+                    text: std::fs::read_to_string(example.join(path)).unwrap(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
+        scene
+    }
+
+    #[test]
+    fn fountain_sample_counts_floor_hits_the_same_in_the_player_and_editor_play() {
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let app = PlayerApp::from_component_scene(
+            "Fountain".into(),
+            Box::new(baked_fountain()),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        let shown = |game: &rot_behavior::Runtime| {
+            game.draw_frame()
+                .ui()
+                .and_then(|ui| ui.overrides.get("floor-hits-text"))
+                .and_then(|text| text.text.clone())
+                .unwrap_or_else(|| "Floor hits: 0".into())
+        };
+        let count = |text: &str| {
+            text.strip_prefix("Floor hits: ")
+                .and_then(|count| count.parse::<u64>().ok())
+                .unwrap_or_else(|| panic!("{text}"))
+        };
+        let mut texts = Vec::new();
+        for _ in 0..240 {
+            runtime.step().unwrap();
+            texts.push(shown(runtime.app().runtime.as_ref().unwrap()));
+        }
+        let counts: Vec<u64> = texts.iter().map(|text| count(text)).collect();
+        eprintln!(
+            "floor hits after 1, 2.5 and 4 s: {} {} {}",
+            counts[59], counts[149], counts[239]
+        );
+        // Drops rise and fall for about 1.3 s before the first lands.
+        assert_eq!(counts[60], 0, "{counts:?}");
+        assert!(counts.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert!(counts[239] > counts[150] && counts[150] > 0, "{counts:?}");
+        // Editor Play steps the same scene in the behaviour engine and shows
+        // the same count tick by tick.
+        let mut engine = rot_behavior::Engine::new(rot_behavior::Limits {
+            fixed_dt: dt.as_secs_f64(),
+            ..Default::default()
+        })
+        .unwrap();
+        let mut editor = engine.reset_component(&baked_fountain(), 0).unwrap();
+        for (tick, text) in texts.iter().enumerate() {
+            engine.step(&mut editor).unwrap();
+            assert_eq!(shown(&editor), *text, "editor Play tick {tick}");
+        }
+    }
+
     #[test]
     fn collision_sample_keeps_its_sparks_above_the_floor() {
-        use std::path::Path;
-        let example =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/particle-collision");
-        let scene =
-            ComponentScene::read_project_scene(&example.join("fountain.scene.json")).unwrap();
+        let scene = baked_fountain();
         let dt = rot_behavior::DEFAULT_FIXED_TICK;
         let app = PlayerApp::from_component_scene(
             "Fountain".into(),
@@ -3266,6 +3618,134 @@ mod tests {
         // The smoke rises the whole time.
         assert!(counts[100][2] > 20, "{:?}", counts[100]);
         assert_eq!(ticks, run(), "the same each run");
+    }
+
+    /// The layout sample's prompt in the player Runtime, in `language`: a
+    /// click `right` of the screen's centre, and whether the Start button
+    /// took it.
+    fn prompt_sample_clicks(language: &str, right: f32) -> bool {
+        use std::path::Path;
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/ui-layout");
+        let scene = ComponentScene::read_project_scene(&example.join("prompt.scene.json")).unwrap();
+        let csv = std::fs::read(example.join("strings.csv")).unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let mut app = PlayerApp::from_component_scene(
+            "Prompt".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        app.set_string_table(Arc::new(
+            rot_scene::localization::StringTable::parse_bytes(&csv).unwrap(),
+        ));
+        app.set_localization(
+            rot_scene::localization::LocalizationSettings {
+                default_language: Some(language.into()),
+                ..Default::default()
+            },
+            Default::default(),
+        );
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        let context = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
+        let mut pass = |events| {
+            let mut sent = Vec::new();
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    sent = runtime
+                        .app_mut()
+                        .viewport_game_ui(ui, screen, true, true, None)
+                        .unwrap()
+                        .events;
+                },
+            );
+            output.textures_delta.clear();
+            sent
+        };
+        let at = egui::pos2(960.0 + right, 540.0);
+        let mut sent = pass(vec![egui::Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            sent.extend(pass(vec![egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]));
+        }
+        sent.contains(&rot_scene::game_ui::UiInput::Click("start".into()))
+    }
+
+    #[test]
+    fn prompt_sample_button_fits_its_label_wider_in_the_long_language() {
+        // The Canvas is 720 high on a 1080-high screen: 1.5 pixels a unit.
+        // The authored button is 120 wide, 90 pixels each side of centre;
+        // "Start" fits about the same, "Spiel fortsetzen" much more.
+        assert!(prompt_sample_clicks("en", 0.0), "the centre is the button");
+        assert!(!prompt_sample_clicks("en", 150.0), "short: 150 is outside");
+        assert!(prompt_sample_clicks("de", 150.0), "long: the button grew");
+    }
+
+    /// The layout sample's window clips its children: More, half past its
+    /// right edge, takes a click only inside it.
+    #[test]
+    fn window_sample_cuts_its_children_and_their_clicks_at_its_edge() {
+        use std::path::Path;
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/ui-layout");
+        let scene = ComponentScene::read_project_scene(&example.join("window.scene.json")).unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let mut app = PlayerApp::from_component_scene(
+            "Window".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        app.reset().unwrap();
+        // One pixel a unit; the window's right edge is at x 880.
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
+        let context = egui::Context::default();
+        let mut clicked = |x: f32| {
+            let pos = egui::pos2(x, 360.0);
+            let press = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let mut sent = Vec::new();
+            for events in [
+                vec![egui::Event::PointerMoved(pos)],
+                vec![press(true)],
+                vec![press(false)],
+            ] {
+                let mut output = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let input = app.viewport_game_ui(ui, screen, true, true, None);
+                        sent.extend(input.unwrap().events);
+                    },
+                );
+                output.textures_delta.clear();
+            }
+            sent.contains(&rot_scene::game_ui::UiInput::Click("more".into()))
+        };
+        assert!(clicked(820.0), "the part inside the window");
+        assert!(!clicked(920.0), "the part cut off");
     }
 
     #[test]
@@ -3484,6 +3964,17 @@ mod tests {
             ),
             (1.0, 0.25)
         );
+        // Dirt and rock bring their own normal maps; a build packages them
+        // as Normal textures and the player accepts them in that role.
+        let roles = rot_app::creation::DrawDependencies::from_components(&scene)
+            .unwrap()
+            .texture_roles;
+        let textures = assets.texture_snapshots();
+        for layer in 1..=2 {
+            let id = ground_material.terrain_layer_normal(layer).unwrap();
+            assert_eq!(roles[id], rot_assets::TextureRole::Normal, "layer {layer}");
+            assert_eq!(textures[id].role, rot_assets::TextureRole::Normal);
+        }
         let sources = scene
             .script_asset_ids()
             .into_iter()
@@ -4194,6 +4685,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -4210,6 +4702,7 @@ mod tests {
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
                         one_way: None,
+                        material: None,
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {
@@ -4285,6 +4778,7 @@ mod tests {
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
                     one_way: None,
+                    material: None,
                 },
             }],
         });
@@ -4313,6 +4807,7 @@ mod tests {
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
                         one_way: None,
+                        material: None,
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {
@@ -4344,6 +4839,8 @@ mod tests {
                         damping: 5.0,
                         collide_connected: false,
                         motor: None,
+                        break_force: None,
+                        break_torque: None,
                     },
                 },
             ],
@@ -4502,6 +4999,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -4608,6 +5106,7 @@ return {
                                     events: Vec::new(),
                                     looping: true,
                                     speed: 1.0,
+                                    position: None,
                                 },
                                 rot_scene::AnimatorState {
                                     name: "Run".into(),
@@ -4616,6 +5115,7 @@ return {
                                     events: Vec::new(),
                                     looping: true,
                                     speed: 1.0,
+                                    position: None,
                                 },
                             ],
                             transitions: vec![rot_scene::AnimatorTransition {

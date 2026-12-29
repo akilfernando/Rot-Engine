@@ -51,6 +51,32 @@
                        "enabled": true, "properties": {}},
            "source_kind": "asset"}
         ]
+      },
+      {
+        "id": "canvas",
+        "name": "Canvas",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "components": [
+          {"id": "canvas-canvas", "enabled": true, "type": "ui_canvas", "sort_order": 0, "reference_height": 720.0}
+        ]
+      },
+      {
+        "id": "controls-hint",
+        "name": "Controls Hint",
+        "enabled": true,
+        "parent": "canvas",
+        "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "components": [
+          {"id": "controls-hint-rect", "enabled": true, "type": "ui_rect",
+           "anchor_min": [0.5, 0.0], "anchor_max": [0.5, 0.0],
+           "offset_min": [-480.0, 24.0], "offset_max": [480.0, 64.0]},
+          {"id": "controls-hint-text", "enabled": true, "type": "ui_text",
+           "text": "{action:move} to walk, {action:jump} to jump, hold {action:dash} to dash",
+           "font_size": 28.0, "color": [1.0, 1.0, 1.0, 1.0],
+           "align_x": "center", "align_y": "center", "wrap": false}
+        ]
       }
     ],
     "background": [0.06, 0.08, 0.1],

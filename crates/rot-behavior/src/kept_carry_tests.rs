@@ -37,6 +37,7 @@ fn light(id: &str) -> ComponentInstance {
                 range: 5.0,
                 shadow: Default::default(),
             },
+            affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
         },
     }
 }
@@ -53,6 +54,7 @@ fn body(id: &str) -> [ComponentInstance; 2] {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         },
         ComponentInstance {

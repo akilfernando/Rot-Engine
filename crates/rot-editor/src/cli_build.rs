@@ -15,9 +15,12 @@ use crate::build_size::{size, SizeReport};
 
 const USAGE: &str =
     "Usage: rot-editor --build PROJECT --out DESTINATION [--format folder|archive] [--development] [--json]
+       rot-editor --build PROJECT --config NAME [--out DESTINATION] [...]
 
   --build PROJECT     the project folder to build (its saved scenes and settings)
-  --out DESTINATION   the new build folder, or the .tar.gz file for --format archive
+  --config NAME       a build configuration from Project Settings; other flags win over it
+  --out DESTINATION   the new build folder, or the .tar.gz file for --format archive;
+                      a configuration with an output folder does not need it
   --format FORMAT     folder (default) or archive (Linux only)
   --development       a Development Build: the game opens with its development controls
   --json              print one JSON object on stdout instead of the text report
@@ -30,8 +33,10 @@ const EXIT_USAGE: u8 = 2;
 #[derive(Debug, PartialEq, Eq)]
 struct Arguments {
     project: PathBuf,
-    out: PathBuf,
-    archive: bool,
+    config: Option<String>,
+    out: Option<PathBuf>,
+    /// The format asked for; `None` leaves it to the configuration.
+    archive: Option<bool>,
     development: bool,
     json: bool,
 }
@@ -44,6 +49,7 @@ pub(crate) fn requested(args: &[String]) -> bool {
 fn parse(args: &[String]) -> Result<Arguments, String> {
     let mut project = None;
     let mut out = None;
+    let mut config = None;
     let mut format = None;
     let mut json = false;
     let mut development = false;
@@ -52,6 +58,7 @@ fn parse(args: &[String]) -> Result<Arguments, String> {
         let slot = match flag.as_str() {
             "--build" => &mut project,
             "--out" => &mut out,
+            "--config" => &mut config,
             "--format" => &mut format,
             "--json" if !json => {
                 json = true;
@@ -76,27 +83,75 @@ fn parse(args: &[String]) -> Result<Arguments, String> {
         }
     }
     let project = project.ok_or("--build needs a project folder")?;
-    let out = out.ok_or("--out is required")?;
+    if out.is_none() && config.is_none() {
+        return Err("--out is required".into());
+    }
     let archive = match format.as_deref() {
-        None | Some("folder") => false,
+        None => None,
+        Some("folder") => Some(false),
         #[cfg(target_os = "linux")]
-        Some("archive") => true,
+        Some("archive") => Some(true),
         #[cfg(not(target_os = "linux"))]
         Some("archive") => return Err("--format archive is available on Linux only".into()),
         Some(other) => return Err(format!("--format must be folder or archive, not {other}")),
     };
-    let mut out = out;
-    // The dialog names an archive the same way when its format is chosen.
-    if archive && !out.ends_with(".tar.gz") {
-        out.push_str(".tar.gz");
-    }
     Ok(Arguments {
         project: PathBuf::from(project),
-        out: PathBuf::from(out),
+        config,
+        out: out.map(PathBuf::from),
         archive,
         development,
         json,
     })
+}
+
+/// The dialog names an archive the same way when its format is chosen.
+fn named(out: PathBuf, archive: bool) -> PathBuf {
+    if !archive || out.as_os_str().to_string_lossy().ends_with(".tar.gz") {
+        return out;
+    }
+    let mut out = out.into_os_string();
+    out.push(".tar.gz");
+    out.into()
+}
+
+fn build(
+    arguments: &Arguments,
+    player: &Path,
+    cancel: &AtomicBool,
+    progress: impl FnMut(&str),
+) -> Result<crate::scene_editor::ProjectBuild, crate::scene_editor::ProjectBuildError> {
+    use crate::scene_editor::{build_project_with, ConfiguredProject};
+    let absolute = |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+    let project = absolute(&arguments.project);
+    let Some(config) = &arguments.config else {
+        let archive = arguments.archive.unwrap_or(false);
+        let out = arguments.out.clone().expect("--out without --config");
+        return build_project_with(
+            &project,
+            &absolute(&named(out, archive)),
+            archive,
+            arguments.development,
+            player,
+            cancel,
+            progress,
+        );
+    };
+    let configured = ConfiguredProject::open(&project, config)?;
+    let archive = arguments.archive.unwrap_or(configured.archive);
+    let development = arguments.development || configured.development;
+    let out = match &arguments.out {
+        Some(out) => absolute(out),
+        None => configured.output()?,
+    };
+    configured.build(
+        &named(out, archive),
+        archive,
+        development,
+        player,
+        cancel,
+        progress,
+    )
 }
 
 /// Run `rot-editor --build …` and return the process exit code.
@@ -108,7 +163,6 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
             return ExitCode::from(EXIT_USAGE);
         }
     };
-    let absolute = |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
     let cancel = Arc::new(AtomicBool::new(false));
     let interrupt = cancel.clone();
     if let Err(error) = ctrlc::set_handler(move || {
@@ -118,17 +172,8 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         eprintln!("warning: Ctrl+C will stop without cleaning up: {error}");
     }
     let started = Instant::now();
-    let built = crate::scene_editor::installed_player().and_then(|player| {
-        crate::scene_editor::build_project_with(
-            &absolute(&arguments.project),
-            &absolute(&arguments.out),
-            arguments.archive,
-            arguments.development,
-            &player,
-            &cancel,
-            |line| eprintln!("{line}"),
-        )
-    });
+    let built = crate::scene_editor::installed_player()
+        .and_then(|player| build(&arguments, &player, &cancel, |line| eprintln!("{line}")));
     let build = match built {
         Ok(build) => build,
         Err(error) => {
@@ -180,6 +225,13 @@ fn report(
         "largest": largest,
         "seconds": (seconds * 100.0).round() / 100.0,
     });
+    if let (files @ 1.., bytes) = sizes.languages {
+        report["language_files"] = json!(files);
+        report["language_bytes"] = json!(bytes);
+    }
+    if let Some(name) = &build.configuration {
+        report["configuration"] = json!(name);
+    }
     if build.archive {
         report["archive_bytes"] = std::fs::metadata(&build.path)?.len().into();
     }
@@ -205,6 +257,16 @@ fn text(report: &serde_json::Value) -> String {
         number("files"),
         size(number("bytes")),
     );
+    if let Some(name) = report["configuration"].as_str() {
+        text.push_str(&format!("  Config   {name}\n"));
+    }
+    if let Some(bytes) = report["language_bytes"].as_u64() {
+        text.push_str(&format!(
+            "  Language {} files ({}) used by language\n",
+            number("language_files"),
+            size(bytes)
+        ));
+    }
     if let Some(bytes) = report["archive_bytes"].as_u64() {
         text.push_str(&format!("  Archive  {}\n", size(bytes)));
     }
@@ -244,22 +306,44 @@ mod tests {
             parse(&args("--build game --out dist/game")).unwrap(),
             Arguments {
                 project: "game".into(),
-                out: "dist/game".into(),
-                archive: false,
+                config: None,
+                out: Some("dist/game".into()),
+                archive: None,
                 development: false,
                 json: false,
             }
         );
         let parsed = parse(&args("--json --out dist/game --format folder --build game")).unwrap();
-        assert!(parsed.json && !parsed.archive);
+        assert!(parsed.json && parsed.archive == Some(false));
         #[cfg(target_os = "linux")]
         {
             let archive = parse(&args("--build game --out dist/game --format archive")).unwrap();
-            assert!(archive.archive);
-            assert_eq!(archive.out, PathBuf::from("dist/game.tar.gz"));
-            let named = parse(&args("--build game --out g.tar.gz --format archive")).unwrap();
-            assert_eq!(named.out, PathBuf::from("g.tar.gz"));
+            assert_eq!(archive.archive, Some(true));
         }
+        assert_eq!(
+            named("dist/game".into(), true),
+            PathBuf::from("dist/game.tar.gz")
+        );
+        assert_eq!(named("g.tar.gz".into(), true), PathBuf::from("g.tar.gz"));
+        assert_eq!(named("dist/game".into(), false), PathBuf::from("dist/game"));
+    }
+
+    #[test]
+    fn a_configuration_makes_the_destination_optional() {
+        let parsed = parse(&args("--build game --config Demo --json")).unwrap();
+        assert_eq!(parsed.config.as_deref(), Some("Demo"));
+        assert_eq!((parsed.out, parsed.archive), (None, None));
+        let error = |line: &str| parse(&args(line)).unwrap_err();
+        assert_eq!(error("--build game --config"), "--config needs a value");
+        assert_eq!(
+            error("--build p --config A --config B"),
+            "--config is repeated"
+        );
+        let report = json!({
+            "destination": "/out/game", "format": "folder", "configuration": "Demo",
+            "scenes": 1, "files": 1, "bytes": 900, "seconds": 0.5, "largest": [],
+        });
+        assert!(text(&report).contains("  Config   Demo\n"));
     }
 
     #[test]
@@ -295,6 +379,7 @@ mod tests {
             path: folder.path().to_owned(),
             archive: false,
             development: false,
+            configuration: None,
             scenes: 1,
             left_out: vec!["Room 2.scene.json".into()],
             missing_prefabs: Vec::new(),

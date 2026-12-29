@@ -387,6 +387,7 @@ fn verify_mesh_budget_swap(device: &wgpu::Device, queue: &wgpu::Queue) {
             emissive: None,
             occlusion: None,
             layers: Default::default(),
+            layer_normals: Default::default(),
             lod_bounds: None,
             occluder_hint: Default::default(),
             mesh: Some(if index == 0 {
@@ -398,6 +399,7 @@ fn verify_mesh_budget_swap(device: &wgpu::Device, queue: &wgpu::Queue) {
             range: 0..0,
             visible_range: 0..0,
             casts_shadows: true,
+            fade: Default::default(),
         })
         .collect::<Vec<_>>();
     let mut assets = asset_gpu::AssetGpu::default();
@@ -885,6 +887,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
         let normal = Mat3::from_mat4(matrix).inverse().transpose();
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             particles: None,
             background: None,
             skin_matrices: Vec::new(),
@@ -892,6 +895,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
             sky_image: None,
             reflection_probes: Default::default(),
             light_probes: Default::default(),
+            baked_lighting: Default::default(),
             fog: None,
             post_process: None,
             post_extras: Default::default(),
@@ -912,6 +916,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 lod_bounds: None,
                 occluder_hint: Default::default(),
                 mesh: Some(source.clone()),
@@ -929,6 +934,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
                 range: 0..1,
                 visible_range: 0..1,
                 casts_shadows: true,
+                fade: Default::default(),
             }],
             camera: Mat4::IDENTITY.to_cols_array(),
             cluster_camera: ClusterCamera::default(),
@@ -1369,6 +1375,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
             let before = metrics.lock().unwrap().clone();
             let callback = SceneCallback {
                 motion: None,
+                velocity: None,
                 fixed_size: None,
                 particles: None,
                 background: None,
@@ -1377,6 +1384,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
                 sky_image: None,
                 reflection_probes: Default::default(),
                 light_probes: Default::default(),
+                baked_lighting: Default::default(),
                 fog: None,
                 post_process: None,
                 post_extras: Default::default(),
@@ -1403,6 +1411,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
                         emissive: None,
                         occlusion: None,
                         layers: Default::default(),
+                        layer_normals: Default::default(),
                         lod_bounds: None,
                         occluder_hint: Default::default(),
                         mesh: Some(mesh.clone()),
@@ -1429,6 +1438,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
                             response: [1., roughness, if mapped_case { 1. } else { 0. }, 0.],
                         }],
                         casts_shadows: true,
+                        fade: Default::default(),
                     })
                     .collect(),
                 camera: Mat4::IDENTITY.to_cols_array(),
@@ -1845,6 +1855,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
                 .cloned(),
             binding,
             layers: Default::default(),
+            layer_normals: Default::default(),
             lod_bounds: None,
             occluder_hint: Default::default(),
             mesh: Some(quad.clone()),
@@ -1881,9 +1892,11 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
                 ],
             }],
             casts_shadows: true,
+            fade: Default::default(),
         };
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             particles: None,
             background: None,
             skin_matrices: Vec::new(),
@@ -1891,6 +1904,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
             sky_image: None,
             reflection_probes: Default::default(),
             light_probes: Default::default(),
+            baked_lighting: Default::default(),
             fog: None,
             post_process: None,
             post_extras: Default::default(),
@@ -2176,6 +2190,7 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
                         .cloned(),
                     binding,
                     layers: Default::default(),
+                    layer_normals: Default::default(),
                     lod_bounds: None,
                     occluder_hint: Default::default(),
                     mesh: Some(quad.clone()),
@@ -2207,10 +2222,12 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
                         ],
                     }],
                     casts_shadows: true,
+                    fade: Default::default(),
                 }]
             });
             let callback = SceneCallback {
                 motion: None,
+                velocity: None,
                 particles: None,
                 background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
                 skin_matrices: Vec::new(),
@@ -2218,6 +2235,7 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
                 sky_image: None,
                 reflection_probes: Default::default(),
                 light_probes: Default::default(),
+                baked_lighting: Default::default(),
                 fog: None,
                 post_process: None,
                 post_extras: Default::default(),
@@ -2616,6 +2634,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
         assert!(!binding.missing && !binding.missing_roughness);
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             particles: None,
             background: None,
             skin_matrices: Vec::new(),
@@ -2623,6 +2642,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
             sky_image: None,
             reflection_probes: Default::default(),
             light_probes: Default::default(),
+            baked_lighting: Default::default(),
             fog: None,
             post_process: None,
             post_extras: Default::default(),
@@ -2642,6 +2662,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 binding,
                 lod_bounds: None,
                 occluder_hint: Default::default(),
@@ -2669,6 +2690,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
                     },
                 }],
                 casts_shadows: true,
+                fade: Default::default(),
             }],
             camera: (projection * view).to_cols_array(),
             cluster_camera: ClusterCamera::from_matrices(view, projection),
@@ -2826,6 +2848,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
         complete_submitted_assets(device, queue, &context, &mut resources);
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             particles: None,
             background: None,
             skin_matrices: Vec::new(),
@@ -2833,6 +2856,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
             sky_image: None,
             reflection_probes: Default::default(),
             light_probes: Default::default(),
+            baked_lighting: Default::default(),
             fog: None,
             post_process: None,
             post_extras: Default::default(),
@@ -2922,6 +2946,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     emissive: None,
                     occlusion: None,
                     layers: Default::default(),
+                    layer_normals: Default::default(),
                     lod_bounds: None,
                     occluder_hint: Default::default(),
                     mesh: None,
@@ -2929,6 +2954,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     range: 0..1,
                     visible_range: 0..1,
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
                 DrawGroup {
                     alpha_mode: AlphaMode::Mask,
@@ -2943,6 +2969,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     emissive: None,
                     occlusion: None,
                     layers: Default::default(),
+                    layer_normals: Default::default(),
                     lod_bounds: None,
                     occluder_hint: Default::default(),
                     mesh: None,
@@ -2950,6 +2977,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     range: 1..2,
                     visible_range: 1..2,
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
             ],
             display,
@@ -2981,6 +3009,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     emissive: None,
                     occlusion: None,
                     layers: Default::default(),
+                    layer_normals: Default::default(),
                     lod_bounds: None,
                     occluder_hint: Default::default(),
                     mesh: None,
@@ -2988,6 +3017,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     range: 0..1,
                     visible_range: 0..1,
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
                 DrawGroup {
                     alpha_mode: AlphaMode::Blend,
@@ -3002,6 +3032,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     emissive: None,
                     occlusion: None,
                     layers: Default::default(),
+                    layer_normals: Default::default(),
                     lod_bounds: None,
                     occluder_hint: Default::default(),
                     mesh: None,
@@ -3009,6 +3040,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     range: 1..2,
                     visible_range: 1..2,
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
             ],
             display,
@@ -3035,6 +3067,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     emissive: None,
                     occlusion: None,
                     layers: Default::default(),
+                    layer_normals: Default::default(),
                     lod_bounds: None,
                     occluder_hint: Default::default(),
                     mesh: None,
@@ -3042,6 +3075,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     range: 0..1,
                     visible_range: 0..1,
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
                 DrawGroup {
                     alpha_mode: AlphaMode::Blend,
@@ -3056,6 +3090,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     emissive: None,
                     occlusion: None,
                     layers: Default::default(),
+                    layer_normals: Default::default(),
                     lod_bounds: None,
                     occluder_hint: Default::default(),
                     mesh: None,
@@ -3066,6 +3101,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     range: 1..3,
                     visible_range: 1..3,
                     casts_shadows: true,
+                    fade: Default::default(),
                 },
             ],
             display,
@@ -3102,6 +3138,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                         emissive: None,
                         occlusion: None,
                         layers: Default::default(),
+                        layer_normals: Default::default(),
                         lod_bounds: None,
                         occluder_hint: Default::default(),
                         mesh: None,
@@ -3109,6 +3146,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                         range: 0..1,
                         visible_range: 0..1,
                         casts_shadows: true,
+                        fade: Default::default(),
                     },
                     DrawGroup {
                         alpha_mode: mode,
@@ -3123,6 +3161,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                         emissive: None,
                         occlusion: None,
                         layers: Default::default(),
+                        layer_normals: Default::default(),
                         lod_bounds: None,
                         occluder_hint: Default::default(),
                         mesh: Some(Arc::new(mesh)),
@@ -3130,6 +3169,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                         range: 1..2,
                         visible_range: 1..2,
                         casts_shadows: true,
+                        fade: Default::default(),
                     },
                 ],
                 display,
@@ -3235,6 +3275,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
         complete_submitted_assets(device, queue, &context, &mut resources);
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             particles: None,
             background: None,
             skin_matrices: Vec::new(),
@@ -3242,6 +3283,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
             sky_image: None,
             reflection_probes: Default::default(),
             light_probes: Default::default(),
+            baked_lighting: Default::default(),
             fog: None,
             post_process: None,
             post_extras: Default::default(),
@@ -3286,6 +3328,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
         emissive: None,
         occlusion: None,
         layers: Default::default(),
+        layer_normals: Default::default(),
         lod_bounds: None,
         occluder_hint: Default::default(),
         mesh: None,
@@ -3293,6 +3336,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
         visible_range: 0..visible_len,
         instances,
         casts_shadows: true,
+        fade: Default::default(),
     };
 
     let stride = size_of::<Instance>() as u64;

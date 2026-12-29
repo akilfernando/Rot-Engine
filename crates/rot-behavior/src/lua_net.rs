@@ -24,8 +24,68 @@ const PAYLOAD_LIMITS: JsonLimits = JsonLimits {
     string_bytes: MAX_STRING_BYTES,
 };
 
+/// Which player of an editor Play with several players this game is, and
+/// how many there are: `(1, 1)` in an ordinary game. Fixed for a run.
+#[derive(Clone, Copy)]
+pub(super) struct PlayPlayers {
+    pub(super) player: u8,
+    pub(super) players: u8,
+}
+
+impl Default for PlayPlayers {
+    fn default() -> Self {
+        Self {
+            player: 1,
+            players: 1,
+        }
+    }
+}
+
+/// Where the namespace's backing table waits for `set_play_players`.
+const BACKING: &str = "rot_net_backing";
+
+/// Publish `host.net.play_player` and `host.net.play_players`.
+pub(super) fn set_play_players(lua: &Lua, play: PlayPlayers) -> mlua::Result<()> {
+    lua.set_app_data(play);
+    if let Ok(table) = lua.named_registry_value::<Table>(BACKING) {
+        write_play_players(&table, play)?;
+    }
+    Ok(())
+}
+
+/// Whether this game is a server with no window (`rot-player --server`).
+#[derive(Clone, Copy, Default)]
+pub(super) struct NetServer(pub(super) bool);
+
+/// Publish `host.net.server`.
+pub(super) fn set_server(lua: &Lua, server: bool) -> mlua::Result<()> {
+    lua.set_app_data(NetServer(server));
+    if let Ok(table) = lua.named_registry_value::<Table>(BACKING) {
+        table.raw_set("server", server)?;
+    }
+    Ok(())
+}
+
+fn write_play_players(table: &Table, play: PlayPlayers) -> mlua::Result<()> {
+    table.raw_set("play_player", play.player)?;
+    table.raw_set("play_players", play.players)
+}
+
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
-    let table = lua.create_table_with_capacity(0, 20)?;
+    // Every host table shares one backing table, so `set_play_players`
+    // reaches each of them.
+    if let Ok(table) = lua.named_registry_value::<Table>(BACKING) {
+        return read_only_table(lua, &table);
+    }
+    let table = lua.create_table_with_capacity(0, 23)?;
+    let play = lua
+        .app_data_ref::<PlayPlayers>()
+        .map(|play| *play)
+        .unwrap_or_default();
+    write_play_players(&table, play)?;
+    let server = lua.app_data_ref::<NetServer>().map(|server| server.0);
+    table.raw_set("server", server.unwrap_or_default())?;
+    lua.set_named_registry_value(BACKING, &table)?;
     table.raw_set("spawn", lua.create_function(crate::net_spawn::spawn)?)?;
     table.raw_set(
         "set_value",

@@ -17,9 +17,12 @@ pub(in crate::scene_editor) fn line_fields(ui: &mut egui::Ui, line: &mut LineRen
     ui_kit::section(ui, Text::LinePoints.plain(), true, |ui| {
         points(ui, &mut line.points);
     });
-    let world = ui
-        .checkbox(&mut line.use_world_space, Text::LineUseWorldSpace.plain())
-        .on_hover_text(Text::LineUseWorldSpaceTip.plain());
+    let world = crate::ui_kit::checkbox_row(
+        ui,
+        &mut line.use_world_space,
+        Text::LineUseWorldSpace.plain(),
+    )
+    .on_hover_text(Text::LineUseWorldSpaceTip.plain());
     if world.changed() {
         component_field::note(ui, Text::LineUseWorldSpace);
     }
@@ -49,9 +52,9 @@ pub(in crate::scene_editor) fn trail_fields(ui: &mut egui::Ui, trail: &mut Trail
         [&mut trail.start_color, &mut trail.end_color],
         &mut trail.blend,
     );
-    let emitting = ui
-        .checkbox(&mut trail.emitting, Text::TrailEmitting.plain())
-        .on_hover_text(Text::TrailEmittingTip.plain());
+    let emitting =
+        crate::ui_kit::checkbox_row(ui, &mut trail.emitting, Text::TrailEmitting.plain())
+            .on_hover_text(Text::TrailEmittingTip.plain());
     if emitting.changed() {
         component_field::note(ui, Text::TrailEmitting);
     }

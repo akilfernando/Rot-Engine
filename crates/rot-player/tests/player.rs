@@ -850,6 +850,7 @@ fn measure_scripted_load_of_5000_renderers() {
                     tint: [1.; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cross_fade: false,
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -1122,6 +1123,91 @@ fn packaged_save_survives_player_restart_using_project_identity() {
     assert!(!data.join("save-level").exists());
 }
 
+/// Release 1 of a packaged game saves; release 2, with a higher Save
+/// Version, upgrades that save once and notices one changed by hand.
+#[test]
+fn a_packaged_games_next_release_upgrades_the_save_once_and_notices_an_edit() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let data = root.join("data");
+    let run = |release: u32, saves: Value, script: &str| {
+        let package = root.join(format!("Release {release}"));
+        if !package.exists() {
+            fs::create_dir(&package).unwrap();
+            write_empty_package(&package, "upgrade-level");
+            let manifest_path = package.join("app.json");
+            let mut manifest: Value =
+                serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+            manifest["game_name"] = json!("Upgraded Game");
+            manifest["player"] = json!({ "saves": saves });
+            fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+            let scene_path = package.join("scene.json");
+            let mut document: Value =
+                serde_json::from_slice(&fs::read(&scene_path).unwrap()).unwrap();
+            document["scene"]["script_files"] = json!({"entry": {
+                "asset_id": "entry", "path": "Assets/entry.lua", "text": script}});
+            document["scene"]["objects"] = json!([{
+                "id": "test-object", "name": "Test Object", "enabled": true,
+                "transform": Transform::default(),
+                "components": [{"id": "test-script", "enabled": true, "type": "script",
+                    "binding": {"object_id": "test-object", "source_id": "entry",
+                        "enabled": true, "properties": {}}}]
+            }]);
+            fs::write(&scene_path, serde_json::to_vec(&document).unwrap()).unwrap();
+        }
+        let run = Command::new(env!("CARGO_BIN_EXE_rot-player"))
+            .arg("--creation")
+            .arg(package.join("app.json"))
+            .args(["--headless", "--ticks", "2"])
+            .env("XDG_DATA_HOME", &data)
+            .env("APPDATA", &data)
+            .env("HOME", &root)
+            .output()
+            .unwrap();
+        let output = String::from_utf8_lossy(&run.stderr).into_owned();
+        assert!(run.status.success(), "{output}");
+        output
+    };
+    run(
+        1,
+        json!({}),
+        r#"return { on_start = function(_, _, h) h.save.set("best_time", 61.5) end }"#,
+    );
+    let next = r#"return {
+        on_start = function(_, _, h)
+            h.save.on_upgrade(function(slot, from)
+                h.log("Upgrade " .. slot .. " from " .. from)
+                local save = h.save.slot(slot)
+                save.set("best_ms", save.get("best_time") * 1000)
+                save.delete("best_time")
+            end)
+            h.log("Best " .. h.save.get("best_ms") .. " at version " .. h.save.version())
+        end,
+        on_save_edited = function(slot, h) h.log("Edited " .. slot) end,
+    }"#;
+    let saves = json!({"version": 4, "notice_edits": true, "key": "blue door"});
+    let first = run(2, saves.clone(), next);
+    assert!(first.contains("Upgrade default from 1"), "{first}");
+    assert!(first.contains("Best 61500.0 at version 4"), "{first}");
+    assert!(!first.contains("Edited default"), "{first}");
+    let second = run(2, saves.clone(), next);
+    assert!(!second.contains("Upgrade default"), "{second}");
+    assert!(!second.contains("Edited default"), "{second}");
+    assert!(second.contains("Best 61500.0 at version 4"), "{second}");
+
+    let data = if cfg!(target_os = "macos") {
+        root.join("Library/Application Support")
+    } else {
+        data.clone()
+    };
+    let file = data.join("Upgraded Game/saves/default.json");
+    let written = fs::read_to_string(&file).unwrap();
+    fs::write(&file, written.replace("61500", "10")).unwrap();
+    let third = run(2, saves, next);
+    assert!(third.contains("Best 10.0 at version 4"), "{third}");
+    assert!(third.contains("Edited default"), "{third}");
+}
+
 fn clip_json(end: f32) -> String {
     format!(
         r#"{{"format":"rot-clip","version":1,"duration":2.0,"tracks":[{{"node":"Rig/Arm","property":"translation","interpolation":"linear","times":[0.0,2.0],"values":[[0.0,0.0,0.0],[{end},0.0,0.0]]}}]}}"#
@@ -1317,4 +1403,42 @@ fn scene_switch_decodes_only_new_or_changed_clips_and_keeps_poses() {
         &source_clip
     ));
     assert!(game.app().loaded_clips().get("wave").is_none());
+}
+
+// P5B-242: only --play-player/--play-players make a headless run network,
+// tick in real time and report net_owners. An ordinary --headless run stays
+// unpaced and its report has no net_owners; the play run is the control.
+#[test]
+fn only_a_play_player_paces_a_headless_run_and_reports_net_owners() {
+    let directory = tempfile::tempdir().unwrap();
+    write_empty_package(directory.path(), "pace-check");
+    let run = |extra: &[&str]| {
+        let started = std::time::Instant::now();
+        let output = Command::new(env!("CARGO_BIN_EXE_rot-player"))
+            .arg("--creation")
+            .arg(directory.path().join("app.json"))
+            .args(["--headless", "--ticks", "300"])
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        (started.elapsed(), report)
+    };
+    // 300 ticks of 1/60 s: five seconds when paced. The plain run is judged
+    // against the paced one, not a fixed limit, so a loaded machine that
+    // starts both slowly does not fail it.
+    let (plain, report) = run(&[]);
+    assert!(report.get("net_owners").is_none(), "{report}");
+    let (paced, report) = run(&["--play-player", "2", "--play-players", "2", "--mute"]);
+    assert!(paced >= std::time::Duration::from_millis(4900), "{paced:?}");
+    assert!(
+        paced > plain + std::time::Duration::from_secs(2),
+        "plain {plain:?}, paced {paced:?}"
+    );
+    assert!(report.get("net_owners").is_some(), "{report}");
 }

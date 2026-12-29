@@ -21,6 +21,8 @@ pub(super) enum Role {
     Root,
     /// Any other object the prefab gave the instance.
     Part,
+    /// A child added to one of the instance's objects.
+    Added,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,10 +37,16 @@ pub(super) struct Mark {
     pub(super) nested: bool,
     /// The root of the Prefab Variant open in Prefab Mode.
     pub(super) variant: bool,
+    /// On the root: prefab objects this instance removed.
+    pub(super) removed: usize,
+    /// For an added child: the scene index of the root of the instance it
+    /// was added to. It can be an instance itself.
+    pub(super) added_to: Option<usize>,
 }
 
 /// Tracked values on one part that differ from the prefab: each transform
-/// field, tint, material, script property, the tags and the layer.
+/// field, tint, material, script property, the tags, the layer, each other
+/// changed field, and each component added or removed.
 pub(super) fn override_count(part: &PrefabPart) -> usize {
     part.transform_overrides.len()
         + part.tint_overrides.len()
@@ -51,6 +59,13 @@ pub(super) fn override_count(part: &PrefabPart) -> usize {
             .sum::<usize>()
         + usize::from(part.tag_override.is_some())
         + usize::from(part.layer_override.is_some())
+        + part
+            .field_overrides
+            .values()
+            .map(|paths| paths.len())
+            .sum::<usize>()
+        + part.added_components.len()
+        + part.removed_components.len()
 }
 
 /// A prefab file's display name: `Assets/Props/Lantern.prefab` is `Lantern`.
@@ -109,6 +124,7 @@ impl Marks {
             .collect();
         self.steps += scene.objects.len();
         let mut assets: HashMap<&str, u32> = HashMap::new();
+        let mut added = Vec::new();
         for (root, instance) in &scene.prefabs {
             self.steps += 1;
             let Some(&root_index) = index.get(root.as_str()) else {
@@ -119,6 +135,12 @@ impl Marks {
                 self.assets.push(instance.asset.clone());
                 next
             });
+            for id in &instance.added_objects {
+                self.steps += 1;
+                if let Some(&object) = index.get(id.as_str()) {
+                    added.push((object, root_index, asset));
+                }
+            }
             for part in instance.parts.values() {
                 self.steps += 1;
                 let Some(&object) = index.get(part.object.as_str()) else {
@@ -137,8 +159,28 @@ impl Marks {
                     variant: in_prefab_mode
                         && object == root_index
                         && scene.objects[object].parent.is_none(),
+                    removed: if object == root_index {
+                        instance.removed_objects.len()
+                    } else {
+                        0
+                    },
+                    added_to: None,
                 });
             }
+        }
+        for (object, root, asset) in added {
+            self.marks[object]
+                .get_or_insert(Mark {
+                    role: Role::Added,
+                    root,
+                    asset,
+                    overrides: 0,
+                    nested: in_prefab_mode,
+                    variant: false,
+                    removed: 0,
+                    added_to: None,
+                })
+                .added_to = Some(root);
         }
     }
 
@@ -163,6 +205,7 @@ impl Marks {
         let prefab = source.map_or(Text::HierarchyMissingPrefabName.plain(), display_name);
         let mut tag = Vec::new();
         let mut hover = Vec::new();
+        let name = |index: usize| objects.get(index).map_or("", |object| object.name.as_str());
         match mark.role {
             Role::Root => {
                 tag.push(if source.is_none() {
@@ -184,20 +227,43 @@ impl Marks {
                 hover.push(line.plain().replace("{prefab}", prefab));
             }
             Role::Part => {
-                let root = objects.get(mark.root).map_or("", |root| root.name.as_str());
                 hover.push(
                     Text::HierarchyPrefabPartHover
                         .plain()
-                        .replace("{root}", root)
+                        .replace("{root}", name(mark.root))
                         .replace("{prefab}", prefab),
                 );
             }
+            Role::Added => {}
         }
-        if source.is_none() {
+        if let Some(root) = mark.added_to {
+            let onto = self.get(root).unwrap_or(mark);
+            let onto = prefab_source(self.asset(onto))
+                .map_or(Text::HierarchyMissingPrefabName.plain(), display_name);
+            tag.push(Text::HierarchyAddedTag);
+            hover.push(
+                Text::HierarchyAddedHover
+                    .plain()
+                    .replace("{root}", name(root))
+                    .replace("{prefab}", onto),
+            );
+        }
+        if source.is_none() && mark.role != Role::Added {
             hover.push(Text::HierarchyMissingPrefabHover.plain().to_owned());
         }
-        if mark.overrides > 0 {
+        if mark.overrides + mark.removed > 0 {
             tag.push(Text::HierarchyChangedTag);
+        }
+        if mark.removed > 0 {
+            hover.push(if mark.removed == 1 {
+                Text::HierarchyRemovedOne.plain().to_owned()
+            } else {
+                Text::HierarchyRemovedMany
+                    .plain()
+                    .replace("{count}", &mark.removed.to_string())
+            });
+        }
+        if mark.overrides > 0 {
             hover.push(if mark.overrides == 1 {
                 Text::HierarchyChangedOne.plain().to_owned()
             } else {
@@ -213,7 +279,7 @@ impl Marks {
                 .collect::<Vec<_>>()
                 .join(" · "),
             hover: hover.join(" "),
-            italic: true,
+            italic: mark.role != Role::Added,
         })
     }
 }
@@ -259,6 +325,21 @@ pub(super) fn paint_tag(ui: &egui::Ui, rect: egui::Rect, tag: &str) -> egui::Rec
 }
 
 impl super::ComponentWorkspace {
+    /// Say in the Console which added children a deletion took along with a
+    /// prefab's part.
+    pub(super) fn warn_deleted_children(&mut self, along: &[(String, String)]) {
+        let lines: Vec<String> = along
+            .iter()
+            .map(|(part, child)| {
+                Text::PrefabDeletedAdded
+                    .plain()
+                    .replace("{part}", part)
+                    .replace("{child}", child)
+            })
+            .collect();
+        self.warn_prefabs(&lines);
+    }
+
     pub(super) fn update_prefab_marks(&mut self) {
         let in_prefab_mode = self.session.prefab_root().is_some();
         self.prefab_marks.update(

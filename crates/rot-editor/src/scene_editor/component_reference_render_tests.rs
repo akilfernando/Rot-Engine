@@ -147,12 +147,11 @@ fn open_help_in_a_component_header_menu_opens_its_reference_heading() {
     let item = text_at(&mut rig, Text::ComponentOpenHelp.plain()).expect("Open Help in the menu");
     click(&mut rig, item);
     rig.frame(vec![]);
+    assert!(crate::platform::shell::take_opened().is_empty());
+    assert!(rig.editor.documentation.is_open());
     assert_eq!(
-        crate::platform::shell::take_opened(),
-        [format!(
-            "{}#rigid-body",
-            crate::scene_editor::component_help::REFERENCE_URL
-        )]
+        rig.editor.documentation.location(),
+        ("docs/guide/components.md", Some("rigid-body"))
     );
     assert_eq!(
         rig.editor.session.scene(),
@@ -163,17 +162,17 @@ fn open_help_in_a_component_header_menu_opens_its_reference_heading() {
 }
 
 #[test]
-fn help_documentation_opens_the_guide_through_the_same_opener() {
+fn help_documentation_opens_the_guide_in_the_editor() {
     let _ = crate::platform::shell::take_opened();
     let mut rig = Rig::new(|_| {});
     rig.editor.command(crate::workspace::Action::Documentation);
     rig.frame(vec![]);
-    let opened = crate::platform::shell::take_opened();
-    assert_eq!(opened.len(), 1);
-    assert!(
-        opened[0].ends_with("/blob/main/docs/guide/README.md"),
-        "{opened:?}"
+    assert!(rig.editor.documentation.is_open());
+    assert_eq!(
+        rig.editor.documentation.location().0,
+        "docs/guide/README.md"
     );
+    assert!(crate::platform::shell::take_opened().is_empty());
 }
 
 #[test]
@@ -189,18 +188,8 @@ fn authoring_guides_filter_and_open_the_reference_without_editing_the_scene() {
 
     rig.editor.command(Action::AuthoringGuides);
     rig.frame(vec![]);
-    rig.frame(vec![egui::Event::Text("FRAMING".into())]);
-    assert!(text_at(&mut rig, "Walk Controller").is_none());
-    let framing = text_at(&mut rig, "Third-person camera framing").expect("filtered guide link");
-    click(&mut rig, framing);
-    assert_eq!(
-        crate::platform::shell::take_opened(),
-        [format!(
-            "{}/blob/main/docs/guide/scene.md#set-up-a-third-person-camera",
-            env!("CARGO_PKG_REPOSITORY")
-        )],
-    );
 
+    // The dialog keeps Undo and Save from the scene while it is open.
     let key = |key, modifiers| egui::Event::Key {
         key,
         physical_key: None,
@@ -211,8 +200,23 @@ fn authoring_guides_filter_and_open_the_reference_without_editing_the_scene() {
     let control = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
     rig.frame(vec![key(egui::Key::Z, control)]);
     rig.frame(vec![key(egui::Key::S, control)]);
-    rig.frame(vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
+    assert!(rig.editor.authoring_guides.is_some());
+
+    rig.frame(vec![egui::Event::Text("FRAMING".into())]);
+    assert!(text_at(&mut rig, "Walk Controller").is_none());
+    let framing = text_at(&mut rig, "Third-person camera framing").expect("filtered guide link");
+
+    // The title opens the guide in the Documentation window, not a browser.
+    click(&mut rig, framing);
+    assert!(crate::platform::shell::take_opened().is_empty());
     assert!(rig.editor.authoring_guides.is_none());
+    assert_eq!(
+        rig.editor.documentation.location(),
+        ("docs/guide/scene.md", Some("set-up-a-third-person-camera"))
+    );
+    rig.frame(vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
+    rig.frame(vec![]);
+    assert!(!rig.editor.documentation.is_open());
     assert_eq!(rig.editor.session.revision(), revision);
     assert_eq!(rig.editor.session.scene(), &scene);
     assert!(rig.editor.session.is_dirty());

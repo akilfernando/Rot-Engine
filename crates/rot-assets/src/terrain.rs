@@ -13,6 +13,12 @@ pub const MAX_TERRAIN_STROKE: usize = 256;
 
 const FORMAT: &str = "rot-terrain";
 const VERSION: u32 = 1;
+/// The version of a file with a hole in it. A terrain without one is
+/// written as version 1, byte for byte as before holes existed.
+const HOLES_VERSION: u32 = 2;
+
+#[path = "terrain_holes.rs"]
+mod holes;
 
 /// A grid of heights over a rectangle centred on the origin.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,6 +37,18 @@ pub struct Terrain {
     /// share of layers 1 to 3 out of 255. The base layer gets the rest.
     /// `None` is all base.
     pub weights: Option<Vec<[u8; 3]>>,
+    /// Whether each grid square is cut out, `(columns - 1) * (rows - 1)` of
+    /// them row by row. `None` is ground everywhere; a mask holds at least
+    /// one hole and one square of ground.
+    pub holes: Option<Vec<bool>>,
+}
+
+/// What every version of the file holds, read first so a newer file is
+/// refused by its version and not by a field this build does not know.
+#[derive(Deserialize)]
+struct Header {
+    format: String,
+    version: u32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -45,6 +63,8 @@ struct File {
     heights: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     weights: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    holes: Option<String>,
 }
 
 impl Terrain {
@@ -88,16 +108,22 @@ impl Terrain {
                 ));
             }
         }
-        Ok(())
+        self.validate_holes()
     }
 
     /// Read a `.terrain` file.
     pub fn parse(bytes: &[u8]) -> Result<Self, AssetError> {
-        let file: File = serde_json::from_slice(bytes)
-            .map_err(|e| error(format!("terrain file is not valid: {e}")))?;
-        if file.format != FORMAT || file.version != VERSION {
+        let invalid = |e| error(format!("terrain file is not valid: {e}"));
+        let header: Header = serde_json::from_slice(bytes).map_err(invalid)?;
+        if header.format != FORMAT || !(VERSION..=HOLES_VERSION).contains(&header.version) {
             return Err(error(format!(
-                "unsupported terrain format/version; expected {FORMAT} version {VERSION}"
+                "unsupported terrain format/version; expected {FORMAT} version {VERSION} or {HOLES_VERSION}"
+            )));
+        }
+        let file: File = serde_json::from_slice(bytes).map_err(invalid)?;
+        if (file.version == HOLES_VERSION) != file.holes.is_some() {
+            return Err(error(format!(
+                "a terrain file with holes is version {HOLES_VERSION}; one without is version {VERSION}"
             )));
         }
         let packed = decode_base64(&file.heights)?;
@@ -122,6 +148,15 @@ impl Terrain {
                 }
                 None => None,
             },
+            holes: match &file.holes {
+                Some(text) => Some(holes::unpack(
+                    &decode_base64(text)?,
+                    file.columns
+                        .saturating_sub(1)
+                        .saturating_mul(file.rows.saturating_sub(1)),
+                )?),
+                None => None,
+            },
         };
         terrain.validate()?;
         Ok(terrain)
@@ -137,7 +172,11 @@ impl Terrain {
             .collect();
         let mut bytes = serde_json::to_vec_pretty(&File {
             format: FORMAT.into(),
-            version: VERSION,
+            version: if self.holes.is_some() {
+                HOLES_VERSION
+            } else {
+                VERSION
+            },
             size: self.size,
             height: self.height,
             columns: self.columns,
@@ -147,6 +186,10 @@ impl Terrain {
                 .weights
                 .as_ref()
                 .map(|weights| encode_base64(weights.as_flattened())),
+            holes: self
+                .holes
+                .as_ref()
+                .map(|holes| encode_base64(&holes::pack(holes))),
         })
         .map_err(|e| error(e.to_string()))?;
         bytes.push(b'\n');
@@ -160,6 +203,8 @@ impl Terrain {
 
     /// The grid as a mesh: Y up from 0 to `height`, smooth normals, UVs
     /// across the whole footprint with the first row at the top of a texture.
+    /// A hole leaves out its square's two triangles and nothing else: every
+    /// sample stays a vertex with the normal, tangent and paint it had.
     pub fn to_mesh(&self) -> Result<Mesh, AssetError> {
         self.validate()?;
         let (columns, rows) = (self.columns, self.rows);
@@ -202,6 +247,15 @@ impl Terrain {
             }
         }
         let tangents = compute_mesh_tangents(&vertices, &indices, &texcoords);
+        if let Some(holes) = &self.holes {
+            let (squares, _) = indices.as_chunks::<6>();
+            indices = squares
+                .iter()
+                .zip(holes)
+                .filter(|&(_, &hole)| !hole)
+                .flat_map(|(square, _)| *square)
+                .collect();
+        }
         // Layer weights ride in the vertex colour: RGB are layers 1 to 3.
         let colors = self.weights.as_ref().map(|weights| {
             weights
@@ -242,6 +296,7 @@ impl Terrain {
             rows,
             heights: vec![Self::FLAT_SAMPLE; columns.saturating_mul(rows)],
             weights: None,
+            holes: None,
         };
         terrain.validate()?;
         Ok(terrain)
@@ -305,6 +360,7 @@ impl Terrain {
             rows,
             heights,
             weights: None,
+            holes: None,
         };
         terrain.validate()?;
         Ok(terrain)
@@ -325,16 +381,19 @@ pub enum TerrainBrushMode {
     /// Move each sample's paint toward one ground layer: 0 is the base,
     /// 1 to 3 the material's terrain layers.
     Paint { layer: u8 },
+    /// Cut whole grid squares out of the ground, or `fill` them again.
+    Hole { fill: bool },
 }
 
 impl TerrainBrushMode {
-    /// Every mode; Paint starts on the base layer.
-    pub const ALL: [Self; 5] = [
+    /// Every mode; Paint starts on the base layer and Hole cuts.
+    pub const ALL: [Self; 6] = [
         Self::Raise,
         Self::Lower,
         Self::Smooth,
         Self::Flatten,
         Self::Paint { layer: 0 },
+        Self::Hole { fill: false },
     ];
     /// Ground layers a terrain can paint, the base included.
     pub const LAYERS: u8 = 4;
@@ -347,17 +406,27 @@ impl TerrainBrushMode {
             Self::Smooth => "smooth",
             Self::Flatten => "flatten",
             Self::Paint { .. } => "paint",
+            Self::Hole { fill: false } => "hole",
+            Self::Hole { fill: true } => "fill_hole",
         }
     }
 
     /// The mode a name stands for; Paint starts on the base layer.
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|mode| mode.name() == name)
+        Self::ALL
+            .into_iter()
+            .chain([Self::Hole { fill: true }])
+            .find(|mode| mode.name() == name)
     }
 
     /// Whether the mode paints layers instead of moving heights.
     pub fn paints(self) -> bool {
         matches!(self, Self::Paint { .. })
+    }
+
+    /// Whether the mode cuts or fills holes.
+    pub fn cuts(self) -> bool {
+        matches!(self, Self::Hole { .. })
     }
 }
 
@@ -370,7 +439,7 @@ pub struct TerrainBrush {
     pub center: [f32; 2],
     pub radius: f32,
     /// Units of height for Raise and Lower; 0 to 1 for Smooth, Flatten and
-    /// Paint.
+    /// Paint. Hole takes whole squares and does not use it.
     pub strength: f32,
     /// The height Flatten moves toward.
     pub height: f32,
@@ -434,6 +503,7 @@ impl Terrain {
     }
 
     /// Smooth height of the ground at a point in the terrain's own X and Z.
+    /// The heights go on under a hole; [`Self::ground_at_point`] stops there.
     pub fn height_at_point(&self, x: f32, z: f32) -> Option<f32> {
         let (column, row, fx, fz) = self.cell_at_point(x, z)?;
         let near = self.height_at(column, row)
@@ -457,7 +527,8 @@ impl Terrain {
         })
     }
 
-    /// Where a ray first meets the ground, in the terrain's own space.
+    /// Where a ray first meets the ground, in the terrain's own space. Holes
+    /// count as ground here, so a brush can point at one to fill it.
     pub fn ray_hit(&self, origin: [f32; 3], direction: [f32; 3]) -> Option<[f32; 3]> {
         if self.columns < 2
             || self.rows < 2
@@ -602,6 +673,9 @@ impl Terrain {
     pub fn sculpt(&mut self, brush: &TerrainBrush) -> Result<bool, AssetError> {
         self.validate()?;
         brush.validate()?;
+        if let TerrainBrushMode::Hole { fill } = brush.mode {
+            return self.cut(brush, fill);
+        }
         let step = self.step();
         let origin = [-self.size[0] / 2.0, -self.size[1] / 2.0];
         let span = |axis: usize, count: usize| {
@@ -663,6 +737,7 @@ impl Terrain {
                         *share = painted;
                         continue;
                     }
+                    TerrainBrushMode::Hole { .. } => unreachable!("cut above"),
                 };
                 let stored = (next.clamp(0.0, self.height) / unit).round() as u16;
                 changed |= stored != self.heights[index];
@@ -818,6 +893,7 @@ mod tests {
             rows: 3,
             heights: [0, u16::MAX / 2 + 1, u16::MAX].repeat(3),
             weights: None,
+            holes: None,
         }
     }
 
@@ -830,6 +906,7 @@ mod tests {
             rows: 9,
             heights: vec![u16::MAX / 2; 81],
             weights: None,
+            holes: None,
         }
     }
 
@@ -1146,6 +1223,7 @@ mod tests {
         let floor = Terrain {
             heights: vec![0; 81],
             weights: None,
+            holes: None,
             ..plateau()
         };
         let low = floor.ray_hit([-6.0, 11.0, 2.0], [1.0, -1.0, 0.0]).unwrap();
@@ -1178,6 +1256,7 @@ mod tests {
             rows: side,
             heights: vec![half; side * side],
             weights: None,
+            holes: None,
         };
         let flat_y = fine.height_at(0, 0);
 
@@ -1219,6 +1298,7 @@ mod tests {
             rows: side,
             heights: vec![half; side * side],
             weights: None,
+            holes: None,
         };
         let tall_y = tall.height_at(0, 0);
         let vertical = tall
@@ -1241,6 +1321,7 @@ mod tests {
             rows: side,
             heights: vec![0; side * side],
             weights: None,
+            holes: None,
         };
         for row in 0..side {
             strip.heights[row * side + (side / 2)] = u16::MAX;
@@ -1295,6 +1376,7 @@ mod tests {
             rows: 2,
             heights: vec![0, u16::MAX, u16::MAX, 0],
             weights: None,
+            holes: None,
         };
         let mesh = terrain.to_mesh().unwrap();
         assert_eq!(mesh.indices, [0, 2, 1, 1, 2, 3]);
@@ -1398,6 +1480,7 @@ mod tests {
             rows: side,
             heights: vec![0; side * side],
             weights: None,
+            holes: None,
         };
         let mesh = terrain.to_mesh().unwrap();
         assert_eq!(mesh.indices.len() / 3, 131_072);
@@ -1418,6 +1501,7 @@ mod tests {
                 .map(|index| ((index % side) * 200 + (index / side) * 50) as u16)
                 .collect(),
             weights: None,
+            holes: None,
         };
         let bytes = terrain.to_bytes().unwrap();
         let mut samples = Vec::new();
@@ -1490,6 +1574,7 @@ mod store_tests {
             rows: 5,
             heights: vec![0; 25],
             weights: None,
+            holes: None,
         };
         let path = root.path().join("Hills.terrain");
         std::fs::write(&path, terrain.to_bytes().unwrap()).unwrap();

@@ -1,3 +1,53 @@
 {
-  "game_identity": { "id": "94604e29129a89deac4831f1d4fa25ef" }
+  "game_identity": { "id": "94604e29129a89deac4831f1d4fa25ef" },
+  "startup_scene": {
+    "file": "split.scene.json",
+    "scene_id": "camera-looks"
+  },
+  "scenes_in_build": [
+    {
+      "file": "split.scene.json",
+      "scene_id": "camera-looks"
+    }
+  ],
+  "player": {
+    "title": "Camera Looks",
+    "product_version": "1.0.0"
+  },
+  "physics": {
+    "layer_names": [
+      "Default",
+      "Marker",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  }
 }

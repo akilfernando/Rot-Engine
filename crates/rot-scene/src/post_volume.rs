@@ -9,6 +9,7 @@ use crate::{PostProcess, SceneError};
 use glam::{DMat4, DVec3};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
+use std::sync::Arc;
 
 /// The volume sits at its object's position and turns and scales with it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -48,10 +49,14 @@ pub fn overridable(field: &PostField) -> bool {
         && !(field.group.is_empty() && field.name == "anti_aliasing")
 }
 
-/// Overridden values as `(index into POST_FIELDS, value)`, in table order.
-/// Saved as `{"grading": {"saturation": 0.2}}`.
+/// Overridden values as `(index into POST_FIELDS, value)`, in table order,
+/// and a Screen Color Shader of their own. Saved as
+/// `{"grading": {"saturation": 0.2}, "screen_color": "fn screen_color..."}`.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct PostOverrides(Vec<(usize, PostValue)>, Vec<String>);
+pub struct PostOverrides(Vec<(usize, PostValue)>, Vec<String>, Option<Arc<str>>);
+
+/// The name a Screen Color Shader is saved under among the overrides.
+pub const SCREEN_COLOR: &str = "screen_color";
 
 impl PostOverrides {
     pub fn iter(&self) -> impl Iterator<Item = (&'static PostField, &PostValue)> {
@@ -60,8 +65,23 @@ impl PostOverrides {
             .map(|(index, value)| (&POST_FIELDS[*index], value))
     }
 
+    /// Whether no value is overridden. A Screen Color Shader is not a
+    /// value: it replaces the scene's shader and does not blend.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// The WGSL source that replaces the scene's Screen Color Shader.
+    pub fn screen_color(&self) -> Option<&Arc<str>> {
+        self.2.as_ref()
+    }
+
+    pub fn set_screen_color(&mut self, source: Option<Arc<str>>) {
+        self.2 = source;
+    }
+
+    pub fn screen_color_mut(&mut self) -> &mut Option<Arc<str>> {
+        &mut self.2
     }
 
     /// Why a name read from a file cannot be overridden, if one was refused.
@@ -97,12 +117,20 @@ impl PostOverrides {
     pub fn from_json(map: &Map<String, Value>) -> Self {
         let mut values = Vec::new();
         let mut refused = Vec::new();
+        let mut screen_color = None;
         let mut read = |path: &str, value: &Value| match read_value(path, value) {
             Ok(value) => values.push(value),
             Err(error) => refused.push(error),
         };
         for (key, value) in map {
-            if post_groups().any(|group| group == key) {
+            if key == SCREEN_COLOR {
+                match value {
+                    Value::String(source) => screen_color = Some(Arc::from(source.as_str())),
+                    Value::Null => {}
+                    // Kept as a refusal, as an unknown name is.
+                    _ => read(SCREEN_COLOR, value),
+                }
+            } else if post_groups().any(|group| group == key) {
                 let Value::Object(group) = value else {
                     read(key, value);
                     continue;
@@ -115,7 +143,7 @@ impl PostOverrides {
             }
         }
         values.sort_by_key(|(index, _)| *index);
-        Self(values, refused)
+        Self(values, refused, screen_color)
     }
 
     pub fn to_json(&self) -> Map<String, Value> {
@@ -142,11 +170,17 @@ impl PostOverrides {
                 group.insert(field.name.into(), value);
             }
         }
+        if let Some(source) = &self.2 {
+            map.insert(SCREEN_COLOR.into(), Value::String(source.as_ref().into()));
+        }
         map
     }
 }
 
 fn read_value(path: &str, value: &Value) -> Result<(usize, PostValue), String> {
+    if path == SCREEN_COLOR {
+        return Err(format!("{SCREEN_COLOR} must be WGSL source text or null"));
+    }
     let Some(index) = POST_FIELDS.iter().position(|field| field.path() == path) else {
         return Err(format!("{path} is not a post-processing value"));
     };
@@ -219,6 +253,10 @@ impl PostOverrides {
         if let Some(error) = self.refused() {
             return Err(format!("override {error}."));
         }
+        if let Some(source) = &self.2 {
+            crate::validate_screen_color_size(source)
+                .map_err(|_| format!("override {SCREEN_COLOR} exceeds 8 KiB."))?;
+        }
         for (field, value) in self.iter() {
             if !overridable(field) {
                 return Err(format!(
@@ -270,6 +308,24 @@ impl VolumeFrame {
                 )
         }
     }
+}
+
+/// The Screen Color Shader of the volume a camera at `eye` is inside with
+/// the highest Priority, a local one before a Global one at equal Priority:
+/// it replaces the scene's, with no blending. None outside every volume
+/// that has one.
+pub fn screen_color_at(volumes: &[VolumeFrame], eye: DVec3) -> Option<&Arc<str>> {
+    volumes
+        .iter()
+        .enumerate()
+        .filter(|(_, frame)| {
+            let volume = &frame.volume;
+            volume.overrides.screen_color().is_some()
+                && volume.weight > 0.0
+                && (volume.global || box_distance(frame.world, volume.size, eye) <= 0.0)
+        })
+        .max_by_key(|&(order, frame)| (frame.volume.priority, !frame.volume.global, order))
+        .and_then(|(_, frame)| frame.volume.overrides.screen_color())
 }
 
 /// Effects that fade in from no strength when a volume turns them on, by

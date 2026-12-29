@@ -102,7 +102,8 @@ impl PrefabLibrary {
     ) -> Result<(PrefabSource, Vec<String>), SceneError> {
         let resolver = Resolver::new(self);
         let mut stack = vec![asset.to_owned()];
-        let entry = resolver.links(document, String::new(), &mut stack)?;
+        let mut entry = resolver.links(document, String::new(), &mut stack)?;
+        entry.warnings.append(&mut entry.dropped);
         Ok((entry.source, entry.warnings))
     }
 
@@ -120,24 +121,31 @@ impl PrefabLibrary {
     /// refusal names that outer prefab. Prefabs that did not resolve before
     /// are left alone.
     pub fn check_save(&self, asset: &str, bytes: Arc<[u8]>) -> Result<(), SceneError> {
+        self.check_saves(&[(asset, bytes)])
+    }
+
+    /// [`Self::check_save`] for files saved together.
+    pub(super) fn check_saves(&self, edited: &[(&str, Arc<[u8]>)]) -> Result<(), SceneError> {
         let before = Resolver::new(self);
         let outers: Vec<(&str, Vec<String>)> = self
             .files
             .keys()
             .map(String::as_str)
-            .filter(|outer| *outer != asset)
             .filter_map(|outer| {
                 let entry = before.file(outer, &mut Vec::new()).ok()??;
-                entry
-                    .files
-                    .contains(asset)
+                edited
+                    .iter()
+                    .any(|(asset, _)| *asset != outer && entry.files.contains(*asset))
                     .then_some((outer, entry.warnings))
             })
             .collect();
         if outers.is_empty() {
             return Ok(());
         }
-        let after = self.with_file(asset, self.name(asset), bytes);
+        let mut after = self.clone();
+        for (asset, bytes) in edited {
+            after.insert(*asset, self.name(asset), Arc::clone(bytes));
+        }
         let resolver = Resolver::new(&after);
         for (outer, warnings) in outers {
             let detail = match resolver.file(outer, &mut Vec::new()) {
@@ -161,7 +169,35 @@ impl PrefabLibrary {
         Ok(())
     }
 
-    fn name<'a>(&'a self, asset: &'a str) -> &'a str {
+    /// The other prefabs that hold `asset`, directly or inside another one.
+    /// A Prefab Variant holds its base.
+    pub fn users(&self, asset: &str) -> BTreeSet<String> {
+        let links: BTreeMap<&str, BTreeSet<String>> = self
+            .files
+            .iter()
+            .filter_map(|(outer, (_, bytes))| {
+                let file = PrefabSource::read_json(bytes).ok()?;
+                let inner = file.scene().prefabs.values().map(|link| link.asset.clone());
+                Some((outer.as_str(), inner.collect()))
+            })
+            .collect();
+        let mut users = BTreeSet::new();
+        let mut next = vec![asset.to_owned()];
+        while let Some(inner) = next.pop() {
+            for (outer, held) in &links {
+                if held.contains(&inner) && *outer != asset && users.insert((*outer).to_owned()) {
+                    next.push((*outer).to_owned());
+                }
+            }
+        }
+        users
+    }
+
+    pub(super) fn bytes(&self, asset: &str) -> Option<&Arc<[u8]>> {
+        self.files.get(asset).map(|(_, bytes)| bytes)
+    }
+
+    pub(super) fn name<'a>(&'a self, asset: &'a str) -> &'a str {
         self.files
             .get(asset)
             .map_or(asset, |(name, _)| name.as_str())
@@ -175,10 +211,14 @@ struct Entry {
     height: usize,
     files: BTreeSet<String>,
     warnings: Vec<String>,
+    /// Changed fields a base no longer has, dropped. Unlike `warnings`,
+    /// they do not stop a base from being saved.
+    dropped: Vec<String>,
 }
 
 impl Entry {
-    fn public(self) -> ResolvedPrefab {
+    fn public(mut self) -> ResolvedPrefab {
+        self.warnings.append(&mut self.dropped);
         ResolvedPrefab {
             source: self.source,
             hash: self.hash,
@@ -271,6 +311,7 @@ impl<'a> Resolver<'a> {
                 height: 0,
                 files: BTreeSet::new(),
                 warnings: Vec::new(),
+                dropped: Vec::new(),
             });
         }
         let outer = stack.last().cloned().unwrap_or_default();
@@ -281,6 +322,7 @@ impl<'a> Resolver<'a> {
         let mut height = 0;
         let mut files = BTreeSet::new();
         let mut warnings = Vec::new();
+        let mut dropped = Vec::new();
         for (root, link) in &document.scene().prefabs {
             if !inner.contains_key(link.asset.as_str()) {
                 let entry = self.file(&link.asset, stack)?;
@@ -289,6 +331,7 @@ impl<'a> Resolver<'a> {
                         height = height.max(entry.height + 1);
                         files.extend(entry.files.iter().cloned());
                         warnings.extend(entry.warnings.iter().cloned());
+                        dropped.extend(entry.dropped.iter().cloned());
                     }
                     None => warnings.push(format!(
                         "{} contains the missing prefab {}. Its saved objects stay as they are.",
@@ -326,6 +369,13 @@ impl<'a> Resolver<'a> {
                 ));
             }
         }
+        let name = self.library.name(&outer);
+        dropped.extend(
+            draft
+                .take_prefab_drops()
+                .into_iter()
+                .map(|message| format!("{name}: {message}")),
+        );
         let source = if draft.revision() == 0 {
             document
         } else {
@@ -337,6 +387,7 @@ impl<'a> Resolver<'a> {
             height,
             files,
             warnings,
+            dropped,
         })
     }
 }

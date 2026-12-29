@@ -17,15 +17,24 @@ pub use native_actions::{
 pub mod game_fonts;
 mod game_ui;
 pub use game_ui::{CanvasGeometry, CanvasRowGeometry};
+mod game_ui_device;
 mod game_ui_dropdown_paint;
+mod game_ui_follow;
+pub use game_ui_follow::{follow_on, game_ui_camera};
 mod game_ui_navigation;
 mod game_ui_sliced;
+mod game_ui_text;
 pub use game_ui_navigation::{GameUiInput, GameUiNavigation};
 mod host;
 pub mod hud;
+pub mod language_textures;
+pub mod memory_snapshot;
 mod net;
+pub mod profile_capture;
+pub mod profile_link;
 pub use net::{
-    game_key, Dialer, Discovery, NetDriver, DISCOVERY_PORT, JOIN_TIMEOUT, SERVICE_INTERVAL,
+    game_key, Dialer, Discovery, NetConditions, NetDriver, DISCOVERY_PORT, JOIN_TIMEOUT,
+    MAX_DELAY_MS, MAX_JITTER_MS, MAX_STALL_PERCENT, SERVICE_INTERVAL, STALL_TIME,
 };
 mod resources;
 #[cfg(test)]
@@ -34,6 +43,29 @@ mod tests;
 pub use eframe::egui;
 pub use egui_winit::rot_set_clipboard_key_routing;
 pub use host::{run, run_packaged_player, run_with_deferred_scene_renderer, HostOptions};
+
+/// Process Resident: the resident set on Linux, the working set on Windows.
+/// The editor and a Development Build both read it here.
+#[cfg(target_os = "linux")]
+pub fn resident_bytes() -> Option<u64> {
+    rot_render::profiler::resident_bytes()
+}
+
+/// Process Resident: the resident set on Linux, the working set on Windows.
+#[cfg(windows)]
+pub fn resident_bytes() -> Option<u64> {
+    Some(
+        winsafe::HPROCESS::GetCurrentProcess()
+            .GetProcessMemoryInfo()
+            .ok()?
+            .WorkingSetSize as u64,
+    )
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn resident_bytes() -> Option<u64> {
+    None
+}
 
 /// Sample the current committed endpoints at presentation time in either game host.
 pub fn blended_game_camera(
@@ -91,6 +123,8 @@ pub struct Content {
     scene: ContentScene,
     meshes: MeshMap,
     textures: TextureMap,
+    /// `textures` as the draw frame's language draws them.
+    shown: language_textures::ShownTextures,
 }
 
 #[derive(Clone)]
@@ -157,6 +191,7 @@ impl Content {
             scene,
             meshes,
             textures,
+            shown: Default::default(),
         };
         content.validate()?;
         Ok(content)
@@ -207,6 +242,7 @@ impl Content {
             self.validation.take();
         }
         *scene = frame.clone();
+        self.shown.follow(&self.textures, frame.language_assets());
     }
 
     pub fn set_transform_camera(
@@ -220,7 +256,15 @@ impl Content {
         &self.meshes
     }
 
+    /// The textures to draw with: what the shown language uses, under the
+    /// IDs the scene names.
     pub fn textures(&self) -> &TextureMap {
+        self.shown
+            .textures(&self.textures, self.draw_frame().language_assets())
+    }
+
+    /// The textures as they were loaded, each under its own ID.
+    pub fn loaded_textures(&self) -> &TextureMap {
         &self.textures
     }
 
@@ -361,6 +405,11 @@ pub trait Application: 'static {
     /// The window as it is now, reported before each frame's ticks for
     /// `host.window.get()`. Only a host that owns a window calls it.
     fn set_window_state(&mut self, _state: rot_scene::window_settings::WindowState) {}
+    /// The runtime's part of a memory snapshot: the Lua heap, decoded clips
+    /// and sounds. Read only when the Profiler asks.
+    fn memory_rows(&self) -> Vec<memory_snapshot::MemoryRow> {
+        Vec::new()
+    }
     /// What scripts asked of the window since the last call (`host.window`),
     /// taken once per frame after the frame's ticks.
     fn take_window_request(&mut self) -> Option<rot_scene::window_settings::WindowRequest> {
@@ -377,11 +426,27 @@ pub trait Application: 'static {
     fn service_network(&mut self) -> bool {
         false
     }
-    /// The Development Build's Profiler is on: time the tick's Lua callbacks.
-    /// Off, the tick runs untimed.
+    /// The Development Build's Profiler is on: time the tick's systems and
+    /// Lua callbacks. Off, the tick runs untimed.
     fn set_script_timing(&mut self, _on: bool) {}
-    /// Lua time of the ticks since the last call, while timing is on.
-    fn take_script_time(&mut self) -> Option<Duration> {
+    /// A line typed for the game's `host.commands`, from the Profiler
+    /// link; it runs at the start of the next tick. Only a Development
+    /// Build takes one.
+    fn type_command(&mut self, _line: String) -> Result<(), String> {
+        Err("This game does not take typed commands.".into())
+    }
+    /// What the ticks that ran typed commands logged since the last call.
+    fn take_command_output(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Each tick's report since the last call, with its tick number, while
+    /// timing is on.
+    fn take_script_reports(&mut self) -> Option<Vec<(u64, rot_behavior::script_profile::Report)>> {
+        None
+    }
+    /// The project path of a script source, such as `Assets/Door.lua`, to
+    /// name the Profiler's callback rows. None keeps the source's own name.
+    fn script_path(&self, _source_id: &str) -> Option<String> {
         None
     }
     fn ui(&mut self, _ui: &mut egui::Ui) -> Result<(), String> {

@@ -195,6 +195,7 @@ GPU_PROBES = (
     "gpu_skinning_probe",
     "particle_billboard_probe",
     "sprite_sheet_order_probe",
+    "sprite_frame_pivot_probe",
     "tilemap_cells_probe",
     "texture_filter_setting_probe",
     "sun_shadow_gpu_retirement_lifecycle_probe",

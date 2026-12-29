@@ -10,14 +10,18 @@ use crate::workspace::{Action, Workspace};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_assets::visual_script::{
-    component_property, properties_of, property_components, Arg, Calc, CalcOp, Condition, Expr,
-    FieldKind, Function, FunctionInput, Get, InputValue, Node, Op, PropertyRead, Shape, Spec,
-    Variable, VariableType, VariableValue, VisualScript, ACTIONS, CURRENT_OBJECT_TARGET, EVENTS,
-    MAX_FUNCTIONS, MAX_INPUTS,
+    field_components, fields_of, runtime_field, Arg, Calc, CalcOp, Condition, Expr, FieldKind,
+    Function, FunctionInput, Get, InputValue, Node, Op, PropertyRead, RuntimeField, Shape, Spec,
+    ValueKind, Variable, VariableType, VariableValue, VisualScript, ACTIONS, CURRENT_OBJECT_TARGET,
+    EVENTS, MAX_FUNCTIONS, MAX_INPUTS,
 };
 use rot_scene::game_variables::{GameVariable, GameVariableType};
 use std::collections::VecDeque;
 
+#[path = "component_visual_script/call.rs"]
+mod call;
+#[path = "component_visual_script/debug.rs"]
+mod debug;
 #[path = "component_visual_script/dialog.rs"]
 mod dialog;
 
@@ -90,6 +94,8 @@ pub(super) enum Outcome {
     Reload,
     Close,
     OpenInCodeEditor,
+    /// Continue or step the stopped game.
+    Debug(Action),
 }
 
 pub(super) struct Editor {
@@ -119,6 +125,9 @@ pub(super) struct Editor {
     /// The open scene's objects this script is on, for the warning on a
     /// component property the object lacks.
     pub(super) owners: Vec<Owner>,
+    /// The functions the known targets' Lua scripts offer.
+    pub(super) offers: call::Offers,
+    debug: debug::Debug,
 }
 
 /// An object the script is on: its name and its components' types.
@@ -156,7 +165,7 @@ impl Owner {
 /// The warning for a component property on the script's own object, when an
 /// object the script is on lacks the component.
 fn component_warning(component: &str, owners: &[Owner]) -> Option<String> {
-    let (_, title) = property_components()
+    let (_, title) = field_components()
         .into_iter()
         .find(|(known, _)| *known == component)?;
     let owner = owners
@@ -183,6 +192,7 @@ impl Editor {
             .as_ref()
             .map(VisualScript::to_json)
             .unwrap_or_default();
+        let debug = debug::Debug::open(draft.as_ref().ok());
         Self {
             id,
             source,
@@ -202,7 +212,22 @@ impl Editor {
             inputs: InputNames::default(),
             games: Vec::new(),
             owners: Vec::new(),
+            offers: call::Offers::default(),
+            debug,
         }
+    }
+
+    pub(super) fn saving(&self) -> bool {
+        self.saving
+    }
+
+    /// Whether a stop in another file may take the dialog's place.
+    pub(super) fn can_switch(&self) -> bool {
+        !self.saving && !self.confirm && !self.dirty()
+    }
+
+    pub(super) fn opened_by_stop(&mut self) {
+        self.debug.from_stop = true;
     }
 
     fn dirty(&self) -> bool {
@@ -321,8 +346,51 @@ impl ComponentWorkspace {
         editor.inputs = InputNames::of(&self.input_action_map);
         editor.games.clone_from(&self.game_variables.list);
         editor.owners = Owner::of(self.session.scene(), &editor.id);
+        let assets = self.assets.as_ref();
+        editor.offers.refresh(
+            (
+                self.session.revision(),
+                assets.map(rot_assets::AssetStore::revision),
+            ),
+            self.session.scene(),
+            &editor.id,
+            |id| {
+                let (info, text) = assets?.ready_script(id)?;
+                (!rot_assets::visual_script::is_visual_script(&info.source))
+                    .then_some(text.as_ref())
+            },
+        );
+        if let Some(hash) = editor.debug.hash.clone() {
+            let marks = self.action_marks(&editor.id, &hash);
+            editor.debug.set_marks(&marks);
+        }
+        if let Ok(draft) = &editor.draft {
+            editor.debug.find_early(draft);
+        }
+        editor.debug.set_stop(self.visual_script_stop(&editor));
+        editor.debug.shortcuts =
+            debug::STEPS.map(|(action, ..)| self.workspace.shortcut_hint(action));
+        let running = self.runtime.is_playing() || self.runtime.play_transition_pending();
+        if editor.debug.runs_on(ctx, running) && editor.debug.from_stop && editor.can_switch() {
+            // The creator goes back to the game the stop interrupted.
+            ctx.request_repaint();
+            return;
+        }
         let window_close = editor.close_after_edit;
-        match editor.show(ctx) {
+        let step = editor
+            .debug
+            .stop
+            .as_ref()
+            .and_then(|_| self.workspace.debug_shortcut(ctx))
+            .map(Outcome::Debug);
+        let outcome = editor.show(ctx).or(step);
+        self.click_action_mark(&mut editor, ctx);
+        match outcome {
+            Some(Outcome::Debug(action)) => {
+                self.command(action);
+                editor.debug.resumed(action != Action::DebugContinue);
+                self.visual_script = Some(editor);
+            }
             None => self.visual_script = Some(editor),
             Some(Outcome::Close) => {
                 if window_close {
@@ -364,6 +432,8 @@ impl ComponentWorkspace {
                             editor.saving = true;
                             self.visual_script = Some(editor);
                         }
+                        #[cfg(not(target_os = "linux"))]
+                        self.save_dialog_marks(&editor);
                     }
                 }
             }
@@ -391,10 +461,19 @@ impl ComponentWorkspace {
                 if let Some(error) = errors.first() {
                     editor.saving = false;
                     editor.save_failed(error.clone());
-                } else {
-                    self.visual_script = None;
+                } else if let Some(editor) = self.visual_script.take() {
+                    self.save_dialog_marks(&editor);
                 }
             }
+        }
+    }
+
+    /// The saved file's marks follow its actions to their new places.
+    fn save_dialog_marks(&mut self, editor: &Editor) {
+        if let Ok(draft) = &editor.draft {
+            let marks = editor.debug.marks_of(draft);
+            let opened = editor.debug.hash.clone();
+            self.save_action_marks(&editor.id, opened, draft, marks);
         }
     }
 
@@ -407,7 +486,7 @@ impl ComponentWorkspace {
         expected_digest: &str,
         text: String,
     ) -> Result<(), String> {
-        if self.asset_import.is_some() || self.ai_asset_write.is_some() {
+        if self.asset_worker_busy() || self.ai_asset_write.is_some() {
             return Err(Text::AssetOperationBusy.plain().into());
         }
         let catalog = self
@@ -483,8 +562,11 @@ fn apply<T>(list: &mut Vec<T>, change: Option<(usize, RowAction)>) {
 }
 
 /// The `⋮` options button of an event or action, like a component's.
-fn row_menu(ui: &mut egui::Ui, name: Text, up: bool, down: bool) -> Option<RowAction> {
+fn row_menu(ui: &mut egui::Ui, path: &str, name: Text, up: bool, down: bool) -> Option<RowAction> {
     let button = ui_kit::icon_button(ui, "", name.plain(), None, false);
+    #[cfg(test)]
+    remember(ui, &format!("{path}:"), button.id);
+    let _ = path;
     let color = ui.style().interact(&button).fg_stroke.color;
     for offset in [-4.0, 0.0, 4.0] {
         ui.painter()
@@ -593,6 +675,10 @@ struct Cx<'a> {
     repeat: bool,
     /// The objects the script is on.
     owners: &'a [Owner],
+    /// The functions the known targets' Lua scripts offer.
+    offers: &'a call::Offers,
+    /// The breakpoints and where the game is stopped.
+    debug: &'a debug::Debug,
     /// Whether Other and Current Object exist for the node being drawn.
     scope: ActionScope,
     /// The node's `component`, for its Property menu.
@@ -737,6 +823,7 @@ fn form_column<R>(ui: &mut egui::Ui, right: f32, contents: impl FnOnce(&mut egui
         .inner
 }
 
+#[allow(clippy::too_many_arguments)]
 fn script_ui(
     ui: &mut egui::Ui,
     draft: &mut VisualScript,
@@ -744,6 +831,8 @@ fn script_ui(
     inputs: &InputNames,
     games: &[GameVariable],
     owners: &[Owner],
+    offers: &call::Offers,
+    debug: &debug::Debug,
 ) {
     let form_right = ui.max_rect().right();
     let VisualScript {
@@ -767,6 +856,8 @@ fn script_ui(
         games,
         repeat: false,
         owners,
+        offers,
+        debug,
         scope: ActionScope::default(),
         component: None,
         functions: &signatures,
@@ -813,16 +904,20 @@ fn functions_ui(
         let id = ui.make_persistent_id(&path);
         let title = function_title(function, index);
         form_column(ui, cx.form_right, |ui| {
-            let header = egui::collapsing_header::CollapsingState::load_with_default_open(
+            let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
                 ui.ctx(),
                 id,
                 true,
-            )
-            .show_header(ui, |ui| {
+            );
+            if cx.debug.opens(&function.actions) {
+                state.set_open(true);
+            }
+            let header = state.show_header(ui, |ui| {
                 ui.label(egui::RichText::new(&title).font(ui_kit::semibold(TEXT_TITLE)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(action) = row_menu(
                         ui,
+                        &format!("functions[{index}]"),
                         Text::VisualScriptFunctionOptions,
                         index > 0,
                         index + 1 < count,
@@ -1058,6 +1153,7 @@ fn each_expr(node: &mut Node, visit: &mut dyn FnMut(&mut Expr)) {
             Arg::Inputs(list) => list
                 .iter_mut()
                 .for_each(|given| walk(&mut given.value, visit)),
+            Arg::Values(list) => list.iter_mut().for_each(|value| walk(value, visit)),
             Arg::Name(_) | Arg::Actions(_) => {}
         }
     }
@@ -1327,17 +1423,21 @@ fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, cx: &Cx) {
         let id = ui.make_persistent_id(&path);
         let title = event_title(event);
         form_column(ui, cx.form_right, |ui| {
-            let header = egui::collapsing_header::CollapsingState::load_with_default_open(
+            let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
                 ui.ctx(),
                 id,
                 true,
-            )
-            .show_header(ui, |ui| {
+            );
+            if cx.debug.opens(std::slice::from_ref(event)) {
+                state.set_open(true);
+            }
+            let header = state.show_header(ui, |ui| {
                 ui.label(egui::RichText::new(&title).font(ui_kit::semibold(TEXT_TITLE)))
                     .on_hover_text(about(event.spec.about));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(action) = row_menu(
                         ui,
+                        &format!("events[{index}]"),
                         Text::VisualScriptEventOptions,
                         index > 0,
                         index + 1 < count,
@@ -1434,6 +1534,17 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: Act
             call_inputs_ui(ui, &path, arg, signature, cx);
             continue;
         }
+        let target = node_name(node, "target");
+        if call::field_ui(
+            ui,
+            &path,
+            field,
+            &mut node.args[index],
+            target.as_deref(),
+            cx,
+        ) {
+            continue;
+        }
         let arg = &mut node.args[index];
         let value_type = match field.kind {
             // Text takes any value, as the Log action does.
@@ -1486,11 +1597,15 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: Act
             });
         });
     }
-    // Choosing another component chooses its first property.
+    // Choosing another component chooses its first property of the type
+    // the value had, so the value stays, or else its first property.
     if let Some(component) = node_name(node, "component") {
         let field = node_name(node, "field").unwrap_or_default();
-        if component_property(&component, &field).is_none() {
-            if let Some(first) = properties_of(&component).next() {
+        if runtime_field(&component, &field).is_none() {
+            let first = fields_of(&component)
+                .find(|row| Some(row.ty()) == before)
+                .or_else(|| fields_of(&component).next());
+            if let Some(first) = first {
                 for (field, arg) in spec.fields.iter().zip(&mut node.args) {
                     if field.kind == FieldKind::Property {
                         *arg = Some(Arg::Name(first.field.into()));
@@ -1565,7 +1680,7 @@ fn variable_type(
 ) -> Option<VariableType> {
     if let (Some(component), Some(field)) = (node_name(node, "component"), node_name(node, "field"))
     {
-        return component_property(&component, &field).map(|row| row.ty);
+        return runtime_field(&component, &field).map(|row| row.ty());
     }
     node.spec
         .fields
@@ -1590,10 +1705,16 @@ fn actions_ui(ui: &mut egui::Ui, path: &str, list: &mut Vec<Node>, cx: &Cx, scop
     let p = ui_kit::colors(ui);
     for (index, action) in list.iter_mut().enumerate() {
         let path = format!("{path}[{index}]");
+        let current = cx.debug.is_current(action);
+        let edge = if current {
+            egui::Stroke::new(2.0, p.accent)
+        } else {
+            egui::Stroke::new(1.0, p.divider)
+        };
         form_column(ui, cx.form_right, |ui| {
-            egui::Frame::new()
+            let card = egui::Frame::new()
                 .fill(p.raised)
-                .stroke(egui::Stroke::new(1.0, p.divider))
+                .stroke(edge)
                 .corner_radius(ui_kit::tokens::RADIUS_CONTROL)
                 .inner_margin(egui::Margin::same(SPACE_XS as i8))
                 .show(ui, |ui| {
@@ -1603,7 +1724,8 @@ fn actions_ui(ui: &mut egui::Ui, path: &str, list: &mut Vec<Node>, cx: &Cx, scop
                     };
                     ui.set_width(ui.available_width());
                     ui.push_id(&path, |ui| {
-                        ui.horizontal(|ui| {
+                        let row = ui.horizontal(|ui| {
+                            cx.debug.mark_ui(ui, &path, action);
                             ui.label(
                                 egui::RichText::new(action.spec.title)
                                     .font(ui_kit::semibold(TEXT_TITLE)),
@@ -1614,6 +1736,7 @@ fn actions_ui(ui: &mut egui::Ui, path: &str, list: &mut Vec<Node>, cx: &Cx, scop
                                 |ui| {
                                     if let Some(chosen) = row_menu(
                                         ui,
+                                        &path,
                                         Text::VisualScriptActionOptions,
                                         index > 0,
                                         index + 1 < count,
@@ -1623,9 +1746,18 @@ fn actions_ui(ui: &mut egui::Ui, path: &str, list: &mut Vec<Node>, cx: &Cx, scop
                                 },
                             );
                         });
+                        // Its title stays in view when the action is tall.
+                        if current {
+                            cx.debug.revealed(ui, row.response.rect);
+                        }
                         fields_ui(ui, &path, action, cx, scope);
                     });
                 });
+            #[cfg(test)]
+            if current {
+                remember(ui, "stopped", card.response.id);
+            }
+            let _ = card;
         });
         ui.add_space(SPACE_XS);
     }
@@ -1986,9 +2118,46 @@ fn arg_ui(
             };
             function_combo(ui, path, name, cx, label);
         }
-        // Drawn by `fields_ui`, which knows the function.
-        FieldKind::Actions | FieldKind::Inputs => {}
+        // Drawn by `fields_ui`, which knows the function or the target.
+        FieldKind::Actions | FieldKind::Inputs | FieldKind::ScriptFunction | FieldKind::Values => {}
     }
+}
+
+/// A list longer than this gets a search box above it.
+const SEARCH_FROM: usize = 8;
+
+/// A search box above a list of more than [`SEARCH_FROM`] items, keeping its
+/// text while the list is open; the lowercase text to filter by.
+fn list_search(ui: &mut egui::Ui, count: usize) -> String {
+    if count <= SEARCH_FROM {
+        return String::new();
+    }
+    let id = ui.make_persistent_id("list search");
+    let mut query = ui.data_mut(|data| data.get_temp::<String>(id).unwrap_or_default());
+    ui_kit::search_field(ui, &mut query, Text::VisualScriptSearchList.plain())
+        .on_hover_text(Text::VisualScriptSearchListTip.plain());
+    ui.data_mut(|data| data.insert_temp(id, query.clone()));
+    query.to_lowercase()
+}
+
+/// A field as a list shows it: its label and, when it has one, its range.
+fn field_label(row: &RuntimeField) -> String {
+    match row.range {
+        Some((low, high)) => format!("{}  {low}..{high}", row.label),
+        None => row.label.to_owned(),
+    }
+}
+
+/// What a field holds, for its hover tip.
+fn field_tip(row: &RuntimeField) -> &'static str {
+    match row.kind {
+        ValueKind::Number => Text::VisualScriptFieldNumber,
+        ValueKind::Whole => Text::VisualScriptFieldWhole,
+        ValueKind::Toggle => Text::VisualScriptFieldToggle,
+        ValueKind::Color => Text::VisualScriptFieldColor,
+        ValueKind::Text => Text::VisualScriptFieldWords,
+    }
+    .plain()
 }
 
 /// The components with properties, by title.
@@ -1999,7 +2168,7 @@ fn component_combo(
     width: Option<f32>,
     label: egui::Id,
 ) {
-    let components = property_components();
+    let components = field_components();
     let shown = components
         .iter()
         .find(|(known, _)| *known == name.as_str())
@@ -2009,9 +2178,20 @@ fn component_combo(
     let response = egui::ComboBox::from_id_salt("component")
         .width(width.unwrap_or_else(|| ui.available_width()))
         .selected_text(shown)
+        // Tall enough for every component; the search box narrows the list,
+        // and clicking into it keeps the list open.
+        .height(560.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
-            for (component, title) in &components {
+            let query = list_search(ui, components.len());
+            for (component, title) in components
+                .iter()
+                .filter(|(_, title)| title.to_lowercase().contains(&query))
+            {
                 let item = ui.selectable_value(&mut chosen, (*component).to_owned(), *title);
+                if item.clicked() {
+                    ui.close();
+                }
                 #[cfg(test)]
                 remember(ui, &format!("{path}={component}"), item.id);
                 let _ = item;
@@ -2037,18 +2217,29 @@ fn property_combo(
     width: Option<f32>,
     label: egui::Id,
 ) {
-    let shown = component_property(component, name)
+    let shown = runtime_field(component, name)
         .map_or(name.as_str(), |row| row.label)
         .to_owned();
     let mut chosen = name.clone();
     let response = egui::ComboBox::from_id_salt("property")
         .width(width.unwrap_or_else(|| ui.available_width()))
         .selected_text(shown)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
-            for row in properties_of(component)
-                .filter(|row| types.is_none_or(|types| types.contains(&row.ty)))
+            let rows: Vec<_> = fields_of(component)
+                .filter(|row| types.is_none_or(|types| types.contains(&row.ty())))
+                .collect();
+            let query = list_search(ui, rows.len());
+            for row in rows
+                .into_iter()
+                .filter(|row| row.label.to_lowercase().contains(&query))
             {
-                let item = ui.selectable_value(&mut chosen, row.field.to_owned(), row.label);
+                let item = ui
+                    .selectable_value(&mut chosen, row.field.to_owned(), field_label(row))
+                    .on_hover_text(field_tip(row));
+                if item.clicked() {
+                    ui.close();
+                }
                 #[cfg(test)]
                 remember(ui, &format!("{path}={}", row.field), item.id);
                 let _ = item;
@@ -2214,9 +2405,9 @@ fn value_row(
                     } = read.as_mut();
                     let width = Some((ui.available_width() / 3.0).clamp(80.0, 140.0));
                     component_combo(ui, &format!("{path}.component"), component, width, label);
-                    if component_property(component, field).is_none() {
+                    if runtime_field(component, field).is_none() {
                         if let Some(first) =
-                            properties_of(component).find(|row| value_types(kind).contains(&row.ty))
+                            fields_of(component).find(|row| value_types(kind).contains(&row.ty()))
                         {
                             *field = first.field.into();
                         }
@@ -2541,19 +2732,19 @@ fn value_menu(
                 remember(ui, &format!("{path}~Game Variable"), menu.response.id);
                 let _ = menu;
             });
-            let components: Vec<(&str, &str)> = property_components()
+            let components: Vec<(&str, &str)> = field_components()
                 .into_iter()
-                .filter(|(component, _)| {
-                    properties_of(component).any(|row| types.contains(&row.ty))
-                })
+                .filter(|(component, _)| fields_of(component).any(|row| types.contains(&row.ty())))
                 .collect();
             let menu = ui.menu_button(Text::VisualScriptComponentProperty.plain(), |ui| {
                 for (component, title) in &components {
                     let menu = ui.menu_button(*title, |ui| {
-                        for row in properties_of(component).filter(|row| types.contains(&row.ty)) {
+                        for row in fields_of(component).filter(|row| types.contains(&row.ty())) {
                             let selected = matches!(expr, Expr::Property(read)
                                 if read.component == row.component && read.field == row.field);
-                            let item = ui.selectable_label(selected, row.label);
+                            let item = ui
+                                .selectable_label(selected, field_label(row))
+                                .on_hover_text(field_tip(row));
                             #[cfg(test)]
                             remember(
                                 ui,
@@ -2665,7 +2856,11 @@ fn shape(expr: &Expr, cx: &Cx) -> Shape {
                 .map_or(Shape::Number, |arg| shape(arg, cx));
             calc.op.operands(first).1
         }
-        Expr::Property(read) if read.row().is_some_and(|row| row.ty == VariableType::Vector) => {
+        Expr::Property(read)
+            if read
+                .row()
+                .is_some_and(|row| row.ty() == VariableType::Vector) =>
+        {
             Shape::Vector
         }
         _ => Shape::Number,
@@ -2702,7 +2897,7 @@ fn new_calc(op: CalcOp, expr: &Expr, kind: FieldKind, cx: &Cx) -> Expr {
         Expr::Bool(_) | Expr::Text(_) | Expr::Get(Get::Button(_))
     ) && !matches!(expr, Expr::Game(_, ty) if *ty != VariableType::Number)
         && !matches!(expr, Expr::Property(read) if read.row().is_none_or(|row| {
-            !matches!(row.ty, VariableType::Number | VariableType::Vector)
+            !matches!(row.ty(), VariableType::Number | VariableType::Vector)
         }))
         && !matches!(expr, Expr::Input(name) if !cx.function_inputs.unwrap_or_default().iter().any(|input| {
             input.name == *name && matches!(input.ty, VariableType::Number | VariableType::Vector)
@@ -2923,11 +3118,20 @@ fn describe(script: &VisualScript, message: &str) -> String {
     let Some((path, rest)) = message.split_once(": ") else {
         return message.to_owned();
     };
+    let place = place(script, path);
+    if place.is_empty() {
+        return message.to_owned();
+    }
+    format!("{place}: {rest}")
+}
+
+/// A path in words, or nothing when it is not one of the script's.
+pub(super) fn place(script: &VisualScript, path: &str) -> String {
     if !["events[", "variables[", "functions["]
         .iter()
         .any(|start| path.starts_with(start))
     {
-        return message.to_owned();
+        return String::new();
     }
     let mut words: Vec<String> = Vec::new();
     let mut node: Option<&Node> = None;
@@ -2996,6 +3200,10 @@ fn describe(script: &VisualScript, message: &str) -> String {
                         words.extend(list.get(index).map(|given| given.name.clone()));
                         break;
                     }
+                    (Some(Arg::Values(_)), Some(index)) => {
+                        words.push(call::argument_title(index));
+                        break;
+                    }
                     _ => {
                         words.extend(field.map(|field| field.label.to_owned()));
                         break;
@@ -3009,10 +3217,7 @@ fn describe(script: &VisualScript, message: &str) -> String {
         }
     }
     words.retain(|word| !word.is_empty());
-    if words.is_empty() {
-        return message.to_owned();
-    }
-    format!("{}: {rest}", words.join(" › "))
+    words.join(" › ")
 }
 
 #[cfg(test)]

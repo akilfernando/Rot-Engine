@@ -102,6 +102,7 @@ impl ComponentWorkspace {
                             changed: false,
                             reveal: None,
                             sound: None,
+                            dropped: Vec::new(),
                         };
                         // Room for the whole number while it is being typed.
                         ui.spacing_mut().interact_size.x = 64.0;

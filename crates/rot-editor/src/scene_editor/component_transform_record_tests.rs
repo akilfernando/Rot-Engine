@@ -93,7 +93,8 @@ fn a_gizmo_move_while_recording_keys_the_playhead_in_one_undo_step() {
     let after = keys(&editor, "door");
     assert_eq!(after.len(), before_keys.len() + 1);
     let key = after.iter().find(|key| key.time == 2.0).unwrap();
-    // Between 1.0 (Smooth, y 1.5) and 2.5 (y 4.3): only Z came from the move.
+    // Between 1.0 (an Overshoot curve, y 1.5) and 2.5 (y 4.3): only Z came
+    // from the move.
     let sampled = rot_scene::timeline::TimelineTrack {
         target: "door".into(),
         keys: before_keys.clone(),
@@ -105,7 +106,14 @@ fn a_gizmo_move_while_recording_keys_the_playhead_in_one_undo_step() {
         [sampled.translation[0], sampled.translation[1], 2.0]
     );
     assert_eq!((key.rotation, key.scale), (sampled.rotation, sampled.scale));
-    assert_eq!(key.ease, TimelineEase::Smooth, "the previous key's ease");
+    assert_eq!(
+        (key.ease, key.curve),
+        (
+            TimelineEase::Curve,
+            Some(rot_scene::timeline::CurvePreset::Overshoot.handles())
+        ),
+        "the previous key's ease and handles"
+    );
 
     // One Undo restores both the transform and the keys.
     editor.command(Action::Undo);
@@ -281,4 +289,175 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
             std::fs::copy(entry.path(), target).unwrap();
         }
     }
+}
+
+/// The lamp is in the Timeline through its Activation and has no Property
+/// Track: changing its light's Range in the Inspector with Record on adds
+/// the track with one key at the Playhead, and one Undo takes back both.
+#[test]
+fn a_light_range_change_while_recording_adds_its_track_and_key_in_one_undo_step() {
+    use rot_scene::timeline_property::TimelineValue;
+    let (_project, mut editor, _) = recording_editor(2.0);
+    editor.sequencer.recording = true;
+    let before_scene = editor.session.scene().clone();
+    let (_, before) = timeline_of(&before_scene);
+    let revision = editor.session.revision();
+    editor.select(Some("lamp".into()));
+    editor.rebuild_draft();
+    let light = editor
+        .draft
+        .as_mut()
+        .unwrap()
+        .components
+        .iter_mut()
+        .find(|part| part.id == "lamp-light")
+        .unwrap();
+    let Component::Light {
+        kind: rot_scene::LightKind::Point { range, .. },
+        ..
+    } = &mut light.kind
+    else {
+        panic!("the lamp is a point light");
+    };
+    *range = 3.0;
+    assert!(editor.apply());
+    assert_eq!(editor.session.revision(), revision + 1, "one revision");
+    let (_, after) = timeline_of(editor.session.scene());
+    assert_eq!(
+        after.property_tracks.len(),
+        before.property_tracks.len() + 1
+    );
+    let track = after.property_tracks.last().unwrap();
+    assert_eq!(
+        (
+            track.target.as_str(),
+            track.component.as_str(),
+            track.field.as_str()
+        ),
+        ("lamp", "lamp-light", "kind.range")
+    );
+    assert_eq!(track.keys.len(), 1);
+    assert_eq!(
+        (track.keys[0].time, &track.keys[0].value),
+        (2.0, &TimelineValue::Number(3.0))
+    );
+    assert_eq!(after.tracks, before.tracks, "no transform key");
+
+    // A second change at the same time updates that key.
+    editor.rebuild_draft();
+    if let Component::Light {
+        kind: rot_scene::LightKind::Point { range, .. },
+        ..
+    } = &mut editor
+        .draft
+        .as_mut()
+        .unwrap()
+        .components
+        .iter_mut()
+        .find(|part| part.id == "lamp-light")
+        .unwrap()
+        .kind
+    {
+        *range = 4.0;
+    }
+    assert!(editor.apply());
+    let (_, updated) = timeline_of(editor.session.scene());
+    let track = updated.property_tracks.last().unwrap();
+    assert_eq!(track.keys.len(), 1);
+    assert_eq!(track.keys[0].value, TimelineValue::Number(4.0));
+
+    editor.command(Action::Undo);
+    assert_eq!(timeline_of(editor.session.scene()).1, after);
+    editor.command(Action::Undo);
+    assert_eq!(editor.session.scene(), &before_scene, "one Undo per change");
+
+    // An object not in the Timeline is not keyed.
+    editor.select(Some("post-a".into()));
+    editor.rebuild_draft();
+    if let Component::MeshRenderer { tint, .. } =
+        &mut editor.draft.as_mut().unwrap().components[0].kind
+    {
+        *tint = [0.5, 0.5, 0.5, 1.0];
+    }
+    assert!(editor.apply());
+    assert_eq!(timeline_of(editor.session.scene()).1, before);
+}
+
+/// Record on a Timeline that plays a Timeline file keys the file: a gizmo
+/// move of the yard's Gate keys the Door slot's track, and a light change
+/// keys the Lamp slot's property track. Each change and its key are one
+/// Undo step, and Undo restores the file's bytes.
+#[test]
+fn record_keys_a_timeline_files_tracks_in_the_same_undo_step_as_the_move() {
+    use super::super::component_sequencer::file::tests::{open, sample_project};
+    use rot_scene::timeline_property::TimelineValue;
+    use rot_scene::timeline_sequence::TimelineSequence;
+    let dir = sample_project();
+    let gate = dir.path().join("Assets/Gate.timeline.json");
+    let read = || TimelineSequence::read_json(&std::fs::read(&gate).unwrap()).unwrap();
+    let mut editor = open(dir.path(), "yard.scene.json");
+    editor.open_sequencer("director", "director-timeline");
+    editor.update_sequencer(&egui::Context::default());
+    editor.sequencer.seek(1.0);
+    editor.sequencer.recording = true;
+    let before_scene = editor.session.scene().clone();
+    let before = std::fs::read(&gate).unwrap();
+    let history = editor.session.history_position();
+
+    gizmo_move(&mut editor, &["gate"], DVec3::new(0.0, 0.0, 2.0));
+    assert_eq!(editor.session.history_position().0, history.0 + 1);
+    let moved = object(&editor, "gate").transform.translation;
+    let file = read();
+    let door = &file.tracks[0];
+    assert_eq!(door.target, "Door");
+    let key = door
+        .keys
+        .iter()
+        .find(|key| key.time == 1.0)
+        .expect("a key at 1 s");
+    assert_eq!(key.translation[2], moved[2]);
+    assert_eq!(door.keys.len(), 5);
+    let (_, timeline) = timeline_of(editor.session.scene());
+    assert!(
+        timeline.tracks.is_empty(),
+        "the scene's Timeline gains none"
+    );
+    editor.command(Action::Undo);
+    assert_eq!(editor.session.scene(), &before_scene);
+    assert_eq!(std::fs::read(&gate).unwrap(), before, "Undo restores it");
+    editor.command(Action::Redo);
+    assert_eq!(object(&editor, "gate").transform.translation, moved);
+    assert_eq!(read(), file);
+
+    // A field: the Lamp's light, keyed on the file's Lamp track.
+    let keyed = std::fs::read(&gate).unwrap();
+    editor.select(Some("lamp".into()));
+    editor.rebuild_draft();
+    let light = editor
+        .draft
+        .as_mut()
+        .unwrap()
+        .components
+        .iter_mut()
+        .find(|part| part.id == "lamp-light")
+        .unwrap();
+    let Component::Light { intensity, .. } = &mut light.kind else {
+        panic!("the lamp has a light");
+    };
+    *intensity = 2.5;
+    assert!(editor.apply());
+    let file = read();
+    let lamp = &file.property_tracks[0];
+    assert_eq!(
+        (lamp.target.as_str(), lamp.field.as_str()),
+        ("Lamp", "intensity")
+    );
+    let key = lamp
+        .keys
+        .iter()
+        .find(|key| key.time == 1.0)
+        .expect("a key at 1 s");
+    assert_eq!(key.value, TimelineValue::Number(2.5));
+    editor.command(Action::Undo);
+    assert_eq!(std::fs::read(&gate).unwrap(), keyed);
 }

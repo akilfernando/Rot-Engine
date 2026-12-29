@@ -111,6 +111,98 @@ impl VehicleHandle {
         snapshot.writes_dirty.set(true);
         Ok(())
     }
+
+    /// `handbrake` or `automatic`, including a value staged this tick.
+    fn get_switch(&self, lua: &Lua, automatic: bool) -> mlua::Result<bool> {
+        let snapshot = current_callback(lua)?;
+        let staged = snapshot
+            .writes
+            .borrow()
+            .vehicle_inputs
+            .get(&self.id)
+            .and_then(|write| {
+                if automatic {
+                    write.automatic
+                } else {
+                    write.handbrake
+                }
+            });
+        if let Some(value) = staged {
+            return Ok(value);
+        }
+        let inputs = self
+            .physics(&snapshot)?
+            .vehicle_inputs(&self.id)
+            .unwrap_or_default();
+        Ok(if automatic {
+            inputs.automatic
+        } else {
+            inputs.handbrake
+        })
+    }
+
+    fn set_switch(&self, lua: &Lua, automatic: bool, value: mlua::Value) -> mlua::Result<()> {
+        let snapshot = current_callback(lua)?;
+        self.check(&snapshot)?;
+        let mlua::Value::Boolean(value) = value else {
+            return Err(mlua::Error::runtime(format!(
+                "Vehicle {} must be true or false",
+                if automatic { "automatic" } else { "handbrake" }
+            )));
+        };
+        let mut writes = snapshot.writes.borrow_mut();
+        let write = writes.vehicle_inputs.entry(self.id.clone()).or_default();
+        if automatic {
+            write.automatic = Some(value);
+        } else {
+            write.handbrake = Some(value);
+        }
+        snapshot.writes_dirty.set(true);
+        Ok(())
+    }
+
+    /// The gear, including a shift staged this tick; 0 without an Engine.
+    fn gear(&self, lua: &Lua) -> mlua::Result<i64> {
+        let snapshot = current_callback(lua)?;
+        let staged = snapshot
+            .writes
+            .borrow()
+            .vehicle_inputs
+            .get(&self.id)
+            .and_then(|write| write.shift);
+        let physics = self.physics(&snapshot)?;
+        let Some(gearbox) = physics.vehicle_gearbox(&self.id) else {
+            return Ok(0);
+        };
+        Ok(i64::from(staged.unwrap_or(gearbox.gear)))
+    }
+
+    fn shift(&self, lua: &Lua, gear: mlua::Value) -> mlua::Result<()> {
+        let snapshot = current_callback(lua)?;
+        let top = self
+            .physics(&snapshot)?
+            .vehicle_gearbox(&self.id)
+            .map(|gearbox| gearbox.engine.top_gear())
+            .ok_or_else(|| mlua::Error::runtime("Vehicle has no Engine to shift"))?;
+        let wanted = match gear {
+            mlua::Value::Integer(gear) => Some(gear),
+            mlua::Value::Number(gear) if gear.fract() == 0.0 && gear.abs() < 1e9 => {
+                Some(gear as i64)
+            }
+            _ => None,
+        }
+        .filter(|gear| (-1..=i64::from(top)).contains(gear));
+        let Some(gear) = wanted else {
+            return Err(mlua::Error::runtime(format!(
+                "Vehicle gear must be a whole number from -1 to {top}"
+            )));
+        };
+        let mut writes = snapshot.writes.borrow_mut();
+        let write = writes.vehicle_inputs.entry(self.id.clone()).or_default();
+        write.shift = Some(gear as i32);
+        snapshot.writes_dirty.set(true);
+        Ok(())
+    }
 }
 
 impl UserData for VehicleHandle {
@@ -135,9 +227,28 @@ impl UserData for VehicleHandle {
                 .unwrap_or(0.0);
             Ok(speed)
         });
+        fields.add_field_method_get("rpm", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let physics = handle.physics(&snapshot)?;
+            Ok(physics
+                .vehicle_gearbox(&handle.id)
+                .map_or(0.0, |gearbox| gearbox.rpm))
+        });
+        fields.add_field_method_get("gear", |lua, handle| handle.gear(lua));
+        fields.add_field_method_get("handbrake", |lua, handle| handle.get_switch(lua, false));
+        fields.add_field_method_set("handbrake", |lua, handle, value: mlua::Value| {
+            handle.set_switch(lua, false, value)
+        });
+        fields.add_field_method_get("automatic", |lua, handle| handle.get_switch(lua, true));
+        fields.add_field_method_set("automatic", |lua, handle, value: mlua::Value| {
+            handle.set_switch(lua, true, value)
+        });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("shift", |lua, handle, gear: mlua::Value| {
+            handle.shift(lua, gear)
+        });
         methods.add_method("wheel", |lua, handle, index: i64| {
             let snapshot = current_callback(lua)?;
             let physics = handle.physics(&snapshot)?;

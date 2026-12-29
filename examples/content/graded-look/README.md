@@ -17,3 +17,8 @@ script [turn.lua](Assets/turn.lua) swings the camera from side to side;
 the pillars blur as it passes the middle of the hall and are sharp again
 as it stops at each end. Motion Blur is set to 1 under **Edit → Scene
 Display → Post-Processing**; the Scene view and a paused game stay sharp.
+
+Open [Moving](moving.scene.json) and enter Play to see an object blur
+under a still camera. The script [slide.lua](Assets/slide.lua) slides the
+block from side to side across the hall; it blurs as it passes the middle
+and is sharp again as it stops at each end, while the pillars stay sharp.

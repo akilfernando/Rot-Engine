@@ -2,7 +2,11 @@ use super::*;
 use rot_assets::visual_script::{compile, VisualScript};
 
 /// One focused 1280 × 800 frame of the editor with these events.
-fn frame(ctx: &egui::Context, editor: &mut Editor, events: Vec<egui::Event>) -> Option<Outcome> {
+pub(super) fn frame(
+    ctx: &egui::Context,
+    editor: &mut Editor,
+    events: Vec<egui::Event>,
+) -> Option<Outcome> {
     let mut outcome = None;
     let mut output = ctx.run_ui(
         egui::RawInput {
@@ -38,13 +42,13 @@ fn press(key_name: egui::Key) -> egui::Event {
 }
 
 /// The control recorded under `name` in the last frame.
-fn control(ctx: &egui::Context, name: &str) -> egui::Id {
+pub(super) fn control(ctx: &egui::Context, name: &str) -> egui::Id {
     ctx.data(|data| data.get_temp(egui::Id::unique("visual-script-test").with(name)))
         .unwrap_or_else(|| panic!("no control {name}"))
 }
 
 /// Click a control with the pointer, as the creator would.
-fn click(ctx: &egui::Context, editor: &mut Editor, name: &str) -> Option<Outcome> {
+pub(super) fn click(ctx: &egui::Context, editor: &mut Editor, name: &str) -> Option<Outcome> {
     // The dialog centers itself once it knows its size; it then stays put.
     let rect = |ctx: &egui::Context| {
         ctx.read_response(control(ctx, name))
@@ -86,7 +90,7 @@ fn click(ctx: &egui::Context, editor: &mut Editor, name: &str) -> Option<Outcome
 }
 
 /// Type into a field: focus it, replace its text, press Enter.
-fn type_into(ctx: &egui::Context, editor: &mut Editor, name: &str, text: &str) {
+pub(super) fn type_into(ctx: &egui::Context, editor: &mut Editor, name: &str, text: &str) {
     let id = control(ctx, name);
     ctx.memory_mut(|memory| memory.request_focus(id));
     frame(ctx, editor, Vec::new());
@@ -107,7 +111,7 @@ fn type_into(ctx: &egui::Context, editor: &mut Editor, name: &str, text: &str) {
     assert!(ctx.memory(|memory| memory.focused().is_none()));
 }
 
-fn draft(editor: &Editor) -> &VisualScript {
+pub(super) fn draft(editor: &Editor) -> &VisualScript {
     editor.draft.as_ref().unwrap()
 }
 
@@ -886,7 +890,7 @@ fn set_component_property_and_its_value_come_from_the_list_and_warn_when_the_obj
 }
 
 /// The actions of event `index` in the draft.
-fn event_actions(editor: &Editor, index: usize) -> &[Node] {
+pub(super) fn event_actions(editor: &Editor, index: usize) -> &[Node] {
     match draft(editor).events[index].arg("actions") {
         Some(Arg::Actions(actions)) => actions,
         _ => panic!("event {index} has actions"),
@@ -1102,3 +1106,98 @@ fn renaming_a_function_or_an_input_updates_its_uses_in_one_undo_step() {
 
 #[path = "component_visual_script_tests/viewport.rs"]
 mod viewport;
+
+/// The Set Component Property list reaches the fields added from the runtime
+/// field table: a Light's Enabled and a Slider's Value, each chosen as one
+/// Undo step, save as the file names them.
+#[test]
+fn set_component_property_reaches_a_light_enabled_and_a_slider_value_one_undo_step_each() {
+    let ctx = egui::Context::default();
+    let mut editor = Editor::open(
+        "panel".into(),
+        "Assets/Panel.vscript".into(),
+        Ok(r#"{ "events": [{ "on": "start", "actions": [] }] }"#.into()),
+    );
+    let undo = |ctx: &egui::Context, editor: &mut Editor| {
+        frame(ctx, editor, vec![key(egui::Key::Z, egui::Modifiers::CTRL)]);
+    };
+    let redo = |ctx: &egui::Context, editor: &mut Editor| {
+        frame(
+            ctx,
+            editor,
+            vec![key(
+                egui::Key::Z,
+                egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+            )],
+        );
+    };
+    let names = |editor: &Editor, index: usize| {
+        let action = &event_actions(editor, 0)[index];
+        (
+            action.arg("component").cloned(),
+            action.arg("field").cloned(),
+            action.arg("value").cloned(),
+        )
+    };
+    let name = |text: &str| Some(Arg::Name(text.into()));
+    frame(&ctx, &mut editor, Vec::new());
+    for _ in 0..2 {
+        click(&ctx, &mut editor, "events[0].actions+");
+        click(
+            &ctx,
+            &mut editor,
+            "events[0].actions+set_component_property",
+        );
+    }
+    // The Light's fields, in the catalog's order, include Enabled.
+    let first = "events[0].actions[0]";
+    click(&ctx, &mut editor, &format!("{first}.field"));
+    for field in ["color", "enabled", "intensity"] {
+        assert!(drawn(&ctx, &format!("{first}.field={field}")), "{field}");
+    }
+    click(&ctx, &mut editor, &format!("{first}.field=enabled"));
+    assert_eq!(
+        names(&editor, 0),
+        (
+            name("light"),
+            name("enabled"),
+            Some(Arg::Value(Expr::Bool(false)))
+        )
+    );
+    undo(&ctx, &mut editor);
+    assert_eq!(names(&editor, 0).1, name("intensity"), "one step back");
+    redo(&ctx, &mut editor);
+    assert_eq!(names(&editor, 0).1, name("enabled"));
+    // Choosing the Slider keeps a number and chooses its Value.
+    let second = "events[0].actions[1]";
+    click(&ctx, &mut editor, &format!("{second}.component"));
+    click(&ctx, &mut editor, &format!("{second}.component=ui_slider"));
+    assert_eq!(
+        names(&editor, 1),
+        (
+            name("ui_slider"),
+            name("value"),
+            Some(Arg::Value(Expr::Number(0.0)))
+        )
+    );
+    undo(&ctx, &mut editor);
+    assert_eq!(
+        (names(&editor, 1).0, names(&editor, 1).1),
+        (name("light"), name("intensity")),
+        "one step back"
+    );
+    redo(&ctx, &mut editor);
+    type_into(&ctx, &mut editor, &format!("{second}.value"), "0.5");
+    let Some(Outcome::Save(text)) = click(&ctx, &mut editor, "save") else {
+        panic!("the script compiles: {:?}", editor.checked);
+    };
+    for expected in [
+        r#"{ "do": "set_component_property", "component": "light", "field": "enabled", "value": false }"#,
+        r#"{ "do": "set_component_property", "component": "ui_slider", "field": "value", "value": 0.5 }"#,
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+    assert!(compile(&text)
+        .unwrap()
+        .contains("\"UiSlider\", \"set_value\", 0.5, "));
+}

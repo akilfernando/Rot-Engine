@@ -153,7 +153,8 @@ impl ComponentWorkspace {
             let file = self
                 .animation_clip_files
                 .get(id)
-                .or_else(|| self.timeline_files.get(id))?;
+                .or_else(|| self.timeline_files.get(id))
+                .or_else(|| self.physics_material_files.get(id))?;
             (&file.source, &file.hash)
         };
         Some(Asset {
@@ -163,7 +164,7 @@ impl ComponentWorkspace {
     }
 
     pub(in crate::scene_editor) fn selected_uses_asset(&self) -> Option<(String, String)> {
-        self.listed_uses_asset(self.asset_browser.selected.as_deref()?)
+        self.listed_uses_asset(self.asset_browser.single()?)
     }
 
     pub(in crate::scene_editor) fn listed_uses_asset(&self, id: &str) -> Option<(String, String)> {

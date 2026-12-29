@@ -339,6 +339,7 @@ fn run_verified(
             sound_durations,
             physics: Arc::new(manifest.physics),
             game_variables: manifest.game_variables.into(),
+            shader_values: manifest.shader_values.into(),
         },
         cancel,
     ))

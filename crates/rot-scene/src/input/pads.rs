@@ -523,5 +523,9 @@ pub(super) fn at_rest(value: &ActionValue) -> ActionValue {
         ActionValue::Axis2d { .. } => ActionValue::Axis2d { x: 0.0, y: 0.0 },
         ActionValue::Keys(_) => ActionValue::Keys(Default::default()),
         ActionValue::Pads(_) => ActionValue::Pads(Default::default()),
+        ActionValue::Commands { .. } => ActionValue::Commands { lines: Vec::new() },
+        ActionValue::Device { .. } => ActionValue::Device {
+            device: Default::default(),
+        },
     }
 }

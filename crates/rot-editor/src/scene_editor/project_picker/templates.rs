@@ -106,6 +106,7 @@ pub(in crate::scene_editor) fn add_game_camera(
             pitch: 0.35,
             distance: 7.0,
             vertical_fov_degrees: 60.0,
+            confine: None,
         }),
     )?;
     Ok(())

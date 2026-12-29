@@ -131,7 +131,7 @@ fn shape(field: &str) -> Value {
         "fog" => fog_schema(),
         "post_process" => post_process_schema(),
         "screen_color" => {
-            json!({"type":["string","null"],"maxLength":rot_scene::MAX_SCREEN_COLOR_BYTES,"description":"Scene WGSL source (8 KiB UTF-8 maximum), or null to clear."})
+            json!({"type":["string","null"],"maxLength":rot_scene::MAX_SCREEN_COLOR_BYTES,"description":"Scene WGSL source (8 KiB UTF-8 maximum), or null to clear: fn screen_color(rgb: vec3<f32>, uv: vec2<f32>[, time: f32]) -> vec3<f32> with only lets and one return. rgb is the tone-mapped pixel at uv (0..1, y down); time is seconds of game time (still in Edit unless Animate Materials is on). scene_color(uv) -> vec3<f32> returns the tone-mapped scene at another uv, held at the screen edge; at most 16 calls."})
         }
         "shadow_distance" => json!({"type":["number","null"],
             "minimum":rot_scene::SHADOW_DISTANCE_RANGE.start(),
@@ -552,6 +552,7 @@ mod tests {
         }
         for post in [
             json!({"anti_aliasing":"fxaa"}),
+            json!({"anti_aliasing":"taa"}),
             json!({"ssao":{"enabled":true,"radius":0.6,"intensity":1.2,"bias":0.03},"bloom":{"enabled":true,"threshold":1.0,"soft_knee":0.5,"intensity":0.2},"grading":{"tonemapper":"aces_fitted","saturation":1.1,"contrast":1.05,"temperature":0.1,"tint":0.0,"vignette":0.2},"anti_aliasing":"msaa4x"}),
             json!({"depth_of_field":{"enabled":true,"focus_distance":3.0,"focus_range":1.5,"blur":0.8},"auto_exposure":{"enabled":true,"min_stops":-3.0,"max_stops":1.0,"speed":4.0}}),
             json!({"auto_exposure":{"min_stops":1.5}}),
@@ -561,7 +562,7 @@ mod tests {
             assert!(valid("scene_display_set", &args), "{args}");
         }
         for bad_post in [
-            json!({"anti_aliasing":"taa"}),
+            json!({"anti_aliasing":"tsr"}),
             json!({"ssao":{"radius":0.01}}),
             json!({"bloom":{"intensity":3.0}}),
             json!({"grading":{"tonemapper":"unknown"}}),
@@ -583,6 +584,10 @@ mod tests {
         let advertised = list();
         let post = &advertised[0]["inputSchema"]["properties"]["post_process"]["anyOf"][0];
         let properties = &post["properties"];
+        assert_eq!(
+            properties["anti_aliasing"],
+            json!({"enum":["msaa4x","msaa2x","fxaa","taa","off"]})
+        );
         assert_eq!(
             properties["film_grain"]["properties"]["size"],
             json!({"type":"number","minimum":0.5,"maximum":4.0})

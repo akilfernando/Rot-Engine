@@ -1,0 +1,761 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "pieces",
+    "objects": [
+      {
+        "id": "pieces",
+        "name": "Crate Pieces",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "piece-1",
+        "name": "Piece 1",
+        "enabled": true,
+        "parent": "pieces",
+        "transform": {
+          "translation": [
+            0.2202153,
+            0.27015856,
+            0.26371455
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "piece-1-shape",
+            "enabled": false,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-de3665f6553fc92c7ed44d62fe5e9250786bfc607b49e5a86976ed84ac4b178b"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-1-outside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-2b240915e64850a6328b6f8f0098c4fd0726b89c237157267475d28a342f5e87"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-1-inside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-5d4fe7c4d8548dabff5ebc97cc14ae05e473959414d186eb61e0609164a67d93"
+            },
+            "tint": [
+              0.93,
+              0.78,
+              0.52,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-1-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh",
+              "convex": true
+            }
+          },
+          {
+            "id": "piece-1-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "mass": 0.5202944
+          }
+        ]
+      },
+      {
+        "id": "piece-2",
+        "name": "Piece 2",
+        "enabled": true,
+        "parent": "pieces",
+        "transform": {
+          "translation": [
+            -0.20842847,
+            -0.28407666,
+            0.24892752
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "piece-2-shape",
+            "enabled": false,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-e46eec7b6017173bc7cde9d086daf9b0e5d46c5861f685484b17a97324a6cc62"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-2-outside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-3fe8e8eb3d7dc9c114144f6451eecdb17cf7e37254252e098e988c1824fcfd28"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-2-inside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-cf9c9d4f0e7e389a08561f09140cc599789157d67f125f40638a6505c79ce7ea"
+            },
+            "tint": [
+              0.93,
+              0.78,
+              0.52,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-2-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh",
+              "convex": true
+            }
+          },
+          {
+            "id": "piece-2-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "mass": 0.5460317
+          }
+        ]
+      },
+      {
+        "id": "piece-3",
+        "name": "Piece 3",
+        "enabled": true,
+        "parent": "pieces",
+        "transform": {
+          "translation": [
+            0.28049344,
+            -0.19012557,
+            -0.29098004
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "piece-3-shape",
+            "enabled": false,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-d7954f773931d3dfdb36a016ecca3ec015c210ad358df264a03e6705d2bd4cf0"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-3-outside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a870a5e5ecee8240da051b0684bc7bb5286cc558e2b2d1baaf6bf67d292acf79"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-3-inside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-3fb44d3321e722cfa330767ec0e07c307009322175c025376ebd85a224726f34"
+            },
+            "tint": [
+              0.93,
+              0.78,
+              0.52,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-3-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh",
+              "convex": true
+            }
+          },
+          {
+            "id": "piece-3-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "mass": 0.5010075
+          }
+        ]
+      },
+      {
+        "id": "piece-4",
+        "name": "Piece 4",
+        "enabled": true,
+        "parent": "pieces",
+        "transform": {
+          "translation": [
+            0.29529294,
+            -0.23989071,
+            0.21275347
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "piece-4-shape",
+            "enabled": false,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-28a01c98204172c3b8842e91965ed2f17446313db2554f8f6780e5c98b1ed5bf"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-4-outside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-d3f4bc4ad61fdad6e423a00e8faf336690a2771e07461ac0efa0348d478e992e"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-4-inside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-63e9d51b70d5559da49e2160b7adf4b0cd24c590fd59a1ee8575b3d55bca539b"
+            },
+            "tint": [
+              0.93,
+              0.78,
+              0.52,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-4-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh",
+              "convex": true
+            }
+          },
+          {
+            "id": "piece-4-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "mass": 0.5011919
+          }
+        ]
+      },
+      {
+        "id": "piece-5",
+        "name": "Piece 5",
+        "enabled": true,
+        "parent": "pieces",
+        "transform": {
+          "translation": [
+            -0.051528182,
+            -0.0357457,
+            -0.10641052
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "piece-5-shape",
+            "enabled": false,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-d1161d3710f66d374a9c7fb74020bdfa1448c7f29e9eabbaec885a6eb45d405d"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-5-outside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-0cb3cf59d7c2e1a156023ec0be4d42eb17ef6bd5b8cdf0c0b99a88a4db4685ec"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-5-inside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-06785313f42634cf055fac0507dac1427f12163eb2f5ff33ac57280428e4effe"
+            },
+            "tint": [
+              0.93,
+              0.78,
+              0.52,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-5-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh",
+              "convex": true
+            }
+          },
+          {
+            "id": "piece-5-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "mass": 0.3539444
+          }
+        ]
+      },
+      {
+        "id": "piece-6",
+        "name": "Piece 6",
+        "enabled": true,
+        "parent": "pieces",
+        "transform": {
+          "translation": [
+            -0.3058703,
+            0.25024423,
+            0.19949476
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "piece-6-shape",
+            "enabled": false,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-07ef326897b3ba098a2109a2243dbee58661d48c5378d16b967d058a06675607"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-6-outside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-76b5842eb448a8b40f7f6aef3cb9e5d374f5d09765839a6acadae1c7513178e5"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-6-inside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-c06327cbffca7091b75f108527d9e23d34a6c35f0a87233820460549d1d97370"
+            },
+            "tint": [
+              0.93,
+              0.78,
+              0.52,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-6-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh",
+              "convex": true
+            }
+          },
+          {
+            "id": "piece-6-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "mass": 0.52531284
+          }
+        ]
+      },
+      {
+        "id": "piece-7",
+        "name": "Piece 7",
+        "enabled": true,
+        "parent": "pieces",
+        "transform": {
+          "translation": [
+            0.1176963,
+            0.33386883,
+            -0.2694641
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "piece-7-shape",
+            "enabled": false,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-6f8ea6e96b1688e97c7f720c4883b5f947c54da31c13fdc0bd50281a79f2f99e"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-7-outside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-38acb371772f8d8b139f7ab0f192fa6910976f8a316e857695d60bb9fb2d97e9"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-7-inside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-3ef471bbd54c7edfa65adb8cf27039400384d84dca81eb36423be8d96fecc788"
+            },
+            "tint": [
+              0.93,
+              0.78,
+              0.52,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-7-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh",
+              "convex": true
+            }
+          },
+          {
+            "id": "piece-7-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "mass": 0.51574016
+          }
+        ]
+      },
+      {
+        "id": "piece-8",
+        "name": "Piece 8",
+        "enabled": true,
+        "parent": "pieces",
+        "transform": {
+          "translation": [
+            -0.31889713,
+            -0.11362196,
+            -0.30222908
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "piece-8-shape",
+            "enabled": false,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-7aa9d7fbe3b365cd9db47e036d1a47a8102d46c5369778905226459fb6993b44"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-8-outside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-23a2248772c52db23d8e94bb2e0b4f8ffb0b0d244ad4218e1f2c20056a841979"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.28,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-8-inside",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-5833f8e86158ed4a4868d56387be146a52f42f6d61a4492c6207dd15d31077ed"
+            },
+            "tint": [
+              0.93,
+              0.78,
+              0.52,
+              1.0
+            ]
+          },
+          {
+            "id": "piece-8-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh",
+              "convex": true
+            }
+          },
+          {
+            "id": "piece-8-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "mass": 0.5364771
+          }
+        ]
+      }
+    ]
+  }
+}

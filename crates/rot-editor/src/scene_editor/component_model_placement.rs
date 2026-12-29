@@ -92,9 +92,11 @@ impl ComponentWorkspace {
                 .unwrap_or(asset)
         });
         let mut objects = Vec::with_capacity(model.nodes.len() + 1);
+        // A model's own first clip, else its first retargeted copy.
         let animation = model
-            .clips
-            .values()
+            .own_clips()
+            .chain(model.clips.iter())
+            .map(|(_, clip)| clip)
             .next()
             .map(|clip| {
                 if store.clip(&clip.id).is_none() {
@@ -173,6 +175,7 @@ impl ComponentWorkspace {
                         lod_levels: crate::scene_editor::component_lod::model_lod_levels(
                             &node.lod_mesh_ids,
                         ),
+                        cross_fade: false,
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -252,6 +255,7 @@ impl ComponentWorkspace {
                         color,
                         intensity,
                         kind,
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 });
             }
@@ -291,6 +295,7 @@ impl ComponentWorkspace {
                         priority: 0,
                         output: None,
                         post_processing: Default::default(),
+                        hidden_layers: 0,
                     },
                 });
             }
@@ -536,7 +541,8 @@ mod tests {
                     inner_degrees: 0.,
                     outer_degrees: 45.,
                     shadow: Default::default(),
-                }
+                },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             }
         );
         assert_eq!(
@@ -590,7 +596,8 @@ mod tests {
                     inner_degrees: 0.,
                     outer_degrees: 45.,
                     shadow: Default::default(),
-                }
+                },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             }
         );
         workspace.session.undo(3).unwrap();

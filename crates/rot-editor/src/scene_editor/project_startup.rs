@@ -7,15 +7,22 @@ use rot_scene::game_variables::GameVariable;
 use rot_scene::input::{ActionMap, InputSettings};
 use rot_scene::localization::{StringTable, MAX_FILE_BYTES, STRINGS_FILE};
 use rot_scene::physics_settings::{PhysicsSettings, LAYER_COUNT};
+use rot_scene::shader_values::ShaderValue;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
+mod check_scenes;
+pub(crate) mod configurations;
 mod game_identity;
+pub(crate) mod language_assets;
+mod output_folder;
 pub(super) use game_identity::{new_project_settings, GameIdentity};
 #[cfg(windows)]
 mod windows_scene;
+pub(super) use check_scenes::SceneStamp;
+use configurations::{Configuration, Configurations};
 
 #[cfg(any(target_os = "linux", windows))]
 pub(super) struct SavedSceneReadPin {
@@ -71,6 +78,9 @@ struct Settings {
     physics_generation_high_water: [u32; LAYER_COUNT],
     #[serde(default, skip_serializing_if = "BuildPreferences::is_default")]
     build: BuildPreferences,
+    /// Build configurations besides Default, absent when there are none.
+    #[serde(default, skip_serializing_if = "Configurations::is_default")]
+    configurations: Configurations,
     /// Game Variables, absent when there are none.
     #[serde(
         default,
@@ -78,6 +88,13 @@ struct Settings {
         deserialize_with = "rot_scene::game_variables::deserialize_checked"
     )]
     variables: Vec<GameVariable>,
+    /// Shader Values, absent when there are none.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "rot_scene::shader_values::deserialize_checked"
+    )]
+    shader_values: Vec<ShaderValue>,
     /// The project's Input Actions, used by every scene. Absent when there
     /// are none.
     #[serde(
@@ -142,19 +159,7 @@ impl Settings {
                 .chain(self.startup_transition.map(|route| route.target_scene))
                 .collect(),
         };
-        if scenes.len() > MAX_BUILD_SCENES {
-            return Err("Scenes in Build can contain at most 4096 scenes.".into());
-        }
-        let mut files = std::collections::HashSet::new();
-        let mut ids = std::collections::HashSet::new();
-        for scene in &scenes {
-            validate_filename(&scene.file)?;
-            rot_scene::validate_id(&scene.scene_id).map_err(error)?;
-            if !files.insert(&scene.file) || !ids.insert(&scene.scene_id) {
-                return Err("Scenes in Build must have unique files and scene IDs.".into());
-            }
-        }
-        Ok(scenes)
+        checked_scenes(scenes)
     }
 
     fn physics_generation_high_water(&self) -> [u32; LAYER_COUNT] {
@@ -170,6 +175,22 @@ impl Settings {
         self.physics = physics;
         self.physics_generation_high_water = self.physics_generation_high_water();
     }
+}
+
+fn checked_scenes(scenes: Vec<Startup>) -> Result<Vec<Startup>, String> {
+    if scenes.len() > MAX_BUILD_SCENES {
+        return Err("Scenes in Build can contain at most 4096 scenes.".into());
+    }
+    let mut files = std::collections::HashSet::new();
+    let mut ids = std::collections::HashSet::new();
+    for scene in &scenes {
+        validate_filename(&scene.file)?;
+        rot_scene::validate_id(&scene.scene_id).map_err(error)?;
+        if !files.insert(&scene.file) || !ids.insert(&scene.scene_id) {
+            return Err("Scenes in Build must have unique files and scene IDs.".into());
+        }
+    }
+    Ok(scenes)
 }
 
 fn present_startup<'de, D: serde::Deserializer<'de>>(
@@ -511,6 +532,17 @@ impl ProjectDirectory {
         })
     }
 
+    /// Preserve the existing check for project-local Play saves. Assigning
+    /// or forking the export identity must not flag these files as edited.
+    pub(crate) fn play_save_rule_name(&self) -> String {
+        let folder = self
+            .root
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        rot_support::save_data::game_directory_name(&folder)
+    }
+
     pub(crate) fn play_save_store(&self) -> Result<rot_support::save_data::SaveStore, String> {
         self.verify()?;
         rot_support::save_data::SaveStore::for_editor(&self.root).map_err(error)
@@ -726,6 +758,14 @@ impl ProjectDirectory {
             validate_filename(&scene.file)?;
             names.push(scene.file);
         }
+        if include_build {
+            for file in settings.configurations.scene_files() {
+                validate_filename(file)?;
+                if !names.iter().any(|name| name == file) {
+                    names.push(file.to_owned());
+                }
+            }
+        }
         Ok(names)
     }
 
@@ -772,7 +812,7 @@ impl ProjectDirectory {
 
     /// Load one listed saved scene on the caller's worker thread.
     pub(crate) fn load_play_scene(&self, filename: &str) -> Result<ComponentScene, String> {
-        let observed = self.observe()?;
+        let observed = self.observe_chosen()?;
         let scenes = observed.play_scene_list()?;
         let (_, scene_id) = scenes
             .iter()
@@ -844,39 +884,6 @@ impl ProjectDirectory {
 
     pub(crate) fn observe(&self) -> Result<Observation, String> {
         Observation::read_expected(&self.root, Some(&self.identity))
-    }
-
-    pub(super) fn read_strings(&self) -> Result<Option<StringsFile>, String> {
-        Observation::rooted(&self.root, Some(&self.identity))?.string_table()
-    }
-
-    pub(super) fn replace_strings(&self, edit: &ProjectStringsEdit) -> Result<(), String> {
-        let observed = Observation::rooted(&self.root, Some(&self.identity))?;
-        observed.with_project_lock(|| {
-            let before = edit.before.as_deref();
-            let current = observed.read_strings_file()?;
-            if current.as_ref().map(|file| file.bytes.as_slice()) != before {
-                return Err(STRINGS_CHANGED.into());
-            }
-            let verify = || {
-                observed.verify_root()?;
-                if observed.read_strings_file()? != current {
-                    return Err(STRINGS_CHANGED.into());
-                }
-                Ok(())
-            };
-            match edit.after.as_deref() {
-                after if after == before => Ok(()),
-                Some(bytes) => {
-                    StringTable::parse_bytes(bytes)?;
-                    observed.publish_sibling(STRINGS_FILE, before.is_some(), bytes, verify)
-                }
-                None => {
-                    verify()?;
-                    observed.remove_sibling(STRINGS_FILE)
-                }
-            }
-        })
     }
 
     pub(super) fn validated(&self) -> Result<Observation, String> {
@@ -1060,6 +1067,8 @@ pub(crate) struct Observation {
     transition: Option<(StartupTransition, Result<Stamp, String>)>,
     transition_error: Option<String>,
     buttons: Vec<(String, String)>,
+    /// The build configuration looked through; `None` is Default.
+    configuration: Option<Configuration>,
 }
 
 fn error(error: impl std::fmt::Display) -> String {
@@ -1198,23 +1207,11 @@ impl Observation {
         &self.root
     }
 
-    /// The bytes of the project's `strings.csv` and the table they parse to,
-    /// or `None` when the project has no such file. A malformed file is an
-    /// error that names the line.
-    pub(crate) fn string_table(&self) -> Result<Option<StringsFile>, String> {
-        let result = self
-            .read_strings_file()?
-            .map(|file| {
-                let table = StringTable::parse_bytes(&file.bytes)?;
-                Ok((file.bytes.into(), table.into()))
-            })
-            .transpose();
-        self.verify_root()?;
-        result
-    }
-
     pub(crate) fn play_scene_list(&self) -> Result<Vec<(String, String)>, String> {
-        let scenes = self.settings_value()?.into_play_scenes()?;
+        let scenes = match self.configuration() {
+            Some(one) => one.scenes()?,
+            None => self.settings_value()?.into_play_scenes()?,
+        };
         self.verify_settings()?;
         Ok(scenes
             .into_iter()
@@ -1336,6 +1333,7 @@ impl Observation {
             transition: None,
             transition_error: None,
             buttons: Vec::new(),
+            configuration: None,
         })
     }
 
@@ -1367,22 +1365,6 @@ impl Observation {
             CHANGED,
             "Project settings exceed the 8 MiB size limit.",
         )
-    }
-
-    fn read_strings_file(&self) -> Result<Option<ObservedFile>, String> {
-        self.read_sibling(
-            STRINGS_FILE,
-            MAX_FILE_BYTES as u64,
-            STRINGS_CHANGED,
-            "strings.csv exceeds the 4 MiB size limit.",
-        )
-        .map_err(|failure| {
-            if failure == STRINGS_CHANGED {
-                failure
-            } else {
-                format!("Could not read {STRINGS_FILE}: {failure}")
-            }
-        })
     }
 
     fn read_sibling(
@@ -1622,8 +1604,11 @@ impl Observation {
     pub(super) fn explicit_build_scenes(
         &self,
     ) -> Result<Option<Vec<(String, ComponentSession)>>, String> {
-        let settings = self.settings_value()?;
-        let Some(scenes) = settings.scenes_in_build else {
+        let listed = match self.configuration() {
+            Some(one) => Some(one.scenes()?),
+            None => self.settings_value()?.scenes_in_build,
+        };
+        let Some(scenes) = listed else {
             return Ok(None);
         };
         if scenes.is_empty() {
@@ -1635,8 +1620,10 @@ impl Observation {
         let mut result = Vec::new();
         for scene in scenes {
             validate_filename(&scene.file)?;
-            let expected = self.child_stamp(&scene.file)?;
-            let session = self.load_saved(&scene, &expected)?;
+            let session = self
+                .child_stamp(&scene.file)
+                .and_then(|expected| self.load_saved(&scene, &expected))
+                .map_err(|reason| self.scene_error(&scene.file, reason))?;
             result.push((scene.file, session));
         }
         self.verify_settings()?;
@@ -1645,11 +1632,13 @@ impl Observation {
 
     /// The project's scene files a build leaves out, sorted by name. Scenes
     /// in Build, the Startup Scene, its Start Transition target and `built`
-    /// are in the build. A folder that cannot be listed reports none.
+    /// are in the build, and a scene another configuration builds was left out
+    /// on purpose. A folder that cannot be listed reports none.
     pub(super) fn scenes_left_out(&self, built: Option<&str>) -> Vec<String> {
         let mut included: std::collections::BTreeSet<String> =
             built.into_iter().map(str::to_owned).collect();
         if let Ok(settings) = self.settings_value() {
+            included.extend(settings.configurations.scene_files().map(str::to_owned));
             included.extend(
                 settings
                     .scenes_in_build
@@ -1701,7 +1690,8 @@ impl Observation {
         let mut expected = self.settings_value()?;
         let observed_generations = expected.physics_generation_high_water();
         expected.physics = physics.clone();
-        let current = Self::read_expected(&self.root, Some(&self.identity))?;
+        let current = Self::read_expected(&self.root, Some(&self.identity))?
+            .with_configuration(self.configuration.clone());
         current.with_lock(|| {
             let current_settings = current.settings_value()?;
             // Coalesced Undo can restore an earlier visible profile after
@@ -2168,6 +2158,34 @@ impl Observation {
         })
     }
 
+    /// The project's Shader Values, checked.
+    pub(crate) fn shader_values(&self) -> Result<Vec<ShaderValue>, String> {
+        let values = self.settings_value()?.shader_values;
+        rot_scene::shader_values::validate(&values)?;
+        Ok(values)
+    }
+
+    /// Replace the whole Shader Values list if it is still `expected`.
+    pub(super) fn replace_shader_values(
+        &self,
+        expected: &[ShaderValue],
+        values: Vec<ShaderValue>,
+    ) -> Result<(), String> {
+        rot_scene::shader_values::validate(&values)?;
+        self.with_lock(|| {
+            self.verify_settings()?;
+            let mut settings = self.settings_value()?;
+            if settings.shader_values != expected {
+                return Err(CHANGED.into());
+            }
+            if settings.shader_values == values {
+                return Ok(());
+            }
+            settings.shader_values = values;
+            self.publish_settings(&settings)
+        })
+    }
+
     /// The project's Input Actions, checked.
     pub(crate) fn input_actions(&self) -> Result<ActionMap, String> {
         let actions = self.settings_value()?.actions;
@@ -2219,6 +2237,7 @@ impl Observation {
             return Err(crate::strings::Text::PhysicsScanLimit.plain().into());
         }
         scenes.extend(build.into_iter().map(|entry| entry.file));
+        scenes.extend(settings.configurations.scene_files().map(str::to_owned));
         scenes.extend(settings.startup_scene.map(|entry| entry.file));
         scenes.extend(
             settings
@@ -2395,7 +2414,10 @@ impl Observation {
     }
 
     pub(super) fn build_preferences(&self) -> Result<BuildPreferences, String> {
-        Ok(self.settings_value()?.build)
+        Ok(match self.configuration() {
+            Some(one) => one.preferences(),
+            None => self.settings_value()?.build,
+        })
     }
 
     /// Remember the Build dialog's choices, keeping every other setting.
@@ -2453,7 +2475,9 @@ impl Observation {
             || !settings.physics.is_default()
             || !no_physics_generations(&settings.physics_generation_high_water)
             || !settings.build.is_default()
+            || !settings.configurations.is_default()
             || !settings.variables.is_empty()
+            || !settings.shader_values.is_empty()
             || !settings.actions.is_empty()
         {
             let bytes = serde_json::to_vec(settings).map_err(error)?;
@@ -2550,7 +2574,7 @@ impl Observation {
 
 #[cfg(any(unix, windows))]
 pub(super) fn player_context(player: &PlayerWindow, scene_id: &str) -> serde_json::Value {
-    serde_json::json!({
+    let mut context = serde_json::json!({
         "status": "ready",
         "title": player.effective_title(scene_id),
         "title_source": if player.title.is_some() { "project_settings" } else { "default" },
@@ -2562,7 +2586,14 @@ pub(super) fn player_context(player: &PlayerWindow, scene_id: &str) -> serde_jso
         "icon": player.icon,
         "quality": player.effective_quality(),
         "render_scale": player.resolved_quality().render_scale,
-    })
+    });
+    if let Some(size) = player.pixel_size {
+        context["pixel_size"] = serde_json::json!(size);
+    }
+    if !player.saves.is_default() {
+        context["saves"] = serde_json::json!(player.saves);
+    }
+    context
 }
 
 #[cfg(any(unix, windows))]
@@ -2979,6 +3010,7 @@ mod tests {
         assert_eq!(first.input_settings().unwrap(), default);
         let setting = InputSettings {
             gamepad_dead_zone: 0.41,
+            ..InputSettings::default()
         };
         first.replace_input_settings(default, setting).unwrap();
         assert!(

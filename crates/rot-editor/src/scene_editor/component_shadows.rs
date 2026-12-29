@@ -1,5 +1,5 @@
 //! Inspector controls for a Mesh Renderer's shadow casting and Static flag,
-//! and for shadow softness.
+//! for shadow softness and for a Light's Affects Layers.
 use super::combo_focus::ComboFocus;
 use super::component_field;
 use crate::{strings::Text, ui_kit};
@@ -50,26 +50,26 @@ pub(super) fn cast_shadows_field(ui: &mut egui::Ui, mode: &mut CastShadows) -> b
 
 /// The Mesh Renderer's **Static** checkbox.
 pub(super) fn static_field(ui: &mut egui::Ui, is_static: &mut bool) -> bool {
-    let before = *is_static;
-    ui_kit::property_row_with_label(ui, Text::MeshStatic.plain(), |ui, label| {
-        let response = ui.checkbox(is_static, "").labelled_by(label);
+    tick_field(ui, is_static, Text::MeshStatic, Text::MeshStaticHint)
+}
+
+/// A property row with one checkbox.
+pub(super) fn tick_field(ui: &mut egui::Ui, value: &mut bool, text: Text, hint: Text) -> bool {
+    let before = *value;
+    ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+        let response = ui.checkbox(value, "").labelled_by(label);
         #[cfg(test)]
-        component_field::remember_test_field(ui, Text::MeshStatic, response.id);
-        let (enabled, selected) = (response.enabled(), *is_static);
+        component_field::remember_test_field(ui, text, response.id);
+        let (enabled, selected) = (response.enabled(), *value);
         response.widget_info(|| {
-            egui::WidgetInfo::selected(
-                egui::Role::CheckBox,
-                enabled,
-                selected,
-                Text::MeshStatic.plain(),
-            )
+            egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, selected, text.plain())
         });
-        response.on_hover_text(Text::MeshStaticHint.plain());
+        response.on_hover_text(hint.plain());
     });
-    if before != *is_static {
-        component_field::note(ui, Text::MeshStatic);
+    if before != *value {
+        component_field::note(ui, text);
     }
-    before != *is_static
+    before != *value
 }
 
 /// A light's shadow **Softness**, from 0 (sharp) to 1.
@@ -81,6 +81,92 @@ pub(super) fn softness_field(ui: &mut egui::Ui, softness: &mut f32) -> bool {
             .on_hover_text(Text::ShadowSoftnessHint.plain());
     });
     before != *softness
+}
+
+#[cfg(test)]
+fn affects_tick_id(layer: u8) -> egui::Id {
+    egui::Id::unique("light-affects-tick").with(layer)
+}
+
+/// The id of a layer's Affects Layers tick in the last frame, for tests.
+#[cfg(test)]
+pub(super) fn affects_tick(ctx: &egui::Context, layer: u8) -> Option<egui::Id> {
+    ctx.data(|data| data.get_temp(affects_tick_id(layer)))
+}
+
+/// A Light's **Affects Layers**: one tick for each named project layer,
+/// ticked while the light reaches its objects, as Culling Layers are on a
+/// Camera. Unnamed layers stay lit, so a layer added later is ticked.
+pub(super) fn affects_layers_field(
+    ui: &mut egui::Ui,
+    affects: &mut u32,
+    settings: &rot_scene::physics_settings::PhysicsSettings,
+) -> bool {
+    let before = *affects;
+    let text = Text::LightAffectsLayers;
+    ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+        ui.vertical(|ui| {
+            for layer in 0..rot_scene::physics_settings::LAYER_COUNT as u8 {
+                let Some(name) = settings.name(layer) else {
+                    continue;
+                };
+                let bit = 1u32 << layer;
+                let mut lit = *affects & bit != 0;
+                let tick = ui
+                    .push_id(("light-affects", layer), |ui| ui.checkbox(&mut lit, name))
+                    .inner
+                    .labelled_by(label)
+                    .on_hover_text(Text::LightAffectsLayersHint.plain());
+                #[cfg(test)]
+                ui.data_mut(|data| data.insert_temp(affects_tick_id(layer), tick.id));
+                if tick.changed() {
+                    *affects ^= bit;
+                }
+            }
+        });
+    });
+    if *affects != before {
+        component_field::note(ui, text);
+    }
+    *affects != before
+}
+
+/// A Light's Affects Layers, when an AI app replaces the light without
+/// naming them: kept, as a Camera's Culling Layers are.
+pub(super) fn light_layers_to_keep(
+    object: &rot_scene::component_scene::ObjectNode,
+    fields: &serde_json::Value,
+) -> Option<(String, u32)> {
+    if fields.get("affects_layers").is_some() || fields["type"] != "light" {
+        return None;
+    }
+    let id = fields["id"].as_str()?;
+    object
+        .components
+        .iter()
+        .find_map(|component| match &component.kind {
+            rot_scene::component_scene::Component::Light { affects_layers, .. }
+                if component.id == id =>
+            {
+                Some((id.to_owned(), *affects_layers))
+            }
+            _ => None,
+        })
+}
+
+pub(super) fn keep_light_layers(
+    object: &mut rot_scene::component_scene::ObjectNode,
+    (id, kept): (String, u32),
+) {
+    for component in &mut object.components {
+        if let rot_scene::component_scene::Component::Light { affects_layers, .. } =
+            &mut component.kind
+        {
+            if component.id == id {
+                *affects_layers = kept;
+            }
+        }
+    }
 }
 
 /// The Shadow Distance a cleared Automatic box starts from, in metres.
@@ -144,12 +230,13 @@ pub(super) fn edit_shadow_distance(ui: &mut egui::Ui, draft: &mut ShadowDistance
 }
 
 /// What a Mesh Renderer replaced through MCP keeps, as it keeps its LODs:
-/// its Cast Shadows when `cast_shadows` is omitted and its Static flag when
-/// `static` is omitted.
+/// its Cast Shadows when `cast_shadows` is omitted, its Static flag when
+/// `static` is and its Cross-Fade when `cross_fade` is.
 pub(super) struct KeptRenderer {
     id: String,
     cast_shadows: Option<CastShadows>,
     is_static: Option<bool>,
+    cross_fade: Option<bool>,
 }
 
 pub(super) fn renderer_to_keep(
@@ -161,7 +248,8 @@ pub(super) fn renderer_to_keep(
     }
     let keep_casting = fields.get("cast_shadows").is_none();
     let keep_static = fields.get("static").is_none();
-    if !keep_casting && !keep_static {
+    let keep_fade = fields.get("cross_fade").is_none();
+    if !keep_casting && !keep_static && !keep_fade {
         return None;
     }
     let id = fields["id"].as_str()?;
@@ -172,11 +260,13 @@ pub(super) fn renderer_to_keep(
             rot_scene::component_scene::Component::MeshRenderer {
                 cast_shadows,
                 is_static,
+                cross_fade,
                 ..
             } if component.id == id => Some(KeptRenderer {
                 id: id.to_owned(),
                 cast_shadows: keep_casting.then_some(*cast_shadows),
                 is_static: keep_static.then_some(*is_static),
+                cross_fade: keep_fade.then_some(*cross_fade),
             }),
             _ => None,
         })
@@ -190,6 +280,7 @@ pub(super) fn keep_renderer(
         if let rot_scene::component_scene::Component::MeshRenderer {
             cast_shadows,
             is_static,
+            cross_fade,
             ..
         } = &mut component.kind
         {
@@ -199,6 +290,9 @@ pub(super) fn keep_renderer(
                 }
                 if let Some(value) = kept.is_static {
                     *is_static = value;
+                }
+                if let Some(value) = kept.cross_fade {
+                    *cross_fade = value;
                 }
             }
         }

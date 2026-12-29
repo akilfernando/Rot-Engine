@@ -256,10 +256,15 @@ fn a_hidden_field_s_prefab_override_still_lists_under_overrides() {
                 .into(),
                 tag_override: None,
                 layer_override: None,
+                field_overrides: Default::default(),
+                added_components: Default::default(),
+                removed_components: Default::default(),
             };
             scene.prefabs.insert(
                 owner,
                 rot_scene::component_scene::PrefabInstance {
+                    added_objects: Default::default(),
+                    removed_objects: Default::default(),
                     asset: "walker".into(),
                     source_hash: "0".repeat(64),
                     source_root: "root".into(),

@@ -10,7 +10,9 @@ pub const MAX_TIMELINE_KEYS: usize = 256;
 pub const MAX_TIMELINE_EVENTS: usize = 64;
 pub const MAX_TIMELINE_EVENT_NAME: usize = 128;
 pub const MAX_TIMELINE_EVENT_TEXT: usize = 128;
-/// Most activations, audio entries, camera cuts or animations in each list.
+/// Most entries in each list other than tracks and events: activations,
+/// audio entries, camera cuts, animations, clips, fades, effects and
+/// Timelines.
 pub const MAX_TIMELINE_ENTRIES: usize = 64;
 
 /// How a key's value turns into the next key's.
@@ -20,21 +22,147 @@ pub enum TimelineEase {
     /// A steady change.
     #[default]
     Linear,
-    /// Starts and ends gently.
+    /// Starts and ends gently (3t² − 2t³).
     Smooth,
+    /// Starts slowly and speeds up (t²), as a script curve's.
+    EaseIn,
+    /// Starts fast and slows down (t(2 − t)), as a script curve's.
+    EaseOut,
+    /// Follows the key's `curve` handles.
+    Curve,
     /// Holds, then jumps at the next key.
     Step,
 }
 
-impl TimelineEase {
-    pub const ALL: [Self; 3] = [Self::Linear, Self::Smooth, Self::Step];
+/// The two handles of a cubic Bézier from (0, 0) to (1, 1), as in CSS:
+/// `[x1, y1, x2, y2]`. Each `x` is time and stays in 0..=1; each `y` is
+/// value and may run from -1 to 2 to overshoot or anticipate.
+pub type CurveHandles = [f32; 4];
 
-    /// Where a fraction of the way through the stretch lands.
+/// The value range a curve handle may reach.
+pub const CURVE_HANDLE_Y: std::ops::RangeInclusive<f32> = -1.0..=2.0;
+
+/// Bisection steps when solving a curve's time; enough for f32.
+const CURVE_STEPS: usize = 32;
+
+impl TimelineEase {
+    pub const ALL: [Self; 6] = [
+        Self::Linear,
+        Self::Smooth,
+        Self::EaseIn,
+        Self::EaseOut,
+        Self::Curve,
+        Self::Step,
+    ];
+
+    /// Where a fraction of the way through the stretch lands. A curve
+    /// without handles runs steadily; keys use [`Self::shape_with`].
     pub fn shape(self, fraction: f32) -> f32 {
+        self.shape_with(None, fraction)
+    }
+
+    /// Where a fraction of the way through the stretch lands, given the
+    /// key's curve handles. Every sampler of keys goes through this.
+    pub fn shape_with(self, handles: Option<CurveHandles>, fraction: f32) -> f32 {
         match self {
             Self::Linear => fraction,
             Self::Smooth => fraction * fraction * (3.0 - 2.0 * fraction),
+            Self::EaseIn => fraction * fraction,
+            Self::EaseOut => fraction * (2.0 - fraction),
+            Self::Curve => handles.map_or(fraction, |handles| curve_shape(handles, fraction)),
             Self::Step => 0.0,
+        }
+    }
+
+    /// Handles that draw this ease, so switching a key to `Curve` keeps its
+    /// motion. Step has no such curve and starts as Ease In Out.
+    pub fn as_curve(self) -> CurveHandles {
+        match self {
+            Self::Linear => [THIRD, THIRD, TWO_THIRDS, TWO_THIRDS],
+            Self::EaseIn => CurvePreset::EaseIn.handles(),
+            Self::EaseOut => CurvePreset::EaseOut.handles(),
+            Self::Smooth | Self::Curve | Self::Step => CurvePreset::EaseInOut.handles(),
+        }
+    }
+}
+
+const THIRD: f32 = 1.0 / 3.0;
+const TWO_THIRDS: f32 = 2.0 / 3.0;
+
+/// One Bézier coordinate at parameter `s` for handle coordinates `a` and
+/// `b`, using only adds and multiplies so every platform gives the same bits.
+pub fn bezier(a: f32, b: f32, s: f32) -> f32 {
+    let r = 1.0 - s;
+    3.0 * r * r * s * a + 3.0 * r * s * s * b + s * s * s
+}
+
+/// The curve's value at a fraction of its time. A fixed number of bisection
+/// steps finds the parameter whose time is `fraction`, then reads the value
+/// there. Time rises with the parameter because both `x` handles are in 0..=1.
+pub fn curve_shape(handles: CurveHandles, fraction: f32) -> f32 {
+    let [x1, y1, x2, y2] = handles;
+    if fraction <= 0.0 {
+        return 0.0;
+    }
+    if fraction >= 1.0 {
+        return 1.0;
+    }
+    let (mut low, mut high) = (0.0_f32, 1.0_f32);
+    for _ in 0..CURVE_STEPS {
+        let middle = (low + high) * 0.5;
+        if bezier(x1, x2, middle) < fraction {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    bezier(y1, y2, (low + high) * 0.5)
+}
+
+/// Why a key's ease and handles are refused, or `None` when they are fine.
+pub fn curve_problem(ease: TimelineEase, handles: Option<&CurveHandles>) -> Option<&'static str> {
+    match (ease, handles) {
+        (TimelineEase::Curve, None) => Some("has ease curve without curve [x1, y1, x2, y2]"),
+        (TimelineEase::Curve, Some([x1, y1, x2, y2])) => {
+            let x_ok = [x1, x2].into_iter().all(|x| (0.0..=1.0).contains(x));
+            let y_ok = [y1, y2].into_iter().all(|y| CURVE_HANDLE_Y.contains(y));
+            (!x_ok || !y_ok).then_some("curve handles need x in 0..=1 and y in -1..=2")
+        }
+        (_, Some(_)) => Some("has curve handles but its ease is not curve"),
+        (_, None) => None,
+    }
+}
+
+/// A starting shape for a curve.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CurvePreset {
+    EaseIn,
+    EaseOut,
+    EaseInOut,
+    /// Passes the next key's value and settles back.
+    Overshoot,
+    /// Pulls back first, then moves.
+    Anticipate,
+}
+
+impl CurvePreset {
+    pub const ALL: [Self; 5] = [
+        Self::EaseIn,
+        Self::EaseOut,
+        Self::EaseInOut,
+        Self::Overshoot,
+        Self::Anticipate,
+    ];
+
+    /// The handles. Ease In, Ease Out and Ease In Out draw exactly the
+    /// script curves' t², t(2 − t) and 3t² − 2t³.
+    pub fn handles(self) -> CurveHandles {
+        match self {
+            Self::EaseIn => [THIRD, 0.0, TWO_THIRDS, THIRD],
+            Self::EaseOut => [THIRD, TWO_THIRDS, TWO_THIRDS, 1.0],
+            Self::EaseInOut => [THIRD, 0.0, TWO_THIRDS, 1.0],
+            Self::Overshoot => [0.34, 1.56, 0.64, 1.0],
+            Self::Anticipate => [0.36, 0.0, 0.66, -0.56],
         }
     }
 }
@@ -54,6 +182,9 @@ pub struct TimelineKey {
     /// Shapes the stretch from this key to the next.
     #[serde(default, skip_serializing_if = "is_linear")]
     pub ease: TimelineEase,
+    /// The handles when the ease is `curve`; written only then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curve: Option<CurveHandles>,
 }
 
 fn one() -> [f32; 3] {
@@ -73,7 +204,13 @@ impl TimelineKey {
             rotation: pose.rotation,
             scale: pose.scale,
             ease: TimelineEase::Linear,
+            curve: None,
         }
+    }
+
+    /// Where a fraction of the way to the next key lands.
+    pub fn shape(&self, fraction: f32) -> f32 {
+        self.ease.shape_with(self.curve, fraction)
     }
 
     fn pose(&self) -> Transform {
@@ -105,7 +242,7 @@ impl TimelineTrack {
         let Some(to) = self.keys.get(next) else {
             return Some(from.pose());
         };
-        let amount = from.ease.shape((time - from.time) / (to.time - from.time));
+        let amount = from.shape((time - from.time) / (to.time - from.time));
         let mix = |a: [f32; 3], b: [f32; 3]| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * amount);
         Some(Transform {
             translation: mix(from.translation, to.translation),
@@ -147,20 +284,91 @@ pub struct TimelineActivation {
     pub end: f32,
 }
 
-/// An Audio Source played once at a moment.
+/// An Audio Source played at a moment: once in full, or, with a `length`,
+/// as a sound clip that follows the Timeline. The clip fields are not
+/// written when unset, so a one-shot saves as it did before they existed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TimelineAudio {
     pub time: f32,
     /// ID of an Audio Source component.
     pub source: String,
-    /// Volume of the one-shot, 0..1.
+    /// Volume of the one-shot or clip, 0..1, times the source's Volume.
     #[serde(default = "full_volume")]
     pub volume: f32,
+    /// Seconds the clip plays for. None plays the sound once in full.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f32>,
+    /// Seconds into the sound the clip starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<f32>,
+    /// Seconds the clip takes to rise from silence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade_in: Option<f32>,
+    /// Seconds before its end the clip starts falling to silence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade_out: Option<f32>,
 }
 
 fn full_volume() -> f32 {
     1.0
+}
+
+/// A sound clip's place on the Timeline and in its sound.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SoundClip {
+    /// Timeline seconds the clip starts and ends at; it sounds in
+    /// `start..end`.
+    pub start: f32,
+    pub end: f32,
+    /// Seconds into the sound at `start`.
+    pub offset: f32,
+    pub fade_in: f32,
+    pub fade_out: f32,
+}
+
+impl SoundClip {
+    /// Whether the clip sounds at a Timeline time.
+    pub fn sounds_at(&self, time: f64) -> bool {
+        f64::from(self.start) <= time && time < f64::from(self.end)
+    }
+
+    /// Seconds into the sound at a Timeline time inside the clip.
+    pub fn position(&self, time: f64) -> f64 {
+        f64::from(self.offset) + (time - f64::from(self.start)).max(0.0)
+    }
+
+    /// The Timeline time its fade out starts.
+    pub fn fade_out_start(&self) -> f64 {
+        f64::from(self.end) - f64::from(self.fade_out)
+    }
+}
+
+impl TimelineAudio {
+    /// A sound played once in full at `time`.
+    pub fn one_shot(time: f32, source: impl Into<String>, volume: f32) -> Self {
+        Self {
+            time,
+            source: source.into(),
+            volume,
+            length: None,
+            offset: None,
+            fade_in: None,
+            fade_out: None,
+        }
+    }
+
+    /// The entry as a sound clip, when it has a length.
+    pub fn clip(&self) -> Option<SoundClip> {
+        let length = self.length?;
+        Some(SoundClip {
+            start: self.time,
+            end: self.time + length,
+            offset: self.offset.unwrap_or(0.0),
+            fade_in: self.fade_in.unwrap_or(0.0),
+            fade_out: self.fade_out.unwrap_or(0.0),
+        })
+    }
 }
 
 /// A moment the view cuts or blends to a camera.
@@ -189,6 +397,64 @@ pub struct TimelineAnimation {
     pub crossfade: f32,
 }
 
+/// One of a model's animation clips played on an Animator for a stretch of
+/// time, in place of what the Animator shows. It needs no state machine,
+/// and the Animator carries on after it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimelineClip {
+    pub time: f32,
+    /// Seconds it plays for; it shows in `time..time + length`.
+    pub length: f32,
+    /// ID of an Animator component.
+    pub animator: String,
+    /// Asset ID of one of the clips of the Animator's model.
+    pub clip: String,
+    /// Seconds into the clip at `time`. Not written when 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub offset: f32,
+    /// Clip seconds per Timeline second. Not written when 1.
+    #[serde(default = "full_volume", skip_serializing_if = "is_one")]
+    pub speed: f32,
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
+}
+
+fn is_one(value: &f32) -> bool {
+    *value == 1.0
+}
+
+/// The fastest a Timeline clip plays, in clip seconds per Timeline second.
+pub const MAX_TIMELINE_CLIP_SPEED: f32 = 10.0;
+
+impl TimelineClip {
+    /// Whether the clip shows at a Timeline time.
+    pub fn plays_at(&self, time: f64) -> bool {
+        let start = f64::from(self.time);
+        start <= time && time < start + f64::from(self.length)
+    }
+
+    /// Clip seconds at a Timeline time; the clip repeats past its end.
+    pub fn clip_time(&self, time: f64) -> f64 {
+        f64::from(self.offset) + (time - f64::from(self.time)).max(0.0) * f64::from(self.speed)
+    }
+}
+
+/// The clip that shows on `animator` at a Timeline time: among those
+/// playing then, the one that started last, or the later in the list.
+pub fn clip_at<'a>(
+    clips: &'a [TimelineClip],
+    animator: &str,
+    time: f64,
+) -> Option<&'a TimelineClip> {
+    clips
+        .iter()
+        .filter(|clip| clip.animator == animator && clip.plays_at(time))
+        .max_by(|a, b| a.time.total_cmp(&b.time))
+}
+
 /// What validation needs to know about the scene around a Timeline.
 pub trait TimelineScene {
     /// The object exists.
@@ -202,6 +468,19 @@ pub trait TimelineScene {
     /// For an Animator, whether it has a state machine; `None` when the
     /// component is missing or not an Animator.
     fn animator_has_states(&self, id: &str) -> Option<bool>;
+    /// The component exists and is a Particle System.
+    fn is_particle_system(&self, _id: &str) -> bool {
+        false
+    }
+    /// The component exists and is a Timeline.
+    fn is_timeline(&self, _id: &str) -> bool {
+        false
+    }
+    /// The Timeline `from` plays the Timeline `to`, itself or through
+    /// others.
+    fn timeline_plays(&self, _from: &str, _to: &str) -> bool {
+        false
+    }
 }
 
 /// A closure answers only for objects: no object holds the Timeline and no
@@ -273,6 +552,21 @@ impl TimelineScene for SceneLookup<'_> {
             Some(crate::component_scene::Component::Camera { .. })
         )
     }
+    fn is_particle_system(&self, id: &str) -> bool {
+        matches!(
+            self.component(id),
+            Some(crate::component_scene::Component::ParticleSystem(_))
+        )
+    }
+    fn is_timeline(&self, id: &str) -> bool {
+        matches!(
+            self.component(id),
+            Some(crate::component_scene::Component::Timeline(_))
+        )
+    }
+    fn timeline_plays(&self, from: &str, to: &str) -> bool {
+        crate::timeline_cues::plays(self.scene, from, to)
+    }
     fn animator_has_states(&self, id: &str) -> Option<bool> {
         match self.component(id) {
             Some(crate::component_scene::Component::Animator { state_machine, .. }) => {
@@ -304,10 +598,25 @@ pub struct Timeline {
     pub camera_cuts: Vec<TimelineCameraCut>,
     /// Animator states started at moments, in any order.
     pub animations: Vec<TimelineAnimation>,
+    /// Model clips played on Animators, in any order. Not written when
+    /// empty, so a Timeline without them saves as it did before.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<TimelineClip>,
     /// Keyed fields of components. Not written when empty, so a Timeline
     /// without them saves as it did before they existed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub property_tracks: Vec<crate::timeline_property::TimelinePropertyTrack>,
+    /// Fades of the game picture, in any order. Not written when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fades: Vec<crate::timeline_cues::TimelineFade>,
+    /// Particle Systems started and stopped, in any order. Not written
+    /// when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<crate::timeline_cues::TimelineEffect>,
+    /// Other Timelines played inside this one, in any order. Not written
+    /// when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub timelines: Vec<crate::timeline_cues::TimelineNested>,
     /// The asset ID of a Timeline file this plays in place of its own
     /// lists; empty for none. Not written when empty.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -331,7 +640,11 @@ impl Default for Timeline {
             audio: Vec::new(),
             camera_cuts: Vec::new(),
             animations: Vec::new(),
+            clips: Vec::new(),
             property_tracks: Vec::new(),
+            fades: Vec::new(),
+            effects: Vec::new(),
+            timelines: Vec::new(),
             sequence: String::new(),
             bindings: std::collections::BTreeMap::new(),
         }
@@ -368,14 +681,17 @@ impl Timeline {
     }
 
     /// Every component ID the Timeline names: its audio sources, cameras,
-    /// animators and property tracks' components.
+    /// animators, clips' animators and property tracks' components.
     pub fn component_ids(&self) -> impl Iterator<Item = &String> {
         self.audio
             .iter()
             .map(|cue| &cue.source)
             .chain(self.camera_cuts.iter().map(|cut| &cut.camera))
             .chain(self.animations.iter().map(|entry| &entry.animator))
+            .chain(self.clips.iter().map(|clip| &clip.animator))
             .chain(self.property_tracks.iter().map(|track| &track.component))
+            .chain(self.effects.iter().map(|effect| &effect.system))
+            .chain(self.timelines.iter().map(|entry| &entry.timeline))
     }
 
     /// The object IDs of [`Self::object_ids`], to rewrite.
@@ -399,11 +715,14 @@ impl Timeline {
             .map(|cue| &mut cue.source)
             .chain(self.camera_cuts.iter_mut().map(|cut| &mut cut.camera))
             .chain(self.animations.iter_mut().map(|entry| &mut entry.animator))
+            .chain(self.clips.iter_mut().map(|clip| &mut clip.animator))
             .chain(
                 self.property_tracks
                     .iter_mut()
                     .map(|track| &mut track.component),
             )
+            .chain(self.effects.iter_mut().map(|effect| &mut effect.system))
+            .chain(self.timelines.iter_mut().map(|entry| &mut entry.timeline))
     }
 
     /// Drop the tracks and entries that name a removed object or component.
@@ -419,8 +738,11 @@ impl Timeline {
             self.audio.len(),
             self.camera_cuts.len(),
             self.animations.len(),
+            self.clips.len(),
             self.property_tracks.len(),
             self.bindings.len(),
+            self.effects.len(),
+            self.timelines.len(),
         );
         self.tracks.retain(|track| !object_gone(&track.target));
         self.bindings.retain(|_, object| !object_gone(object));
@@ -431,6 +753,11 @@ impl Timeline {
         self.camera_cuts.retain(|cut| !component_gone(&cut.camera));
         self.animations
             .retain(|entry| !component_gone(&entry.animator));
+        self.clips.retain(|clip| !component_gone(&clip.animator));
+        self.effects
+            .retain(|effect| !component_gone(&effect.system));
+        self.timelines
+            .retain(|entry| !component_gone(&entry.timeline));
         before
             != (
                 self.tracks.len(),
@@ -438,8 +765,11 @@ impl Timeline {
                 self.audio.len(),
                 self.camera_cuts.len(),
                 self.animations.len(),
+                self.clips.len(),
                 self.property_tracks.len(),
                 self.bindings.len(),
+                self.effects.len(),
+                self.timelines.len(),
             )
     }
 
@@ -463,11 +793,20 @@ impl Timeline {
                 .animations
                 .iter()
                 .any(|entry| component_gone(&entry.animator))
+            || self.clips.iter().any(|clip| component_gone(&clip.animator))
             || self
                 .property_tracks
                 .iter()
                 .any(|track| object_gone(&track.target) || component_gone(&track.component))
             || self.bindings.values().any(|object| object_gone(object))
+            || self
+                .effects
+                .iter()
+                .any(|effect| component_gone(&effect.system))
+            || self
+                .timelines
+                .iter()
+                .any(|entry| component_gone(&entry.timeline))
     }
 
     /// Check every field against the scene around the Timeline.
@@ -529,6 +868,12 @@ impl Timeline {
                 key.pose().validate().map_err(|error| {
                     invalid(format!("track {number} key at {}: {error}", key.time))
                 })?;
+                if let Some(problem) = curve_problem(key.ease, key.curve.as_ref()) {
+                    return Err(invalid(format!(
+                        "track {number} key at {} {problem}",
+                        key.time
+                    )));
+                }
             }
         }
         if self.events.len() > MAX_TIMELINE_EVENTS {
@@ -572,6 +917,10 @@ impl Timeline {
             ("audio entries", self.audio.len()),
             ("camera cuts", self.camera_cuts.len()),
             ("animations", self.animations.len()),
+            ("clips", self.clips.len()),
+            ("fades", self.fades.len()),
+            ("effects", self.effects.len()),
+            ("Timelines", self.timelines.len()),
         ] {
             if length > MAX_TIMELINE_ENTRIES {
                 return Err(invalid(format!(
@@ -613,6 +962,35 @@ impl Timeline {
             }
             if !(0.0..=1.0).contains(&cue.volume) {
                 return Err(invalid(format!("audio {number} volume must be in 0..=1")));
+            }
+            let Some(length) = cue.length else {
+                if cue.offset.is_some() || cue.fade_in.is_some() || cue.fade_out.is_some() {
+                    return Err(invalid(format!(
+                        "audio {number} needs a length for its clip in and fades"
+                    )));
+                }
+                continue;
+            };
+            if !(length >= 0.01 && within(cue.time + length)) {
+                return Err(invalid(format!(
+                    "audio {number} length must be at least 0.01 and end within duration"
+                )));
+            }
+            for (name, value) in [
+                ("clip in", cue.offset),
+                ("fade in", cue.fade_in),
+                ("fade out", cue.fade_out),
+            ] {
+                if !value.is_none_or(|value| (0.0..=MAX_TIMELINE_DURATION).contains(&value)) {
+                    return Err(invalid(format!(
+                        "audio {number} {name} must be finite in 0..={MAX_TIMELINE_DURATION} seconds"
+                    )));
+                }
+            }
+            if cue.fade_in.unwrap_or(0.0) + cue.fade_out.unwrap_or(0.0) > length {
+                return Err(invalid(format!(
+                    "audio {number} fades must fit within its length"
+                )));
             }
         }
         for (number, cut) in self.camera_cuts.iter().enumerate() {
@@ -672,6 +1050,84 @@ impl Timeline {
                 )));
             }
         }
+        for (number, clip) in self.clips.iter().enumerate() {
+            let number = number + 1;
+            if scene.animator_has_states(&clip.animator).is_none() {
+                return Err(invalid(format!(
+                    "clip {number} names missing Animator {:?}",
+                    clip.animator
+                )));
+            }
+            if crate::validate_id(&clip.clip).is_err() {
+                return Err(invalid(format!(
+                    "clip {number} must name an animation clip's asset ID"
+                )));
+            }
+            if !within(clip.time) {
+                return Err(invalid(format!(
+                    "clip {number} time must be within 0..=duration"
+                )));
+            }
+            if !(clip.length >= 0.01 && within(clip.time + clip.length)) {
+                return Err(invalid(format!(
+                    "clip {number} length must be at least 0.01 and end within duration"
+                )));
+            }
+            if !(0.0..=MAX_TIMELINE_DURATION).contains(&clip.offset) {
+                return Err(invalid(format!(
+                    "clip {number} clip in must be finite in 0..={MAX_TIMELINE_DURATION} seconds"
+                )));
+            }
+            if !(0.01..=MAX_TIMELINE_CLIP_SPEED).contains(&clip.speed) {
+                return Err(invalid(format!(
+                    "clip {number} speed must be in 0.01..={MAX_TIMELINE_CLIP_SPEED}"
+                )));
+            }
+        }
+        for (number, fade) in self.fades.iter().enumerate() {
+            if let Some(problem) = crate::timeline_cues::fade_problem(fade, self.duration) {
+                return Err(invalid(format!("fade {} {problem}", number + 1)));
+            }
+        }
+        for (number, effect) in self.effects.iter().enumerate() {
+            let number = number + 1;
+            if !scene.is_particle_system(&effect.system) {
+                return Err(invalid(format!(
+                    "effect {number} names missing Particle System {:?}",
+                    effect.system
+                )));
+            }
+            if let Some(problem) =
+                crate::timeline_cues::span_problem(effect.start, effect.end, self.duration)
+            {
+                return Err(invalid(format!("effect {number} {problem}")));
+            }
+        }
+        for (number, entry) in self.timelines.iter().enumerate() {
+            let number = number + 1;
+            if entry.timeline == component_id {
+                return Err(invalid(format!(
+                    "Timeline {number} cannot play the Timeline itself"
+                )));
+            }
+            if !scene.is_timeline(&entry.timeline) {
+                return Err(invalid(format!(
+                    "Timeline {number} names missing Timeline {:?}",
+                    entry.timeline
+                )));
+            }
+            if scene.timeline_plays(&entry.timeline, component_id) {
+                return Err(invalid(format!(
+                    "Timeline {number} plays Timeline {:?}, which plays this one back",
+                    entry.timeline
+                )));
+            }
+            if let Some(problem) =
+                crate::timeline_cues::span_problem(entry.start, entry.end, self.duration)
+            {
+                return Err(invalid(format!("Timeline {number} {problem}")));
+            }
+        }
         crate::timeline_property::validate_tracks(&self.property_tracks, self.duration)
             .map_err(invalid)?;
         self.validate_file_fields(scene).map_err(invalid)
@@ -685,7 +1141,11 @@ impl Timeline {
             && self.audio.is_empty()
             && self.camera_cuts.is_empty()
             && self.animations.is_empty()
-            && self.property_tracks.is_empty())
+            && self.clips.is_empty()
+            && self.property_tracks.is_empty()
+            && self.fades.is_empty()
+            && self.effects.is_empty()
+            && self.timelines.is_empty())
     }
 
     fn validate_file_fields(&self, scene: &impl TimelineScene) -> Result<(), String> {
@@ -830,6 +1290,10 @@ pub(crate) fn without_removed_components(
 }
 
 #[cfg(test)]
+#[path = "timeline_curve_tests.rs"]
+mod curve_tests;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use super::*;
 
@@ -840,6 +1304,7 @@ pub(crate) mod tests {
             rotation: [0.0, x, 0.0],
             scale: [1.0 + x; 3],
             ease,
+            curve: None,
         }
     }
 
@@ -1089,11 +1554,7 @@ pub(crate) mod tests {
                 start: 1.0,
                 end: 3.0,
             }],
-            audio: vec![TimelineAudio {
-                time: 2.0,
-                source: "bell-audio".into(),
-                volume: 0.5,
-            }],
+            audio: vec![TimelineAudio::one_shot(2.0, "bell-audio", 0.5)],
             camera_cuts: vec![TimelineCameraCut {
                 time: 4.0,
                 camera: "shot-camera".into(),
@@ -1211,6 +1672,180 @@ pub(crate) mod tests {
             end: 4.0,
         });
         stage(twice).validate().unwrap();
+    }
+
+    fn walk() -> TimelineClip {
+        TimelineClip {
+            time: 0.5,
+            length: 2.0,
+            animator: "statue-animator".into(),
+            clip: "walk".into(),
+            offset: 0.0,
+            speed: 1.0,
+        }
+    }
+
+    #[test]
+    fn a_clip_needs_an_animator_but_no_states_and_writes_only_what_it_changes() {
+        let entry = walk();
+        assert_eq!(
+            serde_json::to_string(&entry).unwrap(),
+            r#"{"time":0.5,"length":2.0,"animator":"statue-animator","clip":"walk"}"#,
+            "clip in 0 and speed 1 are not written"
+        );
+        let trimmed = TimelineClip {
+            offset: 0.25,
+            speed: 1.5,
+            ..walk()
+        };
+        let text = serde_json::to_string(&trimmed).unwrap();
+        assert!(text.ends_with(r#""offset":0.25,"speed":1.5}"#), "{text}");
+        assert_eq!(
+            serde_json::from_str::<TimelineClip>(&text).unwrap(),
+            trimmed
+        );
+        assert!(!serde_json::to_string(&cues()).unwrap().contains("clips"));
+        assert!(trimmed.plays_at(0.5) && trimmed.plays_at(2.49) && !trimmed.plays_at(2.5));
+        assert_eq!(trimmed.clip_time(1.5), 1.75);
+
+        let with = |edit: &dyn Fn(&mut TimelineClip)| {
+            let mut timeline = cues();
+            let mut clip = walk();
+            edit(&mut clip);
+            timeline.clips = vec![clip];
+            stage(timeline)
+                .validate()
+                .map_err(|error| error.to_string())
+        };
+        with(&|_| {}).unwrap();
+        with(&|clip| clip.animator = "dancer-animator".into()).unwrap();
+        let error = |edit: &dyn Fn(&mut TimelineClip)| with(edit).unwrap_err();
+        assert!(error(&|clip| clip.animator = "ghost".into()).contains("missing Animator"));
+        assert!(error(&|clip| clip.animator = "shot-camera".into()).contains("missing Animator"));
+        assert!(error(&|clip| clip.clip = String::new()).contains("asset ID"));
+        assert!(error(&|clip| clip.time = -0.5).contains("clip 1 time"));
+        assert!(error(&|clip| clip.length = 3.6).contains("end within duration"));
+        assert!(error(&|clip| clip.length = f32::NAN).contains("length"));
+        assert!(error(&|clip| clip.offset = -1.0).contains("clip in"));
+        assert!(error(&|clip| clip.speed = 0.0).contains("speed"));
+        assert!(error(&|clip| clip.speed = 11.0).contains("speed"));
+
+        // Two clips on one Animator: the one that started last shows.
+        let later = TimelineClip {
+            time: 1.0,
+            length: 0.5,
+            ..walk()
+        };
+        let clips = [walk(), later.clone()];
+        assert_eq!(clip_at(&clips, "statue-animator", 0.75), Some(&clips[0]));
+        assert_eq!(clip_at(&clips, "statue-animator", 1.25), Some(&clips[1]));
+        assert_eq!(clip_at(&clips, "statue-animator", 1.75), Some(&clips[0]));
+        assert_eq!(clip_at(&clips, "dancer-animator", 1.25), None);
+    }
+
+    #[test]
+    fn clips_are_walked_dropped_with_their_animator_and_loaded_for_play() {
+        let mut timeline = cues();
+        timeline.clips = vec![walk()];
+        assert!(timeline.component_ids().any(|id| id == "statue-animator"));
+        assert!(timeline.has_own_lists());
+        assert!(timeline.names_any(|_| false, |id| id == "statue-animator"));
+        let mut renamed = timeline.clone();
+        for id in renamed.component_ids_mut() {
+            if id == "statue-animator" {
+                *id = "copy-animator".into();
+            }
+        }
+        assert_eq!(renamed.clips[0].animator, "copy-animator");
+        let mut dropped = timeline.clone();
+        assert!(dropped.drop_references(|_| false, |id| id == "statue-animator"));
+        assert!(dropped.clips.is_empty());
+
+        // Play and builds load a clip that only a Timeline plays.
+        let scene = stage(timeline);
+        let hierarchy = scene.validate().unwrap();
+        assert!(scene.active_animation_clip_ids(&hierarchy).contains("walk"));
+        assert!(scene.all_animation_clip_ids().contains("walk"));
+        // So does a clip of a Timeline file the scene embeds for Play.
+        let mut scene = stage(Timeline::default());
+        let file = crate::timeline_sequence::TimelineSequence {
+            clips: vec![TimelineClip {
+                animator: "Walker".into(),
+                clip: "file-walk".into(),
+                ..walk()
+            }],
+            ..Default::default()
+        };
+        scene
+            .timeline_sequences
+            .insert("timeline-walk".into(), file);
+        for component in scene.objects.iter_mut().flat_map(|o| &mut o.components) {
+            if let crate::component_scene::Component::Timeline(timeline) = &mut component.kind {
+                timeline.sequence = "timeline-walk".into();
+                timeline.bindings = [("Walker".to_owned(), "statue".to_owned())].into();
+            }
+        }
+        let hierarchy = scene.validate().unwrap();
+        assert!(scene
+            .active_animation_clip_ids(&hierarchy)
+            .contains("file-walk"));
+        assert_eq!(
+            crate::timeline_sequence::clips_by_animator(&scene.objects, &scene.timeline_sequences),
+            std::collections::BTreeMap::from([(
+                "statue-animator".to_owned(),
+                std::collections::BTreeSet::from(["file-walk".to_owned()])
+            )])
+        );
+    }
+
+    #[test]
+    fn a_sound_clip_writes_only_the_fields_it_sets_and_validates_its_trim() {
+        // A one-shot writes exactly what it wrote before clips existed.
+        let one_shot = TimelineAudio::one_shot(2.0, "bell-audio", 0.5);
+        assert_eq!(
+            serde_json::to_string(&one_shot).unwrap(),
+            r#"{"time":2.0,"source":"bell-audio","volume":0.5}"#
+        );
+        assert_eq!(one_shot.clip(), None);
+        let clip = TimelineAudio {
+            length: Some(1.5),
+            offset: Some(0.25),
+            fade_in: Some(0.5),
+            ..one_shot.clone()
+        };
+        let text = serde_json::to_string(&clip).unwrap();
+        assert_eq!(
+            text,
+            r#"{"time":2.0,"source":"bell-audio","volume":0.5,"length":1.5,"offset":0.25,"fade_in":0.5}"#
+        );
+        assert_eq!(serde_json::from_str::<TimelineAudio>(&text).unwrap(), clip);
+        let sound = clip.clip().unwrap();
+        assert_eq!((sound.start, sound.end, sound.fade_out), (2.0, 3.5, 0.0));
+        assert!(!sound.sounds_at(1.99) && sound.sounds_at(2.0) && !sound.sounds_at(3.5));
+        assert_eq!(sound.position(2.5), 0.75);
+
+        let with = |edit: &dyn Fn(&mut TimelineAudio)| {
+            let mut timeline = cues();
+            timeline.audio[0] = clip.clone();
+            edit(&mut timeline.audio[0]);
+            stage(timeline)
+                .validate()
+                .map_err(|error| error.to_string())
+        };
+        with(&|_| {}).unwrap();
+        with(&|cue| cue.length = Some(2.0)).unwrap();
+        let error = |edit: &dyn Fn(&mut TimelineAudio)| with(edit).unwrap_err();
+        assert!(error(&|cue| cue.length = Some(2.5)).contains("end within duration"));
+        assert!(error(&|cue| cue.length = Some(0.0)).contains("length"));
+        assert!(error(&|cue| cue.length = Some(f32::NAN)).contains("length"));
+        assert!(error(&|cue| cue.offset = Some(-1.0)).contains("clip in"));
+        assert!(error(&|cue| cue.fade_out = Some(f32::INFINITY)).contains("fade out"));
+        assert!(error(&|cue| cue.fade_out = Some(1.1)).contains("fit within its length"));
+        assert!(error(&|cue| cue.length = None).contains("needs a length"));
+        assert!(serde_json::from_str::<TimelineAudio>(
+            r#"{"time":1,"source":"a","length":1,"trim":1}"#
+        )
+        .is_err());
     }
 
     #[test]

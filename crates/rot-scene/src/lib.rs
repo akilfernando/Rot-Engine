@@ -44,12 +44,17 @@ pub fn validate_surface_shader_size(source: &str) -> Result<(), SceneError> {
 
 mod imported;
 pub use imported::ImportedPlacement;
+/// The standard humanoid bones, shared by clip retargeting and Create
+/// Ragdoll. It lives in rot-assets because model import bakes the copies.
+pub use rot_assets::humanoid;
 mod draw_frame;
 pub use draw_frame::{
     chase_sample, draw_matrix, raise_camera_priorities, ActiveCamera, CameraBlend,
-    ChaseCameraSample, ComponentDrawPlan, HierarchyDraw, LightRuntimeOverride, MeshLodRows,
-    MeshRuntimeOverride, PlannedChaseCamera, PlannedLookAt, RuntimeVisualOverrides, SceneDrawFrame,
-    MAX_SCRIPT_MATERIAL_COPIES,
+    CameraLensOverride, ChaseCameraSample, ComponentDrawPlan, ConfineAim, HierarchyDraw,
+    LightRuntimeOverride, MeshLodRows, MeshLods, MeshRuntimeOverride, PlannedChaseCamera,
+    PlannedConfine, PlannedFollow2d, PlannedLookAt, RuntimeVisualOverrides, SceneDrawFrame,
+    DEFAULT_CLIP, FAR_CLIP, LIGHT_RANGE, MAX_SCRIPT_MATERIAL_COPIES, NEAR_CLIP, ORTHOGRAPHIC_SIZE,
+    SPOT_ANGLE,
 };
 mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};
@@ -57,8 +62,13 @@ mod animation;
 pub mod audio_mixer;
 mod authoring;
 pub mod blend_space;
+pub mod breakable;
+pub mod camera_area;
+pub mod camera_culling;
+pub mod camera_follow_2d;
 pub mod camera_look_at;
 pub mod camera_output;
+pub mod camera_path;
 pub mod camera_post;
 pub mod camera_screen;
 pub mod camera_shake;
@@ -66,6 +76,7 @@ mod chase_camera;
 mod collider;
 pub mod component_audio;
 pub mod component_catalog;
+pub mod component_edit;
 pub mod component_scene;
 pub mod cooked_scene;
 mod curve;
@@ -74,8 +85,12 @@ pub mod debug_draw;
 pub mod decal;
 pub mod foliage;
 pub mod foliage_cells;
+pub mod force_volume;
 pub mod game_variables;
+pub mod look_at;
+pub mod physics_material;
 pub mod physics_settings;
+pub mod shader_values;
 pub mod sorting_layers;
 pub use component_scene::{JointKind, RigidBodyType, MAX_SKIN_JOINTS};
 pub mod ai_controller;
@@ -90,10 +105,15 @@ pub mod localization;
 mod material_asset;
 mod material_graph;
 mod material_instance;
+pub mod material_noise;
 pub mod material_script;
 pub mod navigation;
 pub mod net_sync;
 pub mod particles;
+pub mod path;
+mod path_ground;
+pub mod path_mesh;
+mod path_mesh_build;
 pub mod post_effects;
 pub mod post_volume;
 pub mod quality;
@@ -104,9 +124,20 @@ pub use shadows::{
     SHADOW_FADE_FRACTION,
 };
 pub mod audio_zone;
+pub mod baked_lighting;
+pub use baked_lighting::{
+    BakedLighting, BakedLightmap, BakedRenderer, BakedSpan, StaticRow, StaticRows,
+    StaticRowsBuilder,
+};
+pub mod camera_confine;
+pub mod camera_fit;
 pub mod sprite;
+pub mod sprite_clip;
+pub mod sprite_slice;
+pub mod target_group;
 pub mod tilemap;
 pub mod timeline;
+pub mod timeline_cues;
 pub mod timeline_preview;
 pub mod timeline_property;
 pub mod timeline_record;
@@ -130,10 +161,16 @@ pub use material_asset::{
     MaterialSource, MAX_SHADER_PARAMETER_NAME_BYTES, MAX_SHADER_PARAMETER_VALUES,
 };
 pub use material_graph::{
-    MaterialGraph, MaterialGraphError, MaterialInputs, MaterialNode, MaterialNodeKind,
-    MaterialPoint, MaterialPort, MaterialTextureChannel, MaterialTextureSlot, MaterialValue,
-    MaterialValueType, NodeEvaluator, NodeSwatch, PublishedMaterialGraph, DEFAULT_FRESNEL_POWER,
-    MAX_MATERIAL_GRAPH_NODES, MAX_MATERIAL_GRAPH_PARAMETERS,
+    link_material_functions, material_function_digest, ExpandedGraph, GraphParameter,
+    LoadedMaterialFunction, MaterialFunction, MaterialFunctionInput, MaterialFunctionLibrary,
+    MaterialFunctionOutput, MaterialGraph, MaterialGraphError, MaterialInputs, MaterialNode,
+    MaterialNodeKind, MaterialPoint, MaterialPort, MaterialTextureChannel, MaterialTextureSlot,
+    MaterialValue, MaterialValueType, NodeEvaluator, NodeSwatch, PublishedMaterialGraph,
+    DEFAULT_FRESNEL_POWER, DEFAULT_NOISE_SCALE, DEFAULT_NORMAL_STRENGTH,
+    MATERIAL_FUNCTION_EXTENSION, MATERIAL_FUNCTION_FORMAT, MATERIAL_FUNCTION_VERSION,
+    MAX_MATERIAL_FUNCTION_BYTES, MAX_MATERIAL_FUNCTION_DEPTH, MAX_MATERIAL_FUNCTION_INPUTS,
+    MAX_MATERIAL_FUNCTION_INPUT_NAME_BYTES, MAX_MATERIAL_GRAPH_NODES,
+    MAX_MATERIAL_GRAPH_PARAMETERS,
 };
 pub use material_instance::{
     material_dependents, InstanceOrigin, MaterialDocument, MaterialInstance, MaterialLibrary,
@@ -149,15 +186,19 @@ pub use collider::{
     Collider, ColliderRole, ColliderShape, OneWay, ResolvedCollider, ResolvedShape,
     DEFAULT_COLLIDER_FRICTION,
 };
+pub mod collider_polygon;
+pub use collider_polygon::Outline;
 pub use lighting::*;
 pub mod light_probe;
+pub mod light_probe_volume;
 mod reflection_probe;
 mod root_motion;
 pub use light_probe::{LightProbe, LightProbeSh, ResolvedLightProbe};
+pub use light_probe_volume::{BakedProbeVolume, LightProbeVolume, ResolvedLightProbeVolume};
 pub use lighting_authoring::LightingEdit;
 pub use primitives::{builtin_cube, builtin_mesh};
 pub use reflection_probe::{ReflectionProbe, ResolvedReflectionProbe};
-pub use root_motion::{hold_in_place, turn, yaw_of, Planar, RootClip, RootMotion};
+pub use root_motion::{hold_height, hold_in_place, turn, yaw_of, Planar, RootClip, RootMotion};
 pub use surface::{
     AntiAliasing, AutoExposureSettings, BackgroundColor, BloomSettings, ColorGradingSettings,
     DepthOfFieldSettings, DisplayProfile, Fog, FogMode, MaterialResponse, PostProcess, Sky,
@@ -288,6 +329,15 @@ pub struct OpaqueMaterial {
     /// missing entries are 1. Omitted when every value is 1.
     #[serde(skip_serializing_if = "is_identity_layer_tiling")]
     pub terrain_layer_tiling: Vec<f32>,
+    /// Entry *i* is terrain layer *i* + 1's normal map; None or a missing
+    /// entry is none. Omitted when no layer has one.
+    #[serde(skip_serializing_if = "no_layer_normals")]
+    pub terrain_layer_normals: Vec<Option<String>>,
+    /// Entry *i* scales terrain layer *i* + 1's normal map as
+    /// `normal_scale` does the Normal map; missing entries are 1. Omitted
+    /// when every value is 1.
+    #[serde(skip_serializing_if = "is_identity_layer_tiling")]
+    pub terrain_layer_normal_strength: Vec<f32>,
     /// The surface shader's own textures: the first is `texture_a`, the
     /// second `texture_b`. They use the terrain layers' bindings, so a
     /// material has one or the other.
@@ -313,6 +363,11 @@ pub struct OpaqueMaterial {
     /// A value the shader does not declare is kept and ignored.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub shader_parameters: BTreeMap<String, [f32; 4]>,
+    /// The surface shader's switches this material sets away from the
+    /// shader's own defaults. One the shader does not declare is kept and
+    /// ignored.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub shader_switches: BTreeMap<String, bool>,
 }
 /// Safety limit, far above what a display or Bloom can use.
 pub const MAX_EMISSION_INTENSITY: f32 = 1000.0;
@@ -320,8 +375,12 @@ pub const MAX_EMISSION_INTENSITY: f32 = 1000.0;
 pub const MAX_TERRAIN_LAYERS: usize = 3;
 /// Range of one terrain layer's tiling multiplier.
 pub const TERRAIN_LAYER_TILING_RANGE: std::ops::RangeInclusive<f32> = 0.05..=64.0;
+/// Range of one terrain layer's normal strength, as for `normal_scale`.
+pub const TERRAIN_LAYER_NORMAL_STRENGTH_RANGE: std::ops::RangeInclusive<f32> = 0.0..=2.0;
 /// Textures a surface shader reads by its own names.
 pub const MAX_SHADER_TEXTURES: usize = 2;
+/// Switches one material shader may declare.
+pub const MAX_SHADER_SWITCHES: usize = 4;
 /// The functions a surface shader calls to read them, in slot order.
 pub const SHADER_TEXTURE_NAMES: [&str; MAX_SHADER_TEXTURES] = ["texture_a", "texture_b"];
 
@@ -360,6 +419,8 @@ impl Default for OpaqueMaterial {
             occlusion_texture: None,
             terrain_layers: Vec::new(),
             terrain_layer_tiling: Vec::new(),
+            terrain_layer_normals: Vec::new(),
+            terrain_layer_normal_strength: Vec::new(),
             shader_textures: Vec::new(),
             uv_tiling: identity_uv_tiling(),
             uv_offset: [0.0; 2],
@@ -369,6 +430,7 @@ impl Default for OpaqueMaterial {
             surface_shader: None,
             material_graph: None,
             shader_parameters: BTreeMap::new(),
+            shader_switches: BTreeMap::new(),
         }
     }
 }
@@ -401,6 +463,10 @@ fn is_identity_layer_tiling(value: &[f32]) -> bool {
     value.iter().all(|scale| *scale == 1.0)
 }
 
+fn no_layer_normals(value: &[Option<String>]) -> bool {
+    value.iter().all(Option::is_none)
+}
+
 impl OpaqueMaterial {
     pub fn validate(&self) -> Result<(), SceneError> {
         validate_name(self.name.as_deref())?;
@@ -426,6 +492,7 @@ impl OpaqueMaterial {
             validate_surface_shader_size(source)?;
         }
         material_asset::validate_shader_parameters(&self.shader_parameters)?;
+        material_asset::validate_shader_switches(&self.shader_switches)?;
         self.validate_graph_cache()?;
         if !(0.0..=MAX_EMISSION_INTENSITY).contains(&self.emission_intensity) {
             return Err(SceneError::Invalid(
@@ -487,6 +554,7 @@ impl OpaqueMaterial {
         .into_iter()
         .flatten()
         .chain(&self.terrain_layers)
+        .chain(self.terrain_layer_normals.iter().flatten())
         .chain(self.shader_texture_ids())
         {
             validate_id(id)?;
@@ -514,6 +582,31 @@ impl OpaqueMaterial {
                 TERRAIN_LAYER_TILING_RANGE.end()
             )));
         }
+        for (name, values) in [
+            ("terrain_layer_normals", self.terrain_layer_normals.len()),
+            (
+                "terrain_layer_normal_strength",
+                self.terrain_layer_normal_strength.len(),
+            ),
+        ] {
+            if values > self.terrain_layers.len() {
+                return Err(SceneError::Invalid(format!(
+                    "{name} has {values} values but the material has {} terrain layers",
+                    self.terrain_layers.len()
+                )));
+            }
+        }
+        if let Some(strength) = self
+            .terrain_layer_normal_strength
+            .iter()
+            .find(|strength| !TERRAIN_LAYER_NORMAL_STRENGTH_RANGE.contains(strength))
+        {
+            return Err(SceneError::Invalid(format!(
+                "terrain_layer_normal_strength value {strength} must be in {}..={}",
+                TERRAIN_LAYER_NORMAL_STRENGTH_RANGE.start(),
+                TERRAIN_LAYER_NORMAL_STRENGTH_RANGE.end()
+            )));
+        }
         if self.shader_textures.len() > MAX_SHADER_TEXTURES {
             return Err(SceneError::Invalid(format!(
                 "a material has at most {MAX_SHADER_TEXTURES} shader textures"
@@ -537,6 +630,23 @@ impl OpaqueMaterial {
             || self.occlusion_texture.is_some()
             || !self.terrain_layers.is_empty()
             || self.shader_texture_ids().next().is_some()
+    }
+    /// Terrain layer `layer`'s normal map, counted from 1 as in
+    /// [`Self::terrain_layer_scale`]; the Base Color layer's is the
+    /// material's Normal map.
+    pub fn terrain_layer_normal(&self, layer: usize) -> Option<&str> {
+        layer
+            .checked_sub(1)
+            .and_then(|index| self.terrain_layer_normals.get(index))
+            .and_then(Option::as_deref)
+    }
+    /// Normal strength of terrain layer `layer`, counted from 1; 1 unless set.
+    pub fn terrain_layer_normal_strength(&self, layer: usize) -> f32 {
+        layer
+            .checked_sub(1)
+            .and_then(|index| self.terrain_layer_normal_strength.get(index))
+            .copied()
+            .unwrap_or(1.0)
     }
     /// Tiling multiplier of terrain layer `layer`, counted from 1; the Base
     /// Color map is layer 0 and keeps the material's Tiling.

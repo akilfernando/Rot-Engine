@@ -1,10 +1,12 @@
 //! Offscreen check that a Water surface draws lit and blended under a sky,
-//! that its waves move with the Play clock, and that calm water does not.
+//! that its waves move with the Play clock and lift the surface, and that
+//! calm water does not.
 use super::particle_probe::{extent, Harness};
 use super::*;
 use rot_scene::component_scene::{
     CameraClip, ComponentScene, TransformCameraPose, TransformProjection,
 };
+use rot_scene::water::WATER_SHADER;
 use rot_scene::{ComponentDrawPlan, SceneDrawFrame};
 
 const SIZE: [u32; 2] = [256, 192];
@@ -349,7 +351,10 @@ fn water_foam_gpu_probe() {
     let at = |image: &[u8], x: f32| pixel(image, column_of(x), 0.5);
 
     // Without foam the water draws exactly as before foam, with waves
-    // over open sky and with depth over the sloping floor.
+    // over open sky and with depth over the sloping floor. Both lift the
+    // vertices by the waves, as the surface now does.
+    let lifted = &WATER_SHADER[WATER_SHADER.find("fn vertex_offset").unwrap()..];
+    let before_foam = format!("{SHADER_BEFORE_FOAM}{lifted}");
     for (scene, camera, label) in [
         (
             frame(Some(r#""opacity":0.6,"wave_height":0.3"#), true, 1.3),
@@ -363,7 +368,7 @@ fn water_foam_gpu_probe() {
         ),
     ] {
         let now = draw(&with_shader(scene.clone(), None), camera);
-        let before = draw(&with_shader(scene, Some(SHADER_BEFORE_FOAM)), camera);
+        let before = draw(&with_shader(scene, Some(&before_foam)), camera);
         let differ = now.iter().zip(&before).filter(|(a, b)| a != b).count();
         assert_eq!(differ, 0, "{label}: {differ} bytes differ from before foam");
     }
@@ -431,6 +436,167 @@ fn water_foam_gpu_probe() {
         "crest {crest:?}: {top:?} (calm {:?}), trough {trough:?}: {bottom:?}",
         at(&calm, crest.0)
     );
+}
+
+/// A 6 by 6 opaque water surface at the origin, `water` its extra JSON
+/// fields, with a red post 0.4 wide and 3 tall standing through its centre,
+/// at `seconds` of Play.
+fn post(water: &str, seconds: f32) -> SceneDrawFrame {
+    let file = format!(
+        r#"{{"format":"rot-scene","format_version":23,"scene":{{
+        "id":"water-post-probe","objects":[
+        {{"id":"sun","name":"sun","enabled":true,"parent":null,
+        "transform":{{"translation":[0,0,0],"rotation":[-1.2,0.3,0],"scale":[1,1,1]}},
+        "components":[{{"id":"sun-light","enabled":true,"type":"light","color":[1,1,1],
+        "intensity":1.0,"kind":{{"type":"directional"}}}}]}},
+        {{"id":"post","name":"post","enabled":true,"parent":null,
+        "transform":{{"translation":[0,0,0],"rotation":[0,0,0],"scale":[0.4,3,0.4]}},
+        "components":[{{"id":"post-mesh","enabled":true,"type":"mesh_renderer",
+        "geometry":{{"type":"cube"}},"tint":[1,0,0,1]}}]}},
+        {{"id":"pond","name":"pond","enabled":true,"parent":null,
+        "transform":{{"translation":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}},
+        "components":[{{"id":"pond-water","enabled":true,"type":"water","size":[6,6],
+        "color":[0.2,0.8,0.8],"deep_color":[0.1,0.6,0.7],"opacity":1.0,"shore_fade":0.0,
+        {water}}}]}}],
+        "background":[0,0,0],
+        "display":{{"type":"surface_hdr","exposure_stops":0.0}},
+        "sky":{{"zenith":[0.1,0.28,0.72],"horizon":[0.58,0.74,0.9],
+        "ground":[0.2,0.18,0.15],"intensity":1.0}}}}}}"#
+    );
+    let scene = ComponentScene::read_json(file.as_bytes()).unwrap();
+    let mut frame = ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
+    frame.set_shader_time(seconds);
+    frame
+}
+
+/// Level with the post's middle, 4 in front of it, looking slightly down.
+const POST_EYE: [f32; 3] = [0.0, 1.0, 4.0];
+
+fn post_camera() -> TransformCameraPose {
+    let forward = (Vec3::new(0.0, 0.2, 0.0) - Vec3::from(POST_EYE)).normalize();
+    TransformCameraPose {
+        eye: POST_EYE,
+        forward: forward.to_array(),
+        up: forward.cross(Vec3::Y).cross(forward).normalize().to_array(),
+        projection: TransformProjection::Perspective {
+            vertical_fov_degrees: 45.0,
+        },
+        aspect_ratio: None,
+        clip: Some(CameraClip {
+            near: 0.1,
+            far: Some(100.0),
+        }),
+    }
+}
+
+/// The image row, from the top, where world point `at` is drawn.
+fn row_of(at: Vec3) -> f32 {
+    let camera = post_camera();
+    let (forward, up) = (Vec3::from(camera.forward), Vec3::from(camera.up));
+    let to = at - Vec3::from(POST_EYE);
+    let tan = 22.5_f32.to_radians().tan();
+    (0.5 - 0.5 * to.dot(up) / (to.dot(forward) * tan)) * SIZE[1] as f32
+}
+
+/// The first row, from the top, below the post's red in the middle
+/// column: where the water hides it.
+fn waterline(image: &[u8]) -> usize {
+    let column = SIZE[0] as usize / 2;
+    let red = |row: usize| {
+        let index = (row * SIZE[0] as usize + column) * 4;
+        let [r, g, b] = [0, 1, 2].map(|c| i32::from(image[index + c]));
+        r > g + 60 && r > b + 60
+    };
+    let top = (0..SIZE[1] as usize)
+        .find(|&row| red(row))
+        .expect("the post shows");
+    (top..SIZE[1] as usize)
+        .find(|&row| !red(row))
+        .expect("the water hides its foot")
+}
+
+#[test]
+#[ignore = "offscreen Vulkan water waves moving the surface readback"]
+fn water_waves_gpu_probe() {
+    let harness = Harness::new(SIZE, 1);
+    let textures = BTreeMap::new();
+    let draw = |frame: &SceneDrawFrame, camera: fn() -> TransformCameraPose| {
+        harness.draw_from(frame, &textures, false, ShadingMode::Lit, camera());
+        harness
+            .render
+            .renderer
+            .write()
+            .callback_resources
+            .get_mut::<Resources>()
+            .unwrap()
+            .surface_banks
+            .finish_pending();
+        harness.draw_from(frame, &textures, true, ShadingMode::Lit, camera())
+    };
+    // The times the waves are highest and lowest at the post.
+    let water = rot_scene::water::Water {
+        wave_height: 0.3,
+        ..Default::default()
+    };
+    let (mut high, mut low) = ((0.0, f32::MIN), (0.0, f32::MAX));
+    for step in 0..400 {
+        let t = step as f32 * 0.02;
+        let h = water.height_at(0.0, 0.0, t);
+        if h > high.1 {
+            high = (t, h);
+        }
+        if h < low.1 {
+            low = (t, h);
+        }
+    }
+    let waves = r#""wave_height":0.3"#;
+    let mut lines = Vec::new();
+    for (t, h) in [high, low] {
+        let image = draw(&post(waves, t), post_camera);
+        let line = waterline(&image);
+        // The front face of the post, where the surface meets it.
+        let expected = row_of(Vec3::new(0.0, h, 0.2));
+        assert!(
+            (line as f32 - expected).abs() <= 2.0,
+            "at {t} s the waterline is row {line}, height_at {h} puts it at {expected}"
+        );
+        lines.push(line);
+    }
+    assert!(
+        lines[1] >= lines[0] + 10,
+        "the waterline drops from crest to trough: rows {lines:?}"
+    );
+    // Calm water stays at the rest level at both times.
+    let calm = r#""wave_height":0.0"#;
+    let still = [high.0, low.0].map(|t| waterline(&draw(&post(calm, t), post_camera)));
+    assert_eq!(still[0], still[1], "calm water stays put");
+    assert!((still[0] as f32 - row_of(Vec3::new(0.0, 0.0, 0.2))).abs() <= 2.0);
+
+    // Wave Height 0 draws exactly as before the waves moved the surface:
+    // the shader without its vertex function, on the same frames.
+    let before = &WATER_SHADER[..WATER_SHADER.find("fn vertex_offset").unwrap()];
+    for (scene, camera, label) in [
+        (
+            post(calm, 1.3),
+            post_camera as fn() -> TransformCameraPose,
+            "post",
+        ),
+        (
+            frame(Some(r#""opacity":0.6,"wave_height":0.0"#), true, 1.3),
+            camera,
+            "cube",
+        ),
+        (
+            sloped(Some(r#""clarity":2.0,"shore_fade":0.3,"foam":0.3"#)),
+            overhead,
+            "shore",
+        ),
+    ] {
+        let now = draw(&with_shader(scene.clone(), None), camera);
+        let then = draw(&with_shader(scene, Some(before)), camera);
+        let differ = now.iter().zip(&then).filter(|(a, b)| a != b).count();
+        assert_eq!(differ, 0, "{label}: {differ} bytes differ from before");
+    }
 }
 
 /// One frame's depth, sampled by a later pass of the same frame that keeps

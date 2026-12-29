@@ -60,7 +60,8 @@ impl BuildPlayCheck {
             }
             let resources = self
                 .resources?
-                .with_game_variables(&manifest.game_variables);
+                .with_game_variables(&manifest.game_variables)
+                .with_shader_values(&manifest.shader_values);
             let (identity, _) = resources.identity(source, &manifest.physics)?;
             let stale = case.identity.stale_fields(&identity);
             if !stale.is_empty() {

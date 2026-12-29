@@ -84,8 +84,8 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     let interrupt = cancel.clone();
     if parse(args).is_ok() {
         if let Err(error) = ctrlc::set_handler(move || {
-            eprintln!("Cancelling the Play Checks…");
             interrupt.store(true, Ordering::Relaxed);
+            eprintln!("Cancelling the Play Checks…");
         }) {
             eprintln!("warning: Ctrl+C will stop without a report: {error}");
         }
@@ -95,7 +95,8 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         &cancel,
         None,
         &mut std::io::stdout().lock(),
-        &mut std::io::stderr().lock(),
+        // Not locked: Ctrl+C and worker threads write there too.
+        &mut std::io::stderr(),
     );
     ExitCode::from(code)
 }

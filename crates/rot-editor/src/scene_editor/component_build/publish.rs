@@ -213,7 +213,7 @@ impl BuildRequest {
         result
     }
 
-    fn cook(
+    pub(super) fn cook(
         mut self,
         files: &mut host_build::Staging,
         cancel: &AtomicBool,
@@ -237,6 +237,7 @@ impl BuildRequest {
         let catalog = self.catalog.take();
         let game_name = self.game_name.take();
         let strings = self.strings.clone();
+        let language_file = self.language_file.clone();
         report(BuildStage::CookingScenes);
         let check_warning =
             self.stage_scene(files, stage, game_name.as_deref(), icon, cancel, cancelled)?;
@@ -286,6 +287,14 @@ impl BuildRequest {
                 .write(stage.join(rot_scene::localization::STRINGS_FILE), bytes)
                 .map_err(|error| error.to_string())?;
         }
+        if let Some((bytes, _)) = &language_file {
+            files
+                .write(
+                    stage.join(rot_scene::localization::assets::ASSETS_FILE),
+                    bytes,
+                )
+                .map_err(|error| error.to_string())?;
+        }
         if !fonts.is_empty() {
             files
                 .mkdir(&stage.join(PACKED_FONTS))
@@ -317,21 +326,27 @@ impl BuildRequest {
                 BuildFailureKind::BuildFailed.detail(format!("{}: {error}", self.scene.scene().id))
             })?;
         }
+        let shader_values = rot_scene::shader_values::ShaderValues::new(&self.shader_values);
         for (id, material) in &self.scene.scene().materials {
-            if let Some(source) = &material.surface_shader {
-                rot_render::validate_surface_shader(source).map_err(|error| {
+            if let Some(source) =
+                rot_render::resolve_material_shader(material, Some(&shader_values))
+            {
+                rot_render::validate_surface_shader(&source).map_err(|error| {
                     BuildFailureKind::BuildFailed.detail(format!("material {id}: {error}"))
                 })?;
             }
         }
         let cache = CookCache(&self.project_root);
         let mut cook_dependencies = SceneDependencies::default();
-        let sound = self.scene.sound_asset_references();
+        let mut sound = self.scene.sound_asset_references();
         let DrawDependencies {
             meshes: mesh_ids,
-            texture_roles: roles,
+            texture_roles: mut roles,
             ..
         } = self.dependencies;
+        let language_assets: BTreeSet<String> = self.language_assets.ids().cloned().collect();
+        roles.extend(self.language_assets.textures);
+        sound.assets.extend(self.language_assets.sounds);
         let animated = !self
             .scene
             .active_animation_clip_ids()
@@ -353,6 +368,7 @@ impl BuildRequest {
             audio: self.audio,
             physics: self.physics,
             game_variables: self.game_variables,
+            shader_values: self.shader_values,
             scene: COOKED_SCENE_NAME.into(),
             meshes: BTreeMap::new(),
             mesh_normal_policies: BTreeMap::new(),
@@ -367,6 +383,7 @@ impl BuildRequest {
             initial_camera: None,
             development: self.development,
             texture_settings: BTreeMap::new(),
+            language_assets,
         };
         if let Some(bytes) = icon {
             let name = rot_app::creation::PACKAGED_PLAYER_ICON;
@@ -381,6 +398,11 @@ impl BuildRequest {
             files
                 .mkdir(&resource_dir)
                 .map_err(|error| error.to_string())?;
+            if !manifest.language_assets.is_empty() {
+                files
+                    .mkdir(&stage.join(LANGUAGE_ASSETS_DIRECTORY))
+                    .map_err(|error| error.to_string())?;
+            }
             let copied = assets.read_verified_build_payloads(&cache, |id, payload| {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(rot_assets::AssetError("Cancelled".into()));
@@ -448,7 +470,12 @@ impl BuildRequest {
                         "Resource {id} has the wrong type."
                     )));
                 };
-                let path = format!("assets/{id}.{extension}");
+                let folder = if manifest.language_assets.contains(id) {
+                    LANGUAGE_ASSETS_DIRECTORY
+                } else {
+                    "assets"
+                };
+                let path = format!("{folder}/{id}.{extension}");
                 match &payload {
                     rot_assets::ExportPayload::Bytes(bytes) => {
                         let interpretation = if let Some(role) = roles.get(id) {
@@ -562,7 +589,9 @@ impl BuildRequest {
         let frame = if self.run_lifecycle {
             let mut session = rot_behavior::SceneSession::new(Vec::new(), scene.scene().id.clone())
                 .with_audio_settings(manifest.audio.clone())
-                .with_physics_settings(manifest.physics.clone());
+                .with_physics_settings(manifest.physics.clone())
+                .with_shader_values(&manifest.shader_values)
+                .with_gamepad_labels(manifest.input.gamepad_labels);
             if let Some((_, table)) = &self.strings {
                 session = session.with_string_table(table.clone()).with_localization(
                     &manifest.player.localization,

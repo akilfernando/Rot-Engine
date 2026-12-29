@@ -820,6 +820,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 mesh: None,
                 lod_bounds: None,
                 occluder_hint: Default::default(),
@@ -827,6 +828,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 range: 0..1,
                 visible_range: 0..1,
                 casts_shadows: true,
+                fade: Default::default(),
             },
             DrawGroup {
                 alpha_mode: caster_mode,
@@ -841,6 +843,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 emissive: None,
                 occlusion: None,
                 layers: Default::default(),
+                layer_normals: Default::default(),
                 mesh: Some(Arc::clone(caster_mesh)),
                 lod_bounds: None,
                 occluder_hint: Default::default(),
@@ -848,6 +851,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 range: 1..2,
                 visible_range: 1..2,
                 casts_shadows: true,
+                fade: Default::default(),
             },
         ];
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -868,6 +872,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 masks: None,
             },
             shadow_gpu::Request {
+                sun_excluded: 0,
                 settings: Some(SunShadow {
                     enabled: true,
                     quality: ShadowQuality::Standard,
@@ -882,7 +887,6 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 camera_projection: Mat4::IDENTITY,
                 local_casters: &[],
                 context: &context,
-                timestamps: None,
                 shader_time: 0.0,
                 wind: [0.0; 4],
                 max_sun_size: None,
@@ -890,6 +894,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
             },
             &mut [],
             None,
+            &mut crate::profiler::PassTimer::off(),
         );
         let image = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("alpha shadow probe image"),

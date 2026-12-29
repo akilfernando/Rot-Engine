@@ -41,12 +41,15 @@ mod animation_tests;
 #[cfg(test)]
 mod assembly_gate_tests;
 mod audio;
+mod audio_motion;
 mod particles;
 mod sprite_animation;
-pub use particles::ParticlePreview;
+pub use particles::{ParticlePreview, PreviewColliders};
 pub use sprite_animation::{SpriteState, SpriteStates};
 mod source_audio;
 pub use source_audio::{AudioSourceSnapshot, SoundDurations};
+#[cfg(test)]
+mod audio_motion_tests;
 #[cfg(test)]
 mod audio_tests;
 pub use audio::{AudioBatch, AudioCue, MAX_AUDIO_REQUESTS_PER_STEP};
@@ -72,27 +75,44 @@ mod debug_draw;
 mod scene_flow;
 pub use scene_flow::{saved_window, SceneLoad, SceneRequest, SceneSession, SCENE_LOAD_STAGES};
 mod runtime_camera;
+mod runtime_camera_area;
 mod runtime_chase_camera;
+mod runtime_confine;
+mod runtime_culling;
+mod runtime_follow_2d;
 mod runtime_look_at;
+mod runtime_path_camera;
 mod runtime_shake;
+mod target_group;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
+mod component_changes;
 mod component_topology;
+mod editor_canvas;
 mod editor_gizmos;
 mod editor_script;
 mod editor_script_shortcut;
+pub use editor_canvas::{
+    draw_editor_inspector, draw_editor_panel, CanvasAlign, CanvasColor, CanvasShape, EditorDrawing,
+    EditorDrawingPass, EditorInspectorDrawObject, EditorPanelDrawContext, DEFAULT_CANVAS_HEIGHT,
+    MAX_CANVAS_HEIGHT, MAX_CANVAS_SHAPES, MAX_CANVAS_TEXT_BYTES, MIN_CANVAS_HEIGHT,
+};
 pub use editor_gizmos::{
-    draw_editor_gizmos, EditorGizmoLimit, EditorGizmoObject, EditorGizmoPass, MAX_GIZMO_OBJECTS,
+    draw_editor_gizmos, EditorGizmoHandle, EditorGizmoLimit, EditorGizmoObject, EditorGizmoPass,
+    EditorGizmoRoom, EditorHandleKind, EditorHandleValue, MAX_GIZMO_HANDLES, MAX_GIZMO_OBJECTS,
     MAX_GIZMO_SHAPES,
 };
 pub use editor_script::{
-    inspect_editor_script, run_editor_panel_script, run_editor_script, EditorScriptContext,
-    EditorScriptDeclaration, EditorScriptGizmos, EditorScriptHost, EditorScriptInspector,
-    EditorScriptPanel, EditorScriptReportLine, EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS,
+    inspect_editor_script, run_editor_handle, run_editor_panel_script, run_editor_script,
+    EditorScriptContext, EditorScriptDeclaration, EditorScriptDrawing, EditorScriptGizmos,
+    EditorScriptHost, EditorScriptInspector, EditorScriptPanel, EditorScriptReportKind,
+    EditorScriptReportLine, EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS,
     MAX_EDITOR_SCRIPT_ARGUMENTS, MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
 mod game_vars;
+pub use game_vars::GameVars;
 mod kept;
 pub use kept::{KeptArrival, KeptObjects};
+mod carried;
 #[cfg(test)]
 mod game_vars_tests;
 mod lua_component;
@@ -101,14 +121,19 @@ mod lua_debug_draw;
 mod lua_gamepad;
 mod lua_json;
 mod lua_locale;
+mod lua_locale_dates;
 mod lua_modules;
+mod lua_pcall;
 mod lua_source;
 pub use lua_source::lua_source_tokens;
+mod hearing;
+mod lua_ai;
 mod lua_nav;
 mod lua_net;
 mod lua_post;
 mod lua_quality;
 mod lua_save;
+mod lua_shader;
 pub mod lua_vector;
 mod lua_wind;
 mod sandbox_names;
@@ -116,18 +141,23 @@ pub use sandbox_names::sandbox_globals;
 mod lua_window;
 pub mod net;
 mod save_settings;
+mod save_upgrade;
+mod script_markers;
 pub mod script_profile;
 mod script_properties;
+pub mod system_profile;
 pub use script_properties::{
-    fitted_property, inspect_script_properties, LayoutGroup, LayoutRow, PropertyHint,
-    PropertyHints, PropertyLayout, ScriptProperties, ShowIf, MAX_LAYOUT_HEADING_CHARS,
-    MAX_LAYOUT_ROWS, MAX_LAYOUT_TIP_BYTES, MAX_PROPERTY_OPTIONS,
+    fitted_property, inspect_script_properties, LayoutGroup, LayoutItem, LayoutRow, LayoutText,
+    PropertyHint, PropertyHints, PropertyLayout, ScriptProperties, ShowIf,
+    MAX_LAYOUT_HEADING_CHARS, MAX_LAYOUT_LINE, MAX_LAYOUT_ROWS, MAX_LAYOUT_TEXT_BYTES,
+    MAX_LAYOUT_TIP_BYTES, MAX_PROPERTY_OPTIONS,
 };
 mod ai_controller;
 mod behavior_tree;
-pub use behavior_tree::BehaviorTreeSnapshot;
+pub use behavior_tree::{BehaviorTreeSnapshot, SpotCandidate, SpotReport};
 mod control_sets;
 mod interactions;
+mod look_at;
 pub mod nav_preview;
 mod navigation;
 mod net_spawn;
@@ -142,6 +172,11 @@ mod timeline;
 mod timeline_property;
 mod two_bone_ik;
 pub use physics_mesh::{mesh_collider_outline, MeshColliderOutline};
+
+/// Whether a component's ID is one `Object:add_component` gives.
+pub fn is_added_component(id: &str) -> bool {
+    id.starts_with(component_changes::ADDED_PREFIX)
+}
 
 /// Exact current editor/Scene11 export quantum (~60Hz). The public Engine
 /// Limits default retains its original numerical dt for API1 callers.
@@ -303,18 +338,31 @@ impl Diagnostic {
             self.source_id = Some(binding.source_id.clone().into_boxed_str());
             self.source_hash = source.map(|s| source_hash(&s.text).into_boxed_str());
             let prefix = format!("rot/{}:", binding.source_id);
-            self.line = self.message.find(&prefix).and_then(|start| {
-                self.message[start + prefix.len()..]
-                    .split(':')
-                    .next()?
-                    .parse()
-                    .ok()
-            });
+            self.line = self
+                .message
+                .find(&prefix)
+                .map(|start| start + prefix.len())
+                .or_else(|| shortened_chunk_end(&self.message, &prefix))
+                .and_then(|start| self.message[start..].split(':').next()?.parse().ok());
         }
         self.binding_id = Some(binding_id.into());
         self.object_id = binding.object_id().map(Into::into);
         self
     }
+}
+/// Where the line number starts after a chunk name Lua shortened to
+/// "...<its end>:", when that end is the end of `prefix` ("rot/{id}:").
+fn shortened_chunk_end(message: &str, prefix: &str) -> Option<usize> {
+    let mut from = 0;
+    while let Some(found) = message[from..].find("...") {
+        let start = from + found + 3;
+        let colon = start + message[start..].find(':')?;
+        if colon > start && prefix.ends_with(&message[start..=colon]) {
+            return Some(colon + 1);
+        }
+        from = start;
+    }
+    None
 }
 pub fn source_hash(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
@@ -424,10 +472,32 @@ impl Runtime {
         self.scene_flow.request.is_some() || self.scene_flow.net.has_load()
     }
 
-    /// Publish only after the editor or player accepts this runtime or tick.
-    /// Returns warnings from recovery and write failures for the host console.
+    /// Hand changed save slots to the session's writer thread, without
+    /// waiting for the disk. Call it only after the editor or player accepts
+    /// this runtime or tick. Returns warnings from recovery and from writes
+    /// that failed since the last call, for the host console.
+    pub fn queue_saves(&self) -> Vec<String> {
+        self.scene_flow.queue_saves()
+    }
+
+    /// Like [`Self::queue_saves`], then wait until every write has ended:
+    /// for a scene change and the end of a run. `say` hears of a disk that
+    /// does not answer while this still waits.
+    pub fn finish_saves(&self, mut say: impl FnMut(String)) {
+        self.scene_flow.finish_saves(&mut say);
+    }
+
+    /// Wait for writes already handed over and hand over nothing: for a run
+    /// whose latest changes were not accepted.
+    pub fn settle_saves(&self, mut say: impl FnMut(String)) {
+        self.scene_flow.settle_saves(&mut say);
+    }
+
+    /// [`Self::finish_saves`], returning what it said.
     pub fn flush_saves(&self) -> Vec<String> {
-        self.scene_flow.flush_saves()
+        let mut warnings = Vec::new();
+        self.finish_saves(|warning| warnings.push(warning));
+        warnings
     }
 
     /// Network events for the next step, from the host's driver.
@@ -501,6 +571,11 @@ impl Runtime {
         self.scene_flow.game_variable(name)
     }
 
+    /// Share the immutable committed values with a worker frame. No VM access.
+    pub fn variable_snapshot(&self) -> std::sync::Arc<GameVars> {
+        self.scene_flow.variable_snapshot()
+    }
+
     pub fn adopt_input_bindings(&mut self, keys: &rot_scene::input::KeyEventAccumulator) {
         self.input_bindings = keys.effective_bindings();
     }
@@ -522,6 +597,11 @@ impl Runtime {
     /// Refresh native connection state before a lifecycle callback outside a tick.
     pub fn observe_gamepad_connection(&mut self, connected: bool) {
         self.gamepad_connected = connected;
+    }
+
+    /// The device the player last used, as the last accepted tick saw it.
+    pub fn input_device(&self) -> rot_scene::input::InputDevice {
+        self.scene_flow.input_device()
     }
 
     pub fn cursor_settings(&self) -> CursorSettings {
@@ -659,7 +739,10 @@ impl Runtime {
                 for component in &mut object.components {
                     match &mut component.kind {
                         rot_scene::component_scene::Component::Light {
-                            color, intensity, ..
+                            color,
+                            intensity,
+                            affects_layers,
+                            ..
                         } => {
                             if let Some(ov) = overrides.lights.get(&component.id) {
                                 if let Some(value) = ov.intensity {
@@ -667,6 +750,9 @@ impl Runtime {
                                 }
                                 if let Some(rgb) = ov.color {
                                     *color = rgb;
+                                }
+                                if let Some(layers) = ov.affects_layers {
+                                    *affects_layers = layers;
                                 }
                                 if let Some(enabled) = ov.enabled {
                                     component.enabled = enabled;
@@ -834,6 +920,9 @@ pub struct Engine {
     debug_draw: bool,
     /// The Play session's once-only `host.debug` warnings.
     debug_warned: Rc<debug_draw::Warned>,
+    /// Whether typed commands run. Off unless the host turns it on: the
+    /// editor's Play, a Development Build and a Play Check do.
+    commands_enabled: bool,
 }
 #[derive(Debug)]
 struct ResolvedAnimation {
@@ -860,6 +949,34 @@ impl Engine {
     /// (nil) in editor Play and in runs that write no log.
     pub fn set_log_path(&mut self, path: Option<String>) {
         self.lua.set_app_data(crate::lua_debug_draw::LogPath(path));
+    }
+
+    /// Which player of an editor Play with several players this game is,
+    /// and how many: `host.net.play_player` and `host.net.play_players`.
+    /// Both are 1 unless set; values outside 1 to 4 are clamped.
+    pub fn set_play_players(&mut self, player: u8, players: u8) {
+        let players = players.clamp(1, 4);
+        let play = lua_net::PlayPlayers {
+            player: player.clamp(1, players),
+            players,
+        };
+        // Two writes to an existing table fail only when Lua is out of
+        // memory, and the next Reset reports that.
+        let _ = lua_net::set_play_players(&self.lua, play);
+    }
+
+    /// Whether this game is a server with no window, `rot-player
+    /// --server`: `host.net.server`. False unless set.
+    pub fn set_net_server(&mut self, server: bool) {
+        // As for `set_play_players`: only an out-of-memory Lua fails here.
+        let _ = lua_net::set_server(&self.lua, server);
+    }
+
+    /// Whether typed commands (`host.commands`) run. Off by default, and
+    /// then each typed line is refused with a message and no handler runs.
+    /// The editor's Play, a Development Build and a Play Check turn it on.
+    pub fn set_commands_enabled(&mut self, enabled: bool) {
+        self.commands_enabled = enabled;
     }
 
     pub fn debug_draw(&self) -> bool {
@@ -958,12 +1075,20 @@ impl Engine {
         lua.set_memory_limit(limits.memory_bytes).map_err(|e| {
             Diagnostic::plain(DiagnosticCode::MemoryLimit, Phase::Setup, &e.to_string())
         })?;
-        let component_cache = lua_component::ComponentEngineCache::new(&lua).map_err(|e| {
-            Diagnostic::plain(DiagnosticCode::Runtime, Phase::Setup, &e.to_string())
-        })?;
+        let failure = Rc::new(Cell::new(None));
+        let debugger = Rc::new(RefCell::new(None));
+        // Weak: a step holds a Lua thread, so a strong link would keep the VM alive.
+        lua.set_app_data(debug::DebugLink(Rc::downgrade(&debugger)));
+        let guard = lua_pcall::PcallGuard {
+            failure: Rc::clone(&failure),
+            ..Default::default()
+        };
+        let component_cache = lua_component::ComponentEngineCache::with_guard(&lua, guard)
+            .map_err(|e| {
+                Diagnostic::plain(DiagnosticCode::Runtime, Phase::Setup, &e.to_string())
+            })?;
         let binding_count = Rc::new(Cell::new(0u64));
         let tick_count = Rc::new(Cell::new(0u64));
-        let failure = Rc::new(Cell::new(None));
         let debugger_armed = Rc::new(Cell::new(false));
         let batch_state = Rc::new(RefCell::new(None));
         let batch_active = Rc::new(Cell::new(false));
@@ -981,7 +1106,7 @@ impl Engine {
             collision_meshes: Arc::default(),
             failure,
             debugger_armed,
-            debugger: Rc::new(RefCell::new(None)),
+            debugger,
             batch_state,
             batch_active,
             batch_last_cursor,
@@ -992,6 +1117,7 @@ impl Engine {
             closing_play: Rc::default(),
             debug_draw: true,
             debug_warned: Rc::default(),
+            commands_enabled: false,
         };
         engine.install_hook(false)?;
         Ok(engine)
@@ -1141,6 +1267,13 @@ impl Engine {
     pub fn vm_memory_bytes(&self) -> usize {
         self.lua.used_memory()
     }
+    /// Each decoded animation clip this engine holds, by resource ID, with
+    /// its heap bytes ([`Clip::heap_bytes`]).
+    pub fn clip_bytes(&self) -> impl Iterator<Item = (&str, usize)> {
+        self.clips
+            .iter()
+            .map(|(id, clip)| (id.as_str(), clip.heap_bytes()))
+    }
     fn begin(&self) -> Result<(), Diagnostic> {
         if !self.hook_ready.get() {
             return Err(Diagnostic::plain(
@@ -1188,13 +1321,7 @@ impl Engine {
         Ok(())
     }
     fn error(&self, error: mlua::Error, phase: Phase, fallback: DiagnosticCode) -> Diagnostic {
-        fn memory(error: &mlua::Error) -> bool {
-            match error {
-                mlua::Error::MemoryError(_) => true,
-                mlua::Error::CallbackError { cause, .. } => memory(cause),
-                _ => false,
-            }
-        }
+        let memory = lua_pcall::memory;
         let message = error.to_string();
         let mut diagnostic = Diagnostic::plain(
             self.failure.get().unwrap_or(if memory(&error) {
@@ -2423,9 +2550,13 @@ pub(crate) fn action_button_in(
         Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis2d, not a button; read it with host.axis2d"
         ))),
-        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_)) => {
-            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
-        }
+        None
+        | Some(
+            ActionValue::Keys(_)
+            | ActionValue::Pads(_)
+            | ActionValue::Commands { .. }
+            | ActionValue::Device { .. },
+        ) => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
     }
 }
 
@@ -2479,9 +2610,13 @@ pub(crate) fn action_axis2d_in(
         Some(ActionValue::Axis1d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis1d, not an axis2d; read it with host.axis"
         ))),
-        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_)) => {
-            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
-        }
+        None
+        | Some(
+            ActionValue::Keys(_)
+            | ActionValue::Pads(_)
+            | ActionValue::Commands { .. }
+            | ActionValue::Device { .. },
+        ) => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
     }
 }
 
@@ -2506,9 +2641,13 @@ pub(crate) fn action_axis_in(
         Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis2d, not an axis1d; read it with host.axis2d"
         ))),
-        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_)) => {
-            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
-        }
+        None
+        | Some(
+            ActionValue::Keys(_)
+            | ActionValue::Pads(_)
+            | ActionValue::Commands { .. }
+            | ActionValue::Device { .. },
+        ) => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
     }
 }
 fn transform_table(lua: &Lua, transform: &Transform) -> mlua::Result<Table> {
@@ -2544,6 +2683,13 @@ fn property_value(lua: &Lua, property: &PropertyValue) -> mlua::Result<Value> {
         }
         PropertyValue::Curve(curve) => {
             Value::UserData(lua.create_userdata(lua_curve::CurveHandle(curve.clone()))?)
+        }
+        PropertyValue::Group(fields) => {
+            let table = lua.create_table_with_capacity(0, fields.len())?;
+            for (name, field) in fields {
+                table.raw_set(name.as_str(), property_value(lua, field)?)?;
+            }
+            Value::Table(table)
         }
         // Scripts receive handles from build_props_table; this is the
         // plain form: IDs, and `false` for an empty entry.
@@ -2617,11 +2763,29 @@ mod animation_player_tests;
 #[cfg(test)]
 mod audio_filter_tests;
 #[cfg(test)]
+mod audio_snapshot_tests;
+#[cfg(test)]
+mod audio_tuning_tests;
+#[cfg(test)]
+mod carried_tests;
+#[cfg(test)]
+mod component_command_tests;
+#[cfg(test)]
+mod component_edits_tests;
+#[cfg(test)]
+mod debug_action_tests;
+#[cfg(test)]
+mod debug_step_tests;
+#[cfg(test)]
+mod force_volume_script_tests;
+#[cfg(test)]
 mod group_rotation_tests;
 #[cfg(test)]
 mod input_host_tests;
 #[cfg(test)]
 mod joint_motor_tests;
+#[cfg(test)]
+mod kept_audio_tests;
 #[cfg(test)]
 mod kept_carry_tests;
 #[cfg(test)]
@@ -2636,6 +2800,10 @@ mod lua_component_tests;
 mod lua_material_tests;
 #[cfg(test)]
 mod lua_net_tests;
+#[cfg(test)]
+mod lua_pcall_tests;
+#[cfg(test)]
+mod lua_script_calls_tests;
 #[cfg(test)]
 mod navigation_tests;
 #[cfg(test)]
@@ -2655,9 +2823,21 @@ mod physics_lock_tests;
 #[cfg(test)]
 mod ragdoll_tests;
 #[cfg(test)]
+mod root_motion_height_tests;
+#[cfg(test)]
+mod root_motion_layer_tests;
+#[cfg(test)]
 mod root_motion_tests;
 #[cfg(test)]
+mod save_file_tests;
+#[cfg(test)]
+mod save_objects_tests;
+#[cfg(test)]
 mod scene_load_tests;
+#[cfg(test)]
+mod script_group_tests;
+#[cfg(test)]
+mod script_marker_tests;
 #[cfg(test)]
 mod source_fade_tests;
 #[cfg(test)]
@@ -2667,21 +2847,38 @@ mod spatial_tests;
 #[cfg(test)]
 mod state_tests;
 #[cfg(test)]
+mod system_profile_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod timeline_property_fields_tests;
 #[cfg(test)]
 mod timeline_property_tests;
 #[cfg(test)]
 mod timeline_tests;
+
+#[cfg(test)]
+mod look_at_tests;
+#[cfg(test)]
+mod stick_to_ground_tests;
+#[cfg(test)]
+mod timeline_clip_tests;
+#[cfg(test)]
+mod timeline_cue_tests;
 #[cfg(test)]
 mod two_bone_ik_tests;
 #[cfg(test)]
 mod vehicle_tests;
+#[cfg(test)]
+mod visual_script_call_tests;
 #[cfg(test)]
 mod visual_script_flow_tests;
 #[cfg(test)]
 mod visual_script_function_tests;
 #[cfg(test)]
 mod visual_script_property_tests;
+#[cfg(test)]
+mod visual_script_runtime_fields_tests;
 #[cfg(test)]
 mod visual_script_tests;
 #[cfg(test)]
@@ -2760,6 +2957,7 @@ mod input_tests {
                 color: [1.; 3],
                 intensity: 1.,
                 kind: rot_scene::Light::spot(None).kind,
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         });
         authored.objects[1].components.push(ComponentInstance {
@@ -2770,6 +2968,7 @@ mod input_tests {
                 output: None,
                 view: CameraView::transform_perspective(45.),
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
         authored.gameplay_camera = Some("lens".into());
@@ -2875,8 +3074,10 @@ mod input_tests {
                 pitch: 0.,
                 distance: 5.,
                 vertical_fov_degrees: 45.,
+                confine: None,
             }),
             post_processing: Default::default(),
+            hidden_layers: 0,
         };
         let mut runtime = engine.reset_component(&authored, 0).unwrap();
         engine.step_with_input(&mut runtime, &frame(false)).unwrap();
@@ -2954,6 +3155,7 @@ mod input_tests {
                 color: [1.; 3],
                 intensity: 1.,
                 kind: rot_scene::Light::point(None).kind,
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         });
         let mut engine = Engine::new(Limits::default()).unwrap();

@@ -38,6 +38,9 @@ pub(super) fn empty_component_scene(id: &str) -> ComponentScene {
         gravity: None,
         shadow_distance: None,
         wind: None,
+        baked_lighting: None,
+        lightmap_texels_per_metre: None,
+        physics_materials: Default::default(),
     }
 }
 
@@ -1904,6 +1907,7 @@ fn declared_defaults_references_tags_and_prefab_lifecycle_follow_committed_world
             tint: [1.0; 4],
             material: None,
             lod_levels: Vec::new(),
+            cross_fade: false,
             cast_shadows: Default::default(),
             is_static: false,
         },
@@ -2295,6 +2299,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
             tint: [1.0, 1.0, 1.0, 1.0],
             material: None,
             lod_levels: Vec::new(),
+            cross_fade: false,
             cast_shadows: Default::default(),
             is_static: false,
         },
@@ -2309,6 +2314,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
                 range: 5.0,
                 shadow: Default::default(),
             },
+            affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
         },
     });
     scene.objects.push(prop);
@@ -2322,6 +2328,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
             output: None,
             view: CameraView::transform_perspective(60.0),
             post_processing: Default::default(),
+            hidden_layers: 0,
         },
     });
     scene.objects.push(cam);
@@ -2337,6 +2344,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
             tint: [0.5, 0.5, 0.5, 1.0],
             material: None,
             lod_levels: Vec::new(),
+            cross_fade: false,
             cast_shadows: Default::default(),
             is_static: false,
         },
@@ -2458,7 +2466,7 @@ fn component_sandbox_blocks_unsafe_globals_and_library_mutation() {
         return {
             on_start = function(t, p, host)
                 if io or os or debug or package or load or loadfile or dofile
-                    or pcall or xpcall or _G or setmetatable or getmetatable
+                    or xpcall or not pcall or _G or setmetatable or getmetatable
                     or not math.random or not math.randomseed or string.dump
                 then
                     host.warn("leak")
@@ -2816,6 +2824,7 @@ fn live_component_patch_updates_transforms_props_visuals_and_keeps_state() {
             tint: [1.0, 1.0, 1.0, 1.0],
             material: None,
             lod_levels: Vec::new(),
+            cross_fade: false,
             cast_shadows: Default::default(),
             is_static: false,
         },
@@ -2829,6 +2838,7 @@ fn live_component_patch_updates_transforms_props_visuals_and_keeps_state() {
             color: sun.color,
             intensity: 2.0,
             kind: sun.kind,
+            affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
         },
     });
     scene.objects.push(runner);
@@ -3322,6 +3332,7 @@ fn lua_camera_switch_blends_moving_endpoints_and_commits_only_on_success() {
                 view: CameraView::transform_perspective(fov),
                 priority,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
         scene.objects.push(object);
@@ -3868,6 +3879,7 @@ fn time_scale_zero_freezes_updates_and_rigid_bodies_but_unscaled_wait_resumes_pl
                 friction: 0.5,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         },
     ]);
@@ -4469,6 +4481,7 @@ fn lua_camera_switch_uses_destination_viewport_and_ignores_auxiliary_priority() 
                 priority,
                 output,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
         scene.objects.push(object);
@@ -4526,6 +4539,12 @@ fn lua_camera_switch_uses_destination_viewport_and_ignores_auxiliary_priority() 
 #[path = "lua_component_locale_tests.rs"]
 mod locale_table_tests;
 
+#[path = "lua_locale_dates_tests.rs"]
+mod locale_dates_tests;
+
+#[path = "lua_language_assets_tests.rs"]
+mod language_assets_tests;
+
 #[path = "lua_component_quality_tests.rs"]
 mod quality_tests;
 
@@ -4533,6 +4552,8 @@ mod quality_tests;
 mod camera_view_tests;
 #[path = "lua_component_post_tests.rs"]
 mod post_tests;
+#[path = "lua_component_shader_tests.rs"]
+mod shader_tests;
 #[path = "lua_component_wind_tests.rs"]
 mod wind_tests;
 

@@ -60,6 +60,113 @@ Lua with `host.find_with_tag("player")` or `host.find_all_with_tag("coin")`.
 
 Sound has its own page: [Add sound](audio.md).
 
+## Call another script
+
+One script can run functions that another script offers, like calling a
+method on another component in Unity. Open the
+[Script Calls sample](../../examples/content/script-calls/README.md) and
+press **Play**: a lever opens a door through the door's script, and the
+camera follows the runner.
+
+1. In the script that offers something, add a `functions` table. Each
+   function receives that script's own `properties` and `host`, then
+   whatever the caller passes:
+
+   ```lua
+   functions = {
+       open = function(properties, host, by)
+           host.log("Opened by " .. by)
+       end,
+   },
+   ```
+
+2. In the calling script, add a `door = "object"` property and drag the
+   door from **Hierarchy** onto it. In `on_start`, get its script by file
+   name: `door = properties.door:script("Door")` for `Assets/Door.lua`.
+3. Call it with `door:call("open", host.self.name)`. The call runs at once
+   and returns the function's results. `door.properties.height` reads the
+   door's properties; they cannot be changed from the caller.
+
+Values are copied each way, so a table the caller changes afterwards does
+not change the door's copy. If the door script is disabled, its object is
+inactive, it has not started or it has no such function, the call stops
+Play with an error that names the script and the object. Check
+`door.enabled` and `door.object.enabled` first when that can happen, or
+catch the error with `pcall`:
+
+```lua
+local ok, message = pcall(door.call, door, "open", host.self.name)
+if not ok then host.warn(message) end
+```
+
+`pcall` returns `false` and the message with its file and line, and Play
+goes on. It never catches the instruction or memory limit. The rules are
+in [Script](../LUA-API.md#script) and
+[Catching an error](../LUA-API.md#catching-an-error).
+
+To move a camera after everything else has moved in a tick, use
+`on_late_update` instead of `on_update`. It runs after every script's
+`on_update`, and reading another object's pose in it gives where that
+object moved this tick, so the camera does not trail one tick behind.
+
+## Give an object a component while the game runs
+
+A script can add a Light when a torch catches fire, or a Rigid Body when a
+crate breaks loose, and take it away again. Attach this script to an object
+and press **Play**. The light comes and goes every second.
+
+```lua
+-- Assets/Beacon.lua
+local light
+local seconds = 0
+return {
+    on_update = function(transform, properties, dt, host)
+        seconds = seconds + dt
+        if seconds < 1 then return end
+        seconds = 0
+        if light then
+            light:remove()
+            light = nil
+        else
+            light = host.self:add_component("Light", {
+                color = { 1, 0.6, 0.2 },
+                intensity = 5,
+                kind = { type = "point", range = 8 },
+            })
+        end
+    end,
+}
+```
+
+Select the object in **Hierarchy** during Play. The **Inspector** shows
+**Point Light · Runtime** while the light is there. You cannot edit it,
+**Apply to Scene** leaves it out, and **Stop** takes it away.
+
+The handle works from the next tick. After `remove` it raises an error, so
+set your variable to `nil` as the script does. `Object:remove_component`
+also removes a component the object was saved with.
+
+You can add a Light, Mesh Renderer, Sprite Renderer, Trail Renderer, Line
+Renderer, Particle System, Audio Source, Collider, Rigid Body, Force Volume,
+Decal, Look At or Navigation Obstacle. For a Script, an Animator, UI or
+anything else, make a prefab that has it and call `host.spawn`.
+
+A save does not record these changes. Return what matters from `on_save` and
+add the component again in `on_load`:
+
+```lua
+on_save = function() return { burning = light ~= nil } end,
+on_load = function(transform, properties, data, host)
+    if data.burning and not light then
+        light = host.self:add_component("Light", { intensity = 5 })
+    end
+end,
+```
+
+In a networked game the change is made only in the game whose script ran.
+[Add and remove components](../LUA-API.md#add-and-remove-components) lists
+the fields, the limits and how to name a mesh, material or sound.
+
 ## Move between waypoints with vectors and lists
 
 Open `examples/content/waypoints/patrol.scene.json` and press **Play**. The
@@ -118,6 +225,26 @@ An AI app sets the keys with the `set_script_curve` operation of
 `scene_components_edit`. The full rules are in
 [Curves](../LUA-API.md#curves).
 
+## Group fields that belong together
+
+A table with a `group` key declares a property of named fields, like a
+`[Serializable]` class field in Unity:
+
+```lua
+wave = { group = { count = { 3, min = 1, max = 10 }, delay = 0.5, enemy = "prefab" } },
+```
+
+1. Select the object. The **Script** section shows **wave** as a foldout;
+   click it, or Tab to it and press Space, to fold it. Each field inside is
+   drawn as it would be on its own, so `count` has a slider.
+2. In Lua, `properties.wave.count` reads one field.
+3. An AI app sets one field with the name `wave.count` and the operation
+   for its type, such as `set_script_number`.
+
+A group holds up to 16 fields and never another group. If the script stops
+declaring a field, the next edit of the group drops its saved value and
+says so in the **Console**. The rules are in [Groups](../LUA-API.md#groups).
+
 ## Arrange the Inspector for a script
 
 Open `examples/content/script-layout/drones.scene.json` and select
@@ -133,8 +260,18 @@ Unity or categories and `EditCondition` in Unreal.
 3. `show_if = { mode = "fly" }` on **Flying** shows that group only while
    `mode` is `fly`. Choose **fly** and it appears at once; Undo hides it
    again. A hidden field keeps its value, and the script still reads it.
-4. Properties the list leaves out follow at the end, in the order
+4. `{ note = "..." }` adds a line of dimmed text under **mode**, and
+   `{ label = "..." }` a line of plain text. Either can take `show_if`.
+5. `{ row = { "speed", "distance" } }` puts two fields side by side. Each
+   is still its own edit: change both, and Undo takes back one at a time.
+6. `{ "label", read_only = true }` under **Debug** shows the field greyed
+   out. The Inspector does not change it; the scene file and MCP can.
+7. Properties the list leaves out follow at the end, in the order
    `properties` declares them.
+
+Under the fields, `Editor/drone_path.lua` draws the drone's path in a box.
+Change **distance** or choose **fly** and the drawing follows. See
+[Draw in a panel or the Inspector](editor-scripts.md#draw-in-a-panel-or-the-inspector).
 
 If the layout has a mistake, every property still shows, in declaration
 order, under one warning line that names the row. The rules are in
@@ -176,6 +313,28 @@ leaving a field applies a valid edit, Escape cancels the current edit, and
 then a second press leaves the search field. **Clear on Play** starts each Play session
 with an empty Console. Uncheck it to compare messages across runs.
 
+## Add a command to try things during Play
+
+Add a command in `on_start` to change the game while it runs, for example
+to shorten a ray or list what a script is watching:
+
+```lua
+on_start = function(transform, properties, host)
+    host.commands.add("range", "Set how far the ray reaches in metres", function(words)
+        range = tonumber(words[1]) or range
+        host.log("Ray reaches " .. tostring(range))
+    end)
+end,
+```
+
+During Play, type `range 4` in the Console's command line and press Enter.
+The handler gets the rest of the line as a list of words and runs at the
+start of the next tick. `help` lists the commands. To time part of a
+callback, wrap it in `host.profile.scope(name, fn)` and read its row in the
+Profiler's **Scripts** tab. The [Debug Draw sample](../../examples/content/debug-draw/scanner.scene.json)
+does both; see
+[Type a command into the game](play-and-build.md#type-a-command-into-the-game).
+
 ## Draw lines and shapes from a script
 
 To see what a script sees, draw it. `host.debug.line`, `ray`, `box`,
@@ -192,7 +351,10 @@ end
 
 1. Open the [Debug Draw sample](../../examples/content/debug-draw/scanner.scene.json)
    and click **Play**. A scanner turns and draws its ray, a sphere where
-   the ray hits, the object's name and distance, and a short trail.
+   the ray hits, the object's name and distance, and a short trail. In
+   the far corner it draws a blue box, lists what is inside it with
+   `host.overlap_all`, and outlines each of those objects in white as two
+   balls bounce in and out.
 2. Click the **Game** tab. Turn off **Debug Draw** in the Game view to hide
    the shapes there; the Scene view still shows them.
 3. Click **Stop**. The shapes clear, as they do on a scene change.
@@ -212,18 +374,67 @@ All the options are in the [Lua API](../LUA-API.md#debug-drawing).
 
 1. Open **Window → Script Debugger**. Choose a Lua file, enter the line
    number and click **Add Breakpoint**. In Rot Yard’s Lift scene, try
-   line 13 of `Assets/Sliding Gate Motion.lua` to inspect the `held` local.
+   line 16 of `Assets/Sliding Gate Motion.lua` to inspect the `held` local.
 2. Start **Play**. The debugger opens when a script reaches a breakpoint.
    Select a frame in **Call Stack** to inspect its **Locals**. Expand a
    table to inspect its entries.
-3. Press **F10** to step over the current line, **F5** to continue or
-   **Shift+F5** to stop Play. Change these keys under **Keyboard Shortcuts**.
+3. Step through the code:
+   - **Step** (**F10**) runs the current line and stops at the next line of
+     the same function, stepping over the functions it calls.
+   - **Step Into** (**F11**) stops at the next line that runs, including
+     the first line of a function the current line calls.
+   - **Step Out** (**Shift+F11**) runs until the current function returns
+     and stops in its caller, on the line of the call.
+   - **Continue** (**F5**) runs to the next breakpoint; **Shift+F5** stops
+     Play. Change these keys under **Keyboard Shortcuts**.
 
 Use the check box to temporarily disable a breakpoint and **Remove** to
 delete it. Rot saves breakpoints with the project’s editor settings. You can also
 choose a shared Lua module and step through its code while a caller runs.
+A breakpoint in a function another script runs through `Script:call` stops
+in that script, with the caller below it in **Call Stack**.
 Restart **Play** after adding the first enabled breakpoint to a running
-session. Breakpoints engage after the run finishes initializing.
+session. Breakpoints engage after the run finishes initializing, so
+`on_start` itself never stops; a coroutine it starts does after its first
+`host.wait`. Breakpoints also stop in event listeners, in UI callbacks such as
+`on_click` and after a wait.
+
+A Visual Script has breakpoints on its actions:
+[Stop on an action](visual-scripts.md#stop-on-an-action).
+
+### Watch values
+
+**Watches** shows chosen values at every stop. Type a path such as `held`,
+`props.open_x` or `transform.translation.1` and click **Add Watch**, or
+right-click a row in **Locals** and choose **Add Watch**. A path starts with
+a local of the frame selected in **Call Stack**, then names table entries by
+name or by number (`list.1`). Edit a watch in place and press Enter, or click
+**Remove**. A project keeps up to 32 watches with its breakpoints.
+
+A watch is not code: nothing runs to read it. It reads the copy of the
+values the stop took, so it shows **not found** when the frame has no such
+local or the table no such entry, and **past the stop's limits** when the
+value lies deeper or further than the stop keeps (two table levels, 16
+entries a table, 64 locals). Upvalues and globals are not searched.
+
+### How stepping treats calls
+
+- **Tail calls.** `return f(x)` replaces the current function. Step Into
+  stops in `f`. Step and Step Out finish `f` and stop in the original
+  caller.
+- **Coroutines.** Step Into on a line that resumes a coroutine stops in the
+  coroutine. Step over a `coroutine.yield` stops at the next line of the
+  code that resumed it. Step Out of a coroutine stops on the line that
+  resumed it, whether it yielded or ended.
+- **Breakpoints on the way.** A breakpoint reached during a step stops
+  there, and the step ends.
+- **Caught errors.** An error caught by `pcall` leaves the failed function
+  without a return. Step Out from it stops on the line of the `pcall`.
+- **The outermost function.** Step Out from the callback itself acts as
+  Continue. Step and Step Into past its end pause Play after the tick.
+
+Stepping never charges the instruction budget, and stopping Play at a stop
+discards the whole tick, whichever step reached it.
 
 Use **File → Save** to keep the component and its properties in the
 scene. Keep the Lua file in the project with the scene.

@@ -54,7 +54,7 @@ fn handle_index(
     handle: &MeshRendererHandle,
     method: &str,
 ) -> mlua::Result<usize> {
-    handle.index_in(snapshot).ok_or_else(|| {
+    handle.index_in(snapshot)?.ok_or_else(|| {
         mlua::Error::runtime(format!(
             "{method} requires a MeshRenderer from the current Play session"
         ))
@@ -105,6 +105,16 @@ fn value_kind(material: &OpaqueMaterial, name: &str, method: &str) -> mlua::Resu
     if let Some(lanes) = parameter_lanes(material, name) {
         return Ok(ValueKind::Parameter(lanes));
     }
+    if material.shader_switches.contains_key(name)
+        || material
+            .surface_shader
+            .as_deref()
+            .is_some_and(|source| declares_switch(source, name))
+    {
+        return Err(mlua::Error::runtime(format!(
+            "{method}: \"{name}\" is a shader switch, which a script cannot change; use set_material with a material that has it set"
+        )));
+    }
     let parameters: Vec<&str> = parameter_names(material).collect();
     let mut accepted = VALUE_NAMES.join(", ");
     if !parameters.is_empty() {
@@ -116,21 +126,28 @@ fn value_kind(material: &OpaqueMaterial, name: &str, method: &str) -> mlua::Resu
     )))
 }
 
+/// Whether the shader has `override name`.
+fn declares_switch(source: &str, name: &str) -> bool {
+    source.split(';').any(|declaration| {
+        let mut words = declaration
+            .split(|c: char| c.is_whitespace() || c == ':')
+            .filter(|word| !word.is_empty());
+        words.any(|word| word == "override") && words.next() == Some(name)
+    })
+}
+
 fn parameter_names(material: &OpaqueMaterial) -> impl Iterator<Item = &str> {
     material.shader_parameters.keys().map(String::as_str)
 }
 
 /// How many numbers a shader parameter holds: 1 for a graph's Float
-/// parameters, and for a surface shader the size its `surface` function
+/// parameters, 3 for its Color parameters, and for a surface shader the size its `surface` function
 /// declares (`f32` or `vecN<f32>`). None when the material has no such
 /// parameter.
 fn parameter_lanes(material: &OpaqueMaterial, name: &str) -> Option<usize> {
     if let Some(graph) = &material.material_graph {
-        if graph
-            .scalar_parameters()
-            .any(|(parameter, _)| parameter == name)
-        {
-            return Some(1);
+        if let Some((_, parameter)) = graph.parameters().find(|(parameter, _)| *parameter == name) {
+            return Some(parameter.lanes());
         }
     }
     if !material.shader_parameters.contains_key(name) {
@@ -332,9 +349,9 @@ fn read_value(lua: &Lua, material: &OpaqueMaterial, name: &str) -> mlua::Result<
                 .or_else(|| {
                     material.material_graph.as_ref().and_then(|graph| {
                         graph
-                            .scalar_parameters()
+                            .parameters()
                             .find(|(parameter, _)| *parameter == name)
-                            .map(|(_, value)| [value, 0.0, 0.0, 0.0])
+                            .map(|(_, parameter)| parameter.default)
                     })
                 })
                 .unwrap_or_default();
@@ -350,7 +367,7 @@ fn read_value(lua: &Lua, material: &OpaqueMaterial, name: &str) -> mlua::Result<
 pub(super) fn add_fields<F: UserDataFields<MeshRendererHandle>>(fields: &mut F) {
     fields.add_field_method_get("material", |lua, handle| {
         let snapshot = current_callback(lua)?;
-        Ok(handle.index_in(&snapshot).and_then(|index| {
+        Ok(handle.index_in(&snapshot)?.and_then(|index| {
             committed_material(&snapshot, &snapshot.lookup.meshes[index]).map(str::to_owned)
         }))
     });

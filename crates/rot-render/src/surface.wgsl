@@ -25,7 +25,9 @@ struct Instance {
 @group(1) @binding(1) var base_color_sampler: sampler;
 @group(1) @binding(2) var roughness_texture: texture_2d<f32>;
 @group(1) @binding(3) var metallic_texture: texture_2d<f32>;
-@group(1) @binding(4) var normal_texture: texture_2d<f32>;
+// Layer 0 is the Normal map; a terrain with layer normal maps adds them
+// as layers 1 to 3.
+@group(1) @binding(4) var normal_texture: texture_2d_array<f32>;
 @group(1) @binding(5) var emissive_texture: texture_2d<f32>;
 @group(1) @binding(6) var occlusion_texture: texture_2d<f32>;
 // Painted terrain layers 1 to 3; the Base Color texture is layer 0. Without
@@ -34,7 +36,8 @@ struct Instance {
 @group(1) @binding(8) var terrain_layer2: texture_2d<f32>;
 @group(1) @binding(9) var terrain_layer3: texture_2d<f32>;
 // A material shader's named parameters, one per lane in declaration order;
-// the fifth vec4 holds terrain layers 1 to 3's tiling multipliers in xyz.
+// the fifth vec4 holds terrain layers 1 to 3's tiling multipliers in xyz
+// and their normal strengths, coded, in w (terrain_layers.rs).
 @group(1) @binding(10) var<uniform> material_parameters: array<vec4<f32>, 5>;
 struct PointLight {
     position_inverse_range_squared: vec4<f32>,
@@ -48,6 +51,9 @@ struct Lighting {
     directional_color_intensity: vec4<f32>,
     points: array<PointLight, 4>,
     spot_cones: array<vec4<f32>, 4>,
+    // The layers each of points leaves out, then in x the Sun's.
+    point_excluded_layers: vec4<u32>,
+    sun_excluded_layers: vec4<u32>,
 };
 struct IblUniform {
     // x: enabled (>0.5), y: show_backdrop (>0.5), z: intensity, w: sun_enabled (>0.5)
@@ -73,7 +79,9 @@ struct LocalLight {
     position_range: vec4<f32>,
     color_inv_range_sq: vec4<f32>,
     spot_axis_outer: vec4<f32>,
-    params: vec4<f32>,
+    params: vec3<f32>,
+    // Bit n: objects on layer n get no light from it.
+    excluded_layers: u32,
 };
 @group(2) @binding(0) var<uniform> lighting: Lighting;
 @group(2) @binding(1) var ibl_specular: texture_cube<f32>;
@@ -438,6 +446,7 @@ struct Output {
     @location(5) @interpolate(flat) response: vec4<f32>,
     @location(6) @interpolate(flat) emission_color: vec4<f32>,
     @location(7) tangent: vec4<f32>,
+    // Metallic, normal scale, occlusion strength and the object's layer.
     @location(8) @interpolate(flat) pbr_params: vec4<f32>,
     @location(9) @interpolate(flat) pbr_maps: vec4<f32>,
     // The instance drawn: its reflection rows, and its model matrix for
@@ -473,6 +482,12 @@ fn foliage_sway(tag: vec4<f32>, model: mat4x4<f32>, local: vec3<f32>, wind: vec4
     let phase = f32(hash >> 8u) / 16777216.0 * 6.28318530718;
     let sway = (1.0 + sin(6.28318530718 * wind.z + phase)) * 0.5;
     return vec3<f32>(wind.x, 0.0, wind.y) * (tag.x * sway * height);
+}
+// The layer of the object an instance draws, 0 to 31. normal2.w holds it
+// beside the terrain layer flag: -layer, or 1 + layer for a draw with
+// terrain layers (light_layers.rs).
+fn object_layer(inst: Instance) -> u32 {
+    return u32(select(-inst.normal2.w, inst.normal2.w - 1.0, inst.normal2.w > 0.5));
 }
 fn emit_vertex(v: Vertex, instance_index: u32, painted: bool) -> Output {
     var o: Output;
@@ -519,7 +534,8 @@ fn emit_vertex(v: Vertex, instance_index: u32, painted: bool) -> Output {
     o.emission_color = inst.emission_color;
     o.world_position = world_pos;
     o.tangent = vec4<f32>(safe_unit(world_tangent), v.tangent.w);
-    o.pbr_params = inst.pbr_params;
+    // The fragment stage has the opacity in base_color.a already.
+    o.pbr_params = vec4<f32>(inst.pbr_params.xyz, f32(object_layer(inst)));
     o.pbr_maps = inst.pbr_maps;
     o.instance = instance_index;
     return o;
@@ -653,6 +669,9 @@ fn rot_texture_b(uv: vec2<f32>) -> vec4<f32> {
 fn rot_texture_a_grad(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
     return textureSampleGrad(terrain_layer1, base_color_sampler, uv, dx, dy);
 }
+fn rot_texture_b_grad(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(terrain_layer2, base_color_sampler, uv, dx, dy);
+}
 // `world` in the drawn mesh's own space: the inverse of its model matrix,
 // whose linear part is the transpose of the normal matrix.
 fn rot_object_position(world: vec3<f32>) -> vec3<f32> {
@@ -721,7 +740,7 @@ fn rot_normal_texture(uv: vec2<f32>) -> vec3<f32> {
         return vec3<f32>(0.0, 0.0, 1.0);
     }
     return tangent_normal(
-        textureSampleGrad(normal_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy).xyz,
+        textureSampleGrad(normal_texture, base_color_sampler, uv, 0, material_uv_dx, material_uv_dy).xyz,
         material_normal_map > 1.5,
     );
 }
@@ -741,6 +760,35 @@ fn terrain_ground(base: vec3<f32>, w: vec3<f32>, uv: vec2<f32>, dx: vec2<f32>, d
         ground += textureSampleGrad(terrain_layer3, base_color_sampler, uv * s.z, dx * s.z, dy * s.z).rgb * w.z;
     }
     return ground;
+}
+// One layer's tangent-space normal, weighted by its share: flat without a
+// map (strength 0), otherwise its map's normal scaled as the Normal map is.
+fn terrain_layer_normal(layer: i32, share: f32, strength: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
+    if share <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    if strength <= 0.0 {
+        return vec3<f32>(0.0, 0.0, share);
+    }
+    let raw = tangent_normal(textureSampleGrad(normal_texture, base_color_sampler, uv, layer, dx, dy).xyz, false);
+    return safe_unit(vec3<f32>(raw.xy * strength, raw.z)) * share;
+}
+// Blend the base's tangent-space normal with layers 1 to 3's by the same
+// shares and tilings as terrain_ground. Their maps are normal_texture's
+// layers 1 to 3; a material without layer normal maps keeps the base's.
+fn terrain_normal(base: vec3<f32>, w: vec3<f32>, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
+    let code = material_parameters[4].w;
+    if code < 0.5 {
+        return base;
+    }
+    let packed = u32(code + 0.5) - 1u;
+    let strength = vec3<f32>(f32(packed % 201u), f32((packed / 201u) % 201u), f32(packed / 40401u)) * 0.01;
+    let s = material_parameters[4].xyz;
+    var blended = base * max(1.0 - (w.x + w.y + w.z), 0.0);
+    blended += terrain_layer_normal(1, w.x, strength.x, uv * s.x, dx * s.x, dy * s.x);
+    blended += terrain_layer_normal(2, w.y, strength.y, uv * s.y, dx * s.y, dy * s.y);
+    blended += terrain_layer_normal(3, w.z, strength.z, uv * s.z, dx * s.z, dy * s.z);
+    return safe_unit(blended);
 }
 // Inverse projection of ibl_bake.wgsl's six faces. Local mips render
 // past their edges at 4/3 scale so their array layers filter without seams.
@@ -810,8 +858,11 @@ fn shade(input: Output, normal: vec3<f32>) -> vec4<f32> {
         // Material alpha hook
     }
     var albedo = sampled * v.base_color.rgb;
+    // Terrain layers repeat by the material's Tiling but ignore its Offset,
+    // which moves the Base Color layer only.
+    let layer_uv = v.uv - instances[v.instance].uv_transform.zw;
     if v.terrain_weights.w > 0.5 {
-        albedo = terrain_ground(sampled, clamp(v.terrain_weights.xyz, vec3<f32>(0.0), vec3<f32>(1.0)), v.uv, uv_dx, uv_dy) * v.base_color.rgb;
+        albedo = terrain_ground(sampled, clamp(v.terrain_weights.xyz, vec3<f32>(0.0), vec3<f32>(1.0)), layer_uv, uv_dx, uv_dy) * v.base_color.rgb;
     }
     // Material surface hook
     let highlighted = mix(albedo, vec3<f32>(1.0), v.response.w);
@@ -838,10 +889,17 @@ fn shade(input: Output, normal: vec3<f32>) -> vec4<f32> {
             let t = safe_unit(ortho_t);
             let b = cross(n, t) * v.tangent.w;
             let raw_n = tangent_normal(
-                textureSampleGrad(normal_texture, base_color_sampler, v.uv, uv_dx, uv_dy).xyz,
+                textureSampleGrad(normal_texture, base_color_sampler, v.uv, 0, uv_dx, uv_dy).xyz,
                 v.pbr_maps.y > 1.5,
             );
-            let scaled_n = safe_unit(vec3<f32>(raw_n.xy * v.pbr_params.y, raw_n.z));
+            var scaled_n = safe_unit(vec3<f32>(raw_n.xy * v.pbr_params.y, raw_n.z));
+            if v.terrain_weights.w > 0.5 {
+                let w = clamp(v.terrain_weights.xyz, vec3<f32>(0.0), vec3<f32>(1.0));
+                // Recomputed: a material normal function moves this block
+                // into a function of its own, without shade()'s locals.
+                let normal_uv = v.uv - instances[v.instance].uv_transform.zw;
+                scaled_n = terrain_normal(scaled_n, w, normal_uv, uv_dx, uv_dy);
+            }
             n = safe_unit(t * scaled_n.x + b * scaled_n.y + n * scaled_n.z);
         }
     }
@@ -1007,7 +1065,9 @@ fn shade(input: Output, normal: vec3<f32>) -> vec4<f32> {
         return vec4<f32>(stored.rgb, out_alpha);
     }
     var result = ambient_albedo * lighting.ambient.rgb * ao + ibl_total;
-    if lighting.mode_counts.z != 0u {
+    // A light that leaves the object's layer out adds nothing to it.
+    let layer_bit = 1u << u32(v.pbr_params.w);
+    if lighting.mode_counts.z != 0u && (lighting.sun_excluded_layers.x & layer_bit) == 0u {
         var direct = lighting.directional_color_intensity.rgb * direct_response(highlighted, n, view, lighting.direction_to_light.xyz, response, metallic);
         // Shadow attenuates the entire Sun contribution, including specular.
         if csm_shadow.csm_flags.x > 0.5 {
@@ -1028,6 +1088,9 @@ fn shade(input: Output, normal: vec3<f32>) -> vec4<f32> {
         let base_offset = cluster_idx * 64u;
         for (var ci = 0u; ci < cluster_light_count; ci++) {
             let light = local_lights[cluster_indices[base_offset + ci]];
+            if (light.excluded_layers & layer_bit) != 0u {
+                continue;
+            }
             let delta = light.position_range.xyz - v.world_position;
             let d2 = dot(delta, delta);
             let direction = delta / sqrt(max(d2, 1e-8));

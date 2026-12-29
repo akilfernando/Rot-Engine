@@ -53,6 +53,36 @@ fn default_target(chain: &[&ObjectNode]) -> Option<String> {
     (index > 0).then(|| chain[index].id.clone())
 }
 
+/// The Root Motion the Apply Root Motion tick gives the Animator on object
+/// `owner`: the likely root bone, moving the nearest object with a Character
+/// Controller. `None` when the binding has no bone.
+pub(super) fn turned_on(
+    binding: &AnimationBinding,
+    owner: &str,
+    objects: &[ObjectNode],
+) -> Option<RootMotion> {
+    let chain = chain(owner, objects);
+    default_node(binding).map(|node| RootMotion {
+        node,
+        target: default_target(&chain),
+        include_height: false,
+    })
+}
+
+/// The Animator's object, then each parent up to the scene root.
+fn chain<'a>(owner: &str, objects: &'a [ObjectNode]) -> Vec<&'a ObjectNode> {
+    let mut chain = Vec::new();
+    let mut at = objects.iter().find(|object| object.id == owner);
+    while let Some(object) = at {
+        chain.push(object);
+        at = object
+            .parent
+            .as_deref()
+            .and_then(|parent| objects.iter().find(|object| object.id == parent));
+    }
+    chain
+}
+
 fn node_label(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
@@ -65,16 +95,7 @@ pub(super) fn fields(
     owner: &str,
     objects: &[ObjectNode],
 ) {
-    // The Animator's object, then each parent up to the scene root.
-    let mut chain = Vec::new();
-    let mut at = objects.iter().find(|object| object.id == owner);
-    while let Some(object) = at {
-        chain.push(object);
-        at = object
-            .parent
-            .as_deref()
-            .and_then(|parent| objects.iter().find(|object| object.id == parent));
-    }
+    let chain = chain(owner, objects);
     let mut on = root_motion.is_some();
     let tick = ui
         .checkbox(&mut on, Text::AnimatorRootMotion.plain())
@@ -84,10 +105,7 @@ pub(super) fn fields(
     if tick.changed() {
         component_field::note(ui, Text::AnimatorRootMotion);
         *root_motion = if on {
-            default_node(binding).map(|node| RootMotion {
-                node,
-                target: default_target(&chain),
-            })
+            turned_on(binding, owner, objects)
         } else {
             None
         };
@@ -166,6 +184,14 @@ pub(super) fn fields(
         #[cfg(test)]
         component_field::remember_test_field(ui, Text::AnimatorRootTarget, response.id);
     });
+    let height = ui
+        .checkbox(&mut root.include_height, Text::AnimatorRootHeight.plain())
+        .on_hover_text(Text::AnimatorRootHeightTip.plain());
+    #[cfg(test)]
+    component_field::remember_test_field(ui, Text::AnimatorRootHeight, height.id);
+    if height.changed() {
+        component_field::note(ui, Text::AnimatorRootHeight);
+    }
 }
 
 #[cfg(test)]

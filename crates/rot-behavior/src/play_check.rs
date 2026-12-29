@@ -151,6 +151,16 @@ pub struct ExpectedSceneLoad {
     pub build_scenes_sha256: String,
 }
 
+impl PlayCheck {
+    /// Whether the recording carries typed commands (`$commands`), which
+    /// only the editor and a Development Build may run.
+    pub fn has_typed_commands(&self) -> bool {
+        self.frames
+            .iter()
+            .any(|frame| frame.0.contains_key(rot_scene::input::COMMANDS_ID))
+    }
+}
+
 impl ExpectedSceneLoad {
     fn validate(&self, source: &CheckIdentity) -> Result<(), String> {
         rot_scene::validate_scene_file(&self.file).map_err(|error| error.to_string())?;
@@ -527,24 +537,39 @@ pub fn run_component_with_meshes(
 }
 
 /// Keep the v1 resource identity for the default project collision profile
-/// and no Game Variables, and the collision identity while there are none.
+/// and no Game Variables, the collision identity while there are none, and
+/// either while the project has no Shader Values, whose defaults a script
+/// can read.
 pub fn component_resource_identity(
     assets_sha256: String,
     physics: &PhysicsSettings,
     game_variables: &[rot_scene::game_variables::GameVariable],
+    shader_values: &[rot_scene::shader_values::ShaderValue],
 ) -> Result<String, String> {
     let bytes = match (physics.is_default(), game_variables.is_empty()) {
-        (true, true) => return Ok(assets_sha256),
-        (false, true) => serde_json::to_vec(&("rot-play-check-physics", assets_sha256, physics)),
-        (_, false) => serde_json::to_vec(&(
+        (true, true) => None,
+        (false, true) => Some(serde_json::to_vec(&(
+            "rot-play-check-physics",
+            assets_sha256.as_str(),
+            physics,
+        ))),
+        (_, false) => Some(serde_json::to_vec(&(
             "rot-play-check-game-variables",
-            assets_sha256,
+            assets_sha256.as_str(),
             physics,
             game_variables,
-        )),
+        ))),
+    };
+    let identity = match bytes {
+        None => assets_sha256,
+        Some(bytes) => hash(&bytes.map_err(|error| error.to_string())?),
+    };
+    if shader_values.is_empty() {
+        return Ok(identity);
     }
-    .map_err(|error| error.to_string())?;
-    Ok(hash(&bytes))
+    serde_json::to_vec(&("rot-play-check-shader-values", identity, shader_values))
+        .map(|bytes| hash(&bytes))
+        .map_err(|error| error.to_string())
 }
 
 #[derive(Default)]
@@ -554,6 +579,8 @@ pub struct ComponentResources {
     pub physics: Arc<PhysicsSettings>,
     /// The project's Game Variables; each run starts at their defaults.
     pub game_variables: Arc<[rot_scene::game_variables::GameVariable]>,
+    /// The project's Shader Values; each run starts at their defaults.
+    pub shader_values: Arc<[rot_scene::shader_values::ShaderValue]>,
 }
 
 /// Run against the accepted mesh, animation and sound metadata used by Play.
@@ -720,7 +747,13 @@ fn install_scene_load(
         .carry_kept_into(&mut scene)
         .map_err(SceneLoadFailure::Request)?;
     let mut meshes = target.resources.meshes;
+    let mut sound_durations = target.resources.sound_durations;
     if kept.is_some() {
+        // Kept sources' sounds come with them, as the player adopts the
+        // running scene's sounds the destination lacks.
+        for (id, seconds) in &source_engine.sound_durations {
+            sound_durations.entry(id.clone()).or_insert(*seconds);
+        }
         let missing: Vec<_> = source_engine
             .collision_meshes
             .iter()
@@ -739,9 +772,10 @@ fn install_scene_load(
         Arc::clone(&source_engine.cancel),
     )
     .map_err(SceneLoadFailure::Reset)?;
+    engine.set_commands_enabled(source_engine.commands_enabled);
     engine.set_clips(target.clips.clone());
     engine.set_collision_meshes(meshes);
-    engine.set_sound_durations(target.resources.sound_durations);
+    engine.set_sound_durations(sound_durations);
     let next = engine
         .reset_component_with_session(&scene, 0, false, session)
         .map_err(SceneLoadFailure::Reset)?;
@@ -885,6 +919,10 @@ fn run_with_source(
                 Ok(engine) => engine,
                 Err(failure) => return report.script_error(failure, None),
             };
+            // A check replays its recording, typed commands included. A
+            // packaged check in a build that is not a Development Build
+            // refuses a recording with commands before it gets here.
+            engine.set_commands_enabled(true);
             engine.set_clips(clips.clone());
             engine.set_collision_meshes(resources.meshes);
             engine.set_sound_durations(resources.sound_durations);
@@ -899,7 +937,8 @@ fn run_with_source(
             );
             let session = SceneSession::new(entries, source_file)
                 .with_shared_physics_settings(resources.physics)
-                .with_game_variables(&resources.game_variables);
+                .with_game_variables(&resources.game_variables)
+                .with_shader_values(&resources.shader_values);
             let mut runtime =
                 match engine.reset_component_with_session(component_scene, 0, false, session) {
                     Ok(runtime) => runtime,
@@ -965,6 +1004,10 @@ fn run_with_source(
                 Ok(engine) => engine,
                 Err(failure) => return report.script_error(failure, None),
             };
+            // A check replays its recording, typed commands included. A
+            // packaged check in a build that is not a Development Build
+            // refuses a recording with commands before it gets here.
+            engine.set_commands_enabled(true);
             engine.set_clips(clips.clone());
             let mut runtime = match engine.reset(session.scene(), session.authoring()) {
                 Ok(runtime) => runtime,

@@ -192,3 +192,211 @@ fn behavior_tree_scene_round_trips() {
         text.contains("\"type\":\"behavior_tree\"") || text.contains("\"type\": \"behavior_tree\"")
     );
 }
+
+#[test]
+fn behavior_tree_script_nodes_round_trip_and_refuse_bad_function_names() {
+    let tree = tree_from(json!({
+        "root": {"type": "sequence", "children": [
+            {"type": "script_check", "function": "has_ammo"},
+            {"type": "script_task", "function": "look_around"}
+        ]}
+    }));
+    tree.validate().unwrap();
+    assert!(tree
+        .root
+        .at_path("root.children[0]")
+        .unwrap()
+        .is_condition());
+    assert!(!tree
+        .root
+        .at_path("root.children[1]")
+        .unwrap()
+        .is_condition());
+    assert_eq!(
+        serde_json::to_value(&tree.root).unwrap()["children"][1],
+        json!({"type": "script_task", "function": "look_around"})
+    );
+    // An unknown field is refused as on every other node.
+    let unknown = json!({"root": {"type": "script_task", "function": "a", "args": 1}});
+    assert!(serde_json::from_value::<BehaviorTree>(unknown).is_err());
+    let missing = json!({"root": {"type": "script_check"}});
+    assert!(serde_json::from_value::<BehaviorTree>(missing).is_err());
+    let long = "a".repeat(129);
+    for bad in ["", "1st", "look around", "look-around", long.as_str()] {
+        let message = refusal(json!({
+            "root": {"type": "selector", "children": [
+                {"type": "wait", "seconds": 1.0},
+                {"type": "script_task", "function": bad}
+            ]}
+        }));
+        assert!(
+            message.contains("root.children[1]") && message.contains("Function names"),
+            "{bad:?}: {message}"
+        );
+    }
+    assert!(valid_function_name(&"a".repeat(128)));
+    assert!(valid_function_name("_look_2"));
+}
+
+#[test]
+fn behavior_tree_without_script_nodes_writes_the_same_bytes() {
+    // The guard tree has no script nodes; it writes what it read.
+    let tree = tree_from(guard_tree());
+    assert!(!serde_json::to_string(&tree).unwrap().contains("script"));
+    assert_eq!(serde_json::to_value(&tree).unwrap(), guard_tree());
+}
+
+#[test]
+fn can_see_without_the_new_settings_saves_the_same_bytes() {
+    let old = r#"{"type":"can_see","tag":"visitor","distance":8.0,"store":"target"}"#;
+    let node: BtNode = serde_json::from_str(old).unwrap();
+    assert_eq!(serde_json::to_string(&node).unwrap(), old);
+    // The defaults written out are the same node, and are not saved.
+    let spelled: BtNode = serde_json::from_value(json!({
+        "type": "can_see", "tag": "visitor", "distance": 8.0, "store": "target",
+        "angle": 360.0, "eye_height": 0.0, "target_height": 0.0,
+        "blocking_layers": u32::MAX
+    }))
+    .unwrap();
+    assert_eq!(spelled, node);
+    // The sample scene that uses Can See saves the bytes it was read from.
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/guard-patrol/guard-patrol-tree.scene.json");
+    let bytes = std::fs::read(&path).unwrap();
+    let session = crate::component_scene::ComponentSession::open(&path).unwrap();
+    assert_eq!(session.saved_bytes().unwrap(), bytes);
+}
+
+#[test]
+fn can_see_settings_round_trip_and_are_checked() {
+    let node = json!({"type": "can_see", "tag": "visitor", "distance": 8.0, "angle": 110.0,
+        "eye_height": 1.5, "target_height": -0.25, "blocking_layers": 5});
+    let read: BtNode = serde_json::from_value(node.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&read).unwrap(), node);
+    for (field, value, expected) in [
+        ("angle", 0.0, "root: Angle must be above 0"),
+        ("angle", 361.0, "root: Angle must be above 0"),
+        ("eye_height", 1001.0, "root: Eye and target heights"),
+        ("target_height", -1001.0, "root: Eye and target heights"),
+    ] {
+        let mut bad = node.clone();
+        bad[field] = json!(value);
+        let error = refusal(json!({ "root": bad }));
+        assert!(error.contains(expected), "{error}");
+    }
+    let mut bad = node;
+    bad["blocking_layers"] = json!(-1);
+    assert!(serde_json::from_value::<BtNode>(bad).is_err());
+}
+
+#[test]
+fn heard_noise_round_trips_and_is_checked() {
+    let tree = |node: serde_json::Value| -> BehaviorTree {
+        serde_json::from_value(serde_json::json!({
+            "blackboard": [{"name": "at", "type": "vector"}, {"name": "who", "type": "object"}],
+            "root": node
+        }))
+        .unwrap()
+    };
+    let plain = tree(serde_json::json!({"type": "heard_noise"}));
+    assert_eq!(
+        serde_json::to_value(&plain.root).unwrap(),
+        serde_json::json!({"type": "heard_noise", "memory": 5.0})
+    );
+    let full = serde_json::json!({"type": "heard_noise", "tag": "glass", "memory": 0.0,
+        "store": "at"});
+    let parsed = tree(full.clone());
+    parsed.validate().unwrap();
+    assert_eq!(serde_json::to_value(&parsed.root).unwrap(), full);
+    assert!(parsed.root.is_condition());
+    for (field, value, reason) in [
+        (
+            "tag",
+            serde_json::json!(" glass"),
+            "Tags use 1 to 128 bytes",
+        ),
+        ("memory", serde_json::json!(-1.0), "nonnegative"),
+        ("store", serde_json::json!("who"), "use a vector key"),
+        ("store", serde_json::json!("gone"), "not declared"),
+    ] {
+        let mut node = full.clone();
+        node[field] = value;
+        let error = tree(node).validate().unwrap_err().to_string();
+        assert!(
+            error.contains("root: ") && error.contains(reason),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn find_spot_round_trips_and_is_checked() {
+    let tree = |node: serde_json::Value| -> BehaviorTree {
+        serde_json::from_value(serde_json::json!({
+            "blackboard": [{"name": "at", "type": "vector"}, {"name": "who", "type": "object"}],
+            "root": node
+        }))
+        .unwrap()
+    };
+    let short = tree(serde_json::json!({"type": "find_spot", "store": "at",
+        "rules": [{"type": "agent_distance"}, {"type": "hidden_from", "tag": "guard"}]}));
+    short.validate().unwrap();
+    assert!(!short.root.is_condition());
+    assert_eq!(
+        serde_json::to_value(&short.root).unwrap(),
+        serde_json::json!({"type": "find_spot", "store": "at", "radius": 10.0, "count": 64,
+            "interval": 1.0, "rules": [{"type": "agent_distance", "prefer": "near"},
+                {"type": "hidden_from", "tag": "guard"}]})
+    );
+    let full = serde_json::json!({"type": "find_spot", "store": "at", "radius": 6.5,
+    "count": 256, "interval": 0.1, "rules": [
+        {"type": "agent_distance", "prefer": "far", "weight": 0.5},
+        {"type": "tag_distance", "tag": "guard", "prefer": "near", "weight": 2.0},
+        {"type": "hidden_from", "tag": "guard", "weight": 3.0, "required": false},
+        {"type": "visible_to", "tag": "door", "required": false}
+    ]});
+    let parsed = tree(full.clone());
+    parsed.validate().unwrap();
+    assert_eq!(serde_json::to_value(&parsed.root).unwrap(), full);
+    let rule = |rule: serde_json::Value| serde_json::json!([rule]);
+    for (field, value, reason) in [
+        ("store", serde_json::json!("who"), "use a vector key"),
+        ("radius", serde_json::json!(0.0), "Radius must be above 0"),
+        ("radius", serde_json::json!(100.5), "Radius must be above 0"),
+        (
+            "count",
+            serde_json::json!(4),
+            "Points must be from 5 to 256",
+        ),
+        (
+            "count",
+            serde_json::json!(257),
+            "Points must be from 5 to 256",
+        ),
+        ("interval", serde_json::json!(0.05), "at least 0.1 seconds"),
+        ("rules", serde_json::json!([]), "Use 1 to 8 rules"),
+        (
+            "rules",
+            serde_json::json!(vec![serde_json::json!({"type": "agent_distance"}); 9]),
+            "Use 1 to 8 rules",
+        ),
+        (
+            "rules",
+            rule(serde_json::json!({"type": "agent_distance", "weight": -1.0})),
+            "Weights must be from 0 to 1000",
+        ),
+        (
+            "rules",
+            rule(serde_json::json!({"type": "visible_to", "tag": ""})),
+            "Tags use 1 to 128 bytes",
+        ),
+    ] {
+        let mut node = full.clone();
+        node[field] = value;
+        let error = tree(node).validate().unwrap_err().to_string();
+        assert!(
+            error.contains("root: ") && error.contains(reason),
+            "{error}"
+        );
+    }
+}

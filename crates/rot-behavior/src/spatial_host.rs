@@ -153,6 +153,13 @@ fn has_numbered_queries(authoring: &Authoring) -> bool {
     })
 }
 
+impl QueryInvocation {
+    /// Whether the scene runs a Kinematic Sphere script.
+    pub(super) fn has_mover(&self) -> bool {
+        self.controller.is_some()
+    }
+}
+
 impl Engine {
     pub(super) fn query_invocation(
         &self,

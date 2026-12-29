@@ -13,6 +13,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "material_function_files.rs"]
+pub(super) mod material_function_files;
 #[cfg(all(unix, test))]
 #[path = "material_graph_texture_tests.rs"]
 mod material_graph_texture_tests;
@@ -25,6 +27,8 @@ mod material_preview;
 pub(super) use material_preview::Preview;
 #[path = "material_shader_textures.rs"]
 mod material_shader_textures;
+#[path = "material_switches.rs"]
+mod material_switches;
 #[path = "material_terrain_layers.rs"]
 mod material_terrain_layers;
 
@@ -112,6 +116,8 @@ pub(super) struct Draft {
     /// The source file of each Base Color and Linear Data texture.
     texture_sources: BTreeMap<String, String>,
     opened_frame: Option<u64>,
+    /// The project's Shader Values, which its shader may read.
+    shared: Option<std::sync::Arc<rot_scene::shader_values::ShaderValues>>,
     error: Option<String>,
     graph: Option<graph_editor::Draft>,
     replace_graph_with_wgsl: bool,
@@ -119,8 +125,9 @@ pub(super) struct Draft {
     instance: Option<material_instances::InstanceDraft>,
 }
 
-/// A material's texture slots: its maps, terrain layers, then shader textures.
-const TEXTURE_SLOTS: usize = 6 + rot_scene::MAX_TERRAIN_LAYERS + rot_scene::MAX_SHADER_TEXTURES;
+/// A material's texture slots: its maps, terrain layers, shader textures,
+/// then the terrain layers' normal maps.
+const TEXTURE_SLOTS: usize = 6 + 2 * rot_scene::MAX_TERRAIN_LAYERS + rot_scene::MAX_SHADER_TEXTURES;
 
 fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); TEXTURE_SLOTS] {
     let layer = |index: usize| material.terrain_layers.get(index).map(String::as_str);
@@ -156,6 +163,9 @@ fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); TEXTURE_
         (layer(2), TextureRole::BaseColor),
         shader(0),
         shader(1),
+        (material.terrain_layer_normal(1), TextureRole::Normal),
+        (material.terrain_layer_normal(2), TextureRole::Normal),
+        (material.terrain_layer_normal(3), TextureRole::Normal),
     ]
 }
 
@@ -377,6 +387,7 @@ impl ComponentWorkspace {
         if self.session.revision() != revision {
             self.refresh();
         }
+        self.reconcile_material_functions();
     }
 
     fn resolve_material(&self, id: &str) -> Result<OpaqueMaterial, SceneError> {
@@ -622,6 +633,7 @@ impl ComponentWorkspace {
             occlusion_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Occlusion),
             data_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Data),
             texture_sources: material_shader_textures::sources(self.assets.as_ref()),
+            shared: self.shader_values.shown(),
             opened_frame: None,
             error: None,
             graph: None,
@@ -912,6 +924,7 @@ impl ComponentWorkspace {
             data_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Data),
             texture_sources: material_shader_textures::sources(self.assets.as_ref()),
             opened_frame: None,
+            shared: self.shader_values.shown(),
             error: None,
             graph: None,
             replace_graph_with_wgsl: false,
@@ -1138,7 +1151,14 @@ impl ComponentWorkspace {
                             &draft.base_colors,
                             &draft.render_textures,
                         );
-                        material_terrain_layers::show(ui, &mut draft.value, &draft.base_colors);
+                        material_terrain_layers::show(
+                            ui,
+                            &mut draft.value,
+                            &material_terrain_layers::Choices {
+                                colour: &draft.base_colors,
+                                normal: &draft.normal_maps,
+                            },
+                        );
                         ui_kit::property_row_with_label(
                             ui,
                             Text::ComponentMaterialResponse.plain(),
@@ -1369,22 +1389,30 @@ impl ComponentWorkspace {
         mut draft: Draft,
         mut graph: graph_editor::Draft,
     ) {
+        let functions = self.material_function_choices();
         let modal = egui::Modal::new(egui::Id::unique("component_material_graph"))
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
-                // The preview shows the graph as it stands; one that does
-                // not compile yet keeps the last image.
+                // The preview shows the graph as it stands, with an open
+                // function as edited; one that does not compile yet keeps
+                // the last image.
                 let mut previewed = draft.value.clone();
-                let preview = previewed.set_material_graph(graph.graph.clone()).is_ok();
+                let preview = previewed.set_material_graph(graph.material_graph()).is_ok();
                 // The node preview's clock runs only with Animate Materials.
                 let time = self
                     .animate_materials
                     .map(|since| since.elapsed().as_secs_f32());
-                let inputs = graph_editor::PreviewInputs::new(&draft.value, &self.textures, time);
+                let inputs = graph_editor::PreviewInputs::new(
+                    &draft.value,
+                    &self.textures,
+                    time,
+                    draft.shared.clone(),
+                );
                 graph.show(
                     ui,
                     draft.value.alpha_mode != rot_scene::AlphaMode::Opaque,
                     &inputs,
+                    &functions,
                     &mut |ui| {
                         self.material_preview(ui, if preview { &previewed } else { &draft.value })
                     },
@@ -1400,13 +1428,53 @@ impl ComponentWorkspace {
             modal.inner
         };
         match action {
+            // Cancel or Escape in a function returns to the material.
+            Some(graph_editor::Action::Cancel) if graph.function_mode().is_some() => {
+                draft.graph = Some(graph.close_function());
+                ctx.request_repaint();
+            }
             Some(graph_editor::Action::Cancel) => {
                 draft.error = None;
                 ctx.request_repaint();
             }
+            Some(graph_editor::Action::EditFunction(index)) => {
+                draft.graph = Some(self.open_material_function(graph, index));
+                ctx.request_repaint();
+            }
+            Some(graph_editor::Action::Apply) if graph.function_mode().is_some() => {
+                let editing = draft
+                    .value
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| match &draft.intent {
+                        Intent::Edit(id) | Intent::EditAsset { id, .. } => id.clone(),
+                        _ => Text::MaterialGraphTitle.plain().to_owned(),
+                    });
+                match self.apply_material_function(&graph, &editing) {
+                    Ok(loaded) => {
+                        let asset = graph.function_mode().map(|mode| mode.asset.clone());
+                        let mut material = graph.close_function();
+                        if let Some(asset) = asset {
+                            material.refresh_function(&asset, &loaded);
+                            self.follow_material_function(&mut draft, &asset, &loaded);
+                        }
+                        material.error = None;
+                        draft.graph = Some(material);
+                        self.error = None;
+                    }
+                    Err(error) => {
+                        graph.error = Some(error);
+                        draft.graph = Some(graph);
+                    }
+                }
+                ctx.request_repaint();
+            }
             Some(graph_editor::Action::Apply) => {
                 let mut candidate = draft.value.clone();
-                match candidate.set_material_graph(graph.graph.clone()) {
+                let applied = candidate
+                    .set_material_graph(graph.graph.clone())
+                    .and_then(|()| graph_editor::check_shared(&candidate, draft.shared.as_deref()));
+                match applied {
                     Ok(()) => {
                         let prior = std::mem::replace(&mut draft.value, candidate);
                         let creating =
@@ -1458,6 +1526,7 @@ struct SurfaceDraft {
     loaded: bool,
     /// The parameters the stored function declares.
     declared: Vec<rot_render::ShaderParameter>,
+    switches: Vec<rot_render::ShaderSwitch>,
     /// Which of its own textures it reads.
     textures: [bool; rot_scene::MAX_SHADER_TEXTURES],
 }
@@ -1498,8 +1567,10 @@ fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
                 return true;
             }
             if !draft.replace_graph_with_wgsl {
-                let (id, state) = surface_draft(ui, &effective.surface_shader);
+                let (id, state) =
+                    surface_draft(ui, &effective.surface_shader, draft.shared.as_deref());
                 material_parameters::rows(ui, &state.declared, &mut effective.shader_parameters);
+                material_switches::rows(ui, &state.switches, &mut effective.shader_switches);
                 // The slots the graph samples; each row labels its own Undo step.
                 let choices = material_shader_textures::Choices {
                     colour: &draft.base_colors,
@@ -1528,7 +1599,9 @@ fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
             ui,
             &mut raw_source,
             &mut effective.shader_parameters,
+            &mut effective.shader_switches,
             (&mut effective.shader_textures, &textures),
+            draft.shared.as_deref(),
         );
         if changed && (graph.is_none() || raw_source.is_some()) {
             if let Err(error) = effective.set_surface_shader(raw_source) {
@@ -1543,22 +1616,33 @@ fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
     .unwrap_or(false)
 }
 
-fn surface_draft(ui: &egui::Ui, source: &Option<std::sync::Arc<str>>) -> (egui::Id, SurfaceDraft) {
+fn surface_draft(
+    ui: &egui::Ui,
+    source: &Option<std::sync::Arc<str>>,
+    shared: Option<&rot_scene::shader_values::ShaderValues>,
+) -> (egui::Id, SurfaceDraft) {
     let id = ui.make_persistent_id("material_surface_shader_source");
     let mut state = ui
         .data(|data| data.get_temp::<SurfaceDraft>(id.with("draft")))
         .unwrap_or_default();
     if !state.loaded || state.origin != *source {
+        let resolved = source
+            .as_ref()
+            .map(|source| rot_render::resolve_surface_shader(source, &BTreeMap::new(), shared));
         state = SurfaceDraft {
             origin: source.clone(),
             text: source.as_deref().unwrap_or(SURFACE_IDENTITY).to_owned(),
             error: None,
             loaded: true,
-            declared: source
+            declared: resolved
                 .as_deref()
                 .and_then(|source| rot_render::surface_shader_parameters(source).ok())
                 .unwrap_or_default(),
-            textures: rot_render::surface_shader_texture_uses(source.as_deref()),
+            switches: resolved
+                .as_deref()
+                .and_then(|source| rot_render::surface_shader_switches(source).ok())
+                .unwrap_or_default(),
+            textures: rot_render::surface_shader_texture_uses(resolved.as_deref()),
         };
     }
     (id, state)
@@ -1569,14 +1653,16 @@ fn surface_wgsl_fields(
     ui: &mut egui::Ui,
     value: &mut Option<std::sync::Arc<str>>,
     parameters: &mut BTreeMap<String, [f32; 4]>,
+    switches: &mut BTreeMap<String, bool>,
     (textures, choices): (
         &mut Vec<rot_scene::ShaderTexture>,
         &material_shader_textures::Choices,
     ),
+    shared: Option<&rot_scene::shader_values::ShaderValues>,
 ) -> bool {
     let mut changed = false;
     {
-        let (id, mut state) = surface_draft(ui, value);
+        let (id, mut state) = surface_draft(ui, value, shared);
         let state_id = id.with("draft");
         ui.label(Text::MaterialSurfaceHelp.plain())
             .on_hover_text(Text::MaterialSurfaceViewHelp.plain());
@@ -1605,10 +1691,17 @@ fn surface_wgsl_fields(
                 .on_hover_text(Text::ScreenColorApplyShortcut.plain())
                 .clicked();
             if apply || enter {
-                match rot_render::surface_shader_parameters(&state.text) {
+                let source = rot_render::resolve_surface_shader(
+                    &state.text.as_str().into(),
+                    switches,
+                    shared,
+                );
+                match rot_render::surface_shader_parameters(&source) {
                     Ok(declared) => {
                         state.declared = declared;
-                        state.textures = rot_render::surface_shader_texture_uses(Some(&state.text));
+                        state.switches =
+                            rot_render::surface_shader_switches(&source).unwrap_or_default();
+                        state.textures = rot_render::surface_shader_texture_uses(Some(&source));
                         if value.as_deref() != Some(state.text.as_str()) {
                             *value = Some(state.text.as_str().into());
                             changed = true;
@@ -1637,6 +1730,7 @@ fn surface_wgsl_fields(
         if value.is_some() {
             // Rows label their own Undo step.
             material_parameters::rows(ui, &state.declared, parameters);
+            material_switches::rows(ui, &state.switches, switches);
             material_shader_textures::show(ui, state.textures, textures, choices);
         }
         ui.weak(Text::MaterialSurfaceHdrOnly.plain());
@@ -2013,6 +2107,7 @@ impl ComponentWorkspace {
                             index,
                             &material,
                             &self.textures,
+                            self.shader_values.shown(),
                         ))
                     })
                     .transpose()?;
@@ -2152,7 +2247,12 @@ impl ComponentWorkspace {
             self.commit_material(
                 revision,
                 id,
-                material(&args["material"], prior.as_ref())?,
+                material(
+                    &args["material"],
+                    prior.as_ref(),
+                    &self.material_functions,
+                    self.shader_values.shown().as_deref(),
+                )?,
                 assignment.zip(exact.as_deref()),
                 None,
             )
@@ -2293,6 +2393,17 @@ impl ComponentWorkspace {
                 row["material"]["terrain_layer_tiling"] = json!((1..=value.terrain_layers.len())
                     .map(|layer| value.terrain_layer_scale(layer))
                     .collect::<Vec<_>>());
+                // One entry per layer once any layer has a normal map.
+                if value.terrain_layer_normals.iter().any(Option::is_some) {
+                    let layers = 1..=value.terrain_layers.len();
+                    row["material"]["terrain_layer_normals"] = json!(layers
+                        .clone()
+                        .map(|layer| value.terrain_layer_normal(layer))
+                        .collect::<Vec<_>>());
+                    row["material"]["terrain_layer_normal_strength"] = json!(layers
+                        .map(|layer| value.terrain_layer_normal_strength(layer))
+                        .collect::<Vec<_>>());
+                }
             }
             if let Some(graph) = &value.material_graph {
                 let authored = json!(graph.authored());
@@ -2303,8 +2414,11 @@ impl ComponentWorkspace {
                     row["graph_paged"] = json!(true);
                 }
             }
-            material_parameters::inspect(value, &mut row);
-            material_shader_textures::inspect(value, &mut row);
+            let shared = self.shader_values.shown();
+            let source = rot_render::resolve_material_shader(value, shared.as_deref());
+            material_parameters::inspect(value, source.as_deref(), &mut row);
+            material_switches::inspect(value, source.as_deref(), &mut row);
+            material_shader_textures::inspect(value, source.as_deref(), &mut row);
             row
         }).scan(0, |bytes, row| {
             // Keep the complete response within one native transport frame.
@@ -2405,6 +2519,7 @@ mod tests {
                         excluded_objects,
                     }),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }];
             scene.objects.push(object);
@@ -2448,6 +2563,68 @@ mod tests {
         editor.session.undo(1).unwrap();
         assert_eq!(editor.session.scene(), &scene);
         assert!(matches!(editor.session.undo(2), Err(SceneError::NoUndo)));
+    }
+
+    #[test]
+    fn a_layer_normal_map_and_its_strength_are_one_undo_step_each() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut scene = ComponentScene::read_json(
+            &include_bytes!("../../../../examples/content/unlit-materials/compare.scene.json")[..],
+        )
+        .unwrap();
+        scene.materials.get_mut("lit").unwrap().terrain_layers = vec!["grass".into()];
+        let mut assets = AssetStore::open(directory.path()).unwrap();
+        for (id, role) in [
+            ("grass", TextureRole::BaseColor),
+            ("ridge", TextureRole::Normal),
+        ] {
+            let source = format!("{id}.png");
+            let file = std::fs::File::create(directory.path().join(&source)).unwrap();
+            let mut encoder = png::Encoder::new(file, 2, 2);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[128; 16])
+                .unwrap();
+            assets.import_texture(id, &source, role).unwrap();
+        }
+        let path = directory.path().join("compare.scene.json");
+        let mut editor =
+            ComponentWorkspace::new(path, ComponentSession::new(scene.clone()).unwrap());
+        editor.assets = Some(assets);
+        editor.select(Some("lit".into()));
+        // Open the material editor, change the draft as its rows do, Apply.
+        let edit = |editor: &mut ComponentWorkspace, change: &dyn Fn(&mut OpaqueMaterial)| {
+            editor.begin_material(Request {
+                component: "lit-mesh_renderer".into(),
+                intent: Intent::Edit("lit".into()),
+            });
+            let mut draft = editor.material_draft.take().unwrap();
+            assert!(draft.normal_maps.contains_key("ridge"));
+            assert!(!draft.normal_maps.contains_key("grass"));
+            change(&mut draft.value);
+            editor.apply_material(&draft).unwrap();
+        };
+        edit(&mut editor, &|material| {
+            material_terrain_layers::set_normal(material, 0, Some("ridge".into()))
+        });
+        assert_eq!(editor.session.revision(), 1);
+        edit(&mut editor, &|material| {
+            material_terrain_layers::set_scale(&mut material.terrain_layer_normal_strength, 0, 0.4)
+        });
+        assert_eq!(editor.session.revision(), 2);
+        let lit = |editor: &ComponentWorkspace| editor.session.scene().materials["lit"].clone();
+        assert_eq!(lit(&editor).terrain_layer_normal(1), Some("ridge"));
+        assert_eq!(lit(&editor).terrain_layer_normal_strength(1), 0.4);
+
+        editor.session.undo(2).unwrap();
+        assert_eq!(lit(&editor).terrain_layer_normal(1), Some("ridge"));
+        assert_eq!(lit(&editor).terrain_layer_normal_strength(1), 1.0);
+        // Undo is itself a revision; each undo names the one it follows.
+        editor.session.undo(editor.session.revision()).unwrap();
+        assert_eq!(editor.session.scene(), &scene);
     }
 
     #[test]
@@ -2681,6 +2858,17 @@ mod tests {
                 "expected fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32])",
             ),
             (json!("fn surface("), "invalid_shader", "error"),
+            // The structured rules' refusals carry their place.
+            (
+                json!("fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {\n    var c = base;\n    while c.x < 1.0 { c.x += 0.1; }\n    return c;\n}"),
+                "invalid_shader",
+                "surface shader at 3:5: while is not allowed: use a for loop",
+            ),
+            (
+                json!("fn grow(x: f32) -> f32 { return grow(x); }\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base * grow(uv.x); }"),
+                "invalid_shader",
+                "surface shader at 1:4: recursion is not allowed: grow calls itself",
+            ),
             (json!(7), "invalid_arguments", "WGSL source text or null"),
         ] {
             let mut bad = base.clone();
@@ -2709,6 +2897,15 @@ mod tests {
             assert_eq!(read(&mut editor), expected);
         }
         assert_eq!(editor.session.scene(), &initial);
+
+        // A source with a helper, a loop and a branch is accepted as written.
+        let worn = include_str!("../../../../examples/content/material-shader/worn-paint.wgsl");
+        let mut shaded = base.clone();
+        shaded["surface_shader"] = json!(worn);
+        let args = request(&editor, shaded);
+        let reply = editor.ai_command("scene", "scene_material_set", &args);
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(read(&mut editor), json!(worn));
     }
 
     #[test]
@@ -2879,6 +3076,7 @@ mod tests {
                 tint: [0.2, 0.4, 0.6, 1.],
                 material: Some("varnish".into()),
                 lod_levels: Vec::new(),
+                cross_fade: false,
                 cast_shadows: Default::default(),
                 is_static: false,
             },
@@ -2991,6 +3189,7 @@ mod tests {
                 tint: [0.1, 0.2, 0.3, 1.0],
                 material: None,
                 lod_levels: Vec::new(),
+                cross_fade: false,
                 cast_shadows: Default::default(),
                 is_static: false,
             },

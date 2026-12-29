@@ -48,7 +48,7 @@ fn infos(editor: &ComponentWorkspace) -> Vec<String> {
 }
 
 /// Every file and folder under `root`, as sorted relative paths.
-fn tree(root: &Path) -> Vec<String> {
+pub(super) fn tree(root: &Path) -> Vec<String> {
     let mut found = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(folder) = pending.pop() {

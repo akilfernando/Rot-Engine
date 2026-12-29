@@ -250,6 +250,7 @@ impl ComponentWorkspace {
                 CameraView::Transform(TransformLens::Perspective(lens)) => {
                     let mut lens = lens.clone();
                     lens.look_at = None;
+                    lens.path = None;
                     CameraView::Transform(TransformLens::Perspective(lens))
                 }
                 _ => CameraView::transform_perspective(SCENE_VIEW_FOV),

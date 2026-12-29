@@ -169,25 +169,67 @@ fn marks_tell_roots_parts_overrides_nested_instances_and_missing_sources_apart()
     assert_eq!(editor.session.saved_bytes().unwrap(), saved);
 }
 
-/// An object cannot be added under an instance: the scene refuses it, so
-/// there is no added-child state to mark. Unpack the instance first.
+/// An added child names the instance it is on and keeps an ordinary name;
+/// what is below it has no mark. A placed prefab can be an added child too.
+/// The root says how many of the prefab's objects are removed.
 #[test]
-fn an_object_added_under_an_instance_is_refused_so_needs_no_mark() {
+fn added_children_are_marked_and_the_root_counts_removed_objects() {
     let (_folder, mut editor) = sample_editor();
-    let before = editor.session.scene().clone();
     let counter = child_named(&editor, "east-stall", "Counter");
-    let parent = editor.session.scene().objects[counter].id.clone();
-    let mut child: ObjectNode = serde_json::from_value(serde_json::json!({
-        "id": "added", "name": "Added", "enabled": true, "parent": parent,
-        "transform": {"translation":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0],"scale":[1.0,1.0,1.0]},
-        "components": []
-    }))
-    .unwrap();
+    let counter = editor.session.scene().objects[counter].id.clone();
+    for (id, parent) in [("jar", counter.as_str()), ("lid", "jar")] {
+        let child: ObjectNode = serde_json::from_value(serde_json::json!({
+            "id": id, "name": id, "enabled": true, "parent": parent,
+            "transform": {"translation":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0],"scale":[1.0,1.0,1.0]},
+            "components": []
+        }))
+        .unwrap();
+        let revision = editor.session.revision();
+        editor.session.put_object(revision, child).unwrap();
+    }
+    editor
+        .place_prefab(
+            LANTERN,
+            Some("extra"),
+            Default::default(),
+            Some(counter.clone()),
+        )
+        .unwrap();
+    editor.refresh();
+    let jar = index_of(&editor, "jar");
+    let mark = mark_of(&mut editor, jar).unwrap();
+    assert_eq!(mark.tag, "Added");
+    assert_eq!(
+        mark.hover,
+        "Added to Market Stall, an instance of the prefab Market Stall."
+    );
+    assert!(!mark.italic);
+    let lid = index_of(&editor, "lid");
+    assert_eq!(mark_of(&mut editor, lid), None);
+    let extra = index_of(&editor, "extra");
+    let mark = mark_of(&mut editor, extra).unwrap();
+    assert_eq!(mark.tag, "Prefab · Added");
+    assert_eq!(
+        mark.hover,
+        "Instance of the prefab Lantern. \
+         Added to Market Stall, an instance of the prefab Market Stall."
+    );
     let revision = editor.session.revision();
-    assert!(editor.session.put_object(revision, child.clone()).is_err());
-    child.parent = Some("east-stall".into());
-    assert!(editor.session.put_object(revision, child).is_err());
-    assert_eq!(editor.session.scene(), &before);
+    editor.delete_subtrees(revision, &[&counter]).unwrap();
+    editor.refresh();
+    let east = index_of(&editor, "east-stall");
+    let mark = mark_of(&mut editor, east).unwrap();
+    assert_eq!(mark.tag, "Prefab · Changed");
+    assert_eq!(
+        mark.hover,
+        "Instance of the prefab Market Stall. 1 of the prefab's objects is removed here."
+    );
+    // The Console names what went with the Counter.
+    let said: Vec<_> = editor.console.entries().map(|line| &*line.text).collect();
+    for name in ["jar", "Lantern"] {
+        let line = format!("{name} was added to Counter and went with it. Undo brings both back.");
+        assert!(said.contains(&line.as_str()), "{said:?}");
+    }
 }
 
 /// The Hierarchy draws the tag beside the name, sets italics on instance
@@ -323,12 +365,17 @@ fn marks_for_5000_objects_and_500_instances_cost_one_pass() {
                     script_overrides: Default::default(),
                     tag_override: None,
                     layer_override: None,
+                    field_overrides: Default::default(),
+                    added_components: Default::default(),
+                    removed_components: Default::default(),
                 },
             );
         }
         prefabs.insert(
             root,
             PrefabInstance {
+                added_objects: Default::default(),
+                removed_objects: Default::default(),
                 asset: "crate".into(),
                 source_hash: "0".repeat(64),
                 source_root: "root".into(),

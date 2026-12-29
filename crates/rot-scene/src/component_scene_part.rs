@@ -113,12 +113,15 @@ pub fn scene_part_document(
         script_modules: BTreeMap::new(),
         animation_clips: scene.animation_clips,
         timeline_sequences: scene.timeline_sequences,
+        physics_materials: scene.physics_materials,
         actions: BTreeMap::new(),
         hud: Default::default(),
         gameplay_camera: None,
         gravity: None,
         shadow_distance: None,
         wind: None,
+        baked_lighting: None,
+        lightmap_texels_per_metre: None,
     };
     PrefabSource::validate_document(&document)
         .map_err(|error| SceneError::Invalid(format!("Scene {file}: {error}")))?;

@@ -116,14 +116,15 @@ pub fn walkable_outline(
     Ok(preview)
 }
 
-/// The scene as authored, placed and with its colliders built.
-struct Authored {
+/// The scene as authored, placed and with its colliders built. The
+/// particle preview's colliders come from here too.
+pub(crate) struct Authored {
     hierarchy: rot_scene::component_scene::ObjectHierarchy,
     world: Vec<glam::DMat4>,
-    physics: Option<PhysicsState>,
+    pub(crate) physics: Option<PhysicsState>,
 }
 
-fn authored(
+pub(crate) fn authored(
     scene: &ComponentScene,
     meshes: &CollisionMeshes,
     stopped: &dyn Fn() -> Result<(), String>,

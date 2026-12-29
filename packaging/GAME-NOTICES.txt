@@ -477,7 +477,7 @@ Associated package source files:
   Rot Engine: licenses/unicode-CLDR-49-LICENSE.txt
     https://github.com/unicode-org/cldr/blob/96e54b273d2da4ec6fbad350ba19ff23fa24a588/LICENSE
     SHA-256 65eb33419e22a297550a811b5b535f5e532f9a7e0114b516c0ea18afd53c3804
-    Unicode CLDR 49 cardinal plural rules and parent locales adapted in rot-scene.
+    Unicode CLDR 49 cardinal plural rules, parent locales, date and time patterns, month names, currency patterns, symbols and digits adapted in rot-scene.
 ==============================================================================
 
 COPYRIGHT AND PERMISSION NOTICE

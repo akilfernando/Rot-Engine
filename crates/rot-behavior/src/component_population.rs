@@ -19,6 +19,8 @@ impl Engine {
         let mut animations = Vec::new();
         let mut animator_states = Vec::new();
         let mut animated_objects = HashSet::new();
+        // Clips Timelines play, by Animator, found once for the scene.
+        let mut timeline_uses = None;
         for owner_index in owners {
             let object = &scene.objects[owner_index];
             if !hierarchy.effectively_enabled[owner_index] {
@@ -66,7 +68,7 @@ impl Engine {
                     AnimatorStart::OnButtonPress { action_id } => Some(action_id.clone()),
                 };
                 let mode = if let Some(sm) = state_machine {
-                    let resolved_sm = animator::resolve_state_machine(
+                    let mut resolved_sm = animator::resolve_state_machine(
                         &object.id,
                         sm,
                         binding,
@@ -80,6 +82,7 @@ impl Engine {
                     .map_err(|message| {
                         diag(DiagnosticCode::InvalidAuthoring, Phase::Setup, &message)
                     })?;
+                    resolved_sm.root_height = root.as_ref().is_some_and(|(_, root)| root.height);
                     for &target_index in &resolved_sm.touched_objects {
                         animated_objects.insert(target_index);
                     }
@@ -113,6 +116,39 @@ impl Engine {
                         looping: binding.looping,
                     }
                 };
+                // A Timeline clip this Animator's targets cannot show, or
+                // one not loaded, is left out; the Timeline warns of it.
+                let uses = timeline_uses.get_or_insert_with(|| {
+                    rot_scene::timeline_sequence::clips_by_animator(
+                        &scene.objects,
+                        &scene.timeline_sequences,
+                    )
+                });
+                let mut timeline_clips = BTreeMap::new();
+                for id in uses.get(&component.id).into_iter().flatten() {
+                    let Some(clip) = self.clips.get(id) else {
+                        continue;
+                    };
+                    let Ok(tracks) = clip.resolve_indexed_tracks(binding, object_indices) else {
+                        continue;
+                    };
+                    animated_objects.extend(tracks.iter().map(|&(_, index)| index));
+                    let root_clip = root.as_ref().map(|(node, resolved)| {
+                        rot_scene::RootClip::resolve(
+                            clip,
+                            node,
+                            &scene.objects[resolved.node].transform,
+                        )
+                    });
+                    timeline_clips.insert(
+                        id.clone(),
+                        animator::TimelineClipPose {
+                            clip: Arc::clone(clip),
+                            tracks,
+                            root: root_clip,
+                        },
+                    );
+                }
                 let root_motion = root.map(|(node, mut resolved)| {
                     if let ResolvedAnimatorMode::SingleClip { clip, .. } = &mode {
                         resolved.single = Some(rot_scene::RootClip::resolve(
@@ -129,6 +165,7 @@ impl Engine {
                     button,
                     mode,
                     root_motion,
+                    timeline_clips,
                 };
                 let state =
                     RuntimeAnimatorState::from_resolved(&resolved, f64::from(*playback_speed));
@@ -200,6 +237,7 @@ fn resolve_root_motion(
         target,
         controller,
         single: None,
+        height: root.include_height,
     })
 }
 
@@ -323,7 +361,7 @@ impl SpawnedScripts {
                 engine
                     .load_component_instance(
                         &binding.source_id,
-                        &source.text,
+                        source,
                         &binding.properties,
                         movement == ScriptMovement::KinematicSphere,
                         session,
@@ -334,6 +372,7 @@ impl SpawnedScripts {
             };
             if let Some(module) = &mut module {
                 module.source_hash = super::super::source_hash(&source.text);
+                module.call.set_source_hash(&module.source_hash);
             }
             authoring.bindings.insert(component.id.clone(), effective);
             let meta = SlotMeta {
@@ -443,6 +482,7 @@ impl SpawnedScripts {
             if module.is_some() && slot.active {
                 modules.pending_spawn_start.push(index);
             }
+            modules.calls.publish(index, module.as_ref());
             if index == world.scripts.len() {
                 world.scripts.push(slot);
                 modules.instances.push(module);

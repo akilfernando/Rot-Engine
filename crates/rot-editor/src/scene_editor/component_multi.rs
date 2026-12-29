@@ -3,6 +3,7 @@ use super::component_inspector::{
     component_label, geometry_choices, geometry_name, rigid_body_type_label, ColliderKind,
     TransformEdit,
 };
+use super::component_workspace::component_declared_properties::{Metadata, References};
 use super::component_workspace::{asset_panel::Browser, component_particles};
 use super::{component_field, component_menu};
 use crate::{strings::Text, ui_kit};
@@ -16,12 +17,18 @@ use std::{collections::BTreeMap, convert::identity, ops::RangeInclusive};
 
 #[path = "component_multi_audio.rs"]
 mod audio;
+#[path = "component_multi_camera.rs"]
+mod camera;
 #[path = "component_multi_ui.rs"]
 mod game_ui;
+#[path = "component_multi_kinds.rs"]
+mod kinds;
 #[path = "component_multi_light.rs"]
 mod light;
 #[path = "component_multi_lock.rs"]
 mod lock;
+#[path = "component_multi_script.rs"]
+mod script;
 
 struct Field<T> {
     common: Option<T>,
@@ -66,6 +73,18 @@ impl<T: PartialEq> Field<T> {
         name: impl Fn(&T) -> String,
         choices: impl IntoIterator<Item = T>,
     ) {
+        self.combo_hint(ui, label, label, name, choices);
+    }
+
+    /// A dropdown with `hint` as its tip; mixed values read "Mixed".
+    fn combo_hint(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: Text,
+        hint: Text,
+        name: impl Fn(&T) -> String,
+        choices: impl IntoIterator<Item = T>,
+    ) {
         ui_kit::property_row(ui, label.plain(), |ui| {
             let mut change = None;
             let value = self
@@ -86,7 +105,10 @@ impl<T: PartialEq> Field<T> {
                         }
                     }
                 })
-                .response;
+                .response
+                .on_hover_text(hint.plain());
+            #[cfg(test)]
+            component_field::remember_test_field(ui, label, response.id);
             response.widget_info(|| {
                 let mut info = egui::WidgetInfo::labeled(
                     egui::Role::ComboBox,
@@ -112,20 +134,73 @@ impl Field<bool> {
     ) -> egui::Response {
         let current = self.current().copied();
         let mut checked = current.unwrap_or(false);
-        let response =
-            ui.add(egui::Checkbox::new(&mut checked, label).indeterminate(current.is_none()));
+        let label = label.into();
+        let text = label.text().to_owned();
+        // One Inspector row: the search shows or hides it by its text.
+        let response = ui_kit::filter::row(ui, &text, |ui| {
+            ui.add(egui::Checkbox::new(&mut checked, label).indeterminate(current.is_none()))
+        });
         if response.changed() {
             self.set(checked);
         }
         response
     }
+
+    /// A labelled check box with `hint` as its tip; one change is one edit.
+    fn tick(&mut self, ui: &mut egui::Ui, label: Text, hint: Text) -> bool {
+        let response = self.checkbox(ui, label.plain()).on_hover_text(hint.plain());
+        #[cfg(test)]
+        component_field::remember_test_field(ui, label, response.id);
+        if response.changed() {
+            component_field::note(ui, label);
+        }
+        response.changed()
+    }
+}
+
+impl Field<[f32; 4]> {
+    /// A colour button with `hint` as its tip; mixed colours say so.
+    fn color(&mut self, ui: &mut egui::Ui, label: Text, hint: Text) {
+        ui_kit::property_row_with_label(ui, label.plain(), |ui, row| {
+            let mut color = self.current().copied().unwrap_or([1.0; 4]);
+            let picker = ui
+                .color_edit_button_rgba_unmultiplied(&mut color)
+                .labelled_by(row)
+                .on_hover_text(hint.plain());
+            #[cfg(test)]
+            component_field::remember_test_field(ui, label, picker.id);
+            if picker.changed() {
+                self.set(color);
+                component_field::note(ui, label);
+            }
+            if self.current().is_none() {
+                ui.label(Text::ComponentMixed.plain());
+            }
+        });
+    }
+}
+
+/// Observe `value` in a field only some objects have: the first object
+/// with it sets the field.
+fn observe_some(slot: &mut Option<Number>, value: f32, range: RangeInclusive<f32>) {
+    match slot {
+        Some(number) => number.observe(value),
+        None => *slot = Some(Number::new(value).within(range)),
+    }
 }
 
 struct Number {
-    common: Option<f32>,
+    common: Option<f64>,
     baseline: String,
     text: String,
     scrub_value: Option<f64>,
+    /// What the field accepts; a refusal names it.
+    range: Option<RangeInclusive<f64>>,
+    /// Accepts whole numbers only.
+    whole: bool,
+    /// Stored as `f32`: ranges are checked at that precision, as Enter does
+    /// in a single-object field.
+    single: bool,
 }
 
 fn format_scrub(value: f64) -> String {
@@ -147,16 +222,52 @@ fn parse_relative_scrub(text: &str) -> Option<f64> {
 
 impl Number {
     fn new(value: f32) -> Self {
-        let text = value.to_string();
+        let mut number = Self::shown(f64::from(value), value.to_string());
+        number.single = true;
+        number
+    }
+
+    fn new_f64(value: f64) -> Self {
+        Self::shown(value, value.to_string())
+    }
+
+    fn shown(value: f64, text: String) -> Self {
         Self {
             common: Some(value),
             baseline: text.clone(),
             text,
             scrub_value: None,
+            range: None,
+            whole: false,
+            single: false,
         }
     }
 
+    /// A whole number in `range`, such as a priority or a sorting order.
+    fn new_whole(value: i32, range: RangeInclusive<i32>) -> Self {
+        let mut number = Self::shown(f64::from(value), value.to_string());
+        number.range = Some(f64::from(*range.start())..=f64::from(*range.end()));
+        number.whole = true;
+        number
+    }
+
+    fn write_whole(&self, value: i32, name: &str) -> Result<i32, SceneError> {
+        // In range and whole, so the cast is exact.
+        self.write_named(f64::from(value), name)
+            .map(|number| number as i32)
+    }
+
+    /// Accept only values in `range`, as the single-object field does.
+    fn within(mut self, range: RangeInclusive<f32>) -> Self {
+        self.range = Some(f64::from(*range.start())..=f64::from(*range.end()));
+        self
+    }
+
     fn observe(&mut self, value: f32) {
+        self.observe_f64(f64::from(value));
+    }
+
+    fn observe_f64(&mut self, value: f64) {
         if self.common != Some(value) {
             self.common = None;
             self.baseline.clear();
@@ -191,21 +302,75 @@ impl Number {
             };
         } else if let Some(base) = self
             .scrub_value
-            .or_else(|| ui_kit::eval_number(&self.text, self.common.map(f64::from)))
-            .or_else(|| self.common.map(f64::from))
+            .or_else(|| ui_kit::eval_number(&self.text, self.common))
+            .or(self.common)
         {
             let mut next = base + delta;
-            if let Some(range) = range {
+            if let Some(range) = range.or(self.range.as_ref()) {
                 next = next.clamp(*range.start(), *range.end());
             }
             if next.is_finite() {
                 self.scrub_value = Some(next);
-                self.text = format_scrub(next);
+                self.text = if self.whole {
+                    format_scrub(next.round())
+                } else {
+                    format_scrub(next)
+                };
             }
         }
     }
 
     fn show(&mut self, ui: &mut egui::Ui, label: Text, width: f32) -> bool {
+        self.show_named(ui, label.plain(), label, width).0
+    }
+
+    /// A value the field refuses: one it cannot read, or an absolute value
+    /// outside its range. A relative edit of mixed values is checked per
+    /// object when it is written.
+    fn refuses(&self, text: &str) -> bool {
+        if self.common.is_none() && parse_relative_scrub(text).is_some() {
+            return false;
+        }
+        match ui_kit::eval_number(text, self.common) {
+            None => true,
+            Some(value) => !self.accepts(value),
+        }
+    }
+
+    fn accepts(&self, value: f64) -> bool {
+        let value = if self.single {
+            f64::from(value as f32)
+        } else {
+            value
+        };
+        value.is_finite()
+            && (!self.whole || value.fract() == 0.0)
+            && self
+                .range
+                .as_ref()
+                .is_none_or(|range| range.contains(&value))
+    }
+
+    /// The field named `name` for assistive tools; `note` labels the Undo
+    /// step. A refusal shows under the field, as for one object.
+    fn show_named(
+        &mut self,
+        ui: &mut egui::Ui,
+        name: &str,
+        note: Text,
+        width: f32,
+    ) -> (bool, egui::Response) {
+        ui.vertical(|ui| self.field_named(ui, name, note, width))
+            .inner
+    }
+
+    fn field_named(
+        &mut self,
+        ui: &mut egui::Ui,
+        name: &str,
+        note: Text,
+        width: f32,
+    ) -> (bool, egui::Response) {
         let before = self.text.clone();
         let mixed = self.common.is_none();
         let response = component_field::text(ui, &mut self.text, |edit| {
@@ -219,38 +384,85 @@ impl Number {
                 })
         });
         #[cfg(test)]
-        component_field::remember_test_field(ui, label, response.id);
+        if name == note.plain() {
+            component_field::remember_test_field(ui, note, response.id);
+        }
         let changed = self.text != before;
         if changed {
             self.scrub_value = None;
         }
         response.widget_info(|| {
             let mut info = egui::WidgetInfo::text_edit(true, &self.baseline, &self.text, "");
-            info.label = Some(label.plain().to_owned());
+            info.label = Some(name.to_owned());
             info
         });
-        let invalid = changed
-            && ui_kit::eval_number(&self.text, self.common.map(f64::from)).is_none()
-            && !(mixed && parse_relative_scrub(&self.text).is_some());
+        let invalid = changed && self.refuses(&self.text);
         if invalid {
+            if let Some(range) = &self.range {
+                component_field::remember_limits(
+                    ui,
+                    response.id,
+                    *range.start(),
+                    *range.end(),
+                    self.whole,
+                );
+            }
             self.text = before;
         } else if changed {
-            component_field::note(ui, label);
+            component_field::note(ui, note);
         }
         component_field::number_feedback(ui, &response, changed.then_some(invalid));
-        changed && !invalid
+        (changed && !invalid, response)
+    }
+
+    /// A number row whose label scrubs the value, with `hint` as its tip.
+    fn row(&mut self, ui: &mut egui::Ui, label: Text, hint: Text, step: f64) -> TransformEdit {
+        let mut edit = TransformEdit::default();
+        ui_kit::property_row_scrub(
+            ui,
+            label.plain(),
+            hint.plain(),
+            step,
+            |ui, caption, scrub| {
+                self.scrub(scrub.delta, None);
+                edit.dragging = scrub.dragging;
+                edit.released = scrub.released;
+                if scrub.released {
+                    component_field::note(ui, label);
+                }
+                let (submit, response) =
+                    self.show_named(ui, label.plain(), label, ui.available_width());
+                response.labelled_by(caption).on_hover_text(hint.plain());
+                edit.submit = submit;
+            },
+        );
+        edit
     }
 
     fn write(&self, value: f32, label: Text) -> Result<f32, SceneError> {
+        self.write_named(f64::from(value), label.plain())
+            .map(|number| number as f32)
+    }
+
+    /// The edited value for one object whose value is `value`.
+    fn write_named(&self, value: f64, name: &str) -> Result<f64, SceneError> {
         if !self.dirty() {
             return Ok(value);
         }
-        ui_kit::eval_number(&self.text, Some(f64::from(value)))
-            .map(|number| number as f32)
+        let number = ui_kit::eval_number(&self.text, Some(value))
             .filter(|number| number.is_finite())
-            .ok_or_else(|| {
-                SceneError::Invalid(format!("Enter a valid number for {}.", label.plain()))
-            })
+            .ok_or_else(|| SceneError::Invalid(format!("Enter a valid number for {name}.")))?;
+        if self.accepts(number) {
+            return Ok(number);
+        }
+        let bound = |value: f64| (value.abs() < 1e9).then(|| (value as f32).to_string());
+        let (low, high) = self.range.as_ref().map_or((None, None), |range| {
+            (bound(*range.start()), bound(*range.end()))
+        });
+        Err(SceneError::Invalid(format!(
+            "{name}: {}",
+            component_field::limits_text(low, high, self.whole)
+        )))
     }
 }
 
@@ -315,6 +527,7 @@ struct MeshFields {
     tint: Field<[f32; 4]>,
     cast_shadows: Field<CastShadows>,
     is_static: Field<bool>,
+    cross_fade: Field<bool>,
 }
 
 struct ColliderFields {
@@ -347,6 +560,7 @@ fn dimensions(shape: ColliderShape) -> (f32, [f32; 3], f32, bool) {
         }
         ColliderShape::Capsule { radius, height } => (radius, [1.0; 3], height, false),
         ColliderShape::Mesh { convex } => (0.5, [1.0; 3], 2.0, convex),
+        ColliderShape::Polygon { .. } => (0.5, [1.0; 3], 2.0, false),
     }
 }
 
@@ -358,6 +572,13 @@ enum Properties {
     Audio(Box<audio::Fields>),
     Light(Box<light::Fields>),
     Particles(Box<component_particles::MultiFields>),
+    Camera(Box<camera::Fields>),
+    Sprite(Box<kinds::SpriteFields>),
+    Animator(Box<kinds::AnimatorFields>),
+    Player(Box<kinds::PlayerFields>),
+    Controller(Box<kinds::ControllerFields>),
+    Agent(Box<kinds::AgentFields>),
+    Script(Box<script::Fields>),
     EnabledOnly,
 }
 
@@ -367,6 +588,10 @@ pub(super) struct ComponentAssets<'a> {
     pub(super) texture_store: Option<&'a rot_assets::AssetStore>,
     pub(super) materials: &'a BTreeMap<String, OpaqueMaterial>,
     pub(super) material_files: &'a BTreeMap<String, rot_assets::MaterialFile>,
+    pub(super) sorting_layers: &'a rot_scene::sorting_layers::SortingLayers,
+    /// What each script declares, by script asset.
+    pub(super) scripts: &'a BTreeMap<String, Metadata>,
+    pub(super) references: Option<&'a References<'a>>,
 }
 
 struct SharedComponent {
@@ -388,6 +613,7 @@ impl SharedComponent {
                 material,
                 cast_shadows,
                 is_static,
+                cross_fade,
                 ..
             } => Properties::Mesh(Box::new(MeshFields {
                 geometry: Field::new(geometry.clone()),
@@ -395,6 +621,7 @@ impl SharedComponent {
                 material: Field::new(material.clone()),
                 cast_shadows: Field::new(*cast_shadows),
                 is_static: Field::new(*is_static),
+                cross_fade: Field::new(*cross_fade),
             })),
             Component::Collider {
                 role,
@@ -409,12 +636,12 @@ impl SharedComponent {
                     role: Field::new(*role),
                     kind: Field::new(ColliderKind::of(*shape)),
                     offset: Vector::new(*offset),
-                    radius: Number::new(radius),
+                    radius: Number::new(radius).within(0.001..=1000.0),
                     size: Vector::new(size),
-                    height: Number::new(height),
+                    height: Number::new(height).within(0.002..=2000.0),
                     convex: Field::new(convex),
-                    friction: Number::new(*friction),
-                    bounciness: Number::new(*bounciness),
+                    friction: Number::new(*friction).within(0.0..=1.0),
+                    bounciness: Number::new(*bounciness).within(0.0..=1.0),
                 }))
             }
             Component::RigidBody {
@@ -429,10 +656,10 @@ impl SharedComponent {
                 ..
             } => Properties::RigidBody(Box::new(RigidBodyFields {
                 body_type: Field::new(*body_type),
-                mass: Number::new(*mass),
-                linear_damping: Number::new(*linear_damping),
-                angular_damping: Number::new(*angular_damping),
-                gravity_scale: Number::new(*gravity_scale),
+                mass: Number::new(*mass).within(0.001..=1_000_000.0),
+                linear_damping: Number::new(*linear_damping).within(0.0..=1_000.0),
+                angular_damping: Number::new(*angular_damping).within(0.0..=1_000.0),
+                gravity_scale: Number::new(*gravity_scale).within(-100.0..=100.0),
                 locks: lock::Locks::new(*lock_translation, *lock_rotation),
                 ccd: Field::new(*ccd),
             })),
@@ -443,12 +670,57 @@ impl SharedComponent {
                 color,
                 intensity,
                 kind,
+                ..
             } => light::Fields::new(*color, *intensity, kind)
                 .map(|fields| Properties::Light(Box::new(fields)))
                 .unwrap_or(Properties::EnabledOnly),
             Component::ParticleSystem(system) => {
                 Properties::Particles(Box::new(component_particles::MultiFields::new(system)))
             }
+            Component::Camera { view, priority, .. } => {
+                Properties::Camera(Box::new(camera::Fields::new(view, *priority)))
+            }
+            Component::SpriteRenderer(sprite) => {
+                Properties::Sprite(Box::new(kinds::SpriteFields::new(sprite)))
+            }
+            Component::Animator {
+                playback_speed,
+                root_motion,
+                ..
+            } => Properties::Animator(Box::new(kinds::AnimatorFields::new(
+                *playback_speed,
+                root_motion.as_ref(),
+            ))),
+            Component::AnimationPlayer(player) => {
+                Properties::Player(Box::new(kinds::PlayerFields::new(player)))
+            }
+            Component::CharacterController {
+                radius,
+                height,
+                offset,
+                slope_limit_degrees,
+                step_height,
+                skin_width,
+                snap_to_ground,
+            } => Properties::Controller(Box::new(kinds::ControllerFields::new(
+                [
+                    *radius,
+                    *height,
+                    *slope_limit_degrees,
+                    *step_height,
+                    *skin_width,
+                    *snap_to_ground,
+                ],
+                *offset,
+            ))),
+            Component::NavAgent(agent) => {
+                Properties::Agent(Box::new(kinds::AgentFields::new(agent)))
+            }
+            Component::Script {
+                binding,
+                source_kind,
+                ..
+            } => Properties::Script(Box::new(script::Fields::new(binding, *source_kind))),
             kind => game_ui::Fields::new(kind)
                 .map(|fields| Properties::GameUi(Box::new(fields)))
                 .unwrap_or(Properties::EnabledOnly),
@@ -479,6 +751,7 @@ impl SharedComponent {
                     material,
                     cast_shadows,
                     is_static,
+                    cross_fade,
                     ..
                 },
             ) => {
@@ -487,6 +760,7 @@ impl SharedComponent {
                 fields.material.observe(material);
                 fields.cast_shadows.observe(cast_shadows);
                 fields.is_static.observe(is_static);
+                fields.cross_fade.observe(cross_fade);
             }
             (
                 Properties::Collider(fields),
@@ -540,6 +814,7 @@ impl SharedComponent {
                     color,
                     intensity,
                     kind,
+                    ..
                 },
             ) => {
                 fields.observe(*color, *intensity, kind);
@@ -547,6 +822,54 @@ impl SharedComponent {
             (Properties::Particles(fields), Component::ParticleSystem(system)) => {
                 fields.observe(system)
             }
+            (Properties::Camera(fields), Component::Camera { view, priority, .. }) => {
+                fields.observe(view, *priority)
+            }
+            (Properties::Sprite(fields), Component::SpriteRenderer(sprite)) => {
+                fields.observe(sprite)
+            }
+            (
+                Properties::Animator(fields),
+                Component::Animator {
+                    playback_speed,
+                    root_motion,
+                    ..
+                },
+            ) => fields.observe(*playback_speed, root_motion.as_ref()),
+            (Properties::Player(fields), Component::AnimationPlayer(player)) => {
+                fields.observe(player)
+            }
+            (
+                Properties::Controller(fields),
+                Component::CharacterController {
+                    radius,
+                    height,
+                    offset,
+                    slope_limit_degrees,
+                    step_height,
+                    skin_width,
+                    snap_to_ground,
+                },
+            ) => fields.observe(
+                [
+                    *radius,
+                    *height,
+                    *slope_limit_degrees,
+                    *step_height,
+                    *skin_width,
+                    *snap_to_ground,
+                ],
+                *offset,
+            ),
+            (Properties::Agent(fields), Component::NavAgent(agent)) => fields.observe(agent),
+            (
+                Properties::Script(fields),
+                Component::Script {
+                    binding,
+                    source_kind,
+                    ..
+                },
+            ) => fields.observe(binding, *source_kind),
             _ => {}
         }
     }
@@ -560,6 +883,7 @@ impl SharedComponent {
                         || fields.material.edit.is_some()
                         || fields.cast_shadows.edit.is_some()
                         || fields.is_static.edit.is_some()
+                        || fields.cross_fade.edit.is_some()
                 }
                 Properties::Collider(fields) => {
                     fields.role.edit.is_some()
@@ -574,7 +898,7 @@ impl SharedComponent {
                                 fields.radius.dirty() || fields.height.dirty()
                             }
                             Some(ColliderKind::Mesh) => fields.convex.edit.is_some(),
-                            None => false,
+                            Some(ColliderKind::Polygon) | None => false,
                         }
                 }
                 Properties::RigidBody(fields) => {
@@ -590,6 +914,13 @@ impl SharedComponent {
                 Properties::Audio(fields) => fields.dirty(),
                 Properties::Light(fields) => fields.dirty(),
                 Properties::Particles(fields) => fields.dirty(),
+                Properties::Camera(fields) => fields.dirty(),
+                Properties::Sprite(fields) => fields.dirty(),
+                Properties::Animator(fields) => fields.dirty(),
+                Properties::Player(fields) => fields.dirty(),
+                Properties::Controller(fields) => fields.dirty(),
+                Properties::Agent(fields) => fields.dirty(),
+                Properties::Script(fields) => fields.dirty(),
                 Properties::EnabledOnly => false,
             }
     }
@@ -614,7 +945,8 @@ impl SharedComponent {
         let id = ui.make_persistent_id(("shared", name, self.ordinal));
         let can_paste =
             clipboard.is_some_and(|item| std::mem::discriminant(&item.kind) == self.kind);
-        let header = egui::collapsing_header::CollapsingState::load_with_default_open(
+        let searching = ui_kit::filter::searching(ui.ctx());
+        let mut header = egui::collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
             id,
             !matches!(self.properties, Properties::EnabledOnly),
@@ -628,7 +960,13 @@ impl SharedComponent {
             });
             title
         });
-        let (_, title, _) = header.body_unindented(|ui| {
+        // Open while the Inspector search is on; the remembered state stays.
+        let was_open = searching.then(|| {
+            let was_open = header.is_open();
+            header.set_open(true);
+            was_open
+        });
+        let (toggle, title, _) = header.body_unindented(|ui| {
                 self.enabled
                     .checkbox(ui, format!("{} {name}", Text::ComponentEnable.plain()));
                 match &mut self.properties {
@@ -687,19 +1025,31 @@ impl SharedComponent {
                             },
                             CastShadows::ALL,
                         );
-                        ui_kit::property_row_with_label(ui, Text::MeshStatic.plain(), |ui, label| {
-                            let previous = fields.is_static.current().copied();
-                            let _tick = fields
-                                .is_static
-                                .checkbox(ui, "")
-                                .labelled_by(label)
-                                .on_hover_text(Text::MeshStaticHint.plain());
-                            #[cfg(test)]
-                            component_field::remember_test_field(ui, Text::MeshStatic, _tick.id);
-                            if fields.is_static.current().copied() != previous {
-                                component_field::note(ui, Text::MeshStatic);
-                            }
-                        });
+                        for (tick, text, hint) in [
+                            (
+                                &mut fields.is_static,
+                                Text::MeshStatic,
+                                Text::MeshStaticHint,
+                            ),
+                            (
+                                &mut fields.cross_fade,
+                                Text::MeshCrossFade,
+                                Text::MeshCrossFadeHint,
+                            ),
+                        ] {
+                            ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+                                let previous = tick.current().copied();
+                                let _tick = tick
+                                    .checkbox(ui, "")
+                                    .labelled_by(label)
+                                    .on_hover_text(hint.plain());
+                                #[cfg(test)]
+                                component_field::remember_test_field(ui, text, _tick.id);
+                                if tick.current().copied() != previous {
+                                    component_field::note(ui, text);
+                                }
+                            });
+                        }
                     }
                     Properties::Collider(fields) => {
                         fields.role.combo(
@@ -744,7 +1094,8 @@ impl SharedComponent {
                                     component_field::note(ui, Text::ColliderConvex);
                                 }
                             }
-                            None => {}
+                            // Points and depth are edited one collider at a time.
+                            Some(ColliderKind::Polygon) | None => {}
                         }
                         edit.submit |= number_row(ui, Text::ColliderFriction, &mut fields.friction);
                         edit.submit |= number_row(ui, Text::ColliderBounciness, &mut fields.bounciness);
@@ -810,13 +1161,27 @@ impl SharedComponent {
                             .ccd
                             .checkbox(ui, Text::ComponentContinuousCollision.plain());
                     }
-                    Properties::GameUi(fields) => edit.submit |= fields.show(ui),
+                    Properties::GameUi(fields) => {
+                        edit.submit |= fields.show(ui, assets.texture_store)
+                    }
                     Properties::Audio(fields) => edit.submit |= fields.show(ui, mixer),
                     Properties::Light(fields) => edit.submit |= fields.show(ui),
                     Properties::Particles(fields) => edit.submit |= fields.show(ui, assets.texture_store),
+                    Properties::Camera(fields) => edit.merge(fields.show(ui)),
+                    Properties::Sprite(fields) => {
+                        edit.merge(fields.show(ui, assets.texture_store, assets.sorting_layers))
+                    }
+                    Properties::Animator(fields) => edit.merge(fields.show(ui)),
+                    Properties::Player(fields) => edit.merge(fields.show(ui)),
+                    Properties::Controller(fields) => edit.merge(fields.show(ui)),
+                    Properties::Agent(fields) => edit.merge(fields.show(ui)),
+                    Properties::Script(fields) => {
+                        edit.merge(fields.show(ui, assets.scripts, assets.references))
+                    }
                     Properties::EnabledOnly => {}
                 }
             });
+        ui_kit::filter::restore_open(ui.ctx(), id, was_open, toggle.clicked());
         if title.inner.clicked() {
             if let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id) {
                 state.toggle(ui);
@@ -844,6 +1209,7 @@ impl SharedComponent {
                     material,
                     cast_shadows,
                     is_static,
+                    cross_fade,
                     ..
                 },
             ) => {
@@ -852,6 +1218,7 @@ impl SharedComponent {
                 fields.material.write(material);
                 fields.cast_shadows.write(cast_shadows);
                 fields.is_static.write(is_static);
+                fields.cross_fade.write(cross_fade);
             }
             (
                 Properties::Collider(fields),
@@ -937,6 +1304,7 @@ impl SharedComponent {
                     color,
                     intensity,
                     kind,
+                    ..
                 },
             ) => {
                 fields.write(color, intensity, kind)?;
@@ -944,8 +1312,51 @@ impl SharedComponent {
             (Properties::Particles(fields), Component::ParticleSystem(system)) => {
                 fields.write(system)
             }
-            (_, Component::Script { binding, .. }) if self.enabled.edit.is_some() => {
-                binding.enabled = component.enabled
+            (Properties::Camera(fields), Component::Camera { view, priority, .. }) => {
+                fields.write(view, priority)?
+            }
+            (Properties::Sprite(fields), Component::SpriteRenderer(sprite)) => {
+                fields.write(sprite)?
+            }
+            (
+                Properties::Animator(fields),
+                Component::Animator {
+                    playback_speed,
+                    root_motion,
+                    ..
+                },
+            ) => fields.write(&component.id, playback_speed, root_motion)?,
+            (Properties::Player(fields), Component::AnimationPlayer(player)) => {
+                fields.write(player)?
+            }
+            (
+                Properties::Controller(fields),
+                Component::CharacterController {
+                    radius,
+                    height,
+                    offset,
+                    slope_limit_degrees,
+                    step_height,
+                    skin_width,
+                    snap_to_ground,
+                },
+            ) => fields.write(kinds::ControllerValues {
+                radius,
+                height,
+                offset,
+                slope: slope_limit_degrees,
+                step: step_height,
+                skin: skin_width,
+                snap: snap_to_ground,
+            })?,
+            (Properties::Agent(fields), Component::NavAgent(agent)) => fields.write(agent)?,
+            (properties, Component::Script { binding, .. }) => {
+                if self.enabled.edit.is_some() {
+                    binding.enabled = component.enabled;
+                }
+                if let Properties::Script(fields) = properties {
+                    fields.write(binding)?;
+                }
             }
             _ => {}
         }
@@ -1032,12 +1443,12 @@ impl MultiInspector {
 
     pub(super) fn header(&mut self, ui: &mut egui::Ui) -> TransformEdit {
         self.enabled.checkbox(ui, Text::ComponentEnabled.plain());
-        ui_kit::inspector_card(ui)
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                self.transform_fields(ui)
-            })
-            .inner
+        let frame = ui_kit::inspector_card(ui);
+        let card = ui.make_persistent_id("shared-transform-card");
+        ui_kit::filter::frame_card(ui, frame, card, Text::ComponentTransform.plain(), |ui| {
+            ui.set_min_width(ui.available_width());
+            self.transform_fields(ui)
+        })
     }
 
     fn transform_fields(&mut self, ui: &mut egui::Ui) -> TransformEdit {
@@ -1115,13 +1526,54 @@ impl MultiInspector {
         let mut edit = TransformEdit::default();
         let mut menu = None;
         for component in &mut self.components {
-            let (field, chosen) = ui_kit::inspector_card(ui)
-                .show(ui, |ui| component.show(ui, assets, clipboard, mixer))
+            // Two components of one kind on an object keep separate widgets.
+            let (field, chosen) = ui
+                .push_id(
+                    (
+                        "shared-component",
+                        component.label.plain(),
+                        component.ordinal,
+                    ),
+                    |ui| {
+                        let id = ui.make_persistent_id("shared-component-card");
+                        let frame = ui_kit::inspector_card(ui);
+                        let title = component.label.plain();
+                        ui_kit::filter::frame_card(ui, frame, id, title, |ui| {
+                            component.show(ui, assets, clipboard, mixer)
+                        })
+                    },
+                )
                 .inner;
             edit.merge(field);
             menu = menu.or(chosen);
         }
         (edit, menu)
+    }
+
+    /// Note what turning Root Motion on gives each selected Animator: its
+    /// bone and the object it moves, which depend on the object's parents.
+    pub(super) fn with_scene(mut self, objects: &[ObjectNode], selected: &[&ObjectNode]) -> Self {
+        for shared in &mut self.components {
+            let Properties::Animator(fields) = &mut shared.properties else {
+                continue;
+            };
+            for object in selected {
+                if let Some(component) = object
+                    .components
+                    .iter()
+                    .filter(|component| shared.label == component_label(&component.kind))
+                    .nth(shared.ordinal)
+                {
+                    if let Component::Animator { binding, .. } = &component.kind {
+                        fields.turned_on.insert(
+                            component.id.clone(),
+                            super::component_root_motion::turned_on(binding, &object.id, objects),
+                        );
+                    }
+                }
+            }
+        }
+        self
     }
 
     pub(super) fn set_layer(&mut self, layer: rot_scene::physics_settings::LayerAssignment) {
@@ -1174,6 +1626,10 @@ impl MultiInspector {
         Ok(object)
     }
 }
+
+#[cfg(test)]
+#[path = "component_multi_tests.rs"]
+mod kind_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1318,7 +1774,7 @@ mod tests {
     }
 
     #[test]
-    fn cast_shadows_and_static_show_mixed_and_set_every_renderer() {
+    fn cast_shadows_static_and_cross_fade_show_mixed_and_set_every_renderer() {
         let mut source = Scene::demo();
         source.objects.truncate(1);
         let mut scene = ComponentScene::from_legacy(&Session::new(source).unwrap()).unwrap();
@@ -1328,6 +1784,7 @@ mod tests {
         let Component::MeshRenderer {
             cast_shadows,
             is_static,
+            cross_fade,
             tint,
             ..
         } = &mut other.components[0].kind
@@ -1336,6 +1793,7 @@ mod tests {
         };
         *cast_shadows = CastShadows::Off;
         *is_static = true;
+        *cross_fade = true;
         *tint = [0.2, 0.4, 0.6, 1.0];
         scene.objects.push(other);
 
@@ -1345,8 +1803,10 @@ mod tests {
         };
         assert!(fields.cast_shadows.current().is_none(), "mixed");
         assert!(fields.is_static.current().is_none(), "mixed");
+        assert!(fields.cross_fade.current().is_none(), "mixed");
         fields.cast_shadows.set(CastShadows::ShadowsOnly);
         fields.is_static.set(true);
+        fields.cross_fade.set(true);
         let mut session = ComponentSession::new(scene.clone()).unwrap();
         let edited = scene
             .objects
@@ -1359,6 +1819,7 @@ mod tests {
             let Component::MeshRenderer {
                 cast_shadows,
                 is_static,
+                cross_fade,
                 tint,
                 ..
             } = &object.components[0].kind
@@ -1366,8 +1827,8 @@ mod tests {
                 panic!("mesh")
             };
             assert_eq!(
-                (*cast_shadows, *is_static),
-                (CastShadows::ShadowsOnly, true)
+                (*cast_shadows, *is_static, *cross_fade),
+                (CastShadows::ShadowsOnly, true, true)
             );
             let Component::MeshRenderer { tint: kept, .. } =
                 &scene.objects[index].components[0].kind

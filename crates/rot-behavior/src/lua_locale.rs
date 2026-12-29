@@ -1,7 +1,10 @@
 //! `host.locale` functions added after `add`, `set`, `language` and `text`:
-//! the system's languages and strings with values.
+//! the system's languages, strings with values, numbers for the language and
+//! text made safe for a Rich Text. Dates and money are in
+//! [`crate::lua_locale_dates`].
 use mlua::{Lua, LuaString, Table, Value};
 use rot_scene::localization::format::{self, FormatValue, FormatValues};
+use rot_scene::localization::number;
 
 use crate::lua_component::{current_callback, push_script_log};
 use crate::ScriptLogLevel;
@@ -30,10 +33,79 @@ pub(super) fn register(lua: &Lua, locale: &Table) -> mlua::Result<()> {
             lua.create_string(done.text.as_ref()).map(Some)
         })?,
     )?;
-    Ok(())
+    locale.raw_set(
+        "number",
+        lua.create_function(|lua, (value, options): (Value, Option<Table>)| {
+            let value = match value {
+                Value::Integer(value) => number::Value::Integer(value),
+                Value::Number(value) => number::Value::Float(value),
+                _ => return Err(mlua::Error::runtime("host.locale.number needs a number")),
+            };
+            let (style, decimals) = number_options(options)?;
+            let language = current_callback(lua)?.scene.locale_language();
+            Ok(number::write(value, style, decimals, &language))
+        })?,
+    )?;
+    locale.raw_set(
+        "escape",
+        lua.create_function(|_, text: LuaString| {
+            let text = text.to_str()?;
+            Ok(rot_scene::game_ui::rich::escape(text.as_ref()).into_owned())
+        })?,
+    )?;
+    crate::lua_locale_dates::register(lua, locale)
 }
 
-/// Values given from a script: names to strings or numbers.
+/// `host.locale.number`'s options: `style` and `decimals`.
+fn number_options(options: Option<Table>) -> mlua::Result<(number::Style, Option<u8>)> {
+    let mut style = number::Style::Number;
+    let mut decimals = None;
+    let Some(options) = options else {
+        return Ok((style, decimals));
+    };
+    for pair in options.pairs::<Value, Value>() {
+        let (name, value) = pair?;
+        let name = match name {
+            Value::String(name) => name.to_str()?.to_string(),
+            _ => return Err(mlua::Error::runtime("Option names must be strings")),
+        };
+        match (name.as_str(), value) {
+            ("style", Value::String(value)) => {
+                style = number::Style::parse(value.to_str()?.as_ref()).ok_or_else(|| {
+                    mlua::Error::runtime("style must be \"number\", \"percent\" or \"duration\"")
+                })?;
+            }
+            ("decimals", Value::Integer(count))
+                if (0..=i64::from(number::MAX_DECIMALS)).contains(&count) =>
+            {
+                decimals = Some(count as u8);
+            }
+            ("style", _) => {
+                return Err(mlua::Error::runtime(
+                    "style must be \"number\", \"percent\" or \"duration\"",
+                ))
+            }
+            ("decimals", _) => {
+                return Err(mlua::Error::runtime(
+                    "decimals must be a whole number from 0 to 9",
+                ))
+            }
+            (other, _) => {
+                return Err(mlua::Error::runtime(format!(
+                    "Unknown option {other:?}; use style or decimals"
+                )))
+            }
+        }
+    }
+    if style == number::Style::Duration && decimals.is_some() {
+        return Err(mlua::Error::runtime(
+            "decimals does not apply to a duration",
+        ));
+    }
+    Ok((style, decimals))
+}
+
+/// Values given from a script: names to strings, numbers or date parts.
 pub(crate) fn format_values(table: Option<Table>) -> mlua::Result<FormatValues> {
     let mut values = FormatValues::new();
     let Some(table) = table else {
@@ -56,6 +128,11 @@ pub(crate) fn format_values(table: Option<Table>) -> mlua::Result<FormatValues> 
         let value = match value {
             Value::Integer(number) => FormatValue::Integer(number),
             Value::Number(number) if number.is_finite() => FormatValue::Number(number),
+            Value::Table(parts) => {
+                let moment = crate::lua_locale_dates::moment_from_parts(&parts)
+                    .map_err(|error| mlua::Error::runtime(format!("Value {name}: {error}")))?;
+                FormatValue::Moment(moment)
+            }
             Value::String(text) => {
                 let text = text.to_str()?;
                 if text.len() > format::MAX_OUTPUT_BYTES {
@@ -67,7 +144,7 @@ pub(crate) fn format_values(table: Option<Table>) -> mlua::Result<FormatValues> 
             }
             _ => {
                 return Err(mlua::Error::runtime(format!(
-                    "Value {name} must be a string or a finite number"
+                    "Value {name} must be a string, a finite number or date parts"
                 )))
             }
         };

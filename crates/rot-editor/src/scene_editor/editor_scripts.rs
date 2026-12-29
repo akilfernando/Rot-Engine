@@ -25,12 +25,16 @@ use std::path::Path;
 
 #[path = "editor_script_buttons.rs"]
 pub(in crate::scene_editor) mod buttons;
+#[path = "editor_script_canvas.rs"]
+pub(in crate::scene_editor) mod canvas;
 #[path = "editor_script_dialog.rs"]
 mod dialog;
 #[path = "editor_script_files.rs"]
 mod files;
 #[path = "editor_script_gizmos.rs"]
 mod gizmos;
+#[path = "editor_script_headless.rs"]
+pub(in crate::scene_editor) mod headless;
 #[path = "editor_script_panel.rs"]
 mod panel;
 #[path = "editor_script_reload.rs"]
@@ -63,6 +67,30 @@ struct Run {
     context: EditorScriptContext,
     /// A Script Panels button: `context.button` is its label.
     panel: bool,
+    /// A released Scene view handle: run `gizmos.on_handle` instead.
+    handle: Option<HandleRun>,
+}
+
+/// What a script's Lua left to keep or take back, before its files take
+/// their names and its steps are joined.
+struct Ran {
+    /// The history position and the selection before the run.
+    start: usize,
+    selection: (HashSet<String>, Option<String>),
+    result: Result<(), String>,
+    report: Vec<rot_behavior::EditorScriptReportLine>,
+    files: files::RunFiles,
+    /// The prefab files saved or applied to, as `Assets/...` paths.
+    prefabs: Vec<String>,
+    /// What a run with no window printed.
+    log: Vec<String>,
+}
+
+/// The handle a creator released, and its new value.
+struct HandleRun {
+    object: String,
+    id: String,
+    value: rot_behavior::EditorHandleValue,
 }
 
 #[derive(Default)]
@@ -81,6 +109,8 @@ pub(in crate::scene_editor) struct EditorScripts {
     save_reload: reload::SaveReload,
     /// Scene view gizmos from scripts that declare them.
     gizmos: gizmos::Gizmos,
+    /// Panel and Inspector drawings, with what each was drawn from.
+    drawings: canvas::Drawings,
 }
 
 impl EditorScripts {
@@ -383,6 +413,27 @@ impl ComponentWorkspace {
             arguments,
             context,
             panel: false,
+            handle: None,
+        });
+        ctx.request_repaint();
+    }
+
+    /// The creator released handle `id` of `object`, drawn by `file`, at
+    /// `value`: run its `gizmos.on_handle` at the start of the next frame.
+    pub(in crate::scene_editor) fn queue_editor_handle(
+        &mut self,
+        file: String,
+        object: String,
+        id: String,
+        value: rot_behavior::EditorHandleValue,
+        ctx: &egui::Context,
+    ) {
+        self.editor_scripts.queued = Some(Run {
+            file,
+            arguments: Vec::new(),
+            context: EditorScriptContext::default(),
+            panel: false,
+            handle: Some(HandleRun { object, id, value }),
         });
         ctx.request_repaint();
     }
@@ -390,6 +441,7 @@ impl ComponentWorkspace {
     /// At the start of a frame, before anything is drawn, run the command
     /// the creator chose in the last one.
     pub(super) fn run_queued_editor_script(&mut self) {
+        self.flush_drawing_messages();
         if let Some(run) = self.editor_scripts.queued.take() {
             self.run_editor_script(run);
         }
@@ -428,6 +480,31 @@ impl ComponentWorkspace {
                 .push(Level::Warning, Text::EditorScriptSource.plain(), message);
             return;
         }
+        let mut ran = self.execute_editor_script(&run, &text, checked, None);
+        // Files take their names only when the script has finished, and
+        // before its scene steps are joined: a file that cannot be written
+        // fails the run, and a run that fails after this puts them back.
+        let result = ran.result.and_then(|()| ran.files.commit());
+        let outcome = self.finish_editor_script(ran.start, &name, ran.selection, result);
+        self.finish_editor_script_files(&name, &mut ran.files, outcome.is_none());
+        if run.panel {
+            match outcome {
+                None => self.editor_scripts.panel.succeeded(&run.file, ran.report),
+                Some(message) => self.editor_scripts.panel.failed(&run.file, message),
+            }
+        }
+    }
+
+    /// Run a script's Lua, whether a person chose it in a window or named it
+    /// on a command line. The caller ends the run with
+    /// `finish_editor_script` or `roll_back_editor_script`.
+    fn execute_editor_script(
+        &mut self,
+        run: &Run,
+        text: &str,
+        checked: Result<(), String>,
+        headless: Option<headless::Headless>,
+    ) -> Ran {
         self.error = None;
         let (start, _) = self.session.history_position();
         // Redo waits aside while the run commits, so the run can still be
@@ -435,42 +512,59 @@ impl ComponentWorkspace {
         self.session.hold_redo();
         let selection = (self.selection.clone(), self.selection_anchor.clone());
         let chunk = format!("{FOLDER}/{}", run.file);
+        // The object as the handle's pass saw it, read again now.
+        let handle_object = run.handle.as_ref().map(|handle| {
+            self.gizmo_object(&run.file, &handle.object).ok_or_else(|| {
+                Text::EditorScriptNoObject
+                    .plain()
+                    .replace("{id}", &handle.object)
+            })
+        });
         let mut host = Host {
             editor: self,
             report: Vec::new(),
             files: files::RunFiles::default(),
             prefabs: Vec::new(),
+            prefab_files: Vec::new(),
+            headless,
         };
         let result = match (run.panel, &run.context.button) {
             _ if checked.is_err() => checked,
+            _ if run.handle.is_some() => match (&run.handle, handle_object) {
+                (Some(handle), Some(Ok(object))) => rot_behavior::run_editor_handle(
+                    &chunk,
+                    text,
+                    &object,
+                    &handle.id,
+                    &handle.value,
+                    &mut host,
+                ),
+                (_, Some(Err(error))) => Err(error),
+                _ => unreachable!("a handle run has a handle"),
+            },
             (true, Some(button)) => rot_behavior::run_editor_panel_script(
                 &chunk,
-                &text,
+                text,
                 &run.arguments,
                 button,
                 &mut host,
             ),
             _ => rot_behavior::run_editor_script(
                 &chunk,
-                &text,
+                text,
                 &run.arguments,
                 &run.context,
                 &mut host,
             ),
         };
-        let report = std::mem::take(&mut host.report);
-        // Files take their names only when the script has finished, and
-        // before its scene steps are joined: a file that cannot be written
-        // fails the run, and a run that fails after this puts them back.
-        let mut files = std::mem::take(&mut host.files);
-        let result = result.and_then(|()| files.commit());
-        let outcome = self.finish_editor_script(start, &name, selection, result);
-        self.finish_editor_script_files(&name, &mut files, outcome.is_none());
-        if run.panel {
-            match outcome {
-                None => self.editor_scripts.panel.succeeded(&run.file, report),
-                Some(message) => self.editor_scripts.panel.failed(&run.file, message),
-            }
+        Ran {
+            start,
+            selection,
+            result,
+            report: host.report,
+            files: host.files,
+            prefabs: host.prefab_files,
+            log: host.headless.map(|run| run.log).unwrap_or_default(),
         }
     }
 
@@ -529,14 +623,23 @@ impl ComponentWorkspace {
         succeeded: bool,
     ) {
         if succeeded {
-            let written = files.written();
-            if !written.is_empty() {
-                let line = Text::ScriptFileWrote
-                    .plain()
-                    .replace("{name}", name)
-                    .replace("{files}", &files::file_list(&written));
-                self.console
-                    .push(Level::Info, Text::EditorScriptSource.plain(), line);
+            let changes = files.changes();
+            let lists = [
+                (Text::ScriptFileWrote, files.written()),
+                (Text::ScriptFileCreated, as_str(&changes.created)),
+                (Text::ScriptFileCopied, as_str(&changes.copied)),
+                (Text::ScriptFileMoved, as_str(&changes.moved)),
+                (Text::ScriptFileDeleted, as_str(&changes.deleted)),
+            ];
+            for (text, list) in lists {
+                if !list.is_empty() {
+                    let line = text
+                        .plain()
+                        .replace("{name}", name)
+                        .replace("{files}", &files::file_list(&list));
+                    self.console
+                        .push(Level::Info, Text::EditorScriptSource.plain(), line);
+                }
             }
             return;
         }
@@ -586,6 +689,10 @@ impl ComponentWorkspace {
     }
 }
 
+fn as_str(list: &[String]) -> Vec<&str> {
+    list.iter().map(String::as_str).collect()
+}
+
 /// A script file's text as the scan would read it, or None.
 fn read_script(project: &Path, file: &str) -> Option<String> {
     let path = project.join(FOLDER).join(file);
@@ -605,19 +712,85 @@ struct Host<'a> {
     files: files::RunFiles,
     /// Prefab assets this run saved: applying to them needs no overwrite.
     prefabs: Vec<String>,
+    /// The prefab files this run saved or applied to.
+    prefab_files: Vec<String>,
+    /// Set when `--run` started the script, with no window.
+    headless: Option<headless::Headless>,
 }
 
 impl Host<'_> {
+    /// Remember the file of a prefab this run changed.
+    #[cfg(any(unix, windows))]
+    fn note_prefab(&mut self, asset: &str) {
+        let source = match self.editor.prefab_files.get(asset) {
+            Some(file) => file.source.clone(),
+            None => asset.to_owned(),
+        };
+        if !self.prefab_files.contains(&source) {
+            self.prefab_files.push(source);
+        }
+    }
+
+    /// Refuse to move or delete a file whose asset the open scene uses
+    /// while it has unsaved changes. On Linux and Windows a move is also
+    /// refused when a saved project file names the file by its path, as
+    /// the Assets pane's Move does.
+    fn check_unsaved_use(&self, path: &str, to: Option<&str>) -> Result<(), String> {
+        let source = format!("Assets/{path}");
+        let Some(store) = self.editor.assets.as_ref() else {
+            return Ok(());
+        };
+        if self.editor.session.is_dirty() {
+            let ids: Vec<&str> = store
+                .infos()
+                .filter(|info| info.source == source)
+                .map(|info| info.id.as_str())
+                .chain(
+                    store
+                        .models()
+                        .filter(|model| model.source == source)
+                        .map(|model| model.id.as_str()),
+                )
+                .collect();
+            let scene = serde_json::to_string(self.editor.session.scene()).unwrap_or_default();
+            if ids
+                .iter()
+                .any(|id| scene.contains(&serde_json::to_string(id).unwrap_or_default()))
+            {
+                return Err(Text::ScriptFileUnsavedUse
+                    .plain()
+                    .replace("{path}", &files::shown(path)));
+            }
+        }
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(to) = to {
+            let root = store.root().to_path_buf();
+            let project = crate::scene_editor::project_startup::ProjectDirectory::capture(&root)?;
+            super::project_uses_scan::check_move_except(
+                &project,
+                store,
+                &source,
+                &format!("Assets/{to}"),
+                &|| false,
+                &|file| file.starts_with("Editor/"),
+            )?;
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let _ = to;
+        Ok(())
+    }
+
     /// `scene_prefab` from a script saves a new prefab or applies an
     /// override to one, under the rules for files: the source path is
     /// checked as `editor.write_asset` checks one, missing folders are made
     /// (and removed if the run fails), each counts as a written file, and
     /// applying to a prefab the run did not save needs `overwrite = true`.
-    /// The prefab file itself is part of the run's Undo step.
+    /// The prefab file itself is part of the run's Undo step. Returns the
+    /// prefab an apply changes.
     fn check_prefab_call(
         &mut self,
         map: &mut serde_json::Map<String, Value>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<String>, String> {
         let overwrite = match map.remove("overwrite") {
             None => false,
             Some(Value::Bool(overwrite)) => overwrite,
@@ -630,7 +803,7 @@ impl Host<'_> {
                     let source = source.as_str().unwrap_or_default();
                     self.files.prefab_folder(&project, source)?;
                 }
-                self.files.count_write()
+                self.files.count_write().map(|()| None)
             }
             Some("apply") => {
                 let object = map.get("object_id").and_then(Value::as_str);
@@ -658,7 +831,7 @@ impl Host<'_> {
                             .replace("{source}", source));
                     }
                 }
-                self.files.count_write()
+                self.files.count_write().map(|()| asset)
             }
             _ => Err(Text::ScriptPrefabAction.plain().into()),
         }
@@ -666,7 +839,10 @@ impl Host<'_> {
 }
 
 impl rot_behavior::EditorScriptHost for Host<'_> {
-    fn selection(&mut self) -> Vec<String> {
+    fn selection(&mut self) -> Result<Vec<String>, String> {
+        if self.headless.as_ref().is_some_and(|run| !run.selected) {
+            return Err(Text::EditorScriptNoSelection.plain().into());
+        }
         let editor = &*self.editor;
         let objects = &editor.session.scene().objects;
         let active = editor
@@ -688,7 +864,7 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
                 })
                 .map(|object| object.id.clone()),
         );
-        ids
+        Ok(ids)
     }
 
     fn select(&mut self, ids: Vec<String>) -> Result<(), String> {
@@ -707,12 +883,18 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
         editor.selection_anchor = ids.first().cloned();
         editor.selection = ids.into_iter().collect();
         editor.rebuild_draft();
+        if let Some(run) = &mut self.headless {
+            run.selected = true;
+        }
         Ok(())
     }
 
     fn call(&mut self, operation: &str, mut args: Value) -> Result<Value, String> {
         if !rot_behavior::EDITOR_SCRIPT_OPERATIONS.contains(&operation) {
             return Err(Text::EditorScriptRefused.plain().into());
+        }
+        if let Some(run) = &self.headless {
+            run.check(operation)?;
         }
         let inspect = matches!(
             operation,
@@ -721,9 +903,11 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
         let map = args
             .as_object_mut()
             .ok_or(Text::EditorScriptRefused.plain())?;
-        if operation == "scene_prefab" {
-            self.check_prefab_call(map)?;
-        }
+        #[cfg_attr(not(any(unix, windows)), allow(unused_variables))]
+        let applied = match operation {
+            "scene_prefab" => self.check_prefab_call(map)?,
+            _ => None,
+        };
         if !inspect || map.contains_key("expected_revision") {
             map.insert("expected_session_token".into(), json!(SESSION_TOKEN));
         }
@@ -742,7 +926,11 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
             if operation == "scene_prefab" && args["action"] == "save" {
                 if let Some(asset) = result["asset_id"].as_str() {
                     self.prefabs.push(asset.to_owned());
+                    self.note_prefab(asset);
                 }
+            }
+            if let Some(asset) = &applied {
+                self.note_prefab(asset);
             }
             // Continuation pages pin the revision, as they do for AI apps.
             if let Some(result) = result.as_object_mut() {
@@ -761,6 +949,10 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
     }
 
     fn print(&mut self, line: String) {
+        if let Some(run) = &mut self.headless {
+            run.log.push(line);
+            return;
+        }
         self.editor
             .console
             .push(Level::Info, Text::EditorScriptSource.plain(), line);
@@ -779,8 +971,39 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
         let project = project_directory(&self.editor.path).to_path_buf();
         self.files.read(&project, path)
     }
+
+    fn copy_asset(&mut self, from: &str, to: &str) -> Result<(), String> {
+        let project = project_directory(&self.editor.path).to_path_buf();
+        let store = self.editor.assets.as_ref();
+        let taken = |id: &str| {
+            store.is_some_and(|store| store.asset_info(id).is_some() || store.model(id).is_some())
+        };
+        self.files.copy(&project, from, to, &taken)
+    }
+
+    fn move_asset(&mut self, from: &str, to: &str) -> Result<(), String> {
+        // The paths first: a refused path never reaches the project scan.
+        // A later refusal fails the run, which drops the staged move.
+        let project = project_directory(&self.editor.path).to_path_buf();
+        self.files.move_file(&project, from, to)?;
+        self.check_unsaved_use(from, Some(to))
+    }
+
+    fn delete_asset(&mut self, path: &str) -> Result<(), String> {
+        let project = project_directory(&self.editor.path).to_path_buf();
+        self.files.delete(&project, path)?;
+        self.check_unsaved_use(path, None)
+    }
+
+    fn create_material(&mut self, path: &str) -> Result<(), String> {
+        let project = project_directory(&self.editor.path).to_path_buf();
+        self.files.create_material(&project, path)
+    }
 }
 
+#[cfg(test)]
+#[path = "editor_script_asset_files_tests.rs"]
+mod asset_file_tests;
 #[cfg(test)]
 #[path = "editor_script_prefab_tests.rs"]
 mod prefab_tests;

@@ -97,7 +97,8 @@
                   "saturation": 0.0
                 }
               }
-            }
+            },
+            "hidden_layers": 2
           }
         ]
       },
@@ -143,6 +144,49 @@
                 "normal_bias_texels": 0.7
               }
             }
+          }
+        ]
+      },
+      {
+        "id": "rim-light",
+        "name": "Rim Light",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.2,
+            1.6,
+            -2.6
+          ],
+          "rotation": [
+            -0.437,
+            -2.22,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "rim-light-spot",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              0.7,
+              0.95,
+              1.0
+            ],
+            "intensity": 10.0,
+            "kind": {
+              "type": "spot",
+              "range": 6.0,
+              "inner_degrees": 25.0,
+              "outer_degrees": 45.0
+            },
+            "affects_layers": 2
           }
         ]
       },
@@ -227,6 +271,7 @@
         ]
       },
       {
+        "layer": 1,
         "id": "green-block",
         "name": "Green Block",
         "enabled": true,

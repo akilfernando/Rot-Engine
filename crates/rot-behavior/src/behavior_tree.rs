@@ -5,6 +5,10 @@
 //! child that was running and re-checks the conditions before it. Without
 //! Parallel nodes at most one leaf runs at a time, so the tree's whole state
 //! is that leaf, when it started, its Nav Agent goal and the blackboard.
+//!
+//! A Script Task or Script Check calls a function a Script on the tree's
+//! object offers. The runtime passes the call in [`TreeTick::scripts`]; a
+//! node whose call goes wrong fails and logs once, naming its path.
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
@@ -15,8 +19,19 @@ use rot_scene::behavior_tree::{BehaviorTree, BlackboardType, BlackboardValue, Bt
 use rot_scene::component_scene::{Component, ComponentScene, ObjectHierarchy};
 use rot_scene::navigation::NavAgent;
 
-use super::navigation::{ControllerCommand, NavAgentSlot, NavCommand, NavRuntime, NavStatus};
+use super::hearing::{self, Heard, Noise, NoiseRoom, Noises};
+use super::navigation::{
+    ControllerCommand, NavAgentSlot, NavCommand, NavQueries, NavRuntime, NavStatus,
+};
 use super::physics::{PhysicsQueryFilter, PhysicsState};
+
+#[path = "behavior_tree_sight.rs"]
+mod sight;
+use sight::Sight;
+#[path = "behavior_tree_spots.rs"]
+mod spots;
+use spots::{Finder, Rule, Spot};
+pub use spots::{SpotCandidate, SpotReport};
 
 const REPATH_DISTANCE: f64 = 0.25;
 const REPATH_INTERVAL: f64 = 0.25;
@@ -79,6 +94,9 @@ pub struct BehaviorTreeSnapshot {
     pub running: Option<String>,
     /// Each key with its type and value; objects are their object ID.
     pub blackboard: Vec<(String, BlackboardType, Option<BlackboardValue>)>,
+    /// The index path of each Find Spot node that has looked, and what it
+    /// last found.
+    pub spots: Vec<(String, Arc<SpotReport>)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -86,6 +104,7 @@ pub(super) struct TreeRuntime {
     trees: Vec<Tree>,
     tags: Vec<Vec<usize>>,
     boards: Arc<Boards>,
+    noises: Noises,
 }
 
 #[derive(Clone, Debug)]
@@ -99,6 +118,31 @@ struct Tree {
     nodes: Vec<Node>,
     board: Board,
     running: Option<Running>,
+    /// Script nodes that have logged a failure, by node.
+    logged: Vec<bool>,
+    memory: Memory,
+}
+
+/// What a tree's sense nodes remember between ticks, by their place among
+/// the nodes of their kind.
+#[derive(Clone, Debug, Default)]
+struct Memory {
+    heard: Vec<Option<Heard>>,
+    spots: Vec<Option<Spot>>,
+}
+
+impl Memory {
+    fn new(nodes: &[Node]) -> Self {
+        let count = |kind: fn(&Kind) -> bool| nodes.iter().filter(|node| kind(&node.kind)).count();
+        Self {
+            heard: vec![None; count(|kind| matches!(kind, Kind::Heard(_)))],
+            spots: vec![None; count(|kind| matches!(kind, Kind::FindSpot(_)))],
+        }
+    }
+
+    fn is_blank(&self) -> bool {
+        self.heard.iter().all(Option::is_none) && self.spots.iter().all(Option::is_none)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -113,18 +157,78 @@ enum Kind {
     Selector,
     Sequence,
     Within(usize, f64),
-    CanSee(usize, f64, Option<usize>),
+    CanSee(usize, Sight, Option<usize>),
+    Heard(Ear),
     IsSet(usize),
     MoveToTag(usize),
     MoveTo(usize),
+    FindSpot(Arc<Finder>),
     Wait(f64),
     Set(usize, Option<Value>),
+    /// A Script Task (true) or Script Check (false) and its function.
+    Script(Arc<str>, bool),
+}
+
+/// A Heard Noise node's settings as Play uses them.
+#[derive(Clone, Debug)]
+struct Ear {
+    tag: Option<Arc<str>>,
+    memory: f64,
+    store: Option<usize>,
+    /// The node's place among the tree's Heard Noise nodes.
+    slot: usize,
 }
 
 impl Kind {
     fn is_condition(&self) -> bool {
-        matches!(self, Self::Within(..) | Self::CanSee(..) | Self::IsSet(_))
+        matches!(
+            self,
+            Self::Within(..)
+                | Self::CanSee(..)
+                | Self::Heard(_)
+                | Self::IsSet(_)
+                | Self::Script(_, false)
+        )
     }
+}
+
+/// One Script Task or Script Check call.
+pub(crate) struct ScriptCall<'a> {
+    /// The Behavior Tree's component ID.
+    pub(crate) tree: &'a str,
+    /// The tree's object row.
+    pub(crate) owner: usize,
+    pub(crate) function: &'a str,
+    /// A task, which may return "running"; otherwise a check.
+    pub(crate) task: bool,
+    /// Seconds since the task started running; 0 on its first call.
+    pub(crate) seconds: f64,
+    /// The tree's blackboard as the walk has it; the call may change it.
+    pub(crate) board: &'a mut Vec<Option<Value>>,
+}
+
+/// What a script node's call came to.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ScriptAnswer {
+    Running,
+    Success,
+    Failure,
+    /// The node fails, and logs this reason once.
+    Failed(String),
+}
+
+pub(crate) type ScriptRunner<'a> = &'a dyn Fn(ScriptCall<'_>) -> ScriptAnswer;
+
+/// A script node's failure, logged when its tick commits.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TreeLog {
+    /// The Behavior Tree's component ID.
+    pub(crate) tree: String,
+    /// The tree's object row.
+    pub(crate) owner: usize,
+    pub(crate) message: String,
+    index: usize,
+    node: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -158,19 +262,39 @@ enum Status {
 /// What a tree tick needs besides the tree.
 pub(super) struct TreeTick<'a, E, P> {
     pub(super) nav: &'a NavRuntime,
+    /// The tick's queries, whose budget Find Spot shares with scripts.
+    pub(super) queries: &'a NavQueries,
     pub(super) time: f64,
     pub(super) tick: NonZeroU64,
     pub(super) enabled: &'a E,
     pub(super) position: &'a P,
+    /// An object's forward, its +Z axis in the world, at any length.
+    pub(super) forward: &'a dyn Fn(usize) -> DVec3,
     pub(super) physics: Option<&'a PhysicsState>,
     pub(super) parents: &'a [Option<usize>],
     pub(super) writes: &'a [BoardWrite],
+    /// Noises made so far this tick.
+    pub(super) noises: &'a [Noise],
+    /// Runs script nodes' functions; without it they fail.
+    pub(super) scripts: Option<ScriptRunner<'a>>,
 }
 
 /// Changes become visible only if the normal simulation tick commits.
 #[derive(Default)]
 pub(super) struct TreeStage {
-    changes: Vec<(usize, Option<Running>, Option<Board>)>,
+    changes: Vec<Change>,
+    /// How many of the tick's noises the trees heard; `None` where no tree
+    /// ran.
+    pub(super) heard: Option<usize>,
+    pub(super) logs: Vec<TreeLog>,
+}
+
+/// One tree's next state; the parts that stay as they are are `None`.
+struct Change {
+    index: usize,
+    running: Option<Running>,
+    board: Option<Board>,
+    memory: Option<Memory>,
 }
 
 impl TreeRuntime {
@@ -206,6 +330,7 @@ impl TreeRuntime {
                 .map(|(index, entry)| (entry.name.as_str(), (index, entry.kind)))
                 .collect();
             let mut nodes = Vec::new();
+            let (mut ears, mut finders) = (0, 0);
             flatten(&authored.root, &mut nodes, &mut |node| {
                 let mut tag = |name: &str| {
                     let next = tags.len();
@@ -222,12 +347,55 @@ impl TreeRuntime {
                     BtNode::CanSee {
                         tag: name,
                         distance,
+                        angle,
+                        eye_height,
+                        target_height,
+                        blocking_layers,
                         store,
-                    } => Kind::CanSee(tag(name), *distance, store.as_deref().map(key)),
+                    } => Kind::CanSee(
+                        tag(name),
+                        Sight::new(
+                            *distance,
+                            *angle,
+                            [*eye_height, *target_height],
+                            *blocking_layers,
+                        ),
+                        store.as_deref().map(key),
+                    ),
+                    BtNode::HeardNoise { tag, memory, store } => {
+                        ears += 1;
+                        Kind::Heard(Ear {
+                            tag: tag.as_deref().map(Into::into),
+                            memory: *memory,
+                            store: store.as_deref().map(key),
+                            slot: ears - 1,
+                        })
+                    }
                     BtNode::BlackboardIsSet { key: name } => Kind::IsSet(key(name)),
                     BtNode::MoveToTag { tag: name } => Kind::MoveToTag(tag(name)),
                     BtNode::MoveTo { key: name } => Kind::MoveTo(key(name)),
+                    BtNode::FindSpot {
+                        store,
+                        radius,
+                        count,
+                        interval,
+                        rules,
+                    } => {
+                        finders += 1;
+                        Kind::FindSpot(Arc::new(Finder {
+                            key: key(store),
+                            radius: *radius,
+                            count: *count as usize,
+                            interval: *interval,
+                            rules: rules.iter().map(|rule| Rule::new(rule, &mut tag)).collect(),
+                            slot: finders - 1,
+                        }))
+                    }
                     BtNode::Wait { seconds } => Kind::Wait(*seconds),
+                    BtNode::ScriptTask { function } => Kind::Script(function.as_str().into(), true),
+                    BtNode::ScriptCheck { function } => {
+                        Kind::Script(function.as_str().into(), false)
+                    }
                     BtNode::SetBlackboard { key: name, value } => {
                         let (index, kind) = keys[name.as_str()];
                         Kind::Set(
@@ -256,6 +424,8 @@ impl TreeRuntime {
                 nav_id: agent.id.clone(),
                 nav_agent: agent.agent.clone(),
                 authored: authored.clone(),
+                logged: vec![false; nodes.len()],
+                memory: Memory::new(&nodes),
                 nodes,
                 board: Arc::new(board),
                 running: None,
@@ -286,6 +456,25 @@ impl TreeRuntime {
 
     pub(super) fn is_empty(&self) -> bool {
         self.trees.is_empty()
+    }
+
+    /// Whether any tree has a Script Task or Script Check.
+    pub(super) fn has_script_nodes(&self) -> bool {
+        self.trees.iter().any(|tree| {
+            tree.nodes
+                .iter()
+                .any(|node| matches!(node.kind, Kind::Script(..)))
+        })
+    }
+
+    /// What a callback pass needs to count its noises.
+    pub(super) fn noise_room(&self) -> NoiseRoom {
+        self.noises.room()
+    }
+
+    /// Noises made outside a simulated tick, for the next one.
+    pub(super) fn wait_noises(&mut self, made: &[Noise]) {
+        self.noises.wait(made);
     }
 
     /// Writes from scripts' `on_start`, before the first tick.
@@ -319,6 +508,7 @@ impl TreeRuntime {
         nav: &mut NavRuntime,
     ) {
         let mut next = Self::new(scene, agents);
+        next.noises = std::mem::take(&mut self.noises);
         let remap = |row: usize| {
             object_indices
                 .get(old_scene.objects[row].id.as_str())
@@ -345,6 +535,10 @@ impl TreeRuntime {
                         })
                         .collect(),
                 );
+            }
+            if tree.authored.root == previous.authored.root {
+                tree.logged.clone_from(&previous.logged);
+                tree.memory.clone_from(&previous.memory);
             }
             let keep = tree.authored.root == previous.authored.root
                 && hierarchy.effectively_enabled[tree.owner];
@@ -400,11 +594,24 @@ impl TreeRuntime {
                         )
                     })
                     .collect();
+                let spots = tree
+                    .nodes
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, node)| {
+                        let Kind::FindSpot(finder) = &node.kind else {
+                            return None;
+                        };
+                        let spot = tree.memory.spots[finder.slot].as_ref()?;
+                        Some((path_of(&tree.nodes, index), Arc::clone(&spot.report)))
+                    })
+                    .collect();
                 (
                     tree.id.clone(),
                     BehaviorTreeSnapshot {
                         running,
                         blackboard,
+                        spots,
                     },
                 )
             })
@@ -420,7 +627,10 @@ impl TreeRuntime {
         E: Fn(usize) -> bool,
         P: Fn(usize) -> DVec3,
     {
-        let mut stage = TreeStage::default();
+        let mut stage = TreeStage {
+            heard: Some(tick.noises.len()),
+            ..TreeStage::default()
+        };
         for (index, tree) in self.trees.iter().enumerate() {
             let mut board = None;
             for write in tick
@@ -435,23 +645,35 @@ impl TreeRuntime {
                     if running.goal.is_some() && self.owns_route(tick.nav, tree, running) {
                         commands.push((tree.slot, NavCommand::Stop, tick.tick));
                     }
-                    stage.changes.push((index, None, board.map(Arc::new)));
-                } else if let Some(board) = board {
-                    stage.changes.push((index, None, Some(Arc::new(board))));
+                }
+                // An inactive agent hears nothing and forgets what it heard.
+                let memory = (!tree.memory.is_blank()).then(|| Memory::new(&tree.nodes));
+                if tree.running.is_some() || board.is_some() || memory.is_some() {
+                    stage.changes.push(Change {
+                        index,
+                        running: None,
+                        board: board.map(Arc::new),
+                        memory,
+                    });
                 }
                 continue;
             }
             let mut walk = Walk {
                 runtime: self,
                 tree,
+                index,
                 tick,
                 origin: (tick.position)(tree.owner),
                 board: board.as_deref().unwrap_or(&tree.board).to_vec(),
                 board_changed: board.is_some(),
                 previous: tree.running,
                 next: None,
+                memory: tree.memory.clone(),
+                remembered: false,
                 commands,
+                logs: &mut stage.logs,
             };
+            walk.listen();
             walk.node(0);
             // A move that lost to another branch stops, unless a new move
             // sent its own destination this tick.
@@ -462,7 +684,13 @@ impl TreeRuntime {
                 }
             }
             let board = walk.board_changed.then(|| Arc::new(walk.board));
-            stage.changes.push((index, walk.next, board));
+            let memory = walk.remembered.then_some(walk.memory);
+            stage.changes.push(Change {
+                index,
+                running: walk.next,
+                board,
+                memory,
+            });
         }
         stage
     }
@@ -474,12 +702,24 @@ impl TreeRuntime {
         })
     }
 
+    /// The noises of a simulated tick whose stage committed: `made` is all
+    /// of them, of which its trees heard the first `heard`.
+    pub(super) fn commit_noises(&mut self, made: &[Noise], heard: usize) {
+        self.noises.advance(made, heard);
+    }
+
     pub(super) fn commit(&mut self, stage: TreeStage) {
+        for log in &stage.logs {
+            self.trees[log.index].logged[log.node] = true;
+        }
         let mut published = false;
-        for (index, running, board) in stage.changes {
-            let tree = &mut self.trees[index];
-            tree.running = running;
-            if let Some(board) = board {
+        for change in stage.changes {
+            let tree = &mut self.trees[change.index];
+            tree.running = change.running;
+            if let Some(memory) = change.memory {
+                tree.memory = memory;
+            }
+            if let Some(board) = change.board {
                 tree.board = board;
                 published = true;
             }
@@ -550,13 +790,19 @@ fn path_of(nodes: &[Node], target: usize) -> String {
 struct Walk<'a, 'b, E, P> {
     runtime: &'a TreeRuntime,
     tree: &'a Tree,
+    /// The tree's place in the runtime.
+    index: usize,
     tick: &'a TreeTick<'b, E, P>,
     origin: DVec3,
     board: Vec<Option<Value>>,
     board_changed: bool,
     previous: Option<Running>,
     next: Option<Running>,
+    memory: Memory,
+    /// Whether `memory` changed.
+    remembered: bool,
     commands: &'a mut Vec<ControllerCommand>,
+    logs: &'a mut Vec<TreeLog>,
 }
 
 impl<E, P> Walk<'_, '_, E, P>
@@ -564,6 +810,27 @@ where
     E: Fn(usize) -> bool,
     P: Fn(usize) -> DVec3,
 {
+    /// Every Heard Noise node takes in the tick's noises, whether or not the
+    /// walk reaches it. A noise heard this tick replaces an older one.
+    fn listen(&mut self) {
+        if self.memory.heard.is_empty() {
+            return;
+        }
+        for node in &self.tree.nodes {
+            let Kind::Heard(ear) = &node.kind else {
+                continue;
+            };
+            let noises = self.runtime.noises.heard(self.tick.noises);
+            if let Some(position) = hearing::nearest(self.origin, ear.tag.as_deref(), noises) {
+                self.memory.heard[ear.slot] = Some(Heard {
+                    position,
+                    at: self.tick.time,
+                });
+                self.remembered = true;
+            }
+        }
+    }
+
     fn node(&mut self, index: usize) -> Status {
         let nodes = &self.tree.nodes;
         match nodes[index].kind {
@@ -600,15 +867,26 @@ where
                 .nearest(tag)
                 .filter(|(_, _, squared)| squared.sqrt() <= distance)
                 .map_or(Status::Failure, |_| Status::Success),
-            Kind::CanSee(tag, distance, store) => {
+            Kind::CanSee(tag, sight, store) => {
                 let Some((target, at, squared)) = self.nearest(tag) else {
                     return Status::Failure;
                 };
-                if squared.sqrt() > distance || !self.visible(target, at) {
+                if squared.sqrt() > sight.distance || !self.sees(sight, target, at) {
                     return Status::Failure;
                 }
                 if let Some(key) = store {
                     self.set(key, Some(Value::Object(target)));
+                }
+                Status::Success
+            }
+            Kind::Heard(ref ear) => {
+                let heard = self.memory.heard[ear.slot]
+                    .filter(|heard| self.tick.time - heard.at <= ear.memory + 1e-9);
+                let Some(heard) = heard else {
+                    return Status::Failure;
+                };
+                if let Some(key) = ear.store {
+                    self.set(key, Some(Value::Vector(heard.position)));
                 }
                 Status::Success
             }
@@ -623,6 +901,7 @@ where
                     Status::Failure
                 }
             }
+            Kind::FindSpot(ref finder) => self.find_spot(index, finder),
             Kind::Wait(seconds) => {
                 let since = self
                     .previous
@@ -643,6 +922,7 @@ where
                 self.set(key, value.clone());
                 Status::Success
             }
+            Kind::Script(ref function, task) => self.script(index, function, task),
             Kind::MoveToTag(tag) => match self.nearest(tag) {
                 Some((target, at, _)) => self.move_to(index, Destination::Object(target), at),
                 None => Status::Failure,
@@ -655,6 +935,74 @@ where
                 _ => Status::Failure,
             },
         }
+    }
+
+    /// Call a script node's function. A task keeps its start time while it
+    /// returns "running"; anything that goes wrong fails the node.
+    fn script(&mut self, index: usize, function: &str, task: bool) -> Status {
+        let time = self.tick.time;
+        let since = self
+            .previous
+            .filter(|running| task && running.node == index)
+            .map_or(time, |running| running.since);
+        let answer = match self.tick.scripts {
+            Some(run) => {
+                let before = self.board.clone();
+                let answer = run(ScriptCall {
+                    tree: &self.tree.id,
+                    owner: self.tree.owner,
+                    function,
+                    task,
+                    seconds: time - since,
+                    board: &mut self.board,
+                });
+                if self.board != before {
+                    self.board_changed = true;
+                }
+                answer
+            }
+            None => ScriptAnswer::Failed(format!("No Script on this object offers {function}.")),
+        };
+        match answer {
+            ScriptAnswer::Success => Status::Success,
+            ScriptAnswer::Failure => Status::Failure,
+            ScriptAnswer::Running if task => {
+                self.next = Some(Running {
+                    node: index,
+                    since,
+                    goal: None,
+                });
+                Status::Running
+            }
+            ScriptAnswer::Running => {
+                self.log(
+                    index,
+                    format!("{function} returned \"running\"; return true or false."),
+                );
+                Status::Failure
+            }
+            ScriptAnswer::Failed(reason) => {
+                self.log(index, reason);
+                Status::Failure
+            }
+        }
+    }
+
+    /// Log a script node's failure once a Play session.
+    fn log(&mut self, node: usize, reason: String) {
+        if self.tree.logged[node] || reason.is_empty() {
+            return;
+        }
+        self.logs.push(TreeLog {
+            tree: self.tree.id.clone(),
+            owner: self.tree.owner,
+            message: format!(
+                "Behavior Tree {}: {reason}",
+                path_of(&self.tree.nodes, node)
+            ),
+            index: self.index,
+            node,
+        });
     }
 
     fn set(&mut self, key: usize, value: Option<Value>) {
@@ -672,39 +1020,6 @@ where
             self.tick.enabled,
             self.tick.position,
         )
-    }
-
-    /// One ray from the agent to the target; the agent and its children
-    /// are left out, and the target or its children do not hide it.
-    fn visible(&self, target: usize, at: DVec3) -> bool {
-        let Some(physics) = self.tick.physics else {
-            return true;
-        };
-        let step = at - self.origin;
-        let distance = step.length();
-        if distance <= 1e-6 {
-            return true;
-        }
-        let filter = PhysicsQueryFilter {
-            include_sensors: false,
-            exclude_owner: Some(self.tree.owner),
-            layers: None,
-        };
-        let Ok(Some(hit)) = physics.raycast(
-            self.origin.to_array(),
-            step.to_array(),
-            distance,
-            filter,
-            false,
-        ) else {
-            return true;
-        };
-        let under = |row: usize, root: usize| {
-            std::iter::successors(Some(row), |&row| self.tick.parents[row]).any(|row| row == root)
-        };
-        hit.distance >= distance - 1e-6
-            || under(hit.owner_index, target)
-            || under(hit.owner_index, self.tree.owner)
     }
 
     fn move_to(&mut self, index: usize, destination: Destination, at: DVec3) -> Status {
@@ -764,3 +1079,19 @@ where
 #[cfg(test)]
 #[path = "behavior_tree_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "behavior_tree_script_tests.rs"]
+mod script_tests;
+
+#[cfg(test)]
+#[path = "behavior_tree_sight_tests.rs"]
+mod sight_tests;
+
+#[cfg(test)]
+#[path = "behavior_tree_hearing_tests.rs"]
+mod hearing_tests;
+
+#[cfg(test)]
+#[path = "behavior_tree_spots_tests.rs"]
+mod spots_tests;

@@ -35,6 +35,14 @@ struct CachedMesh {
     edges: Vec<[usize; 2]>,
 }
 
+impl CachedMesh {
+    fn alive(&self) -> bool {
+        self.asset
+            .as_ref()
+            .is_none_or(|asset| asset.strong_count() > 0)
+    }
+}
+
 impl Outlines {
     pub(super) fn invalidate(&mut self) {
         self.source = None;
@@ -57,11 +65,7 @@ impl Outlines {
         self.source = Some(live.map_or(Source::Authored(revision), |s| {
             Source::Play(Arc::downgrade(s))
         }));
-        self.meshes.retain(|_, mesh| {
-            mesh.asset
-                .as_ref()
-                .is_none_or(|asset| asset.strong_count() > 0)
-        });
+        self.meshes.retain(|_, mesh| mesh.alive());
         self.slots.clear();
         self.parents = None;
         let mut indices = None;
@@ -348,19 +352,44 @@ impl ComponentWorkspace {
                         line(top + dir * radius, bottom + dir * radius);
                     }
                 }
+                WorldCollider::Polygon(matrix, outline, depth) => {
+                    let half = depth * 0.5;
+                    let corner = |[x, y]: [f32; 2], z: f64| {
+                        matrix.transform_point3(DVec3::new(f64::from(x), f64::from(y), z))
+                    };
+                    let points = outline.points();
+                    for (index, &point) in points.iter().enumerate() {
+                        let next = points[(index + 1) % points.len()];
+                        for z in [-half, half] {
+                            line(corner(point, z), corner(next, z));
+                        }
+                        line(corner(point, -half), corner(point, half));
+                    }
+                }
                 WorldCollider::Mesh(matrix) => {
-                    let Some(geometry) = object.components.iter().find_map(|c| match &c.kind {
+                    // A Path Mesh is solid as it is drawn, in place of the
+                    // Geometry.
+                    let made = rot_scene::path_mesh::of(&object.components).and_then(|(id, _)| {
+                        let Some(frame) = frame else {
+                            let made = self.preview.as_ref().ok()?.path_mesh(row)?;
+                            return Some(Arc::clone(&made.mesh));
+                        };
+                        let id = rot_scene::path_mesh::PathMesh::mesh_id(id);
+                        let meshes = frame.draw_frame.as_ref()?.generated_meshes();
+                        meshes.get(&id).cloned()
+                    });
+                    let geometry = object.components.iter().find_map(|c| match &c.kind {
                         Component::MeshRenderer { geometry, .. } => Some(geometry),
                         _ => None,
-                    }) else {
-                        continue;
-                    };
-                    let (mesh, asset) = match geometry {
-                        Geometry::Cube => (rot_scene::builtin_cube(), None),
-                        Geometry::Primitive { shape } => {
+                    });
+                    let (mesh, asset) = match (&made, geometry) {
+                        (Some(made), _) => (made.as_ref(), Some(made)),
+                        (None, None) => continue,
+                        (None, Some(Geometry::Cube)) => (rot_scene::builtin_cube(), None),
+                        (None, Some(Geometry::Primitive { shape })) => {
                             (rot_scene::builtin_mesh(*shape).as_ref(), None)
                         }
-                        Geometry::Imported { asset } => {
+                        (None, Some(Geometry::Imported { asset })) => {
                             let Some(mesh) = self.meshes.get(asset) else {
                                 continue;
                             };
@@ -369,15 +398,17 @@ impl ComponentWorkspace {
                     };
                     let convex =
                         dynamic || matches!(collider.shape, ColliderShape::Mesh { convex: true });
-                    let wire = outlines
-                        .meshes
-                        .entry((std::ptr::from_ref(mesh) as usize, convex))
-                        .or_insert_with(|| {
-                            let (vertices, faces) =
-                                rot_behavior::mesh_collider_outline(mesh, DMat4::IDENTITY, convex)
-                                    .unwrap_or_default();
-                            feature_edges(&vertices, &faces, asset.map(Arc::downgrade))
-                        });
+                    let key = (std::ptr::from_ref(mesh) as usize, convex);
+                    if made.is_some() && !outlines.meshes.contains_key(&key) {
+                        // A road being changed makes a mesh a frame.
+                        outlines.meshes.retain(|_, mesh| mesh.alive());
+                    }
+                    let wire = outlines.meshes.entry(key).or_insert_with(|| {
+                        let (vertices, faces) =
+                            rot_behavior::mesh_collider_outline(mesh, DMat4::IDENTITY, convex)
+                                .unwrap_or_default();
+                        feature_edges(&vertices, &faces, asset.map(Arc::downgrade))
+                    });
                     for &[a, b] in &wire.edges {
                         line(
                             matrix.transform_point3(wire.vertices[a]),

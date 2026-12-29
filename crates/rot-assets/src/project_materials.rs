@@ -175,6 +175,9 @@ fn metadata(id: String) -> Metadata {
         texture_compression: Default::default(),
         import_scale: None,
         lods: Vec::new(),
+        retarget_from: Vec::new(),
+        humanoid: BTreeMap::new(),
+        labels: Vec::new(),
     }
 }
 
@@ -236,7 +239,7 @@ fn verify_material_bytes(
     entry: &Metadata,
     expected: &[u8],
 ) -> Result<(), AssetError> {
-    if existing_metadata(sidecar)?.as_deref() != Some(std::slice::from_ref(entry))
+    if !is_only_import(existing_metadata(sidecar)?.as_deref(), entry)
         || read_bounded(path, MAX_MATERIAL_BYTES)? != expected
     {
         return Err(error(

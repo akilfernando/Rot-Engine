@@ -23,6 +23,30 @@ const KEY_RADIUS: f32 = 4.0;
 /// Dragged and added keys land on thousandths, and keys stay this far apart.
 const STEP: f64 = 0.001;
 
+/// The times and values a curve's keys may take. A curve with a fixed time
+/// range, such as a particle's life from 0 to 1, shows that whole range.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::scene_editor) struct CurveLimits {
+    pub time: (f64, f64),
+    pub value: (f64, f64),
+}
+
+impl CurveLimits {
+    /// Any finite time and value, as a Script property allows.
+    pub const FREE: Self = Self {
+        time: (-f64::MAX, f64::MAX),
+        value: (-f64::MAX, f64::MAX),
+    };
+
+    fn fixed_time(&self) -> bool {
+        *self != Self::FREE && self.time.0 > -f64::MAX && self.time.1 < f64::MAX
+    }
+
+    fn clamp_value(&self, value: f64) -> f64 {
+        value.clamp(self.value.0, self.value.1)
+    }
+}
+
 /// The ranges of time and value the box shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Bounds {
@@ -31,6 +55,17 @@ pub(super) struct Bounds {
 }
 
 impl Bounds {
+    /// The keys' spread, or the whole time range when the limits fix one.
+    fn within(curve: &Curve, limits: CurveLimits) -> Self {
+        let mut bounds = Self::of(curve);
+        if limits.fixed_time() {
+            let (low, high) = limits.time;
+            let pad = (high - low) * 0.04;
+            bounds.time = (low - pad, high + pad);
+        }
+        bounds
+    }
+
     pub(super) fn of(curve: &Curve) -> Self {
         let (Some(first), Some(last)) = (curve.keys.first(), curve.keys.last()) else {
             return Self {
@@ -95,9 +130,9 @@ fn round(value: f64) -> f64 {
     (value * 1000.0).round() / 1000.0
 }
 
-/// The times key `index` may take: after the key before it and before the
-/// key after it.
-fn time_range(curve: &Curve, index: usize) -> (f64, f64) {
+/// The times key `index` may take: after the key before it, before the key
+/// after it, and within the limits.
+fn time_range(curve: &Curve, index: usize, limits: CurveLimits) -> (f64, f64) {
     let low = index
         .checked_sub(1)
         .and_then(|before| curve.keys.get(before))
@@ -106,7 +141,7 @@ fn time_range(curve: &Curve, index: usize) -> (f64, f64) {
         .keys
         .get(index + 1)
         .map_or(f64::MAX, |key| key.time - STEP);
-    (low, high)
+    (low.max(limits.time.0), high.min(limits.time.1))
 }
 
 fn ease_text(ease: CurveEase) -> Text {
@@ -139,6 +174,18 @@ pub(super) fn field_id(ui: &egui::Ui, name: &str) -> egui::Id {
 
 /// The property row and, when open, the editor under it.
 pub(super) fn curve_field(ui: &mut egui::Ui, name: &str, curve: &mut Curve) {
+    curve_field_within(ui, name, curve, CurveLimits::FREE, Text::ScriptCurveTip);
+}
+
+/// A curve field whose keys stay within `limits`; `tip` says what the
+/// curve does when the pointer rests on its strip.
+pub(in crate::scene_editor) fn curve_field_within(
+    ui: &mut egui::Ui,
+    name: &str,
+    curve: &mut Curve,
+    limits: CurveLimits,
+    tip: Text,
+) {
     let id = field_id(ui, name);
     // Undo can replace the Script's data. Keep its property open without
     // bringing back a drag or text entry for the previous value.
@@ -168,13 +215,11 @@ pub(super) fn curve_field(ui: &mut egui::Ui, name: &str, curve: &mut Curve) {
                 Text::ScriptCurve.plain(),
             )
         });
-        let strip = strip
-            .labelled_by(label)
-            .on_hover_text(Text::ScriptCurveTip.plain());
+        let strip = strip.labelled_by(label).on_hover_text(tip.plain());
         #[cfg(test)]
         component_field::remember_test_field(ui, Text::ScriptCurve, strip.id);
         let shown = drag.as_ref().map_or(&*curve, |drag| &drag.draft);
-        paint_strip(ui, rect, shown, open || strip.hovered());
+        paint_strip(ui, rect, shown, limits, open || strip.hovered());
         editor_theme::paint_focus_ring(ui, &strip);
         if strip.clicked() {
             open = !open;
@@ -194,7 +239,9 @@ pub(super) fn curve_field(ui: &mut egui::Ui, name: &str, curve: &mut Curve) {
         }
     });
     if open {
-        ui.indent(id.with("editor"), |ui| editor(ui, id, curve, &mut drag));
+        ui.indent(id.with("editor"), |ui| {
+            editor(ui, id, curve, limits, &mut drag)
+        });
     } else {
         drag = None;
     }
@@ -209,7 +256,7 @@ pub(super) fn curve_field(ui: &mut egui::Ui, name: &str, curve: &mut Curve) {
     });
 }
 
-fn paint_strip(ui: &egui::Ui, rect: egui::Rect, curve: &Curve, active: bool) {
+fn paint_strip(ui: &egui::Ui, rect: egui::Rect, curve: &Curve, limits: CurveLimits, active: bool) {
     let palette = ui_kit::colors(ui);
     let painter = ui.painter_at(rect);
     let border = if active {
@@ -226,7 +273,7 @@ fn paint_strip(ui: &egui::Ui, rect: egui::Rect, curve: &Curve, active: bool) {
     );
     let inner = rect.shrink2(egui::vec2(SPACE_XS, SPACE_XS));
     painter.add(egui::Shape::line(
-        samples(curve, Bounds::of(curve), inner),
+        samples(curve, Bounds::within(curve, limits), inner),
         egui::Stroke::new(1.5, palette.accent),
     ));
 }
@@ -253,25 +300,34 @@ fn key_at(curve: &Curve, bounds: Bounds, rect: egui::Rect, pos: egui::Pos2) -> O
         .map(|(index, _)| index)
 }
 
-/// Add a key at a time, unless the curve is full or a key is already there.
-/// Returns its index.
-fn add_key(curve: &mut Curve, time: f64, value: f64) -> Option<usize> {
+/// Add a key at a time, unless the curve is full, a key is already there or
+/// the time is outside the limits. The value is kept within them. Returns
+/// its index.
+fn add_key(curve: &mut Curve, time: f64, value: f64, limits: CurveLimits) -> Option<usize> {
     let time = round(time);
     if curve.keys.len() >= MAX_CURVE_KEYS
         || !time.is_finite()
         || !value.is_finite()
+        || !(limits.time.0..=limits.time.1).contains(&time)
         || curve.keys.iter().any(|key| (key.time - time).abs() < STEP)
     {
         return None;
     }
     let index = curve.keys.partition_point(|key| key.time < time);
-    curve
-        .keys
-        .insert(index, CurveKey::new(time, round(value), CurveEase::Linear));
+    curve.keys.insert(
+        index,
+        CurveKey::new(time, limits.clamp_value(round(value)), CurveEase::Linear),
+    );
     Some(index)
 }
 
-fn editor(ui: &mut egui::Ui, id: egui::Id, curve: &mut Curve, drag: &mut Option<Drag>) {
+fn editor(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    curve: &mut Curve,
+    limits: CurveLimits,
+    drag: &mut Option<Drag>,
+) {
     let selected_id = id.with("selected");
     let mut selected = ui
         .data(|data| data.get_temp::<usize>(selected_id))
@@ -296,7 +352,7 @@ fn editor(ui: &mut egui::Ui, id: egui::Id, curve: &mut Curve, drag: &mut Option<
     let enabled = ui.is_enabled();
     let bounds = drag
         .as_ref()
-        .map_or_else(|| Bounds::of(curve), |drag| drag.bounds);
+        .map_or_else(|| Bounds::within(curve, limits), |drag| drag.bounds);
 
     // Escape cancels a drag before anything else sees it.
     if let Some(held) = drag.as_mut().filter(|held| !held.cancelled) {
@@ -335,12 +391,12 @@ fn editor(ui: &mut egui::Ui, id: egui::Id, curve: &mut Curve, drag: &mut Option<
             if let Some(pos) = pos.filter(|pos| held.moved || pos.distance(held.origin) > 1.0) {
                 held.moved = true;
                 let (time, value) = held.bounds.at(rect, pos);
-                let (low, high) = time_range(&held.baseline, held.index);
+                let (low, high) = time_range(&held.baseline, held.index, limits);
                 let key = &mut held.draft.keys[held.index];
                 if low <= high {
                     key.time = round(time).clamp(low, high);
                 }
-                key.value = round(value);
+                key.value = limits.clamp_value(round(value));
             }
         }
         // The release writes the draft once.
@@ -355,7 +411,7 @@ fn editor(ui: &mut egui::Ui, id: egui::Id, curve: &mut Curve, drag: &mut Option<
         if let Some(pos) = graph.interact_pointer_pos() {
             if key_at(curve, bounds, rect, pos).is_none() {
                 let (time, value) = bounds.at(rect, pos);
-                if let Some(index) = add_key(curve, time, value) {
+                if let Some(index) = add_key(curve, time, value, limits) {
                     selected = index;
                 }
             }
@@ -397,10 +453,17 @@ fn editor(ui: &mut egui::Ui, id: egui::Id, curve: &mut Curve, drag: &mut Option<
                     } else {
                         1.0
                     };
-                    (key.time + gap.max(STEP * 10.0), key.value)
+                    let after = key.time + gap.max(STEP * 10.0);
+                    // Past the last allowed time, the new key goes halfway
+                    // between the last key and the end of the range.
+                    if after > limits.time.1 {
+                        ((key.time + limits.time.1) / 2.0, key.value)
+                    } else {
+                        (after, key.value)
+                    }
                 }
             };
-            if let Some(index) = add_key(curve, time, value) {
+            if let Some(index) = add_key(curve, time, value, limits) {
                 selected = index;
             }
         }
@@ -452,7 +515,7 @@ fn editor(ui: &mut egui::Ui, id: egui::Id, curve: &mut Curve, drag: &mut Option<
         focus.restore(ui, &response, chosen);
     });
 
-    let (low, high) = time_range(curve, selected);
+    let (low, high) = time_range(curve, selected, limits);
     let key = &mut curve.keys[selected];
     ui_kit::property_row_with_label(ui, Text::ScriptCurveTime.plain(), |ui, label| {
         let range = if low <= high {
@@ -469,7 +532,7 @@ fn editor(ui: &mut egui::Ui, id: egui::Id, curve: &mut Curve, drag: &mut Option<
             &mut key.value,
             Text::ScriptCurveValue,
             0.01,
-            -f64::MAX..=f64::MAX,
+            limits.value.0..=limits.value.1,
         )
         .labelled_by(label);
     });

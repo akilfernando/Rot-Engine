@@ -38,6 +38,10 @@ pub struct ThirdPersonFollowView {
     pub recentre_delay: f32,
     #[serde(default = "recentre_speed", skip_serializing_if = "is_recentre_speed")]
     pub recentre_speed_degrees: f32,
+    /// Keep the camera's position inside an object's box in Play. Boxed,
+    /// as most cameras have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confine: Option<Box<crate::camera_confine::CameraConfine>>,
 }
 
 const fn look_speed() -> f32 {
@@ -193,6 +197,7 @@ impl ThirdPersonFollowView {
             pitch_max_degrees: pitch_max(),
             recentre_delay: recentre_delay(),
             recentre_speed_degrees: recentre_speed(),
+            confine: None,
         }
     }
 
@@ -484,6 +489,7 @@ mod tests {
                 priority: 0,
                 output: None,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
         scene.objects.push(cart);

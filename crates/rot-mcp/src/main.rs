@@ -1,7 +1,9 @@
 //! Narrow MCP 2025-06-18 stdio profile. See the crate README for limits.
+mod agent_brief;
 mod animation_clip_tools;
 mod animation_tools;
 mod asset_reveal_tools;
+mod audio_edit;
 mod behavior_tools;
 mod build_request_tools;
 mod capture_tools;
@@ -15,17 +17,20 @@ mod hud_tools;
 mod lighting_tools;
 mod localization_tools;
 mod lua_completion_tools;
+mod material_function_tools;
 mod material_tools;
 mod music_tools;
 mod nav_tools;
 mod panel;
 mod persistence_tools;
+mod physics_material_tools;
 mod play_check_tools;
 mod player_view_tools;
 mod project_scene_tools;
 mod project_start;
 mod reflection_tools;
 mod runtime_tools;
+mod shader_value_tools;
 mod sorting_layer_tools;
 mod timeline_file_tools;
 mod timeline_tools;
@@ -422,6 +427,44 @@ fn rule_hint(name: &str, arguments: &Value) -> Option<String> {
     }
 }
 
+/// The arguments only scene_prefab change, and apply with a prefab_id, take.
+const PREFAB_LEVEL_ARGUMENTS: [&str; 6] = [
+    "object_ids",
+    "preview",
+    "prefab_id",
+    "field",
+    "script_property",
+    "removed_id",
+];
+
+/// The arguments scene_prefab apply takes with a prefab_id, by property.
+fn prefab_level_fields(property: Option<&str>) -> Option<&'static [&'static str]> {
+    Some(match property? {
+        "position" | "rotation" | "scale" | "tags" | "layer" | "added_object" => {
+            &["object_id", "property", "prefab_id"]
+        }
+        "removed_object" => &["object_id", "property", "removed_id", "prefab_id"],
+        "tint" | "static" | "material" | "added" | "removed" => {
+            &["object_id", "property", "component_id", "prefab_id"]
+        }
+        "field" => &[
+            "object_id",
+            "property",
+            "component_id",
+            "field",
+            "prefab_id",
+        ],
+        "script" => &[
+            "object_id",
+            "property",
+            "component_id",
+            "script_property",
+            "prefab_id",
+        ],
+        _ => return None,
+    })
+}
+
 fn prefab_hint(args: &serde_json::Map<String, Value>) -> Option<String> {
     let action = args.get("action")?.as_str()?;
     let (required, optional): (&[&str], &[&str]) = match action {
@@ -445,6 +488,14 @@ fn prefab_hint(args: &serde_json::Map<String, Value>) -> Option<String> {
         "save" => (&["object_id"], &["source"]),
         "place" => (&["asset_id", "object_id"], &["parent_id", "transform"]),
         "unpack" => (&["asset_id", "object_id", "expected_source_hash"], &[]),
+        "change" => (&["asset_id", "object_ids"], &["preview"]),
+        "apply" if args.contains_key("prefab_id") => {
+            let required = prefab_level_fields(args.get("property").and_then(Value::as_str));
+            (
+                required.unwrap_or(&["object_id", "property", "prefab_id"]),
+                &[],
+            )
+        }
         "apply" | "revert" => match args.get("property").and_then(Value::as_str) {
             Some("material") => (
                 &[
@@ -456,6 +507,9 @@ fn prefab_hint(args: &serde_json::Map<String, Value>) -> Option<String> {
                 &[],
             ),
             Some("tint" | "static") => (&["object_id", "property", "component_id"], &[]),
+            Some("removed_object") if action == "revert" => {
+                (&["object_id", "property", "removed_id"], &[])
+            }
             _ => (&["object_id", "property"], &[]),
         },
         _ => return None,
@@ -542,6 +596,12 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if name == project_start::NAME {
         return project_start::valid(arguments);
     }
+    if name == rot_support::agent_brief::PROGRESS {
+        return rot_support::agent_brief::Progress::parse(arguments).is_some();
+    }
+    if name == rot_support::agent_brief::REQUEST {
+        return rot_support::agent_brief::Proposal::parse(arguments).is_some();
+    }
     if asset_reveal_tools::supported(name) {
         return asset_reveal_tools::valid(name, arguments);
     }
@@ -571,11 +631,16 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if build_request_tools::supported(name) {
         return build_request_tools::valid(name, arguments);
     }
-    if matches!(
-        name,
-        "project_list" | "project_disconnect" | EDITOR_PROFILER_INSPECT
-    ) {
+    if matches!(name, "project_list" | "project_disconnect") {
         return arguments.as_object().is_some_and(|o| o.is_empty());
+    }
+    if name == EDITOR_PROFILER_INSPECT {
+        return arguments
+            .as_object()
+            .is_some_and(|o| exact_keys(o, &[], &["memory_rows"]))
+            && arguments
+                .get("memory_rows")
+                .is_none_or(|rows| rows.as_u64().is_some_and(|rows| (1..=100).contains(&rows)));
     }
     if name == "project_connect" {
         return arguments
@@ -642,8 +707,14 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     "render_scale",
                     "quality_levels",
                     "localization",
+                    "pixel_size",
+                    "saves",
                 ],
             )
+            && profile.get("saves").is_none_or(|value| {
+                serde_json::from_value::<rot_support::save_data::SaveSettings>(value.clone())
+                    .is_ok_and(|saves| saves.validate().is_ok())
+            })
             && profile.get("localization").is_none_or(|value| {
                 serde_json::from_value::<rot_scene::localization::LocalizationSettings>(
                     value.clone(),
@@ -676,6 +747,16 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     && size["height"]
                         .as_u64()
                         .is_some_and(|height| (540..=2160).contains(&height))
+            })
+            && profile.get("pixel_size").is_none_or(|size| {
+                size.as_object()
+                    .is_some_and(|shape| exact_keys(shape, &["width", "height"], &[]))
+                    && size["width"]
+                        .as_u64()
+                        .is_some_and(|width| (16..=3840).contains(&width))
+                    && size["height"]
+                        .as_u64()
+                        .is_some_and(|height| (16..=2160).contains(&height))
             });
     }
     if name == "project_audio_edit" {
@@ -687,15 +768,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             return false;
         };
         let action = edit["action"].as_str();
-        let field = match action {
-            Some("add" | "rename") => &["action", "bus_id", "name"][..],
-            Some("remove") => &["action", "bus_id"],
-            Some("set_volume") => &["action", "bus_id", "volume"],
-            Some("set_low_pass" | "set_high_pass") => &["action", "bus_id", "cutoff_hz"],
-            Some("set_reverb" | "set_echo") => &["action", "bus_id", "amount"],
-            _ => return false,
-        };
-        return exact_keys(
+        let guards = exact_keys(
             map,
             &[
                 "expected_session_token",
@@ -715,8 +788,22 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                         && value
                             .bytes()
                             .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
-                })
-            && exact_keys(fields, field, &[])
+                });
+        if audio_edit::is_snapshot(action) {
+            return guards && audio_edit::valid_snapshot(action, fields);
+        }
+        let field = match action {
+            Some("add" | "rename") => &["action", "bus_id", "name"][..],
+            Some("remove") => &["action", "bus_id"],
+            Some("set_volume") => &["action", "bus_id", "volume"],
+            Some("set_low_pass" | "set_high_pass") => &["action", "bus_id", "cutoff_hz"],
+            Some(_) if audio_edit::is_effect(action) => &["action", "bus_id"],
+            _ => return false,
+        };
+        let effect = audio_edit::is_effect(action);
+        return guards
+            && (effect || exact_keys(fields, field, &[]))
+            && (!effect || audio_edit::valid(action, fields))
             && edit["bus_id"]
                 .as_str()
                 .is_some_and(|id| rot_scene::validate_id(id).is_ok())
@@ -728,10 +815,6 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 || edit["volume"]
                     .as_f64()
                     .is_some_and(|volume| (0.0..=1.0).contains(&volume)))
-            && (!matches!(action, Some("set_reverb" | "set_echo"))
-                || edit["amount"]
-                    .as_f64()
-                    .is_some_and(|amount| (0.0..=1.0).contains(&amount)))
             && (!matches!(action, Some("set_low_pass" | "set_high_pass"))
                 || edit["cutoff_hz"].is_null()
                 || edit["cutoff_hz"]
@@ -743,6 +826,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if player_view_tools::supported(name) {
         return player_view_tools::valid(name, arguments);
+    }
+    if shader_value_tools::supported(name) {
+        return shader_value_tools::valid(arguments);
     }
     if game_variable_tools::supported(name) {
         return game_variable_tools::valid(arguments);
@@ -759,6 +845,12 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if timeline_file_tools::supported(name) {
         return timeline_file_tools::valid(name, arguments);
     }
+    if material_function_tools::supported(name) {
+        return material_function_tools::valid(name, arguments);
+    }
+    if physics_material_tools::supported(name) {
+        return physics_material_tools::valid(name, arguments);
+    }
     if music_tools::supported(name) {
         return music_tools::valid(name, arguments);
     }
@@ -767,6 +859,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if name == reflection_tools::LIGHT_BAKE {
         return reflection_tools::light_valid(arguments);
+    }
+    if name == reflection_tools::LIGHTING_BAKE {
+        return reflection_tools::lighting_valid(arguments);
     }
     if animation_tools::supported(name) {
         return animation_tools::valid(name, arguments);
@@ -1027,16 +1122,67 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             .is_some_and(|id| !id.is_empty() && id.len() <= 128)
     };
     if name == "asset_texture_settings" {
-        return asset_id(args)
+        let label_list = |key: &str| {
+            args.get(key).is_none_or(|labels| {
+                labels.as_array().is_some_and(|labels| {
+                    labels.len() <= 8
+                        && labels.iter().all(|label| {
+                            label
+                                .as_str()
+                                .is_some_and(|label| !label.trim().is_empty() && label.len() <= 64)
+                        })
+                })
+            })
+        };
+        let choice = |key: &str, values: &[&str]| {
+            args.get(key)
+                .is_none_or(|value| value.as_str().is_some_and(|value| values.contains(&value)))
+        };
+        let several = args.get("asset_ids").is_some_and(|ids| {
+            ids.as_array().is_some_and(|ids| {
+                (1..=200).contains(&ids.len())
+                    && ids.iter().all(|id| {
+                        id.as_str()
+                            .is_some_and(|id| !id.is_empty() && id.len() <= 128)
+                    })
+            })
+        });
+        return (if args.contains_key("asset_ids") {
+            several && !args.contains_key("asset_id")
+        } else {
+            asset_id(args)
+        }) && ["labels", "add_labels", "remove_labels"]
+            .iter()
+            .all(|key| label_list(key))
+            && !(args.contains_key("labels")
+                && (args.contains_key("add_labels") || args.contains_key("remove_labels")))
+            && choice(
+                "sound_load_type",
+                &["automatic", "decompress_on_load", "streaming"],
+            )
+            && choice("sound_compression", &["preserve_source", "flac"])
+            && choice("sound_quality", &["economy", "balanced", "high"])
             && exact_keys(
                 args,
                 &[
                     "expected_session_token",
                     "expected_revision",
                     "expected_asset_revision",
-                    "asset_id",
                 ],
-                &["max_size", "compression", "filter", "edges"],
+                &[
+                    "asset_id",
+                    "asset_ids",
+                    "max_size",
+                    "compression",
+                    "filter",
+                    "edges",
+                    "sound_load_type",
+                    "sound_compression",
+                    "sound_quality",
+                    "labels",
+                    "add_labels",
+                    "remove_labels",
+                ],
             )
             && args.get("max_size").is_none_or(|size| {
                 size.as_u64()
@@ -1057,9 +1203,33 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             && exact_keys(
                 args,
                 &["expected_session_token", "expected_revision", "asset_id"],
-                &["import_scale", "lods"],
+                &["import_scale", "lods", "retarget_from", "humanoid"],
             )
-            && (args.contains_key("import_scale") || args.contains_key("lods"))
+            && (args.contains_key("import_scale")
+                || args.contains_key("lods")
+                || args.contains_key("retarget_from")
+                || args.contains_key("humanoid"))
+            && args.get("humanoid").is_none_or(|humanoid| {
+                humanoid.is_null()
+                    || humanoid.as_object().is_some_and(|bones| {
+                        bones.len() <= 64
+                            && bones.iter().all(|(bone, node)| {
+                                !bone.is_empty()
+                                    && bone.len() <= 64
+                                    && (node.is_null()
+                                        || node.as_str().is_some_and(|node| node.len() <= 1024))
+                            })
+                    })
+            })
+            && args.get("retarget_from").is_none_or(|from| {
+                from.as_array().is_some_and(|from| {
+                    from.len() <= 8
+                        && from.iter().all(|id| {
+                            id.as_str()
+                                .is_some_and(|id| !id.is_empty() && id.len() <= 128)
+                        })
+                })
+            })
             && args.get("import_scale").is_none_or(|scale| {
                 scale
                     .as_f64()
@@ -1117,7 +1287,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 .is_some_and(|id| !id.is_empty() && id.len() <= 128)
             && matches!(
                 mode,
-                Some("raise" | "lower" | "smooth" | "flatten" | "paint")
+                Some("raise" | "lower" | "smooth" | "flatten" | "paint" | "hole" | "fill_hole")
             )
             && args.get("layer").is_none_or(|layer| {
                 mode == Some("paint") && layer.as_u64().is_some_and(|layer| layer <= 3)
@@ -1198,6 +1368,23 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     && bounded("asset_id", 128)
                     && has_source_hash()
             }
+            "change" => {
+                keys(&["object_ids", "asset_id"], &["preview"])
+                    && bounded("asset_id", 128)
+                    && args.get("preview").is_none_or(Value::is_boolean)
+                    && args["object_ids"].as_array().is_some_and(|ids| {
+                        (1..=256).contains(&ids.len())
+                            && ids.iter().all(|id| {
+                                id.as_str()
+                                    .is_some_and(|id| !id.is_empty() && id.len() <= 128)
+                            })
+                    })
+            }
+            "apply" if args.contains_key("prefab_id") => {
+                prefab_level_fields(args["property"].as_str()).is_some_and(|fields| {
+                    keys(fields, &[]) && fields.iter().all(|field| bounded(field, 256))
+                })
+            }
             "apply" | "revert" => {
                 if !bounded("object_id", 128) {
                     return false;
@@ -1216,12 +1403,16 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 } else if args["property"] == "tint" || args["property"] == "static" {
                     keys(&["object_id", "property", "component_id"], &[])
                         && bounded("component_id", 128)
+                } else if action == "revert" && args["property"] == "removed_object" {
+                    keys(&["object_id", "property", "removed_id"], &[])
+                        && bounded("removed_id", 128)
                 } else {
                     keys(&["object_id", "property"], &[])
-                        && matches!(
-                            args["property"].as_str(),
-                            Some("position" | "rotation" | "scale")
-                        )
+                        && match args["property"].as_str() {
+                            Some("position" | "rotation" | "scale") => true,
+                            Some("added_object") => action == "revert",
+                            _ => false,
+                        }
                 }
             }
             _ => false,
@@ -1433,14 +1624,14 @@ fn tools() -> Value {
         ("asset_import", "Import a project-relative OBJ, PNG, JPEG, TGA, HDR, WAV, OGG, MP3, FLAC, Lua or GLB. OBJ defaults to flat normals; textures default to Base Color. Import a new ID for another role. Import persists the asset; use scene_model_place for GLB placement."),
         ("asset_refresh", "Reimport one asset, retaining last-good content on failure. For sound, set Load Type, Compression or Precision together in one Undo. GLB refresh preserves named structure, transforms, materials and placed scene copies."),
         ("scene_model_place", "Place a registered static GLB model as ordinary editable scene hierarchy/material copies under a creator-owned root. Requires inspected session, scene and asset revisions plus clean human drafts. Optional name labels the root. One atomic unsaved Undo entry; does not reimport or save. Reimport updates shared resources, not local scene values."),
-        ("scene_prefab", "Open, save or close Prefab Mode. Create, place, apply, revert or unpack a prefab from the scene, or make a Prefab Variant."),
+        ("scene_prefab", "Open, save or close Prefab Mode. Create, place, change, apply, revert or unpack a prefab from the scene, or make a Prefab Variant."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
         ("terrain_create", "Make a .terrain height file and import it as a mesh. With image, the file goes beside that project image and bright pixels are high ground; without one it is a flat Assets/Terrain.terrain (then Terrain 2, ...) of 129 by 129 samples, its ground a quarter of the way up so lower has room. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
-        ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke. The .terrain file is rewritten and reimported, so every object showing the mesh follows. Each call is one step in the shared Undo history, named Sculpt Terrain or Paint Terrain; scene_undo puts the file back and refuses if it changed on disk since. Returns asset_id, source, asset_revision and the new revision."),
-        ("asset_texture_settings", "Set a texture's own import settings, read back by asset_inspect: max_size (32 to 8192, a power of two; 8192 means no limit) drops whole mip levels until the longest edge fits; compression automatic (a build block-compresses by role) or none (a build ships the source; for pixel art and gradients); filter smooth or pixel; edges repeat or clamp. Omitted keys keep their values. Materials, sprites, UI images and particles that keep their default filter and edges follow the texture; a material's own Nearest or Clamp still wins. Only the texture is re-imported. One step in the shared Undo history. asset_inspect reports the result as build_format and build_gpu_bytes."),
-        ("asset_import_scale", "Set an OBJ's or a GLB, glTF or FBX model's Import Scale, 0.0001 to 10000 (1 is the default). Positions, node offsets, bind poses and animated translations are multiplied by it, so a skinned clip keeps its shape. Refused while the open scene uses the model's meshes. The scale is written to the sidecar and the watcher re-imports the asset. One step in the shared Undo history. For a model, lods lists up to three descending triangle ratios (0.5 keeps half) for generated LOD meshes; [] removes them. asset_inspect lists each mesh's lod_mesh_ids; put them in a Mesh Renderer's lod_levels."),
+        ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. mode hole cuts the whole grid squares under the brush out of the ground, so bodies, rays and agents pass through; fill_hole puts them back; neither uses strength, which must still be above 0. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke. The .terrain file is rewritten and reimported, so every object showing the mesh follows. Each call is one step in the shared Undo history, named Sculpt Terrain or Paint Terrain; scene_undo puts the file back and refuses if it changed on disk since. Returns asset_id, source, asset_revision and the new revision."),
+        ("asset_texture_settings", "Set a texture's own import settings, read back by asset_inspect: max_size (32 to 8192, a power of two; 8192 means no limit) drops whole mip levels until the longest edge fits; compression automatic (a build block-compresses by role) or none (a build ships the source; for pixel art and gradients); filter smooth or pixel; edges repeat or clamp. Omitted keys keep their values. Materials, sprites, UI images and particles that keep their default filter and edges follow the texture; a material's own Nearest or Clamp still wins. Only the texture is re-imported. One step in the shared Undo history. asset_inspect reports the result as build_format and build_gpu_bytes. Give asset_ids instead of asset_id to change up to 200 assets in one Undo step: every file is written or none is. On sounds, sound_load_type, sound_compression and sound_quality work as in asset_refresh. labels replaces the labels of any kind of asset ([] removes them); add_labels and remove_labels change single ones. An asset has at most 8 labels of 32 bytes, compared without case; asset_inspect lists them. With asset_ids, sound settings or labels the reply is changed (the number of assets) and asset_revision."),
+        ("asset_import_scale", "Set an OBJ's or a GLB, glTF or FBX model's Import Scale, 0.0001 to 10000 (1 is the default). Positions, node offsets, bind poses and animated translations are multiplied by it, so a skinned clip keeps its shape. Refused while the open scene uses the model's meshes. The scale is written to the sidecar and the watcher re-imports the asset. One step in the shared Undo history. For a model, lods lists up to three descending triangle ratios (0.5 keeps half) for generated LOD meshes; [] removes them. asset_inspect lists each mesh's lod_mesh_ids; put them in a Mesh Renderer's lod_levels. retarget_from, on its own, lists up to 8 model IDs whose clips this model gets copies of, retargeted to its humanoid bones and named like \"Run (Runner)\"; [] removes them. humanoid, on its own, maps bones to nodes: {left_hand: node path or unique name, left_index_proximal: \"\" for no node, neck: null for automatic}; {} only reads; null resets every bone to automatic. It returns the whole map, the edited bones and the required bones missing. asset_inspect shows each model's humanoid_missing bones, retarget_from, retarget_problems and each copy's from."),
         ("asset_find_uses", "Find exact asset IDs and paths in the open scene, saved sibling scenes, prefabs, materials and project settings. The open_scene count includes unsaved edits and excludes its saved copy from files. For prefabs, instances list object_id, name, path and any inside_prefab. Check partial and unreadable before interpreting zero matches. Missing, changed or invalid files and bounded searches (4096 files, 256 MiB) can leave gaps."),
-        ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb amount or echo amount (each 0 to 1), in shared Undo. Master takes no effect. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
+        ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb (amount, size, damping), echo (amount, time_ms, feedback_db), EQ, compressor or duck (an object of fields, or null for none; a new duck needs listen_to, the bus to duck under), in shared Undo. Or capture, apply, rename or remove a named snapshot of every bus's volume. Fields left out are kept. Master takes only an EQ and a compressor. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
         ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
         ("scene_inspect", "Page scene objects and edit guards. Set screen_color true for the source."),
         ("scene_create", "Create one procedural cube (default/null primitive), sphere, capsule, triangular prism, cylinder or plane with a new immutable object ID and display name. Revisioned, unsaved and shares human undo; preview unchanged."),
@@ -1475,6 +1666,21 @@ fn tools() -> Value {
             );
             quality_levels["description"] =
                 json!("Edits to each level; omitted values keep the level's defaults.");
+            let mut pixel_size = object_schema(
+                json!({
+                    "width":{"type":"integer","minimum":16,"maximum":3840},
+                    "height":{"type":"integer","minimum":16,"maximum":2160}
+                }),
+                vec!["width", "height"],
+            );
+            pixel_size["description"] =
+                json!("Draw the game at exactly this size, shown in whole-number steps.");
+            let saves = object_schema(json!({
+                "version":{"type":"integer","minimum":1,"maximum":rot_support::save_data::MAX_SAVE_VERSION,
+                    "description":"The Save Version each save records. Raise it when saves change shape; a host.save.on_upgrade function updates older ones."},
+                "notice_edits":{"type":"boolean","description":"Write a check value with each save, so host.save.edited and on_save_edited tell scripts of a save changed by hand. It notices casual edits and is not security."},
+                "key":{"type":"string","maxLength":rot_support::save_data::MAX_SAVE_KEY_BYTES,"description":"Text mixed into the check value. It ships in the game; changing it makes older saves count as edited."}
+            }), vec![]);
             properties.insert("profile".into(), object_schema(json!({
                 "title":{"type":"string","minLength":1,"maxLength":128},
                 "product_version":{"type":"string","minLength":1,"maxLength":64},
@@ -1487,7 +1693,9 @@ fn tools() -> Value {
                 "initial_size":object_schema(json!({
                     "width":{"type":"integer","minimum":800,"maximum":3840},
                     "height":{"type":"integer","minimum":540,"maximum":2160}
-                }), vec!["width","height"])
+                }), vec!["width","height"]),
+                "pixel_size":pixel_size,
+                "saves":saves
             }), vec![]));
             required.extend(["expected_player_fingerprint", "profile"]);
         }
@@ -1495,15 +1703,14 @@ fn tools() -> Value {
             let id = json!({"type":"string","minLength":1,"maxLength":128});
             let name_field = json!({"type":"string","minLength":1});
             properties.insert("expected_audio_fingerprint".into(), json!({"type":"string","pattern":"^[0-9a-f]{64}$"}));
-            properties.insert("edit".into(), json!({"oneOf":[
+            let edits: Vec<Value> = [
                 object_schema(json!({"action":{"enum":["add","rename"]},"bus_id":id,"name":name_field}),vec!["action","bus_id","name"]),
                 object_schema(json!({"action":{"const":"remove"},"bus_id":id}),vec!["action","bus_id"]),
                 object_schema(json!({"action":{"const":"set_volume"},"bus_id":id,"volume":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","volume"]),
                 object_schema(json!({"action":{"const":"set_low_pass"},"bus_id":id,"cutoff_hz":{"type":["number","null"],"minimum":20,"maximum":20000}}),vec!["action","bus_id","cutoff_hz"]),
-                object_schema(json!({"action":{"const":"set_high_pass"},"bus_id":id,"cutoff_hz":{"type":["number","null"],"minimum":20,"maximum":20000}}),vec!["action","bus_id","cutoff_hz"]),
-                object_schema(json!({"action":{"const":"set_reverb"},"bus_id":id,"amount":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","amount"]),
-                object_schema(json!({"action":{"const":"set_echo"},"bus_id":id,"amount":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","amount"])
-            ]}));
+                object_schema(json!({"action":{"const":"set_high_pass"},"bus_id":id,"cutoff_hz":{"type":["number","null"],"minimum":20,"maximum":20000}}),vec!["action","bus_id","cutoff_hz"])
+            ].into_iter().chain(audio_edit::schemas(&id)).collect();
+            properties.insert("edit".into(), json!({"oneOf":edits}));
             required.extend(["expected_audio_fingerprint","edit"]);
         }
         if name == "scene_inspect" || name == "asset_inspect" {
@@ -1537,7 +1744,7 @@ fn tools() -> Value {
         if name == "terrain_sculpt" {
             properties.insert("expected_asset_revision".into(), decimal.clone());
             properties.insert("asset_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"The mesh asset terrain_create returned."}));
-            properties.insert("mode".into(), json!({"enum":["raise","lower","smooth","flatten","paint"]}));
+            properties.insert("mode".into(), json!({"enum":["raise","lower","smooth","flatten","paint","hole","fill_hole"]}));
             properties.insert("layer".into(), json!({"type":"integer","minimum":0,"maximum":3,"description":"For paint: 0 is the material's Base Color map, 1 to 3 its terrain_layers. Default 0."}));
             let point = json!({"type":"array","items":{"type":"number","minimum":-10000,"maximum":10000},"minItems":2,"maxItems":2});
             let mut center = point.clone();
@@ -1551,9 +1758,17 @@ fn tools() -> Value {
         }
         if matches!(name, "asset_texture_settings" | "asset_import_scale" | "asset_find_uses") {
             properties.insert("asset_id".into(), json!({"type":"string","minLength":1,"maxLength":128}));
-            required.push("asset_id");
+            if name != "asset_texture_settings" { required.push("asset_id"); }
         }
         if name == "asset_texture_settings" {
+            let labels = json!({"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":32}});
+            for key in ["labels", "add_labels", "remove_labels"] {
+                properties.insert(key.into(), labels.clone());
+            }
+            properties.insert("asset_ids".into(), json!({"type":"array","minItems":1,"maxItems":200,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":128},"description":"Give either asset_id or asset_ids."}));
+            properties.insert("sound_load_type".into(), json!({"enum":["automatic","decompress_on_load","streaming"]}));
+            properties.insert("sound_compression".into(), json!({"enum":["preserve_source","flac"]}));
+            properties.insert("sound_quality".into(), json!({"enum":["economy","balanced","high"]}));
             properties.insert("expected_asset_revision".into(), decimal.clone());
             properties.insert("max_size".into(), json!({"enum":[32,64,128,256,512,1024,2048,4096,8192]}));
             properties.insert("compression".into(), json!({"enum":["automatic","none"]}));
@@ -1564,6 +1779,8 @@ fn tools() -> Value {
         if name == "asset_import_scale" {
             properties.insert("import_scale".into(), json!({"type":"number","minimum":0.0001,"maximum":10000}));
             properties.insert("lods".into(), json!({"type":"array","maxItems":3,"items":{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1}}));
+            properties.insert("retarget_from".into(), json!({"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":128}}));
+            properties.insert("humanoid".into(), json!({"type":["object","null"],"maxProperties":64,"additionalProperties":{"type":["string","null"],"maxLength":1024}}));
         }
         if name == "asset_inspect" {
             properties.insert("model_offset".into(), decimal.clone());
@@ -1578,13 +1795,19 @@ fn tools() -> Value {
         if name == "scene_model_place" { properties.insert("name".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"Optional display name for the creator-owned placement root."})); }
         if name == "scene_prefab" {
             let id = json!({"type":"string","minLength":1,"maxLength":128});
-            properties.insert("action".into(), json!({"enum":["open","save_stage","close","save","place","apply","revert","unpack","variant"],"description":"Open from a prefab asset or linked object. variant makes a Prefab Variant of asset_id, optionally named. Edit with ordinary scene object and component tools. save_stage uses only the active document guards. The editor keeps the prefab source hash from open. save creates a prefab from a scene object. In Prefab Mode, place puts a linked prefab inside the open prefab, and revert and unpack work on it; apply and save are refused."}));
+            properties.insert("action".into(), json!({"enum":["open","save_stage","close","save","place","apply","revert","unpack","variant","change"],"description":"Open from a prefab asset or linked object. change gives the instances object_ids the prefab asset_id: they keep their place and matching changes, and the reply lists what was dropped. variant makes a Prefab Variant of asset_id, optionally named. Edit with ordinary scene object and component tools. save_stage uses only the active document guards. The editor keeps the prefab source hash from open. save creates a prefab from a scene object. In Prefab Mode, place puts a linked prefab inside the open prefab, and revert and unpack work on it; apply and save are refused."}));
             properties.insert("object_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"For open, supply a linked object ID or asset_id. Use the instance root for unpack, a new ID for place, or the target object for save, apply and revert."}));
-            properties.insert("asset_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"Use a prefab asset ID for open, place, unpack or variant."}));
+            properties.insert("asset_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"Use a prefab asset ID for open, place, unpack, variant or change."}));
             properties.insert("name".into(), json!({"type":"string","minLength":1,"maxLength":120}));
             properties.insert("disposition".into(), json!({"enum":["save","discard"],"description":"Required when closing a dirty draft. Omit to close a clean draft."}));
             properties.insert("source".into(), json!({"type":"string","maxLength":256,"description":"Optional new Assets/*.prefab path for save."}));
-            properties.insert("property".into(), json!({"enum":["position","rotation","scale","tint","static","material"]}));
+            properties.insert("object_ids".into(), json!({"type":"array","items":id,"minItems":1,"maxItems":256,"description":"Instance roots for change, one Undo step."}));
+            properties.insert("preview".into(), json!({"type":"boolean","description":"For change: reply with what would be dropped and change nothing."}));
+            properties.insert("prefab_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"For apply: the prefab that takes the value, the instance's own or one of the override's apply_to entries in scene_components_inspect. Its copies and the prefabs that hold it follow. Outer prefabs' own values for it are cleared."}));
+            properties.insert("field".into(), json!({"type":"string","maxLength":256,"description":"With prefab_id and property field."}));
+            properties.insert("script_property".into(), json!({"type":"string","maxLength":128,"description":"With prefab_id and property script."}));
+            properties.insert("removed_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"For removed_object: the object's ID in the prefab, from prefab_overrides in scene_components_inspect."}));
+            properties.insert("property".into(), json!({"enum":["position","rotation","scale","tint","static","material","tags","layer","script","field","added","removed","added_object","removed_object"],"description":"Those after material need apply with prefab_id. added_object and removed_object also take revert: a child object that this instance added, by its object_id, or one of the prefab's that it removed, by object_id of the instance root and removed_id."}));
             properties.insert("component_id".into(), id);
             properties.insert("expected_source_hash".into(), json!({"type":"string","pattern":"^[0-9a-f]{64}$","description":"Read prefab_instance for unpack or prefab_material for material Apply/Revert."}));
             hierarchy_tools::creation_properties(&mut properties);
@@ -1668,12 +1891,15 @@ fn tools() -> Value {
     tools.extend(component_tools::list());
     tools.extend(hierarchy_tools::list());
     tools.push(asset_reveal_tools::object_definition());
+    tools.push(agent_brief::definition());
+    tools.push(agent_brief::progress());
     tools.extend(material_tools::list());
     tools.extend(lighting_tools::list());
     tools.extend(view_tools::list());
     tools.push(json!({
         "name":EDITOR_PROFILER_INSPECT,
-        "inputSchema":object_schema(json!({}), vec![]),
+        "inputSchema":object_schema(json!({"memory_rows":{"type":"integer","minimum":1,"maximum":100,
+            "description":"Also return this many of the latest memory snapshot's largest rows."}}), vec![]),
         "annotations":{"readOnlyHint":true,"openWorldHint":false}
     }));
     tools.extend(capture_tools::list());
@@ -1702,13 +1928,17 @@ fn tools() -> Value {
     tools.extend(localization_tools::list());
     tools.extend(animation_clip_tools::list());
     tools.extend(timeline_file_tools::list());
+    tools.extend(material_function_tools::list());
+    tools.extend(physics_material_tools::list());
     tools.extend(sorting_layer_tools::list());
     tools.extend(game_variable_tools::list());
+    tools.extend(shader_value_tools::list());
     tools.extend(animation_tools::list());
     tools.push(timeline_tools::definition());
     tools.extend(music_tools::list());
     tools.push(reflection_tools::definition());
     tools.push(reflection_tools::light_definition());
+    tools.push(reflection_tools::lighting_definition());
     tools.push(nav_tools::definition());
     tools.push(lua_completion_tools::definition());
     tools.extend(visual_script_tools::list());
@@ -1792,6 +2022,16 @@ fn listed(bound_to_editor: bool) -> Value {
             schema.as_object_mut().expect("tool schema").remove("allOf");
             // The role names grow with the engine; describe lists them.
             schema["properties"]["texture_role"] = json!({"type":"string"});
+        }
+        if name == "scene_prefab" {
+            // Arguments of change and of apply with a prefab_id, and the
+            // property names, are in the full schema.
+            if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+                for key in PREFAB_LEVEL_ARGUMENTS {
+                    properties.remove(key);
+                }
+                properties.insert("property".into(), json!({"type":"string"}));
+            }
         }
         if name == "asset_refresh" {
             schema.as_object_mut().expect("tool schema").remove("not");
@@ -2812,11 +3052,19 @@ mod tests {
             wrapper(json!({"action":"describe","name":EDITOR_PROFILER_INSPECT})),
         );
         let definition = &description["result"]["structuredContent"]["result"];
-        assert_eq!(definition["inputSchema"], object_schema(json!({}), vec![]));
+        assert_eq!(definition["inputSchema"]["required"], json!([]));
+        assert_eq!(
+            definition["inputSchema"]["properties"]["memory_rows"]["maximum"],
+            100
+        );
         assert_eq!(
             definition["annotations"],
             json!({"readOnlyHint":true,"openWorldHint":false})
         );
+        assert!(valid_arguments(
+            EDITOR_PROFILER_INSPECT,
+            &json!({"memory_rows":20})
+        ));
         assert!(!listed(false)["tools"]
             .as_array()
             .unwrap()
@@ -2833,6 +3081,9 @@ mod tests {
             json!({"recording":true}),
             json!({"expected_session_token":"scene","expected_revision":"7"}),
             json!({"connection":{}}),
+            json!({"memory_rows":0}),
+            json!({"memory_rows":"5"}),
+            json!({"memory_rows":101}),
         ] {
             let reply = request(&mut server, "tools/call", call(arguments));
             assert_eq!(
@@ -2978,6 +3229,80 @@ mod tests {
     }
 
     #[test]
+    fn project_audio_edit_checks_the_tuning_eq_and_compressor_actions() {
+        let request = |edit: Value| {
+            json!({
+                "expected_session_token":"token", "expected_revision":"3",
+                "expected_audio_fingerprint":"a".repeat(64), "edit":edit,
+            })
+        };
+        for good in [
+            json!({"action":"set_reverb", "bus_id":"sfx", "size":0.8}),
+            json!({"action":"set_reverb", "bus_id":"sfx", "amount":0.4, "size":0, "damping":1}),
+            json!({"action":"set_echo", "bus_id":"sfx", "time_ms":20}),
+            json!({"action":"set_echo", "bus_id":"sfx", "time_ms":1000, "feedback_db":-1}),
+            json!({"action":"set_echo", "bus_id":"sfx", "feedback_db":-40}),
+            json!({"action":"set_eq", "bus_id":"master", "eq":null}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"low_db":-24, "mid_octaves":0.1, "high_hz":20000}}),
+            json!({"action":"set_compressor", "bus_id":"master", "compressor":null}),
+            json!({"action":"set_compressor", "bus_id":"master",
+                "compressor":{"threshold_db":-60, "ratio":20, "attack_ms":0.1, "release_ms":5000, "makeup_db":24}}),
+        ] {
+            assert!(
+                valid_arguments("project_audio_edit", &request(good.clone())),
+                "{good}"
+            );
+        }
+        for good in [
+            json!({"action":"set_duck", "bus_id":"music", "duck":null}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"listen_to":"voice"}}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"listen_to":"voice",
+                "threshold_db":-60, "amount_db":40, "attack_ms":1, "release_ms":10000}}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"amount_db":6}}),
+            json!({"action":"capture_snapshot", "name":"Calm"}),
+            json!({"action":"apply_snapshot", "name":"Calm"}),
+            json!({"action":"remove_snapshot", "name":"Calm"}),
+            json!({"action":"rename_snapshot", "name":"Calm", "new_name":"Quiet"}),
+        ] {
+            assert!(
+                valid_arguments("project_audio_edit", &request(good.clone())),
+                "{good}"
+            );
+        }
+        for bad in [
+            json!({"action":"set_duck", "bus_id":"music"}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"listen_to":"Voice Bus"}}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"amount_db":41}}),
+            json!({"action":"set_duck", "bus_id":"music", "duck":{"ratio":2}}),
+            json!({"action":"capture_snapshot"}),
+            json!({"action":"capture_snapshot", "name":" "}),
+            json!({"action":"apply_snapshot", "name":"Calm", "bus_id":"music"}),
+            json!({"action":"rename_snapshot", "name":"Calm"}),
+            json!({"action":"set_snapshot", "name":"Calm"}),
+            json!({"action":"set_reverb", "bus_id":"sfx", "size":1.5}),
+            json!({"action":"set_reverb", "bus_id":"sfx", "damping":null}),
+            json!({"action":"set_echo", "bus_id":"sfx", "time_ms":10}),
+            json!({"action":"set_echo", "bus_id":"sfx", "feedback_db":0}),
+            json!({"action":"set_echo", "bus_id":"sfx", "time_ms":"long"}),
+            json!({"action":"set_eq", "bus_id":"music"}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":3}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"low_db":30}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"mid_octaves":0}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{"bass":3}}),
+            json!({"action":"set_eq", "bus_id":"music", "eq":{}, "amount":1}),
+            json!({"action":"set_compressor", "bus_id":"music", "compressor":{"ratio":0.5}}),
+            json!({"action":"set_compressor", "bus_id":"music", "compressor":{"knee":1}}),
+            json!({"action":"set_compressor", "bus_id":"music", "eq":null}),
+        ] {
+            assert!(
+                !valid_arguments("project_audio_edit", &request(bad.clone())),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
     fn asset_settings_and_uses_are_additional_commands_with_checked_arguments() {
         let all = tool_definitions();
         for name in [
@@ -3009,6 +3334,17 @@ mod tests {
             "asset_texture_settings",
             &with(json!({"expected_asset_revision": "2", "asset_id": "a", "compression": "none"}))
         ));
+        for good in [
+            json!({"expected_asset_revision": "2", "asset_ids": ["a", "b"], "max_size": 512}),
+            json!({"expected_asset_revision": "2", "asset_ids": ["a"], "labels": []}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "add_labels": ["b"], "remove_labels": ["c"]}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "sound_compression": "flac", "sound_quality": "high", "sound_load_type": "streaming"}),
+        ] {
+            assert!(
+                valid_arguments("asset_texture_settings", &with(good.clone())),
+                "{good}"
+            );
+        }
         for bad in [
             json!({"expected_asset_revision": "2", "asset_id": "a", "max_size": 100}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "filter": "nearest"}),
@@ -3017,6 +3353,14 @@ mod tests {
             json!({"expected_asset_revision": "2", "asset_id": "a", "compression": true}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "texture_filter": "pixel"}),
             json!({"asset_id": "a", "filter": "pixel"}),
+            json!({"expected_asset_revision": "2", "max_size": 32}),
+            json!({"expected_asset_revision": "2", "asset_ids": [], "max_size": 32}),
+            json!({"expected_asset_revision": "2", "asset_ids": vec!["a"; 201], "max_size": 32}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "asset_ids": ["b"], "max_size": 32}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "labels": "enemy"}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "labels": [" "]}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "labels": [], "add_labels": ["b"]}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "sound_quality": "best"}),
         ] {
             assert!(
                 !valid_arguments("asset_texture_settings", &with(bad.clone())),
@@ -3039,11 +3383,37 @@ mod tests {
                 &with(json!({"asset_id": "m", "lods": lods}))
             ));
         }
+        for from in [json!(["runner"]), json!([])] {
+            assert!(valid_arguments(
+                "asset_import_scale",
+                &with(json!({"asset_id": "m", "retarget_from": from}))
+            ));
+        }
+        for humanoid in [
+            json!(null),
+            json!({}),
+            json!({"left_hand": "Armature/hand_l", "neck": null, "left_index_proximal": ""}),
+        ] {
+            assert!(valid_arguments(
+                "asset_import_scale",
+                &with(json!({"asset_id": "m", "humanoid": humanoid}))
+            ));
+        }
+        for bad in [json!([]), json!("hips"), json!({"left_hand": 1})] {
+            assert!(!valid_arguments(
+                "asset_import_scale",
+                &with(json!({"asset_id": "m", "humanoid": bad}))
+            ));
+        }
         for bad in [
             json!({"asset_id": "m"}),
             json!({"asset_id": "m", "lods": [1.0]}),
             json!({"asset_id": "m", "lods": [0.5, 0.4, 0.3, 0.2]}),
             json!({"asset_id": "m", "lods": 0.5}),
+            json!({"asset_id": "m", "retarget_from": "runner"}),
+            json!({"asset_id": "m", "retarget_from": [""]}),
+            json!({"asset_id": "m", "retarget_from": [1]}),
+            json!({"asset_id": "m", "retarget_from": vec!["a"; 9]}),
         ] {
             assert!(
                 !valid_arguments("asset_import_scale", &with(bad.clone())),
@@ -3134,6 +3504,13 @@ mod tests {
             let mut bad = paint.clone();
             bad[key] = value.clone();
             assert!(!valid_arguments("terrain_sculpt", &bad), "{key}: {value}");
+        }
+        for mode in ["hole", "fill_hole"] {
+            let mut hole = good.clone();
+            hole["mode"] = json!(mode);
+            assert!(valid_arguments("terrain_sculpt", &hole), "{mode}");
+            hole["layer"] = json!(1);
+            assert!(!valid_arguments("terrain_sculpt", &hole), "{mode}");
         }
         paint.as_object_mut().unwrap().remove("layer");
         assert!(
@@ -3764,6 +4141,91 @@ mod tests {
     }
 
     #[test]
+    fn prefab_change_and_apply_to_a_prefab_take_their_own_arguments() {
+        let base = json!({"expected_session_token":"scene","expected_revision":"0"});
+        let request = |more: Value| {
+            let mut request = base.clone();
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            valid_arguments("scene_prefab", &request)
+        };
+        let change = json!({"action":"change","object_ids":["a","b"],"asset_id":"barrel"});
+        assert!(request(change.clone()));
+        for (key, value, valid) in [
+            ("preview", json!(true), true),
+            ("preview", json!("yes"), false),
+            ("object_ids", json!([]), false),
+            ("object_ids", json!([""]), false),
+            ("object_id", json!("a"), false),
+        ] {
+            let mut change = change.clone();
+            change[key] = value;
+            assert_eq!(request(change), valid, "{key}");
+        }
+        for (property, extra, valid) in [
+            ("position", json!({}), true),
+            ("position", json!({"component_id":"mesh"}), false),
+            ("tags", json!({}), true),
+            ("tint", json!({"component_id":"mesh"}), true),
+            ("tint", json!({}), false),
+            (
+                "field",
+                json!({"component_id":"light","field":"kind.range"}),
+                true,
+            ),
+            ("field", json!({"component_id":"light"}), false),
+            (
+                "script",
+                json!({"component_id":"door","script_property":"speed"}),
+                true,
+            ),
+            ("name", json!({}), false),
+            ("added_object", json!({}), true),
+            ("added_object", json!({"removed_id":"door"}), false),
+            ("removed_object", json!({"removed_id":"door"}), true),
+            ("removed_object", json!({}), false),
+        ] {
+            let mut apply = json!({"action":"apply","object_id":"flame","prefab_id":"lantern",
+                "property":property});
+            apply
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            assert_eq!(request(apply.clone()), valid, "{apply}");
+            apply.as_object_mut().unwrap().remove("prefab_id");
+            assert!(!request(apply.clone()) || matches!(property, "position" | "tint"));
+            apply["action"] = json!("revert");
+            let reverts = matches!(
+                property,
+                "position" | "tint" | "added_object" | "removed_object"
+            );
+            assert_eq!(request(apply.clone()), valid && reverts, "{apply}");
+        }
+        // The list names the action; describe has its arguments.
+        let list = listed(false);
+        let short = list["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "scene_prefab")
+            .unwrap();
+        let full = tool_definition("scene_prefab").unwrap();
+        for tool in [short, full] {
+            let actions = tool["inputSchema"]["properties"]["action"]["enum"].as_array();
+            assert!(actions.unwrap().contains(&json!("change")));
+        }
+        for key in PREFAB_LEVEL_ARGUMENTS {
+            assert!(short["inputSchema"]["properties"].get(key).is_none());
+            assert!(full["inputSchema"]["properties"][key].is_object(), "{key}");
+        }
+        let missing = json!({"action":"change","asset_id":"barrel"});
+        assert!(rule_hint("scene_prefab", &missing)
+            .is_some_and(|hint| hint.contains("missing `object_ids`")));
+    }
+
+    #[test]
     fn schemas_and_validation_prevent_unknown_or_rounded_arguments() {
         let mut server = ready();
         let tools = tool_definitions();
@@ -3827,6 +4289,8 @@ mod tests {
                 "scene_group_create",
                 "scene_reparent",
                 "scene_object_reveal_request",
+                "agent_brief_request",
+                "agent_goal_progress",
                 "material_inspect",
                 "scene_material_set",
                 "scene_material_assign",
@@ -3858,6 +4322,7 @@ mod tests {
                 "behavior_action_set",
                 "behavior_action_remove",
                 "behavior_runtime_state",
+                "behavior_runtime_variables",
                 "behavior_runtime_inspect",
                 "behavior_runtime_audio_inspect",
                 "behavior_runtime_reset",
@@ -3886,8 +4351,15 @@ mod tests {
                 "project_timeline_inspect",
                 "project_timeline_create",
                 "project_timeline_edit",
+                "project_material_function_inspect",
+                "project_material_function_create",
+                "project_material_function_edit",
+                "project_physics_material_inspect",
+                "project_physics_material_create",
+                "project_physics_material_edit",
                 "project_sorting_layers_set",
                 "project_game_variables_set",
+                "project_shader_values_set",
                 "scene_animation_set",
                 "scene_timeline_shot_inspect",
                 "project_music_list",
@@ -3898,6 +4370,7 @@ mod tests {
                 "project_music_export_midi",
                 "scene_reflection_probe_bake",
                 "scene_light_probe_bake",
+                "scene_lighting_bake",
                 "scene_nav_path",
                 "project_lua_completion_write",
                 "visual_script_source_inspect",

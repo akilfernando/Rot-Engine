@@ -1,5 +1,6 @@
 //! 2D actions and control sets defined through MCP alone, on the editor's
 //! shared history, saved to the project and reopened.
+use super::super::component_inspector_commit_tests::Rig;
 use super::super::ComponentWorkspace;
 use rot_scene::component_scene::{ComponentScene, ComponentSession};
 use rot_scene::input::ActionKind;
@@ -162,4 +163,84 @@ fn mcp_alone_sets_a_hold_and_processors_that_save_reopen_and_undo() {
     assert!(!editor.input_action_map.contains_key("look"));
     assert!(editor.input_action_map["charge"].interaction.is_some());
     let _ = &mut reopened;
+}
+
+/// Where `text` is drawn, once it is; at most 60 frames.
+fn drawn_at(rig: &mut Rig, text: &str) -> eframe::egui::Pos2 {
+    for _ in 0..60 {
+        for shape in rig.frame(vec![]) {
+            if let eframe::egui::Shape::Text(drawn) = &shape.shape {
+                if drawn.galley.job.text == text {
+                    return drawn.visual_bounding_rect().center();
+                }
+            }
+        }
+    }
+    panic!("{text} was never drawn");
+}
+
+#[test]
+fn gamepad_labels_are_a_project_setting_with_undo_steps_of_their_own() {
+    use crate::scene_editor::component_field;
+    use crate::scene_editor::project_settings::ProjectPage;
+    use crate::strings::Text;
+    use crate::workspace::Action;
+    use eframe::egui;
+    use rot_scene::input::GamepadLabels;
+
+    let mut rig = Rig::new(|_| {});
+    rig.editor.project_settings = Some(ProjectPage::InputActions);
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    let settings = |rig: &Rig| {
+        let project = rig.editor.startup_project.as_ref().unwrap();
+        let settings = project.observe().unwrap().input_settings().unwrap();
+        // Play and the page read the same value.
+        assert_eq!(rig.editor.runtime.input_settings(), settings);
+        settings
+    };
+    assert_eq!(settings(&rig).gamepad_labels, GamepadLabels::Neutral);
+    let id = component_field::test_field(&rig.ctx, Text::GamepadLabels).unwrap();
+    rig.ctx.memory_mut(|memory| memory.request_focus(id));
+    rig.frame(vec![]);
+    rig.key(egui::Key::Enter);
+    let pos = drawn_at(&mut rig, "PlayStation");
+    for pressed in [true, false] {
+        rig.frame(vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]);
+    }
+    rig.frame(vec![]);
+    assert_eq!(settings(&rig).gamepad_labels, GamepadLabels::PlayStation);
+    assert_eq!(settings(&rig).gamepad_dead_zone, 0.15);
+    assert_eq!(rig.editor.session.revision(), 1);
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some("Gamepad Labels")
+    );
+    let file = std::fs::read_to_string(project_file(&rig.editor.path)).unwrap();
+    assert!(file.contains(r#""gamepad_labels":"playstation""#), "{file}");
+
+    // The dead zone keeps the labels, and is the next step.
+    rig.type_in(Text::GamepadDeadZone, "0.25");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let both = settings(&rig);
+    assert_eq!(both.gamepad_dead_zone, 0.25);
+    assert_eq!(both.gamepad_labels, GamepadLabels::PlayStation);
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some("Gamepad Dead Zone")
+    );
+    rig.editor.command(Action::Undo);
+    rig.editor.command(Action::Undo);
+    assert_eq!(settings(&rig), Default::default());
+    rig.editor.command(Action::Redo);
+    assert_eq!(settings(&rig).gamepad_labels, GamepadLabels::PlayStation);
 }

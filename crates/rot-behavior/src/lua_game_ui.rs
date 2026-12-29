@@ -31,6 +31,24 @@ impl UiHandle {
         snapshot.writes_dirty.set(true);
     }
 
+    /// `color` on a Text or Image: its RGBA after the last tick, `nil` when
+    /// the component is gone.
+    fn color(&self, lua: &Lua) -> mlua::Result<Option<Table>> {
+        let snapshot = current_callback(lua)?;
+        let authored = match self.kind(&snapshot) {
+            Some(Component::UiText(value)) => value.color,
+            Some(Component::UiImage(value)) => value.color,
+            _ => return Ok(None),
+        };
+        let rgba = snapshot
+            .visual_overrides
+            .ui
+            .get(&self.id)
+            .and_then(|entry| entry.color)
+            .unwrap_or(authored);
+        lua.create_sequence_from(rgba.map(f64::from)).map(Some)
+    }
+
     fn set_color(&self, lua: &Lua, color: Table) -> mlua::Result<()> {
         let snapshot = current_callback(lua)?;
         let alpha = match self.kind(&snapshot) {
@@ -483,9 +501,36 @@ impl UserData for UiTextHandle {
                 .unwrap_or(&value.text);
             lua.create_string(text).map(Some)
         });
+        fields.add_field_method_get("rich_text", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let Some(Component::UiText(value)) = handle.0.kind(&snapshot) else {
+                return Ok(None);
+            };
+            Ok(Some(
+                snapshot
+                    .visual_overrides
+                    .ui
+                    .get(&handle.0.id)
+                    .and_then(|entry| entry.rich_text)
+                    .unwrap_or(value.rich_text),
+            ))
+        });
+        fields.add_field_method_get("color", |lua, handle| handle.0.color(lua));
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("set_rich_text", |lua, handle, rich: bool| {
+            let snapshot = current_callback(lua)?;
+            if !matches!(handle.0.kind(&snapshot), Some(Component::UiText(_))) {
+                return Err(mlua::Error::runtime(
+                    "set_rich_text requires a live UI Text component",
+                ));
+            }
+            handle
+                .0
+                .change(&snapshot, |entry| entry.rich_text = Some(rich));
+            Ok(())
+        });
         methods.add_method("set_text", |lua, handle, text: LuaString| {
             let snapshot = current_callback(lua)?;
             if !matches!(handle.0.kind(&snapshot), Some(Component::UiText(_))) {
@@ -561,6 +606,7 @@ impl UserData for UiImageHandle {
                     .unwrap_or(value.fill),
             ))
         });
+        fields.add_field_method_get("color", |lua, handle| handle.0.color(lua));
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {

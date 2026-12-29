@@ -34,6 +34,35 @@ Page Up, Page Down, Home or End to scroll.
 5. Click **Play** to check the transition. Use **Stop** when finished and
    **File → Save** to keep your Animator settings.
 
+### Edit the state machine as a graph
+
+Click **Edit Graph…** at the top of the **State Machine** section, or open
+**Window → Animator** with the object selected. The pane shows a box for
+each state, with the entry state filled, an **Any State** box and an
+arrow for each transition. Two transitions between the same states draw
+side by side.
+
+- Drag from the edge of a box to another box to add a transition. Start
+  on **Any State** for a transition from any state.
+- Double-click empty space to add a state there.
+- Right-click a box for **Set as Default State**, **Rename** and
+  **Delete**. Deleting a state removes its transitions too. F2 renames
+  the selected box and Delete removes the selection.
+- Click a box or an arrow to edit it beside the graph, with the same
+  fields as the lists in the Inspector.
+- Drag boxes to arrange them, or drag a rectangle on empty space to
+  select several. Middle-drag pans, the wheel zooms and **Frame All** (F)
+  shows every box.
+
+Each edit is one Undo step, and the Inspector's lists show it at once.
+A box keeps its place in the scene file once moved; until then the boxes
+are laid out in a grid. **Layers** at the top of the pane switches to
+another layer, which plays one clip and shows as one box.
+
+During Play the graph is read only. The running state's box is outlined
+and shows its progress, a cross-fade lights the arrow it comes by, and
+the parameters beside the graph show their live values.
+
 For a character controlled by a Lua script, [the Animator API](../LUA-API.md#animator)
 covers setting parameters, firing triggers and choosing states from code.
 
@@ -124,8 +153,9 @@ keys inside the mask. A turn is added on top of the current turn, a move
 is added to the current position, and a size change multiplies the
 current size. At half weight the turn is half as large. A clip that does
 not move adds nothing. Layers apply in list order, after the base motion
-and before root motion holds the root bone in place, so an additive layer
-does not move the character. Two-bone IK runs after all of them.
+and before root motion holds the root bone in place. With root motion an
+additive layer over the root bone adds its travel to the character's (see
+below). Two-bone IK runs after all of them.
 
 ## Walk with root motion
 
@@ -143,9 +173,32 @@ In Play the Animator takes the bone's forward and sideways travel and its
 turn about the vertical, and moves the chosen object by them each tick.
 The bone keeps its height and tilt, so a hip bob still plays, but it stays
 where the clip starts. Travel across a loop adds up without a jump, and a
-cross-fade or blend tree blends the travel with the pose. Layers do not
-add travel. A target with a **Dynamic** Rigid Body is refused when Play
-starts; make it **Kinematic** or give it a Character Controller.
+cross-fade or blend tree blends the travel with the pose. A target with a
+**Dynamic** Rigid Body is refused when Play starts; make it **Kinematic**
+or give it a Character Controller.
+
+### Climb, vault and jump
+
+Tick **Include Height** for a clip that lifts or lowers the character,
+such as a climb onto a ledge. The bone's rise and fall then move the
+object too, and the bone holds the height it has on the clip's first
+frame. A loop that ends at its starting height returns to it each cycle.
+Leave it off for walks, so a hip bob stays on the bone.
+
+Through a **Character Controller** the rise is part of the controller's
+move, so a ceiling stops a climb and a floor stops a drop. The controller
+has no gravity of its own. Root motion moves it first in each tick; a
+script's `controller:move` then adds to it. A script that applies gravity
+adds its fall to the clip's rise, so skip gravity while a climb plays.
+
+### Root motion from layers
+
+A layer whose **Mask Root** holds the root bone moves the object as its
+pose moves the bone. An **Override** layer replaces the base travel by its
+weight: at weight 1 its clip moves the object as it would on the base
+layer, at 0.5 half way between the two. An **Additive** layer adds its
+clip's travel, scaled by its weight. A layer whose mask leaves the root
+out, such as an upper-body wave, adds no travel.
 
 A script can turn it off and on with `animator.root_motion` (see
 [the Animator API](../LUA-API.md#animator)). Root motion moves the object
@@ -154,7 +207,8 @@ before scripts run, so a `controller:move` in the same tick adds to it.
 Open the [Root Motion sample](../../examples/content/root-motion/README.md)
 for a figure that walks a path with two turns and stops at a wall. Its
 Directions scene blends the same figure on two parameters with breathing
-added on top.
+added on top, and its Climb scene lifts it onto a ledge from a layer with
+**Include Height**.
 
 ## Reach a target with two-bone IK
 
@@ -180,6 +234,147 @@ Scripts read and set `weight` and read `target` (see
 three bones themselves. Open the
 [Two Bone IK sample](../../examples/content/two-bone-ik/README.md) for a
 runner who keeps a hand on a swinging lever.
+
+### Plant feet on the ground
+
+Tick **Stick to Ground** on a foot's Two Bone IK to put the foot on the
+collider under it instead of on **Target**. In each tick a ray goes down
+from **Reach Up** above the animated foot to **Reach Down** below it, at the
+character's own ground height, and the foot lands on the first collider it
+meets. With **Match Rotation** on, the foot also tilts to the surface.
+
+- With no collider in reach, or in a scene without physics, the clip's foot
+  shows.
+- A foot the clip holds higher than **Lifted Above** over the character's
+  ground is left to swing, so a stride still lifts it.
+- The ray passes through the character's own colliders: those on the
+  character's top object (the highest one with an Animator, Character
+  Controller or Rigid Body) and on everything under it.
+- Pick the same **Hips** on both feet. Both feet's drops are found first,
+  the hips go down by the larger one, and then both legs bend. When only one
+  foot finds ground, the hips go down by that foot's drop and the other leg
+  keeps its clip pose, so it moves down with the hips.
+
+Like the bend, the planted feet show in Play; a stopped scene shows the
+clip's pose. The Look and Stand scene in the
+[Two Bone IK sample](../../examples/content/two-bone-ik/README.md) has a
+runner standing across a step and a ramp whose head follows a moving ball.
+
+## Turn a head toward a target
+
+Add **Look At** to a head (or any bone) so it turns toward an object while
+the clip plays, as Unity's Multi-Aim constraint does.
+
+1. Select the head bone and choose **Add Component → Look At**.
+2. Under **Target**, pick the object to look at.
+3. Set **Forward Axis** to the bone's own axis that points the way the face
+   points; the limits drawn in the Scene view show which way it is.
+4. **Left/Right Limit** and **Up/Down Limit** are how far the head may turn
+   from the clip's pose, in degrees. Outside them the head holds at the
+   limit. A target behind the head keeps the side it was turning toward
+   rather than flipping.
+5. **Turn Speed** is the most the turn may change per second, so the head
+   does not snap when the target jumps.
+6. **Parent Share** spreads part of the turn onto the parent bone, such as
+   the neck: 0.4 makes the neck turn 40% of the way and the head the rest.
+
+**Weight** 0, or no **Target**, shows the clip's head exactly. The turn is
+measured from the clip's pose in the parent's space, so a nod in the clip
+still shows. In each tick Look At runs after animation and before Two Bone
+IK. Selecting the bone draws its limits in the Scene view. The turn shows in
+Play; a stopped scene shows the clip's pose. Scripts read and set `weight`
+and `target` (see [the Look At API](../LUA-API.md#look-at)); they cannot
+move the head or the shared parent themselves. A save keeps the weight, the
+target and the turn reached.
+
+## Share clips between characters
+
+A character can play another character's clips, as Unity's Humanoid
+retargeting does. Rot bakes a copy of each clip onto the second skeleton
+when it imports the model: an arm raised 90° on the first character is
+raised 90° on the second, and the hips travel in proportion to its height.
+
+1. Select the model that needs clips in **Assets** and expand **Humanoid**.
+   It lists the node each standard bone maps to. A required bone that no
+   node matches shows **Missing**, and the model cannot give or take clips
+   until it has one.
+2. Under **Take Clips From**, choose the model whose clips you want. Its
+   bones must all map too, and it must have clips of its own.
+3. The import adds a copy of each clip, named after the clip and the model
+   it came from, such as "Run (Runner)". **Copies** lists them. They are
+   ordinary clips of this model: pick one in the **Animator**, a state
+   machine, **Preview**, a Timeline or a built game. A model with no clips
+   of its own gets an **Animator** when you place it.
+
+Set **Take Clips From** to **None** to remove the copies; Edit → Undo puts
+the setting back. When the source model is re-imported, its copies are
+baked again. If the source is missing or its bones do not map, the model
+imports without copies and the Console says why. An agent sets the same
+list with `retarget_from` in `asset_import_scale`.
+
+Rot matches 22 body bones and 30 finger bones by name. The 15 required
+ones are Hips, Spine, Head, and on each side the Upper Arm, Lower Arm,
+Hand, Upper Leg, Lower Leg and Foot. Chest, Upper Chest, Neck, each side's
+Shoulder and Toes, and every finger bone are optional. Names from Mixamo
+(`mixamorig:LeftUpLeg`), Unreal (`thigh_l`, `spine_01`, `clavicle_l`),
+Blender (`upper_arm.L`, `shin.L`), 3ds Max Biped (`Bip01 L Thigh`) and
+Unity (`LeftUpperArm`) all match. In a skinned model only the skin's joints
+count, and the first match in the hierarchy wins. Numbered spine bones fill
+Spine, Chest and Upper Chest in order.
+
+Each finger, Thumb, Index, Middle, Ring and Little, has a Proximal,
+Intermediate and Distal bone, from the hand out. Mixamo `LeftHandIndex1`
+to `3`, Unreal `index_01_l` to `03`, Blender `f_index.01.L` and
+`thumb.01.L`, Biped `Bip01 L Finger0` (thumb) to `Finger42` (little,
+third) and Unity `LeftIndexProximal` all match; `pinky` reads as Little.
+
+### Edit the humanoid map
+
+The Humanoid list has a picker on each bone, as Unity's Avatar mapping
+screen does. Fingers are under **Left Fingers** and **Right Fingers**.
+
+1. Select the model in **Assets** and expand **Humanoid**.
+2. Click the node next to a bone and choose another node, or **None** to
+   leave the bone unmapped. A required bone with no node shows **Missing**,
+   and the list names every missing bone under it.
+3. The change is saved in the model's `.rotmeta` sidecar as a `humanoid`
+   entry, the model is imported again and its copies are baked again.
+   Edit → Undo puts the map back in one step.
+4. **Reset to Automatic** removes every pick and maps each bone by its name
+   again.
+
+The sidecar entry holds only the picks, by full node path, such as
+`"humanoid": {"left_hand": "Armature/hips/…/wrist_l", "neck": ""}`; an
+empty path maps the bone to no node. An agent reads the map with
+`humanoid: {}` in `asset_import_scale`, sets bones with
+`{"left_hand": "wrist_l"}` (a node path or a unique node name) and resets
+with `humanoid: null`.
+
+What the copy carries:
+
+- Each mapped bone turns in the world as the source bone turns from its
+  rest pose, so bones with different axes still move the same way. This
+  includes finger bones that both models map; a finger only one of them
+  has keeps its rest pose.
+- The hips move as the source hips do, scaled by the ratio of the two rest
+  hips heights. Every other bone keeps its own rest length.
+- A bone that maps to nothing, such as an extra spine bone or a twist
+  bone, keeps its rest pose.
+
+Limits:
+
+- Both characters need the same rest pose. A T-pose model and an A-pose
+  model give arms that point differently.
+- Eyes, jaw and twist bones are not carried.
+- Feet can slide or sink when the legs differ in length; there is no foot
+  placement pass.
+- The copy is baked at import, not while the game runs, and is never
+  mirrored.
+- Only a model's own clips are copied; `.anim.json` clip files are not.
+
+Open the [Retarget sample](../../examples/content/retarget/README.md) for a
+Mannequin of boxes, with Unreal bone names and its own proportions, running
+beside the Runner on the Runner's clip.
 
 ## Add a footstep event
 

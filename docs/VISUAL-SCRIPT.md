@@ -89,18 +89,60 @@ When a result is not a finite number (division or remainder by zero, an overflow
 
 ## Component properties
 
-A value can be `{ "component": type, "field": name, "target": ... }`: a property of a component on the target (`target` is optional; the script's own object by default, and the same choices as an action's `target`). `set_component_property` changes one. Only these are available; any other component or field is refused with the path to it. A read gives the value at the start of the tick, and a set shows on the next tick. A number is held to the range below, so a set never fails; Text takes any value as text, as `log` does. A colour is an `[r, g, b]` vector; setting a Mesh Renderer's tint keeps its alpha. When the target has no such component, a read gives 0, false, empty text or `[0, 0, 0]`, a set does nothing, and the Console shows one warning per script and component, such as `On Update › Set Component Property (events[0].actions[0]): Crate has no Light component`.
+A value can be `{ "component": type, "field": name, "target": ... }`: a property of a component on the target (`target` is optional; the script's own object by default, and the same choices as an action's `target`). `set_component_property` changes one. Only these are available; any other component or field is refused with the path to it. A read gives the value at the start of the tick, and a set shows on the next tick. A number is held to the range below, so a set never fails, and a whole number is rounded; saving a script refuses a number written in the file outside the range. Text takes any value as text, as `log` does. A colour is an `[r, g, b]` vector; setting a colour keeps its alpha. When the target has no such component, a read gives 0, false, empty text or `[0, 0, 0]`, a set does nothing, and the Console shows one warning per script and component, such as `On Update › Set Component Property (events[0].actions[0]): Crate has no Light component`. A Sprite Renderer's frame past its last, a Slider's value outside its own range and an Input Field's text past its length follow the Lua setter's rules.
 
 | `component` | `field` | Type | Range | Lua |
 | --- | --- | --- | --- | --- |
-| `light` (Light) | `intensity` (Intensity) | number | 0..16 | `Light.intensity`, `:set_intensity(value)` |
 | `light` (Light) | `color` (Color) | [r, g, b] vector | 0..1 | `Light.color`, `:set_color(value)` |
+| `light` (Light) | `enabled` (Enabled) | Boolean | — | `Light.enabled`, `:set_enabled(value)` |
+| `light` (Light) | `intensity` (Intensity) | number | 0..16 | `Light.intensity`, `:set_intensity(value)` |
+| `light` (Light) | `kind.range` (Range) | number | 0.1..10000 | `Light.range`, `:set_range(value)` |
+| `light` (Light) | `kind.outer_degrees` (Spot Angle) | number | 1..90 | `Light.spot_angle`, `:set_spot_angle(value)` |
+| `mesh_renderer` (Mesh Renderer) | `enabled` (Enabled) | Boolean | — | `MeshRenderer.enabled`, `:set_enabled(value)` |
 | `mesh_renderer` (Mesh Renderer) | `tint` (Tint) | [r, g, b] vector | 0..1 | `MeshRenderer.tint`, `:set_tint(value)` |
-| `audio_source` (Audio Source) | `volume` (Volume) | number | 0..1 | `AudioSource.volume`, `:set_volume(value)` |
-| `audio_source` (Audio Source) | `pitch` (Pitch) | number | 0.1..3 | `AudioSource.pitch`, `:set_pitch(value)` |
+| `audio_source` (Audio Source) | `doppler` (Doppler) | number | 0..5 | `AudioSource.doppler`, `:set_doppler(value)` |
 | `audio_source` (Audio Source) | `looping` (Loop) | Boolean | — | `AudioSource.looping`, `:set_looping(value)` |
+| `audio_source` (Audio Source) | `occlusion` (Occlusion) | number | 0..1 | `AudioSource.occlusion`, `:set_occlusion(value)` |
+| `audio_source` (Audio Source) | `pitch` (Pitch) | number | 0.1..3 | `AudioSource.pitch`, `:set_pitch(value)` |
+| `audio_source` (Audio Source) | `volume` (Volume) | number | 0..1 | `AudioSource.volume`, `:set_volume(value)` |
+| `ui_image` (Image) | `color` (Color) | [r, g, b] vector | 0..1 | `UiImage.color`, `:set_color(value)` |
 | `ui_image` (Image) | `fill` (Fill) | number | 0..1 | `UiImage.fill`, `:set_fill(value)` |
+| `ui_text` (Text) | `color` (Color) | [r, g, b] vector | 0..1 | `UiText.color`, `:set_color(value)` |
+| `ui_text` (Text) | `rich_text` (Rich Text) | Boolean | — | `UiText.rich_text`, `:set_rich_text(value)` |
 | `ui_text` (Text) | `text` (Text) | text | — | `UiText.text`, `:set_text(value)` |
+| `camera` (Camera) | `enabled` (Enabled) | Boolean | — | `Camera.enabled`, `:set_enabled(value)` |
+| `camera` (Camera) | `priority` (Priority) | whole number | — | `Camera.priority`, `:set_priority(value)` |
+| `camera` (Camera) | `view.vertical_fov_degrees` (Field of View) | number | 10..120 | `Camera.fov`, `:set_fov(value)` |
+| `camera` (Camera) | `view.clip.near` (Near Clip) | number | 0.01..1000 | `Camera.near_clip`, `:set_near_clip(value)` |
+| `camera` (Camera) | `view.clip.far` (Far Clip) | number | 0.1..1000000 | `Camera.far_clip`, `:set_far_clip(value)` |
+| `camera` (Camera) | `view.vertical_size` (Orthographic Size) | number | 0.01..10000 | `Camera.orthographic_size`, `:set_orthographic_size(value)` |
+| `camera` (Camera) | `view.path.position` (Path Position) | number | -1000000..1000000 | `Camera.path_position`, `:set_path_position(value)` |
+| `sprite_renderer` (Sprite Renderer) | `frame` (Frame) | whole number | — | `SpriteRenderer.frame`, `:set_frame(value)` |
+| `trail_renderer` (Trail Renderer) | `emitting` (Emitting) | Boolean | — | `TrailRenderer.emitting`, `:set_emitting(value)` |
+| `ui_button` (Button) | `interactable` (Interactable) | Boolean | — | `UiButton.interactable`, `:set_interactable(value)` |
+| `ui_slider` (Slider) | `interactable` (Interactable) | Boolean | — | `UiSlider.interactable`, `:set_interactable(value)` |
+| `ui_slider` (Slider) | `value` (Value) | number | — | `UiSlider.value`, `:set_value(value)` |
+| `ui_toggle` (Toggle) | `interactable` (Interactable) | Boolean | — | `UiToggle.interactable`, `:set_interactable(value)` |
+| `ui_toggle` (Toggle) | `is_on` (Is On) | Boolean | — | `UiToggle.is_on`, `:set_on(value)` |
+| `ui_input_field` (Input Field) | `interactable` (Interactable) | Boolean | — | `UiInputField.interactable`, `:set_interactable(value)` |
+| `ui_input_field` (Input Field) | `text` (Text) | text | — | `UiInputField.text`, `:set_text(value)` |
+| `ui_dropdown` (Dropdown) | `interactable` (Interactable) | Boolean | — | `UiDropdown.interactable`, `:set_interactable(value)` |
+| `ui_rect` (Rect Transform) | `clip_children` (Clip Children) | Boolean | — | `UiRect.clip_children`, `:set_clip_children(value)` |
+| `ui_rect` (Rect Transform) | `opacity` (Opacity) | number | 0..1 | `UiRect.opacity`, `:set_opacity(value)` |
+| `ui_rect` (Rect Transform) | `position.x` (Position X) | number | -1000000..1000000 | `UiRect.x`, `:set_x(value)` |
+| `ui_rect` (Rect Transform) | `position.y` (Position Y) | number | -1000000..1000000 | `UiRect.y`, `:set_y(value)` |
+| `ui_rect` (Rect Transform) | `size.x` (Width) | number | -1000000..1000000 | `UiRect.width`, `:set_width(value)` |
+| `ui_rect` (Rect Transform) | `size.y` (Height) | number | -1000000..1000000 | `UiRect.height`, `:set_height(value)` |
+| `nav_agent` (Nav Agent) | `speed` (Speed) | number | 0..1000 | `NavAgent.speed`, `:set_speed(value)` |
+| `nav_area` (Navigation Area) | `blocked` (Blocked) | Boolean | — | `NavArea.blocked`, `:set_blocked(value)` |
+| `nav_area` (Navigation Area) | `cost` (Cost) | number | 0.1..100 | `NavArea.cost`, `:set_cost(value)` |
+| `nav_area` (Navigation Area) | `enabled` (Enabled) | Boolean | — | `NavArea.enabled`, `:set_enabled(value)` |
+| `nav_obstacle` (Navigation Obstacle) | `enabled` (Enabled) | Boolean | — | `NavObstacle.enabled`, `:set_enabled(value)` |
+| `timeline` (Timeline) | `speed` (Speed) | number | 0..100 | `Timeline.speed`, `:set_speed(value)` |
+| `animation_player` (Animation Player) | `speed` (Speed) | number | 0..100 | `AnimationPlayer.speed`, `:set_speed(value)` |
+| `animator` (Animator) | `enabled` (Enabled) | Boolean | — | `Animator.enabled`, `.enabled = value` |
+| `two_bone_ik` (Two Bone IK) | `weight` (Weight) | number | 0..1 | `TwoBoneIk.weight`, `.weight = value` |
+| `look_at` (Look At) | `weight` (Weight) | number | 0..1 | `LookAt.weight`, `.weight = value` |
 
 ## Actions
 
@@ -130,9 +172,14 @@ Each action is `{ "do", ... }`.
 | `do: repeat` | Runs the actions a number of times. Index counts from 1. | `times`: Number of times. A fraction is rounded down; 0 or less runs nothing.<br>`actions`: Actions to repeat. | `{ "do": "repeat", "times": 3, "actions": [{ "do": "log", "message": { "get": "index" } }] }` |
 | `do: while` | Runs the actions again and again while the condition holds. | `condition`: Checked before each run.<br>`actions`: Actions to repeat. | `{ "do": "while", "condition": { "left": { "var": "count" }, "op": "<", "right": 3 }, "actions": [{ "do": "add", "var": "count", "value": 1 }] }` |
 | `do: run_function` | Runs one of this file's functions, then goes on when it ends. | `function`: Name of a function in `functions`.<br>`inputs` (optional): One `{ "name", "value" }` per input of the function, each value of the input's type. | `{ "do": "run_function", "function": "show_presses", "inputs": [{ "name": "count", "value": 3 }] }` |
+| `do: call_script_function` | Calls a function a Lua script on the target offers in its `functions` table, then goes on. | `target` (optional): `"self"` (default), `"other"` in trigger and collision events, `"$current"` in a tag loop, or an object variable.<br>`function`: Name of the function, 1 to 128 bytes, exact and case-sensitive.<br>`args` (optional): List of at most 8 values: numbers, Booleans, text, vectors or object variables. The function receives them after `properties` and `host`.<br>`result` (optional): Variable to keep the function's first result in: a number, Boolean, text, vector or object variable. | `{ "do": "call_script_function", "target": "door", "function": "take_damage", "args": [10], "result": "count" }` |
 
 `for_each_tagged` takes one snapshot of matching objects when the loop begins. Its body runs in scene order and skips an empty result. Use `"$current"` as a `target` within that body. A nested loop uses its own Current Object until it ends. Waits pause the event's sequence and keep the original membership. Actions targeting a removed Current Object are skipped.
 
 `repeat` and `while` share one limit: their actions run at most 10000 times in all each time an event runs, in one tick. At the limit the loop stops, the event goes on after it, and the Console shows one warning for that loop, such as `On Update › While (events[0].actions[1]): stopped after 10000 loop steps in one tick`. A `wait` inside starts the count again. Loops can be inside one another at most 8 deep; a file with more is refused with the path to the ninth.
 
 The generated Lua starts with a `-- Generated from` comment and marks each action with `-- events[E].actions[N]`, so a Console error line can be traced back to the file.
+
+`call_script_function` calls a function another script offers, as `Script:call` does in Lua. Only Lua scripts offer functions: `return { functions = { take_damage = function(properties, host, amount) ... end } }`. On an object with several scripts, the first enabled one that offers the function runs, in component order. The function runs at once, as its own script, and its changes stay in the tick; the call goes nowhere over the network. When the call cannot be made, the Console shows one warning for that action and script, such as `On Click › Call Script Function (events[0].actions[0]): no script on "Door" offers a function "take_damage"`, and the event goes on with the next action. That covers an unset or destroyed target, a missing or disabled script, a missing function, an error in the function, an argument that is not finite or is text over 4096 bytes, and calls more than 8 deep. An instruction, time or memory limit still stops the game. The function cannot wait: `host.wait` in it is such an error, but it can start a coroutine. An object the function destroys is gone from the next tick.
+
+`result` keeps only what the variable holds exactly: a number, Boolean, text, a table of exactly three numbers for a vector, or an object. No result clears an object variable. Anything else warns once and leaves the variable as it was.
