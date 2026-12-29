@@ -66,6 +66,9 @@ fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, String> {
     }
     Ok(Some(bytes))
 }
+/// How long one use of the recovery folder waits for another.
+const DIRECTORY_WAIT: Duration = Duration::from_secs(1);
+
 struct Lock(File);
 impl Lock {
     fn acquire(path: &Path) -> Result<Self, String> {
@@ -522,7 +525,19 @@ impl Store {
         })
     }
     fn directory_lock(&self) -> Result<Lock, String> {
-        Lock::acquire(&self.root.join(".allocation.lock"))
+        // Each open scene has a record of its own, so several workers of one
+        // window use the folder at once. Each holds it for a few files only.
+        let path = self.root.join(".allocation.lock");
+        let until = Instant::now() + DIRECTORY_WAIT;
+        loop {
+            if let Some(lock) = Lock::try_acquire(&path)? {
+                return Ok(lock);
+            }
+            if Instant::now() >= until {
+                return Lock::acquire(&path);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
     fn directories(&self) -> Result<Vec<PathBuf>, String> {
         let mut paths = Vec::new();

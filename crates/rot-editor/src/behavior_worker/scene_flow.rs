@@ -21,6 +21,8 @@ pub(crate) struct PlayScenes {
     pub observation: Arc<crate::scene_editor::project_startup::Observation>,
     pub initial_file: String,
     pub initial_scene: Arc<ComponentScene>,
+    /// The scenes open beside it, which every start of it loads.
+    pub open_parts: Vec<crate::behavior_ui::OpenPart>,
     /// The project's Input Actions, given to every scene Play loads.
     pub actions: Arc<rot_scene::input::ActionMap>,
     pub assets: Option<rot_assets::PlayAssetSnapshot>,
@@ -45,6 +47,7 @@ impl PlayScenes {
         let target = saved.and_then(|target| {
             crate::behavior_ui::prepare_start_target(
                 target.session.scene(),
+                &[],
                 &self.actions,
                 self.assets.as_ref().map(AsRef::as_ref),
             )
@@ -64,7 +67,9 @@ impl PlayScenes {
 
     fn prepare(&self, file: &str) -> Result<(StartTarget, ProjectSources), String> {
         let saved;
+        let mut open: &[_] = &[];
         let scene = if file == self.initial_file {
+            open = &self.open_parts;
             self.initial_scene.as_ref()
         } else {
             saved = self.project.load_play_scene(file)?;
@@ -79,6 +84,7 @@ impl PlayScenes {
         };
         crate::behavior_ui::prepare_start_target(
             scene,
+            open,
             &self.actions,
             self.assets.as_ref().map(AsRef::as_ref),
         )

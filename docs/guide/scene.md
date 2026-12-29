@@ -942,6 +942,97 @@ with its own `object_id`; a `removed_object` has the root's `object_id` and
 a `removed_id`. `scene_prefab` takes both with `revert`, and with `apply`
 and a `prefab_id`.
 
+## Open several scenes together
+
+Choose **File → Open Scene Beside…**, pick a scene of the project and choose
+**Open Beside**. The scene you were editing stays the active one, at the top
+of the Hierarchy. The other scene is listed below it under its file name and
+drawn in the Scene view where its file places it. Use the arrow to fold it
+away and the **×** to close it. Up to eight scenes can be open together, and
+each only once.
+
+Only the active scene's lights, sky, fog, post-processing and other scene
+settings are used; the line above the other scenes names it. The other
+scenes are drawn without their own lights, reflection and light probes,
+baked light, cameras and particles.
+
+### Edit each open scene in turn
+
+One scene is active: the Inspector, new objects, Play and AI apps all work
+with it. Click an object of another scene, in the Hierarchy or the Scene
+view, to make its scene active and select the object. Click a scene's name to
+make it active with the selection it had. The Scene camera stays where it is.
+A box selection takes objects of the active scene only.
+
+Each scene keeps its own selection, folds, search, Undo History and unsaved
+mark (**\***). Finish or cancel a drag, a rename, a dialog or Play before you
+change scenes. A value being typed is applied to its own scene first.
+
+**Save** writes the active scene. **File → Save All Scenes** writes every
+unsaved one to its own file. When one cannot be written, the others still
+are, and the message names the scene that stays unsaved. Closing a scene, the
+project or the editor, opening another scene and building ask once and name
+every unsaved scene. After a crash, Recovery lists each unsaved scene by
+itself. **Save Scene As** replaces only the active scene.
+
+### Move objects to another open scene
+
+Drag an object of the active scene onto another scene's name in the
+Hierarchy, or choose **Move to Scene** in its menu. The selected objects move
+with everything under them, stay in the same place in the world and are at
+the top of the other scene. Prefab instances stay linked and keep their
+changes. An object keeps its ID unless the other scene has that ID already.
+
+One scene cannot refer to objects of another. If something that moves names
+something that stays, or the other way round, the editor lists each such
+reference first. **Move and Empty** moves the objects and empties what is
+listed; **Cancel** changes nothing. A child of a prefab instance moves only
+with the whole instance.
+
+The move is one step in the Undo History of both scenes. Undo in either
+scene puts both back. If one of the two was changed after the move, Undo
+changes nothing and asks you to undo those later changes first. If you close
+the other scene without saving it, Undo brings the objects back here. If it
+was saved, move the objects back by hand. Save both scenes after a move: the
+Console names a scene that still has moved objects to save. **Undo** by an AI
+app does not take back a move.
+
+An AI app always works with the active scene. When you change scenes, it has
+to read the open scene again before its next edit, as with Prefab Mode.
+
+### Play with several scenes open
+
+**Play** runs the active scene and adds every other open scene when it
+starts, unsaved changes included. Each is added as `host.load_additive`
+would add it: its objects come under one new object named after the file, at
+their own places, and the active scene keeps its own sky, camera, gravity and
+input. The scenes' own lights and cameras are part of the game, so Play can
+be brighter than the Scene view. A Script that loads one of these scenes
+itself adds a second copy: close the scene beside, or leave the loading to
+the editor while you test.
+
+A scene that has an Application script or Net Sync cannot be added this way.
+It is marked with **!** in the Hierarchy, and Play does not start until you
+close it or make it the active scene.
+
+Only the editor's own Play adds the open scenes. **Build Game**, Play
+Checks (also while one is recorded) and the extra players of **Players** use
+the active scene's saved file and the scenes its Scripts load. In a game, a
+Script has to load the others.
+
+### Which scenes come back
+
+The editor remembers which scenes were open together. They come back when
+you next open one of them, until you open a scene that was not among them.
+The list is kept with the window's settings, never in a scene file.
+
+When another program changes the file of a scene listed below the active
+one, the editor reads it again within a second or two, and its Undo History
+starts again. A scene with unsaved changes is never replaced: it is marked
+with **!**, and Save refuses to write over the newer file. A scene whose file
+is gone or cannot be read keeps showing its last version and is marked the
+same way.
+
 ## Load another scene beside this one
 
 A level can be split into scenes: a hub that loads a room when the player

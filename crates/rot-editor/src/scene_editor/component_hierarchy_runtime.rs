@@ -816,4 +816,4 @@ impl ComponentWorkspace {
 
 #[cfg(test)]
 #[path = "component_hierarchy_runtime_tests.rs"]
-mod tests;
+pub(in crate::scene_editor) mod tests;

@@ -119,12 +119,23 @@ pub(super) fn resolved(
     resolve(scene, assets, verify, prefabs, None)
 }
 
+#[cfg(test)]
 pub(crate) fn resolved_for_play(
     scene: &ComponentScene,
     assets: Option<&AssetStore>,
 ) -> Result<(Option<ComponentScene>, ProjectSources), String> {
+    resolved_with_open_scenes(scene, &[], assets)
+}
+
+/// The same with the scenes open beside `scene`: the start of the run adds
+/// each as it is in the editor, unsaved changes included.
+pub(crate) fn resolved_with_open_scenes(
+    scene: &ComponentScene,
+    open: &[crate::behavior_ui::OpenPart],
+    assets: Option<&AssetStore>,
+) -> Result<(Option<ComponentScene>, ProjectSources), String> {
     let mut provenance = BTreeMap::new();
-    let prefabs = ScriptPrefabs::capture(scene, assets)?;
+    let prefabs = ScriptPrefabs::capture_with_open_scenes(scene, open, assets)?;
     prefabs.verify()?;
     let scene = resolve(scene, assets, true, &prefabs, Some(&mut provenance))?;
     Ok((scene, provenance))
@@ -139,7 +150,11 @@ fn resolve(
 ) -> Result<Option<ComponentScene>, String> {
     let ids = scene.script_asset_ids();
     let Some(store) = assets else {
-        return if ids.is_empty() {
+        return if ids.is_empty() && !prefabs.is_empty() && prefabs.scripts().next().is_none() {
+            let mut resolved = scene.clone();
+            prefabs.bake(&mut resolved, &BTreeMap::new())?;
+            Ok(Some(resolved))
+        } else if ids.is_empty() && prefabs.is_empty() {
             Ok(None)
         } else {
             Err("Lua sources need a ready Assets catalog.".to_owned())

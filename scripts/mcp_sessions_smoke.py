@@ -1331,7 +1331,7 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
         wait_until(lambda: (node := agent_composer(editor)) and node[3][2] - node[3][0] > 950)
 
     def switch_scene(filename):
-        menu(editor, "File", "Open Scene")
+        menu(editor, "File", "Open Scene…")
         editor.wait_for("Project Scenes")
         label = wait_until(lambda: next((label for label in editor.labels()
                                         if label.startswith(filename)), None))
@@ -2019,7 +2019,7 @@ def show_scene_agent(editor, filename):
 
 
 def open_scene_in_agent(editor, filename):
-    menu(editor, "File", "Open Scene")
+    menu(editor, "File", "Open Scene…")
     editor.wait_for("Project Scenes")
     row = wait_until(lambda: next(
         (label for label in editor.labels() if label.startswith(filename)), None))

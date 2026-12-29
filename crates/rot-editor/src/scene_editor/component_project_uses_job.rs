@@ -3,6 +3,7 @@
 use super::{scan, ComponentWorkspace, ProjectUses, Query};
 use crate::bridge::RequestLease;
 use crate::scene_editor::{project_scenes::Job, project_startup::ProjectDirectory};
+use crate::strings::Text;
 use eframe::egui;
 use serde_json::Value;
 use std::{cell::OnceCell, path::PathBuf, sync::atomic::Ordering};
@@ -198,6 +199,7 @@ impl ComponentWorkspace {
         let mut instances = self.prefab_instances_query(&id, None);
         let select_all = window && !scope.prefab && instances.is_some();
         let path = self.path.clone();
+        let others = self.other_unsaved_scenes();
         let project = scope.project.clone();
         let (query_id, query_source) = (id.clone(), source.clone());
         let job = Job::start(ctx, move |cancel| {
@@ -229,6 +231,14 @@ impl ComponentWorkspace {
             }
             let mut found = scan::find_in(&project, active, &query, instances.as_ref(), &stopped);
             found.open_scene = open;
+            // The search reads saved files. What another open scene changed
+            // since is only here.
+            for (file, scene) in others {
+                let value = serde_json::to_value(scene.as_ref()).map_err(|e| e.to_string())?;
+                if scan::count(&value, &query) > 0 {
+                    found.gap(file, Text::OpenScenesUnsavedUse.plain());
+                }
+            }
             Ok(found)
         });
         Search {

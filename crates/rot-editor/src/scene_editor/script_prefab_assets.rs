@@ -24,6 +24,9 @@ pub(super) struct ScriptPrefabs {
     inner: BTreeMap<String, PrefabFile>,
     /// Scene parts by file name: the content hash and the saved scene.
     scenes: BTreeMap<String, (String, ComponentScene)>,
+    /// The scenes open beside this one, by file name, as the editor shows
+    /// them. The start of Play adds them.
+    open: BTreeMap<String, ComponentScene>,
     /// Inner prefabs that are missing; their saved objects stay.
     warnings: Vec<String>,
     /// Animation Clips the scene, its prefabs and its parts play, by asset
@@ -44,22 +47,31 @@ impl ScriptPrefabs {
         scene: &ComponentScene,
         assets: Option<&AssetStore>,
     ) -> Result<Self, String> {
-        Self::capture_with(scene, assets, false)
+        Self::capture_with(scene, &[], assets, false)
+    }
+
+    pub(super) fn capture_with_open_scenes(
+        scene: &ComponentScene,
+        open: &[crate::behavior_ui::OpenPart],
+        assets: Option<&AssetStore>,
+    ) -> Result<Self, String> {
+        Self::capture_with(scene, open, assets, false)
     }
 
     pub(super) fn capture_for_scene_load(
         scene: &ComponentScene,
         assets: Option<&AssetStore>,
     ) -> Result<Self, String> {
-        Self::capture_with(scene, assets, true)
+        Self::capture_with(scene, &[], assets, true)
     }
 
     fn capture_with(
         scene: &ComponentScene,
+        open: &[crate::behavior_ui::OpenPart],
         assets: Option<&AssetStore>,
         read_only: bool,
     ) -> Result<Self, String> {
-        Self::capture_prefabs(scene, assets, read_only)
+        Self::capture_prefabs(scene, open, assets, read_only)
             .map(|prefabs| prefabs.with_clips(scene, assets))
     }
 
@@ -74,7 +86,8 @@ impl ScriptPrefabs {
         let mut physics: BTreeSet<String> = BTreeSet::new();
         let scenes = std::iter::once(scene)
             .chain(self.sources.values().map(|(_, source)| source.scene()))
-            .chain(self.scenes.values().map(|(_, part)| part));
+            .chain(self.scenes.values().map(|(_, part)| part))
+            .chain(self.open.values());
         for document in scenes {
             ids.extend(clip_ids(&document.objects).into_iter().map(str::to_owned));
             sequences.extend(
@@ -121,26 +134,51 @@ impl ScriptPrefabs {
 
     fn capture_prefabs(
         scene: &ComponentScene,
+        open: &[crate::behavior_ui::OpenPart],
         assets: Option<&AssetStore>,
         read_only: bool,
     ) -> Result<Self, String> {
-        if references(scene, |_| None).is_empty() {
-            return Ok(Self::default());
+        let open: BTreeMap<String, ComponentScene> = open
+            .iter()
+            .map(|part| (part.file.clone(), part.scene.as_ref().clone()))
+            .collect();
+        if std::iter::once(scene)
+            .chain(open.values())
+            .all(|scene| references(scene, |_| None).is_empty())
+        {
+            return Ok(Self {
+                open,
+                ..Self::default()
+            });
         }
         let store = assets.ok_or("Prefab and scene references need the project Assets.")?;
         let mut declarations = Declarations::new(store);
         let top = declarations.references(scene);
-        if top.is_empty() {
-            return Ok(Self::default());
+        let beside: BTreeMap<&String, Refs> = open
+            .iter()
+            .map(|(file, part)| (file, declarations.references(part)))
+            .collect();
+        if top.is_empty() && beside.values().all(Refs::is_empty) {
+            return Ok(Self {
+                open,
+                ..Self::default()
+            });
         }
         let mut pending = top.prefabs.clone();
         let mut pending_scenes = top.scenes.clone();
+        for found in beside.values() {
+            pending.extend(found.prefabs.iter().cloned());
+            pending_scenes.extend(found.scenes.iter().cloned());
+        }
         let mut files: Option<BTreeMap<String, PrefabFile>> = None;
         let mut library = PrefabLibrary::default();
         let mut sources = BTreeMap::new();
         let mut inner = BTreeMap::new();
         let mut scenes = BTreeMap::new();
-        let mut links = BTreeMap::new();
+        let mut links: BTreeMap<String, (String, BTreeSet<String>)> = beside
+            .into_iter()
+            .map(|(file, found)| (file.clone(), (open[file].id.clone(), found.scenes)))
+            .collect();
         let mut warnings = Vec::new();
         let mut project = None;
         loop {
@@ -181,7 +219,8 @@ impl ScriptPrefabs {
                 }
                 sources.insert(id, (file.clone(), resolved.source));
             } else if let Some(file) = pending_scenes.pop_first() {
-                if scenes.contains_key(&file) {
+                // An open scene a script names too is loaded as it is shown.
+                if scenes.contains_key(&file) || open.contains_key(&file) {
                     continue;
                 }
                 if project.is_none() {
@@ -202,6 +241,11 @@ impl ScriptPrefabs {
         }
         rot_scene::component_scene::check_scene_part_chains((&scene.id, &top.scenes), &links)
             .map_err(|error| error.to_string())?;
+        for file in open.keys() {
+            let (id, named) = &links[file];
+            rot_scene::component_scene::check_scene_part_chains((id, named), &links)
+                .map_err(|error| error.to_string())?;
+        }
         for (file, (_, part)) in &scenes {
             // Refuse what a part cannot hold before Play or a build starts.
             rot_scene::component_scene::scene_part_document(file, part.clone())
@@ -213,6 +257,7 @@ impl ScriptPrefabs {
             sources,
             inner,
             scenes,
+            open,
             warnings,
             clips: BTreeMap::new(),
             sequences: BTreeMap::new(),
@@ -223,6 +268,7 @@ impl ScriptPrefabs {
     pub(super) fn is_empty(&self) -> bool {
         self.sources.is_empty()
             && self.scenes.is_empty()
+            && self.open.is_empty()
             && self.clips.is_empty()
             && self.sequences.is_empty()
             && self.physics_materials.is_empty()
@@ -323,6 +369,7 @@ impl ScriptPrefabs {
             .values()
             .map(|(_, source)| source.scene())
             .chain(self.scenes.values().map(|(_, scene)| scene))
+            .chain(self.open.values())
             .flat_map(ComponentScene::script_asset_ids)
     }
 
@@ -372,7 +419,8 @@ impl ScriptPrefabs {
             let prefab = RuntimePrefab::new(id, document).map_err(|error| error.to_string())?;
             scene.runtime_prefabs.insert(id.clone(), prefab);
         }
-        for (file, (_, part)) in &self.scenes {
+        let parts = self.scenes.iter().map(|(file, (_, part))| (file, part));
+        for (file, part) in parts.chain(&self.open) {
             let mut document = rot_scene::component_scene::scene_part_document(file, part.clone())
                 .map_err(|error| error.to_string())?;
             bake_files(&mut document, file)?;
@@ -380,6 +428,8 @@ impl ScriptPrefabs {
             let prefab = RuntimePrefab::new(&key, document).map_err(|error| error.to_string())?;
             scene.runtime_prefabs.insert(key, prefab);
         }
+        let key = |file: &String| rot_scene::component_scene::scene_part_key(file);
+        scene.open_parts = self.open.keys().map(key).collect();
         Ok(())
     }
 }

@@ -16,12 +16,26 @@ fn wait(
 ) {
     let deadline = Instant::now() + Duration::from_secs(60);
     while !done(editor) {
-        assert!(Instant::now() < deadline, "{what}");
+        assert!(Instant::now() < deadline, "{what}: {}", state_of(editor));
         editor.asset_import_frame(ctx, false);
         editor.poll_assets(ctx);
         editor.update_terrain_shape(ctx);
         std::thread::sleep(Duration::from_millis(2));
     }
+}
+
+/// Where the window and the asset worker are, for a wait that ran out.
+fn state_of(editor: &ComponentWorkspace) -> String {
+    let window = editor.terrain_shape.open.as_ref().map(|open| {
+        let made = open.made.as_ref().map(|(_, made)| made.is_ok());
+        (open.applying, open.read.is_some(), made, open.error.clone())
+    });
+    format!(
+        "window (applying, read, made, error) {window:?}, asset worker {}, {:?}, {:?}",
+        editor.terrain_worker_busy(),
+        editor.asset_import_error,
+        editor.error
+    )
 }
 
 fn settings(editor: &mut ComponentWorkspace) -> &mut Settings {
@@ -59,6 +73,21 @@ fn write(editor: &mut ComponentWorkspace, ctx: &egui::Context, asset: &str) {
     wait(editor, ctx, "Apply never landed", |editor| {
         editor.terrain_shape.open.is_none() && imported(editor, asset)
     });
+}
+
+/// Undo or Redo. While the project is being read again they are refused with
+/// a message and change nothing, so the step is asked for again.
+fn step(editor: &mut ComponentWorkspace, action: Action) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        editor.command(action);
+        match &editor.error {
+            Some(error) if error.contains("catalog Busy") && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            error => return assert_eq!(*error, None),
+        }
+    }
 }
 
 fn imported(editor: &ComponentWorkspace, asset: &str) -> bool {
@@ -172,10 +201,10 @@ fn apply_is_one_undo_step_and_undo_and_redo_give_the_bytes_back() {
     assert!(painted.weights.is_some());
 
     for bytes in [&worn, &hills, &flat] {
-        editor.command(Action::Undo);
+        step(&mut editor, Action::Undo);
         assert_eq!(&std::fs::read(&file).unwrap(), bytes);
     }
-    editor.command(Action::Redo);
+    step(&mut editor, Action::Redo);
     assert_eq!(std::fs::read(&file).unwrap(), hills);
 }
 
@@ -475,4 +504,28 @@ fn play_puts_the_window_away_and_a_renamed_file_keeps_it() {
     assert!(editor.terrain_shape.open.is_none(), "not during Play");
     play(&mut editor, false);
     assert_eq!(std::fs::read(assets.join("Moor.terrain")).unwrap(), written);
+}
+
+/// The written file's snapshot can come before the asset worker's answer.
+#[test]
+fn the_imported_mesh_is_shown_when_its_snapshot_comes_before_the_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let (mut editor, asset) = opened(dir.path(), &ctx);
+    let old = editor.imported_mesh(&asset).unwrap();
+    apply(&mut editor, &ctx);
+    assert!(editor.terrain_shape.applying());
+    // Only snapshots are taken in, never the answer.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while Arc::ptr_eq(&old, &editor.imported_mesh(&asset).unwrap()) {
+        assert!(Instant::now() < deadline, "the written file never came");
+        editor.poll_assets(&ctx);
+        editor.update_terrain_shape(&ctx);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(!imported(&editor, &asset), "the preview stays until then");
+    wait(&mut editor, &ctx, "Apply never landed", |editor| {
+        editor.terrain_shape.open.is_none()
+    });
+    assert!(imported(&editor, &asset));
 }

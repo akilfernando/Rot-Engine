@@ -368,3 +368,63 @@ fn a_clean_scene_without_drafts_retires_the_window_slot() {
     host.editor.recovery.wait_idle();
     assert_eq!(slots(&fixture), 0);
 }
+
+// Unique risk: with several scenes open, a crash must bring back each unsaved
+// scene, and saving or closing one must retire its record alone.
+#[test]
+fn every_unsaved_open_scene_has_a_record_of_its_own() {
+    let fixture = Fixture::new();
+    let ctx = egui::Context::default();
+    let park = fixture.project.join("Park.scene.json");
+    fs::copy(&fixture.scene, &park).unwrap();
+    let mut host = fixture.window(&fixture.scene);
+    workspace(&mut host)
+        .open_beside(park.clone(), ComponentSession::open(&park).unwrap())
+        .unwrap();
+    let mut now = Instant::now();
+    let mut settle = |host: &mut Host| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        for _ in 0..4 {
+            now += Duration::from_secs(60);
+            host.editor.follow_open_scenes(&ctx, now);
+            host.editor.other_recovery.wait_idle_for_test(&ctx);
+            assert!(Instant::now() < deadline);
+        }
+    };
+    settle(&mut host);
+    assert_eq!(slots(&fixture), 0, "a saved scene needs no record");
+
+    commit_and_checkpoint(&mut host, &ctx, "Workshop before the crash");
+    // The commit went past the editor: its Inspector still shows the old name.
+    workspace(&mut host).refresh();
+    let number = workspace(&mut host).open_scenes.number_of(&park).unwrap();
+    workspace(&mut host).activate_scene(number, None).unwrap();
+    settle(&mut host);
+    assert_eq!(slots(&fixture), 1, "the record went with its scene");
+    commit_and_checkpoint(&mut host, &ctx, "Park before the crash");
+    settle(&mut host);
+    assert_eq!(slots(&fixture), 2);
+
+    // Saving one scene retires its record; the other keeps its own.
+    assert!(workspace(&mut host).save());
+    let component = workspace(&mut host);
+    let (revision, saved, dirty, drafts) = component.recovery_status(&ctx);
+    host.editor
+        .recovery
+        .observe_component(revision, saved, dirty, drafts, Instant::now());
+    host.editor.recovery.wait_idle();
+    settle(&mut host);
+    assert_eq!(slots(&fixture), 1);
+    host.editor.other_recovery.disconnect_for_test();
+    crash(host);
+    let candidates = fixture.store.scan().unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].origin.as_ref(), Some(&fixture.scene));
+    let sibling = fixture.project.join("Workshop Recovered.scene.json");
+    let mut second = fixture.window(&fixture.scene);
+    restore(&mut second, &ctx, &candidates[0].id.clone(), &sibling);
+    assert_eq!(
+        workspace(&mut second).session.scene().objects[0].name,
+        "Workshop before the crash"
+    );
+}

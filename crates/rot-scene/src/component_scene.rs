@@ -27,10 +27,11 @@ use crate::{
 #[path = "component_session.rs"]
 mod session;
 pub use session::{
-    CommittedAiEdit, ComponentSession, DuplicatedObjects, HistoryAction, HistoryOrigin, ObjectClip,
-    PrefabApplyLevel, PrefabChange, PrefabDrop, PrefabDropChange, PrefabFileEdit, ProjectFileEdit,
+    plan_scene_move, step_scene_move, CommittedAiEdit, ComponentSession, Crossing,
+    DuplicatedObjects, HistoryAction, HistoryOrigin, MoveStep, ObjectClip, PrefabApplyLevel,
+    PrefabChange, PrefabDrop, PrefabDropChange, PrefabFileEdit, ProjectFileEdit,
     ProjectMaterialEdit, ProjectPlayerEdit, ProjectStringsEdit, SavedComponentPin,
-    SavedComponentScene,
+    SavedComponentScene, SceneMove,
 };
 #[cfg(unix)]
 pub use session::{ComponentSave, PreparedComponentSave};
@@ -43,8 +44,11 @@ pub use prefab::{
 #[path = "component_prefab_nesting.rs"]
 mod prefab_nesting;
 pub use prefab_nesting::{PrefabLibrary, ResolvedPrefab, MAX_PREFAB_NESTING};
+#[path = "component_beside.rs"]
+mod beside;
 #[path = "component_prefab_variant.rs"]
 mod prefab_variant;
+pub use beside::SceneBeside;
 #[path = "component_references.rs"]
 mod references;
 #[path = "component_scene_part.rs"]
@@ -65,6 +69,10 @@ pub struct ComponentScene {
     /// Prefab hierarchies baked by the project snapshot for runtime spawning.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub runtime_prefabs: BTreeMap<String, RuntimePrefab>,
+    /// The scenes the editor's Play starts beside this one, by their
+    /// `runtime_prefabs` keys. Never in a file.
+    #[serde(skip)]
+    pub open_parts: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub materials: BTreeMap<String, OpaqueMaterial>,
     #[serde(default, skip_serializing_if = "DisplayProfile::is_legacy")]
@@ -1732,6 +1740,7 @@ impl ComponentScene {
             objects,
             prefabs: BTreeMap::new(),
             runtime_prefabs: BTreeMap::new(),
+            open_parts: Vec::new(),
             materials: scene.materials.clone(),
             display: scene.display,
             background: None,
@@ -5178,6 +5187,7 @@ mod tests {
             objects: vec![cube, object("root".into(), None, true)],
             prefabs: BTreeMap::new(),
             runtime_prefabs: BTreeMap::new(),
+            open_parts: Vec::new(),
             materials: BTreeMap::new(),
             display: DisplayProfile::default(),
             background: None,
@@ -5257,6 +5267,7 @@ mod tests {
             objects,
             prefabs: BTreeMap::new(),
             runtime_prefabs: BTreeMap::new(),
+            open_parts: Vec::new(),
             materials: BTreeMap::new(),
             display: DisplayProfile::default(),
             background: None,
