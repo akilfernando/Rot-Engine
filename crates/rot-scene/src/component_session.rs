@@ -749,6 +749,13 @@ impl ComponentSession {
         self.revision
     }
 
+    /// Count on from past `revision`, so that no revision this document or
+    /// the one edited before it had names its state now. The scene, its
+    /// Undo steps and whether it is saved stay.
+    pub fn continue_past(&mut self, revision: u64) {
+        self.revision = self.revision.max(revision).saturating_add(1);
+    }
+
     fn retained_huds(&self) -> impl Iterator<Item = &crate::hud::Hud> {
         self.history_entries()
             .flat_map(|entry| &entry.changes)

@@ -112,6 +112,7 @@ impl ComponentWorkspace {
                 Action::New
                     | Action::Open
                     | Action::OpenBeside
+                    | Action::SaveAllScenes
                     | Action::SaveAs
                     | Action::OpenProject
                     | Action::Play
@@ -276,6 +277,7 @@ impl ComponentWorkspace {
                 .label_edit(revision, Text::SavePrefabStage.plain());
             stage.file = file.clone();
             self.prefab_generation = self.prefab_generation.wrapping_add(1);
+            self.open_scenes.linked_files_changed = true;
             self.prefab_files.insert(file.id.clone(), file);
         }
         self.warn_prefabs(&drops);
@@ -456,6 +458,64 @@ mod tests {
         }
         editor.leave_prefab_stage().unwrap();
         assert_eq!(editor.session.scene(), &host);
+    }
+
+    // Unique risk: Prefab Mode parks the active scene of several. Leaving
+    // must bring back that scene, and saving the prefab must reach the
+    // other scenes' instances without touching their Undo or their files.
+    #[test]
+    fn prefab_mode_opens_on_top_of_the_active_scene_of_several() {
+        let (_folder, mut editor) = project();
+        let place = |editor: &mut ComponentWorkspace| {
+            editor
+                .place_prefab(PREFAB, Some("cottage-1"), Transform::default(), None)
+                .unwrap();
+        };
+        place(&mut editor);
+        assert!(editor.save());
+        let first = editor.path.clone();
+        let second = first.with_file_name("Second.scene.json");
+        fs::copy(&first, &second).unwrap();
+        editor
+            .open_beside(second.clone(), ComponentSession::open(&second).unwrap())
+            .unwrap();
+        let bytes = fs::read(&second).unwrap();
+        let number = editor.open_scenes.number_of(&second).unwrap();
+
+        editor.open_prefab_stage(PREFAB).unwrap();
+        assert!(editor.activate_scene(number, None).is_err());
+        editor.command(Action::OpenBeside);
+        assert!(editor.scene_picker.is_none());
+        assert!(editor
+            .open_beside(second.clone(), ComponentSession::open(&second).unwrap())
+            .is_err());
+        let mut roof = editor.session.scene().objects[1].clone();
+        roof.name = "New roof".into();
+        editor
+            .session
+            .put_object(editor.session.revision(), roof)
+            .unwrap();
+        editor.save_prefab_stage().unwrap();
+        editor.leave_prefab_stage().unwrap();
+        assert_eq!(editor.path, first);
+        assert_eq!(editor.open_scenes.others.len(), 1);
+        let holds_roof = |session: &ComponentSession| {
+            let objects = &session.scene().objects;
+            objects.iter().any(|object| object.name == "New roof")
+        };
+        assert!(holds_roof(&editor.session));
+        editor.look_at_open_scenes(&egui::Context::default());
+        let other = &editor.open_scenes.others[0];
+        assert!(holds_roof(&other.document.session));
+        assert!(!other.is_dirty());
+        assert_eq!(fs::read(&second).unwrap(), bytes);
+
+        // From the other scene the same prefab opens and comes back there.
+        let number = editor.open_scenes.number_of(&second).unwrap();
+        editor.activate_scene(number, None).unwrap();
+        editor.open_prefab_stage(PREFAB).unwrap();
+        editor.leave_prefab_stage().unwrap();
+        assert_eq!(editor.path, second);
     }
 
     #[test]

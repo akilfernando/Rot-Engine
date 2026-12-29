@@ -103,6 +103,12 @@ impl ComponentWorkspace {
                 "Save the open scene before requesting a build.",
             ));
         }
+        if self.any_unsaved_scene() {
+            return Err(error(
+                "scene_unsaved",
+                "Another open scene is unsaved. Ask the creator to choose Save All Scenes.",
+            ));
+        }
         if self.assets_loading() {
             return Err(error(
                 "assets_loading",
@@ -304,7 +310,7 @@ impl ComponentWorkspace {
             || check_trust && !proposal.build.origin.review_origin_valid()
         {
             "The build request's connection or document changed."
-        } else if self.session.is_dirty()
+        } else if self.any_unsaved_scene()
             || proposal.build.scene_revision != self.session.revision()
             || proposal.build.asset_identity != self.assets.as_ref().map(AssetStore::state_identity)
         {

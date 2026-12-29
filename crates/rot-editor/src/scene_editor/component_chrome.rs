@@ -30,6 +30,9 @@ impl ComponentWorkspace {
                     ui.add_enabled_ui(self.prefab_stage.is_none(), |ui| self.open_recent_menu(ui));
                     self.menu_action(ui, Action::Save);
                     self.menu_action(ui, Action::SaveAs);
+                    if !self.open_scenes.is_empty() {
+                        self.menu_action(ui, Action::SaveAllScenes);
+                    }
                     ui.separator();
                     self.menu_action(ui, Action::NewProject);
                     self.menu_action(ui, Action::OpenProject);

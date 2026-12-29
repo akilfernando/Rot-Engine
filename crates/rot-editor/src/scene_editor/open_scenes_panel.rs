@@ -12,6 +12,7 @@ enum Clicked {
     Fold(usize),
     Branch(usize, String),
     Close(usize),
+    Activate(u64, Option<String>),
 }
 
 impl ComponentWorkspace {
@@ -100,7 +101,11 @@ impl ComponentWorkspace {
                 scene.expanded = !scene.expanded;
             }
             Some(Clicked::Branch(index, id)) => self.open_scenes.others[index].toggle(&id),
-            Some(Clicked::Close(index)) => self.close_beside(index),
+            Some(Clicked::Close(index)) => self.ask_to_close_beside(index),
+            Some(Clicked::Activate(number, object)) if !blocked => {
+                self.select_from_panel(ui.ctx(), DeferredSelection::OtherScene(number, object))
+            }
+            Some(Clicked::Activate(..)) => {}
             None => return,
         }
         ui.ctx().request_repaint();
@@ -146,11 +151,14 @@ impl ComponentWorkspace {
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         let mark = if scene.is_dirty() { "*" } else { "" };
-                        ui.add(
-                            egui::Label::new(egui::RichText::new(format!("{file}{mark}")).strong())
-                                .truncate(),
-                        )
-                        .on_hover_text(scene.path.display().to_string());
+                        let text = egui::RichText::new(format!("{file}{mark}")).strong();
+                        if ui
+                            .add(egui::Button::new(text).frame(false).truncate())
+                            .on_hover_text(Text::OpenScenesActivate.plain())
+                            .clicked()
+                        {
+                            clicked = Some(Clicked::Activate(scene.number(), None));
+                        }
                     });
                 });
             });
@@ -185,8 +193,18 @@ impl ComponentWorkspace {
                     icon.center(),
                     egui::Stroke::new(1.2, color),
                 );
-                ui.add(egui::Label::new(egui::RichText::new(&object.name).color(color)).truncate())
-                    .on_hover_text(&object.name);
+                let text = egui::RichText::new(&object.name).color(color);
+                if ui
+                    .add(egui::Button::new(text).frame(false).truncate())
+                    .on_hover_text(format!(
+                        "{}\n{}",
+                        object.name,
+                        Text::OpenScenesActivate.plain()
+                    ))
+                    .clicked()
+                {
+                    clicked = Some(Clicked::Activate(scene.number(), Some(object.id.clone())));
+                }
             });
         });
         clicked

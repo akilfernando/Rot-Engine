@@ -956,14 +956,38 @@ settings are used; the line above the other scenes names it. The other
 scenes are drawn without their own lights, reflection and light probes,
 baked light, cameras and particles.
 
+### Edit each open scene in turn
+
+One scene is active: the Inspector, new objects, Play and AI apps all work
+with it. Click an object of another scene, in the Hierarchy or the Scene
+view, to make its scene active and select the object. Click a scene's name to
+make it active with the selection it had. The Scene camera stays where it is.
+A box selection takes objects of the active scene only.
+
+Each scene keeps its own selection, folds, search, Undo History and unsaved
+mark (**\***). Finish or cancel a drag, a rename, a dialog or Play before you
+change scenes. A value being typed is applied to its own scene first.
+
+**Save** writes the active scene. **File → Save All Scenes** writes every
+unsaved one to its own file. When one cannot be written, the others still
+are, and the message names the scene that stays unsaved. Closing a scene, the
+project or the editor, opening another scene and building ask once and name
+every unsaved scene. After a crash, Recovery lists each unsaved scene by
+itself. **Save Scene As** replaces only the active scene.
+
+An AI app always works with the active scene. When you change scenes, it has
+to read the open scene again before its next edit, as with Prefab Mode.
+
 The editor remembers which scenes were open together. They come back when
 you next open one of them, until you open a scene that was not among them.
 The list is kept with the window's settings, never in a scene file.
 
 When another program changes the file of a scene listed below the active
-one, the editor reads it again within a second or two. A scene whose file is
-gone or cannot be read keeps showing its last version and is marked with
-**!**.
+one, the editor reads it again within a second or two, and its Undo History
+starts again. A scene with unsaved changes is never replaced: it is marked
+with **!**, and Save refuses to write over the newer file. A scene whose file
+is gone or cannot be read keeps showing its last version and is marked the
+same way.
 
 ## Load another scene beside this one
 

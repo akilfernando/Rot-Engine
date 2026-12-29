@@ -4,7 +4,7 @@ use std::fs;
 
 /// A project with `files`, each the demo scene with one more object named
 /// after the file. All of them use the same object IDs.
-pub(super) fn project(files: &[&str]) -> (tempfile::TempDir, ComponentWorkspace) {
+pub(in super::super) fn project(files: &[&str]) -> (tempfile::TempDir, ComponentWorkspace) {
     let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     fs::create_dir_all(&temporary).unwrap();
     let temporary = temporary.canonicalize().unwrap();
@@ -23,7 +23,7 @@ pub(super) fn project(files: &[&str]) -> (tempfile::TempDir, ComponentWorkspace)
     (folder, editor)
 }
 
-pub(super) fn write(path: &Path, name: &str, x: f32) {
+pub(in super::super) fn write(path: &Path, name: &str, x: f32) {
     let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
     scene.id = format!("scene-{name}");
     let mut object = scene.objects[0].clone();
@@ -39,7 +39,7 @@ pub(super) fn write(path: &Path, name: &str, x: f32) {
     scene.save_new(path).unwrap();
 }
 
-pub(super) fn beside(editor: &mut ComponentWorkspace, file: &str) {
+pub(in super::super) fn beside(editor: &mut ComponentWorkspace, file: &str) {
     let path = editor.path.with_file_name(file);
     editor
         .open_beside(path.clone(), ComponentSession::open(path).unwrap())
@@ -47,7 +47,7 @@ pub(super) fn beside(editor: &mut ComponentWorkspace, file: &str) {
 }
 
 /// What the Hierarchy says, read as a screen reader does.
-pub(super) fn hierarchy(editor: &mut ComponentWorkspace) -> Vec<String> {
+pub(in super::super) fn hierarchy(editor: &mut ComponentWorkspace) -> Vec<String> {
     let ctx = egui::Context::default();
     editor_theme::configure(&ctx);
     ctx.enable_accesskit();

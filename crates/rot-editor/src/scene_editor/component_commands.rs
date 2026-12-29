@@ -338,7 +338,7 @@ impl ComponentWorkspace {
         self.open_path = None;
         self.scene_picker = None;
         self.close_to_hub = to_hub;
-        if self.session.is_dirty() {
+        if self.any_unsaved_scene() {
             self.close_pending = true;
         } else {
             self.approve_exit();

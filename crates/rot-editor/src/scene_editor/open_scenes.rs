@@ -45,6 +45,8 @@ pub(super) struct OpenScene {
     /// it again.
     stamp: Option<Option<(u64, Option<SystemTime>)>>,
     drawn: Option<Drawn>,
+    /// It has been the active scene since it was opened.
+    pub(super) visited: bool,
 }
 
 fn next_number() -> u64 {
@@ -85,7 +87,33 @@ impl OpenScene {
             on_disk: OnDisk::Same,
             stamp: None,
             drawn: None,
+            visited: false,
         }
+    }
+
+    pub(super) fn number(&self) -> u64 {
+        self.number
+    }
+
+    /// Another document is in this place now.
+    pub(super) fn renumber(&mut self) {
+        self.number = next_number();
+        self.on_disk = OnDisk::Same;
+        self.stamp = None;
+        self.expanded = true;
+        self.changed();
+    }
+
+    /// Write the scene to its own file. A file something else wrote since
+    /// is not replaced.
+    pub(super) fn save(&mut self) -> Result<(), String> {
+        self.document
+            .session
+            .save_recorded(&self.path)
+            .map_err(|error| error.to_string())?;
+        self.stamp = None;
+        self.on_disk = OnDisk::Same;
+        Ok(())
     }
 
     pub(super) fn file(&self) -> &str {
@@ -246,6 +274,10 @@ pub(super) struct OpenScenes {
     looked: Option<Instant>,
     /// The project's prefabs or materials changed since the others took them.
     pub(super) linked_files_changed: bool,
+    /// An unsaved scene the person asked to close.
+    pub(super) closing: Option<super::open_scenes_switch::Closing>,
+    /// The new file Save Scene As opens in place of the active scene.
+    pub(super) keep_for: Option<String>,
 }
 
 impl OpenScenes {
@@ -253,9 +285,61 @@ impl OpenScenes {
         self.others.is_empty()
     }
 
+    pub(super) fn position(&self, number: u64) -> Option<usize> {
+        self.others.iter().position(|scene| scene.number == number)
+    }
+
+    pub(super) fn number_of(&self, path: &Path) -> Option<u64> {
+        let same = |open: &Path| {
+            open == path
+                || open
+                    .canonicalize()
+                    .is_ok_and(|open| path.canonicalize().is_ok_and(|path| path == open))
+        };
+        self.others
+            .iter()
+            .find(|scene| same(&scene.path))
+            .map(|scene| scene.number)
+    }
+
+    /// The scene and object drawn as `shown`, when another scene's.
+    pub(super) fn object_shown(&self, shown: &str) -> Option<(u64, String)> {
+        self.others.iter().find_map(|scene| {
+            let index = scene.drawn.as_ref()?.beside.index_of(shown)?;
+            let object = scene.document.session.scene().objects.get(index)?;
+            Some((scene.number, object.id.clone()))
+        })
+    }
+
     /// The scene the Scene view's projection was made from.
     pub(super) fn projected<'a>(&'a self, active: &'a ComponentScene) -> &'a ComponentScene {
         self.view.as_deref().unwrap_or(active)
+    }
+
+    /// Add the drawn names of the others' objects that Lock Picking keeps
+    /// from being clicked, on the object or an ancestor.
+    fn lock_objects(&self, locked: &mut BTreeSet<String>) {
+        for scene in &self.others {
+            let flags = &scene.document.scene_view.locked;
+            let Some(drawn) = scene.drawn.as_ref().filter(|_| !flags.is_empty()) else {
+                continue;
+            };
+            let objects = &scene.document.session.scene().objects;
+            // Rows list parents first: a deeper row below a locked one is
+            // under it.
+            let mut under = None;
+            for &(index, depth) in &drawn.rows {
+                if under.is_some_and(|locked| depth <= locked) {
+                    under = None;
+                }
+                if under.is_none() && flags.contains(&objects[index].id) {
+                    under = Some(depth);
+                }
+                if under.is_some() {
+                    locked.extend(drawn.beside.id_of(index).map(str::to_owned));
+                }
+            }
+        }
     }
 
     /// What the Scene view draws: `active` and the others after it.
@@ -312,9 +396,9 @@ impl ComponentWorkspace {
         self.open_scenes.not_drawn = None;
         if let Some(view) = composed {
             let own = active.objects.len();
-            let mut beside = locked.clone();
-            beside.extend(view.objects[own..].iter().map(|object| object.id.clone()));
-            match project(&view, hidden, lights_only, beside, layers) {
+            let mut unpickable = locked.clone();
+            self.open_scenes.lock_objects(&mut unpickable);
+            match project(&view, hidden, lights_only, unpickable, layers) {
                 Ok((mut preview, mut world)) => {
                     // Only a missing parent fails here, and that refused above.
                     let _ = preview.set_ground(&view, &self.meshes);
@@ -349,13 +433,12 @@ impl ComponentWorkspace {
 
     /// Whether `path` is the active scene or one of the others.
     pub(super) fn scene_is_open(&self, path: &Path) -> bool {
-        let same = |open: &Path| {
-            open == path
-                || open
-                    .canonicalize()
-                    .is_ok_and(|open| path.canonicalize().is_ok_and(|path| path == open))
-        };
-        same(&self.path) || self.open_scenes.others.iter().any(|open| same(&open.path))
+        self.path == path
+            || self
+                .path
+                .canonicalize()
+                .is_ok_and(|open| path.canonicalize().is_ok_and(|path| path == open))
+            || self.open_scenes.number_of(path).is_some()
     }
 
     /// Show the opened scene at `path` beside the active one. A scene is
@@ -550,7 +633,7 @@ impl ComponentWorkspace {
         self.look_at_open_files();
     }
 
-    fn look_at_open_files(&mut self) {
+    pub(super) fn look_at_open_files(&mut self) {
         let mut others = std::mem::take(&mut self.open_scenes.others);
         let mut changed = false;
         for scene in &mut others {
@@ -568,4 +651,4 @@ impl ComponentWorkspace {
 
 #[cfg(test)]
 #[path = "open_scenes_tests.rs"]
-mod tests;
+pub(super) mod tests;

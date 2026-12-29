@@ -362,6 +362,8 @@ pub(super) mod lua_completion;
 mod open_scenes;
 #[path = "open_scenes_panel.rs"]
 mod open_scenes_panel;
+#[path = "open_scenes_switch.rs"]
+mod open_scenes_switch;
 #[path = "parked_document.rs"]
 mod parked_document;
 #[path = "prefab_change.rs"]
@@ -474,6 +476,8 @@ enum DeferredSelection {
     },
     Objects(Vec<String>),
     Object(Option<String>),
+    /// Another open scene, by its number, and an object of it.
+    OtherScene(u64, Option<String>),
     Frame(usize),
 }
 
@@ -1101,9 +1105,12 @@ impl ComponentWorkspace {
     pub(super) fn open_in_project(
         path: PathBuf,
         session: ComponentSession,
-        prior: Option<&mut Self>,
+        mut prior: Option<&mut Self>,
     ) -> Self {
-        let mut editor = Self::assemble(path, session, prior);
+        let mut editor = Self::assemble(path, session, prior.as_deref_mut());
+        if let Some(prior) = prior {
+            editor.take_kept_scenes(prior);
+        }
         editor.load_editor_scripts();
         editor
     }
@@ -2497,6 +2504,9 @@ impl ComponentWorkspace {
         self.workspace = workspace;
         if self.open_scenes.is_empty() {
             self.restore_open_scenes();
+        } else {
+            self.remember_open_scenes();
+            self.refresh_view();
         }
     }
 
@@ -2511,7 +2521,7 @@ impl ComponentWorkspace {
     }
 
     fn open_document(&mut self, path: &std::path::Path, save: bool) -> Option<OpenedScene> {
-        if save && !self.save() {
+        if save && !self.save_open_scenes() {
             return None;
         }
         match OpenedScene::open(path) {
@@ -2528,7 +2538,11 @@ impl ComponentWorkspace {
         // which follows the main window's.
         let popped_field =
             ctx.viewport_id() == egui::ViewportId::ROOT && self.popped.input.owns_input;
-        if component_field::owns_input(ctx) || popped_field {
+        // Another scene takes over between frames, never while this one is
+        // being drawn.
+        let another = matches!(selection, DeferredSelection::OtherScene(..));
+        if component_field::owns_input(ctx) || popped_field || another {
+            ctx.request_repaint();
             self.selection_after_property = Some(selection);
         } else {
             self.apply_panel_selection(ctx, selection);
@@ -2552,6 +2566,11 @@ impl ComponentWorkspace {
                 self.rebuild_draft();
             }
             DeferredSelection::Object(id) => self.select(id),
+            DeferredSelection::OtherScene(number, id) => {
+                if let Err(error) = self.activate_scene(number, id) {
+                    self.error = Some(error);
+                }
+            }
             DeferredSelection::Frame(index) => self.select_and_frame_hierarchy_name(index),
         }
         ctx.request_repaint();
@@ -3423,7 +3442,7 @@ impl ComponentWorkspace {
 
     pub(super) fn can_recover_scene(&self) -> bool {
         self.prefab_stage.is_none()
-            && !self.session.is_dirty()
+            && !self.any_unsaved_scene()
             && !self.authored_edit_pending()
             && !self.ai_transition_pending()
             && !self.runtime.in_play_mode()
@@ -4493,6 +4512,10 @@ impl ComponentWorkspace {
                 self.error = None;
                 return Handled::Done;
             }
+            Action::SaveAllScenes => {
+                self.save_open_scenes();
+                return Handled::Done;
+            }
             Action::OpenBeside => {
                 self.scene_picker = Some(ScenesPicker::new(
                     ScenePickerPurpose::Beside,
@@ -4521,7 +4544,7 @@ impl ComponentWorkspace {
             }
             #[cfg(any(target_os = "linux", windows))]
             Action::Export | Action::BuildAndRun => {
-                if self.session.is_dirty() {
+                if self.any_unsaved_scene() {
                     self.build_after_save = Some(action);
                     self.error = None;
                 } else {
@@ -5776,13 +5799,18 @@ impl ComponentWorkspace {
                 }
             } else if sculpting {
                 // The brush owns clicks and drags in the view.
-            } else if let Some(ids) = interaction.box_selection {
+            } else if let Some(mut ids) = interaction.box_selection {
+                // A box selects in the active scene.
+                ids.retain(|id| self.other_scene_object(id).is_none());
                 self.select_from_panel(&ctx, DeferredSelection::Objects(ids));
             } else if interaction.response.clicked() {
-                self.select_from_panel(
-                    &ctx,
-                    DeferredSelection::Object(marker_owner.or(interaction.picked)),
-                );
+                let hit = marker_owner.or(interaction.picked);
+                let other = hit.as_deref().and_then(|id| self.other_scene_object(id));
+                let selection = match other {
+                    Some((number, id)) => DeferredSelection::OtherScene(number, Some(id)),
+                    None => DeferredSelection::Object(hit),
+                };
+                self.select_from_panel(&ctx, selection);
             }
         }
         self.runtime.paint_play_border(ui, rect);
@@ -5972,7 +6000,8 @@ impl ComponentWorkspace {
             .show(ctx, |ui| {
                 ui.heading(Text::ComponentUnsaved.plain());
                 ui.label(Text::ComponentSaveBeforeBuild.plain());
-                if let Some(error) = &self.error {
+                self.unsaved_scenes_ui(ui);
+                if let Some(error) = self.error.as_ref().filter(|_| self.open_scenes.is_empty()) {
                     ui.colored_label(editor_theme::colors(ui).error, error);
                 }
                 ui.horizontal(|ui| {
@@ -5987,7 +6016,7 @@ impl ComponentWorkspace {
             });
         if cancel || modal.should_close() {
             self.build_after_save = None;
-        } else if save && self.save() {
+        } else if save && self.save_open_scenes() {
             self.build_after_save = None;
             self.open_build(action);
             ctx.request_repaint();
@@ -6558,6 +6587,7 @@ impl ComponentWorkspace {
             || self.visual_script.is_some()
             || self.clear_play_save_data_pending
             || self.close_pending
+            || self.open_scenes.closing.is_some()
             || self.prefab_stage_exit_pending()
             || self.project_switch.is_some()
             || self.open_path.is_some()
@@ -6689,6 +6719,7 @@ impl ComponentWorkspace {
                             | Action::Open
                             | Action::OpenBeside
                             | Action::Save
+                            | Action::SaveAllScenes
                             | Action::SaveAs
                             | Action::RecoveryCheckpoints
                             | Action::ReloadEditorScripts
@@ -7011,7 +7042,18 @@ impl ComponentWorkspace {
         }
         if let Some(mut picker) = self.scene_picker.take() {
             picker.version_control = self.version_control.status().cloned();
-            let dirty = self.session.is_dirty();
+            let dirty = self.any_unsaved_scene();
+            picker.beside = self
+                .open_scenes
+                .others
+                .iter()
+                .map(|scene| scene.file().to_owned())
+                .collect();
+            picker.unsaved = if picker.beside.is_empty() {
+                Vec::new()
+            } else {
+                self.unsaved_scenes()
+            };
             match picker.show(&ctx, dirty) {
                 Some(SceneChoice::Browse) => {
                     #[cfg(any(unix, windows))]
@@ -7027,6 +7069,12 @@ impl ComponentWorkspace {
                     self.error = None;
                 }
                 Some(SceneChoice::Cancel) => {}
+                Some(SceneChoice::Activate(file)) => {
+                    let number = self.open_scenes.number_of(&self.path.with_file_name(file));
+                    if let Some(number) = number {
+                        self.error = self.activate_scene(number, None).err();
+                    }
+                }
                 Some(SceneChoice::Beside(pin, document)) => {
                     let opened = pin
                         .check_source(Some(self))
@@ -7043,7 +7091,7 @@ impl ComponentWorkspace {
                 Some(SceneChoice::Open(mut pin, document, save)) => {
                     match pin.check_source(Some(self)).and_then(|()| pin.verify()) {
                         Ok(path) => {
-                            if !save || self.save() {
+                            if !save || self.save_open_scenes() {
                                 if save {
                                     pin.saved_source();
                                 }
@@ -7074,6 +7122,7 @@ impl ComponentWorkspace {
         if let Some(mut path) = self.open_path.take() {
             let mut cancel = false;
             let mut opened = None;
+            let mut activate = None;
             egui::Modal::new(egui::Id::unique("component_open"))
                 .frame(editor_theme::dialog_frame(&ctx))
                 .show(&ctx, |ui| {
@@ -7095,9 +7144,16 @@ impl ComponentWorkspace {
                         project_picker::BrowseKind::OpenScene,
                     );
                     self.error = (!error.is_empty()).then_some(error);
-                    let dirty = self.session.is_dirty();
+                    let target = std::path::Path::new(path.trim());
+                    let beside = self.open_scenes.number_of(target);
+                    let dirty = beside.is_none() && self.any_unsaved_scene();
                     if dirty {
                         ui.label(Text::ComponentUnsaved.plain());
+                        if !self.open_scenes.is_empty() {
+                            for file in self.unsaved_scenes() {
+                                ui.label(file);
+                            }
+                        }
                     }
                     if let Some(error) = &self.error {
                         ui.colored_label(editor_theme::colors(ui).error, error);
@@ -7109,7 +7165,6 @@ impl ComponentWorkspace {
                         && ui.input_mut(|input| {
                             input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
                         });
-                    let target = std::path::Path::new(path.trim());
                     let ready = !target.as_os_str().is_empty();
                     let primary = if dirty {
                         Text::ComponentSaveOpen
@@ -7140,17 +7195,24 @@ impl ComponentWorkspace {
                         }
                     });
                     if let Some(save) = action.filter(|_| !cancel) {
+                        if beside.is_some() {
+                            activate = beside;
+                            return;
+                        }
                         opened = self.open_document(target, save);
                         if self.error.is_some() {
                             ctx.request_repaint();
                         }
                     }
                 });
-            if !cancel && opened.is_none() {
+            if !cancel && opened.is_none() && activate.is_none() {
                 self.open_path = Some(path);
             } else {
                 self.browser = Default::default();
                 self.error = None;
+            }
+            if let Some(number) = activate {
+                self.error = self.activate_scene(number, None).err();
             }
             #[cfg(any(unix, windows))]
             self.finish_capture_frame(&ctx, [None, None]);
@@ -7165,6 +7227,7 @@ impl ComponentWorkspace {
                 .show(&ctx, |ui| {
                     ui.set_width((ctx.content_rect().width() - 2.0 * SPACE_XL).clamp(260.0, 400.0));
                     kit::dialog_heading(ui, Text::ComponentUnsaved.plain());
+                    self.unsaved_scenes_ui(ui);
                     let discard = Text::ComponentDiscardClose.plain();
                     let cancel = Text::ComponentCancel.plain();
                     let save = Text::ComponentSaveClose.plain();
@@ -7190,12 +7253,13 @@ impl ComponentWorkspace {
                 self.close_pending = false;
                 self.close_prompt_focused = false;
                 self.close_to_hub = false;
-            } else if discard || save && self.save() {
+            } else if discard || save && self.save_open_scenes() {
                 self.close_pending = false;
                 self.close_prompt_focused = false;
                 self.approve_exit();
             }
         }
+        self.close_beside_ui(&ctx);
         let route_clipboard_keys = ctx.input(|input| input.focused)
             && !shortcuts_blocked
             && !egui::Popup::is_any_open(&ctx)

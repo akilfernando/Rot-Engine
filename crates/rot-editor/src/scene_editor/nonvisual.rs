@@ -143,6 +143,7 @@ impl Host {
             return;
         }
         self.editor.recovery.poll(ctx);
+        self.editor.poll_other_recovery(ctx);
         self.editor.process_recovery_ack();
         if self.component_replacement_pending() {
             return;

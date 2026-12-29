@@ -39,51 +39,50 @@ impl ParkedDocument {
 }
 
 impl ComponentWorkspace {
-    /// Edit `next` and hand back the document that was being edited. A turn
-    /// of its Agent pane stops. The caller chooses the selection and the
-    /// view, then calls [`Self::reset_document_views`].
-    pub(super) fn park_document(&mut self, next: ComponentSession) -> ParkedDocument {
+    /// Stop what belongs to the document being left: a turn of its Agent
+    /// pane, its isolation, its terrain tool and a sound being tried.
+    pub(super) fn leave_document(&mut self) {
         #[cfg(any(target_os = "linux", windows))]
         self.agent_panel.park_document();
-        // Isolation belongs to the document it was made in.
         self.isolation = None;
         #[cfg(target_os = "linux")]
         self.terrain_tool.exit();
         self.sound_audition.stop();
-        ParkedDocument {
-            session: std::mem::replace(&mut self.session, next),
-            #[cfg(any(target_os = "linux", windows))]
-            agent: std::mem::take(&mut self.agent_panel),
-            selection: std::mem::take(&mut self.selection),
-            selection_anchor: self.selection_anchor.take(),
-            selected_asset: self.asset_browser.selected.take(),
-            collapsed_objects: std::mem::take(&mut self.collapsed_objects),
-            scene_view: std::mem::take(&mut self.scene_view),
-            search: std::mem::take(&mut self.hierarchy_search),
-            ai_activity: std::mem::take(&mut self.ai_activity),
-            undo_history: std::mem::take(&mut self.undo_history),
-            material_hashes: std::mem::take(&mut self.applied_material_hashes),
-        }
     }
 
-    /// Edit a parked document again. What was edited in its place is gone
-    /// unless the caller parked it.
-    pub(super) fn restore_document(&mut self, parked: ParkedDocument) {
-        self.session = parked.session;
+    /// Edit the document in `parked`, and park the one being edited there.
+    /// The caller then calls [`Self::reset_document_views`].
+    pub(super) fn swap_document(&mut self, parked: &mut ParkedDocument) {
+        use std::mem::swap;
+        swap(&mut self.session, &mut parked.session);
         #[cfg(any(target_os = "linux", windows))]
-        {
-            self.agent_panel = parked.agent;
-        }
-        self.selection = parked.selection;
-        self.selection_anchor = parked.selection_anchor;
-        self.asset_browser.selected = parked.selected_asset;
-        self.collapsed_objects = parked.collapsed_objects;
-        self.scene_view = parked.scene_view;
+        swap(&mut self.agent_panel, &mut parked.agent);
+        swap(&mut self.selection, &mut parked.selection);
+        swap(&mut self.selection_anchor, &mut parked.selection_anchor);
+        swap(&mut self.asset_browser.selected, &mut parked.selected_asset);
+        swap(&mut self.collapsed_objects, &mut parked.collapsed_objects);
+        swap(&mut self.scene_view, &mut parked.scene_view);
+        swap(&mut self.hierarchy_search, &mut parked.search);
+        swap(&mut self.ai_activity, &mut parked.ai_activity);
+        swap(&mut self.undo_history, &mut parked.undo_history);
+        swap(
+            &mut self.applied_material_hashes,
+            &mut parked.material_hashes,
+        );
         self.isolation = None;
-        self.hierarchy_search = parked.search;
-        self.ai_activity = parked.ai_activity;
-        self.undo_history = parked.undo_history;
-        self.applied_material_hashes = parked.material_hashes;
+    }
+
+    /// Edit `next` and hand back the document that was being edited.
+    pub(super) fn park_document(&mut self, next: ComponentSession) -> ParkedDocument {
+        self.leave_document();
+        let mut parked = ParkedDocument::opened(next);
+        self.swap_document(&mut parked);
+        parked
+    }
+
+    /// Edit a parked document again. What was edited in its place is gone.
+    pub(super) fn restore_document(&mut self, mut parked: ParkedDocument) {
+        self.swap_document(&mut parked);
     }
 
     /// Another document is edited now: every view starts from it, and an

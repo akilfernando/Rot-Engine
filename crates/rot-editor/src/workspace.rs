@@ -346,6 +346,7 @@ pub(super) enum Action {
     GoToView4,
     Measure,
     OpenBeside,
+    SaveAllScenes,
 }
 /// Stored names of commands that no longer exist. A saved preferences file
 /// that still lists one loads, and the entry is dropped (U-02).
@@ -361,7 +362,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 159 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 160 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -527,6 +528,7 @@ impl Action {
         Self::GoToView4,
         Self::Measure,
         Self::OpenBeside,
+        Self::SaveAllScenes,
     ];
     /// Title Case menu label (UX-STANDARDS §8). `name` stays the stored id.
     pub fn label(self) -> &'static str {
@@ -696,6 +698,7 @@ impl Action {
             Self::GoToView4 => Text::GoToView4.plain(),
             Self::Measure => Text::Measure.plain(),
             Self::OpenBeside => Text::OpenSceneBeside.plain(),
+            Self::SaveAllScenes => Text::SaveAllScenes.plain(),
         }
     }
     pub fn name(self) -> &'static str {
@@ -865,6 +868,7 @@ impl Action {
             Self::GoToView4 => "Go to view 4",
             Self::Measure => "Measure",
             Self::OpenBeside => "Open scene beside",
+            Self::SaveAllScenes => "Save all scenes",
         }
     }
 }
@@ -1351,6 +1355,7 @@ impl Default for Preferences {
                         Action::SaveView,
                         Action::Measure,
                         Action::OpenBeside,
+                        Action::SaveAllScenes,
                     ]
                     .into_iter()
                     .map(|action| Binding {

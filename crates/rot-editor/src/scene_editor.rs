@@ -73,6 +73,7 @@ mod localized_assets;
 mod material_commands;
 mod model_placement;
 mod nonvisual;
+mod open_scenes_recovery;
 mod palette;
 #[cfg(unix)]
 mod persistence_commands;
@@ -337,6 +338,8 @@ pub struct SceneEditor {
     reopen_recovery: bool,
     component_recovery_worker: Option<std::sync::mpsc::Receiver<PreparedRecovery>>,
     component_recovery_close: Option<u64>,
+    /// The records of the open scenes that are not being edited.
+    other_recovery: open_scenes_recovery::OtherRecovery,
     /// An admitted manual script failed after closing or changing projects began.
     retiring_asset_error: Option<String>,
     recovery_transition: Option<RecoveryTransition>,
@@ -381,6 +384,7 @@ impl SceneEditor {
             reopen_recovery: false,
             component_recovery_worker: None,
             component_recovery_close: None,
+            other_recovery: Default::default(),
             retiring_asset_error: None,
             recovery_transition: None,
             close_ready_to_exit: false,
@@ -647,6 +651,11 @@ impl SceneEditor {
             return;
         }
         if let Some(request) = self.component_recovery_close {
+            // Every open scene's record is settled before the window goes.
+            self.poll_other_recovery(ctx);
+            if !self.other_recovery.is_empty() {
+                return;
+            }
             if let Some((id, result)) = self.recovery.take_ack() {
                 debug_assert_eq!(id, request);
                 self.component_recovery_close = None;
@@ -717,6 +726,7 @@ impl SceneEditor {
         if self.recovery_transition.is_some() || self.component_recovery_close.is_some() {
             return;
         }
+        self.follow_open_scenes(ctx, now);
         if let Some(component) = &self.component {
             let (revision, saved, dirty, drafts) = component.recovery_status(ctx);
             self.recovery
@@ -930,6 +940,7 @@ impl SceneEditor {
                 "Previous recovery cleanup failed: {error}. Preserved entry remains in Recovery."
             ));
         }
+        next.other_recovery = self.other_recovery.carry();
         next.gpu_workers = self.gpu_workers.clone();
         if let Some(component) = &mut next.component {
             component.attach_gpu_workers(&next.gpu_workers);
@@ -988,6 +999,7 @@ impl Host {
         self.disconnect_adapter();
         self.editor.recovery.open = false;
         self.editor.component_recovery_close = Some(self.editor.recovery.retire());
+        self.editor.other_recovery.retire();
         self.editor.component_close_maintenance(ctx);
     }
 

@@ -29,6 +29,8 @@ pub(super) enum Outcome {
     Cancel,
     Open(ScenePin, Box<OpenedScene>, bool),
     Beside(ScenePin, Box<OpenedScene>),
+    /// A scene that is open beside the active one was chosen.
+    Activate(String),
     Choose(ScenePin, String),
 }
 
@@ -92,6 +94,10 @@ pub(super) struct Picker {
     error: Option<String>,
     /// Git status for the rows, refreshed by the workspace each frame.
     pub version_control: Option<Arc<VersionControl>>,
+    /// The scenes open beside the active one.
+    pub beside: Vec<String>,
+    /// The unsaved ones of several open scenes, to name them.
+    pub unsaved: Vec<String>,
 }
 
 /// A Project Scenes row: the file name, its markers and any Git letter.
@@ -138,6 +144,8 @@ impl Picker {
             chosen: None,
             error: None,
             version_control: None,
+            beside: Vec::new(),
+            unsaved: Vec::new(),
         }
     }
 
@@ -267,6 +275,9 @@ impl Picker {
                         return Some(Outcome::Choose(pin, session.scene().id.clone()))
                     }
                     (_, Purpose::Beside) => return Some(Outcome::Beside(pin, document)),
+                    (_, Purpose::Open) if self.beside.iter().any(|open| open == pin.filename()) => {
+                        return Some(Outcome::Activate(pin.filename().to_owned()));
+                    }
                     (_, Purpose::Open) if !dirty => {
                         return Some(Outcome::Open(pin, document, false))
                     }
@@ -315,6 +326,9 @@ impl Picker {
                     });
                     ui.label(pin.filename());
                     ui.label(Text::ComponentUnsaved.plain());
+                    for file in &self.unsaved {
+                        ui.label(file);
+                    }
                 } else if let Some(filename) = &self.requested {
                     ui.add(egui::Label::new(filename).truncate())
                         .on_hover_text(filename);

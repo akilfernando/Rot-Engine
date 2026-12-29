@@ -772,7 +772,19 @@ impl ComponentWorkspace {
                                 .expect("thumbnail object")
                                 .remove("image_base64");
                             image["status"] = json!(if picked.is_some() { "hit" } else { "miss" });
-                            image["object_id"] = json!(picked.as_ref().map(|(id, _)| id));
+                            // An ID of another open scene could name an object
+                            // of this one: say whose it is instead.
+                            let other = picked
+                                .as_ref()
+                                .and_then(|(id, _)| self.other_scene_file(id))
+                                .map(str::to_owned);
+                            image["object_id"] = json!(picked
+                                .as_ref()
+                                .map(|(id, _)| id)
+                                .filter(|_| other.is_none()));
+                            if let Some(file) = other {
+                                image["open_scene"] = json!(file);
+                            }
                             if let Some((_, Some(surface))) = picked {
                                 image["world_point"] = json!(surface.position);
                                 image["world_normal"] = json!(surface.normal);
