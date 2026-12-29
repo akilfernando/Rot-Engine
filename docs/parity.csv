@@ -222,7 +222,7 @@ Rendering at scale,Generate lower-detail meshes automatically,Mesh LOD,LOD auto-
 Rendering at scale,Combine static meshes to cut draw calls,Static Batching,Merge Actors,common,none,Not built: a 16-mesh kit had at most 0.06 ms CPU to gain over instancing (P5B-196)
 Rendering at scale,Render at a lower resolution and upscale,Render Scale,Screen Percentage,common,done,Render Scale 0.5 to 1 with a bilinear upscale; UI stays full resolution (P5B-135)
 Rendering at scale,Offer players low to high graphics settings,Quality Settings,Scalability Settings,common,done,"Levels set AA, render scale, Sun shadow size and LOD bias; host.quality; choice saved (P5B-135)"
-Rendering at scale,Fade smoothly between LOD levels,LOD Cross Fade,Dithered LOD Transition,advanced,none,P5B-273 planned
+Rendering at scale,Fade smoothly between LOD levels,LOD Cross Fade,Dithered LOD Transition,advanced,done,Cross-Fade beside the levels; 10% margin against flicker; shadows switch at once (P5B-273)
 Rendering at scale,Stream texture detail by distance to save memory,Mipmap Streaming,Texture Streaming,advanced,none,
 Rendering at scale,Load parts of a large world by distance,Scene streaming,World Partition,advanced,none,
 Rendering at scale,Draw very dense geometry without hand-made LODs,,Nanite,advanced,none,
