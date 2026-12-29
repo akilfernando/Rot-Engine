@@ -232,8 +232,9 @@ impl NetSyncRuntime {
                             continue;
                         }
                         if let Some(&slot) = self.index.get(&pose.object) {
-                            let ring = &mut self.slots[slot].ring;
-                            ring.push(*from, Snapshot::of(pose, now, *tick));
+                            let slot = &mut self.slots[slot];
+                            slot.placed = true;
+                            slot.ring.push(*from, Snapshot::of(pose, now, *tick));
                         }
                     }
                 }
@@ -254,6 +255,7 @@ impl NetSyncRuntime {
                 NetEvent::Show(shown) if spawned(&shown.pose.object) => {
                     if let Some(&slot) = self.index.get(&shown.pose.object) {
                         let slot = &mut self.slots[slot];
+                        slot.placed = true;
                         slot.ring = Ring::shown(shown, now);
                         if let Some((tick, anim)) = &shown.anim {
                             // Long due, so it is taken over next tick.

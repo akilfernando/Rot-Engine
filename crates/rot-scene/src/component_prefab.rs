@@ -572,6 +572,7 @@ pub(super) fn validate_instances(
 #[serde(transparent)]
 pub struct RuntimePrefab(Arc<ComponentScene>);
 
+#[derive(Clone)]
 pub struct RuntimePrefabInstance {
     pub objects: Vec<ObjectNode>,
     pub materials: BTreeMap<String, OpaqueMaterial>,

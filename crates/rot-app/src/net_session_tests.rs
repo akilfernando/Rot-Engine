@@ -142,7 +142,10 @@ pub(super) struct Game {
 
 impl Game {
     pub(super) fn new(scene: &ComponentScene, driver: NetDriver) -> Self {
-        let mut engine = Engine::new(Limits::default()).unwrap();
+        Self::on(Engine::new(Limits::default()).unwrap(), scene, driver)
+    }
+
+    pub(super) fn on(mut engine: Engine, scene: &ComponentScene, driver: NetDriver) -> Self {
         let runtime = engine.reset_component(scene, 0).unwrap();
         Self {
             engine,
@@ -188,13 +191,16 @@ impl Game {
     }
 
     pub(super) fn step_with(&mut self, input: &ActionFrame) {
+        self.try_step(input).unwrap();
+    }
+
+    /// The tick's error, after which Play or the built game would end.
+    pub(super) fn try_step(&mut self, input: &ActionFrame) -> Result<(), rot_behavior::Diagnostic> {
         let mut events = self.driver.poll();
         events.append(&mut self.orders);
         self.runtime.set_net_inbox(events.clone());
         self.events = events;
-        self.engine
-            .step_with_input(&mut self.runtime, input)
-            .unwrap();
+        self.engine.step_with_input(&mut self.runtime, input)?;
         self.logs.extend(
             self.runtime
                 .take_script_logs()
@@ -203,6 +209,7 @@ impl Game {
         );
         self.sent = self.runtime.take_net_outbox();
         self.driver.apply(self.sent.clone());
+        Ok(())
     }
 
     /// Whether the object is here and switched on.
@@ -321,7 +328,15 @@ return {{
 }
 
 /// A game that hosts `scene` with `driver`.
-pub(super) fn hosting(scene: &ComponentScene, mut driver: NetDriver) -> (Game, u16) {
+pub(super) fn hosting(scene: &ComponentScene, driver: NetDriver) -> (Game, u16) {
+    hosting_on(Engine::new(Limits::default()).unwrap(), scene, driver)
+}
+
+pub(super) fn hosting_on(
+    engine: Engine,
+    scene: &ComponentScene,
+    mut driver: NetDriver,
+) -> (Game, u16) {
     driver.apply(vec![NetCommand::Host {
         address: "127.0.0.1".into(),
         port: 0,
@@ -331,7 +346,7 @@ pub(super) fn hosting(scene: &ComponentScene, mut driver: NetDriver) -> (Game, u
     // The engine sends these along when a script hosts.
     let prefabs = scene.runtime_prefabs.keys().cloned().collect();
     driver.apply(vec![NetCommand::Prefabs(Arc::new(prefabs))]);
-    let mut h = Game::new(scene, driver);
+    let mut h = Game::on(engine, scene, driver);
     // The driver's first status went to the helper above.
     h.orders.push(NetEvent::Status {
         status: NetStatus::Hosting,

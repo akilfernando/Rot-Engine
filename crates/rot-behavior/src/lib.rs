@@ -166,6 +166,7 @@ mod interactions;
 mod look_at;
 pub mod nav_preview;
 mod navigation;
+mod net_reach;
 mod net_spawn;
 mod net_sync;
 mod net_value;
@@ -174,7 +175,6 @@ pub mod physics_debug;
 mod physics_lock;
 mod physics_mesh;
 mod predict_net;
-mod predict_reach;
 mod root_motion;
 mod timeline;
 mod timeline_property;
@@ -953,6 +953,7 @@ pub struct Engine {
     /// A script with `on_predict` was loaded, ever.
     predicts: Cell<bool>,
     closing_play: Rc<Cell<bool>>,
+    plays_on: Cell<bool>,
     /// Whether `host.debug` calls queue shapes.
     debug_draw: bool,
     /// The Play session's once-only `host.debug` warnings.
@@ -1162,6 +1163,7 @@ impl Engine {
             predict_programs: Rc::default(),
             predicts: Cell::new(false),
             closing_play: Rc::default(),
+            plays_on: Cell::new(false),
             debug_draw: true,
             debug_warned: Rc::default(),
             commands_enabled: false,
@@ -1347,6 +1349,25 @@ impl Engine {
             ));
         }
         Ok(())
+    }
+    /// Whether a fault in a script that another game's message brought about
+    /// is only told, as in a built game, rather than ending Play.
+    fn plays_on_after_peer_faults(&self) -> bool {
+        self.plays_on.get()
+    }
+    /// In a built game or a dedicated server that is in a session, a fault
+    /// in a script while it handles what another game sent is logged and
+    /// the game goes on. Off in the editor, where Play stops to show it.
+    pub fn set_play_on_after_peer_faults(&mut self, on: bool) {
+        self.plays_on.set(on);
+    }
+    /// After a contained failure: the rest of the tick has the instructions
+    /// it had before. Play that is stopping stays so.
+    fn forget_failure(&self, tick_count: u64) {
+        if self.failure.get() != Some(DiagnosticCode::Cancelled) {
+            self.failure.set(None);
+        }
+        self.tick_count.set(tick_count);
     }
     fn check_cancelled(&self) -> Result<(), Diagnostic> {
         if self.closing_play.get() {

@@ -180,14 +180,20 @@ impl ComponentWorld {
             // A group's object has no parent, so its local pose is its world one.
             local[owner].translation = centre;
         }
-        let (world, rotations, next_draw) = self.resolve_staged_transforms(
+        let resolved = self.resolve_staged_transforms(
             &self.scene,
             &self.hierarchy,
             &self.colliders,
             &self.draw_plan,
             &local,
             &self.visual_overrides,
-        )?;
+        );
+        // Members other games moved can take the middle of a group, and what
+        // is on it, out of the world: it stays where it was.
+        if resolved.is_err() && self.met_others {
+            return Ok(());
+        }
+        let (world, rotations, next_draw) = resolved?;
         self.local_transforms = Arc::new(local);
         self.world_matrices = Arc::new(world);
         self.world_rotations = Arc::new(rotations);

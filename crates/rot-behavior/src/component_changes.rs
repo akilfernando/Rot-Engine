@@ -13,13 +13,13 @@ pub(super) const ADDED_PREFIX: &str = "rot-added-";
 /// Adds one tick accepts; later ones are left out with one warning.
 pub(super) const MAX_ADDS_PER_TICK: usize = 1_000;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct ObjectChanges {
     added: Vec<ComponentInstance>,
     removed: BTreeSet<String>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct ComponentChanges {
     objects: BTreeMap<String, ObjectChanges>,
     /// Add calls accepted this tick, whether or not a later call undid them.

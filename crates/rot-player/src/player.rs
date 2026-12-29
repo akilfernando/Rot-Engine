@@ -421,6 +421,7 @@ impl PlayerApp {
         self.play_players = (player, players);
         if let Some(engine) = &mut self.engine {
             engine.set_play_players(player, players);
+            engine.set_play_on_after_peer_faults((player, players) == (1, 1));
         }
     }
 
@@ -1506,6 +1507,8 @@ impl Application for PlayerApp {
             engine.set_commands_enabled(self.commands.allowed);
             engine.set_log_path(self.log_path.clone());
             engine.set_play_players(self.play_players.0, self.play_players.1);
+            // The editor's other players stop as its own Play does.
+            engine.set_play_on_after_peer_faults(self.play_players == (1, 1));
             engine.set_net_server(self.server.is_some());
             self.engine = Some(engine);
         }

@@ -484,12 +484,17 @@ fn address_text(value: Value) -> mlua::Result<String> {
 
 /// Delivers this tick's network events to `host.on` listeners. `attempt`
 /// is told each event name so a failed tick is attributed to its listeners.
-pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result<()> {
+///
+/// `failed` is asked about an error in a handler of what another game did,
+/// with that game's ID: `true` goes on with the next event, `false` leaves
+/// the rest of the tick's out, and an error is this call's.
+pub(super) fn dispatch(
+    lua: &Lua,
+    mut attempt: impl FnMut(&str),
+    mut failed: impl FnMut(u32, &str, mlua::Error) -> mlua::Result<bool>,
+) -> mlua::Result<()> {
     let view = current_callback(lua)?.scene.net().clone();
-    if view.events.is_empty() {
-        return Ok(());
-    }
-    for event in view.events.iter() {
+    for event in view.late.iter().chain(view.events.iter()) {
         let table = lua.create_table_with_capacity(0, 2)?;
         let name = match event {
             NetEvent::Status { status, error, .. } => {
@@ -536,6 +541,11 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
                     continue;
                 }
                 let snapshot = current_callback(lua)?;
+                // It comes with its object, and is told in the next tick,
+                // or its object could not appear or has gone.
+                if !snapshot.lookup.ids.contains_key(object) {
+                    continue;
+                }
                 let handle = lua.create_userdata(ObjectHandle {
                     session: Rc::downgrade(&snapshot.lookup.session),
                     id: object.clone(),
@@ -603,7 +613,25 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
             | NetEvent::Warning(_) => continue,
         };
         attempt(&name);
-        emit_event_lua(lua, (lua.create_string(&name)?, Value::Table(table)))?;
+        let told = emit_event_lua(lua, (lua.create_string(&name)?, Value::Table(table)));
+        if let Err(error) = told {
+            let peer = match event {
+                NetEvent::PeerJoined(peer)
+                | NetEvent::PeerLeft(peer)
+                | NetEvent::Message { from: peer, .. }
+                | NetEvent::Value { from: peer, .. }
+                | NetEvent::SceneReady { peer, .. }
+                | NetEvent::SceneFailed { peer, .. } => *peer,
+                NetEvent::LoadScene { .. } | NetEvent::SceneLoaded { .. } => HOST_PEER,
+                _ => return Err(error),
+            };
+            if Some(peer) == view.state.id {
+                return Err(error);
+            }
+            if !failed(peer, &name, error)? {
+                break;
+            }
+        }
     }
     Ok(())
 }

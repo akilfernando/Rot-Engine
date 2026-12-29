@@ -1,5 +1,6 @@
 //! Deliver `host.net.send_to` messages to the scripts on their object, as
 //! `on_net_message`, in the fixed-step transaction after `host.on` events.
+use super::component_net_stand::PeerFaults;
 use super::*;
 use crate::net::NetEvent;
 
@@ -17,12 +18,13 @@ pub(super) fn dispatch(
     callback: &CurrentCallback,
     attempt: u64,
     transforms: &mut Option<Vec<Transform>>,
+    faults: &mut PeerFaults,
 ) -> Result<(bool, u64), Diagnostic> {
     let mut dropped = 0;
     let mut had_transform_writes = false;
     // Each object's scripts that listen, found once a tick that has messages.
     let mut listeners: Option<HashMap<usize, Vec<usize>>> = None;
-    for event in view.events.iter() {
+    'messages: for event in view.events.iter() {
         let NetEvent::ObjectMessage {
             from,
             object,
@@ -89,13 +91,30 @@ pub(super) fn dispatch(
             if let Some(session) = engine.debugger.borrow_mut().as_mut() {
                 session.clear();
             }
-            let pose = result.map_err(|error| {
+            let result = result.map_err(|error| {
                 error.context(
                     &slot.component_id,
                     binding,
                     authoring.sources.get(&binding.source_id),
                 )
-            })?;
+            });
+            let pose = match result {
+                Ok(pose) => pose,
+                Err(error) if faults.stop(engine, &error) => return Err(error),
+                Err(error) => {
+                    // What it did before it failed stays, but not its pose.
+                    callback.flush_transform_writes(
+                        &world.local_transforms,
+                        transforms,
+                        slot.owner_index,
+                        None,
+                    );
+                    if faults.tell(engine, *from, "object message", name, &error) {
+                        continue;
+                    }
+                    break 'messages;
+                }
+            };
             had_transform_writes |= callback.has_pending_transforms();
             callback.flush_transform_writes(
                 &world.local_transforms,

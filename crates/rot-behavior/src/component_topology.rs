@@ -469,13 +469,14 @@ impl ObjectSession {
     }
 }
 
+#[derive(Clone)]
 struct Spawn {
     objects: Vec<ObjectNode>,
     prefab: Option<RuntimePrefabInstance>,
     binding: String,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct TopologyEdits {
     spawns: Vec<Spawn>,
     pending: HashSet<String>,

@@ -989,6 +989,9 @@ impl NetState {
 pub(crate) struct NetView {
     pub(crate) state: Arc<NetState>,
     pub(crate) events: Arc<[NetEvent]>,
+    /// The last tick's `Value` events that came together with their object,
+    /// which scripts can be handed now. The state has them already.
+    pub(crate) late: Arc<[NetEvent]>,
     /// Objects this tick creates and removes for other games, in order.
     pub(crate) spawns: Arc<[SpawnAction]>,
     /// Peer data this tick ignored, for the Console.
@@ -999,6 +1002,26 @@ pub(crate) struct NetView {
     consumed: usize,
     /// Whether `spawns` starts with the backlog of folded events.
     backlog: bool,
+}
+
+impl NetView {
+    /// The `Value` events for objects that appear with this tick's end.
+    fn values_with_their_object(&self) -> Arc<[NetEvent]> {
+        let mut spawned = BTreeSet::new();
+        let mut values = Vec::new();
+        for event in self.events.iter() {
+            match event {
+                NetEvent::Spawn { object, .. } => {
+                    spawned.insert(object);
+                }
+                NetEvent::Value { object, .. } if spawned.contains(object) => {
+                    values.push(event.clone());
+                }
+                _ => {}
+            }
+        }
+        values.into()
+    }
 }
 
 /// Staged by one callback pass; committed with the rest of the tick.
@@ -1013,12 +1036,16 @@ pub(crate) struct NetSession {
     /// Events no committed tick has handled yet, oldest first.
     inbox: Arc<[NetEvent]>,
     outbox: Vec<NetCommand>,
+    /// See [`NetView::late`].
+    late: Arc<[NetEvent]>,
     /// Object changes of events folded while ticks failed, for the next
     /// tick that commits. A destroy cancels a spawn still waiting here, so
     /// the backlog stays within the tracked objects.
     backlog: Vec<SpawnAction>,
     /// Warnings already written this run.
     warned: BTreeSet<String>,
+    /// Peers named in the Console, each with what for.
+    warned_peers: BTreeSet<(u32, &'static str)>,
     /// The scene a committed tick heard the host choose, for the game to
     /// load; see [`crate::Runtime::take_scene_request`].
     load: Option<String>,
@@ -1153,7 +1180,10 @@ impl NetSession {
     /// No events wait and no other game is connected, so Net Sync has
     /// nothing to send or receive.
     pub(crate) fn is_idle(&self) -> bool {
-        self.inbox.is_empty() && self.backlog.is_empty() && self.state.peers.is_empty()
+        self.inbox.is_empty()
+            && self.late.is_empty()
+            && self.backlog.is_empty()
+            && self.state.peers.is_empty()
     }
 
     /// The next tick's events, at most a tick's worth for scripts, for
@@ -1163,6 +1193,7 @@ impl NetSession {
             return NetView {
                 state: Arc::clone(&self.state),
                 predicted: Arc::clone(&self.predicted),
+                late: Arc::clone(&self.late),
                 ..NetView::default()
             };
         }
@@ -1204,6 +1235,7 @@ impl NetSession {
             } else {
                 self.inbox[..consumed].into()
             },
+            late: Arc::clone(&self.late),
             spawns: actions.into(),
             warnings: warnings.into(),
             predicted: Arc::clone(&self.predicted),
@@ -1218,6 +1250,7 @@ impl NetSession {
         if view.backlog {
             self.backlog.clear();
         }
+        self.late = view.values_with_their_object();
         if view.consumed == 0 {
             return;
         }
@@ -1356,6 +1389,22 @@ impl NetSession {
                 self.warned.len() < MAX_WARNINGS && self.warned.insert((*warning).clone())
             })
             .cloned()
+            .collect()
+    }
+
+    /// One warning for each peer and kind a run, and at most
+    /// [`MAX_WARNINGS`] of them.
+    pub(crate) fn new_peer_warnings(
+        &mut self,
+        warnings: Vec<crate::net_sync::PeerWarning>,
+    ) -> Vec<String> {
+        warnings
+            .into_iter()
+            .filter(|warning| {
+                self.warned_peers.len() < MAX_WARNINGS
+                    && self.warned_peers.insert((warning.peer, warning.kind))
+            })
+            .map(|warning| warning.text)
             .collect()
     }
 

@@ -3812,8 +3812,12 @@ impl CurrentCallback {
         self.snapshot().rumble.take()
     }
 
-    pub(super) fn dispatch_net(&self, attempt: impl FnMut(&str)) -> mlua::Result<()> {
-        crate::lua_net::dispatch(&self.0, attempt)
+    pub(super) fn dispatch_net(
+        &self,
+        attempt: impl FnMut(&str),
+        failed: impl FnMut(u32, &str, mlua::Error) -> mlua::Result<bool>,
+    ) -> mlua::Result<()> {
+        crate::lua_net::dispatch(&self.0, attempt, failed)
     }
 
     pub(super) fn dispatch_binding_change(&self, change: &BindingChange) -> mlua::Result<()> {

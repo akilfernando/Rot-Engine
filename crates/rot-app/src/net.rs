@@ -2639,3 +2639,10 @@ mod session_tests;
 #[cfg(test)]
 #[path = "net_predict_tests.rs"]
 mod predict_tests;
+
+#[cfg(test)]
+#[path = "net_misuse_tests.rs"]
+mod misuse_tests;
+#[cfg(test)]
+#[path = "net_search_tests.rs"]
+mod search_tests;

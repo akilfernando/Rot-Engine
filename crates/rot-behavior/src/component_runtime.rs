@@ -1,5 +1,6 @@
 //! Native flat-array runtime for `ComponentScene`, retiring projection caps.
-use std::cell::RefCell;
+use std::borrow::Cow;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroU64;
 use std::rc::Rc;
@@ -135,6 +136,11 @@ pub(crate) struct ComponentWorld {
     pub(crate) nav_agents: Arc<[NavAgentSlot]>,
     pub(crate) timeline: TimelineRuntime,
     pub(crate) net_sync: NetSyncRuntime,
+    /// What is below and on each object, once another game's pose asked.
+    kept_below: crate::net_reach::KeptBelow,
+    /// Other games were in this one's session since the scene started, so
+    /// what moves here may be their doing.
+    pub(super) met_others: bool,
     pub(crate) predict: component_predict::PredictRuntime,
     pub(crate) two_bone_ik: TwoBoneIkRuntime,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
@@ -197,7 +203,10 @@ struct RebuiltPopulation {
     local: Arc<Vec<Transform>>,
     world: Vec<DMat4>,
     rotations: Vec<DQuat>,
-    colliders: Vec<ComponentColliderSlot>,
+    colliders: Arc<Vec<ComponentColliderSlot>>,
+    /// Objects put elsewhere than `local` was given, as another game had a
+    /// part in where they were and nothing could stand there.
+    held: Vec<(String, crate::predict_net::Place)>,
     draw_plan: Arc<ComponentDrawPlan>,
     draw: rot_scene::SceneDrawFrame,
     lookup: Rc<ObjectLookup>,
@@ -360,7 +369,7 @@ impl RebuiltPopulation {
         world.local_transforms = self.local;
         world.world_matrices = Arc::new(self.world);
         world.world_rotations = Arc::new(self.rotations);
-        world.colliders = Arc::new(self.colliders);
+        world.colliders = self.colliders;
         world.draw_plan = self.draw_plan;
         world.visual_overrides = self.visual_overrides;
         self.draw
@@ -613,7 +622,7 @@ impl ComponentWorld {
         &self,
         engine: &mut Engine,
         edits: TopologyEdits,
-        scene_with_enabled: Option<ComponentScene>,
+        scene_with_enabled: Option<Cow<'_, ComponentScene>>,
         local: &[Transform],
         overrides: &RuntimeVisualOverrides,
         authoring: &Authoring,
@@ -621,8 +630,9 @@ impl ComponentWorld {
         slots: &Arc<Vec<SlotMeta>>,
         revision: u64,
         from_pose: &BTreeMap<String, FromPoseRequest>,
+        placed: impl FnOnce() -> Vec<crate::net_reach::Placed>,
     ) -> Result<Option<RebuiltPopulation>, Diagnostic> {
-        let base_scene = scene_with_enabled.as_ref().unwrap_or(&self.scene);
+        let base_scene = scene_with_enabled.as_deref().unwrap_or(&self.scene);
         let base_hierarchy = if scene_with_enabled.is_some() {
             Arc::new(
                 base_scene
@@ -651,7 +661,12 @@ impl ComponentWorld {
                 }),
                 _,
             ) => (scene, local, origins, changed_by),
-            (None, Some(scene)) => (scene, local.to_vec(), Vec::new(), String::new()),
+            (None, Some(scene)) => (
+                scene.into_owned(),
+                local.to_vec(),
+                Vec::new(),
+                String::new(),
+            ),
             (None, None) => return Ok(None),
         };
         let components_changed = !changed_by.is_empty();
@@ -845,25 +860,14 @@ impl ComponentWorld {
                 )?;
             }
         }
-        let mut world = Vec::new();
-        let mut rotations = Vec::new();
-        scene
-            .resolve_world_matrices_into(&hierarchy, &local, &mut world)
-            .map_err(invalid)?;
-        scene.resolve_world_rotations_into(&hierarchy, &local, &mut rotations);
-        validate_component_colliders(
-            &scene,
-            &colliders,
-            &local,
-            &world,
-            &rotations,
-            &hierarchy.parents,
-            Phase::Commit,
-        )
-        .map_err(|error| topology_diagnostic(authoring, origin, &error.message))?;
-        let draw_plan = Arc::new(
+        let colliders = Arc::new(colliders);
+        let plan = OnceCell::new();
+        let draw_plan = || {
+            if let Some(plan) = plan.get() {
+                return Ok(Arc::clone(plan));
+            }
             // Sorting Layers join in the sprite table (`SpriteRuntime`).
-            ComponentDrawPlan::new(
+            let made = ComponentDrawPlan::new(
                 &scene,
                 &hierarchy,
                 &object_indices,
@@ -871,11 +875,64 @@ impl ComponentWorld {
                 &Default::default(),
             )
             .map_err(invalid)?
-            .with_ground(&scene, &hierarchy, &engine.collision_meshes),
-        );
-        let draw = draw_plan
-            .build_frame_with_overrides(&scene, &hierarchy, &world, &rotations, &visual_overrides)
-            .map_err(invalid)?;
+            .with_ground(&scene, &hierarchy, &engine.collision_meshes);
+            Ok::<_, Diagnostic>(Arc::clone(plan.get_or_init(|| Arc::new(made))))
+        };
+        let resolve = |local: &[Transform]| {
+            let mut world = Vec::new();
+            let mut rotations = Vec::new();
+            scene
+                .resolve_world_matrices_into(&hierarchy, local, &mut world)
+                .map_err(invalid)?;
+            scene.resolve_world_rotations_into(&hierarchy, local, &mut rotations);
+            validate_component_colliders(
+                &scene,
+                &colliders,
+                local,
+                &world,
+                &rotations,
+                &hierarchy.parents,
+                Phase::Commit,
+            )
+            .map_err(|error| topology_diagnostic(authoring, origin, &error.message))?;
+            let plan = draw_plan()?;
+            let draw = plan
+                .build_frame_with_overrides(
+                    &scene,
+                    &hierarchy,
+                    &world,
+                    &rotations,
+                    &visual_overrides,
+                )
+                .map_err(invalid)?;
+            Ok((world, rotations, plan, draw))
+        };
+        // The objects other games had a part in placing, by their new rows.
+        let placed = || {
+            // Without a plan nothing can be asked, and the error is its own.
+            if draw_plan().is_err() {
+                return Vec::new();
+            }
+            let row = |old: usize| remap.as_ref().map_or(Some(old), |remap| remap[old]);
+            let moved = |mut placed: crate::net_reach::Placed| {
+                placed.index = row(placed.index)?;
+                Some(placed)
+            };
+            placed().into_iter().filter_map(moved).collect()
+        };
+        let below = || {
+            Rc::new(crate::net_reach::Below::new(
+                Arc::clone(&hierarchy),
+                Arc::clone(&colliders),
+                draw_plan().expect("made above"),
+            ))
+        };
+        let ((world, rotations, draw_plan, draw), held) =
+            crate::net_reach::resolve_settled(&mut local, placed, below, resolve)?;
+        let held = held
+            .into_iter()
+            .map(|(index, place)| (scene.objects[index].id.clone(), place))
+            .collect();
         Ok(Some(RebuiltPopulation {
             scene,
             hierarchy,
@@ -884,6 +941,7 @@ impl ComponentWorld {
             world,
             rotations,
             colliders,
+            held,
             draw_plan,
             draw,
             lookup,
@@ -921,6 +979,8 @@ pub(crate) mod component_commands;
 pub(crate) mod component_input_device;
 #[path = "component_net_messages.rs"]
 mod component_net_messages;
+#[path = "component_net_stand.rs"]
+mod component_net_stand;
 #[path = "component_object_loads.rs"]
 mod component_object_loads;
 #[path = "component_particle_hits.rs"]
@@ -3309,7 +3369,7 @@ impl Engine {
                 .rebuild_population(
                     self,
                     edits,
-                    scene_with_enabled,
+                    scene_with_enabled.map(Cow::Owned),
                     staged_transforms
                         .as_deref()
                         .unwrap_or(&world.local_transforms),
@@ -3321,6 +3381,7 @@ impl Engine {
                     writes
                         .as_ref()
                         .map_or(&EMPTY_FROM_POSE, |writes| &writes.animators_from_pose),
+                    Vec::new,
                 )
                 .map_err(|mut error| {
                     if let Some((source, path)) = error
@@ -4412,6 +4473,8 @@ impl Engine {
                 nav_agents,
                 timeline: TimelineRuntime::default(),
                 net_sync: NetSyncRuntime::default(),
+                kept_below: Default::default(),
+                met_others: false,
                 predict: Default::default(),
                 two_bone_ik,
                 audio_emitters,
@@ -4488,7 +4551,7 @@ impl Engine {
                 if let Some(rebuilt) = world.rebuild_population(
                     self,
                     topology,
-                    scene_with_enabled,
+                    scene_with_enabled.map(Cow::Owned),
                     &world.local_transforms,
                     &world.visual_overrides,
                     &runtime.authoring,
@@ -4498,6 +4561,7 @@ impl Engine {
                     reset_writes
                         .as_ref()
                         .map_or(&EMPTY_FROM_POSE, |writes| &writes.animators_from_pose),
+                    Vec::new,
                 )? {
                     self.check_cancelled()?;
                     if let Some(spawned) = &rebuilt.spawned_scripts {
@@ -4894,6 +4958,9 @@ impl Engine {
                 .then(|| CameraPresentation::stage(&runtime.draw_frame, None, areas))
                 .flatten();
             let span = self.system_span(System::Physics);
+            // What is left of a session can still be on its way out of the
+            // world after it.
+            let mut lost = Vec::new();
             let (moved, staged_local) = {
                 let mut physics = world_mut
                     .physics
@@ -4919,6 +4986,7 @@ impl Engine {
                     &world_mut.local_transforms,
                     &mut staged_local,
                     |committed| world_mut.spare_local.clone_from(committed),
+                    world_mut.met_others.then_some(&mut lost),
                 )?;
                 if physics.has_vehicles() {
                     moved |= physics.pose_wheels(
@@ -4932,14 +5000,11 @@ impl Engine {
                 (moved, staged_local)
             };
             if moved {
-                let next_local = staged_local.expect("moved guarantees staged_local");
-                let (next_world, next_rot, next_draw) = world_mut.resolve_staged_transforms(
-                    &world_mut.scene,
-                    &world_mut.hierarchy,
-                    &world_mut.colliders,
-                    &world_mut.draw_plan,
-                    &next_local,
-                    &world_mut.visual_overrides,
+                let mut next_local = staged_local.expect("moved guarantees staged_local");
+                let ((next_world, next_rot, next_draw), _) = world_mut.resolve_after_physics(
+                    &mut next_local,
+                    || world_mut.placed(None, None, &world_mut.predict),
+                    &mut lost,
                 )?;
                 runtime.draw_frame = next_draw;
                 let prev_local =
@@ -4958,6 +5023,7 @@ impl Engine {
                     world_mut.spare_rotations.put(vec);
                 }
             }
+            world_mut.halt_lost(&lost);
             drop(span);
             world_mut.place_target_groups(&mut runtime.draw_frame)?;
             let area_switch = world_mut
@@ -5134,9 +5200,11 @@ impl Engine {
         let mut pressed = Vec::new();
         let mut animation_events = Vec::new();
         let mut root_moves = Vec::new();
+        // Markers of Animators whose speed another game set.
+        let mut lent_events = 0;
         // Net Sync's Sync Animator: Animators another game owns take its
         // updates and follow it, before every Animator steps.
-        let staged_anim_follow = staged_animator_states
+        let mut staged_anim_follow = staged_animator_states
             .as_mut()
             .filter(|_| advance && net_active)
             .filter(|_| {
@@ -5154,6 +5222,7 @@ impl Engine {
                         scene: &world.scene,
                         indices: &world.object_indices,
                         committed: &world.local_transforms,
+                        below: &|| world.below(),
                     },
                     &world.animations,
                     states,
@@ -5238,6 +5307,7 @@ impl Engine {
                             st,
                             dt,
                             &mut animation_events,
+                            &mut lent_events,
                         )
                         .map_err(|error| {
                             diag(
@@ -5278,7 +5348,7 @@ impl Engine {
                             st.blend = None;
                         } else if st.started {
                             let delta = animator::step_state_machine(
-                                sm, &animation.object_id, st, dt, &mut animation_events,
+                                sm, &animation.object_id, st, dt, &mut animation_events, &mut lent_events,
                             ).map_err(|error| {
                                 diag(DiagnosticCode::InvalidOutput, Phase::Update, &error.to_string())
                             })?;
@@ -5366,13 +5436,26 @@ impl Engine {
                     .root_motion
                     .as_ref()
                     .expect("root moves come from Root Motion animators");
-                root_motion::apply(
+                // Shown again in this tick, it has no controller until the
+                // tick ends.
+                if !world.hierarchy.effectively_enabled[root.target] {
+                    continue;
+                }
+                let moved = root_motion::apply(
                     root,
                     delta,
                     &frames,
                     &mut staged_transforms,
                     &mut root_writes,
-                )?;
+                );
+                // One that another game put near the end of the world, or
+                // gave its speed, stops there.
+                let lent = staged_animator_states
+                    .as_ref()
+                    .is_some_and(|states| states[index].lent);
+                if !(moved.is_err() && (lent || world.was_placed(root.target))) {
+                    moved?;
+                }
             }
         }
         drop(span);
@@ -5511,11 +5594,25 @@ impl Engine {
                 .dispatch_binding_change(change)
                 .map_err(|error| self.error(error, Phase::Update, DiagnosticCode::Runtime))?;
         }
+        let mut peer_faults = component_net_stand::PeerFaults::new(self);
         if let (true, Some(modules), Some(callback)) =
             (advance, modules.as_deref_mut(), callback.as_ref())
         {
             callback
-                .dispatch_net(|name| component_ui::mark_event_attempt(modules, name, next))
+                .dispatch_net(
+                    |name| {
+                        self.binding_count.set(0);
+                        component_ui::mark_event_attempt(modules, name, next);
+                    },
+                    |peer, name, error| {
+                        let fault =
+                            self.error(error.clone(), Phase::Update, DiagnosticCode::Runtime);
+                        if peer_faults.stop(self, &fault) {
+                            return Err(error);
+                        }
+                        Ok(peer_faults.tell(self, peer, "message", name, &fault))
+                    },
+                )
                 .map_err(|error| self.error(error, Phase::Update, DiagnosticCode::Runtime))?;
         }
         // The player picked up the other device.
@@ -5606,8 +5703,10 @@ impl Engine {
                     callback,
                     next,
                     &mut staged_transforms,
+                    &mut peer_faults,
                 )?;
             }
+            peer_faults.finish(self);
         }
         had_net_message_writes |= had_load_writes | had_command_writes | had_device_writes;
         if let (Some(event), Some(modules), Some(callback)) =
@@ -6340,7 +6439,7 @@ impl Engine {
         let span = self.system_span(System::NetSync);
         // Net Sync poses objects owned elsewhere, over scripts and Nav Agents.
         let net_view = advance.then(|| runtime.scene_flow.net.view());
-        let staged_net_sync = net_view.as_ref().filter(|_| net_active).and_then(|view| {
+        let mut staged_net_sync = net_view.as_ref().filter(|_| net_active).and_then(|view| {
             world.net_sync.step(
                 &NetSyncTick {
                     view,
@@ -6349,6 +6448,7 @@ impl Engine {
                     scene: &world.scene,
                     indices: &world.object_indices,
                     committed: &world.local_transforms,
+                    below: &|| world.below(),
                 },
                 &mut staged_transforms,
                 object_enabled,
@@ -6586,50 +6686,116 @@ impl Engine {
         let breaks_land = !break_plan.is_empty();
         let mut net_warnings = anim_warnings;
         net_warnings.append(&mut break_warnings);
+        let mut peer_warnings = staged_net_sync
+            .as_mut()
+            .map_or_else(Vec::new, |writes| std::mem::take(&mut writes.warnings));
+        peer_warnings.append(&mut peer_faults.warnings);
         let mut spawned_hidden = Vec::new();
         let pre_commit: Result<_, Diagnostic> = (|| {
             let trial_overrides = trial_overrides_owned
                 .as_ref()
                 .unwrap_or(&world.visual_overrides);
             let net_spawns = net_view.as_ref().map_or(&[][..], |view| &view.spawns[..]);
-            let rebuilt = if !topology.is_empty()
+            // Asked for only when something cannot stand where it is.
+            let placed = || {
+                world.placed(
+                    net_view.as_ref().map(|view| &*view.state),
+                    staged_net_sync.as_ref(),
+                    staged_predict
+                        .as_ref()
+                        .map_or(&world.predict, |stage| &stage.runtime),
+                )
+            };
+            let (rebuilt, rebuilt_physics) = if !topology.is_empty()
                 || scene_with_enabled.is_some()
                 || !net_spawns.is_empty()
             {
                 let (session, slots) =
                     ObjectSession::for_rebuild(modules.as_deref(), &world.scene, &world.hierarchy);
-                let mut topology = topology;
-                crate::net_spawn::receive(
-                    &mut topology,
+                // Kept for another try only when a spawn may need one.
+                let spawns = component_net_stand::has_spawns(net_spawns);
+                let (mut topology, mut scene_with_enabled) = (topology, scene_with_enabled);
+                let contained = self.plays_on_after_peer_faults();
+                let ticks = self.tick_count.get();
+                let (rebuilt, physics, warnings, hidden) = component_net_stand::sift_spawns(
                     net_spawns,
-                    &session,
-                    &world.scene,
-                    &world.object_indices,
-                    &mut net_warnings,
-                    |root| {
-                        net_view
+                    &mut peer_warnings,
+                    contained,
+                    |actions| {
+                        let mut topology = if spawns {
+                            topology.clone()
+                        } else {
+                            std::mem::take(&mut topology)
+                        };
+                        let enabled = if spawns {
+                            scene_with_enabled.as_ref().map(Cow::Borrowed)
+                        } else {
+                            scene_with_enabled.take().map(Cow::Owned)
+                        };
+                        let (mut warnings, mut hidden) = (Vec::new(), Vec::new());
+                        crate::net_spawn::receive(
+                            &mut topology,
+                            actions,
+                            &session,
+                            &world.scene,
+                            &world.object_indices,
+                            &mut warnings,
+                            |root| {
+                                net_view.as_ref().is_some_and(|view| {
+                                    NetSyncRuntime::starts_hidden(&view.state, root)
+                                })
+                            },
+                            &mut hidden,
+                        );
+                        let rebuilt = world
+                            .rebuild_population(
+                                self,
+                                topology,
+                                enabled,
+                                staged_transforms
+                                    .as_deref()
+                                    .unwrap_or(&world.local_transforms),
+                                trial_overrides,
+                                &runtime.authoring,
+                                &session,
+                                &slots,
+                                runtime.draw_frame.scene().revision,
+                                from_pose,
+                                placed,
+                            )
+                            .inspect_err(|_| {
+                                if contained {
+                                    self.forget_failure(ticks);
+                                }
+                            })?;
+                        let physics = rebuilt
                             .as_ref()
-                            .is_some_and(|view| NetSyncRuntime::starts_hidden(&view.state, root))
+                            .map(|population| {
+                                world.rebuild_physics(
+                                    population,
+                                    self.limits.fixed_dt,
+                                    breaks_land,
+                                    CollisionLayers {
+                                        settings: runtime.scene_flow.physics_settings(),
+                                        overrides: layer_overrides
+                                            .as_deref()
+                                            .or(world.layer_overrides.as_deref()),
+                                    },
+                                )
+                            })
+                            .transpose()?;
+                        Ok((rebuilt, physics, warnings, hidden))
                     },
-                    &mut spawned_hidden,
-                );
-                world.rebuild_population(
-                    self,
-                    topology,
-                    scene_with_enabled,
-                    staged_transforms
-                        .as_deref()
-                        .unwrap_or(&world.local_transforms),
-                    trial_overrides,
-                    &runtime.authoring,
-                    &session,
-                    &slots,
-                    runtime.draw_frame.scene().revision,
-                    from_pose,
-                )?
+                )?;
+                net_warnings.extend(warnings);
+                spawned_hidden = hidden;
+                (rebuilt, physics)
             } else {
-                None
+                (None, None)
             };
+            let mut held = rebuilt
+                .as_ref()
+                .map_or_else(Vec::new, |rebuilt: &RebuiltPopulation| rebuilt.held.clone());
 
             // A script's Game UI Follow needs the world positions, as a tint
             // does. A flare does too, and takes the light beside it.
@@ -6643,21 +6809,34 @@ impl Engine {
             });
             let staged_frames =
                 if rebuilt.is_none() && (staged_transforms.is_some() || mesh_tint_changed) {
-                    Some(
-                        world.resolve_staged_transforms(
+                    let frames = match staged_transforms.as_deref_mut() {
+                        Some(local) => {
+                            let (frames, moved) =
+                                world.resolve_settled(local, trial_overrides, placed)?;
+                            held = moved;
+                            frames
+                        }
+                        None => world.resolve_staged_transforms(
                             &world.scene,
                             &world.hierarchy,
                             &world.colliders,
                             &world.draw_plan,
-                            staged_transforms
-                                .as_deref()
-                                .unwrap_or(&world.local_transforms),
+                            &world.local_transforms,
                             trial_overrides,
                         )?,
-                    )
+                    };
+                    Some(frames)
                 } else {
                     None
                 };
+            if !held.is_empty() {
+                peer_warnings.extend(world.net_sync.hold(
+                    net_view.as_ref().map(|view| &*view.state),
+                    &mut staged_net_sync,
+                    &held,
+                    next,
+                ));
+            }
             let staged_light_frame =
                 (rebuilt.is_none() && staged_frames.is_none() && visual_changed)
                     .then(|| {
@@ -6708,41 +6887,6 @@ impl Engine {
                     Some(matrix.w_axis.truncate())
                 });
             }
-            let rebuilt_physics = rebuilt
-                .as_ref()
-                .map(|population| {
-                    let prev_physics = world.physics.as_ref().map(|physics| physics.borrow());
-                    PhysicsState::rebuild_preserving_velocities(
-                        prev_physics.as_deref(),
-                        &population.scene,
-                        &population.hierarchy,
-                        &population.local,
-                        &population.world,
-                        &population.rotations,
-                        &population.colliders,
-                        &world.collision_meshes,
-                        self.limits.fixed_dt,
-                        !world.scripts.is_empty(),
-                        CollisionLayers {
-                            settings: runtime.scene_flow.physics_settings(),
-                            overrides: layer_overrides
-                                .as_deref()
-                                .or(world.layer_overrides.as_deref()),
-                        },
-                    )
-                    .map(|physics| {
-                        physics.map(|mut physics| {
-                            if let Some(previous) = prev_physics
-                                .as_ref()
-                                .filter(|_| population.components_changed || breaks_land)
-                            {
-                                physics.carry_contacts(previous);
-                            }
-                            Rc::new(RefCell::new(physics))
-                        })
-                    })
-                })
-                .transpose()?;
             for id in from_pose.keys() {
                 let (scene, hierarchy) = rebuilt
                     .as_ref()
@@ -6864,7 +7008,13 @@ impl Engine {
             ));
             world_mut.physics = rebuilt_physics.expect("staged topology rebuilt physics");
             world_mut.nav.invalidate_grids();
-            world_mut.net_sync.refresh(&world_mut.scene);
+            let moves = world_mut.net_sync.refresh(&world_mut.scene);
+            if let Some(writes) = &mut staged_net_sync {
+                writes.renumber(&moves);
+            }
+            if let Some(follow) = &mut staged_anim_follow {
+                follow.renumber(&moves);
+            }
         } else if let Some((next_world, next_rot, next_draw)) = staged_frames {
             staged_draw = Some(next_draw);
             let changed_owners = if had_pre_physics_transforms && world_mut.physics.is_some() {
@@ -6938,6 +7088,7 @@ impl Engine {
         let span = self.system_span(System::Physics);
         if let Some(physics_rc) = world_mut.physics.clone() {
             let mut post_physics_local: Option<Vec<Transform>> = None;
+            let mut lost = Vec::new();
             let moved = {
                 let mut physics = physics_rc.borrow_mut();
                 if layers_changed && !topology_changed {
@@ -7007,6 +7158,7 @@ impl Engine {
                         &world_mut.local_transforms,
                         &mut post_physics_local,
                         |committed| world_mut.spare_local.clone_from(committed),
+                        world_mut.met_others.then_some(&mut lost),
                     )?;
                     let wheels = physics.has_vehicles()
                         && physics.pose_wheels(
@@ -7023,15 +7175,27 @@ impl Engine {
             };
             if moved {
                 force_resync = true;
-                let next_local = post_physics_local.expect("moved guarantees local");
-                let (next_world, next_rot, next_draw) = world_mut.resolve_staged_transforms(
-                    &world_mut.scene,
-                    &world_mut.hierarchy,
-                    &world_mut.colliders,
-                    &world_mut.draw_plan,
-                    &next_local,
-                    &world_mut.visual_overrides,
+                let mut next_local = post_physics_local.expect("moved guarantees local");
+                let predict = staged_predict
+                    .as_ref()
+                    .map_or(&world_mut.predict, |stage| &stage.runtime);
+                let ((next_world, next_rot, next_draw), held) = world_mut.resolve_after_physics(
+                    &mut next_local,
+                    || {
+                        world_mut.placed(
+                            net_view.as_ref().map(|view| &*view.state),
+                            staged_net_sync.as_ref(),
+                            predict,
+                        )
+                    },
+                    &mut lost,
                 )?;
+                peer_warnings.extend(world_mut.net_sync.hold(
+                    net_view.as_ref().map(|view| &*view.state),
+                    &mut staged_net_sync,
+                    &held,
+                    next,
+                ));
                 staged_draw = Some(next_draw);
                 let prev_local =
                     std::mem::replace(&mut world_mut.local_transforms, Arc::new(next_local));
@@ -7049,6 +7213,7 @@ impl Engine {
                     world_mut.spare_rotations.put(vec);
                 }
             }
+            net_warnings.extend(world_mut.halt_lost(&lost));
         }
         drop(span);
         if !topology_changed {
@@ -7232,6 +7397,7 @@ impl Engine {
             );
             runtime.scene_flow.net.push(limits);
         }
+        world_mut.met_others |= !runtime.scene_flow.net.state().peers.is_empty();
         if net_active && advance {
             let joined = staged_net_sync.as_ref().is_some_and(|writes| writes.joined);
             if let Some(writes) = staged_net_sync {
@@ -7347,8 +7513,9 @@ impl Engine {
         runtime.script_logs.append(&mut tree_logs);
         runtime.script_logs.append(&mut particle_logs);
         runtime.script_logs.append(&mut path_logs);
-        if !net_warnings.is_empty() {
-            let warnings = runtime.scene_flow.net.new_warnings(&net_warnings);
+        if !(net_warnings.is_empty() && peer_warnings.is_empty()) {
+            let mut warnings = runtime.scene_flow.net.new_peer_warnings(peer_warnings);
+            warnings.extend(runtime.scene_flow.net.new_warnings(&net_warnings));
             crate::net_spawn::log_warnings(&mut runtime.script_logs, warnings);
         }
         if let Some(warning) = nav_warning {

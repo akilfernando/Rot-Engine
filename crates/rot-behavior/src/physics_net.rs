@@ -5,11 +5,13 @@
 //! Dynamic again in place, with the controller's last velocity.
 //!
 //! The scene's Rigid Body is never changed; only the Rapier body's type.
+use glam::{DMat4, DQuat};
 use rapier3d_f64::dynamics::RigidBodyType as SimulatedType;
-use rapier3d_f64::math::Vector;
+use rapier3d_f64::math::{Pose, Rotation, Vector};
 use rot_scene::RigidBodyType;
 
 use super::PhysicsState;
+use crate::net::MAX_SYNC_VELOCITY;
 
 /// A body's linear and angular velocity.
 pub(crate) type BodyVelocity = ([f32; 3], [f32; 3]);
@@ -97,6 +99,29 @@ impl PhysicsState {
         }
     }
 
+    /// Puts the bodies on `owners` back to where their objects are, at rest.
+    pub(crate) fn halt(&mut self, owners: &[usize], matrices: &[DMat4], rotations: &[DQuat]) {
+        for slot in &self.body_slots {
+            if !owners.contains(&slot.owner_index) {
+                continue;
+            }
+            let Some(body) = self.world.bodies.get_mut(slot.handle) else {
+                continue;
+            };
+            let place = matrices[slot.owner_index].w_axis;
+            let turn = rotations[slot.owner_index].normalize();
+            body.set_position(
+                Pose::from_parts(
+                    Vector::new(place.x, place.y, place.z),
+                    Rotation::from_xyzw(turn.x, turn.y, turn.z, turn.w),
+                ),
+                true,
+            );
+            body.set_linvel(Vector::ZERO, true);
+            body.set_angvel(Vector::ZERO, true);
+        }
+    }
+
     /// After a rebuild: bodies driven before are driven again.
     pub(super) fn adopt_driven(&mut self, previous: &Self) {
         if previous.driven_count == 0 {
@@ -120,7 +145,13 @@ impl PhysicsState {
         if slot.body_type != RigidBodyType::Dynamic || slot.driven {
             return None;
         }
-        self.component_velocities(&slot.component_id)
+        // Other games end the session over a faster one, which a body that
+        // another game's hits can have here.
+        let within = |velocity: [f32; 3]| {
+            velocity.map(|value| value.clamp(-MAX_SYNC_VELOCITY, MAX_SYNC_VELOCITY))
+        };
+        let (linear, angular) = self.component_velocities(&slot.component_id)?;
+        Some((within(linear), within(angular)))
     }
 }
 
@@ -215,6 +246,7 @@ mod tests {
                     &self.world.local_transforms,
                     &mut staged,
                     |committed| committed.to_vec(),
+                    None,
                 )
                 .unwrap();
             let Some(staged) = staged else {
@@ -298,6 +330,40 @@ mod tests {
             "{before:?} {after:?}"
         );
         assert!(after[1] < before[1], "gravity acts again: {after:?}");
+    }
+
+    /// Other games end the session over a velocity past the limit, so none
+    /// is sent, and a body that left the world is put back at rest.
+    #[test]
+    fn a_body_faster_than_the_limit_is_sent_at_it_and_halts_where_it_was() {
+        let mut game = Driven::new();
+        let ball = game.index("ball");
+        let slot = game.physics.owner_to_body[ball].unwrap();
+        let handle = game.physics.body_slots[slot].handle;
+        let fast = super::Vector::new(-2.0, 3.0e6, 0.0);
+        game.physics.world.bodies[handle].set_linvel(fast, true);
+        let (linear, angular) = game.physics.simulated_velocity(ball).unwrap();
+        assert_eq!((linear, angular), ([-2.0, 10_000.0, 0.0], [0.0; 3]));
+
+        game.physics.step(1.0 / 60.0);
+        let mut lost = Vec::new();
+        let world = &game.world;
+        let moved = game.physics.write_back_transforms(
+            &world.hierarchy,
+            &world.world_matrices,
+            &world.world_rotations,
+            &world.local_transforms,
+            &mut None,
+            |committed| committed.to_vec(),
+            Some(&mut lost),
+        );
+        assert!(moved.is_ok());
+        assert_eq!(lost, [ball]);
+        game.physics
+            .halt(&lost, &world.world_matrices, &world.world_rotations);
+        assert_eq!(game.translation("ball"), [-3.0, 0.5, 0.0]);
+        let still = Some(([0.0; 3], [0.0; 3]));
+        assert_eq!(game.physics.simulated_velocity(ball), still);
     }
 
     #[test]
