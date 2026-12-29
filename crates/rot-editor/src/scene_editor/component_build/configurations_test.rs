@@ -210,7 +210,10 @@ fn the_dialog_opens_with_the_chosen_configuration_and_does_not_change_it() {
     assert_eq!(ui.configuration.as_deref(), Some("Demo"));
     assert!(ui.development);
     let demo = scratch.path().canonicalize().unwrap().join("out/demo");
-    assert_eq!(ui.path.as_deref(), demo.to_str());
+    // Windows puts a prefix on resolved paths, which the dialog leaves out.
+    let demo = demo.to_str().unwrap();
+    let demo = demo.strip_prefix(r"\\?\").unwrap_or(demo);
+    assert_eq!(ui.path.as_deref(), Some(demo));
     if let Some(StartupSelection::Preparing { result, .. }) = &ui.startup {
         ui.startup = Some(StartupSelection::Ready(
             result
