@@ -157,10 +157,17 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
     )?;
     table.raw_set(
         "send",
-        lua.create_function(|lua, (name, payload, to): (Value, Value, Value)| {
-            let (name, payload, to) = message_parts("host.net.send", name, payload, to)?;
-            stage(lua, NetCommand::Send { to, name, payload })
-        })?,
+        lua.create_function(
+            |lua, (name, payload, to, options): (Value, Value, Value, Value)| {
+                let (name, payload, to) = message_parts("host.net.send", name, payload, to)?;
+                let command = if unreliable(&options)? {
+                    NetCommand::SendUnreliable { to, name, payload }
+                } else {
+                    NetCommand::Send { to, name, payload }
+                };
+                stage(lua, command)
+            },
+        )?,
     )?;
     table.raw_set(
         "send_to",
@@ -245,12 +252,14 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
         "stats",
         lua.create_function(|lua, ()| {
             let stats = current_callback(lua)?.scene.net().state.stats();
-            let table = lua.create_table_with_capacity(0, 6)?;
+            let table = lua.create_table_with_capacity(0, 8)?;
             table.raw_set("role", stats.role())?;
             table.raw_set("peers", stats.peers)?;
             table.raw_set("ping_ms", stats.ping_ms)?;
             table.raw_set("sent_per_second", stats.sent_per_second)?;
             table.raw_set("received_per_second", stats.received_per_second)?;
+            table.raw_set("path", stats.path)?;
+            table.raw_set("loss", stats.loss)?;
             let dropped = current_callback(lua)?.scene.net().state.dropped_messages;
             table.raw_set("dropped", dropped)?;
             Ok(table)
@@ -374,6 +383,28 @@ fn message_parts(
         ));
     }
     Ok((name, payload, to))
+}
+
+/// The options of `host.net.send`: whether the message may be lost.
+fn unreliable(options: &Value) -> mlua::Result<bool> {
+    let wrong = || {
+        mlua::Error::runtime("host.net.send options take unreliable, true or false, and no other")
+    };
+    let options = match options {
+        Value::Nil => return Ok(false),
+        Value::Table(options) if options.metatable().is_none() => options,
+        _ => return Err(wrong()),
+    };
+    let mut unreliable = false;
+    for pair in options.pairs::<Value, Value>() {
+        match pair? {
+            (Value::String(key), Value::Boolean(on)) if key.as_bytes() == b"unreliable" => {
+                unreliable = on;
+            }
+            _ => return Err(wrong()),
+        }
+    }
+    Ok(unreliable)
 }
 
 /// The object `host.net.set_visible` names: one with Net Sync, or one this

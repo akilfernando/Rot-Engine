@@ -490,3 +490,44 @@ fn a_hidden_animator_stands_still_and_comes_back_as_the_owners_is() {
     let states: Vec<bool> = changes.iter().map(|(_, on)| *on).collect();
     assert_eq!(states, [false, true, false, true], "{changes:?}");
 }
+
+#[test]
+fn an_update_that_later_ones_overtook_still_counts() {
+    // Triggers and Booleans go by TCP, six ticks late; clocks and numbers
+    // by UDP, at once.
+    let mut host = Game::new(1, false);
+    let mut client = Game::new(2, false);
+    host.connect(&[2]);
+    client.connect(&[1]);
+    let mut late: Vec<(usize, NetEvent)> = Vec::new();
+    let mut pulled = Vec::new();
+    for tick in 0..90 {
+        let sent = host.step();
+        host.inbox.extend(deliver(2, &client.step()));
+        for event in deliver(1, &sent) {
+            let sure = match &event {
+                NetEvent::Anim { objects, .. } => objects.iter().any(|pose| {
+                    let mut params = pose.params.iter();
+                    !pose.full
+                        && (!pose.triggers.is_empty()
+                            || params.any(|(_, v)| matches!(v, crate::net::AnimValue::Bool(_))))
+                }),
+                _ => false,
+            };
+            if sure {
+                late.push((tick + 6, event));
+            } else {
+                client.inbox.push(event);
+            }
+        }
+        while late.first().is_some_and(|(due, _)| *due <= tick) {
+            client.inbox.push(late.remove(0).1);
+        }
+        pulled.extend(client.animator().triggers);
+    }
+    assert!(late.is_empty());
+    assert_eq!(pulled, ["attack", "dash"]);
+    let (owner, follower) = (host.animator(), client.animator());
+    assert_eq!(follower.params, owner.params);
+    assert_eq!(follower.state, owner.state);
+}

@@ -200,6 +200,7 @@ fn a_session_without_object_messages_sends_the_frames_it_sent_before() {
         to: None,
         name: "pos".into(),
         data: json!({"x": 1}),
+        u: false,
     })
     .unwrap();
     assert_eq!(

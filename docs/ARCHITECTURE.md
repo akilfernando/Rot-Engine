@@ -140,6 +140,13 @@ The editor's Play and the shipped player run the same runtime.
   switches those objects off through the tick's staged enabled flags;
   `NetHidden` holds the flag scripts set, which the slot keeps until the
   object is shown.
+  `rot-app/src/net_fast.rs` is the second path: Net Sync's `Sync` and
+  `Anim` and unreliable messages as UDP datagrams on the listener's port
+  number, per peer, once a key sent by TCP and a probe, reply, probe
+  exchange show it works; TCP otherwise. Its module comment lists what a
+  datagram must pass. `Settling` repeats each object's last update by TCP,
+  so a lost datagram never leaves an object behind, and an update that TCP
+  delivers late is merged by its owner's tick in the engine.
   Each side pings each of its connections once a second (`Ping`/`Pong`),
   closes one silent for `IDLE_TIMEOUT` (5 s) as if its socket had closed,
   and once a second hands the engine a `NetEvent::Quality` with each

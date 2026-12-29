@@ -122,6 +122,13 @@ pub enum NetCommand {
         name: String,
         payload: Json,
     },
+    /// `host.net.send` with `unreliable`: like `Send`, but it may be lost,
+    /// or dropped for a newer one, rather than hold up anything.
+    SendUnreliable {
+        to: Option<u32>,
+        name: String,
+        payload: Json,
+    },
     /// A message for the scripts on `object` in the other games: an object
     /// whose ID is the same in every game. `to: None` reaches every other
     /// peer.
@@ -403,6 +410,14 @@ impl NetEvent {
     }
 }
 
+/// 128 bits from the system's random number source, for a session's keys;
+/// `None` when it has none to give.
+pub fn random_key() -> Option<[u8; 16]> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes)
+}
+
 /// How well this game's direct connections are doing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NetQuality {
@@ -412,6 +427,11 @@ pub struct NetQuality {
     /// Bytes this game sent and received a second, over the last second.
     pub sent_per_second: f64,
     pub received_per_second: f64,
+    /// Peers this game sends poses to by the fast path (UDP) rather than TCP.
+    pub fast_peers: usize,
+    /// The share, 0 to 1, of what they sent by it that did not arrive here;
+    /// `None` without one.
+    pub loss: Option<f64>,
 }
 
 /// A session at a glance: what `host.net.stats()` returns and the Stats
@@ -426,6 +446,11 @@ pub struct NetStats {
     pub ping_ms: Option<f64>,
     pub sent_per_second: f64,
     pub received_per_second: f64,
+    /// How poses go out: `"udp"`, `"tcp"`, or on a host `"mixed"`; `None`
+    /// before the first measurement.
+    pub path: Option<&'static str>,
+    /// Per cent of the UDP datagrams sent here that did not arrive.
+    pub loss: Option<f64>,
 }
 
 impl NetStats {
@@ -439,7 +464,7 @@ impl NetStats {
     }
 
     /// The Stats overlay's Network row, such as "Host · 3 peers · 24 ms ·
-    /// 1.8 kB/s"; none while offline.
+    /// 1.8 kB/s · UDP · 2% lost"; none while offline.
     pub fn row(&self) -> Option<String> {
         let role = match self.status {
             NetStatus::Offline => return None,
@@ -460,6 +485,15 @@ impl NetStats {
             rate if rate < 1_000_000.0 => format!(" · {:.1} kB/s", rate / 1.0e3),
             rate => format!(" · {:.1} MB/s", rate / 1.0e6),
         };
+        row += match self.path {
+            Some("udp") => " · UDP",
+            Some("tcp") => " · TCP",
+            Some(_) => " · UDP and TCP",
+            None => "",
+        };
+        if let Some(loss) = self.loss {
+            row += &format!(" · {loss:.0}% lost");
+        }
         Some(row)
     }
 }
@@ -538,7 +572,15 @@ impl NetState {
             }
             _ => None,
         };
+        // The first measurement has a ping.
+        let path = (self.live() && !pings.is_empty()).then(|| match self.quality.fast_peers {
+            0 => "tcp",
+            fast if self.status == NetStatus::Connected || fast >= pings.len() => "udp",
+            _ => "mixed",
+        });
         NetStats {
+            path,
+            loss: self.quality.loss.map(|loss| loss * 100.0),
             status: self.status,
             peers: self.peers.len(),
             ping_ms,
@@ -1545,6 +1587,7 @@ mod tests {
             ping_ms,
             sent_per_second: rate / 2.0,
             received_per_second: rate / 2.0,
+            ..NetStats::default()
         };
         let row = |stats: NetStats| stats.row();
         assert_eq!(
@@ -1563,6 +1606,21 @@ mod tests {
             row(stats(NetStatus::Connected, 2, Some(140.0), 2_500_000.0)).as_deref(),
             Some("Client · 2 peers · 140 ms · 2.5 MB/s")
         );
+        let by = |path, loss| NetStats {
+            path: Some(path),
+            loss,
+            ..stats(NetStatus::Connected, 1, Some(3.2), 512.0)
+        };
+        for (stats, end) in [
+            (by("tcp", None), " · TCP"),
+            (by("udp", Some(2.4)), " · UDP · 2% lost"),
+            (by("mixed", None), " · UDP and TCP"),
+        ] {
+            assert_eq!(
+                row(stats),
+                Some(format!("Client · 1 peer · 3 ms · 512 B/s{end}"))
+            );
+        }
         assert_eq!(
             row(stats(NetStatus::Joining, 0, None, 0.0)).as_deref(),
             Some("Joining")
