@@ -2,7 +2,7 @@
 use super::component_sound_audition::SoundSettingsHistory;
 use super::ComponentWorkspace;
 use crate::bridge::{CommitLease, RequestLease};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use crate::scene_editor::asset_commands;
 use crate::scene_editor::{asset_inspection, project_assets::AssetWrite};
 use crate::strings::Text;
@@ -43,7 +43,7 @@ pub(in crate::scene_editor) fn supported(op: &str) -> bool {
 
 /// A `terrain_create` request waiting for the asset worker to write and
 /// import the file.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub(super) struct TerrainReply {
     token: String,
     commit: CommitLease,
@@ -55,7 +55,7 @@ pub(super) struct TerrainReply {
 
 /// The asset and stroke of a `terrain_sculpt` request: one brush at
 /// `center`, or one per point of `stamps`, applied in order.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn sculpt_request(
     args: &Value,
 ) -> Result<(String, Vec<rot_assets::TerrainBrush>), (String, String)> {
@@ -153,7 +153,7 @@ fn sculpt_request(
 }
 
 /// The image, if any, and settings of a `terrain_create` request.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn terrain_request(
     args: &Value,
 ) -> Result<
@@ -325,7 +325,7 @@ impl ComponentWorkspace {
     }
 
     /// The `.terrain` source behind a mesh asset.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn terrain_source(&self, asset: &str) -> Option<std::path::PathBuf> {
         self.assets
             .as_ref()?
@@ -338,7 +338,7 @@ impl ComponentWorkspace {
 
     /// `terrain_create` and `terrain_sculpt`: queue the same asset job as the
     /// editor's own command and answer once the file has imported.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) fn dispatch_terrain_job(
         &mut self,
         token: &str,
@@ -346,7 +346,7 @@ impl ComponentWorkspace {
         lease: RequestLease,
         sculpt: bool,
     ) {
-        use crate::scene_editor::project_assets::FileAction;
+        use crate::scene_editor::project_assets::TerrainEdit;
         let failed = |code: &str, message: &str| (code.to_owned(), message.to_owned());
         let prepared = (|| {
             let (create, stamp) = if sculpt {
@@ -400,7 +400,7 @@ impl ComponentWorkspace {
             let catalog = store.state_identity();
             match (create, stamp) {
                 (Some((image, settings)), _) => {
-                    Ok((FileAction::CreateTerrain { image, settings }, None, catalog))
+                    Ok((TerrainEdit::Create { image, settings }, None, catalog))
                 }
                 (None, Some((asset, brushes))) => {
                     let source = self.terrain_source(&asset).ok_or_else(|| {
@@ -410,7 +410,7 @@ impl ComponentWorkspace {
                         )
                     })?;
                     Ok((
-                        FileAction::SculptTerrain {
+                        TerrainEdit::Sculpt {
                             source: source.clone(),
                             brushes,
                         },
@@ -437,7 +437,7 @@ impl ComponentWorkspace {
             .asset_watcher
             .as_ref()
             .expect("checked above")
-            .file_action(action, catalog);
+            .edit_terrain(action, catalog);
         match queued {
             Ok(reply) => {
                 self.asset_import = Some(reply);
@@ -456,7 +456,7 @@ impl ComponentWorkspace {
     }
 
     /// Answer a waiting `terrain_create` with the worker's result.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn finish_terrain_create(
         &mut self,
         errors: &[String],

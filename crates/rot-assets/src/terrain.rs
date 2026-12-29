@@ -1,8 +1,12 @@
 //! Terrain height files. A `.terrain` file is a grid of heights that imports
 //! as a mesh, so the Mesh Renderer and Mesh collider work on it unchanged.
+use std::io::Write as _;
+
 use serde::{Deserialize, Serialize};
 
-use crate::{compute_mesh_tangents, error, AssetError, Mesh, Texture, TextureFormat, Vertex};
+use crate::{
+    compute_mesh_tangents, error, AssetError, AssetStore, Mesh, Texture, TextureFormat, Vertex,
+};
 
 /// Most samples along one side. 257 by 257 is 131,072 triangles.
 pub const MAX_TERRAIN_SAMPLES: usize = 257;
@@ -795,18 +799,33 @@ fn paint_share(share: [u8; 3], layer: u8, amount: f32) -> [u8; 3] {
 /// Largest `.terrain` file read back for sculpting.
 const MAX_TERRAIN_BYTES: usize = crate::MAX_SOURCE_BYTES;
 
-fn terrain_path(
-    project_root: &std::path::Path,
-    source: &str,
-) -> Result<std::path::PathBuf, AssetError> {
+/// Check that a path names a `.terrain` file in Assets.
+fn check_terrain_source(source: &str) -> Result<(), AssetError> {
     if !source.starts_with("Assets/")
         || !source.ends_with(".terrain")
         || source.split('/').any(|part| part.starts_with('.'))
     {
         return Err(error("Choose a .terrain file in Assets."));
     }
+    Ok(())
+}
+
+fn terrain_path(
+    project_root: &std::path::Path,
+    source: &str,
+) -> Result<std::path::PathBuf, AssetError> {
+    check_terrain_source(source)?;
     let root = std::fs::canonicalize(project_root)?;
     crate::confined_path(&root, source, false)
+}
+
+/// Where a new `.terrain` file goes. Its folder must exist.
+fn new_terrain_path(
+    root: &std::path::Path,
+    source: &str,
+) -> Result<std::path::PathBuf, AssetError> {
+    check_terrain_source(source)?;
+    crate::confined_path(root, source, true)
 }
 
 /// Read a project's `.terrain` source: the terrain and the bytes it came from.
@@ -835,6 +854,57 @@ pub fn publish_project_terrain(
         return Err(error("The terrain file changed on disk. Try again."));
     }
     crate::atomic_write(path.parent().expect("inside Assets"), &path, after)
+}
+
+impl AssetStore {
+    /// Write a new `.terrain` file, whole at once. Refuses a path that already
+    /// has a file or an import sidecar. A project without an Assets folder
+    /// gets one.
+    pub fn create_project_terrain(&self, source: &str, bytes: &[u8]) -> Result<(), AssetError> {
+        Terrain::parse(bytes)?;
+        let root = std::fs::canonicalize(self.root())?;
+        self.with_current_catalog(|| {
+            if let Err(failure) = std::fs::create_dir(root.join("Assets")) {
+                if failure.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Err(failure.into());
+                }
+            }
+            let path = new_terrain_path(&root, source)?;
+            let named = |message: &str| error(format!("Couldn't create {source}: {message}"));
+            if path.symlink_metadata().is_ok() {
+                return Err(named("A file with that name already exists."));
+            }
+            let mut sidecar = path.clone().into_os_string();
+            sidecar.push(".rotmeta");
+            if std::path::Path::new(&sidecar).symlink_metadata().is_ok() {
+                return Err(named("That name already has an import sidecar."));
+            }
+            let mut staged = tempfile::NamedTempFile::new_in(path.parent().expect("in Assets"))?;
+            staged.write_all(bytes)?;
+            staged.as_file().sync_all()?;
+            staged.persist_noclobber(&path).map_err(|failure| {
+                if failure.error.kind() == std::io::ErrorKind::AlreadyExists {
+                    named("A file with that name already exists.")
+                } else {
+                    named(&failure.error.to_string())
+                }
+            })?;
+            Ok(())
+        })
+    }
+}
+
+/// Read an image of the project as it is on disk, for a new terrain.
+pub fn read_project_image(
+    project_root: &std::path::Path,
+    source: &str,
+) -> Result<Vec<u8>, AssetError> {
+    if !source.starts_with("Assets/") {
+        return Err(error("Choose an image inside Assets."));
+    }
+    let root = std::fs::canonicalize(project_root)?;
+    let path = crate::confined_path(&root, source, false)?;
+    crate::read_bounded(&path, crate::MAX_TEXTURE_SOURCE_BYTES)
 }
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

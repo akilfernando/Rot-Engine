@@ -43,9 +43,9 @@ fn raise(editor: &mut ComponentWorkspace, ctx: &eframe::egui::Context, height: f
         strength: height,
         height: 0.0,
     };
-    editor.submit_asset_action(
+    editor.submit_terrain_edit(
         catalog,
-        crate::scene_editor::project_assets::FileAction::SculptTerrain {
+        crate::scene_editor::project_assets::TerrainEdit::Sculpt {
             source: "Assets/Terrain.terrain".into(),
             brushes: vec![brush],
         },

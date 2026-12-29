@@ -574,8 +574,7 @@ shows the value as a `scene_ref`. No asset revision is needed.
 
 ## Sculpt a terrain
 
-On Linux, discover `terrain_create` and `terrain_sculpt` through `rot_tools`.
-On Windows, use an existing terrain mesh or create the terrain on Linux.
+Discover `terrain_create` and `terrain_sculpt` through `rot_tools`.
 
 `terrain_create` without an `image` writes a flat `Assets/Terrain.terrain`
 (then `Terrain 2`, and so on); with one, the heights come from the image.

@@ -117,9 +117,6 @@ pub(super) fn platform_handoff(name: &str) -> Option<&'static str> {
         "asset_import_scale" => Some(
             "Ask the creator to select the model in Assets and use Import Scale or LOD Count in the Inspector. Then read asset_inspect again.",
         ),
-        "terrain_create" | "terrain_sculpt" => Some(
-            "Use the Linux editor to create or sculpt terrain. Use asset_inspect to find an existing terrain mesh and scene_mesh to assign it.",
-        ),
         _ => None,
     }
 }

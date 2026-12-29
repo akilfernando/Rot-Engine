@@ -156,7 +156,7 @@ impl ComponentWorkspace {
         if self.ai_asset_write.is_some() {
             return false;
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if self.terrain_reply.is_some() {
             return false;
         }
@@ -236,7 +236,7 @@ impl ComponentWorkspace {
         self.navigation.reset = true;
         self.navigation.frame_selected = false;
         self.navigation.view_preset = None;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.terrain_tool.exit();
         self.sound_audition.stop();
         self.select(Some(root));

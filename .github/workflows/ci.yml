@@ -206,6 +206,12 @@ jobs:
           grep -Fq 'path_references_respect_platform_case_and_normalize_separators ... ok' "$log"
           grep -Fq 'project_uses_walk_refuses_same_metadata_directory_swap_during_listing ... ok' "$log"
           grep -Fq 'rows_open_the_scene_or_prefab_and_select_the_instance ... ok' "$log"
+          cargo test -p rot-editor --locked -- terrain_files:: component_terrain:: component_road:: terrain_sculpt:: | tee "$log"
+          grep -Fq 'sculpting_a_terrain_changes_its_file_and_mesh_and_reports_both_bytes ... ok' "$log"
+          grep -Fq 'create_terrain_without_an_image_writes_a_flat_terrain_and_numbers_the_next ... ok' "$log"
+          grep -Fq 'create_terrain_places_a_flat_terrain_with_a_collider_as_one_undo_step ... ok' "$log"
+          grep -Fq 'flatten_along_path_levels_the_ground_under_a_road_in_one_undo_step ... ok' "$log"
+          grep -Fq 'the_scene_view_shows_the_stroke_until_the_written_mesh_replaces_it ... ok' "$log"
           cargo test -p rot-editor --locked prefab_attachment
           cargo test -p rot-editor --locked animation_clip_attachment
           cargo test -p rot-support --locked held_file | tee "$log"

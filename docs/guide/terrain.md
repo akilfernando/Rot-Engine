@@ -2,8 +2,6 @@
 
 A terrain is a `.terrain` file in **Assets** that imports as a mesh. You
 sculpt it, paint it with up to four textures and paint foliage onto it.
-Creating, sculpting and painting the ground require the Linux editor.
-On Windows you can open the sample and use an existing terrain mesh.
 For water, see [Add water](look.md#add-water).
 
 ## Look at the hills
@@ -31,8 +29,8 @@ file stays in **Assets**. The next terrain is `Terrain 2.terrain`.
 
 1. Put a PNG, JPEG or TGA image in **Assets**. Bright pixels are high
    ground and dark pixels are low. Up to 257 by 257 pixels are used.
-2. Open the image's **Asset Actions** and choose **Create Terrain**, or
-   select it and choose **Assets → Create → Terrain from Selected Image**.
+2. Select it and choose **Assets → Create → Terrain from Selected Image**.
+   In the Linux editor its **Asset Actions** have **Create Terrain** too.
    A `.terrain` file appears beside it and imports as a mesh, 64 by 64
    units and 8 high.
 3. Create an object and set its Mesh Renderer **Geometry** to that mesh.

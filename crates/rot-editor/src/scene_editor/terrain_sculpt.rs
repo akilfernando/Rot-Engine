@@ -5,7 +5,7 @@
 //! step on Edit > Undo.
 use super::{ComponentWorkspace, Projector};
 use crate::{
-    editor_theme, scene_editor::project_assets::FileAction, strings::Text, ui_kit::tokens::SPACE_S,
+    editor_theme, scene_editor::project_assets::TerrainEdit, strings::Text, ui_kit::tokens::SPACE_S,
 };
 use eframe::egui;
 use egui::AtomExt as _;
@@ -679,7 +679,7 @@ impl ComponentWorkspace {
             return;
         };
         let queued = self.asset_import.is_none();
-        self.submit_asset_action(catalog, FileAction::SculptTerrain { source, brushes });
+        self.submit_terrain_edit(catalog, TerrainEdit::Sculpt { source, brushes });
         if queued && self.asset_import.is_some() {
             self.terrain_tool.committed = Some(asset);
         } else {

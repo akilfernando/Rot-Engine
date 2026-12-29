@@ -199,7 +199,7 @@ impl ComponentWorkspace {
                                     }
                                     ui.close();
                                 }
-                                #[cfg(target_os = "linux")]
+                                #[cfg(any(target_os = "linux", windows))]
                                 {
                                     let image = self.asset_browser.terrain_image();
                                     if ui
@@ -217,14 +217,15 @@ impl ComponentWorkspace {
                                         }
                                         ui.close();
                                     }
-                                    if ui
-                                        .button(Text::AssetLuaCompletionFiles.plain())
-                                        .on_hover_text(Text::AssetLuaCompletionHover.plain())
-                                        .clicked()
-                                    {
-                                        self.create_lua_completion_files();
-                                        ui.close();
-                                    }
+                                }
+                                #[cfg(target_os = "linux")]
+                                if ui
+                                    .button(Text::AssetLuaCompletionFiles.plain())
+                                    .on_hover_text(Text::AssetLuaCompletionHover.plain())
+                                    .clicked()
+                                {
+                                    self.create_lua_completion_files();
+                                    ui.close();
                                 }
                             });
                         },

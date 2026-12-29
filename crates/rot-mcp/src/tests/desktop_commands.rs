@@ -8,8 +8,16 @@ const COMMANDS: [(&str, bool, bool); 8] = [
     ("asset_refresh", true, cfg!(target_os = "linux")),
     ("asset_texture_settings", false, cfg!(target_os = "linux")),
     ("asset_import_scale", false, cfg!(target_os = "linux")),
-    ("terrain_create", false, cfg!(target_os = "linux")),
-    ("terrain_sculpt", false, cfg!(target_os = "linux")),
+    (
+        "terrain_create",
+        false,
+        cfg!(any(target_os = "linux", windows)),
+    ),
+    (
+        "terrain_sculpt",
+        false,
+        cfg!(any(target_os = "linux", windows)),
+    ),
 ];
 
 fn catalog(server: &mut Server, args: Value) -> Value {
