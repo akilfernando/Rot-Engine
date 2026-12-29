@@ -785,3 +785,8 @@ Draws a lit, see-through water surface with waves that can float bodies. Inspect
 | Whitecaps | `whitecaps` | number | 0..1, the top fraction of each wave's rise that foams; 0 is none, 0.3 caps the tallest crests. | `0.0` |
 | Buoyancy | `buoyancy` | number | 0..10. Lifts Dynamic rigid bodies whose centre is over the surface, on nine points, so they tilt with the waves and right themselves: 1 floats any body half submerged, below 0.5 sinks slowly, 0 is off. The Inspector's Add Component starts at 1. | `0.0` |
 | Drag | `drag` | number | 0..20 per second. Slows the speed and spin of bodies in the water so they settle. | `1.0` |
+| Depth | `depth` | number | 0.01..100000 metres of water below the surface, before the object's scale. A point lower than this is not under water: Water:contains(x, y, z) and underwater stop there. Buoyancy does not read it. | `10.0` |
+| Underwater | `underwater` | boolean | A camera under the waves, inside size and above depth sees the view fade to underwater_color with distance, a line where the surface cuts the view, and the surface from beneath. Surface HDR and perspective cameras only. The Inspector's Add Component starts with it on. | `false` |
+| Fog Color | `underwater_color` | RGB | What the view fades to under water, linear 0..1. Like fog it is not lit, so pick a darker one for the night. | Long; see `topic:components` |
+| Visibility | `underwater_visibility` | number | 0.1..10000 metres of water through which 5% of the view is left. | `15.0` |
+| Distortion | `underwater_distortion` | number | 0..1, how much the view bends at the waterline and wavers under water; 0 is still. | `0.30000001192092896` |

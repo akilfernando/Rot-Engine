@@ -162,11 +162,12 @@ impl AddComponent {
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
                 Self::Tilemap => Component::Tilemap(Default::default()),
-                // Added by hand, water floats bodies and has a foam line;
-                // data that leaves Buoyancy or Foam out keeps 0.
+                // Added by hand, water floats bodies, has a foam line and
+                // shows from below; data that leaves them out keeps them off.
                 Self::Water => Component::Water(rot_scene::water::Water {
                     buoyancy: 1.0,
                     foam: 0.15,
+                    underwater: true,
                     ..Default::default()
                 }),
                 Self::Decal => Component::Decal(Default::default()),
