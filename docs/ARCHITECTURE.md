@@ -72,6 +72,12 @@ The editor's Play and the shipped player run the same runtime.
   `SpriteFrame` side table only while a cell or flip differs; the draw
   plan's own table holds non-zero Sorting Orders. The renderer sorts
   blended draws by Sorting Order, then depth.
+- **World Canvas:** `rot-scene/src/game_ui_world.rs` keeps Canvases in the
+  world in a plan of their own, with each object's place in the draw frame.
+  `rot-render/src/world_ui.rs` has egui's renderer paint each into a cell of
+  a mipmapped texture, only when its content changes, and draws the cells as
+  quads sorted with the blended draws. Meshes in a pass with depth were
+  measured too: no mipmaps, no fractional clips, and other blending.
 - **Water:** `rot-scene/src/water.rs` lowers a surface to the built-in
   Plane with a blended material carrying the engine's own material
   shader (`WATER_SHADER`, one source for every water; values are

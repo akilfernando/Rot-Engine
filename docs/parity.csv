@@ -351,7 +351,7 @@ Game UI,"Animate UI elements, such as a fade or slide in",Animator on UI,Widget 
 Game UI,Style a single text with mixed colors or bold words,Rich Text tags,Rich Text Block,advanced,done,Rich Text tags for bold italic colour and size in one Text (P5B-253); bold needs a Bold Font
 Game UI,Size an element to fit its content,Content Size Fitter,Size To Content,advanced,done,Fit Width and Fit Height size a Text and with Size Parent its button (P5B-253); Texts only
 Game UI,Clip children to any panel's bounds,RectMask2D,Clip to Bounds,advanced,done,Clip Children on any Rect Transform cuts drawing and clicks and nests with scrolling lists (P5B-264)
-Game UI,Show UI in the 3D world such as a bar over a character,World Space Canvas,Widget Component,advanced,partial,Follow keeps an element over an object with no script (P5B-264); hiding by walls is planned in P5B-283
+Game UI,Show UI in the 3D world such as a bar over a character,World Space Canvas,Widget Component,advanced,done,Canvas Space World with depth and Face Camera and pointer presses; no pad focus on it (P5B-283)
 Cameras,Place a perspective camera and set field of view and clip planes,Camera,Camera Component,common,done,
 Cameras,Use an orthographic camera,Orthographic projection,Orthographic projection mode,common,done,
 Cameras,Zoom by changing field of view from script,Camera.fieldOfView,Set Field Of View,common,done,Camera:set_fov

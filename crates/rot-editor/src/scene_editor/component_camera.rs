@@ -28,6 +28,7 @@ use std::sync::{Arc, Weak};
 #[derive(Default)]
 pub(super) struct CameraPreview {
     navigation: rot_render::NavigationOptions,
+    canvases: rot_app::GameUiWorld,
     component: Option<String>,
     plan: Option<PreviewPlan>,
 }
@@ -172,6 +173,9 @@ impl ComponentWorkspace {
         if !width.is_finite() || width <= 0.0 {
             return;
         }
+        if let Some(fonts) = self.world_canvas_fonts() {
+            self.camera_preview.canvases.set_fonts(fonts);
+        }
         let frame = self.runtime.displayed_frame().filter(|frame| {
             !self.edit_scene_during_play
                 && frame.component_scene.is_some()
@@ -272,6 +276,11 @@ impl ComponentWorkspace {
                     error,
                 )
             },
+        );
+        preview.navigation.world_ui = preview.canvases.painter(
+            ui.ctx(),
+            draw.ui_world(),
+            self.shown_textures.for_frame(&self.textures, draw),
         );
         let mut surface =
             rot_render::allocate_viewport(&mut child, draw.scene(), &[], &mut preview.navigation);

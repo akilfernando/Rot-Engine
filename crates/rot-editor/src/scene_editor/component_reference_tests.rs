@@ -687,10 +687,11 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry {
         key: "ui_canvas",
         headers: &[],
-        purpose: "Is the root of a Game UI drawn over the game view, scaled from a reference height.",
+        purpose: "Is the root of a Game UI drawn over the game view or on a flat surface in the world, scaled from a reference height.",
         fields: &[
             f("sort_order", &[T::UiSortOrder]),
             f("reference_height", &[T::UiReferenceHeight]),
+            f("world", &[T::UiSpace, T::UiWidth, T::UiHeight, T::UiPixelsPerMetre, T::UiFaceCamera, T::DoubleSided, T::UiReach, T::UiBlockedBy]),
         ],
     },
     Entry {

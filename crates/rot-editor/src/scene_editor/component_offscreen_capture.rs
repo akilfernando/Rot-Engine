@@ -290,6 +290,13 @@ impl ComponentWorkspace {
                     screen_color,
                     screen_colors,
                     quality: self.game_view.navigation.quality,
+                    world_ui: {
+                        let mut canvases = rot_app::GameUiWorld::default();
+                        if let Some(fonts) = &frame.fonts {
+                            canvases.set_fonts(fonts.clone());
+                        }
+                        canvases.painter(ui.ctx(), frame.draw.ui_world(), textures)
+                    },
                     ..Default::default()
                 },
             }

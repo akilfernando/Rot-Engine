@@ -117,6 +117,7 @@ pub(super) struct ViewResources {
     /// Motion vectors while motion blur or TAA runs; empty otherwise.
     pub(super) velocity: crate::post_velocity::View,
     pub(super) particles: Option<particles::ParticleGpu>,
+    pub(super) world_ui: world_ui::View,
     /// Made on the first frame with `host.debug` line pieces.
     pub(super) debug_lines: Option<crate::debug_lines::DebugLinesGpu>,
     pub(super) instances: wgpu::Buffer,
@@ -206,6 +207,7 @@ impl ViewResources {
             post,
             velocity: Default::default(),
             particles: None,
+            world_ui: Default::default(),
             debug_lines: None,
             instances,
             instance_uploads: instancing::InstanceUploadTracker::default(),
@@ -776,6 +778,15 @@ impl Resources {
                 .chain(capture.iter().filter_map(GameCaptureCallback::draw))
                 .flat_map(RegisteredCallback::scenes),
         );
+        self.shared.prepare_world_ui(
+            device,
+            queue,
+            callbacks
+                .iter()
+                .flatten()
+                .chain(capture.iter().filter_map(GameCaptureCallback::draw))
+                .flat_map(RegisteredCallback::scenes),
+        );
         for callback in callbacks.into_iter().flatten() {
             self.encode_callback(&callback, device, queue, &screen, encoder, pending, start);
             start = Instant::now();
@@ -886,6 +897,9 @@ impl SharedResources {
         ctx: &egui::Context,
     ) {
         self.ibl_shared.local.clear();
+        if let Some(world_ui) = &mut self.world_ui {
+            world_ui.release();
+        }
         if self.meshes.is_empty() && self.materials.bytes() == self.materials.fallback_bytes() {
             return;
         }
@@ -898,6 +912,23 @@ impl SharedResources {
             // Eviction encodes no GPU work. The last real submission is already
             // on the queue, so the fence can be armed by this maintenance pass.
             let _ = self.arm_assets(queue, ctx);
+        }
+    }
+
+    /// Paint the Canvases in the world that changed, before any view draws.
+    fn prepare_world_ui<'a>(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        callbacks: impl Iterator<Item = &'a SceneCallback>,
+    ) {
+        let mut views = callbacks.filter_map(SceneCallback::world_ui).peekable();
+        if views.peek().is_some() || self.world_ui.is_some() {
+            self.world_ui
+                .get_or_insert_with(|| {
+                    world_ui::Shared::new(device, &self.lighting_layouts.layouts)
+                })
+                .prepare(device, queue, views);
         }
     }
 

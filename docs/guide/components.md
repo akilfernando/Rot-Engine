@@ -141,12 +141,13 @@ Shows its camera in Play while a target object, or any object with a tag, is ins
 
 ## Canvas
 
-Is the root of a Game UI drawn over the game view, scaled from a reference height. Inspector header: **Canvas**. Catalog type: `ui_canvas`.
+Is the root of a Game UI drawn over the game view or on a flat surface in the world, scaled from a reference height. Inspector header: **Canvas**. Catalog type: `ui_canvas`.
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
 | Sort Order | `sort_order` | integer | Root Canvas order, low to high. Ties use Hierarchy order. | `0` |
 | Reference Height | `reference_height` | number | 1..16384 reference pixels. Viewport height divided by reference height scales descendant offsets and fonts. | `1080` |
+| Space, Width, Height, Pixels per Metre, Face Camera, Double Sided, Reach, Blocked By | `world` | object or null | Space World: {size, pixels_per_metre, face_camera, double_sided, reach, blocked_by}. The Canvas is a surface at its object instead of the screen. size [width, height] in metres, 0.01..100 each; reference_height units span its height. pixels_per_metre 1..8192 sets sharpness only. face_camera: off, upright or full. reach 0..1000 metres from the camera for the pointer. blocked_by: a bit per collision layer whose solid colliders keep the pointer off, all by default. Null: Space Screen. | None |
 
 ## Character Controller
 

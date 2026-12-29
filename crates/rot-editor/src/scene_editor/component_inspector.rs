@@ -1689,7 +1689,9 @@ pub(super) fn components(
                 &component.id,
                 scene_objects,
             ),
-            Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
+            Component::UiCanvas(value) => {
+                component_game_ui::canvas_fields(ui, value, Some(collision_layers))
+            }
             Component::UiRect(value) => {
                 if driven_by_layout {
                     ui.label(egui::RichText::new(Text::UiLayoutDriven.plain()).weak());

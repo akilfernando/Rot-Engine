@@ -9,6 +9,7 @@ pub(crate) enum ColorOp {
     Sky,
     Grid,
     Particles(usize),
+    WorldUi(usize),
 }
 
 pub(crate) struct SelectionOp {
@@ -111,6 +112,14 @@ impl ColorReplay<'_> {
                         ..Event::new(Pass::Color, Kind::Particles, target.size)
                     }
                 }
+                ColorOp::WorldUi(index) => Event {
+                    vertices: 6,
+                    instances: 1,
+                    owner: scene
+                        .world_ui()
+                        .map(|canvases| canvases.object(index).into()),
+                    ..Event::new(Pass::Color, Kind::WorldUi, target.size)
+                },
             };
             if let Some(scratch) = scratch
                 .as_ref()
@@ -148,6 +157,15 @@ impl ColorReplay<'_> {
                                     &view.lighting.bind,
                                     (target.format, target.samples),
                                 );
+                        }
+                        ColorOp::WorldUi(index) => {
+                            view.world_ui.draw(
+                                &mut pass,
+                                r.world_ui.as_ref().expect("recorded canvas pipeline"),
+                                index,
+                                &view.lighting.bind,
+                                (target.format, target.samples),
+                            );
                         }
                     }
                 }

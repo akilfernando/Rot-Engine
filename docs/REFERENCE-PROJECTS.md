@@ -82,6 +82,7 @@ had none before.
 | `content/ui-toggle` | `toggle_sample_mutes_and_restores_sound` | |
 | `content/visual-script` | `visual_script_sample_opens_the_gate_and_turns_the_fan` | |
 | `content/waypoints` | `waypoints_sample_visits_its_listed_stops_in_order_and_replays_the_same` | List of object references: `component_script_list_tests.rs` (`rot-scene`), `script_list_tests.rs` (`rot-behavior`). Editing the list in the Inspector: `component_declared_properties.rs` tests (`rot-editor`) |
+| `content/world-canvas` | `world_canvas_sample_door_opens_from_its_panel` (also the guard's bar going with it) | Drawing: the `world_ui` GPU probes (`rot-render`). Pointer: `game_ui_world_input_tests.rs` (`rot-app`), `physics_ui_tests.rs` (`rot-behavior`). Pressing it by hand: manual |
 
 ## Projects without a Play test
 

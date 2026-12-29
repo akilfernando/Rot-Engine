@@ -26,21 +26,27 @@ pub(super) fn pick<'a>(
     y: f32,
 ) -> Option<String> {
     let draw = draw.into();
+    let ray = Ray::from_view(view_projection, [x, y])?;
     let is_decal = |row: usize| {
         draw.scene.objects[row]
             .material
             .as_deref()
             .is_some_and(rot_scene::decal::Decal::is_material_id)
     };
-    if !(0..draw.scene.objects.len()).any(is_decal) {
-        return query::<false, false>(draw, meshes, view_projection, [x, y], |_| false)
-            .map(|(object, _)| object);
+    let decals = (0..draw.scene.objects.len()).any(is_decal);
+    let surface = nearest::<false, false>(draw, meshes, view_projection, ray, |row| {
+        decals && is_decal(row)
+    });
+    let canvas = super::world_ui::picked(&draw, view_projection, ray.origin, ray.direction)
+        .filter(|(_, distance)| *distance <= surface.map_or(ray.length, |(_, hit)| hit.distance));
+    if let Some((object, _)) = canvas {
+        return Some(object.to_owned());
     }
     // A decal's box is not what it draws: it shows only where the surface
     // behind the pointer lies inside the box. Find that surface first.
-    let ray = Ray::from_view(view_projection, [x, y])?;
-    let surface = nearest::<false, false>(draw, meshes, view_projection, ray, is_decal);
-    let point = surface.map(|(_, hit)| ray.origin + hit.distance * ray.direction);
+    let point = surface
+        .filter(|_| decals)
+        .map(|(_, hit)| ray.origin + hit.distance * ray.direction);
     if let Some(point) = point {
         let decal = draw
             .instanced_objects_where(|row, object| {

@@ -74,6 +74,19 @@ fn parent_content(rect: egui::Rect, dpi: f32, camera: Option<TransformCameraPose
         .map_or(rect, |(content, _)| content)
 }
 
+/// Where a viewport camera's picture is drawn inside the Game image.
+pub(super) fn viewport_rect(
+    rect: egui::Rect,
+    dpi: f32,
+    gameplay: Option<TransformCameraPose>,
+    viewport: [f32; 4],
+    aspect: Option<f32>,
+) -> Option<egui::Rect> {
+    let (origin, size) = snap_rect(parent_content(rect, dpi, gameplay), dpi);
+    let pixels = viewport_pixels(size, viewport)?.letterbox(aspect);
+    Some(pixels.points(origin, dpi))
+}
+
 /// Resolve the same primary region used by the Game image. An auxiliary-only
 /// frame has no gameplay pointer region, but still has a presentation surface.
 pub fn game_camera_content(
@@ -362,6 +375,7 @@ pub(super) fn scene_packet(
     let draw = DrawScene {
         motion_vectors: crate::post_velocity::wanted(post, navigation),
         lod_bias: navigation.quality.lod_bias.get(),
+        world_ui: navigation.world_ui.as_ref(),
         ..draw
     };
     let lod_memory = crate::lod_memory::begin(context, navigation, &draw, camera, camera_eye_mode);

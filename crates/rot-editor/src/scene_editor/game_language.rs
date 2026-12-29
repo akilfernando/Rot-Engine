@@ -180,15 +180,49 @@ impl ComponentWorkspace {
     /// strings and pictures. Placeholders and plural forms show as written, as Play shows
     /// a Text with no values.
     pub(in crate::scene_editor) fn preview_frame(&mut self, frame: &mut SceneDrawFrame) {
-        if frame.ui().is_some() {
+        if frame.ui().is_some() || frame.ui_world().is_some() {
             if let Some((strings, language)) = self.preview_strings() {
                 frame.set_ui_strings((&strings, &language));
             }
         }
         frame.set_language_assets(self.preview_assets().as_ref());
-        if let Some(prompts) = frame.ui().map(|canvas| self.preview_prompts(canvas)) {
+        if let Some(prompts) = self.frame_prompts(frame) {
             frame.set_ui_prompts(&prompts);
         }
+    }
+
+    /// Show the Canvases in the world of a stopped Game view in the preview
+    /// language, or as authored for Project Start.
+    pub(in crate::scene_editor) fn preview_world_language(&mut self) {
+        let shown = |(_, frame): &mut (u64, Result<SceneDrawFrame, _>)| {
+            (frame.as_ref()).is_ok_and(|frame| frame.ui_world().is_some())
+        };
+        let Some((revision, Ok(mut frame))) = self.game_view.preview.take_if(shown) else {
+            return;
+        };
+        let (strings, language) = self
+            .preview_strings()
+            .unwrap_or_else(|| (Arc::default(), Arc::from("")));
+        frame.set_ui_strings((&strings, &language));
+        if let Some(prompts) = self.frame_prompts(&frame) {
+            frame.set_ui_prompts(&prompts);
+        }
+        self.game_view.preview = Some((revision, Ok(frame)));
+    }
+
+    /// [`Self::preview_prompts`] for the Canvas of a frame on screen and those
+    /// in its world.
+    pub(in crate::scene_editor) fn frame_prompts(
+        &self,
+        frame: &SceneDrawFrame,
+    ) -> Option<Arc<ActionPrompts>> {
+        let world = frame.ui_world().and_then(|world| {
+            let mut canvases = (0..world.plan.canvases.len()).map(|index| world.ui(index));
+            canvases.find(UiFrame::has_prompts)
+        });
+        let canvas = frame.ui().filter(|canvas| canvas.has_prompts());
+        let canvas = canvas.or(world.as_ref()).or(frame.ui())?;
+        Some(self.preview_prompts(canvas))
     }
 
     /// What a stopped Canvas's `{action:jump}` places show: the authored

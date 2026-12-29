@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 154 open rows of size `user` in
+This covers all 155 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (136 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (137 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 495 minutes of checks plus
+  grouped so each project is opened once. About 501 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 154 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -1000,6 +1000,16 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/ragdoll ~/rot-hands
 - Do: 1. Press **Play** and watch the runner fall and get up five times. **Stop**. 2. Select the top **Runner** and press **Edit Graph…** in the Inspector. Double-click **Getting Up**, then press **Base Layer** above the graph. 3. Right-click the **Getting Up** box and choose **Ungroup**. Drag a box round **Get Up Front** and **Get Up Back**, right-click one and choose **Group Selected**. Give the group a name. 4. Press **Play** and watch the group's box. **Stop**, then press Ctrl+Z until the first group is back.
 - Works: The runner rises from the way it lies, on its back or its front, with no jump, and runs on. The box holds both states and says how many. Transitions stay joined to it. The box lights while the runner gets up, and each step undoes.
 - Fault: The runner snaps at the start of a rise, slides, turns the wrong way, or puts an arm or leg through the track; or you cannot tell which box is a group, or how to go back out of one.
+
+## AO. World Canvas copy (`~/rot-hands-on/world-canvas`, open `world-canvas.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/world-canvas ~/rot-hands-on/`. Needs an editor installed from main after P5B-283.
+
+### AO1. Game UI — Nobody has read or pressed a Canvas in the world by hand (6 min)
+- Open: the copy above.
+- Do: 1. Press **Play** and watch the bar over the guard as it walks behind the **Wall**. 2. In the Game view click **Open** on the panel, then **Shut**. Press on **Open**, drag off it and let go. **Stop**. 3. Select **Door Panel** and tick **Edit Canvas** in the Game view, then untick it. 4. Select **Guard** and choose **Object > UI > World Canvas**. Change its **Width**, **Face Camera** and **Double Sided**, and look at it from both sides in the Scene view. Press Ctrl+Z until it is gone.
+- Works: The wall hides the bar, and it faces you all the time. The words are sharp up close and calm far away. The button lights under the pointer, and the door moves only when you let go on it. The new canvas appears over the guard at a sensible size.
+- Fault: Words shimmer or blur, a press lands beside the button, the panel answers through the wall, or white on it looks grey beside white on the screen.
 
 ## Decisions and things only you can supply
 

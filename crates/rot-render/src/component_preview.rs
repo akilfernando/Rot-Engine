@@ -82,6 +82,8 @@ pub struct ComponentPreview {
     /// What the Path Meshes among them are made from; none without one.
     path_meshes: Option<Box<PreviewPathMeshes>>,
     cameras: Option<Arc<PreviewCameras>>,
+    /// Canvases in the world, where their objects are now.
+    ui_world: Option<Arc<rot_scene::game_ui::world::UiWorldFrame>>,
     static_hud: Option<Arc<(rot_scene::hud::Hud, rot_scene::hud::ResolvedHud)>>,
 }
 
@@ -310,6 +312,12 @@ impl ComponentPreview {
             || !self.light_probe_volume_owners.is_empty()
             || self.post_volumes.is_some()
             || self.path_meshes.is_some()
+            || self.ui_world.is_some()
+    }
+
+    /// Canvases in the world, where their objects are now.
+    pub fn ui_world(&self) -> Option<&Arc<rot_scene::game_ui::world::UiWorldFrame>> {
+        self.ui_world.as_ref()
     }
 
     /// Lay Path Meshes with Follow Ground on the terrains among `meshes`,
@@ -402,6 +410,9 @@ impl ComponentPreview {
             .take_while(|(_, &index)| index == owner)
         {
             place(&mut self.light_probe_volumes[first + slot].world);
+        }
+        if let Some(canvases) = &mut self.ui_world {
+            Arc::make_mut(canvases).move_object(owner, &mut place);
         }
         let Some(volumes) = self.post_volumes.as_deref_mut() else {
             return;
@@ -564,6 +575,8 @@ impl ComponentPreview {
             object_layers: self.object_layers.as_deref(),
             hidden_layers: 0,
             snaps_to_pixels: false,
+            ui_world: self.ui_world.as_ref(),
+            world_ui: None,
         }
     }
 
@@ -688,6 +701,10 @@ fn framed_camera_in<'a>(
     let mut points = lights
         .chain(draw.lod_fit_points(meshes, included))
         .chain(draw.foliage_fit_points(meshes, included))
+        .chain(super::world_ui::fit_points(
+            draw.ui_world.map(|frame| &**frame),
+            |object| mesh_owner_ids.contains(object),
+        ))
         .peekable();
     if objects.peek().is_none() && points.peek().is_none() {
         return None;
@@ -1465,6 +1482,11 @@ pub fn project_editor_keeping_lights(
             ),
             generated,
             path_meshes,
+            ui_world: rot_scene::game_ui::world::UiWorldFrame::authored(
+                component_scene,
+                &hierarchy,
+                &world,
+            ),
             cameras: (selection.is_some() || camera_outputs.is_some()).then(|| {
                 Arc::new(PreviewCameras {
                     transform: transform_camera,
@@ -1955,6 +1977,8 @@ mod tests {
             object_layers: None,
             hidden_layers: 0,
             snaps_to_pixels: false,
+            ui_world: None,
+            world_ui: None,
         };
         let meshes = BTreeMap::new();
         let camera = super::super::Camera::fit_objects(draw.objects(), &meshes, 1.0).unwrap();

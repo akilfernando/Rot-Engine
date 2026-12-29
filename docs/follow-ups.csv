@@ -428,7 +428,7 @@ Networking,flaw,"Any game may send_to any synced object; there is no owner-only 
 "Terrain, foliage, water",left out,"The Scene view sways plants only with Animate Materials ticked; Play always does",P5B-155,small,open
 Scenes and game flow,flaw,"A loaded scene's Timeline cut to its own camera keeps the view after the Timeline ends, until the scene is unloaded",P5B-157,small,open
 Scenes and game flow,not verified,The additive sample with a canvas and Timeline was not run in the built player binary; only PlayerApp in a test and editor Play,P5B-157,small,open
-Game UI,left out,Editor authoring for a canvas under another object: Create Canvas always makes a top-level canvas,P5B-157,small,open
+Game UI,left out,"Editor authoring for a screen canvas under another object: Create Canvas makes a top-level canvas (Create World Canvas, from P5B-283, goes under the selected object)",P5B-157,small,open
 Materials,not verified,"Script material swaps and values: no built game was run, a swap to a textured material was not drawn, and no real AI client was used",P5B-156,small,open
 Materials,not verified,"The material preview's motion with Animate Materials on was not looked at; only still screenshots of plain, instance and graph materials were taken",P5B-156,small,open
 Materials,left out,"Per-object material values are left out of updated_component_scene; the material preview cannot be captured through viewport_capture",P5B-156,small,open
@@ -1129,7 +1129,7 @@ Game UI,left out,"Follow has no Scale With Distance: a followed bar keeps its pi
 Game UI,left out,"With Hide If Behind off, a followed element whose object is behind the camera waits at its authored place; none can be kept at the screen edge",P5B-264,small,open
 Game UI,flaw,"With Pixel Size and a Snap to Pixels camera, a followed element uses the unsnapped camera and can sit up to one drawn pixel off its object",P5B-264,small,open
 Game UI,left out,Follow cannot be keyed on a Timeline or set by a Visual Script node; a script sets it,P5B-264,small,open
-Game UI,left out,"No Canvas is drawn as a surface in the world: a followed element is flat on the screen and walls do not hide it",P5B-264,package,open
+Game UI,left out,"No Canvas is drawn as a surface in the world: a followed element is flat on the screen and walls do not hide it",P5B-264,package,done
 Timeline and cinematics,not verified,"Nobody has watched or scrubbed a fade, an effect start or a nested Timeline by hand; tests and injected editor events only",P5B-263,user,open
 Timeline and cinematics,left out,host.screen.fade was left out: a fade comes only from a Timeline's Fades list,P5B-263,small,open
 Timeline and cinematics,left out,The stopped Timeline preview draws fades but not Effects or Timelines played inside; those show in Play only,P5B-263,small,open
@@ -1254,3 +1254,12 @@ Animation,left out,"play_from_pose blends only in the game that calls it: Net Sy
 Animation,not verified,Nobody has grouped Animator states or judged a get-up by eye; tests and screenshots used injected input,P5B-282,user,open
 Physics,left out,"A partly loose ragdoll: a Dynamic arm under a running Animator is put back on the clip each tick; sampling must skip loose bones and moving parents must not carry their bodies",P5B-282,package,open
 Animation,flaw,"play_from_pose has no floor contact: a limb passed 4 to 28 cm under the track in 3 of 25 rises of a draft of the Get Up sample, and in none of 33 as shipped",P5B-282,small,open
+Game UI,not verified,"Nobody has read or pressed a Canvas in the world by hand: presses, drags and pictures come from tests, probes and injected events",P5B-283,user,open
+Game UI,left out,A gamepad and the keyboard do not move focus on a World Canvas; a game binds an Input Action instead,P5B-283,package,open
+Game UI,left out,"A World Canvas cannot keep its colours out of exposure, tone mapping and grading, so white on it is a little darker than on screen",P5B-283,small,open
+Game UI,left out,"Selecting several Canvases does not show the World rows (size, Face Camera, Reach) for editing together",P5B-283,small,open
+Game UI,left out,"A World Canvas is not curved, lit or shadow casting, and an Input Field on it cannot be typed into",P5B-283,package,open
+Game UI,not verified,"A World Canvas moving under temporal anti-aliasing: it writes no motion, as sprites do not; trails were reasoned about, not probed",P5B-283,small,open
+Game UI,left out,Reflection probe bakes leave World Canvases out,P5B-283,small,open
+Game UI,flaw,"Without a Game Font the editor draws Canvas text in its own font, Inter, and a built game in egui's, so widths differ; World Canvases use the font of the window they are in",P5B-283,small,open
+Game UI,not verified,"Cost of World Canvases was measured in debug builds on a loaded machine only: 1, 20 and 100 bars at 1920x1080; no release timing was taken",P5B-283,small,open

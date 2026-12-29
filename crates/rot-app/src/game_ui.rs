@@ -153,6 +153,33 @@ impl GameUiPainter {
         Some(ui.with_fitted(&fitted, plan))
     }
 
+    /// [`Self::fit`] with one canvas's own measurements: this painter draws
+    /// every canvas in the world.
+    pub(crate) fn with_fit_cache<R>(
+        &mut self,
+        cache: &mut crate::game_ui_text::FitCache,
+        run: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        std::mem::swap(&mut self.fit_cache, cache);
+        let result = run(self);
+        std::mem::swap(&mut self.fit_cache, cache);
+        result
+    }
+
+    /// Paint one of many canvases that share their images: `textures` holds
+    /// those of all of them, and an image goes when it is not in it.
+    pub(crate) fn paint_world(
+        &mut self,
+        painter: &Painter,
+        screen: Rect,
+        ui: &UiFrame,
+        textures: &TextureMap,
+        navigation: Option<&GameUiNavigation>,
+    ) {
+        self.plan = Some(Arc::downgrade(&ui.plan));
+        self.paint_with_navigation(painter, screen, ui, textures, navigation);
+    }
+
     /// The faces a Text draws with: its Font, and for a Rich Text its Bold
     /// and Italic Fonts when they are in the Game Fonts list.
     fn faces(
@@ -1240,6 +1267,7 @@ mod tests {
             Component::UiCanvas(UiCanvas {
                 sort_order,
                 reference_height: 200.0,
+                ..Default::default()
             })
         };
         scene.objects = vec![

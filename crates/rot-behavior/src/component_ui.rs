@@ -11,13 +11,10 @@ impl Engine {
     ) -> Result<bool, Diagnostic> {
         let accepted = runtime.component_world.is_some()
             && match event {
-                UiInput::Click(owner) => runtime
-                    .draw_frame
-                    .ui()
-                    .is_some_and(|ui| ui.button(owner).is_some()),
+                UiInput::Click(owner) => runtime.draw_frame.any_ui(|ui| ui.button(owner).is_some()),
                 // A slider accepts a value that differs from the one it shows.
                 // A toggle accepts the state it does not show.
-                UiInput::ValueChanged(owner, value) => runtime.draw_frame.ui().is_some_and(|ui| {
+                UiInput::ValueChanged(owner, value) => runtime.draw_frame.any_ui(|ui| {
                     ui.slider(owner).is_some_and(|(entry, slider)| {
                         ui.slider_value(entry) != Some(slider.clamp(*value))
                     }) || ui.toggle(owner).is_some_and(|(entry, toggle)| {
@@ -33,17 +30,16 @@ impl Engine {
                     })
                 }),
                 // An input field accepts text it may hold that differs from what it shows.
-                UiInput::TextChanged(owner, text) => runtime.draw_frame.ui().is_some_and(|ui| {
+                UiInput::TextChanged(owner, text) => runtime.draw_frame.any_ui(|ui| {
                     ui.input_field(owner).is_some_and(|(entry, field)| {
                         field.accepts(text) && ui.input_text(entry) != Some(text.as_str())
                     })
                 }),
                 UiInput::Submit(owner) => runtime
                     .draw_frame
-                    .ui()
-                    .is_some_and(|ui| ui.input_field(owner).is_some()),
+                    .any_ui(|ui| ui.input_field(owner).is_some()),
                 // A scrolling group accepts a position it does not show.
-                UiInput::Scrolled(owner, position) => runtime.draw_frame.ui().is_some_and(|ui| {
+                UiInput::Scrolled(owner, position) => runtime.draw_frame.any_ui(|ui| {
                     ui.scroll(owner).is_some_and(|scroll| {
                         ui.scroll_value(scroll).unwrap_or(0.0) != position.clamp(0.0, 1.0)
                     })
