@@ -202,6 +202,7 @@ fn a_peer_that_breaks_the_protocol_is_dropped() {
         to: None,
         name: "n".repeat(65),
         data: Json::Null,
+        u: false,
     })
     .unwrap();
     let deep = frame(&Wire::Msg {
@@ -209,6 +210,7 @@ fn a_peer_that_breaks_the_protocol_is_dropped() {
         to: None,
         name: "deep".into(),
         data: json!({"a": {"b": {"c": {"d": 1}}}}),
+        u: false,
     })
     .unwrap();
     for (id, bytes) in (2..).zip([oversized, not_json, welcome, long_name, deep]) {
@@ -234,6 +236,7 @@ fn a_host_that_breaks_the_protocol_ends_the_session() {
             to: None,
             name: "x".into(),
             data: Json::Null,
+            u: false,
         })
         .unwrap(),
     );

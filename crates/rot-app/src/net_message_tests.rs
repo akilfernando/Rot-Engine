@@ -186,7 +186,7 @@ fn a_host_with_a_bad_object_message_or_another_protocol_ends_the_session() {
     let [events] = pump([&mut a], |[a]| a.len() == 2);
     assert!(
         matches!(&events[1], NetEvent::Status { status: NetStatus::Offline, error: Some(error), .. }
-            if error.contains("network protocol 6 and this game 7")),
+            if error.contains("network protocol 6 and this game 8")),
         "{events:?}"
     );
 }
@@ -200,6 +200,7 @@ fn a_session_without_object_messages_sends_the_frames_it_sent_before() {
         to: None,
         name: "pos".into(),
         data: json!({"x": 1}),
+        u: false,
     })
     .unwrap();
     assert_eq!(
@@ -207,5 +208,5 @@ fn a_session_without_object_messages_sends_the_frames_it_sent_before() {
         br#"{"t":"msg","from":1,"name":"pos","data":{"x":1}}"#
     );
     let welcome = frame(&Wire::Welcome { v: PROTOCOL, id: 2 }).unwrap();
-    assert_eq!(&welcome[4..], br#"{"t":"welcome","v":7,"id":2}"#);
+    assert_eq!(&welcome[4..], br#"{"t":"welcome","v":8,"id":2}"#);
 }
