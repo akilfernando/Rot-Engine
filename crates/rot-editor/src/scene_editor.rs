@@ -24,7 +24,9 @@ mod component_behavior_tree;
 #[cfg(any(target_os = "linux", windows))]
 mod component_build;
 #[cfg(any(target_os = "linux", windows))]
-pub(crate) use component_build::{build_project_with, installed_player, ProjectBuild};
+pub(crate) use component_build::{
+    build_project_with, installed_player, ConfiguredProject, ProjectBuild, ProjectBuildError,
+};
 mod component_camera_area;
 mod component_chase_camera;
 mod component_confine;
@@ -71,6 +73,9 @@ mod palette;
 #[cfg(unix)]
 mod persistence_commands;
 mod play_checks;
+pub(crate) use component_workspace::editor_scripts::headless::{
+    run_project_script, ScriptReport, ScriptRequest,
+};
 pub(crate) use play_checks::suite as play_check_suite;
 mod player_view;
 mod profiler;
