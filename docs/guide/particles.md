@@ -51,6 +51,15 @@ Python standard library.
 4. Select **Smoke**. Open **Noise**: **Strength**, **Frequency** and
    **Scroll Speed** make the smoke curl as it rises.
 
+## Look at the quarry
+
+Open the
+[quarry scene](../../examples/content/particle-collision/quarry.scene.json)
+from the same project and press **Play**. Every three seconds **Blast** throws
+rocks that are lit, cast shadows and bounce: see
+[Throw meshes](#throw-meshes). The sun and a lamp that passes behind a wall
+each have a [lens flare](look.md#lens-flares).
+
 ## Make your own effect
 
 1. Select an object and choose **Add Component → Particle System** in the

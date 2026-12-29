@@ -1303,3 +1303,11 @@ Particles and effects,flaw,"A mesh particle collides as a ball half its size acr
 Particles and effects,flaw,"Mesh particles with a Blend or vertex-moving material write no motion vectors, so Motion Blur and TAA treat them as still",P5B-284,small,open
 Particles and effects,not verified,Mesh particle cost was timed in debug builds on one integrated GPU with other builds running; no discrete GPU was timed,P5B-284,hardware,open
 Particles and effects,not verified,"Render As Mesh and Tumble were checked with injected events and screenshots, not by a person in the editor",P5B-284,user,open
+Post-processing,left out,"Lens Flares are not drawn in Legacy SDR, and a Directional Light's flare not in an orthographic view; the Inspector names only the first",P5B-284,small,open
+Post-processing,flaw,"Glass, water, particles, sprites and world UI write no depth, so a Lens Flare shows at full strength behind smoke or a dark window",P5B-284,package,open
+Post-processing,flaw,"Ambient occlusion is applied to the finished picture, after the Lens Flare, so a flare over a dark corner is dimmed a little",P5B-284,small,open
+Post-processing,left out,"Flares are placed by hand on objects: none come from bright pixels, there are no shared flare assets, and no element fields in Lua or the Timeline",P5B-284,package,open
+Post-processing,flaw,"A flare fades by the share of a disc that shows, facing the view, whatever the shape of the lamp; past 32 sources in a view the rest are not drawn and nothing says so",P5B-284,small,open
+Post-processing,flaw,"A flare begins to fade at 85% of the way to the edge of the view, so a source that leaves the picture takes its flare with it; Unity can keep an off-screen flare",P5B-284,small,open
+Post-processing,not verified,Lens Flare cost was timed in a debug build on one integrated GPU with other builds running; no discrete GPU was timed,P5B-284,hardware,open
+Post-processing,not verified,"Lens Flares judged by eye in a running game, and their Inspector rows used by a person: presets, elements, the fade behind a wall",P5B-284,user,open

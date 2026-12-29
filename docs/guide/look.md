@@ -233,8 +233,8 @@ finished image. They apply to Surface HDR scenes in the Lit view.
 
 The image is finished in this order: [TAA](#anti-aliasing) when it is
 chosen; depth of field, then
-[motion blur](#motion-blur); chromatic aberration as the scene
-image is read; ambient occlusion, bloom and exposure; **Temperature**,
+[motion blur](#motion-blur); [lens flares](#lens-flares); chromatic
+aberration as the scene image is read; ambient occlusion, bloom and exposure; **Temperature**,
 **Tint**, **Contrast** and **Saturation**; the tonemapper; **Vignette**;
 FXAA; the lookup table; the Screen Color Shader; film grain. A scene drawn
 at a lower **Render Scale** is scaled up as it is read, so every effect
@@ -258,6 +258,57 @@ Open the [graded look sample](../../examples/content/graded-look/graded.scene.js
 as a project and enter Play. The hall is drawn with a warm lookup table,
 grain and a light fringe, and a script fades the colour out over three
 seconds; the HUD text keeps its colour.
+
+## Lens flares
+
+A **Lens Flare** is the glow, streaks and row of discs a bright light throws
+across a camera's lens.
+
+1. Select a light, or any object that should glint, and choose **Add
+   Component → Lens Flare**. An object holds one.
+2. Choose a **Preset**: **Sun**, **Lamp** or **Streak**. A preset replaces
+   the elements, **Size** and **Source Radius** and keeps **Intensity** and
+   **Color**.
+3. Under **Elements**, change the shapes. Each is a **Disc**, **Ring**,
+   **Streak** or **Texture**. **Position** places it on the line from the
+   source through the middle of the view: 0 is at the source, 1 the middle
+   and 2 as far again on the other side. **Size** is a share of the view's
+   height.
+
+The flare adds light to the picture, so a **Texture** on black needs no
+transparent parts; import it with the **Base Color** role. Bloom and the
+tonemapper act on the flare as on the scene.
+
+Beside a light the flare takes the light's colour and goes out with it. The
+flare of a **Directional Light** comes from where its light does, however
+far; an orthographic camera has no such place in its picture and draws none.
+Any other flare comes from the object's position.
+
+The flare fades by how much of the source shows. The view checks 32 points of
+a disc **Source Radius** wide against the depth of the scene, and eases over
+about a quarter of a second of game time, so a paused game holds it. Each
+view fades on its own. It starts again at the full value after a camera cut.
+Near the edge of the view it fades out, and a source outside the view draws
+none.
+
+- Glass, water, particles, sprites and world UI write no depth, so they do
+  not hide a source.
+- A view draws at most 32 flares, the first in Hierarchy order, with up to
+  16 elements each.
+- Split screen views and render textures draw their own flares. **Legacy
+  SDR** draws none. A Screen Color Shader sees them in the picture. Baked
+  reflections and light probes leave them out.
+- Ambient occlusion is applied after the flare, so a dark corner behind one
+  dims it a little. Depth of field and motion blur leave it sharp.
+
+In Lua, `host.self:component("LensFlare")` has `set_enabled` and
+`set_intensity`; a Timeline can key both. See
+[Lens Flare](../LUA-API.md#lens-flare). A scene with a Lens Flare opens only
+in an editor that has them; an older one reports the unknown kind and does
+not open the scene.
+
+The [quarry sample](../../examples/content/particle-collision/README.md#quarry)
+has a sun flare, and a lamp whose flare fades as it passes behind a wall.
 
 ## Motion blur
 

@@ -3431,18 +3431,25 @@ mod tests {
 
     /// The fountain scene with its hit-counting script, as a build holds it.
     fn baked_fountain() -> ComponentScene {
+        baked_particle_sample(
+            "fountain.scene.json",
+            "particle-collision-floor-hits-lua",
+            "Assets/floor-hits.lua",
+        )
+    }
+
+    /// A scene of the particle sample with its one script.
+    fn baked_particle_sample(scene: &str, script: &str, path: &str) -> ComponentScene {
         let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/content/particle-collision")
             .canonicalize()
             .unwrap();
-        let mut scene =
-            ComponentScene::read_project_scene(&example.join("fountain.scene.json")).unwrap();
-        let path = "Assets/floor-hits.lua";
+        let mut scene = ComponentScene::read_project_scene(&example.join(scene)).unwrap();
         let sources = scene
             .script_asset_ids()
             .into_iter()
             .map(|id| {
-                assert_eq!(id, "particle-collision-floor-hits-lua");
+                assert_eq!(id, script);
                 let file = rot_scene::component_scene::ScriptFile {
                     asset_id: id.to_owned(),
                     path: path.into(),
@@ -3453,6 +3460,70 @@ mod tests {
             .collect();
         scene.bake_script_assets(sources).unwrap();
         scene
+    }
+
+    /// The blast's rocks are meshes that land on the ground, the lamp carries
+    /// its flare behind the wall, and editor Play draws both alike.
+    #[test]
+    fn quarry_sample_throws_rocks_and_carries_a_flare_the_same_in_editor_play() {
+        use rot_scene::lens_flare::FlareSource;
+        let scene =
+            baked_particle_sample("quarry.scene.json", "quarry-swing-lua", "Assets/swing.lua");
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let app = PlayerApp::from_component_scene(
+            "Quarry".into(),
+            Box::new(scene.clone()),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        let mut engine = rot_behavior::Engine::new(rot_behavior::Limits {
+            fixed_dt: dt.as_secs_f64(),
+            ..Default::default()
+        })
+        .unwrap();
+        let mut editor = engine.reset_component(&scene, 0).unwrap();
+        let rocks = |game: &rot_behavior::Runtime| {
+            let frame = game.draw_frame().particles().cloned();
+            frame.map_or_else(Vec::new, |frame| frame.meshes.clone())
+        };
+        let lamp = |game: &rot_behavior::Runtime| {
+            let frame = game.draw_frame();
+            let flares = frame.hierarchy().unwrap().flares().to_vec();
+            let [sun, lamp] = &flares[..] else {
+                panic!("the sun's flare and the lamp's: {flares:?}")
+            };
+            assert!(matches!(sun.source, FlareSource::Sun(_)));
+            let FlareSource::Place(place) = lamp.source else {
+                panic!("a lamp has a place")
+            };
+            place
+        };
+        let (mut most, mut low, mut left, mut right) = (0, 0, f32::MAX, f32::MIN);
+        for tick in 0..480 {
+            runtime.step().unwrap();
+            engine.step(&mut editor).unwrap();
+            let game = runtime.app().runtime.as_ref().unwrap();
+            let thrown = rocks(game);
+            for rock in &thrown {
+                let (height, radius) = (rock.position[1], rock.size * 0.5);
+                // A hit is found by a ray, so a slanting one sinks a little.
+                assert!(height >= radius * 0.8 - 0.01, "tick {tick}: {rock:?}");
+                low += usize::from(height < radius + 0.02);
+            }
+            most = most.max(thrown.len());
+            let place = lamp(game);
+            (left, right) = (left.min(place.x), right.max(place.x));
+            assert_eq!(thrown, rocks(&editor), "editor Play tick {tick}");
+            assert_eq!(place, lamp(&editor), "editor Play tick {tick}");
+        }
+        assert_eq!(most, 70, "one blast is over before the next");
+        assert!(low > 0, "rocks reach the ground");
+        // The wall is 1.6 wide around 3.2.
+        assert!(left < 1.2 && right > 5.2, "{left} to {right}");
     }
 
     #[test]
