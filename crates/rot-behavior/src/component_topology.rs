@@ -375,6 +375,7 @@ impl ObjectSession {
                     | Component::ForceVolume(_)
                     | Component::Breakable(_)
                     | Component::Path(_)
+                    | Component::PathMesh(_)
                     | Component::Decal(_) => continue,
                 };
                 return Err(format!(
@@ -821,6 +822,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                     | Component::ForceVolume(_)
                     | Component::Breakable(_)
                 | Component::Path(_)
+                | Component::PathMesh(_)
                 // The runtime list leaves out a destroyed member by itself.
                 | Component::TargetGroup(_)
                 | Component::Decal(_)

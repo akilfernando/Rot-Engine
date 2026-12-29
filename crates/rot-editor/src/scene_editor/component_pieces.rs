@@ -54,7 +54,10 @@ impl Drop for PiecesDialog {
 }
 
 fn geometry(object: &ObjectNode) -> Option<&Geometry> {
-    object.collider_geometry()
+    // A Path Mesh draws in place of the Geometry, and is made anew.
+    object
+        .collider_geometry()
+        .filter(|_| rot_scene::path_mesh::of(&object.components).is_none())
 }
 
 fn shape_node(piece: usize) -> String {

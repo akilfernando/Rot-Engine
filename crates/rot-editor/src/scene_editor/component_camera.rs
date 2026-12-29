@@ -36,6 +36,8 @@ pub(super) struct CameraPreview {
 struct PreviewSource {
     revision: u64,
     play: Option<(RunKey, Option<u64>)>,
+    /// Path Meshes follow the terrains of these assets.
+    assets: u64,
 }
 
 struct PreviewPlan {
@@ -60,6 +62,7 @@ impl PreviewPlan {
         source: PreviewSource,
         scene: &ComponentScene,
         settings: &rot_scene::physics_settings::PhysicsSettings,
+        meshes: &rot_scene::path_mesh::MeshMap,
     ) -> Result<Self, SceneError> {
         let hierarchy = ObjectHierarchy::build(&scene.objects)?;
         let indices = scene
@@ -74,7 +77,8 @@ impl PreviewPlan {
             &indices,
             source.revision,
             settings.sorting_layers(),
-        )?;
+        )?
+        .with_ground(scene, &hierarchy, meshes);
         let mut rotations = Vec::new();
         let authored = if source.play.is_none() {
             let local: Vec<_> = scene
@@ -198,6 +202,7 @@ impl ComponentWorkspace {
         let source = PreviewSource {
             revision: self.session.revision(),
             play: frame.map(|frame| (frame.key, frame.visit_number())),
+            assets: self.material_asset_revision(),
         };
         let preview = &mut self.camera_preview;
         if preview.component.as_deref() != Some(camera.id.as_str()) {
@@ -211,7 +216,8 @@ impl ComponentWorkspace {
         if preview.plan.as_ref().is_none_or(|plan| {
             plan.source != source || plan.live.as_ref().map(Weak::as_ptr) != live.map(Arc::as_ptr)
         }) {
-            preview.plan = PreviewPlan::build(source, scene, &self.physics_settings).ok();
+            preview.plan =
+                PreviewPlan::build(source, scene, &self.physics_settings, &self.meshes).ok();
             if let Some(plan) = &mut preview.plan {
                 plan.live = live.map(Arc::downgrade);
             }

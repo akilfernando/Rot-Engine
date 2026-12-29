@@ -74,6 +74,7 @@ pub(super) enum AddComponent {
     Breakable,
     AnimationPlayer,
     Path,
+    PathMesh,
     TargetGroup,
 }
 
@@ -90,6 +91,7 @@ impl AddComponent {
             Self::Breakable => Text::Breakable,
             Self::AnimationPlayer => Text::AnimationPlayer,
             Self::Path => Text::PathComponent,
+            Self::PathMesh => Text::PathMesh,
             Self::TargetGroup => Text::TargetGroupComponent,
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
@@ -151,6 +153,7 @@ impl AddComponent {
                 Self::Breakable => Component::Breakable(Default::default()),
                 Self::AnimationPlayer => Component::AnimationPlayer(Default::default()),
                 Self::Path => Component::Path(Default::default()),
+                Self::PathMesh => Component::PathMesh(Default::default()),
                 Self::TargetGroup => Component::TargetGroup(Default::default()),
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
@@ -477,6 +480,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::Breakable(_) => Text::Breakable,
         Component::AnimationPlayer(_) => Text::AnimationPlayer,
         Component::Path(_) => Text::PathComponent,
+        Component::PathMesh(_) => Text::PathMesh,
         Component::TargetGroup(_) => Text::TargetGroupComponent,
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
@@ -586,6 +590,8 @@ pub(super) struct ComponentControls<'a> {
         &'a BTreeMap<String, rot_scene::timeline_sequence::TimelineSequence>,
     /// Physics Material files in Assets by asset ID, for the Collider.
     pub(super) physics_material_files: &'a BTreeMap<String, rot_assets::PhysicsMaterialFile>,
+    /// The mesh the object's Path Mesh made, for its card's notes.
+    pub(super) path_mesh_made: Option<&'a rot_scene::path_mesh::MadeMesh>,
 }
 use super::component_workspace::editor_scripts::buttons::{
     self as editor_script_buttons, Buttons as EditorScriptButtons, Click as EditorScriptClick,
@@ -657,6 +663,7 @@ pub(super) fn components(
         timeline_files,
         timeline_sequences,
         physics_material_files,
+        path_mesh_made,
     } = controls;
     use super::component_workspace::component_material::{Intent, Request};
     use super::component_workspace::component_sound::Request as SoundCueRequest;
@@ -688,7 +695,8 @@ pub(super) fn components(
         .take(2)
         .count()
         == 2;
-    let has_mesh_renderer = draft.collider_geometry().is_some();
+    let path_mesh = super::component_path_mesh::Beside::of(draft, path_mesh_made);
+    let has_mesh_renderer = draft.collider_geometry().is_some() || path_mesh.solid();
     let has_active_skin = draft
         .components
         .iter()
@@ -732,6 +740,7 @@ pub(super) fn components(
                 | Component::Breakable(_)
                 | Component::AnimationPlayer(_)
                 | Component::Path(_)
+                | Component::PathMesh(_)
                 | Component::TargetGroup(_)
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
@@ -1587,6 +1596,9 @@ pub(super) fn components(
             }
             Component::Path(path) => {
                 super::component_path::fields(ui, path, &draft_id, scene_objects);
+            }
+            Component::PathMesh(mesh) => {
+                super::component_path_mesh::fields(ui, mesh, component.enabled, path_mesh);
             }
             Component::TargetGroup(group) => super::component_target_group::fields(
                 ui,

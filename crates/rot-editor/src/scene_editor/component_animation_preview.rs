@@ -171,6 +171,8 @@ struct Values {
     lights_only: BTreeSet<String>,
     locked: BTreeSet<String>,
     layers: SortingLayers,
+    /// The project's meshes, for Path Meshes that follow the ground.
+    meshes: rot_scene::path_mesh::MeshMap,
     /// Owner index, component index, field and value at the previewed time.
     shown: Vec<(usize, usize, String, TimelineValue)>,
 }
@@ -196,7 +198,10 @@ impl Values {
             self.locked.clone(),
             &self.layers,
         )
-        .map(|(projection, _)| projection)
+        .and_then(|(mut projection, _)| {
+            projection.set_ground(&self.scene, &self.meshes)?;
+            Ok(projection)
+        })
         .map_err(|error| ("preview_unavailable", error.to_string()))
     }
 }
@@ -654,6 +659,7 @@ impl AnimationPreview {
                         lights_only,
                         locked,
                         layers: editor.physics_settings.sorting_layers().clone(),
+                        meshes: editor.meshes.clone(),
                         shown: Vec::new(),
                     })
                 })

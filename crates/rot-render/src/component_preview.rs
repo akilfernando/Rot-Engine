@@ -32,6 +32,15 @@ struct PreviewSkin {
     skin_ranges: Vec<(u32, u32)>,
 }
 
+/// The Path Meshes of a preview, the generated meshes beside them and where
+/// every object is.
+#[derive(Clone, Debug)]
+struct PreviewPathMeshes {
+    rows: rot_scene::path_mesh::PathMeshRows,
+    others: rot_scene::tilemap::GeneratedMeshes,
+    worlds: Vec<DMat4>,
+}
+
 #[derive(Clone, Debug)]
 pub struct ComponentPreview {
     scene: Arc<Scene>,
@@ -70,6 +79,8 @@ pub struct ComponentPreview {
     sprites: Option<Arc<rot_scene::sprite::SpriteFrame>>,
     /// Tilemap meshes, as in the Play draw plan.
     generated: rot_scene::tilemap::GeneratedMeshes,
+    /// What the Path Meshes among them are made from; none without one.
+    path_meshes: Option<Box<PreviewPathMeshes>>,
     cameras: Option<Arc<PreviewCameras>>,
     static_hud: Option<Arc<(rot_scene::hud::Hud, rot_scene::hud::ResolvedHud)>>,
 }
@@ -298,6 +309,57 @@ impl ComponentPreview {
             || !self.light_probe_owners.is_empty()
             || !self.light_probe_volume_owners.is_empty()
             || self.post_volumes.is_some()
+            || self.path_meshes.is_some()
+    }
+
+    /// Lay Path Meshes with Follow Ground on the terrains among `meshes`,
+    /// the project's. Costs nothing in a scene without one.
+    pub fn set_ground(
+        &mut self,
+        component_scene: &ComponentScene,
+        meshes: &rot_scene::path_mesh::MeshMap,
+    ) -> Result<(), SceneError> {
+        let Some(paths) = self
+            .path_meshes
+            .as_deref_mut()
+            .filter(|paths| paths.rows.follow_ground())
+        else {
+            return Ok(());
+        };
+        let hierarchy =
+            rot_scene::component_scene::ObjectHierarchy::build(&component_scene.objects)?;
+        if let Some(rows) = rot_scene::path_mesh::PathMeshRows::plan(
+            component_scene,
+            &hierarchy.parents,
+            &hierarchy.effectively_enabled,
+            meshes,
+        ) {
+            paths.rows = rows;
+        }
+        self.generated = paths.rows.with(&paths.others, &paths.worlds);
+        Ok(())
+    }
+
+    /// The mesh made for an object's Path Mesh, drawn or not yet.
+    pub fn path_mesh(&self, object: usize) -> Option<Arc<rot_scene::path_mesh::MadeMesh>> {
+        let paths = self.path_meshes.as_deref()?;
+        let planned = paths
+            .rows
+            .planned()
+            .iter()
+            .find(|planned| planned.owner == object)?;
+        Some(planned.made(&paths.worlds))
+    }
+
+    /// Make Path Meshes again after an object they read was moved.
+    fn move_path_meshes(&mut self, mut moved: impl FnMut(&mut [DMat4]) -> Vec<usize>) {
+        let Some(paths) = self.path_meshes.as_deref_mut() else {
+            return;
+        };
+        let moved = moved(&mut paths.worlds);
+        if moved.into_iter().any(|object| paths.rows.reads(object)) {
+            self.generated = paths.rows.with(&paths.others, &paths.worlds);
+        }
     }
 
     fn move_owner_probes(&mut self, owner: usize, position: DVec3) -> Result<(), SceneError> {
@@ -375,6 +437,13 @@ impl ComponentPreview {
         &mut self,
         updates: impl Iterator<Item = (usize, DMat4)>,
     ) -> Result<(), SceneError> {
+        let updates: Vec<_> = updates.collect();
+        self.move_path_meshes(|worlds| {
+            for &(object, world) in &updates {
+                worlds[object] = world;
+            }
+            updates.iter().map(|&(object, _)| object).collect()
+        });
         for (object_index, world) in updates {
             self.move_owner_probes(object_index, world.w_axis.truncate())?;
             self.move_owner_volumes(object_index, |placed| *placed = world);
@@ -402,6 +471,12 @@ impl ComponentPreview {
         originals: &[(usize, DVec3)],
         displacement: DVec3,
     ) -> Result<(), SceneError> {
+        self.move_path_meshes(|worlds| {
+            for &(object, original) in originals {
+                worlds[object].w_axis = (original + displacement).extend(1.0);
+            }
+            originals.iter().map(|&(object, _)| object).collect()
+        });
         for &(object_index, original) in originals {
             let position = original + displacement;
             self.move_owner_probes(object_index, position)?;
@@ -1024,6 +1099,7 @@ pub fn project_editor_keeping_lights(
                 Some(binding_index)
             });
         let lights_only = !lights_only.is_empty() && lights_only.contains(&object.id);
+        let path_mesh = rot_scene::path_mesh::drawn_by(&object.components);
         for component in object.components.iter().filter(|item| {
             item.enabled
                 && (!lights_only
@@ -1056,8 +1132,12 @@ pub fn project_editor_keeping_lights(
                         scene.objects.len(),
                         *cast_shadows,
                     );
+                    let made = path_mesh
+                        .as_ref()
+                        .filter(|(renderer, _)| *renderer == component.id)
+                        .map(|(_, mesh)| mesh);
                     // Static scenery draws with the scene's baked lighting.
-                    if *is_static {
+                    if *is_static && made.is_none() {
                         static_rows.set(scene.objects.len(), &component.id);
                     }
                     matrices.push(draw_matrix(world[index], &object.id)?);
@@ -1071,7 +1151,12 @@ pub fn project_editor_keeping_lights(
                         Geometry::Primitive { shape } => draw.primitive = Some(*shape),
                         Geometry::Imported { asset } => draw.mesh = Some(asset.clone()),
                     }
-                    if !lod_levels.is_empty() {
+                    // A Path Mesh is drawn in place of the Geometry.
+                    if let Some(made) = made {
+                        draw.primitive = None;
+                        draw.mesh = Some(made.clone());
+                    }
+                    if !lod_levels.is_empty() && made.is_none() {
                         rot_scene::MeshLodRows::set_row(
                             &mut lod_rows,
                             scene.objects.len(),
@@ -1244,6 +1329,7 @@ pub fn project_editor_keeping_lights(
                 | Component::ForceVolume(_)
                 | Component::Breakable(_)
                 | Component::Path(_)
+                | Component::PathMesh(_)
                 | Component::TargetGroup(_)
                 | Component::ParticleSystem(_)
                 | Component::LineRenderer(_)
@@ -1308,6 +1394,22 @@ pub fn project_editor_keeping_lights(
         }))
     };
     let camera_outputs = component_scene.camera_texture_outputs(&hierarchy, &world)?;
+    let mut generated = rot_scene::tilemap::GeneratedMeshes::new(generated);
+    let path_meshes = rot_scene::path_mesh::PathMeshRows::plan(
+        component_scene,
+        &hierarchy.parents,
+        &hierarchy.effectively_enabled,
+        &BTreeMap::new(),
+    )
+    .map(|rows| {
+        let others = generated.clone();
+        generated = rows.with(&others, &world);
+        Box::new(PreviewPathMeshes {
+            rows,
+            others,
+            worlds: world.clone(),
+        })
+    });
     Ok((
         ComponentPreview {
             static_hud: (component_scene.hud.enabled
@@ -1352,7 +1454,8 @@ pub fn project_editor_keeping_lights(
                 ),
                 decal_orders,
             ),
-            generated: rot_scene::tilemap::GeneratedMeshes::new(generated),
+            generated,
+            path_meshes,
             cameras: (selection.is_some() || camera_outputs.is_some()).then(|| {
                 Arc::new(PreviewCameras {
                     transform: transform_camera,
@@ -1435,6 +1538,79 @@ mod tests {
             .update_object_worlds(std::iter::once((owner, DMat4::from_translation(DVec3::Y))))
             .unwrap();
         assert_eq!(preview.scene().reflection_probes[0].center, [0., 1., 0.]);
+    }
+
+    #[test]
+    fn dragging_a_road_s_point_remakes_the_road_and_nothing_else_does() {
+        let part = |text: &str| serde_json::from_str(text).unwrap();
+        let node = |id: &str, parent: Option<&str>, at: [f32; 3], components| {
+            rot_scene::component_scene::ObjectNode {
+                tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
+                id: id.into(),
+                name: id.into(),
+                enabled: true,
+                parent: parent.map(str::to_owned),
+                transform: Transform {
+                    translation: at,
+                    ..Transform::default()
+                },
+                components,
+            }
+        };
+        let cube = r#""enabled":true,"type":"mesh_renderer","geometry":{"type":"cube"},"tint":[1.0,1.0,1.0,1.0]"#;
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("road")).unwrap()).unwrap();
+        scene.objects = vec![
+            node(
+                "road",
+                None,
+                [0.0; 3],
+                vec![
+                    part(r#"{"id":"p","enabled":true,"type":"path","smooth":false}"#),
+                    part(r#"{"id":"m","enabled":true,"type":"path_mesh"}"#),
+                    part(&format!(r#"{{"id":"r",{cube}}}"#)),
+                ],
+            ),
+            node("a", Some("road"), [0.0; 3], Vec::new()),
+            node("b", Some("road"), [0.0, 0.0, 20.0], Vec::new()),
+            node(
+                "crate",
+                None,
+                [9.0; 3],
+                vec![part(&format!(r#"{{"id":"c",{cube}}}"#))],
+            ),
+        ];
+        let mut preview = project(&scene).unwrap();
+        assert!(preview.tracks_world_transforms());
+        let first = preview.path_mesh(0).unwrap();
+        assert!((first.length - 20.0).abs() < 1e-9);
+        let drawn = |preview: &ComponentPreview| {
+            let id = preview.scene().objects[0].mesh.clone().unwrap();
+            Arc::clone(preview.generated.get(&id).unwrap())
+        };
+        assert!(Arc::ptr_eq(&drawn(&preview), &first.mesh));
+
+        // Something else moves: the same mesh, not one like it.
+        preview
+            .translate_object_worlds(&[(3, DVec3::splat(9.0))], DVec3::X)
+            .unwrap();
+        assert!(Arc::ptr_eq(&drawn(&preview), &first.mesh));
+
+        preview
+            .translate_object_worlds(&[(2, DVec3::Z * 20.0)], DVec3::Z * 10.0)
+            .unwrap();
+        let longer = preview.path_mesh(0).unwrap();
+        assert!((longer.length - 30.0).abs() < 1e-9);
+        assert!(Arc::ptr_eq(&drawn(&preview), &longer.mesh));
+        preview
+            .update_object_worlds(std::iter::once((
+                2,
+                DMat4::from_translation(DVec3::Z * 20.0),
+            )))
+            .unwrap();
+        assert!(Arc::ptr_eq(&drawn(&preview), &first.mesh), "as it was");
     }
 
     #[test]

@@ -1374,6 +1374,8 @@ pub struct ComponentDrawPlan {
     sprites: Option<Arc<crate::sprite::SpriteFrame>>,
     /// Tilemap and moving water meshes; none in a scene without one.
     meshes: crate::tilemap::GeneratedMeshes,
+    /// Meshes made along paths, which follow the poses of a frame.
+    path_meshes: Option<crate::path_mesh::PathMeshRows>,
 }
 
 impl ComponentScene {
@@ -1491,6 +1493,42 @@ impl ComponentDrawPlan {
         }
         draw
     }
+
+    /// Give Path Meshes with Follow Ground the project's meshes to find
+    /// terrains in. Without them such a mesh keeps to its path.
+    pub fn with_ground(
+        mut self,
+        scene: &ComponentScene,
+        hierarchy: &ObjectHierarchy,
+        meshes: &crate::path_mesh::MeshMap,
+    ) -> Self {
+        if self.follows_ground() {
+            self.path_meshes = crate::path_mesh::PathMeshRows::plan(
+                scene,
+                &hierarchy.parents,
+                &hierarchy.effectively_enabled,
+                meshes,
+            );
+        }
+        self
+    }
+
+    /// Whether a Path Mesh of this scene has Follow Ground on.
+    pub fn follows_ground(&self) -> bool {
+        self.path_meshes
+            .as_ref()
+            .is_some_and(crate::path_mesh::PathMeshRows::follow_ground)
+    }
+
+    /// The frame's generated meshes: the fixed ones, and those made along
+    /// paths from these poses.
+    fn generated(&self, world: &[DMat4]) -> crate::tilemap::GeneratedMeshes {
+        match &self.path_meshes {
+            Some(rows) => rows.with(&self.meshes, world),
+            None => self.meshes.clone(),
+        }
+    }
+
     pub fn new(
         scene: &ComponentScene,
         hierarchy: &ObjectHierarchy,
@@ -1684,6 +1722,7 @@ impl ComponentDrawPlan {
             } else {
                 None
             };
+            let path_mesh = crate::path_mesh::drawn_by(&object.components);
             for component in object.components.iter().filter(|item| item.enabled) {
                 match &component.kind {
                     Component::MeshRenderer {
@@ -1694,8 +1733,12 @@ impl ComponentDrawPlan {
                         cast_shadows,
                         is_static,
                     } => {
+                        let made = path_mesh
+                            .as_ref()
+                            .filter(|(renderer, _)| *renderer == component.id)
+                            .map(|(_, mesh)| mesh);
                         // A static renderer draws with the scene's baked light.
-                        if *is_static {
+                        if *is_static && made.is_none() {
                             static_rows.set(base.objects.len(), &component.id);
                         }
                         let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
@@ -1712,7 +1755,12 @@ impl ComponentDrawPlan {
                             Geometry::Primitive { shape } => draw.primitive = Some(*shape),
                             Geometry::Imported { asset } => draw.mesh = Some(asset.clone()),
                         }
-                        if !lod_levels.is_empty() {
+                        // A Path Mesh is drawn in place of the Geometry.
+                        if let Some(made) = made {
+                            draw.primitive = None;
+                            draw.mesh = Some(made.clone());
+                        }
+                        if !lod_levels.is_empty() && made.is_none() {
                             MeshLodRows::set_row(
                                 &mut lod_rows,
                                 base.objects.len(),
@@ -1891,6 +1939,7 @@ impl ComponentDrawPlan {
                     | Component::ForceVolume(_)
                     | Component::Breakable(_)
                     | Component::Path(_)
+                    | Component::PathMesh(_)
                     | Component::TargetGroup(_)
                     | Component::Script { .. } => {}
                 }
@@ -2005,6 +2054,12 @@ impl ComponentDrawPlan {
                 material_orders,
             ),
             meshes: crate::tilemap::GeneratedMeshes::new(generated),
+            path_meshes: crate::path_mesh::PathMeshRows::plan(
+                scene,
+                &hierarchy.parents,
+                &hierarchy.effectively_enabled,
+                &BTreeMap::new(),
+            ),
         })
     }
 
@@ -2586,7 +2641,7 @@ impl ComponentDrawPlan {
                     .and_then(|plan| plan.frame(world, Some(effective), &overrides.ui)),
             )
             .with_sprites(self.sprites.clone())
-            .with_meshes(&self.meshes),
+            .with_meshes(&self.generated(world)),
             world,
             rotations,
             Some(effective),
@@ -2686,7 +2741,7 @@ impl ComponentDrawPlan {
                     .and_then(|plan| plan.frame(world, None, &BTreeMap::new())),
             )
             .with_sprites(self.sprites.clone())
-            .with_meshes(&self.meshes),
+            .with_meshes(&self.generated(world)),
             world,
             rotations,
             None,

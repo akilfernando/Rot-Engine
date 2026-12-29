@@ -572,3 +572,6 @@ fn speed_of(runtime: &Runtime, component: &str) -> f64 {
 
 #[path = "vehicle_engine_tests.rs"]
 mod engine_tests;
+
+#[path = "path_mesh_tests.rs"]
+mod path_mesh_tests;

@@ -216,6 +216,7 @@ impl ComponentPicker {
                     AddComponent::LightProbeVolume,
                     AddComponent::KeepAcrossScenes,
                     AddComponent::Path,
+                    AddComponent::PathMesh,
                     AddComponent::TargetGroup,
                 ] {
                     // A Button, a Slider, a Toggle or an Input Field needs a Rect
@@ -249,6 +250,14 @@ impl ComponentPicker {
                             .components
                             .iter()
                             .any(|part| matches!(part.kind, Component::Foliage(_)))
+                    {
+                        continue;
+                    }
+                    if matches!(kind, AddComponent::PathMesh)
+                        && owner
+                            .components
+                            .iter()
+                            .any(|part| matches!(part.kind, Component::PathMesh(_)))
                     {
                         continue;
                     }

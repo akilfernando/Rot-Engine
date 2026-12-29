@@ -958,6 +958,10 @@ impl ComponentScene {
                     Component::Path(_) => {
                         crate::path::validate_owner(owner, &object.components, &hierarchy.parents)?
                     }
+                    Component::PathMesh(settings) => {
+                        settings.validate(&component.id)?;
+                        crate::path_mesh::validate_owner(&object.components)?
+                    }
                     Component::TargetGroup(_) => {
                         crate::target_group::validate_owner(owner, object, &hierarchy.parents)?
                     }
@@ -2839,6 +2843,7 @@ pub enum Component {
     Breakable(crate::breakable::Breakable),
     AnimationPlayer(crate::animation_clip::AnimationPlayer),
     Path(crate::path::Path),
+    PathMesh(crate::path_mesh::PathMesh),
     TargetGroup(crate::target_group::TargetGroup),
 
     Camera {

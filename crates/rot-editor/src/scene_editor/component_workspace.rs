@@ -169,6 +169,8 @@ use component_project_switch::ProjectSwitch;
 mod component_commands;
 #[path = "component_hud.rs"]
 mod component_hud;
+#[path = "component_path_ground.rs"]
+mod component_path_ground;
 #[path = "component_pieces.rs"]
 mod component_pieces;
 #[path = "component_placement.rs"]
@@ -1221,6 +1223,11 @@ impl ComponentWorkspace {
             .map(|prior| std::mem::take(&mut prior.material_functions))
             .unwrap_or_default();
         asset_browser.selected = None;
+        let mut preview = preview;
+        if let Ok(preview) = &mut preview {
+            // Only a missing parent fails here, and that refused above.
+            let _ = preview.set_ground(session.scene(), &meshes);
+        }
         let fit = !session.scene().objects.is_empty();
         let (rows, parents) = hierarchy_rows(&session.scene().objects);
         let component_markers = component_markers::guides(session.scene(), &rows, &parents);
@@ -2068,6 +2075,7 @@ impl ComponentWorkspace {
                     );
                     self.version_control.request();
                     self.meshes = snapshot.store.mesh_snapshots();
+                    self.ground_preview();
                     self.textures = snapshot.store.texture_snapshots();
                     if self.runtime_asset_revision.is_none()
                         || self.assets.as_ref().is_none_or(|previous| {
@@ -3019,7 +3027,9 @@ impl ComponentWorkspace {
             locked,
             layers,
         ) {
-            Ok((preview, world)) => {
+            Ok((mut preview, world)) => {
+                // Only a missing parent fails here, and that refused above.
+                let _ = preview.set_ground(scene, &self.meshes);
                 self.preview = Ok(preview.with_object_layers(scene, &self.physics_settings));
                 self.preview_world = world;
             }

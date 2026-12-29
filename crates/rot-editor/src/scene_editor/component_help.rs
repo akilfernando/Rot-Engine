@@ -24,6 +24,7 @@ pub(super) const fn type_key(component: &Component) -> &'static str {
         Component::Breakable(_) => "breakable",
         Component::AnimationPlayer(_) => "animation_player",
         Component::Path(_) => "path",
+        Component::PathMesh(_) => "path_mesh",
         Component::TargetGroup(_) => "target_group",
         Component::AudioSource(_) => "audio_source",
         Component::Camera { .. } => "camera",

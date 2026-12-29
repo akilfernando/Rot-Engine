@@ -616,6 +616,7 @@ impl ComponentWorkspace {
                 .is_some_and(|shown| Arc::ptr_eq(shown, mesh))
             {
                 self.meshes.insert(asset.to_owned(), Arc::clone(mesh));
+                self.ground_preview();
             }
         }
     }
@@ -631,6 +632,7 @@ impl ComponentWorkspace {
                 .and_then(|store| store.mesh_snapshots().remove(&asset))
             {
                 self.meshes.insert(asset, mesh);
+                self.ground_preview();
             }
         }
     }
