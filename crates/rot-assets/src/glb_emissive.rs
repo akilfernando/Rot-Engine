@@ -117,11 +117,11 @@ fn only_declared_strength_counts_and_other_names_stay_in_the_summary() {
     );
 
     let mut other = sample();
-    other["extensionsUsed"] = json!([NAME, "KHR_materials_clearcoat"]);
-    other["extensionsRequired"] = json!([NAME, "KHR_materials_clearcoat"]);
+    other["extensionsUsed"] = json!([NAME, "KHR_materials_sheen"]);
+    other["extensionsRequired"] = json!([NAME, "KHR_materials_sheen"]);
     assert_eq!(
         import(&other).unwrap_err(),
-        "unsupported required GLB extension \"KHR_materials_clearcoat\""
+        "unsupported required GLB extension \"KHR_materials_sheen\""
     );
 }
 

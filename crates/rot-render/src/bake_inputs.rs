@@ -225,7 +225,9 @@ pub fn collect<'a>(
                 MaterialResponse::Dielectric { .. } => {
                     pbr = true;
                     Response::Lit {
-                        diffuse: (1.0 - material.metallic.clamp(0.0, 1.0)) * 0.96
+                        diffuse: crate::surface_layers::bounce_through_coat(material)
+                            * (1.0 - material.metallic.clamp(0.0, 1.0))
+                            * 0.96
                             / std::f32::consts::PI,
                     }
                 }

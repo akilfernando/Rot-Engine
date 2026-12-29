@@ -137,6 +137,7 @@ mod shader_switch_probe;
 mod shared_value_bench;
 #[cfg(test)]
 mod shared_value_probe;
+mod surface_layers;
 mod surface_pick;
 mod terrain_layers;
 mod terrain_normals;

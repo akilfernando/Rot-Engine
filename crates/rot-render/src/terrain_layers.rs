@@ -2,7 +2,8 @@
 //! textures at material bindings 7 to 9, blended by the mesh's vertex colour
 //! (RGB are the shares of layers 1 to 3; the base layer gets the rest).
 //! A material without layers puts its `shader_textures` at 7 and 8, which
-//! its surface shader reads as `texture_a` and `texture_b`.
+//! its surface shader reads as `texture_a` and `texture_b`, and its height
+//! map and coat maps where `surface_layers` says.
 use super::material_gpu::{BindingKey, LAYER_TILING_WORD, PARAMETER_WORDS};
 
 /// The word after layers 1 to 3's tiling: their normal strengths, coded as
@@ -23,7 +24,8 @@ pub(super) fn flag(material: Option<&rot_scene::OpaqueMaterial>) -> f32 {
 }
 
 /// Binding 10's words for a draw: the surface shader's parameters, then
-/// layers 1 to 3's tiling multipliers, zero for 1.
+/// layers 1 to 3's tiling multipliers, zero for 1, or the height and coat
+/// of a material without layers.
 pub(super) fn parameters(material: &rot_scene::OpaqueMaterial) -> [u32; PARAMETER_WORDS] {
     let mut words = [0; PARAMETER_WORDS];
     words[..LAYER_TILING_WORD].copy_from_slice(&super::material_shader::parameter_bits(material));
@@ -35,6 +37,9 @@ pub(super) fn parameters(material: &rot_scene::OpaqueMaterial) -> [u32; PARAMETE
             }
         }
         words[LAYER_NORMAL_WORD] = normal_strengths(material).to_bits();
+    } else {
+        words[LAYER_TILING_WORD..LAYER_NORMAL_WORD]
+            .copy_from_slice(&super::surface_layers::values(material));
     }
     words
 }
@@ -94,8 +99,8 @@ pub(super) fn normal_sources(
         .map(|id| id.and_then(|id| textures.get(id)).cloned())
 }
 
-/// The layer texture IDs of a draw's binding, or its shader textures';
-/// none without complete UVs.
+/// The layer texture IDs of a draw's binding, or its shader textures' and
+/// its coat and height maps'; none without complete UVs.
 pub(super) fn ids(material: &rot_scene::OpaqueMaterial, has_uvs: bool) -> [Option<&str>; 3] {
     std::array::from_fn(|index| {
         let id = if material.terrain_layers.is_empty() {
@@ -103,6 +108,7 @@ pub(super) fn ids(material: &rot_scene::OpaqueMaterial, has_uvs: bool) -> [Optio
                 .shader_textures
                 .get(index)
                 .and_then(|slot| slot.texture.as_ref())
+                .or_else(|| super::surface_layers::map(material, index))
         } else {
             material.terrain_layers.get(index)
         };

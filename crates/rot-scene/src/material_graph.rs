@@ -60,6 +60,7 @@ impl Default for MaterialGraph {
                         metallic: None,
                         opacity: None,
                         vertex_offset: None,
+                        coat: None,
                         normal: None,
                     },
                 },
@@ -286,6 +287,10 @@ pub enum MaterialNodeKind {
         /// Base Color, Sample Texture or Fresnel.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         vertex_offset: Option<String>,
+        /// Strength of the clear coat, 0 to 1, in place of the material's
+        /// Coat. Connecting it gives the material a coat.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        coat: Option<String>,
     },
     /// Inside a function file only: the value of the function's input
     /// `name`, which takes `value_type`.
@@ -385,6 +390,7 @@ pub enum MaterialPort {
     Opacity,
     Power,
     VertexOffset,
+    Coat,
     Normal,
     Height,
     Strength,
@@ -413,6 +419,7 @@ impl MaterialPort {
             Self::Opacity => "Opacity",
             Self::Power => "Power",
             Self::VertexOffset => "Vertex Offset",
+            Self::Coat => "Coat",
             Self::Normal => "Normal",
             Self::Height => "Height",
             Self::Strength => "Strength",
@@ -486,6 +493,7 @@ macro_rules! input_slot {
             (Self::Output { normal, .. }, MaterialPort::Normal) => normal,
             (Self::Output { opacity, .. }, MaterialPort::Opacity) => opacity,
             (Self::Output { vertex_offset, .. }, MaterialPort::VertexOffset) => vertex_offset,
+            (Self::Output { coat, .. }, MaterialPort::Coat) => coat,
             (
                 Self::SampleTexture { u, .. }
                 | Self::GradientNoise { u, .. }
@@ -526,8 +534,8 @@ impl MaterialNodeKind {
 
     fn fixed_ports(&self) -> &'static [(MaterialPort, MaterialValueType)] {
         use MaterialPort::{
-            Color, Edge, Emission, Height, Metallic, Normal, Off, On, Opacity, Power, Roughness,
-            Strength, Value, VertexOffset, Weight, A, B, U, V,
+            Coat, Color, Edge, Emission, Height, Metallic, Normal, Off, On, Opacity, Power,
+            Roughness, Strength, Value, VertexOffset, Weight, A, B, U, V,
         };
         use MaterialValueType::{Color as Rgb, Float};
         match self {
@@ -551,6 +559,7 @@ impl MaterialNodeKind {
                 (Normal, Rgb),
                 (Opacity, Float),
                 (VertexOffset, Rgb),
+                (Coat, Float),
             ],
             Self::SampleTexture { .. } | Self::GradientNoise { .. } | Self::Voronoi { .. } => {
                 &[(U, Float), (V, Float)]
@@ -677,6 +686,7 @@ impl MaterialNodeKind {
                         | MaterialPort::Normal
                         | MaterialPort::Opacity
                         | MaterialPort::VertexOffset
+                        | MaterialPort::Coat
                 )
         )
     }
@@ -1709,7 +1719,7 @@ impl Naming<'_> {
 pub(crate) const TOO_MUCH_WGSL: &str = "The connected graph produces more than 8 KiB of WGSL. Simplify the connections feeding the Output.";
 
 /// The Output node's inputs and the material function each one emits.
-const OUTPUT_FUNCTIONS: [(MaterialPort, &str); 7] = [
+const OUTPUT_FUNCTIONS: [(MaterialPort, &str); 8] = [
     (MaterialPort::Color, "surface"),
     (MaterialPort::Emission, "emission"),
     (MaterialPort::Roughness, "roughness"),
@@ -1717,6 +1727,7 @@ const OUTPUT_FUNCTIONS: [(MaterialPort, &str); 7] = [
     (MaterialPort::Normal, "normal"),
     (MaterialPort::Opacity, "alpha"),
     (MaterialPort::VertexOffset, "vertex_offset"),
+    (MaterialPort::Coat, crate::surface_layers::COAT_FUNCTION),
 ];
 
 /// What is wrong with a node's own settings, if anything.
@@ -1843,6 +1854,21 @@ impl OpaqueMaterial {
         } = graph.compile()?;
         if !self.terrain_layers.is_empty() && textures.contains(&true) {
             return Err(MaterialGraphError::new(None, None, TEXTURE_BINDINGS_SHARED));
+        }
+        if !self.terrain_layers.is_empty() && source.contains(crate::surface_layers::COAT_FUNCTION)
+        {
+            return Err(MaterialGraphError::new(
+                None,
+                Some(MaterialPort::Coat),
+                crate::surface_layers::LAYERS_SHARED_WITH_TERRAIN,
+            ));
+        }
+        if self.has_coat_map() && textures.contains(&true) {
+            return Err(MaterialGraphError::new(
+                None,
+                None,
+                crate::surface_layers::COAT_MAPS_SHARED_WITH_SHADER,
+            ));
         }
         let values = with_parameter_defaults(&self.shader_parameters, &defaults)
             .map_err(|error| MaterialGraphError::new(None, None, error.to_string()))?;

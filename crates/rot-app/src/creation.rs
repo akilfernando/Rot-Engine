@@ -601,6 +601,9 @@ pub fn material_textures(
         (&material.normal_texture, TextureRole::Normal),
         (&material.emissive_texture, TextureRole::Emissive),
         (&material.occlusion_texture, TextureRole::Occlusion),
+        (&material.height_texture, TextureRole::Data),
+        (&material.coat_texture, TextureRole::Data),
+        (&material.coat_roughness_texture, TextureRole::Data),
     ]
     .into_iter()
     .filter_map(|(id, role)| id.as_ref().map(|id| (id, role)))

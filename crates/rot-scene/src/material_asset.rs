@@ -56,6 +56,18 @@ struct MaterialFields {
     #[serde(default)]
     occlusion_texture: Option<String>,
     #[serde(default)]
+    height_texture: Option<String>,
+    #[serde(default = "default_height")]
+    height: f32,
+    #[serde(default)]
+    coat: f32,
+    #[serde(default = "default_coat_roughness")]
+    coat_roughness: f32,
+    #[serde(default)]
+    coat_texture: Option<String>,
+    #[serde(default)]
+    coat_roughness_texture: Option<String>,
+    #[serde(default)]
     terrain_layers: Vec<String>,
     #[serde(default)]
     terrain_layer_tiling: Vec<f32>,
@@ -103,6 +115,14 @@ fn default_half() -> f32 {
     0.5
 }
 
+fn default_height() -> f32 {
+    crate::DEFAULT_HEIGHT
+}
+
+fn default_coat_roughness() -> f32 {
+    crate::DEFAULT_COAT_ROUGHNESS
+}
+
 impl MaterialFields {
     fn into_material(self) -> Result<OpaqueMaterial, SceneError> {
         let fields = self;
@@ -125,6 +145,12 @@ impl MaterialFields {
             normal_texture: fields.normal_texture,
             emissive_texture: fields.emissive_texture,
             occlusion_texture: fields.occlusion_texture,
+            height_texture: fields.height_texture,
+            height: fields.height,
+            coat: fields.coat,
+            coat_roughness: fields.coat_roughness,
+            coat_texture: fields.coat_texture,
+            coat_roughness_texture: fields.coat_roughness_texture,
             terrain_layers: fields.terrain_layers,
             terrain_layer_tiling: fields.terrain_layer_tiling,
             terrain_layer_normals: fields.terrain_layer_normals,
@@ -351,6 +377,13 @@ mod tests {
             normal_texture: Some("bronze-normal".into()),
             emissive_texture: Some("bronze-emissive".into()),
             occlusion_texture: Some("bronze-ao".into()),
+            // Terrain layers take their slots; surface_layers tests set them.
+            height_texture: None,
+            height: 0.02,
+            coat: 0.0,
+            coat_roughness: 0.4,
+            coat_texture: None,
+            coat_roughness_texture: None,
             terrain_layers: vec!["grass".into(), "rock".into()],
             terrain_layer_tiling: vec![1.0, 4.0],
             terrain_layer_normals: vec![None, Some("rock-normal".into())],

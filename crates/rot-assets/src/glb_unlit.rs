@@ -135,11 +135,11 @@ fn invalid_required_declarations_still_fail_admission() {
     );
 
     let mut other = sample();
-    other["extensionsUsed"] = json!(["KHR_materials_unlit", "KHR_materials_clearcoat"]);
-    other["extensionsRequired"] = json!(["KHR_materials_unlit", "KHR_materials_clearcoat"]);
+    other["extensionsUsed"] = json!(["KHR_materials_unlit", "KHR_materials_sheen"]);
+    other["extensionsRequired"] = json!(["KHR_materials_unlit", "KHR_materials_sheen"]);
     assert_eq!(
         import(&other).unwrap_err(),
-        "unsupported required GLB extension \"KHR_materials_clearcoat\""
+        "unsupported required GLB extension \"KHR_materials_sheen\""
     );
 }
 

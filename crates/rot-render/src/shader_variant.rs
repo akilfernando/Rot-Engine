@@ -19,6 +19,7 @@ use wgpu::naga::{
 };
 
 use crate::screen_color::skip_trivia;
+use crate::surface_layers::SurfaceLayers;
 
 pub use rot_scene::MAX_SHADER_SWITCHES;
 /// What begins the closing comment. Authored text holds no such comment.
@@ -157,7 +158,17 @@ pub fn resolve_surface_shader(
     switches: &BTreeMap<String, bool>,
     shared: Option<&ShaderValues>,
 ) -> Arc<str> {
-    if !may_vary(source) {
+    resolve(source, switches, shared, SurfaceLayers::default())
+}
+
+fn resolve(
+    source: &Arc<str>,
+    switches: &BTreeMap<String, bool>,
+    shared: Option<&ShaderValues>,
+    layers: SurfaceLayers,
+) -> Arc<str> {
+    let plain = layers == SurfaceLayers::default();
+    if plain && !may_vary(source) {
         return Arc::clone(source);
     }
     let mut known = KNOWN.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -195,6 +206,7 @@ pub fn resolve_surface_shader(
             comment.push_str(&format!(" !{}", switch.name));
         }
     }
+    comment.push_str(&layers.comment());
     if comment.is_empty() {
         return Arc::clone(source);
     }
@@ -209,15 +221,24 @@ pub fn resolve_surface_shader(
     text
 }
 
-/// The source a scene material compiles in a project with these values.
+/// The source a scene material compiles in a project with these values. A
+/// height map or a coat is named in the closing comment, so a material with
+/// one and no shader of its own compiles that comment alone.
 pub fn resolve_material_shader(
     material: &rot_scene::OpaqueMaterial,
     shared: Option<&ShaderValues>,
 ) -> Option<Arc<str>> {
-    material
-        .surface_shader
-        .as_ref()
-        .map(|source| resolve_surface_shader(source, &material.shader_switches, shared))
+    let layers = SurfaceLayers::of(material);
+    let none: Arc<str>;
+    let source = match &material.surface_shader {
+        Some(source) => source,
+        None if layers == SurfaceLayers::default() => return None,
+        None => {
+            none = Arc::default();
+            &none
+        }
+    };
+    Some(resolve(source, &material.shader_switches, shared, layers))
 }
 
 /// What each material that may vary last drew with, by ID, and what it drew
@@ -227,7 +248,7 @@ const MAX_DRAWN: usize = 256;
 
 /// Note that material `id` now draws with `source`.
 fn drew(id: &str, source: &Arc<str>) {
-    if !may_vary(source) {
+    if !may_vary(source) && split(source).1.is_empty() {
         return;
     }
     let mut drawn = DRAWN.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -243,8 +264,9 @@ fn drew(id: &str, source: &Arc<str>) {
     drawn.insert(id.to_owned(), [Arc::clone(source), Arc::clone(source)]);
 }
 
-/// Copies of the materials whose shader reads a Shader Value or whose
-/// switches differ from its defaults, each with the source it compiles, by
+/// Copies of the materials whose shader reads a Shader Value, whose
+/// switches differ from its defaults or which have a height map or a coat,
+/// each with the source it compiles, by
 /// material ID. Empty for a scene without either.
 pub(crate) fn resolved_materials<'a>(
     materials: &'a BTreeMap<String, rot_scene::OpaqueMaterial>,
@@ -253,10 +275,13 @@ pub(crate) fn resolved_materials<'a>(
     materials
         .iter()
         .filter_map(|(id, material)| {
-            let source = material.surface_shader.as_ref()?;
             let resolved = resolve_material_shader(material, shared)?;
             drew(id, &resolved);
-            if Arc::ptr_eq(source, &resolved) {
+            if material
+                .surface_shader
+                .as_ref()
+                .is_some_and(|source| Arc::ptr_eq(source, &resolved))
+            {
                 return None;
             }
             let mut copy = material.clone();
@@ -279,6 +304,11 @@ pub fn authored_surface_shader(source: &str) -> &str {
     split(source).0
 }
 
+/// The height map and coat a resolved source draws with.
+pub(crate) fn surface_layers(source: &str) -> SurfaceLayers {
+    SurfaceLayers::read(split(source).1)
+}
+
 fn split(source: &str) -> (&str, &str) {
     match source.rfind(MARK) {
         Some(at) => (&source[..at], &source[at + MARK.len()..]),
@@ -286,15 +316,15 @@ fn split(source: &str) -> (&str, &str) {
     }
 }
 
-/// The switches two resolved forms of one source set differently, or
-/// `None` when they are not forms of one source.
+/// The switches, height maps and coats that differ between two resolved
+/// forms of one source, or `None` when they are not forms of one source.
 fn distance(a: &str, b: &str) -> Option<usize> {
     let ((a, a_comment), (b, b_comment)) = (split(a), split(b));
     (a == b).then(|| {
         let flipped = |comment: &str| -> HashSet<String> {
             comment
                 .split_ascii_whitespace()
-                .filter(|part| part.starts_with('!'))
+                .filter(|part| part.starts_with(['!', '+']))
                 .map(str::to_owned)
                 .collect()
         };
@@ -309,9 +339,6 @@ fn distance(a: &str, b: &str) -> Option<usize> {
 /// changed switch keeps the old look, or else the one with the fewest
 /// switches set another way.
 pub(crate) fn nearest<'a, T>(source: &str, known: impl Iterator<Item = (&'a str, T)>) -> Option<T> {
-    if !may_vary(source) {
-        return None;
-    }
     let drawn = DRAWN.lock().unwrap_or_else(|poison| poison.into_inner());
     let before: Vec<&str> = drawn
         .values()

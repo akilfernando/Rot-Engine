@@ -150,8 +150,8 @@ Materials,Preview a material on a sample shape while editing it,Material Inspect
 Materials,Change a material's color or values from script at runtime,Material.SetColor,Dynamic Material Instance,common,done,MeshRenderer:set_material_value per object; maps and shader not changeable (P5B-156)
 Materials,Swap an object's material from script,Renderer.material,Set Material,common,done,MeshRenderer:set_material with a material script property (P5B-156)
 Materials,Project a texture onto surfaces as a decal,Decal Projector,Decal Actor,common,done,Colour normal map roughness and metallic decals on opaque surfaces (P5B-105 and 227); not on blended ones
-Materials,"Use clear coat, sheen, transmission or subsurface",Lit shader features (HDRP),Shading Models,advanced,none,glTF clear coat is ignored with a warning or refused if required; P5B-292 planned
-Materials,Add height-map parallax to a surface,Height Map,Bump Offset,advanced,none,P5B-292 planned
+Materials,"Use clear coat, sheen, transmission or subsurface",Lit shader features (HDRP),Shading Models,advanced,partial,Clear coat with maps and from glTF (P5B-292); no sheen or transmission or subsurface
+Materials,Add height-map parallax to a surface,Height Map,Bump Offset,advanced,done,Height Map shifts every map of a material; outline and shadows stay flat (P5B-292)
 Shaders,Build a custom surface look by wiring nodes,Shader Graph,Material Editor,common,done,"26 node kinds with noise and a Normal output; Float and Color values only (P5B-204)"
 Shaders,Write a surface shader in code,HLSL shader,Custom node,common,done,WGSL with vars branches counted loops and helper functions up to 8 KiB under a cost budget (P5B-237); look.md
 Shaders,Animate a material over time,Time node,Time node,common,done,Time in graph and time argument in WGSL; guide/look.md

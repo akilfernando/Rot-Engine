@@ -423,7 +423,7 @@ impl ComponentSession {
                     .iter()
                     .map(|(id, value)| SceneChange::Material {
                         id: id.clone(),
-                        value: Some(value.clone()),
+                        value: Some(Box::new(value.clone())),
                     });
                 let objects =
                     taken

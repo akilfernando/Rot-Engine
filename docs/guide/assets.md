@@ -499,6 +499,15 @@ Try it with [`EmissiveSign.gltf`](../../examples/vertex-colors/EmissiveSign.gltf
 Models imported before this support keep an intensity of 1. On Linux,
 choose **Reimport** and place them again to pick up the new value.
 
+A glTF material with `KHR_materials_clearcoat` sets **Coat**, **Coat
+Roughness** and their maps on the placed material
+([Add a clear coat](look.md#add-a-clear-coat)). The coat's own normal map
+is left out, and **Import Warnings** says so. A model imported before this
+support keeps its look until you choose **Reimport** and place it again.
+Sheen and transmission are not read: a file that lists them as optional
+imports without them, with a warning, and one that requires them is
+refused.
+
 For a model imported before Unlit support, **Reimport** on Linux updates
 the model and its thumbnail. Copies already in the scene belong to the scene
 and stay lit, with any edits you made. Place the model again to get the

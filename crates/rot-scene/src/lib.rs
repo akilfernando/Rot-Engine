@@ -139,6 +139,7 @@ pub mod camera_fit;
 pub mod sprite;
 pub mod sprite_clip;
 pub mod sprite_slice;
+pub mod surface_layers;
 pub mod target_group;
 pub mod tilemap;
 pub mod timeline;
@@ -328,6 +329,27 @@ pub struct OpaqueMaterial {
     pub emissive_texture: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub occlusion_texture: Option<String>,
+    /// Linear data texture whose red channel is the surface's height: white
+    /// is the mesh's surface, black is [`Self::height`] below it. It uses a
+    /// terrain layer's binding, so a material has one or the other.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height_texture: Option<String>,
+    /// How far below the mesh a black height texel looks, in world metres.
+    #[serde(skip_serializing_if = "is_default_height")]
+    pub height: f32,
+    /// Strength of a clear layer over the surface, 0 for none. It shares
+    /// the terrain layers' values, so a material has one or the other.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub coat: f32,
+    #[serde(skip_serializing_if = "is_default_coat_roughness")]
+    pub coat_roughness: f32,
+    /// Linear data texture whose red channel multiplies `coat`. The two coat
+    /// maps use the shader textures' bindings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coat_texture: Option<String>,
+    /// Linear data texture whose green channel multiplies `coat_roughness`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coat_roughness_texture: Option<String>,
     /// Up to three ground textures a terrain paints over its Base Color
     /// map, which is layer 0.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -378,6 +400,12 @@ pub struct OpaqueMaterial {
 }
 /// Safety limit, far above what a display or Bloom can use.
 pub const MAX_EMISSION_INTENSITY: f32 = 1000.0;
+/// Height of a new height map, in metres.
+pub const DEFAULT_HEIGHT: f32 = 0.05;
+/// Deepest a height map can look, in metres.
+pub const MAX_HEIGHT: f32 = 1.0;
+/// Coat roughness of a new coat.
+pub const DEFAULT_COAT_ROUGHNESS: f32 = 0.1;
 /// Ground textures a terrain paints besides its Base Color map.
 pub const MAX_TERRAIN_LAYERS: usize = 3;
 /// Range of one terrain layer's tiling multiplier.
@@ -424,6 +452,12 @@ impl Default for OpaqueMaterial {
             normal_texture: None,
             emissive_texture: None,
             occlusion_texture: None,
+            height_texture: None,
+            height: DEFAULT_HEIGHT,
+            coat: 0.0,
+            coat_roughness: DEFAULT_COAT_ROUGHNESS,
+            coat_texture: None,
+            coat_roughness_texture: None,
             terrain_layers: Vec::new(),
             terrain_layer_tiling: Vec::new(),
             terrain_layer_normals: Vec::new(),
@@ -449,6 +483,12 @@ fn is_one(value: &f32) -> bool {
 }
 fn is_half(value: &f32) -> bool {
     *value == 0.5
+}
+fn is_default_height(value: &f32) -> bool {
+    *value == DEFAULT_HEIGHT
+}
+fn is_default_coat_roughness(value: &f32) -> bool {
+    *value == DEFAULT_COAT_ROUGHNESS
 }
 fn black_emission(color: &[f32; 3]) -> bool {
     *color == [0.0; 3]
@@ -557,6 +597,9 @@ impl OpaqueMaterial {
             &self.normal_texture,
             &self.emissive_texture,
             &self.occlusion_texture,
+            &self.height_texture,
+            &self.coat_texture,
+            &self.coat_roughness_texture,
         ]
         .into_iter()
         .flatten()
@@ -624,6 +667,7 @@ impl OpaqueMaterial {
                 material_graph::TEXTURE_BINDINGS_SHARED.into(),
             ));
         }
+        self.validate_surface_layers()?;
         self.response.validate()?;
         Ok(())
     }
@@ -635,6 +679,9 @@ impl OpaqueMaterial {
             || self.normal_texture.is_some()
             || self.emissive_texture.is_some()
             || self.occlusion_texture.is_some()
+            || self.height_texture.is_some()
+            || self.coat_texture.is_some()
+            || self.coat_roughness_texture.is_some()
             || !self.terrain_layers.is_empty()
             || self.shader_texture_ids().next().is_some()
     }

@@ -1054,7 +1054,7 @@ impl<'a> Planner<'a> {
                 let name = material.name.clone().unwrap_or_else(|| id.clone());
                 changes.push(SceneChange::Material {
                     id: id.clone(),
-                    value: Some(material),
+                    value: Some(Box::new(material)),
                 });
                 drop("", name, PrefabDropChange::RenderTexture);
             }

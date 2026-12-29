@@ -334,6 +334,14 @@ fn each_value_names_its_range_and_type() {
             "normal_scale must be from 0 to 2",
         ),
         (
+            r#"mesh:set_material_value("height", 0.1)"#,
+            "height needs a material with a Height Map",
+        ),
+        (
+            r#"mesh:set_material_value("coat", 1.5)"#,
+            "coat must be from 0 to 1, got 1.5",
+        ),
+        (
             r#"mesh:set_material_value("base_color_texture", "x")"#,
             r#""base_color_texture" is not a value of this material"#,
         ),
@@ -385,6 +393,67 @@ fn opacity_and_roughness_follow_the_material_they_apply_to() {
             .contains("roughness needs a material whose Surface is Nonmetallic"),
         "{error}"
     );
+}
+
+#[test]
+fn height_and_coat_change_for_one_renderer() {
+    let update = r#"
+        if tick == 1 then
+            assert(mesh:material_value("coat") == 0)
+            mesh:set_material_value("height", 0.25)
+            mesh:set_material_value("coat", 0.75)
+            mesh:set_material_value("coat_roughness", 0.5)
+        else
+            assert(mesh:material_value("height") == 0.25)
+        end
+    "#;
+    let mut scene = scene_with("", update);
+    scene.materials.get_mut("paint").unwrap().height_texture = Some("bricks".into());
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    engine.step(&mut runtime).unwrap();
+    let drawn = drawn(&runtime, "a").1;
+    assert_eq!(
+        (drawn.height, drawn.coat, drawn.coat_roughness),
+        (0.25, 0.75, 0.5)
+    );
+
+    // A coat needs a surface that reflects.
+    scene.materials.get_mut("paint").unwrap().response = MaterialResponse::Unlit;
+    scene.script_files.get_mut("ctrl-src").unwrap().text = r#"return {
+        on_start = function(_, _, host)
+            host.self:component("MeshRenderer"):set_material_value("coat", 1)
+        end }"#
+        .into();
+    let error = engine.reset_component(&scene, 0).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("coat needs a material whose Surface is Nonmetallic"),
+        "{error}"
+    );
+}
+
+/// A shader written before these values may have a parameter of the name.
+#[test]
+fn a_shaders_own_height_stays_its_parameter() {
+    let mut scene = scene_with(
+        "",
+        r#"
+            assert(tick > 1 or mesh:material_value("height") == 3)
+            mesh:set_material_value("height", 7)
+        "#,
+    );
+    let paint = scene.materials.get_mut("paint").unwrap();
+    paint.surface_shader = Some(Arc::from("fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, height: f32) -> vec3<f32> { return base * height; }"));
+    paint.shader_parameters = [("height".to_owned(), [3.0, 0.0, 0.0, 0.0])].into();
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    let drawn = drawn(&runtime, "a").1;
+    assert_eq!(drawn.shader_parameters["height"][0], 7.0);
+    assert_eq!(drawn.height, rot_scene::DEFAULT_HEIGHT);
 }
 
 #[test]

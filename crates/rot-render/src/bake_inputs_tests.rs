@@ -73,6 +73,9 @@ fn baked_lighting_inputs_follow_static_scenery_lights_and_sky() {
     let mut tint = base.clone();
     tint["materials"]["stone"]["tint"] = json!([0.6, 0.5, 0.5]);
     changes.push(("material", tint));
+    let mut coat = base.clone();
+    coat["materials"]["stone"]["coat"] = json!(1.0);
+    changes.push(("coat", coat));
     let mut light = base.clone();
     light["objects"][0]["components"][0]["intensity"] = json!(2.5);
     changes.push(("light", light));
