@@ -56,6 +56,9 @@ light's shadow covers 150 degrees ahead of it; past that, near its own
 plane, nothing is shaded. It uses one shadow map as a Spot Light does; a
 two-sided light uses six, as a Point Light does.
 
+Each Area Light costs about three times a Point Light where it reaches, and
+a Disc about twice a Rectangle. Keep **Range** short when you place many.
+
 **Bake Lighting** samples the whole shape, so the bounce it stores is soft
 where part of the light is hidden.
 
@@ -73,6 +76,34 @@ not open the scene.
 In Lua, `light:set_width(3)`, `light:set_height(1)` and
 `light:set_radius(0.5)` change the size during Play, and a Timeline can key
 the same fields.
+
+## Shine a light through a picture
+
+A **Cookie** is a picture a Spot Light or the sun shines through: a paned
+window, a lampshade, the shade under a tree. White lets the light pass,
+black or a transparent part blocks it, and a colour tints it.
+
+1. Import the picture with the **Base Color** role.
+2. Select a **Spot Light** or a **Directional Light** and choose the picture
+   as its **Cookie**, or drag it there from **Assets**.
+3. A Spot Light fits the picture to its **Outer Half-Angle**, so the cone's
+   round edge cuts its corners off. Turn the light about its own arrow to
+   turn the picture; its top is the object's local +Y.
+4. On a **Directional Light**, set **Cookie Size**: the picture repeats every
+   so many metres, starting from the object's position. Use one whose edges
+   meet. Move the object to slide the pattern over the ground.
+
+A view draws the light of at most 16 different pictures, each at 512 by 512.
+Lights that share a picture count once. Past 16, in the order of the
+lights' component IDs, a light shines without its picture and the Inspector
+says so; it does the same when the picture is missing or is not a Base Color
+texture. The pages take 2.8 MB of graphics memory each.
+
+**Bake Lighting** colours the bounce with the picture, read at 64 texels
+across. Reflection Probes and Light Probes see it as they see the room.
+Point and Area Lights take no Cookie, a render texture cannot be one, and
+fog and clear air do not show the beam. **Legacy SDR** leaves Cookies out. A
+scene with a Cookie opens only in an editor that has them.
 
 ## Shape shadows
 

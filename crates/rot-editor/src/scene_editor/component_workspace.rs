@@ -57,6 +57,8 @@ pub(super) mod component_decal;
 pub(super) mod component_foliage_settings;
 #[path = "component_game_ui.rs"]
 pub(super) mod component_game_ui;
+#[path = "component_light_cookie.rs"]
+pub(super) mod component_light_cookie;
 #[path = "component_navigation.rs"]
 pub(super) mod component_navigation;
 #[path = "component_net_sync.rs"]

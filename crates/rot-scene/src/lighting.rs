@@ -481,6 +481,8 @@ pub fn turned_sun_rotation(world: DMat4) -> Option<[f32; 3]> {
     Some([x as f32, y as f32, z as f32])
 }
 
+/// The different cookie pictures one view draws at once.
+pub const MAX_COOKIES: usize = 16;
 /// The metres a sun's Cookie Size takes.
 pub const COOKIE_SIZE: (f32, f32) = (0.01, 10_000.0);
 const DEFAULT_COOKIE_SIZE: f32 = 10.0;

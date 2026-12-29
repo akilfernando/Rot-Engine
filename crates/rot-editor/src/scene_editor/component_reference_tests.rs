@@ -332,6 +332,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("intensity", &[T::Intensity]),
             f("kind", &[T::Shadows, T::Range, T::SpotInnerAngle, T::SpotOuterAngle, T::ComponentColliderShape, T::UiWidth, T::UiHeight, T::ComponentRadius, T::AreaTwoSided, T::Quality]),
             f("affects_layers", &[T::LightAffectsLayers]),
+            w("cookie", &[T::LightCookie, T::LightCookieSize], "Kind is Spot or Directional"),
         ],
     },
     Entry {

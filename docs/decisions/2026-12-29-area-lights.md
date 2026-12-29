@@ -1,4 +1,4 @@
-# Area lights: how a rectangle or a disc lights a surface
+# Area lights and cookies
 
 Package P5B-280. What was built and why.
 
@@ -80,13 +80,55 @@ light. `an_area_light_in_a_bake_matches_many_small_points` holds it within
 `small_thin_and_baked_area_lights_agree_with_the_picture_gpu_probe` within
 1% of the picture.
 
+## Cookies
+
+A Spot fits its picture to its outer half-angle, or to 80 degrees if that
+is wider, and the sun repeats it by the metre, for Unity and Unreal do the
+same and a creator can count on it. Both are read in the surface shader
+where the light falls, with the pixel's own footprint, so a far pattern
+blurs and does not shimmer.
+
+The pictures are drawn once onto pages of 512 by 512 with their mips, in the
+array the shape tables are on. There are at most 16 pages, made as they are
+needed (1, 2, 4, 8 or 16) and shared by every view; a new picture takes the
+page unused the longest. 512 is enough for a cone's edge at a few metres;
+16 pages take 45 MB. A light past the sixteenth different picture, or whose
+picture is missing, shines without one, which is easier to see and to fix
+than a dark light. Each light has a row beside the shapes' rows, and one
+sampler was added, the seventh of 16.
+
+A bake reads a copy at most 64 texels wide, as only the bounce is baked.
+`a_cookie_falls_where_its_light_points_gpu_probe` holds the picture to that
+same reading within 2% for a straight and a tipped, rolled Spot and sun.
+
+Left out: a picture on a Point or Area Light, a render texture as one, and
+beams in fog.
+
+## Cost
+
+Scene pass GPU time at 1920 by 1080, one sample, over a floor that fills the
+image, on an Intel Iris Xe (RPL-P) with a debug build and a load average of
+6 to 11 (`light_shape_cost_timing`, the median of five runs):
+
+| Lights besides the sun | Point or Spot | Rectangle | Disc |
+| --- | --- | --- | --- |
+| None | 1.0 ms | | |
+| 8 that all reach the floor | 5.4 ms | 16.6 ms | 36.6 ms |
+| 64 with a Range of 3 m | 5.2 ms | 29.2 ms | not measured |
+| 64 that all reach the floor | 19.8 ms | 138 ms | not measured |
+
+Sixteen Spots take 10.5 ms plain and 20.1 ms with a cookie, whether they
+share one picture or have sixteen. A disc is drawn as sixteen sides, which is
+why it costs twice a rectangle. Range is what keeps many of them cheap.
+
 ## Bindings
 
 The scene pass already used all 16 textures and 8 storage buffers a stage
-may have, so nothing was added to either. A light's shape is one more row in
-the local light buffer after the lights. The tables are on a page of the
+may have, so nothing was added to either. A light's shape or cookie is one more
+row in the local light buffer after the lights. The tables are on a page of the
 array that the sky's own table is bound as; that binding became an array
-with one layer. A scene with an Area Light, on or off, draws with a variant
+with one layer. A scene with an Area Light or a
+cookie, on or off, draws with a variant
 of the surface shader. Every other scene keeps its shader text but for that
 one binding, its light packing and its files.
 

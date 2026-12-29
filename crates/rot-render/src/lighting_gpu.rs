@@ -16,8 +16,8 @@ pub(super) struct LocalLightGpu {
     pub spot_axis_outer: [f32; 4],
     /// x: spot inverse width for a spot, 0 for a point, and for an area light
     /// minus one more than the row of its shape (`light_shapes`). y: shadow
-    /// slot (-1 for none). z: a spot's outer cos, or 2 for an area light with
-    /// one shadow tile.
+    /// slot (-1 for none). z: a spot's outer cos, or 2 and the row of its
+    /// cookie (`light_cookies`), or 2 for an area light with one shadow tile.
     pub params: [f32; 3],
     /// Bit `n`: objects on layer `n` get no light from it (`light_layers`).
     pub excluded_layers: u32,
@@ -104,6 +104,10 @@ pub(super) struct PackedLocalLight {
     /// The row of an area light's shape.
     shape: Option<LocalLightGpu>,
 }
+
+/// A spot's `params.z` is this and its cookie's row; without a cookie it is
+/// its outer cos, at most one.
+const COOKIE_ROW: f32 = 2.0;
 
 /// Half the angle a one-sided area light's shadow covers, in degrees.
 pub(super) const AREA_SHADOW_DEGREES: f32 = 75.0;
@@ -352,14 +356,17 @@ impl PackedLighting {
         let mut local_lights = Vec::new();
         let mut local_shadow_casters = Vec::new();
         let mut shapes = light_shapes::Shapes {
-            used: lights
-                .values()
-                .any(|light| matches!(light.kind, LightKind::Area { .. })),
+            used: lights.values().any(|light| {
+                light.cookie.is_some() || matches!(light.kind, LightKind::Area { .. })
+            }),
             ..Default::default()
         };
         for light in lights.values().filter(|light| light.enabled) {
+            // The row of its cookie, counted from the first after the lights.
+            let cookie = shapes.push_cookie(light);
             match light.kind {
                 LightKind::Directional { .. } => {
+                    uniform.sun_excluded_layers[1] = cookie.map_or(0, |row| row as u32 + 1);
                     let color = (Vec3::from(light.color) * light.intensity).to_array();
                     let incoming = incoming_direction(light.transform.rotation);
                     uniform.direction_to_light[..3].copy_from_slice(&incoming.to_array());
@@ -374,6 +381,9 @@ impl PackedLighting {
                         shapes.rows.push(shape);
                         // Counted from the first shape until they are placed.
                         local.params[0] = -(shapes.rows.len() as f32);
+                    }
+                    if let Some(row) = cookie {
+                        local.params[2] = COOKIE_ROW + row as f32;
                     }
                     let spot_cone = packed.spot_cone;
                     let inv_range_sq = packed.inv_range_sq;
@@ -423,11 +433,15 @@ impl PackedLighting {
         }
         // The shapes follow the lights in one buffer.
         let local_count = local_lights.len() as f32;
-        for light in local_lights
-            .iter_mut()
-            .filter(|light| light.params[0] < 0.0)
-        {
-            light.params[0] -= local_count;
+        for light in &mut local_lights {
+            if light.params[0] < 0.0 {
+                light.params[0] -= local_count;
+            } else if light.params[2] >= COOKIE_ROW {
+                light.params[2] += local_count;
+            }
+        }
+        if uniform.sun_excluded_layers[1] > 0 {
+            uniform.sun_excluded_layers[1] += local_lights.len() as u32;
         }
         uniform.mode_counts[1] = local_lights.len() as u32;
         Ok(Self {
@@ -443,7 +457,7 @@ impl PackedLighting {
     /// this way: a bake does not read Affects Layers.
     pub fn light_every_layer(&mut self) {
         self.uniform.point_excluded_layers = [0; LOCAL_LIGHTS];
-        self.uniform.sun_excluded_layers = [0; 4];
+        self.uniform.sun_excluded_layers[0] = 0;
         for light in &mut self.local_lights {
             light.excluded_layers = 0;
         }
@@ -604,6 +618,10 @@ impl LightingGpu {
                 wgpu::BindGroupEntry {
                     binding: SHARED_BINDING,
                     resource: shared_values.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 16,
+                    resource: wgpu::BindingResource::Sampler(&ibl.cookie_sampler),
                 },
             ],
         })
@@ -780,6 +798,13 @@ impl LightingGpu {
                         has_dynamic_offset: false,
                         min_binding_size: wgpu::BufferSize::new(SHARED_BYTES),
                     },
+                    count: None,
+                },
+                // Only the variant with cookies declares it.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 16,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
             ],

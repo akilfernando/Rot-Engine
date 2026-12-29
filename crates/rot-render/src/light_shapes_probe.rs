@@ -13,11 +13,11 @@ use rot_scene::{
 };
 
 /// A floor's material: its response and how much of it is metal.
-type Floor = (MaterialResponse, f32);
+pub(crate) type Floor = (MaterialResponse, f32);
 
-const SIZE: [u32; 2] = [240, 160];
+pub(crate) const SIZE: [u32; 2] = [240, 160];
 const FOV: f32 = 50.0;
-const EYE: Vec3 = Vec3::new(0.0, 1.6, 4.0);
+pub(crate) const EYE: Vec3 = Vec3::new(0.0, 1.6, 4.0);
 const RECTANGLE: AreaShape = AreaShape::Rectangle {
     width: 2.0,
     height: 0.8,
@@ -42,7 +42,7 @@ fn camera(eye: Vec3, target: Vec3) -> TransformCameraPose {
 }
 
 /// The floor's point under a pixel's middle.
-fn floor_point(eye: Vec3, target: Vec3, pixel: [u32; 2]) -> Option<Vec3> {
+pub(crate) fn floor_point(eye: Vec3, target: Vec3, pixel: [u32; 2]) -> Option<Vec3> {
     let forward = (target - eye).normalize();
     let right = forward.cross(Vec3::Y).normalize();
     let up = right.cross(forward);
@@ -54,7 +54,7 @@ fn floor_point(eye: Vec3, target: Vec3, pixel: [u32; 2]) -> Option<Vec3> {
     (ray.y < 0.0).then(|| eye - ray * (eye.y / ray.y))
 }
 
-fn room((response, metallic): Floor, lights: Vec<Light>) -> Scene {
+pub(crate) fn room((response, metallic): Floor, lights: Vec<Light>) -> Scene {
     let mut scene = Scene::empty("area-lights");
     scene.display = DisplayProfile::SurfaceHdr {
         exposure_stops: 0.0,
@@ -68,7 +68,7 @@ fn room((response, metallic): Floor, lights: Vec<Light>) -> Scene {
         lights: lights
             .into_iter()
             .enumerate()
-            .map(|(index, light)| (format!("light-{index}"), light))
+            .map(|(index, light)| (format!("light-{index:02}"), light))
             .collect(),
     };
     scene.materials.insert(
@@ -104,12 +104,21 @@ fn target_view(harness: &Harness) -> wgpu::Texture {
 
 /// The scene-linear picture, once every shader it draws with is ready.
 fn shoot(harness: &Harness, scene: &Scene, eye: Vec3, target: Vec3) -> Vec<Vec3> {
+    shoot_with(harness, scene, eye, target, &BTreeMap::new())
+}
+
+pub(crate) fn shoot_with(
+    harness: &Harness,
+    scene: &Scene,
+    eye: Vec3,
+    target: Vec3,
+    textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+) -> Vec<Vec3> {
     let frame = SceneDrawFrame::new(scene.clone(), None);
-    let textures = BTreeMap::new();
     for _ in 0..3 {
         harness.draw_from(
             &frame,
-            &textures,
+            textures,
             false,
             ShadingMode::Lit,
             camera(eye, target),
@@ -230,7 +239,7 @@ fn difference(image: &[Vec3], lights: &[Light], material: Floor, target: Vec3) -
     [off / total, largest / brightest]
 }
 
-const TARGET: Vec3 = Vec3::new(0.0, 0.0, -1.5);
+pub(crate) const TARGET: Vec3 = Vec3::new(0.0, 0.0, -1.5);
 
 #[ignore = "requires GPU Vulkan adapter"]
 #[test]
@@ -308,7 +317,7 @@ fn window(shape: AreaShape) -> Light {
     placed(shape, [0.0, 1.2, -3.0], back, 6.0)
 }
 
-const MATTE: Floor = (MaterialResponse::Dielectric { roughness: 0.8 }, 0.0);
+pub(crate) const MATTE: Floor = (MaterialResponse::Dielectric { roughness: 0.8 }, 0.0);
 
 fn floor_light(image: &[Vec3], rows: std::ops::Range<u32>) -> f32 {
     rows.map(|y| {

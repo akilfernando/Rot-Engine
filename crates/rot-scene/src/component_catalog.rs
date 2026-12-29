@@ -821,6 +821,11 @@ pub fn catalog() -> Value {
         false,
         "An area light also lights along local +Z.",
     );
+    catalog["light"]["cookie"] = optional(
+        "object or null",
+        Value::Null,
+        "Spot and directional lights only: {texture: Base Color texture asset ID, size?: 0.01..10000 metres default 10}. The picture colours and masks the light: white passes it, black or transparent blocks it; its top is the object's local +Y. A spot fits it to its outer angle; a directional light repeats it every size metres from the object's position. Up to 16 different pictures draw at once, at 512 x 512; a light beyond that, or whose texture is missing, shines without one. Surface HDR only. Omit when replacing to keep it; null takes it off.",
+    );
     catalog["light"]["affects_layers"] = optional(
         "integer",
         crate::AFFECTS_ALL_LAYERS,
@@ -1521,7 +1526,7 @@ mod tests {
                     shadow: LocalShadow::default(),
                 },
                 affects_layers: 1 << 2,
-                cookie: None,
+                cookie: Some(crate::LightCookie::new("blinds")),
             },
             Component::MeshRenderer {
                 geometry: Geometry::Imported {

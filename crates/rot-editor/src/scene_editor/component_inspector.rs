@@ -1164,9 +1164,22 @@ pub(super) fn components(
                 intensity,
                 kind,
                 affects_layers,
-                ..
+                cookie,
             } => {
                 submit |= light_fields(ui, color, intensity, kind);
+                let past_limit = cookie.is_some()
+                    && super::component_workspace::component_light_cookie::past_limit(
+                        scene_objects,
+                        &component.id,
+                    );
+                submit |= super::component_workspace::component_light_cookie::fields(
+                    ui,
+                    kind,
+                    cookie,
+                    assets,
+                    legacy_display,
+                    past_limit,
+                );
                 submit |= super::component_shadows::affects_layers_field(
                     ui,
                     affects_layers,

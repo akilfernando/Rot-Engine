@@ -1,4 +1,5 @@
-//! Area Lights in scene data: what a file holds and what is refused.
+//! Area Lights and cookies in scene data: what a file holds and what is
+//! refused.
 use super::*;
 use serde_json::json;
 
@@ -77,4 +78,60 @@ fn an_area_shape_changes_to_the_other_and_measures_itself() {
             height: 3.0
         }
     );
+}
+
+#[test]
+fn a_spot_or_a_sun_stores_its_cookie_and_other_lights_refuse_one() {
+    let stored = json!({"texture":"leaves","size":4.0});
+    let cookie: LightCookie = serde_json::from_value(stored.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&cookie).unwrap(), stored);
+    // The default size is left out.
+    let plain = LightCookie::new("leaves");
+    assert_eq!(
+        serde_json::to_value(&plain).unwrap(),
+        json!({"texture":"leaves"})
+    );
+    let lights = |mut light: Light, cookie: &LightCookie| {
+        light.cookie = Some(cookie.clone());
+        Lighting::Authored {
+            ambient: Ambient::default(),
+            lights: BTreeMap::from([("lamp".to_owned(), light)]),
+        }
+        .validate_clustered()
+    };
+    lights(Light::spot(None), &cookie).unwrap();
+    lights(Light::directional(None), &cookie).unwrap();
+    assert!(lights(Light::point(None), &cookie).is_err());
+    assert!(lights(Light::area(None), &cookie).is_err());
+    for size in [0.0, -1.0, 10_001.0, f32::NAN] {
+        let bad = LightCookie {
+            size,
+            ..cookie.clone()
+        };
+        assert!(lights(Light::directional(None), &bad).is_err(), "{size}");
+    }
+}
+
+#[test]
+fn a_sun_with_a_cookie_keeps_the_turn_about_its_direction() {
+    let turn = DQuat::from_euler(EulerRot::ZYX, 0.4, 0.7, -1.1);
+    let world = DMat4::from_scale_rotation_translation(
+        DVec3::new(2.0, 0.5, 3.0),
+        turn,
+        DVec3::new(1.0, 2.0, 3.0),
+    );
+    let [x, y, z] = turned_sun_rotation(world).unwrap().map(f64::from);
+    let kept = DQuat::from_euler(EulerRot::ZYX, z, y, x);
+    assert!(kept.angle_between(turn) < 1e-5);
+    // A flattened object still gives a whole rotation.
+    let flat = DMat4::from_cols(
+        DVec3::X.extend(0.0),
+        glam::DVec4::ZERO,
+        DVec3::NEG_Z.extend(0.0),
+        glam::DVec4::W,
+    );
+    assert!(turned_sun_rotation(flat)
+        .unwrap()
+        .iter()
+        .all(|v| v.is_finite()));
 }

@@ -219,8 +219,9 @@ impl ClusterGpu {
         });
         let lights_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("clustered local lights"),
-            // A light may have a row for its shape after the lights.
-            size: (2 * MAX_GPU_LOCAL_LIGHTS * size_of::<LocalLightGpu>()) as u64,
+            // A light may have a row for its shape or cookie after the
+            // lights, and so may the sun.
+            size: ((2 * MAX_GPU_LOCAL_LIGHTS + 1) * size_of::<LocalLightGpu>()) as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -290,7 +291,7 @@ impl ClusterGpu {
         shapes: &[LocalLightGpu],
     ) -> bool {
         let first = local_lights.min(MAX_GPU_LOCAL_LIGHTS);
-        let shapes = &shapes[..shapes.len().min(MAX_GPU_LOCAL_LIGHTS)];
+        let shapes = &shapes[..shapes.len().min(MAX_GPU_LOCAL_LIGHTS + 1)];
         if self.current_shapes.1 == shapes && (shapes.is_empty() || self.current_shapes.0 == first)
         {
             return false;

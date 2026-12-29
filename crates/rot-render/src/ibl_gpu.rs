@@ -380,6 +380,7 @@ pub(super) struct IblGpuShared {
     dummy_lut: wgpu::Texture,
     dummy_lut_view: wgpu::TextureView,
     sampler: wgpu::Sampler,
+    cookie_sampler: wgpu::Sampler,
     bake: std::sync::OnceLock<BakePipelines>,
     brdf_view: Option<wgpu::TextureView>,
     /// The light shape pages, for views with an Area Light.
@@ -475,6 +476,8 @@ pub(super) struct IblGpu {
     dummy_lut_view: wgpu::TextureView,
     dummy_lut_array: wgpu::TextureView,
     pub sampler: wgpu::Sampler,
+    /// Repeats a cookie and blends its mips.
+    pub cookie_sampler: wgpu::Sampler,
     pub uniform_buffer: wgpu::Buffer,
     current_uniform: IblUniform,
     brdf_view: Option<wgpu::TextureView>,
@@ -603,6 +606,7 @@ impl IblGpu {
             dummy_lut,
             dummy_lut_view,
             sampler,
+            cookie_sampler: super::light_shapes::cookie_sampler(device),
             bake: std::sync::OnceLock::new(),
             brdf_view: None,
             pages: None,
@@ -634,6 +638,7 @@ impl IblGpu {
             _dummy_lut: dummy_lut,
             dummy_lut_view,
             sampler,
+            cookie_sampler: shared.cookie_sampler.clone(),
             uniform_buffer,
             current_uniform,
             brdf_view: None,
@@ -667,27 +672,28 @@ impl IblGpu {
             .unwrap_or(&self.dummy_lut_array)
     }
 
-    /// Bind the light shape pages, or let them go. Returns whether the
-    /// binding changed.
+    /// Bind the light shape pages with these cookies on them, or with None
+    /// let the pages go.
     pub fn prepare_pages(
         &mut self,
         shared: &mut IblGpuShared,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-        used: bool,
-    ) -> bool {
-        let pages = used.then(|| {
+        cookies: Option<&[std::sync::Arc<rot_assets::Texture>]>,
+    ) -> super::light_shapes::Prepared {
+        let mut prepared = super::light_shapes::Prepared::default();
+        let pages = cookies.map(|cookies| {
             let pages = shared
                 .pages
-                .get_or_insert_with(|| super::light_shapes::Pages::new(device, queue));
+                .get_or_insert_with(|| super::light_shapes::Pages::new(device, queue, 0));
             let table = self.brdf_view.as_ref().unwrap_or(&self.dummy_lut_view);
-            pages.prepare(device, encoder, table);
+            prepared = pages.prepare(device, queue, encoder, table, cookies);
             pages.view().clone()
         });
-        let changed = self.pages != pages;
+        prepared.binding = self.pages != pages;
         self.pages = pages;
-        changed
+        prepared
     }
 
     fn bake_pipelines(device: &wgpu::Device) -> BakePipelines {

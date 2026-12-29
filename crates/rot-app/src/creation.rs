@@ -480,6 +480,10 @@ impl DrawDependencies {
                 }
                 Component::Tilemap(tilemap) => tilemap.texture.as_ref().map(|id| (id, "Tilemap")),
                 Component::Decal(decal) => decal.texture.as_ref().map(|id| (id, "Decal")),
+                Component::Light {
+                    cookie: Some(cookie),
+                    ..
+                } => Some((&cookie.texture, "Light cookie")),
                 _ => None,
             })
             .chain(scene.sky_image.iter().map(|image| (&image.texture, "Sky")))
@@ -1962,6 +1966,26 @@ mod tests {
         assert_eq!(
             error,
             "Decal Normal Map texture crack-normal requires the Linear data import role."
+        );
+    }
+
+    #[test]
+    fn a_lights_cookie_is_a_colour_texture_dependency() {
+        let mut scene: ComponentScene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("shade")).unwrap()).unwrap();
+        scene.objects = vec![serde_json::from_value(serde_json::json!({
+            "id": "sun", "name": "Sun", "enabled": true, "parent": null,
+            "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+            "components": [{"id": "sun-light", "enabled": true, "type": "light",
+                "color": [1, 1, 1], "intensity": 1, "kind": {"type": "directional"},
+                "cookie": {"texture": "leaves", "size": 4}}]
+        }))
+        .unwrap()];
+        assert_eq!(
+            DrawDependencies::from_components(&scene)
+                .unwrap()
+                .texture_roles,
+            [("leaves".into(), TextureRole::BaseColor)].into()
         );
     }
 

@@ -1,5 +1,6 @@
 //! What a lighting bake reads from a scene frame, the hash that tells when
 //! it is out of date, and the texture it writes.
+use crate::bake_cookie::{Cookie, Picture};
 use crate::bake_lighting::{
     self, AreaLight, Cancelled, Input, Light, Response, Sky, Spot, Surface,
 };
@@ -119,6 +120,7 @@ struct Piece<'a> {
 pub struct Collected<'a> {
     pieces: Vec<Piece<'a>>,
     lights: Vec<Light>,
+    cookies: BTreeMap<usize, Cookie>,
     sky: Option<Sky>,
     texels_per_metre: u32,
     inputs: String,
@@ -267,6 +269,7 @@ pub fn collect<'a>(
         .hierarchy()
         .map_or(&scene.lighting, |prepared| prepared.lighting());
     let lights = collect_lights(lighting);
+    let cookies = collect_cookies(lighting, textures);
     let sky = scene.sky.map(|sky| {
         let packet = crate::lighting_gpu::PackedLighting::try_pack(lighting).map_or_else(
             |_| crate::lighting_gpu::LightingPacket::authored_dark(),
@@ -279,10 +282,11 @@ pub fn collect<'a>(
             image.as_ref(),
         ))
     });
-    let inputs = inputs_hash(&pieces, &lights, sky.as_ref(), texels_per_metre);
+    let inputs = inputs_hash(&pieces, (&lights, &cookies), sky.as_ref(), texels_per_metre);
     Collected {
         pieces,
         lights,
+        cookies,
         sky,
         texels_per_metre,
         inputs,
@@ -361,9 +365,42 @@ fn collect_lights(lighting: &Lighting) -> Vec<Light> {
         .collect()
 }
 
+/// The cookies of `collect_lights`' lights by their place there. The picture
+/// draws a limited number of them; so does a bake.
+fn collect_cookies(
+    lighting: &Lighting,
+    textures: &BTreeMap<String, Arc<Texture>>,
+) -> BTreeMap<usize, Cookie> {
+    let Lighting::Authored { lights, .. } = lighting else {
+        return BTreeMap::new();
+    };
+    let mut pictures: Vec<(&str, Option<Arc<Picture>>)> = Vec::new();
+    let mut cookies = BTreeMap::new();
+    for (index, light) in lights.values().filter(|light| light.enabled).enumerate() {
+        let Some(cookie) = &light.cookie else {
+            continue;
+        };
+        let id = cookie.texture.as_str();
+        let slot = match pictures.iter().position(|(seen, _)| *seen == id) {
+            Some(slot) => slot,
+            None if pictures.len() < rot_scene::MAX_COOKIES => {
+                let picture = textures.get(id).and_then(|texture| Picture::new(texture));
+                pictures.push((id, picture.map(Arc::new)));
+                pictures.len() - 1
+            }
+            None => continue,
+        };
+        let picture = pictures[slot].1.as_ref();
+        if let Some(cookie) = picture.and_then(|picture| Cookie::new(light, Arc::clone(picture))) {
+            cookies.insert(index, cookie);
+        }
+    }
+    cookies
+}
+
 fn inputs_hash(
     pieces: &[Piece<'_>],
-    lights: &[Light],
+    (lights, cookies): (&[Light], &BTreeMap<usize, Cookie>),
     sky: Option<&Sky>,
     texels_per_metre: u32,
 ) -> String {
@@ -446,6 +483,18 @@ fn inputs_hash(
             }
         }
         None => hasher.update([0]),
+    }
+    for (index, cookie) in cookies {
+        hasher.update([4, u8::from(cookie.spot)]);
+        hasher.update((*index as u64).to_le_bytes());
+        for vector in [cookie.right, cookie.up, cookie.origin] {
+            floats(&mut hasher, &vector.to_array());
+        }
+        floats(&mut hasher, &[cookie.scale]);
+        hasher.update((cookie.picture.width as u64).to_le_bytes());
+        for texel in &cookie.picture.texels {
+            floats(&mut hasher, &texel.to_array());
+        }
     }
     hex(&hasher.finalize())
 }
@@ -538,6 +587,7 @@ impl Collected<'_> {
         let input = Input {
             surfaces: self.pieces.iter().map(surface).collect(),
             lights: Vec::new(),
+            cookies: BTreeMap::new(),
             sky: None,
         };
         bake_lighting::buried(&input, points)
@@ -613,6 +663,7 @@ impl Collected<'_> {
         let input = Input {
             surfaces: self.pieces.iter().map(surface).collect(),
             lights: self.lights.clone(),
+            cookies: self.cookies.clone(),
             sky: self.sky,
         };
         let Lightmaps {

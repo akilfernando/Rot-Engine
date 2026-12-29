@@ -140,10 +140,10 @@ impl<'a> MaterialTextureInputs<'a> {
 }
 
 #[derive(Clone)]
-struct GpuTexture {
+pub(super) struct GpuTexture {
     source: Option<Weak<rot_assets::Texture>>,
     _texture: wgpu::Texture,
-    view: wgpu::TextureView,
+    pub view: wgpu::TextureView,
     /// The same image as a one-layer array, for binding 4.
     array_view: wgpu::TextureView,
     bytes: u64,
@@ -216,7 +216,11 @@ impl UploadLayout {
 }
 
 impl GpuTexture {
-    fn new(device: &wgpu::Device, queue: &wgpu::Queue, source: &Arc<rot_assets::Texture>) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        source: &Arc<rot_assets::Texture>,
+    ) -> Self {
         let layout = UploadLayout::new(device, source);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("retained role-aware material texture"),

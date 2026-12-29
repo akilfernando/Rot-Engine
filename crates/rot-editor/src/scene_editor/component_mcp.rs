@@ -2952,6 +2952,7 @@ impl ComponentWorkspace {
                     &changed[index],
                     fields,
                 );
+                let kept_cookie = super::component_light_cookie::to_keep(&changed[index], fields);
                 let kept_look =
                     super::component_post_volume::camera_post_to_keep(&changed[index], fields);
                 let kept_culling =
@@ -2973,6 +2974,9 @@ impl ComponentWorkspace {
                         &mut changed[index],
                         kept,
                     );
+                }
+                if let Some(kept) = kept_cookie {
+                    super::component_light_cookie::keep(&mut changed[index], kept);
                 }
                 if let Some((id, post)) = kept_look {
                     super::component_post_volume::keep_camera_post(&mut changed[index], &id, post);
@@ -3317,6 +3321,10 @@ fn component_texture(component: &ComponentInstance) -> Option<&str> {
         Component::SpriteRenderer(sprite) => sprite.texture.as_deref(),
         Component::Tilemap(tilemap) => tilemap.texture.as_deref(),
         Component::Decal(decal) => decal.texture.as_deref(),
+        Component::Light {
+            cookie: Some(cookie),
+            ..
+        } => Some(&cookie.texture),
         _ => None,
     }
 }

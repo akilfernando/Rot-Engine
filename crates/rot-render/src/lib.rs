@@ -1,6 +1,7 @@
 //! Shared bounded 3D viewport. No application behavior or editor state lives here.
 mod asset_gpu;
 mod bake_area_light;
+pub mod bake_cookie;
 pub mod bake_inputs;
 pub mod bake_lighting;
 pub mod benchmark;
@@ -47,6 +48,7 @@ mod ibl_gpu;
 mod instancing;
 #[cfg(test)]
 mod khronos_probe;
+mod light_cookies;
 mod light_layers;
 pub mod light_probe_volume;
 mod light_probes;
@@ -3910,7 +3912,7 @@ fn render_draw_scene_to(
         None => data.remove::<egui::Pos2>(box_id),
     });
     let start = Instant::now();
-    let (lighting, shadow, invalid_lighting) = pack_view_lighting(draw);
+    let (lighting, shadow, invalid_lighting) = pack_view_lighting(draw, textures);
     let shadow_enabled = shadow.is_some() || !lighting.local_shadow_casters.is_empty();
     // Volumes resolve for this view only; `draw` keeps the frame's own
     // settings so camera feeds resolve for their own cameras.
@@ -4171,15 +4173,19 @@ fn render_draw_scene_to(
     }
 }
 
-fn pack_view_lighting(draw: DrawScene<'_>) -> (PackedLighting, Option<rot_scene::SunShadow>, bool) {
+fn pack_view_lighting(
+    draw: DrawScene<'_>,
+    textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+) -> (PackedLighting, Option<rot_scene::SunShadow>, bool) {
     let scene = draw.scene;
-    let (lighting, invalid_lighting) = match PackedLighting::try_pack(
+    let (mut lighting, invalid_lighting) = match PackedLighting::try_pack(
         draw.prepared
             .map_or(&scene.lighting, rot_scene::HierarchyDraw::lighting),
     ) {
         Ok(packet) => (packet, false),
         Err(_) => (PackedLighting::authored_dark(), true),
     };
+    lighting.shapes.cookies.resolve(textures);
     let shadow = if invalid_lighting {
         None
     } else {
@@ -7411,11 +7417,6 @@ impl SceneCallback {
             baked_lighting: view.ibl.static_light.enabled,
             light_shapes: applied_hdr && self.lighting.shapes.used,
         };
-        let shapes_changed = view.cluster.prepare_shapes(
-            queue,
-            self.lighting.local_lights.len(),
-            &self.lighting.shapes.rows,
-        );
         if !local_variant.is_plain() {
             r.ensure_local_pipelines(device, samples, local_variant);
         }
@@ -7450,18 +7451,26 @@ impl SceneCallback {
             &self.lighting.uniform,
             debugger.as_mut(),
         );
-        let pages_changed = view.ibl.prepare_pages(
+        let shapes = &self.lighting.shapes;
+        let pages = view.ibl.prepare_pages(
             &mut r.ibl_shared,
             device,
             queue,
             encoder,
-            local_variant.light_shapes,
+            local_variant
+                .light_shapes
+                .then_some(shapes.cookies.pictures()),
         );
+        let rows = shapes.placed(&pages.pictures);
+        let shapes_changed =
+            view.cluster
+                .prepare_shapes(queue, self.lighting.local_lights.len(), &rows)
+                || pages.drawn;
         if local_bind_changed
             || light_bind_changed
             || baked_bind_changed
             || sky_bind_changed
-            || pages_changed
+            || pages.binding
         {
             view.lighting.rebuild_bind(device, &view.ibl, &view.cluster);
         }

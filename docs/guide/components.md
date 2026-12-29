@@ -319,6 +319,7 @@ Lights the scene from a point, a cone, a rectangle, a disc or one direction, wit
 | Intensity | `intensity` | number | 0..16 | Required |
 | Shadows, Range, Inner Half-Angle, Outer Half-Angle, Shape, Width, Height, Radius, Two-Sided, Quality | `kind` | object |  | Required |
 | Affects Layers | `affects_layers` | integer | Affects Layers: bit n (0..31) lights objects on collision layer n; an object on a layer left out gets no light and casts no shadow from this light. 4294967295 lights every layer and 0 none. Layers come from project_physics. Ambient light, sky, fog and other lights are unchanged; baked lighting, Light Probes and Reflection Probes ignore it. Omit when replacing to keep it. | `4294967295` |
+| Cookie, Cookie Size (when Kind is Spot or Directional) | `cookie` | object or null | Spot and directional lights only: {texture: Base Color texture asset ID, size?: 0.01..10000 metres default 10}. The picture colours and masks the light: white passes it, black or transparent blocks it; its top is the object's local +Y. A spot fits it to its outer angle; a directional light repeats it every size metres from the object's position. Up to 16 different pictures draw at once, at 512 x 512; a light beyond that, or whose texture is missing, shines without one. Surface HDR only. Omit when replacing to keep it; null takes it off. | None |
 
 ## Light Probe
 
