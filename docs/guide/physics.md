@@ -78,6 +78,46 @@ Scripts on both objects hear `on_joint_break`; see
 [Joint](../LUA-API.md#joint). The joint stays broken for the rest of Play,
 also when its object is switched off and on.
 
+## Break an object into pieces
+
+A **Breakable** swaps its object for a prefab of pieces when something hits
+it hard enough: a crate, a pot, a window.
+
+1. Make the pieces: an empty object with a child for each piece, laid out as
+   the whole object is and centred on the empty object. Give each child a
+   **Rigid Body** with its share of the mass and a **Collider**. Drag the
+   empty object into **Assets** to make a prefab, then delete it from the
+   scene.
+2. Select the whole object, which needs a **Collider**, and choose
+   **Add Component → Breakable**.
+3. Set **Strength** and pick the prefab as **Pieces**.
+
+**Strength** is the hardest push one contact may give it in one tick: a mass
+times the speed it loses. A 2 kg ball that stops from 10 units a second
+pushes with 20. A light object that is free to move gets out of the way, so
+the same ball pushes a loose 4 kg crate with only 13. Weight resting on it
+counts as mass times 0.16, so 100 kg on top pushes with 16. The default is
+10. To see what a hit measures, log `contact.impulse` in a script's
+`on_collision_enter`.
+
+- **Carry Speed**: on, the pieces keep the speed and spin the object had. Off,
+  they start still. Either way the pieces near the hit are pushed on.
+- **Pieces Last**: seconds until the pieces go again. `0` keeps them; many
+  pieces cost time every tick, so a few seconds is better in a busy scene.
+
+The pieces appear in the tick after the hit and collide with everything at
+once, the object that broke them too. What hit the object loses only what the
+object withstood and goes on into the pieces, so a fast ball flies through a
+weak crate. Pieces right under the prefab's root start 2 percent further
+apart than laid out, so that pieces side by side do not push each other. They
+take the object's size as well; a round Collider cannot be stretched
+unevenly, and then the object breaks without pieces and the Console says why.
+The object's children go with it. A piece can have a Breakable of its own,
+but not one that leads back to the same prefab.
+
+Scripts on the object hear `on_break` first and can break it themselves with
+`break_now`; see [Breakable](../LUA-API.md#breakable).
+
 ## Freeze axes
 
 A **Dynamic** Rigid Body has **Freeze Position** and **Freeze Rotation**

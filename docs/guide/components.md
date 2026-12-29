@@ -90,6 +90,17 @@ Runs a Nav Agent by a tree of Selector and Sequence nodes over a blackboard, wit
 | Blackboard, Add Key | `blackboard` | array | Up to 256 keys {name,type,value?}. Types number, boolean, text, vector ([x,y,z]) or object (an object ID). Unique ID-style names. | `[]` |
 | Tree, Node, Add Node, Remove Node, Seconds, Angle, Eye Height, Target Height, Blocking Layers, Noise Tag, Memory, Radius, Points, Interval, Rule, Prefer, Required, Weight | `root` | node | Up to 256 nodes, depth 32, named by path like root.children[0]. {type:selector\|sequence,children:[..]} (not empty); conditions {type:target_within,tag,distance}, {type:can_see,tag,distance,angle?,eye_height?,target_height?,blocking_layers?,store?} (store is an object key; angle is degrees across about the object's +Z, 360 when omitted; heights are added to the positions the ray joins; blocking_layers is a mask, bit n for layer n, every layer when omitted), {type:heard_noise,tag?,memory?,store?} (a noise a script made with host.ai.noise(position, radius[, tag]) reached the agent within the last memory seconds, 5 when omitted; store is a vector key), {type:find_spot,store,radius?,count?,interval?,rules} (stores in a vector key the best of count points on reachable ground within radius of the agent, at most once every interval seconds, and fails when none passes; 1 to 8 rules of {type:agent_distance,prefer?,weight?}, {type:tag_distance,tag,prefer?,weight?}, {type:hidden_from\|visible_to,tag,weight?,required?} with prefer near\|far and required true when omitted), {type:blackboard_is_set,key}, {type:script_check,function}; tasks {type:move_to_tag,tag}, {type:move_to,key} (object or vector key), {type:wait,seconds}, {type:set_blackboard,key,value?} (no value clears), {type:script_task,function}. A script node calls a function in a Script's functions table on this object: a check returns true or false, a task "running", "success" or "failure". Requires a Nav Agent; not with an AI Controller. | Long; see `topic:components` |
 
+## Breakable
+
+Breaks its object into the pieces of a prefab when something hits it hard enough. Inspector header: **Breakable**. Catalog type: `breakable`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Strength | `strength` | number | 0..1000000000 newton seconds: the impulse of one contact in one tick it withstands, a mass times a change of speed. A 2 kg ball stopped at 10 units a second hits with 20. Resting weight counts as mass times 0.16, so 100 kg on top presses with 16. The object needs a collider on itself or a child that is not a rigid_body of its own; sensors do not break it. | `10.0` |
+| Pieces | `pieces` | string or null | Asset ID of the prefab that takes the object's place, turn and size in the next tick; its children go with it. Give each piece its own rigid_body and collider and lay them out as the object is. Pieces under one root start 2 percent further apart than laid out. null leaves nothing. | None |
+| Carry Speed | `carry_speed` | boolean | true: the pieces keep the object's speed and spin. false: they start still. The pieces near the hit also share an impulse of strength. | `true` |
+| Pieces Last | `pieces_last` | number | 0..3600 seconds of game time until the pieces are destroyed; 0 keeps them. | `0.0` |
+
 ## Button
 
 Makes a Game UI element a button that a player clicks or activates with the keyboard or a gamepad. Inspector header: **Button**. Catalog type: `ui_button`.

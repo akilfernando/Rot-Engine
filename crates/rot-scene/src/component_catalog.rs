@@ -11,6 +11,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "audio_reverb_zone",
     "audio_source",
     "behavior_tree",
+    "breakable",
     "camera",
     "camera_area",
     "character_controller",
@@ -208,6 +209,18 @@ fn force_volume_entry() -> Value {
         "force_is_acceleration": optional("boolean", volume.force_is_acceleration, "true: the same push for every mass, as wind or lift. false: force over mass, so heavy bodies move less."),
         "falloff": optional("number", volume.falloff, "0..1. The push and drag fade from full at the middle of the box to 1 - falloff at its faces; 0 is even throughout."),
         "drag": optional("number", volume.drag, "0..1000 per second. Slows a body in proportion to its speed, as Rigid Body linear damping does; it never reverses a body in a step. Lua ForceVolume:set_drag(d).")
+    })
+}
+
+/// The Breakable. Kept apart so the catalog's other entries stay as they
+/// were.
+fn breakable_entry() -> Value {
+    let breakable = crate::breakable::Breakable::default();
+    json!({
+        "strength": optional("number", breakable.strength, "0..1000000000 newton seconds: the impulse of one contact in one tick it withstands, a mass times a change of speed. A 2 kg ball stopped at 10 units a second hits with 20. Resting weight counts as mass times 0.16, so 100 kg on top presses with 16. The object needs a collider on itself or a child that is not a rigid_body of its own; sensors do not break it."),
+        "pieces": optional("string or null", Value::Null, "Asset ID of the prefab that takes the object's place, turn and size in the next tick; its children go with it. Give each piece its own rigid_body and collider and lay them out as the object is. Pieces under one root start 2 percent further apart than laid out. null leaves nothing."),
+        "carry_speed": optional("boolean", breakable.carry_speed, "true: the pieces keep the object's speed and spin. false: they start still. The pieces near the hit also share an impulse of strength."),
+        "pieces_last": optional("number", breakable.pieces_last, "0..3600 seconds of game time until the pieces are destroyed; 0 keeps them.")
     })
 }
 
@@ -810,6 +823,7 @@ pub fn catalog() -> Value {
     catalog["post_process_volume"] = post_process_volume_entry();
     catalog["camera_area"] = camera_area_entry();
     catalog["force_volume"] = force_volume_entry();
+    catalog["breakable"] = breakable_entry();
     catalog["path"] = path_entry();
     catalog["target_group"] = target_group_entry();
     catalog["nav_obstacle"] = nav_obstacle_entry();
@@ -924,6 +938,7 @@ mod tests {
             Component::PostProcessVolume(_) => "post_process_volume",
             Component::CameraArea(_) => "camera_area",
             Component::ForceVolume(_) => "force_volume",
+            Component::Breakable(_) => "breakable",
             Component::AnimationPlayer(_) => "animation_player",
             Component::Path(_) => "path",
             Component::TargetGroup(_) => "target_group",
@@ -1249,6 +1264,12 @@ mod tests {
                 priority: 7,
                 blend_in: 1.5,
                 blend_out: 2.5,
+            }),
+            Component::Breakable(crate::breakable::Breakable {
+                strength: 12.0,
+                pieces: Some("asset-pieces".into()),
+                carry_speed: false,
+                pieces_last: 5.0,
             }),
             Component::ForceVolume(crate::force_volume::ForceVolume {
                 size: [1.0, 2.0, 3.0],

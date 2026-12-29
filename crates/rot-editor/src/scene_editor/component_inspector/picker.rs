@@ -197,6 +197,7 @@ impl ComponentPicker {
                     AddComponent::Joint,
                     AddComponent::CharacterController,
                     AddComponent::ForceVolume,
+                    AddComponent::Breakable,
                     AddComponent::NavAgent,
                     AddComponent::NavLink,
                     AddComponent::NavArea,

@@ -1236,6 +1236,7 @@ pub fn project_editor_keeping_lights(
                 | Component::AudioReverbZone(_)
                 | Component::CameraArea(_)
                 | Component::ForceVolume(_)
+                | Component::Breakable(_)
                 | Component::Path(_)
                 | Component::TargetGroup(_)
                 | Component::ParticleSystem(_)

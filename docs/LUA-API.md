@@ -84,6 +84,7 @@ Return a table with at least one callback or a `functions` table of functions ot
 | `on_input_device_changed(transform, properties, device, host)` | Runs once on each active script when the player picks up the other device; `device` is `"keyboard"` or `"gamepad"`, as `host.input_device()` returns. Runs after `host.on` input events, before `on_update`, and also while the game is paused by its menu. See [Device in use](#device-in-use). |
 | `on_particle_hit(transform, properties, hit, host)` | Runs on scripts on a Particle System's object for each hit of one of its particles on a solid collider. `hit` is `{position, normal, object, object_id}`. See [Particle System](#particle-system). |
 | `on_joint_break(transform, properties, info, host)` | Runs once on scripts on both objects a Joint held, in the tick after it breaks. `info` is `{force, torque, joint, object, object_id}`. See [Joint](#joint). |
+| `on_break(transform, properties, contact, host)` | Runs once on scripts on an object with a [Breakable](#breakable) in the tick it breaks, before its pieces take its place. `contact` is `{point, normal, impulse, object, object_id}`, or `nil` when a script broke it. |
 | `on_save()` | Runs when `host.save.objects` saves this script's object; returns a table to save, or nil. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
 | `on_load(transform, properties, data, host)` | Runs at the start of the tick after `host.save.restore` with the table `on_save` returned. |
 | `on_save_edited(slot, host)` | Runs once for a save slot whose file was changed outside the game. See [Noticing edited saves](#noticing-edited-saves). |
@@ -1221,7 +1222,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Collider`, `Decal`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Path`, `TargetGroup`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Collider`, `Decal`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Breakable`, `Path`, `TargetGroup`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 | `Object:add_component(kind [, fields])` | Adds a component to a live object, or to one spawned this tick, and returns its handle. See [Add and remove components](#add-and-remove-components). |
 | `Object:remove_component(kind [, which])` | Removes the first component of the kind, the one numbered `which` from 1, or the one with that component ID. Raises an error when there is none. |
 | `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
@@ -2347,6 +2348,55 @@ back.
 
 An Inspector edit to Force, Drag or the component's Enabled made in Play
 does not replace a value a script has already set in that session.
+
+### Breakable
+
+An object with a **Breakable** and a Collider breaks when one contact pushes
+it with more than its **Strength** in one tick. `contact.impulse` in
+`on_collision_enter` is that same number, a mass times a change of speed.
+In the next tick, after contact and joint callbacks, its scripts hear
+`on_break(transform, properties, contact, host)`; then the object and its
+children go, as with `host.destroy`, and its **Pieces** prefab takes its
+place, turn and size.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Breakable.enabled` | Authored component enabled flag. |
+| `Breakable.strength` | Authored Strength, in newton seconds. |
+| `Breakable:break_now()` | Breaks the object without a hit. `on_break` runs in the next tick with a `nil` contact. Returns `false` when it cannot break: it is switched off, has no Collider or is already breaking. |
+
+| Field | Value |
+| --- | --- |
+| `contact.point` | Where it was hit, in the world. |
+| `contact.normal` | The direction of the hit, into the object that breaks. |
+| `contact.impulse` | How hard, in newton seconds: more than Strength. |
+| `contact.object`, `contact.object_id` | What hit it, as a handle and an ID; `nil` when that has gone. |
+
+```lua
+return {
+  on_break = function(transform, properties, contact, host)
+    if contact then
+      host.log(string.format("hit with %.1f", contact.impulse))
+    end
+  end,
+}
+```
+
+The pieces are ordinary objects from the next step on: find them with a tag
+on the prefab. They go on with the object's speed and spin unless **Carry
+Speed** is off, and share an impulse of Strength, most of it near the hit.
+What hit the object keeps the rest of its speed. An object breaks once, and
+one its own `on_break` destroys leaves no pieces. **Pieces Last** counts game
+time and takes the pieces whatever a script does with them.
+
+One tick makes at most 1000 objects of pieces. The breaks past that wait for
+the next ticks, in the order they came (those of one tick in Hierarchy
+order), and the Console says so. `host.save.objects` keeps a broken object as
+destroyed. It keeps pieces as it keeps any spawned object, by the root of the
+prefab; the time they have left is not saved, so restored pieces stay. In a
+networked session a hit breaks an object only in the game that controls it.
+`break_now` breaks the caller's own copy, so tell the other games with
+`host.net.send_to` and call it there too.
 
 ### Path
 

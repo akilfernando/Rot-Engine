@@ -71,6 +71,7 @@ pub(super) enum AddComponent {
     PostProcessVolume,
     CameraArea,
     ForceVolume,
+    Breakable,
     AnimationPlayer,
     Path,
     TargetGroup,
@@ -86,6 +87,7 @@ impl AddComponent {
             Self::PostProcessVolume => Text::PostVolume,
             Self::CameraArea => Text::CameraArea,
             Self::ForceVolume => Text::ForceVolume,
+            Self::Breakable => Text::Breakable,
             Self::AnimationPlayer => Text::AnimationPlayer,
             Self::Path => Text::PathComponent,
             Self::TargetGroup => Text::TargetGroupComponent,
@@ -146,6 +148,7 @@ impl AddComponent {
                 Self::PostProcessVolume => Component::PostProcessVolume(Default::default()),
                 Self::CameraArea => Component::CameraArea(Default::default()),
                 Self::ForceVolume => Component::ForceVolume(Default::default()),
+                Self::Breakable => Component::Breakable(Default::default()),
                 Self::AnimationPlayer => Component::AnimationPlayer(Default::default()),
                 Self::Path => Component::Path(Default::default()),
                 Self::TargetGroup => Component::TargetGroup(Default::default()),
@@ -470,6 +473,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::PostProcessVolume(_) => Text::PostVolume,
         Component::CameraArea(_) => Text::CameraArea,
         Component::ForceVolume(_) => Text::ForceVolume,
+        Component::Breakable(_) => Text::Breakable,
         Component::AnimationPlayer(_) => Text::AnimationPlayer,
         Component::Path(_) => Text::PathComponent,
         Component::TargetGroup(_) => Text::TargetGroupComponent,
@@ -724,6 +728,7 @@ pub(super) fn components(
                 | Component::PostProcessVolume(_)
                 | Component::CameraArea(_)
                 | Component::ForceVolume(_)
+                | Component::Breakable(_)
                 | Component::AnimationPlayer(_)
                 | Component::Path(_)
                 | Component::TargetGroup(_)
@@ -1566,6 +1571,12 @@ pub(super) fn components(
             }
             Component::ForceVolume(volume) => {
                 super::component_force_volume::fields(ui, volume);
+            }
+            Component::Breakable(breakable) => {
+                if let Some(target) = super::component_breakable::fields(ui, breakable, references)
+                {
+                    script_reveal = Some(target);
+                }
             }
             Component::Path(path) => {
                 super::component_path::fields(ui, path, &draft_id, scene_objects);

@@ -950,6 +950,7 @@ impl ComponentScene {
                     Component::PostProcessVolume(volume) => volume.validate(&component.id)?,
                     Component::CameraArea(area) => area.validate(&component.id)?,
                     Component::ForceVolume(volume) => volume.validate(&component.id)?,
+                    Component::Breakable(breakable) => breakable.validate(&component.id)?,
                     Component::AnimationPlayer(player) => player.validate(&component.id)?,
                     Component::Path(_) => {
                         crate::path::validate_owner(owner, &object.components, &hierarchy.parents)?
@@ -2828,6 +2829,8 @@ pub enum Component {
     PostProcessVolume(crate::post_volume::PostProcessVolume),
     CameraArea(crate::camera_area::CameraArea),
     ForceVolume(crate::force_volume::ForceVolume),
+    /// Breaks into the pieces of a prefab when hit hard enough.
+    Breakable(crate::breakable::Breakable),
     AnimationPlayer(crate::animation_clip::AnimationPlayer),
     Path(crate::path::Path),
     TargetGroup(crate::target_group::TargetGroup),

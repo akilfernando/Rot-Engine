@@ -326,6 +326,8 @@ pub(crate) struct PhysicsState {
     carried_contacts: carry::CarriedContacts,
     /// See `physics_joint_break.rs`.
     joint_breaks: joint_break::JointBreaks,
+    /// See `physics_breakable.rs`.
+    breakables: breakable::Breakables,
 }
 
 impl Clone for PhysicsState {
@@ -380,6 +382,7 @@ impl Clone for PhysicsState {
             one_way: self.one_way.clone(),
             carried_contacts: self.carried_contacts.clone(),
             joint_breaks: self.joint_breaks.clone(),
+            breakables: self.breakables.clone(),
         }
     }
 }
@@ -1168,6 +1171,7 @@ impl PhysicsState {
             pending_events: Vec::new(),
             carried_contacts: Default::default(),
             joint_breaks,
+            breakables: Default::default(),
             collect_events,
             has_simulation,
             driven_count: 0,
@@ -1182,6 +1186,7 @@ impl PhysicsState {
             state.build_vehicles(authored_vehicles, scene, world_matrices, layers);
         }
         state.find_loaded_joints();
+        state.find_breakables(scene, hierarchy);
         Ok(Some(state))
     }
 
@@ -1648,7 +1653,8 @@ impl PhysicsState {
             fixed_dt,
             collect_events,
             layers,
-            previous.is_some_and(Self::has_broken_joints),
+            previous
+                .is_some_and(|previous| previous.has_broken_joints() || previous.holds_breaks()),
         )?
         else {
             return Ok(None);
@@ -1656,6 +1662,7 @@ impl PhysicsState {
         if let Some(prev) = previous {
             next.adopt_joint_motors(prev);
             next.adopt_joint_breaks(prev);
+            next.adopt_breaks(prev);
             next.adopt_force_volumes(prev);
             let velocities: BTreeMap<String, ([f32; 3], [f32; 3])> = next
                 .body_slots
@@ -2203,6 +2210,7 @@ impl PhysicsState {
         let joints = self
             .measures_joints()
             .then(|| self.joint_bodies_before(self.joint_breaks.loaded()));
+        let breakables = self.has_breakables().then(|| self.breakables_before());
         if self.collect_events {
             let collector = EventCollector(Mutex::new(Vec::new()));
             self.step_world(&collector);
@@ -2271,6 +2279,9 @@ impl PhysicsState {
         }
         if let Some(before) = joints {
             self.break_joints(&before, dt);
+        }
+        if let Some(before) = breakables {
+            self.find_breaks(&before);
         }
         if !self.bodies_with_forces.is_empty() {
             for handle in self.bodies_with_forces.drain(..) {
@@ -2471,6 +2482,8 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
     joint
 }
 
+#[path = "physics_breakable.rs"]
+pub(crate) mod breakable;
 #[path = "physics_carry.rs"]
 mod carry;
 #[path = "physics_force_volume.rs"]

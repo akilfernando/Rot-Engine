@@ -247,6 +247,10 @@ fn each_handle(
         lua.create_userdata(super::force_volume::handle_for_docs())?,
         "ForceVolume",
     )?;
+    each(
+        lua.create_userdata(super::breaks::breakable_for_docs())?,
+        "Breakable",
+    )?;
     each(lua.create_userdata(super::path::handle_for_docs())?, "Path")?;
     each(
         lua.create_userdata(super::target_group::handle_for_docs())?,

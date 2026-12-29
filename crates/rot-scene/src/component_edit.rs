@@ -86,6 +86,7 @@ impl Keep {
             | Component::NetSync(_)
             | Component::LookAt(_)
             | Component::ForceVolume(_)
+            | Component::Breakable(_)
             | Component::TargetGroup(_)
             | Component::MeshRenderer { .. }
             | Component::Light { .. }

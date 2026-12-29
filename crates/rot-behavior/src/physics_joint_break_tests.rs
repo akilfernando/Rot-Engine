@@ -104,7 +104,7 @@ fn length(value: [f64; 3]) -> f64 {
 }
 
 /// Start `scene` with bodies already moving.
-fn moving(
+pub(crate) fn moving(
     engine: &mut Engine,
     scene: &ComponentScene,
     velocities: &[(&str, [f32; 3])],
@@ -131,7 +131,7 @@ fn broken(runtime: &Runtime, id: &str) -> bool {
     physics.joint_broken(id)
 }
 
-fn attach(scene: &mut ComponentScene, object: &str, text: &str) {
+pub(crate) fn attach(scene: &mut ComponentScene, object: &str, text: &str) {
     crate::lua_component_tests::attach_file_script(
         scene,
         object,
@@ -144,7 +144,11 @@ fn attach(scene: &mut ComponentScene, object: &str, text: &str) {
 }
 
 /// The lines scripts printed over `ticks` ticks, each with its tick.
-fn printed(engine: &mut Engine, runtime: &mut Runtime, ticks: u64) -> Vec<(u64, String)> {
+pub(crate) fn printed(
+    engine: &mut Engine,
+    runtime: &mut Runtime,
+    ticks: u64,
+) -> Vec<(u64, String)> {
     let mut lines = Vec::new();
     for _ in 0..ticks {
         engine.step(runtime).unwrap();
