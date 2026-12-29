@@ -34,7 +34,7 @@ fn visual_script_sample_opens_the_gate_turns_the_fan_and_switches_the_lantern() 
             (id.to_owned(), file)
         })
         .collect::<std::collections::BTreeMap<_, _>>();
-    assert_eq!(sources.len(), 3);
+    assert_eq!(sources.len(), 4);
     scene.bake_script_assets(sources).unwrap();
     let dt = rot_behavior::DEFAULT_FIXED_TICK;
     let app = PlayerApp::from_component_scene(
@@ -76,7 +76,8 @@ fn visual_script_sample_opens_the_gate_turns_the_fan_and_switches_the_lantern() 
 
     // Lantern.vscript, after its 1.5 s delay: Set Component Property turns
     // the Lantern's Light off and fills the Level slider, and Component
-    // Property reads both back on a later tick.
+    // Property reads both back on a later tick. Then Call Script Function runs
+    // burn_oil in Lantern Oil.lua and keeps the oil that is left.
     assert!(!logs.iter().any(|log| log == "false"), "{logs:?}");
     let ticks = (0.6 / dt.as_secs_f64()).ceil() as usize;
     for _ in 0..ticks {
@@ -85,11 +86,11 @@ fn visual_script_sample_opens_the_gate_turns_the_fan_and_switches_the_lantern() 
     let tail: Vec<&str> = logs
         .iter()
         .rev()
-        .take(2)
+        .take(3)
         .rev()
         .map(String::as_str)
         .collect();
-    assert_eq!(tail, ["false", "1"], "{logs:?}");
+    assert_eq!(tail, ["false", "1", "90"], "{logs:?}");
     let game = runtime.app().runtime.as_ref().unwrap();
     // A Light's enabled write switches the component in the scene; the
     // slider's value is a UI override.

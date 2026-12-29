@@ -281,6 +281,7 @@ impl ComponentWorkspace {
                     page["stop_id"].as_str().and_then(|id| id.parse().ok()) == Some(stop.stop.get())
                 });
                 page["watches"] = self.watch_report(stop.as_deref(), 0);
+                self.report_stop_action(&mut page, stop.as_deref());
                 page
             }
             "script_debugger_inspect" => {
@@ -288,16 +289,18 @@ impl ComponentWorkspace {
                     .runtime
                     .script_debugger_summary()
                     .map_err(runtime_failure)?;
-                report["breakpoints"] = json!(self.debugger.points.iter().skip(offset).take(16).map(|point| {
+                let stop = self.runtime.debug_snapshot();
+                self.report_stop_action(&mut report["stop"], stop.as_deref());
+                report["breakpoints"] = json!(self.debugger.points.iter().map(|point| {
                     let info = self.assets.as_ref().and_then(|assets| assets.asset_info(&point.source))
                         .filter(|info| info.kind == rot_assets::AssetKind::Script);
                     json!({
                         "asset_id":point.source, "line":point.line.to_string(), "enabled":point.enabled,
                         "path":info.map(|info| &info.source), "source_hash":info.and_then(|info| info.hash.as_ref())
                     })
-                }).collect::<Vec<_>>());
+                }).chain(self.action_reports()).skip(offset).take(16).collect::<Vec<_>>());
                 report["next_offset"] = json!((offset.saturating_add(16)
-                    < self.debugger.points.len())
+                    < self.debugger.points.len() + self.debugger.actions.len())
                 .then(|| (offset + 16).to_string()));
                 report["watches"] = json!(self.debugger.watches);
                 report
@@ -316,7 +319,6 @@ impl ComponentWorkspace {
             }
             "script_debugger_breakpoint" => {
                 let asset = args["asset_id"].as_str().expect("validated asset ID");
-                let line = decimal(&args["line"]).expect("validated positive u32 line") as u32;
                 let enabled = args["enabled"].as_bool();
                 if enabled.is_some() {
                     let info = self
@@ -334,10 +336,18 @@ impl ComponentWorkspace {
                         ));
                     }
                 }
-                let changed = self
-                    .edit_breakpoint(asset, line, enabled)
-                    .map_err(|error| fail("breakpoint_settings", &error))?;
-                json!({"changed":changed,"asset_id":asset,"line":line.to_string(),"enabled":enabled})
+                if let Some(action) = args["action"].as_str() {
+                    let changed = self
+                        .edit_action_breakpoint(asset, None, action, enabled)
+                        .map_err(|error| fail("breakpoint_settings", &error))?;
+                    json!({"changed":changed,"asset_id":asset,"action":action,"enabled":enabled})
+                } else {
+                    let line = decimal(&args["line"]).expect("validated positive u32 line") as u32;
+                    let changed = self
+                        .edit_breakpoint(asset, line, enabled)
+                        .map_err(|error| fail("breakpoint_settings", &error))?;
+                    json!({"changed":changed,"asset_id":asset,"line":line.to_string(),"enabled":enabled})
+                }
             }
             "script_debugger_resume" => {
                 let resume = match args["mode"].as_str() {

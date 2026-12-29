@@ -96,7 +96,7 @@ Navigation and AI,left out,MCP path queries,,small,done
 Navigation and AI,left out,Behavior trees,,package,done
 Lighting and shadows,not verified,First-frame time of a new shadowed Basic 3D project in a focused window,P5B-11,user,open
 Scene view,not verified,Open time and idle frames of the new-scene look in a focused window,P5B-08,user,open
-Visual scripting,left out,"A node canvas (planned as P5B-245), drag to reorder, breakpoints on actions",,package,open
+Visual scripting,left out,"A node canvas (planned as P5B-245), drag to reorder",,package,open
 Visual scripting,not verified,Typing in the editor and the Create menu item were tested in-process only,,user,open
 Visual scripting,flaw,A combo opened by an injected click swallowed the first Escape,,small,open
 Networking,left out,"UDP gameplay traffic, encryption, client prediction",,package,open
@@ -1190,3 +1190,7 @@ Assets and import,left out,"An editor or computer that stops during a bulk chang
 Assets and import,left out,"Labels are compared after lower-casing only: two spellings of one accented letter in different Unicode forms count as two labels",P5B-271,small,open
 Assets and import,not verified,Labels and bulk changes were never run on Windows: hosted CI builds the editor code there but its new tests are for Linux only,P5B-271,hardware,open
 Assets and import,flaw,"With one asset selected, Delete and Ctrl+D act on the objects still selected in the Hierarchy, not on the asset, as they did before P5B-271",P5B-271,small,open
+Visual scripting,not verified,"Nobody has called a Lua function from a Visual Script or stopped on an action by hand; tests and ui_drive sent injected events",P5B-279,user,open
+Visual scripting,left out,"Breakpoints never stop in On Start or on_start before its first wait, as Play starts with stops off (decision 0024); the mark's tip says so",P5B-279,package,open
+Visual scripting,not verified,"The Visual Script Save that carries breakpoints to moved actions has a second path off Linux that no test has run; Windows only builds it",P5B-279,hardware,open
+Visual scripting,left out,"The dialog cannot switch a breakpoint off without removing it, or name the object a stop is on; the Script Debugger does the first",P5B-279,small,open

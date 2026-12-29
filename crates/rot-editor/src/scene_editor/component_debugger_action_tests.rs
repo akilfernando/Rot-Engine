@@ -434,3 +434,76 @@ fn saved_marks_come_back_after_a_restart() {
     dialog.until(|editor| editor.visual_script.is_some());
     dialog.shows("Stopped at On Update › If › Then › Log");
 }
+
+#[test]
+fn an_ai_client_marks_an_action_and_reads_the_stop_on_it() {
+    let mut dialog = Dialog::new();
+    let guards = json!({
+        "expected_session_token": "scene",
+        "expected_revision": dialog.editor.session.revision().to_string(),
+    });
+    let hash = dialog
+        .editor
+        .assets
+        .as_ref()
+        .unwrap()
+        .asset_info("runner")
+        .unwrap()
+        .hash
+        .clone()
+        .unwrap();
+    let mut set = guards.clone();
+    set["operation"] = "set".into();
+    set["asset_id"] = "runner".into();
+    set["action"] = "events[0].actions[1].then[0]".into();
+    set["enabled"] = true.into();
+    set["expected_source_hash"] = "ab".repeat(32).into();
+    let send = |editor: &mut ComponentWorkspace, args: &serde_json::Value| {
+        editor.ai_command("scene", "script_debugger_breakpoint", args)
+    };
+    assert_eq!(
+        send(&mut dialog.editor, &set)["error"]["code"],
+        "stale_source_hash"
+    );
+    set["expected_source_hash"] = hash.into();
+    let mut missing = set.clone();
+    missing["action"] = "events[0].actions[9]".into();
+    assert_eq!(
+        send(&mut dialog.editor, &missing)["error"]["code"],
+        "breakpoint_settings"
+    );
+    let mut both = set.clone();
+    both["line"] = "3".into();
+    assert_eq!(
+        send(&mut dialog.editor, &both)["error"]["code"],
+        "invalid_arguments"
+    );
+    assert_eq!(send(&mut dialog.editor, &set)["result"]["changed"], true);
+    assert_eq!(dialog.saved(), [mark("events[0].actions[1].then[0]")]);
+
+    let inspect = |editor: &mut ComponentWorkspace, args: &serde_json::Value| {
+        editor.ai_command("scene", "script_debugger_inspect", args)["result"].clone()
+    };
+    let point = inspect(&mut dialog.editor, &guards)["breakpoints"][0].clone();
+    assert_eq!(point["action"], "events[0].actions[1].then[0]");
+    assert_eq!(point["action_title"], "On Update › If › Then › Log");
+    assert_eq!(point["path"], SOURCE);
+
+    dialog.editor.command(Action::Play);
+    dialog.until(|editor| editor.runtime.debug_snapshot().is_some());
+    let summary = inspect(&mut dialog.editor, &guards);
+    assert_eq!(summary["stop"]["action"], "events[0].actions[1].then[0]");
+    let mut pinned = guards.clone();
+    pinned["expected_run_id"] = summary["run_id"].clone();
+    pinned["expected_stop_id"] = summary["stop"]["stop_id"].clone();
+    let page = inspect(&mut dialog.editor, &pinned);
+    assert_eq!(page["action_title"], "On Update › If › Then › Log");
+    assert_eq!(page["frames"][0]["action"], "events[0].actions[1].then[0]");
+
+    let mut remove = guards.clone();
+    remove["operation"] = "remove".into();
+    remove["asset_id"] = "runner".into();
+    remove["action"] = "events[0].actions[1].then[0]".into();
+    assert_eq!(send(&mut dialog.editor, &remove)["result"]["changed"], true);
+    assert_eq!(dialog.saved(), []);
+}

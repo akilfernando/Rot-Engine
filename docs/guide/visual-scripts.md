@@ -9,8 +9,9 @@ can write it too, and the editor reloads it when it changes.
 
 The sample in
 [`examples/content/visual-script`](../../examples/content/visual-script)
-opens a gate after one second, turns off its lamp and spins a fan. This page
-walks through it.
+opens a gate after one second, turns off its lamp and spins a fan. Its
+`Lantern.vscript` fills a slider, switches a light and calls a function in
+`Lantern Oil.lua`. This page walks through it.
 
 ## Make a Visual Script and attach it
 
@@ -343,6 +344,54 @@ In the file:
 ```json
 { "do": "call_script_function", "target": "door", "function": "take_damage", "args": [10], "result": "health" }
 ```
+
+## Stop on an action
+
+A breakpoint stops the game just before an action runs, so you can look at the
+script's variables.
+
+1. Open the Visual Script and click the round mark at the start of an action.
+   The mark fills. Click it again to remove the breakpoint. In the sample, open
+   **Lantern.vscript** and mark **Call Script Function**.
+2. Click **Cancel** to close the editor; marks are kept without **Save**. Press
+   **Play**. When the action is reached the game stops, and the script opens
+   with that action outlined.
+3. Above the lists, **Variables** shows each variable of this object's script
+   and **Event Values** what the event or function was given: **Other**, a
+   function's inputs, **Index**, **Delta Time**.
+4. Go on:
+   - **Step** (**F10**) runs this action and stops at the next one, also in a
+     **Then**, a loop or a function. After a **Wait** the game runs until the
+     wait ends.
+   - **Step Into** (**F11**) also enters a Lua function or another script the
+     action runs.
+   - **Step Out** (**Shift+F11**) finishes a function and stops at the action
+     that ran it.
+   - **Continue** (**F5**) runs to the next breakpoint.
+5. **Show Lua** shows the Lua the action became, at the line the game is
+   stopped on.
+
+- **In Lua.** Step Into on **Call Script Function**, or a breakpoint in the
+  Lua function, shows that file at its line in place of the lists. Click
+  **Show Lua** to see the action that called it. A step there goes line by
+  line; after the function returns it stops at the next action.
+- **On Start.** The actions before its first **Wait** run while Play is being
+  made, before the game can stop. Breakpoints there never stop; hover the mark
+  to see which.
+- **Loops** stop before each run and once more when they end. An **If** that
+  is always true stops at its first action.
+- **Moving actions.** Save keeps each breakpoint on its action when you move
+  it, and drops it with an action you remove. When something else changes the
+  file, such as a code editor or an AI app, its breakpoints are removed and the
+  **Console** says so.
+- **Editing while stopped.** You can edit and save; the running script
+  changes when the game goes on.
+- **Closing.** The editor closes by itself once the game runs on, unless you
+  opened it or changed something. Closing it leaves the game stopped: the
+  **Script Debugger** shows the same stop, lists every breakpoint with a check
+  box to switch it off, and its buttons do the same.
+- Add the first breakpoint before you press **Play**. Without any, Play
+  runs with no debugger at all.
 
 ## The file underneath
 

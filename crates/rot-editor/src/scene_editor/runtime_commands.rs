@@ -33,6 +33,7 @@ pub(super) fn validate_runtime_args(op: &str, args: &Value) -> Result<()> {
             &[
                 "asset_id",
                 "line",
+                "action",
                 "expected_source_hash",
                 "enabled",
                 "watches",
@@ -113,7 +114,8 @@ pub(super) fn validate_runtime_args(op: &str, args: &Value) -> Result<()> {
         let watches = map["operation"] == "watches";
         if watches != map.contains_key("watches")
             || watches == map.contains_key("asset_id")
-            || watches == map.contains_key("line")
+            || watches == (map.contains_key("line") || map.contains_key("action"))
+            || map.contains_key("line") && map.contains_key("action")
         {
             return Err(fail("invalid_arguments"));
         }
@@ -131,6 +133,14 @@ pub(super) fn validate_runtime_args(op: &str, args: &Value) -> Result<()> {
             "line" => number(value)
                 .and_then(|line| u32::try_from(line).ok())
                 .is_some_and(|line| line > 0),
+            "action" => value.as_str().is_some_and(|path| {
+                (1..=256).contains(&path.len())
+                    && path.bytes().all(|byte| {
+                        byte.is_ascii_lowercase()
+                            || byte.is_ascii_digit()
+                            || b"_.[]".contains(&byte)
+                    })
+            }),
             "enabled" => value.is_boolean(),
             "operation" => matches!(value.as_str(), Some("set" | "remove" | "watches")),
             "mode" => matches!(

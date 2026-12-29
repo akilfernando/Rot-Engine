@@ -9,6 +9,9 @@ use rot_assets::visual_script::{
 use rot_behavior::debug::ActionSource;
 use std::sync::Arc;
 
+/// The room a row keeps for its Remove button.
+const REMOVE_WIDTH: f32 = 72.0;
+
 /// One mark, kept beside the line breakpoints.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -273,17 +276,28 @@ impl ComponentWorkspace {
                 .get(&mark.source)
                 .filter(|script| script.hash == mark.hash)
                 .map_or_else(|| mark.action.clone(), |script| script.title(&mark.action));
-            let label = format!("{}: {title}", self.debugger_script_label(&mark.source));
+            let label = format!("{title}   {}", self.debugger_script_label(&mark.source));
             ui.push_id(("action", index), |ui| {
                 ui.horizontal(|ui| {
                     let mut enabled = mark.enabled;
                     let response = ui
-                        .checkbox(&mut enabled, &label)
+                        .checkbox(&mut enabled, "")
                         .on_hover_text(Text::DebuggerEnableBreakpoint.plain());
                     editor_theme::paint_focus_ring(ui, &response);
                     if response.changed() {
                         edit = Some((mark.clone(), Some(enabled)));
                     }
+                    // Beside the call stack the list is narrow: leave room
+                    // for Remove and shorten the place.
+                    let room = (ui.available_width() - REMOVE_WIDTH).max(0.0);
+                    let title = ui
+                        .scope(|ui| {
+                            ui.set_max_width(room);
+                            ui.add(egui::Label::new(&label).truncate())
+                        })
+                        .inner
+                        .on_hover_text(&label);
+                    response.labelled_by(title.id);
                     if crate::ui_kit::button(ui, Text::Remove.plain())
                         .on_hover_text(
                             Text::DebuggerRemoveBreakpoint
@@ -361,6 +375,53 @@ impl ComponentWorkspace {
         self.runtime
             .project_script_source(source)
             .map_or(source, |source| source.asset_id.as_str())
+    }
+
+    /// Each mark as the debugger tools report it, beside the line breakpoints.
+    pub(super) fn action_reports(&self) -> impl Iterator<Item = Value> + '_ {
+        self.debugger.actions.iter().map(|mark| {
+            let info = self
+                .assets
+                .as_ref()
+                .and_then(|assets| assets.asset_info(&mark.source));
+            let script = self
+                .debugger
+                .scripts
+                .get(&mark.source)
+                .filter(|script| script.hash == mark.hash);
+            json!({
+                "asset_id":mark.source, "action":mark.action, "enabled":mark.enabled,
+                "action_title":script.map(|script| script.title(&mark.action)),
+                "path":info.map(|info| &info.source),
+                "source_hash":info.and_then(|info| info.hash.as_ref())
+            })
+        })
+    }
+
+    /// Name the action of a reported stop, and of each script on its call
+    /// stack that is a Visual Script.
+    pub(super) fn report_stop_action(&self, report: &mut Value, stop: Option<&StopSnapshot>) {
+        let Some(stop) = stop.filter(|_| report.is_object()) else {
+            return;
+        };
+        if let Some((script, action)) =
+            self.action_at(&stop.source_id, Some(&stop.source_hash), stop.line)
+        {
+            report["action"] = json!(action.path);
+            report["action_title"] = json!(script.title(&action.path));
+        }
+        for (index, frame) in stop.frames.iter().enumerate() {
+            let source = frame
+                .source
+                .as_deref()
+                .and_then(|s| s.strip_prefix("@rot/"));
+            if let (Some((_, action)), Some(shown)) = (
+                source.and_then(|source| self.action_at(source, None, frame.line)),
+                report["frames"].get_mut(index),
+            ) {
+                shown["action"] = json!(action.path);
+            }
+        }
     }
 
     /// Open the Visual Script the game stopped in, or show the stop in the
