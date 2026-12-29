@@ -439,8 +439,8 @@ Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,
 "Terrain, foliage, water",Float objects on the water,Water height search with a script,Buoyancy component,common,done,Lift at nine points of a body's box so bodies tilt with waves and right themselves (P5B-97 and 220)
 "Terrain, foliage, water",Read the water height from a script,WaterSurface.ProjectPointOnWaterSurface,Get Water Surface Info,common,done,Water:height_at in LUA-API.md
 "Terrain, foliage, water",Build a large world from terrain tiles with LOD,Terrain neighbours and Pixel Error,World Partition and Landscape LOD,advanced,none,follow-ups: grid capped at 257 × 257 with no chunks or LOD
-"Terrain, foliage, water",Cut holes in the terrain for caves,Paint Holes,Visibility tool,advanced,done,Hole brush by whole grid squares; bodies and rays and agents agree; sculpting is Linux only (P5B-277)
-"Terrain, foliage, water","Shape terrain with stamps, noise and erosion",Terrain Tools package,Landscape Noise and Erosion tools,advanced,none,P5B-288 planned
+"Terrain, foliage, water",Cut holes in the terrain for caves,Paint Holes,Visibility tool,advanced,done,Hole brush by whole grid squares; bodies and rays and agents agree (P5B-277 and 288)
+"Terrain, foliage, water","Shape terrain with stamps, noise and erosion",Terrain Tools package,Landscape Noise and Erosion tools,advanced,done,Shape Terrain window and Noise and Stamp and Erode brushes; plants do not follow the ground (P5B-288)
 "Terrain, foliage, water",Lay a road or river along a spline,Splines package,Landscape Splines and Water Body River,advanced,done,Path Mesh follows terrain with collider and navigation; no flowing river or junctions (P5B-277)
 "Terrain, foliage, water",See underwater fog and a waterline,HDRP Underwater,Water post process volume,advanced,none,P5B-285 planned
 Navigation and AI,Build walkable ground for pathfinding from the level,NavMesh Surface bake,Nav Mesh Bounds Volume,common,done,Built from fixed colliders when an agent first asks for a path

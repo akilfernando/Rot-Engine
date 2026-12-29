@@ -245,8 +245,11 @@ impl ComponentWorkspace {
             self.transform_tool.cancel_surface();
             self.transform_tool.enabled = false;
             self.collider_tool.exit();
-            #[cfg(target_os = "linux")]
-            self.terrain_tool.exit();
+            #[cfg(any(target_os = "linux", windows))]
+            {
+                self.terrain_tool.exit();
+                self.close_terrain_shape();
+            }
         }
     }
 

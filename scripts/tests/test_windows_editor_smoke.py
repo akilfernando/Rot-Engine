@@ -59,7 +59,6 @@ class McpProbeTests(unittest.TestCase):
             ("direct", "scene_save"), ("direct", "scene_persistence_inspect"),
             ("direct", "asset_import"), ("direct", "asset_refresh"),
             ("additional", "asset_texture_settings"), ("additional", "asset_import_scale"),
-            ("additional", "terrain_create"), ("additional", "terrain_sculpt"),
         ):
             with self.subTest(listing=listing, name=name):
                 with self.assertRaisesRegex(ValueError, f"advertised unavailable commands: {name}"):

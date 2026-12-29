@@ -199,7 +199,7 @@ impl ComponentWorkspace {
                                     }
                                     ui.close();
                                 }
-                                #[cfg(target_os = "linux")]
+                                #[cfg(any(target_os = "linux", windows))]
                                 {
                                     let image = self.asset_browser.terrain_image();
                                     if ui
@@ -217,14 +217,15 @@ impl ComponentWorkspace {
                                         }
                                         ui.close();
                                     }
-                                    if ui
-                                        .button(Text::AssetLuaCompletionFiles.plain())
-                                        .on_hover_text(Text::AssetLuaCompletionHover.plain())
-                                        .clicked()
-                                    {
-                                        self.create_lua_completion_files();
-                                        ui.close();
-                                    }
+                                }
+                                #[cfg(target_os = "linux")]
+                                if ui
+                                    .button(Text::AssetLuaCompletionFiles.plain())
+                                    .on_hover_text(Text::AssetLuaCompletionHover.plain())
+                                    .clicked()
+                                {
+                                    self.create_lua_completion_files();
+                                    ui.close();
                                 }
                             });
                         },
@@ -1090,6 +1091,9 @@ pub(super) fn viewport_tool_menu(
         let action = Action::SculptTerrain;
         if action_menu_item(ui, workspace, action, sculpt_enabled) {
             *tool = Some(action);
+        }
+        if action_menu_item(ui, workspace, Action::ShapeTerrain, sculpt_enabled) {
+            *tool = Some(Action::ShapeTerrain);
         }
         for action in [Action::PaintTiles, Action::EraseTiles] {
             if action_menu_item(ui, workspace, action, tiles_enabled) {

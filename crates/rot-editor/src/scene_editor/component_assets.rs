@@ -34,7 +34,7 @@ use super::super::project_assets::{split_asset_filename, FileAction, ScriptLocat
 #[cfg(windows)]
 use super::super::project_assets::MoveRequest;
 #[cfg(any(target_os = "linux", windows))]
-use super::super::project_assets::ScriptTemplate;
+use super::super::project_assets::{ScriptTemplate, TerrainEdit};
 #[cfg(any(target_os = "linux", windows))]
 use super::super::project_startup::ProjectDirectory;
 #[cfg(windows)]
@@ -74,6 +74,9 @@ pub(super) fn script_creation_items(ui: &mut egui::Ui, enabled: bool) -> Option<
 enum ContextAction {
     #[cfg(target_os = "linux")]
     File(FileAction),
+    /// Create Terrain from this image.
+    #[cfg(any(target_os = "linux", windows))]
+    CreateTerrain(PathBuf),
     #[cfg(target_os = "linux")]
     Reveal(PathBuf),
     AttachToAgent(AssetAttachmentKey),
@@ -647,7 +650,7 @@ impl Browser {
     }
 
     /// The selected image, when a terrain can be made from it.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn terrain_image(&self) -> Option<PathBuf> {
         self.single()?;
         let row = &self.rows[*self.by_id.get(self.selected.as_ref()?)?];
@@ -655,13 +658,10 @@ impl Browser {
     }
 
     /// Queue Create Terrain for an image, as its context menu does.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn create_terrain(&mut self, image: PathBuf) {
         self.open = true;
-        self.context_action = Some(ContextAction::File(FileAction::CreateTerrain {
-            image: Some(image),
-            settings: Default::default(),
-        }));
+        self.context_action = Some(ContextAction::CreateTerrain(image));
     }
 
     pub(super) fn take_edit_material(&mut self) -> Option<String> {
@@ -2345,10 +2345,7 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
             source.to_owned(),
         )))
     } else if row.can_import_roughness && ui.button(Text::AssetCreateTerrain.plain()).clicked() {
-        Some(ContextAction::File(FileAction::CreateTerrain {
-            image: Some(source.to_owned()),
-            settings: Default::default(),
-        }))
+        Some(ContextAction::CreateTerrain(source.to_owned()))
     } else if ui
         .add_enabled(
             can_move,
@@ -2971,6 +2968,14 @@ impl ComponentWorkspace {
                     self.asset_import_error = Some(error.into());
                 }
             }
+            #[cfg(any(target_os = "linux", windows))]
+            Some(ContextAction::CreateTerrain(image)) => {
+                if let Some(catalog) = self.asset_browser.catalog.clone() {
+                    let settings = Default::default();
+                    let image = Some(image);
+                    self.submit_terrain_edit(catalog, TerrainEdit::Create { image, settings });
+                }
+            }
             #[cfg(target_os = "linux")]
             Some(ContextAction::File(action)) => {
                 if let Some(catalog) = self.asset_browser.catalog.clone() {
@@ -3083,6 +3088,27 @@ impl ComponentWorkspace {
             Ok(reply) => {
                 self.asset_import = Some(reply);
                 self.asset_move = expected_move;
+                self.asset_import_error = None;
+            }
+            Err(error) => self.asset_import_error = Some(error),
+        }
+    }
+
+    /// Queue a new terrain file or a change to one.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn submit_terrain_edit(&mut self, catalog: AssetStateIdentity, edit: TerrainEdit) {
+        if self.asset_import_busy() {
+            self.asset_import_error = Some(Text::AssetOperationBusy.plain().into());
+            return;
+        }
+        let result = self
+            .asset_watcher
+            .as_ref()
+            .ok_or_else(|| Text::AssetProjectUnavailable.plain().to_owned())
+            .and_then(|worker| worker.edit_terrain(edit, catalog));
+        match result {
+            Ok(reply) => {
+                self.asset_import = Some(reply);
                 self.asset_import_error = None;
             }
             Err(error) => self.asset_import_error = Some(error),

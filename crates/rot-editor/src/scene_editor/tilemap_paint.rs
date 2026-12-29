@@ -249,7 +249,7 @@ impl ComponentWorkspace {
             self.transform_tool.enabled = false;
             self.collider_tool.exit();
             self.foliage_tool.exit();
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             self.terrain_tool.exit();
         }
     }

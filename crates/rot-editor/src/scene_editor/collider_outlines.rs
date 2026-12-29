@@ -212,6 +212,11 @@ impl ComponentWorkspace {
         } else {
             HashMap::new()
         };
+        // The mesh outline would cover the ground that is being shaped.
+        #[cfg(any(target_os = "linux", windows))]
+        let shaping = self.terrain_being_shaped().map(str::to_owned);
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let shaping: Option<String> = None;
         let outlines = &mut self.collider_tool.outlines;
         let mut camera = Projector::new(viewport);
         camera.rect = viewport.player_content.unwrap_or(viewport.rect);
@@ -222,6 +227,15 @@ impl ComponentWorkspace {
             let component = &object.components[slot];
             let selected = self.selection.contains(&object.id);
             if (!selected && !self.navigation.show_colliders)
+                || (!self.navigation.show_colliders
+                    && shaping.as_deref() == Some(object.id.as_str())
+                    && matches!(
+                        component.kind,
+                        Component::Collider {
+                            shape: ColliderShape::Mesh { .. },
+                            ..
+                        }
+                    ))
                 || (tool_paints
                     && edit_mode == Some(component.id.as_str())
                     && matches!(

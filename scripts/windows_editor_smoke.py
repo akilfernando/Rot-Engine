@@ -37,7 +37,7 @@ ROOT_NAME = package_editor.ARCHIVE_ROOT
 TICKS = 187
 WINDOWS_UNAVAILABLE_MCP_COMMANDS = {
     "scene_save", "scene_persistence_inspect", "asset_import", "asset_refresh",
-    "asset_texture_settings", "asset_import_scale", "terrain_create", "terrain_sculpt",
+    "asset_texture_settings", "asset_import_scale",
 }
 
 

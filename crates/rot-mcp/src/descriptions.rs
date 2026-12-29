@@ -27,7 +27,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("scene_prefab", "Open, save_stage or close Prefab Mode. Save, place, change, apply, revert, unpack or make a variant."),
     ("scene_mesh", "Give an object an imported mesh, or null for the built-in cube."),
     ("terrain_create", "Make a flat terrain mesh asset, or one from a height image. Give it to an object with scene_mesh."),
-    ("terrain_sculpt", "Raise, lower, smooth, flatten or paint a terrain under a round brush, as one Undo step."),
+    ("terrain_sculpt", "Raise, lower, smooth, flatten, stamp or paint a terrain, or cover it with noise and erosion. One Undo step."),
     ("asset_texture_settings", "Set a texture's Max Size, Compression (automatic or none), Filter (smooth or pixel) and Edges (repeat or clamp). Also sets sound settings and asset labels, on up to 200 assets in one Undo step."),
     ("asset_import_scale", "Set an OBJ's or model's Import Scale, a model's generated LOD ratios, or the models it takes clips from."),
     ("asset_find_uses", "Find asset references in the live scene, saved scenes, prefabs, materials and settings. Check partial for gaps."),
