@@ -120,11 +120,17 @@ fn surface_layers_cost_timing() {
         ("neither, 8 points", scene(0.0, 8, "")),
         ("coat, 8 points", scene(0.0, 8, COAT)),
     ];
-    let (runs, frames) = (5, 12);
+    let (runs, frames) = (6, 12);
     let mut results = vec![Vec::new(); cases.len()];
-    // Interleaved, so a change in the machine's load reaches each case.
-    for _ in 0..runs {
-        for (medians, (_, scene)) in results.iter_mut().zip(&cases) {
+    // Interleaved, so a change in the machine's load reaches each case, and
+    // turned around each time, so no case always follows the same one.
+    for run in 0..runs {
+        let mut order: Vec<usize> = (0..cases.len()).collect();
+        if run % 2 == 1 {
+            order.reverse();
+        }
+        for index in order {
+            let (medians, scene) = (&mut results[index], &cases[index].1);
             game_frame(&harness, scene, &textures, false, None);
             let mut times: Vec<f64> = (0..frames)
                 .filter_map(|_| {

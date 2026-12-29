@@ -1342,3 +1342,14 @@ Game view and Play,not verified,"Phone corner, cut-out and safe-area numbers are
 Game view and Play,left out,Extra player windows in Play and the Player window do not show a phone's cut-out or safe area; only the Game view does,P5B-293,small,open
 Game view and Play,left out,An AI app cannot choose a phone size; captures keep to the safe area but do not draw the corners or cut-out,P5B-293,small,open
 Input,not verified,"Fingers in a popped-out Game window, or in a window moved between displays, were not tried",P5B-293,small,open
+Materials,not verified,"Nobody has used height maps or clear coats by hand; probes, tests and screenshots only (examples/content/surface-layers)",P5B-292,user,open
+Materials,left out,"Clear coat: a normal map of its own, colour or thickness, refraction, and the base's changed reflectance under it",P5B-292,package,open
+Materials,left out,"Height map: shadows inside it, a stepped outline, written depth, and holes of a Mask material's shadow stay unshifted",P5B-292,package,open
+Materials,left out,"Height map and Coat beside Terrain Layers, and coat maps beside Shader Textures: they share texture slots",P5B-292,package,open
+Materials,left out,"glTF sheen, transmission, specular and ior are still ignored or refused; an FBX coat is not read",P5B-292,package,open
+Materials,flaw,"Height and coat maps are Linear Data, four channels a texel and never compressed in a build; a one-channel role would take a quarter",P5B-292,small,open
+Materials,flaw,"An asset thumbnail shows Coat by its strength only; its maps and the height map show in the material preview and the scene",P5B-292,small,open
+Materials,flaw,"Height maps get their slide from world-space derivatives in 32-bit floats: beyond about 1 km from the origin close-ups may shimmer",P5B-292,small,open
+Materials,not verified,"The height map and coat shaders were not compiled through HLSL for DX12; only Vulkan and Naga WGSL validation ran",P5B-292,small,open
+Materials,not verified,"No real AI client set a height map or a coat; MCP was checked in process only",P5B-292,small,open
+Materials,flaw,"The engine's nonmetallic response can give back more light than came in at a slant (1.18 for white in the coat energy test); found while measuring coats",P5B-292,small,open

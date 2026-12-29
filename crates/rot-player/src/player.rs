@@ -84,6 +84,8 @@ mod shader_value_tests;
 #[cfg(test)]
 mod sprite_sample_tests;
 #[cfg(test)]
+mod surface_layers_sample_tests;
+#[cfg(test)]
 mod timeline_files_sample_tests;
 #[cfg(test)]
 mod timeline_sample_tests;
