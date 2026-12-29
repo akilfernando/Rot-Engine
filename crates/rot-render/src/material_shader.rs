@@ -11,6 +11,7 @@ use crate::screen_color::{
     located, on_compiler_stack, validated_set_with, Argument, Builtin, Checked, Contract, Extras,
 };
 use crate::shader_variant::{self, ShaderSwitch, Variant};
+use crate::surface_layers::{COAT_FUNCTION, COAT_HOOK};
 use crate::{surface_shader, HDR_COLOR};
 
 pub use rot_scene::MAX_SURFACE_SHADER_BYTES;
@@ -67,7 +68,7 @@ const SCALAR_ARGUMENTS: &[&[Argument]] = &[
 ];
 
 /// What a material's source may declare: any of these, at least one.
-const CONTRACTS: [Contract; 8] = [
+const CONTRACTS: [Contract; 9] = [
     // The base colour, from the texture colour times the tint.
     Contract {
         name: "surface",
@@ -161,7 +162,22 @@ const CONTRACTS: [Contract; 8] = [
         result: Argument::Vector(VectorSize::Tri),
         engine_calls: false,
     },
+    // How strong the clear coat is, from the material's Coat and its
+    // texture. Declaring it gives the material a coat.
+    Contract {
+        name: COAT_FUNCTION,
+        emitted: "rot_material_coat",
+        label: LABEL,
+        signature:
+            "fn clear_coat(base: f32, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> f32",
+        arguments: SCALAR_ARGUMENTS,
+        result: Argument::Scalar,
+        engine_calls: true,
+    },
 ];
+
+/// The index of the `clear_coat` contract.
+const COAT_CONTRACT: usize = 8;
 
 /// The index of the `vertex_offset` contract.
 const VERTEX_CONTRACT: usize = 7;
@@ -600,6 +616,10 @@ fn variant(source: &str) -> Result<Option<Variant>, String> {
 
 fn checked(source: &str) -> Result<Checked, String> {
     let authored = shader_variant::authored_surface_shader(source);
+    if authored.is_empty() && authored.len() != source.len() {
+        // A height map or a coat on a material without a shader.
+        return Ok(Checked::nothing(CONTRACTS.len()));
+    }
     rot_scene::validate_surface_shader_size(authored).map_err(|error| error.to_string())?;
     let variant = variant(source)?;
     let extras = Extras {
@@ -699,6 +719,9 @@ pub(crate) fn composed_for_tests(source: &str) -> Result<String, String> {
 
 pub(super) fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> {
     let checked = checked(source)?;
+    let mut layers = shader_variant::surface_layers(source);
+    layers.coat |= checked.forms[COAT_CONTRACT].is_some();
+    let surface = &*layers.apply(surface);
     // Each hook becomes a call to the function the source declares for it,
     // or nothing. The renderer keeps the seconds of Play in the ambient
     // colour's spare lane, and the parameters in the material's uniform.
@@ -758,6 +781,18 @@ pub(super) fn composed_with_surface(source: &str, surface: &str) -> Result<Strin
         }
         assert!(shader.contains(hook), "the surface shader has every hook");
         shader = shader.replacen(hook, &call, 1);
+    }
+    if layers.coat {
+        let coat = call(
+            &checked,
+            COAT_CONTRACT,
+            "coat, v.uv, v.world_position",
+            "lighting.ambient.w",
+        )
+        .map_or_else(String::new, |call| {
+            format!("coat = clamp({call}, 0.0, 1.0);")
+        });
+        shader = shader.replacen(COAT_HOOK, &coat, 1);
     }
     if fresnel {
         let mut normal = String::from(
@@ -868,7 +903,7 @@ fn vertex_call(checked: &Checked, source: &str, head: &str, time: &str) -> Optio
 /// [`MAX_VERTEX_OFFSET`], or the tallest Wave Height for the engine's
 /// water, whose waves lift its surface by up to their height.
 fn vertex_bound(source: &str) -> f32 {
-    if source == rot_scene::water::WATER_SHADER {
+    if shader_variant::authored_surface_shader(source) == rot_scene::water::WATER_SHADER {
         rot_scene::water::Water::MAX_WAVE_HEIGHT
     } else {
         MAX_VERTEX_OFFSET
@@ -883,7 +918,7 @@ pub(crate) fn vertex_reach(material: &rot_scene::OpaqueMaterial) -> f32 {
     let Some(source) = material.surface_shader.as_deref() else {
         return 0.0;
     };
-    if source == rot_scene::water::WATER_SHADER {
+    if shader_variant::authored_surface_shader(source) == rot_scene::water::WATER_SHADER {
         let waves = material.shader_parameters.get("waves");
         return waves.map_or(0.0, |waves| waves[0].clamp(0.0, vertex_bound(source)));
     }
@@ -1152,7 +1187,10 @@ pub(crate) fn set_time(
     groups: &[crate::DrawGroup],
     seconds: f32,
 ) {
-    if groups.iter().any(|group| group.binding.surface.is_some()) {
+    if groups.iter().any(|group| {
+        let source = group.binding.surface.as_deref();
+        source.is_some_and(|source| !shader_variant::authored_surface_shader(source).is_empty())
+    }) {
         lighting.uniform.ambient[3] = seconds;
     }
 }
@@ -1988,6 +2026,7 @@ mod tests {
                     metallic: id("u"),
                     opacity: None,
                     vertex_offset: None,
+                    coat: None,
                     normal: None,
                 },
             ),
@@ -2377,6 +2416,7 @@ fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, speed: f32, glow: 
             metallic: id("fade"),
             opacity: id("fade"),
             vertex_offset: None,
+            coat: None,
             normal: None,
         };
         material.set_material_graph(graph).unwrap();

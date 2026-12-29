@@ -234,9 +234,9 @@ impl<'a> TextureRevisions<'a> {
             .models()
             .flat_map(|model| {
                 model.materials.values().flat_map(move |material| {
-                    TextureRole::ALL.into_iter().filter_map(move |role| {
-                        Some((material.texture(role)?, model.hash.as_str()))
-                    })
+                    material
+                        .textures()
+                        .map(move |(_, id)| (id, model.hash.as_str()))
                 })
             })
             .collect();

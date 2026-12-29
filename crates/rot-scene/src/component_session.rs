@@ -432,7 +432,7 @@ enum SceneChange {
     GameplayCamera(Option<String>),
     Material {
         id: String,
-        value: Option<OpaqueMaterial>,
+        value: Option<Box<OpaqueMaterial>>,
     },
     Source {
         id: String,
@@ -550,12 +550,12 @@ impl SceneChange {
             )),
             Self::Material { id, value } => {
                 let previous = match value {
-                    Some(material) => scene.materials.insert(id.clone(), material),
+                    Some(material) => scene.materials.insert(id.clone(), *material),
                     None => scene.materials.remove(&id),
                 };
                 Self::Material {
                     id,
-                    value: previous,
+                    value: previous.map(Box::new),
                 }
             }
             Self::Source { id, value } => {
@@ -1107,7 +1107,7 @@ impl ComponentSession {
             }
             changes.push(SceneChange::Material {
                 id,
-                value: Some(material),
+                value: Some(Box::new(material)),
             });
         }
         for object in objects {
@@ -1316,7 +1316,7 @@ impl ComponentSession {
         }
         self.commit([SceneChange::Material {
             id: id.to_owned(),
-            value: Some(value),
+            value: Some(Box::new(value)),
         }])
     }
 
@@ -1344,7 +1344,7 @@ impl ComponentSession {
             })
             .map(|(id, value)| SceneChange::Material {
                 id,
-                value: Some(value),
+                value: Some(Box::new(value)),
             })
             .collect::<Vec<_>>();
         self.commit_with_project(changes, None, no_prefab_publisher, Some(edit), publish)
@@ -1388,7 +1388,7 @@ impl ComponentSession {
             })
             .map(|(id, value)| SceneChange::Material {
                 id,
-                value: Some(value),
+                value: Some(Box::new(value)),
             })
             .collect::<Vec<_>>();
         self.commit_with_project(
@@ -1428,7 +1428,7 @@ impl ComponentSession {
         }
         let mut changes = vec![SceneChange::Material {
             id: id.to_owned(),
-            value: Some(value),
+            value: Some(Box::new(value)),
         }];
         if let Some((object_id, component_id)) = assign {
             if previous.is_some() {
@@ -2626,7 +2626,7 @@ impl ComponentSession {
                 }
                 changes.push(SceneChange::Material {
                     id,
-                    value: Some(value),
+                    value: Some(Box::new(value)),
                 });
             }
             for (id, value) in update.sources {

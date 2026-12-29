@@ -304,6 +304,7 @@ fn graph_sample_cases(
         metallic: None,
         opacity: None,
         vertex_offset: None,
+        coat: None,
         normal: None,
     };
     // Green is light on the left and dark on the right, red the other way,
@@ -389,6 +390,7 @@ fn graph_output_cases() -> [(
         metallic,
         opacity,
         vertex_offset: None,
+        coat: None,
         normal: None,
     };
     let mut glow = band();
@@ -486,6 +488,7 @@ fn graph_maths_cases() -> Vec<MathsCase> {
         metallic: None,
         opacity: None,
         vertex_offset: None,
+        coat: None,
         normal: None,
     };
     // `nodes` ending in Float node "w", mixing black to white by it.
@@ -1104,6 +1107,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
                     metallic: None,
                     opacity: None,
                     vertex_offset: None,
+                    coat: None,
                     normal: Some("tilt".into()),
                 },
             ),
@@ -1583,6 +1587,7 @@ fn graph_noise_cases() -> Vec<TimedGraph> {
                     metallic: None,
                     opacity: None,
                     vertex_offset: None,
+                    coat: None,
                     normal: None,
                 },
             ),
@@ -1681,6 +1686,7 @@ fn graph_height_cases() -> Vec<TimedGraph> {
                     metallic: None,
                     opacity: None,
                     vertex_offset: None,
+                    coat: None,
                     normal: None,
                 },
             ),
@@ -2055,6 +2061,7 @@ fn belt_west_inline() -> rot_scene::MaterialGraph {
                 metallic: None,
                 opacity: None,
                 vertex_offset: None,
+                coat: None,
                 normal: None,
             },
         ),
@@ -2276,6 +2283,7 @@ fn material_graph_color_parameter_gpu_probe() {
                     metallic: None,
                     opacity: None,
                     vertex_offset: None,
+                    coat: None,
                     normal: None,
                 },
             ),

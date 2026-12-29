@@ -35,7 +35,8 @@ pub(super) struct BindingKey<Id = String> {
     pub surface: Option<Id>,
     /// The surface function's parameter values by bit pattern, four lanes
     /// per parameter, then terrain layers 1 to 3's tiling multipliers with
-    /// zero for 1; all zero by default. A new value is a new binding, never
+    /// zero for 1, or a height and a coat (`surface_layers::values`); all
+    /// zero by default. A new value is a new binding, never
     /// a new pipeline.
     pub parameters: [u32; PARAMETER_WORDS],
 }

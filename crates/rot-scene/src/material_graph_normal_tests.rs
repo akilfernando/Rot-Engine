@@ -58,6 +58,7 @@ fn material_graph_normal_emits_the_normal_function_through_the_tangent_frame() {
             MaterialPort::Normal,
             MaterialPort::Opacity,
             MaterialPort::VertexOffset,
+            MaterialPort::Coat,
         ]
     );
     assert_eq!(MaterialPort::Normal.label(), "Normal");

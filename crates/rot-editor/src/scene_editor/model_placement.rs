@@ -63,6 +63,17 @@ pub(super) fn imported_material(name: &str, source: &rot_assets::ModelMaterial) 
         normal_texture: source.normal_texture.clone(),
         emissive_texture: source.emissive_texture.clone(),
         occlusion_texture: source.occlusion_texture.clone(),
+        height_texture: None,
+        height: rot_scene::DEFAULT_HEIGHT,
+        coat: source.coat,
+        // The default where there is no coat, so nothing is written for it.
+        coat_roughness: if source.coat > 0.0 {
+            source.coat_roughness
+        } else {
+            rot_scene::DEFAULT_COAT_ROUGHNESS
+        },
+        coat_texture: source.coat_texture.clone(),
+        coat_roughness_texture: source.coat_roughness_texture.clone(),
         terrain_layers: Vec::new(),
         terrain_layer_tiling: Vec::new(),
         terrain_layer_normals: Vec::new(),

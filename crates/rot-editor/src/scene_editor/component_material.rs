@@ -27,6 +27,8 @@ mod material_preview;
 pub(super) use material_preview::Preview;
 #[path = "material_shader_textures.rs"]
 mod material_shader_textures;
+#[path = "material_surface_layers.rs"]
+mod material_surface_layers;
 #[path = "material_switches.rs"]
 mod material_switches;
 #[path = "material_terrain_layers.rs"]
@@ -126,8 +128,8 @@ pub(super) struct Draft {
 }
 
 /// A material's texture slots: its maps, terrain layers, shader textures,
-/// then the terrain layers' normal maps.
-const TEXTURE_SLOTS: usize = 6 + 2 * rot_scene::MAX_TERRAIN_LAYERS + rot_scene::MAX_SHADER_TEXTURES;
+/// the terrain layers' normal maps, then the height and coat maps.
+const TEXTURE_SLOTS: usize = 9 + 2 * rot_scene::MAX_TERRAIN_LAYERS + rot_scene::MAX_SHADER_TEXTURES;
 
 fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); TEXTURE_SLOTS] {
     let layer = |index: usize| material.terrain_layers.get(index).map(String::as_str);
@@ -166,6 +168,12 @@ fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); TEXTURE_
         (material.terrain_layer_normal(1), TextureRole::Normal),
         (material.terrain_layer_normal(2), TextureRole::Normal),
         (material.terrain_layer_normal(3), TextureRole::Normal),
+        (material.height_texture.as_deref(), TextureRole::Data),
+        (material.coat_texture.as_deref(), TextureRole::Data),
+        (
+            material.coat_roughness_texture.as_deref(),
+            TextureRole::Data,
+        ),
     ]
 }
 
@@ -205,14 +213,14 @@ fn ready_texture_choices(
         TextureRole::Normal => Text::ComponentEmbeddedNormal,
         TextureRole::Emissive => Text::ComponentEmbeddedEmissive,
         TextureRole::Occlusion => Text::ComponentEmbeddedOcclusion,
-        // A model's materials have no data maps.
-        TextureRole::Data => return textures,
+        TextureRole::Data => Text::ComponentEmbeddedCoat,
     };
     for model in assets.models() {
         for id in model
             .materials
             .values()
-            .filter_map(|material| material.texture(role))
+            .flat_map(|material| material.textures())
+            .filter_map(|(held, id)| (held == role).then_some(id))
         {
             if assets.texture(id).is_some() {
                 textures.entry(id.to_owned()).or_insert_with(|| {
@@ -1156,6 +1164,12 @@ impl ComponentWorkspace {
                                 normal: &draft.normal_maps,
                             },
                         );
+                        material_surface_layers::height_rows(
+                            ui,
+                            &mut draft.value,
+                            &draft.data_maps,
+                            &mut material_surface_layers::plain_row,
+                        );
                         ui_kit::property_row_with_label(
                             ui,
                             Text::ComponentMaterialResponse.plain(),
@@ -1260,6 +1274,12 @@ impl ComponentWorkspace {
                                 |ui, label| {
                                     component_field::number(ui, &mut draft.value.occlusion_strength, Text::OcclusionStrength, 0.01, 0.0..=1.0).labelled_by(label);
                                 },
+                            );
+                            material_surface_layers::coat_rows(
+                                ui,
+                                &mut draft.value,
+                                &draft.data_maps,
+                                &mut material_surface_layers::plain_row,
                             );
                         }
                         if surface_shader_editor(ui, &mut draft) {
@@ -2385,6 +2405,7 @@ impl ComponentWorkspace {
                     "overridden": origin.overrides.keys(),
                 });
             }
+            material_surface_layers::inspect(value, &mut row, inspect_texture);
             if !value.terrain_layers.is_empty() {
                 row["material"]["terrain_layers"] = json!(value.terrain_layers);
                 row["material"]["terrain_layer_tiling"] = json!((1..=value.terrain_layers.len())
