@@ -352,15 +352,19 @@ A host script may still move the player, for example to a respawn point or
 with a push. The player's game takes that over with the next answer.
 
 **What the host checks.** Nothing the player's game says about a place is
-used. The host runs one step for each of its own ticks, and at most 15 more
-to make up for ones that arrived late, so sending more or faster gains
-nothing. It keeps at most 32 waiting inputs and drops the oldest past that.
-An input it has already run, one over 256 ticks ahead, a number past what
-the action can give, an unknown action or an object the sender does not
-control is dropped, and Play goes on. What is not checked: mouse movement
-has no limit, and a game that spawns its own player chooses the place, so
-let the host spawn it. Shared values, Animators and messages come from the
-controlling game as before.
+used. The host runs one step for each of its own ticks, and at most 15
+more to make up for ones that arrived late, so sending more or faster
+gains nothing. It keeps at most 32 waiting inputs and drops the oldest
+past that. An input it has already run, one over 256 ticks ahead, a number
+past what the action can give, an unknown action or an object the sender
+does not control is dropped, and Play goes on. A step whose result cannot
+be used, such as a turn past 10,000 radians or a place out of the world
+for the object, a collider below it or its camera, is left out with one
+line in the Console. The player's game holds the host's answers to the
+same rules, so a step for one game never ends the other's Play. What is
+not checked: mouse movement has no limit of its own, and a game that
+spawns its own player chooses the place, so let the host spawn it. Shared
+values, Animators and messages come from the controlling game as before.
 
 **What happens when...**
 
@@ -372,6 +376,7 @@ controlling game as before.
 | A game joins late | It gets the object from the host like any other |
 | The object is out of reach by **Send To** | The game that controls it always has it; for the others it goes and comes back as with plain Net Sync |
 | The player's game pauses, or its time scale is 0 | It sends nothing; the character stands still on the host, also in the air |
+| The host hitches | It catches up as far as its 15 steps go. If it is still behind a second later, it passes over the oldest inputs: one correction and no lasting delay |
 | The host pauses | The player goes on for two seconds, then waits, and is corrected |
 | The time scale is something else | `on_predict` still gets whole ticks, so both games agree |
 | The object is switched off or destroyed on the host | Its steps stop and its inputs are dropped |

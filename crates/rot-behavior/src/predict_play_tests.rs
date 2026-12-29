@@ -247,16 +247,25 @@ impl Session {
 
     /// One tick of every game; `input` is the second's.
     fn tick(&mut self, input: &ActionFrame) {
+        self.tick_from(0, input);
+    }
+
+    /// One tick of every game but the host, which only hears.
+    fn tick_without_host(&mut self, input: &ActionFrame) {
+        self.tick_from(1, input);
+    }
+
+    fn tick_from(&mut self, first: usize, input: &ActionFrame) {
         self.now += 1;
         let now = self.now;
         for (_, to, event) in self.wire.extract_if(.., |(at, _, _)| *at <= now) {
             self.games[to].inbox.push(event);
         }
-        for (index, game) in self.games.iter_mut().enumerate() {
+        for (index, game) in self.games.iter_mut().enumerate().skip(first) {
             let rest = ActionFrame::default();
             game.step(if index == 1 { input } else { &rest });
         }
-        for index in 0..self.games.len() {
+        for index in first..self.games.len() {
             for command in self.games[index].sent.clone() {
                 self.send(index, command);
             }
@@ -680,6 +689,191 @@ fn an_error_in_another_games_step_ends_nobodys_tick() {
 }
 
 #[test]
+fn a_hitch_of_the_host_costs_one_correction_and_no_lasting_delay() {
+    let mut session = Session::played(&decided(), 2, PERFECT);
+    // How far the player's game is ahead while it walks, in ticks.
+    let ahead = |session: &mut Session, way: f64| {
+        session.run(30, |_| right(way));
+        (session.apart() / 0.1).round() as i32
+    };
+    let before = ahead(&mut session, 1.0);
+    for hitch in 0..4 {
+        let way = if hitch % 2 == 0 { -1.0 } else { 1.0 };
+        // 300 ms in which the host does not tick, but hears.
+        for _ in 0..18 {
+            session.tick_without_host(&right(way));
+        }
+        assert!(ahead(&mut session, way) >= before + 10, "hitch {hitch}");
+        session.run(60, |_| right(way));
+        let after = ahead(&mut session, way);
+        assert!(after <= before + 6, "hitch {hitch}: {before}, then {after}");
+        session.run(60, rest);
+        assert!(session.apart() < 0.006, "hitch {hitch}");
+    }
+}
+
+/// A hat on the player whose collider is 5 units to its right.
+fn hat() -> Value {
+    let mut hat = block("hat", [5.0, 3.0, 0.0], [0.1, 0.1, 0.1], "sensor");
+    hat["parent"] = json!("player");
+    hat
+}
+
+/// Turns and goes as far as the mouse says.
+const LOOK: &str = r#"return {
+  on_predict = function(state, input, dt, host)
+    state.vx = (state.vx or 0) + input.look[2]
+    state.rotation[2] = state.rotation[2] - input.look[1] * 0.003
+    state.translation[1] = state.translation[1] + state.vx
+  end,
+}"#;
+
+fn look(number: u64, by: [f32; 2]) -> NetEvent {
+    NetEvent::Input {
+        from: 2,
+        object: "player".into(),
+        number,
+        inputs: vec![Arc::new(PredictInput(vec![(1, InputValue::Axis2(by))]))],
+    }
+}
+
+#[test]
+fn no_look_of_another_game_ends_the_hosts_play() {
+    let mut scene = scene_with(json!({"host_decides": true}), LOOK, vec![hat()]);
+    // A camera that looks at a point eight units beside the player.
+    let camera = json!({"id": "orbit", "enabled": true, "type": "camera", "view": {
+        "anchor": {"type": "follow", "target_id": "player", "offset": [8.0, 0.0, 0.0]},
+        "yaw": 0.0, "pitch": 0.3, "distance": 5.0, "vertical_fov_degrees": 60.0}});
+    let camera = serde_json::from_value(camera).unwrap();
+    scene.objects[0].components.push(camera);
+    let mut host = Game::new(&scene, 1, &[2]);
+    host.tell(json!({"owner": 2}));
+    for _ in 0..30 {
+        host.step(&ActionFrame::default());
+    }
+    let mut number = 0;
+    let mut send = |host: &mut Game, by: [f32; 2]| {
+        number += 1;
+        host.inbox.push(look(number, by));
+        host.step(&ActionFrame::default());
+    };
+    for by in [1.0e10, -1.0e10, f32::MAX, 1.0e7, 4.0e6] {
+        send(&mut host, [by, 0.0]);
+        send(&mut host, [0.0, by]);
+    }
+    assert_eq!(host.x(), 0.0);
+    // The player itself would be inside the world, its hat would not, or
+    // only what its camera looks at.
+    send(&mut host, [0.0, 9_997.0]);
+    send(&mut host, [0.0, 9_994.0]);
+    assert_eq!(host.x(), 0.0);
+    // Far, but all of it inside; then its speed takes it out.
+    send(&mut host, [0.0, 4_000.0]);
+    send(&mut host, [0.0, 0.0]);
+    assert_eq!(host.x(), 8_000.0);
+    for _ in 0..5 {
+        send(&mut host, [0.0, 0.0]);
+    }
+    assert_eq!(host.x(), 8_000.0);
+    let told = |host: &Game| host.logs.iter().all(|log| log.contains("was left out"));
+    assert!(told(&host) && host.logs.len() < 6, "{:?}", host.logs);
+    // The game goes, and what it left in the state is the host's to run.
+    host.inbox.push(NetEvent::Owner {
+        object: "player".into(),
+        peer: 1,
+    });
+    for _ in 0..5 {
+        host.step(&ActionFrame::default());
+    }
+    assert_eq!(host.x(), 8_000.0);
+    assert!(told(&host), "{:?}", host.logs);
+}
+
+#[test]
+fn no_answer_of_a_changed_host_ends_the_players_play() {
+    let scene = scene_with(json!({"host_decides": true}), WALK, vec![hat()]);
+    let mut session = Session::played(&scene, 2, PERFECT);
+    session.run(30, |_| right(1.0));
+    let mut tick = 1_000_000;
+    let mut answer = |game: &mut Game, state: PredictState| {
+        tick += 1;
+        game.inbox.push(NetEvent::Answer {
+            object: "player".into(),
+            tick,
+            used: 0,
+            state: Arc::new(state),
+        });
+        game.step(&right(1.0));
+    };
+    let game = &mut session.games[1];
+    let x = game.x();
+    // Outside the world, by itself or with its hat.
+    for (translation, rotation) in [
+        ([20_000.0, 0.0, 0.0], [0.0; 3]),
+        ([9_998.0, 0.52, 0.0], [0.0; 3]),
+        ([0.0; 3], [0.0, 1.0e10, 0.0]),
+    ] {
+        answer(game, PredictState::at(translation, rotation));
+    }
+    assert!((game.x() - x - 0.3).abs() < 0.01, "none was taken");
+    // At the end of the world: the player's own steps go no further.
+    answer(game, PredictState::at([9_994.95, 0.52, 0.0], [0.0; 3]));
+    for _ in 0..30 {
+        game.step(&right(1.0));
+    }
+    assert!((9_990.0..=9_995.0).contains(&game.x()), "{}", game.x());
+    // Fields of another type than the script's.
+    let mut state = PredictState::at([0.0, 0.52, 0.0], [0.0; 3]);
+    let text = crate::net_predict::Plain::Text("fast".into());
+    state.own.insert("vy".into(), text);
+    answer(game, state);
+    for _ in 0..10 {
+        game.step(&right(1.0));
+    }
+    // The host is gone, and the player goes on from a new state.
+    game.inbox.push(NetEvent::Status {
+        status: NetStatus::Offline,
+        id: None,
+        error: None,
+    });
+    let x = game.x();
+    for _ in 0..30 {
+        game.step(&right(1.0));
+    }
+    assert!(game.x() > x + 2.0, "{x}, then {}", game.x());
+    let logs = &game.logs;
+    assert!(logs
+        .iter()
+        .all(|log| log.contains("left out") || log.contains("a correction stopped")));
+}
+
+#[test]
+fn a_push_never_makes_a_state_too_large_to_answer() {
+    let walk = WALK.replace(
+        "state.vy = state.grounded",
+        "state.text = {}\n    for i = 1, 7 do state.text[i] = ('x'):rep(61) end\n    state.vy = state.grounded",
+    );
+    let scene = scene_with(json!({"host_decides": true}), &walk, Vec::new());
+    let mut session = Session::played(&scene, 2, PERFECT);
+    session.run(20, |_| right(0.37));
+    session.games[0].tell(json!({"push": -1.234_567_9}));
+    session.run(60, |_| right(0.37));
+    session.run(30, rest);
+    assert!(session.apart() < 0.006, "{}", session.apart());
+    let mut state = PredictState::at([-9_999.123, 1.0e-30, 0.1], [-1.234_567_8e-20; 3]);
+    let field = |bytes: usize| crate::net_predict::Plain::Text("x".repeat(bytes));
+    for (index, bytes) in [64, 64, 64, 64, 64, 64, 58].into_iter().enumerate() {
+        state.own.insert(format!("k{index}"), field(bytes));
+    }
+    let bytes = serde_json::to_vec(&state).unwrap();
+    assert!((560..=600).contains(&bytes.len()), "{}", bytes.len());
+    assert_eq!(
+        serde_json::from_slice::<PredictState>(&bytes).unwrap(),
+        state
+    );
+}
+
+#[test]
 fn a_correction_that_takes_too_long_stops_and_the_next_answer_mends_it() {
     // About 30,000 instructions a run, so forty runs pass the limit.
     let walk = WALK.replace(
@@ -734,6 +928,7 @@ fn a_state_reads_back_what_it_wrote_and_nothing_else() {
         "[[0,0],[0,0,0]]",
         "[[0,0,1e99],[0,0,0]]",
         "[[0,0,20000],[0,0,0]]",
+        "[[0,0,0],[0,20000,0]]",
         r#"[[0,0,0],[0,0,0],{"a":null}]"#,
         r#"[[0,0,0],[0,0,0],{"a":{"b":{"c":{"d":1}}}}]"#,
         r#"[[0,0,0],[0,0,0],{"rotation":1}]"#,

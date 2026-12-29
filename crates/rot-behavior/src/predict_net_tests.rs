@@ -95,6 +95,34 @@ fn inputs_that_piled_up_are_worked_off_two_a_tick() {
 }
 
 #[test]
+fn what_the_host_cannot_catch_up_with_is_passed_over_after_a_second() {
+    let mut stream = Stream::new(2);
+    let mut number = 0;
+    // The host stops for 18 ticks, five times, and the player goes on.
+    for stall in 1..=5 {
+        for _ in 0..18 {
+            number += 1;
+            stream.take(number, &inputs(1));
+        }
+        let mut most = 0;
+        for tick in 0..=BEHIND {
+            number += 1;
+            stream.take(number, &inputs(1));
+            most = stream.due().len().max(most);
+            if tick < BEHIND - 1 {
+                assert_eq!(stream.queue.len(), 18, "stall {stall}, tick {tick}");
+            }
+        }
+        assert_eq!(most, 1, "it never runs more than its clock allows");
+        assert_eq!(stream.queue.len(), WAITING);
+        // What was passed over counts as used, so it is not waited for.
+        assert_eq!(stream.used(), number - WAITING as u64);
+        while stream.queue.pop_first().is_some() {}
+        stream.last = Some(number);
+    }
+}
+
+#[test]
 fn the_host_answers_when_something_changed_and_once_a_second() {
     let mut stream = Stream::new(2);
     let still = at(0.0);

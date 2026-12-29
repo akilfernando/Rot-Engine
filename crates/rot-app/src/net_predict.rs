@@ -7,9 +7,20 @@
 use super::*;
 use rot_behavior::net_predict::PredictInput;
 
-/// `Input` frames taken from one game in a poll. An honest one sends one a
-/// tick at most for each object it plays.
+/// `Input` frames taken from one game in a poll, besides one for each object
+/// it plays, which is what an honest game sends in a tick. The engine takes
+/// at most `MAX_SYNC_EVENTS_PER_TICK` in all.
 const MAX_INPUTS_PER_POLL: usize = 64;
+
+impl Hosting {
+    /// How many objects the host decides about `peer` plays.
+    fn played_by(&self, peer: u32) -> usize {
+        let objects = self.decides.iter();
+        objects
+            .filter(|object| self.controller(object) == peer)
+            .count()
+    }
+}
 
 impl NetDriver {
     /// Objects whose poses from other games the host no longer takes, or
@@ -73,12 +84,18 @@ impl NetDriver {
         (object, number, inputs): (String, u64, &Json),
         size: usize,
     ) {
-        let Some(peer) = host.peers.iter_mut().find(|peer| peer.id == from) else {
+        let Some(at) = host.peers.iter().position(|peer| peer.id == from) else {
             return;
         };
-        peer.inputs += 1;
+        let taken = host.peers[at].inputs + 1;
+        host.peers[at].inputs = taken;
+        // Counted once a poll, when a game has sent as many.
+        if taken == MAX_INPUTS_PER_POLL + 1 {
+            host.peers[at].input_room = taken + host.played_by(from);
+        }
         // While this game does not tick, nothing would run them in time.
-        if peer.inputs > MAX_INPUTS_PER_POLL || self.events.servicing {
+        let past = taken > MAX_INPUTS_PER_POLL && taken >= host.peers[at].input_room;
+        if past || self.events.servicing {
             return;
         }
         if check_object_id(&object).is_err()

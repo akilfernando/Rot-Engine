@@ -17,8 +17,12 @@ use crate::net::MAX_SYNC_TRANSLATION;
 pub const MAX_STATE_VALUES: usize = 32;
 /// Tables inside each other in a state, the state itself included.
 pub const MAX_STATE_DEPTH: usize = 3;
-/// A state as JSON, so one always fits a datagram with its header.
-pub const MAX_STATE_BYTES: usize = 600;
+/// A state's own fields as JSON. Its place is not counted, so moving an
+/// object never makes its state too large; with the place, under 100 bytes
+/// more, one always fits a datagram with its header.
+pub const MAX_STATE_BYTES: usize = 500;
+/// The most a transform may be turned about one axis, in radians.
+const MAX_ROTATION: f32 = 10_000.0;
 /// One text or key in a state.
 pub const MAX_STATE_TEXT_BYTES: usize = 64;
 /// The most ticks of input in one message.
@@ -154,12 +158,19 @@ impl PredictState {
                 "translation must stay within {MAX_SYNC_TRANSLATION} units"
             ));
         }
-        if !self.rotation.iter().all(|value| value.is_finite()) {
-            return Err("rotation must be finite".into());
+        // As `Transform::validate` has it.
+        let turned = self
+            .rotation
+            .iter()
+            .all(|value| value.is_finite() && value.abs() <= MAX_ROTATION);
+        if !turned {
+            return Err(format!("rotation must stay within {MAX_ROTATION} radians"));
         }
-        let bytes = serde_json::to_vec(self).map_or(usize::MAX, |bytes| bytes.len());
+        let bytes = serde_json::to_vec(&Fields(&self.own)).map_or(usize::MAX, |bytes| bytes.len());
         if bytes > MAX_STATE_BYTES {
-            return Err(format!("the state is larger than {MAX_STATE_BYTES} bytes"));
+            return Err(format!(
+                "the state's own fields are larger than {MAX_STATE_BYTES} bytes"
+            ));
         }
         Ok(())
     }

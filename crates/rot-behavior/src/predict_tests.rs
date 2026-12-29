@@ -215,7 +215,15 @@ fn everything_that_cannot_be_repeated_is_refused_by_name() {
         ),
         (
             "for i = 1, 12 do state['k' .. i] = ('x'):rep(60) end",
-            "larger than 600 bytes",
+            "larger than 500 bytes",
+        ),
+        (
+            "state.rotation[2] = 20000",
+            "rotation must stay within 10000 radians",
+        ),
+        (
+            "host.move(state, {0, 1e30, 0})",
+            "host.move goes at most 20000 units",
         ),
         (
             "state.translation = nil",

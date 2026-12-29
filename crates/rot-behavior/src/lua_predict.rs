@@ -33,6 +33,8 @@ use crate::{ChunkMode, Engine};
 pub(crate) const RUN_INSTRUCTIONS: u64 = 50_000;
 /// Moves and rays in one run.
 const MAX_QUERIES: u32 = 32;
+/// The longest move along one axis: from one end of the world to the other.
+const MAX_MOVE: f64 = 2.0 * crate::net::MAX_SYNC_TRANSLATION as f64;
 
 const PLAIN: &str = "a state keeps numbers, Booleans, text and tables of them";
 
@@ -412,6 +414,12 @@ fn host_move(lua: &Lua, (state, delta): (Value, Value)) -> mlua::Result<Value> {
     )?;
     let rotation = vector(&state.raw_get("rotation")?, "host.move: state.rotation")?;
     let delta = vector(&delta, "host.move")?;
+    // Past this the physics world has nothing to say about it.
+    if delta.iter().any(|value| value.abs() > MAX_MOVE) {
+        return Err(mlua::Error::runtime(format!(
+            "host.move goes at most {MAX_MOVE} units along an axis"
+        )));
+    }
     let result = running(lua, |running| {
         query(running)?;
         let world = Rc::clone(&running.world);

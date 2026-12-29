@@ -85,10 +85,11 @@ struct Ring {
 
 impl Ring {
     /// Only the pose an object is shown again at, so it does not slide there
-    /// from where it was hidden.
-    fn shown(shown: &Shown, now: u64, mover: Option<u32>) -> Self {
+    /// from where it was hidden. The pose is `shown.from`'s, with that game's
+    /// tick: another one that moves the object by now counts its own ticks.
+    fn shown(shown: &Shown, now: u64) -> Self {
         Self {
-            from: mover.unwrap_or(shown.from),
+            from: shown.from,
             snapshots: [Snapshot::of(&shown.pose, now, shown.tick)].into(),
         }
     }
@@ -380,8 +381,7 @@ impl NetSyncRuntime {
                 // An object starts over from the pose it is shown at.
                 NetEvent::Show(shown) => {
                     if let Some(&slot) = self.index.get(&shown.pose.object) {
-                        let mover = mover(&shown.pose.object);
-                        rings.insert(slot, Ring::shown(shown, tick.now, mover));
+                        rings.insert(slot, Ring::shown(shown, tick.now));
                     }
                 }
                 NetEvent::Hide { object } => {

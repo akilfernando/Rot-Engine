@@ -148,27 +148,34 @@ each, so a local, a global or a `require`d module it changes is back to its
 first value in the next run, and `on_update` in the same file has its own
 locals. Whatever could not be repeated is an error that names it: every
 other `host` function, such as `host.log cannot be used in on_predict`,
-`host.self`, `math.random`, coroutines and a write to `host` or `input`.
-Read the result in another callback with `host.net.state(object)`, and
-play its sounds and effects there.
+`host.self`, `math.random`, coroutines and a write to `host` or `input`. Two
+things that differ between games are not refused: `tostring` of a table or
+function, which gives its address, and the order in which `pairs` goes
+through named fields. Let neither decide what goes into `state`. Read the
+result in another callback with `host.net.state(object)`, and play its
+sounds and effects there.
 
 A `state` holds up to 32 numbers, Booleans and texts of up to 64 bytes, in
-tables up to three deep counting itself, and up to 600 bytes as JSON. A
-table in it is a list from 1 without gaps or has named fields. Numbers are
-rounded to 32 bits after each run. One run has 50,000 Lua instructions,
-the loading of its script included, and 32 moves and rays. An error or a
-limit fails the tick as in `on_update`. Only the first enabled script with
-`on_predict` on an object runs it; the Console names the object when there
-are more. At time scale 0 and in a paused game it does not run.
+tables up to three deep counting itself, and up to 500 bytes of the script's
+own fields as JSON. `state.translation` stays within 10,000 units and
+`state.rotation` within 10,000 radians, as any transform. A table in it is a
+list from 1 without gaps or has named fields. Numbers are rounded to 32 bits
+after each run. One run has 50,000 Lua instructions, the loading of its
+script included, and 32 moves and rays. An error or a limit fails the tick
+as in `on_update`. Only the first enabled script with `on_predict` on an
+object runs it; the Console names the object when there are more. At time
+scale 0 and in a paused game it does not run.
 
 With **Host Decides** on the object's Net Sync, a network session runs the
 step in two games: at once in the one that controls the object, and on the
 host with the same input. `dt` is then the fixed step whatever the time
 scale. The controlling game runs up to its last 120 ticks again when the
 host's answer differs, within about 1,000,000 instructions in all; past
-that it waits for the next answer. An error in a tick run again, or on the
-host in a step for another game's input, is written to the Console once and
-the step is left out. See
+that it waits for the next answer. From the moment another game controls
+the object, an error or a limit in its step no longer fails the tick, on
+the host or in the controlling game: it is written to the Console once and
+the step is left out. The same holds for a step that would take the object,
+or something below it, out of the world. See
 [Let the host decide where a player is](guide/networking.md#let-the-host-decide-where-a-player-is).
 
 ### Catching an error

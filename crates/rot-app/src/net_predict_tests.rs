@@ -91,7 +91,10 @@ impl Pair {
     }
 
     fn with(line: NetConditions, fast: bool, decides: bool) -> Self {
-        let scene = walk_scene(decides);
+        Self::of(&walk_scene(decides), line, fast)
+    }
+
+    fn of(scene: &ComponentScene, line: NetConditions, fast: bool) -> Self {
         let time = Time::new();
         let mut driver = time.driver().with_conditions(line.with_seed(1));
         driver.apply(vec![NetCommand::Host {
@@ -102,13 +105,13 @@ impl Pair {
         if let (false, Role::Host(host)) = (fast, &mut driver.role) {
             host.socket = None;
         }
-        let host = Game::new(&scene, driver);
+        let host = Game::new(scene, driver);
         let mut driver = time.driver().with_conditions(line.with_seed(2));
         driver.apply(vec![NetCommand::Join {
             address: "127.0.0.1".into(),
             port,
         }]);
-        let own = Game::new(&scene, driver);
+        let own = Game::new(scene, driver);
         let mut pair = Self {
             time,
             port,
@@ -263,6 +266,7 @@ fn a_changed_game_is_not_believed_and_ends_nothing() {
         for _ in 0..200 {
             driver.message_host(&input("player", k, json!([[1, [0, "7"]]])));
         }
+        let _ = driver.poll();
         pair.host.step();
         third.step();
         pair.time.advance(rot_behavior::DEFAULT_FIXED_TICK);
@@ -275,6 +279,114 @@ fn a_changed_game_is_not_believed_and_ends_nothing() {
     pair.run_with(&mut third, 120, 1.0);
     pair.rest();
     assert!(pair.host.x("player") > 5.0);
+}
+
+/// A walker that turns with the mouse, as any game's would.
+const LOOK: &str = r#"return { on_predict = function(state, input, dt, host)
+  state.rotation[2] = state.rotation[2] - input.look[1] * 0.003
+  state.translation[1] = state.translation[1] + input.move_x * 6 * dt
+end }"#;
+
+/// `walk_scene` with only a collider and `LOOK` on the player, and on
+/// `extra` more players.
+fn look_scene(extra: usize) -> ComponentScene {
+    let mut scene = walk_scene(true);
+    let look = json!({"kind": {"type": "axis2d", "up": [], "down": [], "left": [], "right": [], "mouse": true}});
+    let look = serde_json::from_value(look).unwrap();
+    scene.actions.insert("look".into(), look);
+    let at = scene.objects.iter().position(|node| node.id == "player");
+    let player = &mut scene.objects[at.unwrap()];
+    let collider = json!({"id": "player-body", "enabled": true, "type": "collider", "role": "blocker",
+        "offset": [0.0, 0.0, 0.0], "shape": {"type": "box", "half_extents": [0.3, 0.5, 0.3]}});
+    player.components[0] = serde_json::from_value(collider).unwrap();
+    player.components.truncate(2);
+    let model = player.clone();
+    for n in 0..extra {
+        let id = format!("extra-{n}");
+        let mut node = model.clone();
+        node.id.clone_from(&id);
+        node.name.clone_from(&id);
+        node.transform.translation[2] = 10.0 + n as f32;
+        for (component, name) in node.components.iter_mut().zip(["body", "sync"]) {
+            component.id = format!("{id}-{name}");
+        }
+        scene.objects.push(node);
+        script(&mut scene, &id, "look", LOOK);
+    }
+    script(&mut scene, "player", "look", LOOK);
+    if extra > 0 {
+        let code = format!(
+            r#"return {{ on_start = function(_, _, h)
+  h.on("net_peer_joined", function(e, h)
+    if h.net.id() ~= 1 then return end
+    for n = 0, {extra} - 1 do h.net.set_owner(h.find("extra-" .. n), e.peer) end
+    h.net.set_owner(h.find("player"), e.peer)
+  end)
+end }}"#
+        );
+        scene.script_files.get_mut("give").unwrap().text = code;
+    }
+    scene
+}
+
+#[test]
+fn a_changed_games_huge_look_ends_nothing() {
+    let line = NetConditions::new(20, 0, 0.0).unwrap();
+    let mut pair = Pair::of(&look_scene(0), line, true);
+    // The changed game numbers its inputs on from the honest ones.
+    let mut last = None;
+    while last.is_none() {
+        pair.run(1, 0.0);
+        last = pair.own.sent.iter().find_map(|command| match command {
+            NetCommand::Input { number, .. } => Some(*number),
+            _ => None,
+        });
+    }
+    for tick in 0..60u64 {
+        for (n, look) in (1..).zip([1.0e10, -3.0e38, 4.0e6]) {
+            let wire = Wire::Input {
+                o: "player".into(),
+                k: last.unwrap() + tick * 3 + n,
+                i: json!([[1, [0, [look, 0.0]], [1, 1.0]]]),
+            };
+            pair.own.driver.send_to_host(&wire);
+            pair.own.driver.message_host(&wire);
+        }
+        pair.time.advance(rot_behavior::DEFAULT_FIXED_TICK);
+        // Sends what the line held back.
+        let _ = pair.own.driver.poll();
+        pair.host.step();
+        std::thread::sleep(Duration::from_micros(200));
+    }
+    // The whole step was left out, its walk included, and told once.
+    assert_eq!(pair.host.x("player"), 0.0);
+    let logs = pair.host.take_logs();
+    assert_eq!(logs.len(), 1, "{logs:?}");
+    let left_out = "player: a step of peer 2 was left out: ";
+    assert!(logs[0].starts_with(left_out), "{logs:?}");
+    assert!(logs[0].contains("rotation must stay within"), "{logs:?}");
+    pair.run(180, 1.0);
+    pair.rest();
+    let x = pair.host.x("player");
+    assert!(x > 5.0, "{x}");
+}
+
+#[test]
+fn a_game_may_play_more_than_64_objects() {
+    let line = NetConditions::new(20, 0, 0.0).unwrap();
+    let mut pair = Pair::of(&look_scene(100), line, true);
+    pair.run(60, 1.0);
+    pair.rest();
+    let x = pair.host.x("player");
+    assert!((x - 6.0).abs() < 0.02, "{x}");
+    for n in 0..100 {
+        let id = format!("extra-{n}");
+        let [host, own] = [&pair.host, &pair.own].map(|game| game.x(&id));
+        assert!(
+            (host - x).abs() < 0.02 && (own - x).abs() < 0.02,
+            "{id}: {host}, {own}"
+        );
+    }
 }
 
 #[test]

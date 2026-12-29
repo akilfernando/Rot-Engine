@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use glam::{DQuat, DVec3, EulerRot};
 
+use crate::net::MAX_SYNC_TRANSLATION;
 use crate::net_predict::{PredictInput, PredictState};
 
 /// Steps the host can make up for after inputs arrived late.
@@ -24,6 +25,9 @@ pub(crate) const QUEUE: usize = 32;
 /// With more than this waiting, the host runs two in a tick to catch up:
 /// about two messages' worth, so an uneven connection runs evenly.
 const WAITING: usize = 6;
+/// Ticks the host may stay behind with no allowance left to catch up. Then
+/// it passes over the oldest inputs, so a hitch adds no lasting delay.
+const BEHIND: u32 = 60;
 /// How far past the last input the host ran it takes one. A game that has
 /// had no answer for [`HISTORY`] ticks stops, so an honest one stays below.
 pub(crate) const AHEAD: u64 = 256;
@@ -60,9 +64,11 @@ impl Outside {
         })
     }
 
+    /// Stays inside the world, where the object may be elsewhere by now.
     pub(crate) fn apply(self, state: &mut PredictState) {
+        let end = MAX_SYNC_TRANSLATION;
         for (axis, shift) in self.shift.into_iter().enumerate() {
-            state.translation[axis] += shift;
+            state.translation[axis] = (state.translation[axis] + shift).clamp(-end, end);
         }
         if let Some(turn) = self.turn {
             state.rotation = turn;
@@ -78,6 +84,9 @@ pub(crate) struct Stream {
     last: Option<u64>,
     queue: BTreeMap<u64, Arc<PredictInput>>,
     allowance: u32,
+    /// Ticks in a row that more than [`WAITING`] waited and nothing was left
+    /// to catch up with.
+    behind: u32,
     /// The host's tick, the number and the state of the last answer.
     answered: Option<(u64, u64, Arc<PredictState>)>,
     /// The last tick in which the host ran this peer's steps.
@@ -91,6 +100,7 @@ impl Stream {
             last: None,
             queue: BTreeMap::new(),
             allowance: 0,
+            behind: 0,
             answered: None,
             played: 0,
         }
@@ -141,6 +151,17 @@ impl Stream {
             self.last = Some(number);
             self.allowance -= 1;
             due.push(input);
+        }
+        self.behind = if self.allowance == 0 && self.queue.len() > WAITING {
+            self.behind + 1
+        } else {
+            0
+        };
+        if self.behind >= BEHIND {
+            self.behind = 0;
+            while self.queue.len() > WAITING {
+                self.last = self.queue.pop_first().map(|(number, _)| number);
+            }
         }
         due
     }

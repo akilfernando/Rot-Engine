@@ -14,7 +14,9 @@ Built 2026-12-29 for P5B-295. These are the implementer's choices, open to chang
 
 - The host runs one step a tick on its own clock with an allowance of 15. A client's numbers only order its inputs; they never say how much time has passed.
 - An input goes out three times instead of being acknowledged. By then a fourth message follows, and nothing has to be sent again.
-- An answer carries the whole state, at most 600 bytes, so any one that arrives is enough.
+- An answer carries the whole state, so any one that arrives is enough. Its own fields take at most 500 bytes; its place is not counted, so a push never makes a state too large to answer.
+- After a second behind with no allowance left, the host passes over the oldest inputs. Running them faster would break the rule on speed, and keeping them would leave the delay for good.
+- Once another game had a part in a state, no error from it ends Play, in either game. An answer whose fields have other types than the script's is not refused as such: a field may well be `false` in one tick and a text in the next.
 - A bad input is dropped and its sender stays, also by TCP. Anyone who can read the traffic can forge a datagram.
 - Control, shared values and the Animator stay with the player's game. Only the place moves to the host.
 - The protocol number stays 8. Nothing that existed changed, and the new frames appear only where a scene has Host Decides, which an older build does not load.

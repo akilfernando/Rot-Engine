@@ -628,6 +628,8 @@ struct Peer {
     fast: Option<Link>,
     /// `Input` frames taken from it since the last poll.
     inputs: usize,
+    /// How many it may send in this poll, once it has sent many.
+    input_room: usize,
 }
 
 struct Hosting {
@@ -1909,6 +1911,7 @@ impl NetDriver {
                     generation: 0,
                     fast: None,
                     inputs: 0,
+                    input_room: 0,
                     hidden: Hidden::new(),
                 });
                 continue;
@@ -1934,6 +1937,7 @@ impl NetDriver {
                 generation: 0,
                 fast: None,
                 inputs: 0,
+                input_room: 0,
                 hidden: host.unseen(),
             });
             self.events.push(NetEvent::PeerJoined(id));

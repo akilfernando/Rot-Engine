@@ -223,7 +223,7 @@ impl Game {
     }
 
     /// The script log so far, which is then forgotten.
-    fn take_logs(&mut self) -> Vec<String> {
+    pub(super) fn take_logs(&mut self) -> Vec<String> {
         std::mem::take(&mut self.logs)
     }
 }
@@ -526,6 +526,40 @@ fn control_of_a_hidden_object_starts_from_where_it_is() {
     });
     settle([&mut h, &mut a, &mut b]);
     assert!(h.shows("secret") && !a.shows("secret"));
+}
+
+#[test]
+fn an_object_shown_and_handed_over_at_once_follows_its_new_owner() {
+    let scene = scene(false);
+    let (mut h, port) = hosting(&scene, NetDriver::default());
+    // The host has played alone for long, so the others' ticks are far
+    // behind its own.
+    for _ in 0..2000 {
+        h.step();
+    }
+    let mut a = Game::new(&scene, super::message_tests::join(port));
+    until("a joins", [&mut h, &mut a], |[_, a]| {
+        a.runtime.net_stats().peers == 1
+    });
+    let mut b = Game::new(&scene, super::message_tests::join(port));
+    until("b joins", [&mut h, &mut a, &mut b], |[h, _, b]| {
+        h.runtime.net_stats().peers == 2 && b.runtime.net_stats().peers == 2
+    });
+    h.order(json!({"op": "visible", "id": "hero-a", "peer": 2, "on": false}));
+    until("it hides", [&mut h, &mut a, &mut b], |[_, a, _]| {
+        !a.shows("hero-a")
+    });
+    h.order(json!({"op": "owner", "id": "hero-a", "peer": 3}));
+    h.order(json!({"op": "visible", "id": "hero-a", "peer": 2, "on": true}));
+    until("it shows", [&mut h, &mut a, &mut b], |[_, a, b]| {
+        a.shows("hero-a") && b.plays("hero-a")
+    });
+    b.order(json!({"op": "place", "id": "hero-a", "x": 5.0}));
+    // Far fewer ticks than the host is ahead.
+    for _ in 0..10 {
+        settle([&mut h, &mut a, &mut b]);
+    }
+    assert_eq!([h.x("hero-a"), a.x("hero-a")], [5.0, 5.0]);
 }
 
 #[test]

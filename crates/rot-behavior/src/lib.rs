@@ -172,6 +172,7 @@ pub mod physics_debug;
 mod physics_lock;
 mod physics_mesh;
 mod predict_net;
+mod predict_reach;
 mod root_motion;
 mod timeline;
 mod timeline_property;

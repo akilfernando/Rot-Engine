@@ -9,8 +9,9 @@
 //! games. The one that plays it runs each tick at once and sends the input;
 //! the host runs the same input and answers with the state; where the two
 //! differ, the playing game goes on from the host's (`predict_net.rs`). A
-//! run that repeats a tick, or that another game's input caused, never ends
-//! the tick: it is left out and the Console says so.
+//! run that repeats a tick, or that starts from what another game had a part
+//! in, never ends the tick: it is left out and the Console says so.
+use std::cell::OnceCell;
 use std::collections::VecDeque;
 
 use super::*;
@@ -20,6 +21,7 @@ use crate::net_predict::{PredictInput, PredictState, MAX_INPUT_TICKS};
 use crate::net_sync::{interval_ticks, net_sync_of};
 use crate::physics::predict::Asker;
 use crate::predict_net::{bits, Answer, Glide, Outside, Own, Place, Record, Stream, MESSAGE_TICKS};
+use crate::predict_reach::{Below, Reach};
 
 /// Instructions one correction may take in all. Past it the object waits
 /// where it got to for the next answer.
@@ -50,6 +52,9 @@ struct PredictSlot {
     glide: Option<Glide>,
     /// While this game plays the object and the host decides.
     own: Option<Own>,
+    /// Another game had a part in the state, by its input or its answer.
+    /// From then on nothing about it may end the tick.
+    shared: bool,
 }
 
 /// A script's last state by object, for `host.net.state`.
@@ -167,6 +172,9 @@ struct Step<'a> {
     text: &'a str,
     hash: String,
     world: Rc<StepWorld>,
+    /// What a place is checked against, for a state another game had a part
+    /// in.
+    reach: Option<Reach<'a>>,
 }
 
 impl Step<'_> {
@@ -175,7 +183,15 @@ impl Step<'_> {
         self.engine.predict_once(script, &self.world, state, input)
     }
 
-    /// A run whose error, or limit, is only told.
+    /// Whether the tick can commit the object where `state` has it.
+    fn check(&self, state: &PredictState) -> Result<(), String> {
+        self.reach
+            .as_ref()
+            .map_or(Ok(()), |reach| reach.check(state))
+    }
+
+    /// A run whose error, or limit, is only told, and so is a place that
+    /// the tick could not commit.
     fn attempt(&self, state: &PredictState, input: &Arc<PredictInput>) -> Result<Ran, String> {
         let engine = self.engine;
         let ticks = engine.tick_count.get();
@@ -190,10 +206,12 @@ impl Step<'_> {
             }
             None => engine.tick_count.set(ticks),
         }
-        result.map_err(|error| {
+        let ran = result.map_err(|error| {
             let text = error.to_string();
             text.lines().next().unwrap_or_default().to_owned()
-        })
+        })?;
+        self.check(&ran.state)?;
+        Ok(ran)
     }
 }
 
@@ -270,6 +288,7 @@ impl Engine {
         stage.moved = callback.flush_pending_transforms(&world.local_transforms, staged);
         let actions = Rc::new(ActionList::new(pass.actions));
         let input = Arc::new(PredictInput::of(pass.input));
+        let below = OnceCell::new();
         for (owner, index) in runners {
             let slot = &world.scripts[index];
             let sync = net_sync_of(&world.scene, owner);
@@ -292,14 +311,8 @@ impl Engine {
                 Role::Alone => pass.dt,
                 _ => pass.fixed_dt,
             };
-            let step = Step {
-                engine: self,
-                source_id: &binding.source_id,
-                text: &source.text,
-                hash: module.source_hash.clone(),
-                world: Rc::new(step_world(world, owner, module, &actions, dt)),
-            };
-            let here = place(&staged.as_deref().unwrap_or(&world.local_transforms)[owner]);
+            let local = staged.as_deref().unwrap_or(&world.local_transforms);
+            let here = place(&local[owner]);
             let known = stage.runtime.slots.remove(&slot.owner_id);
             let mut kept = known
                 .filter(|known| known.script == slot.component_id)
@@ -309,7 +322,20 @@ impl Engine {
                     shown: here,
                     glide: None,
                     own: None,
+                    shared: false,
                 });
+            kept.shared |= matches!(role, Role::Remote(_) | Role::Plays);
+            let reach = kept
+                .shared
+                .then(|| Reach::new(below.get_or_init(|| Below::new(world)), local, owner));
+            let step = Step {
+                engine: self,
+                source_id: &binding.source_id,
+                text: &source.text,
+                hash: module.source_hash.clone(),
+                world: Rc::new(step_world(world, owner, module, &actions, dt)),
+                reach,
+            };
             let turn = Turn {
                 object: &slot.owner_id,
                 step,
@@ -338,7 +364,7 @@ impl Engine {
                     }),
                     _ => {
                         self.debug_context(pass.debugger_armed, context);
-                        turn.alone(&mut kept, &input)
+                        turn.alone(&mut stage, &mut kept, &input)
                     }
                 }
             };
@@ -353,6 +379,15 @@ impl Engine {
             })?;
             let truth = place_of(&kept.state);
             (kept.shown, kept.glide) = kept.glide.map_or((truth, None), |glide| glide.step(truth));
+            if let Some(reach) = &turn.step.reach {
+                // The picture may pass where the object cannot be, and a push
+                // may have moved it there.
+                if reach.check_place(kept.shown).is_err() {
+                    kept.glide = None;
+                    let held = reach.check_place(truth).is_err();
+                    kept.shown = if held { here } else { truth };
+                }
+            }
             stage.moved |= self.show(
                 callback, staged, world, owner, kept.shown, &turn.step, moved,
             );
@@ -428,13 +463,36 @@ impl Turn<'_> {
     /// This tick's step in the game that decides.
     fn alone(
         &self,
+        stage: &mut PredictStage,
         kept: &mut PredictSlot,
         input: &Arc<PredictInput>,
     ) -> mlua::Result<Option<Moved>> {
         kept.own = None;
-        let ran = self.run(&self.with_outside(&kept.state), input)?;
+        let state = self.with_outside(&kept.state);
+        let ran = if kept.shared {
+            match self.step.attempt(&state, input) {
+                Ok(ran) => ran,
+                Err(error) => {
+                    // It starts anew from its place, without the fields that
+                    // another game had a part in.
+                    let (translation, rotation) = place_of(&state);
+                    kept.state = Arc::new(PredictState::at(translation, rotation));
+                    self.left_out(stage, &error);
+                    return Ok(None);
+                }
+            }
+        } else {
+            self.run(&state, input)?
+        };
         kept.state = Arc::new(ran.state);
         Ok(ran.moved)
+    }
+
+    fn left_out(&self, stage: &mut PredictStage, error: &str) {
+        let object = self.object;
+        stage
+            .warnings
+            .push(format!("{object}: a step was left out: {error}"));
     }
 
     /// A run that counts: an error in it is the tick's.
@@ -513,9 +571,8 @@ impl Turn<'_> {
         input: &Arc<PredictInput>,
         last_run: impl FnOnce(),
     ) -> mlua::Result<Option<Moved>> {
-        let runtime = &mut stage.runtime;
         let mut own = kept.own.take().unwrap_or_else(|| {
-            let number = runtime.numbers.get(self.object).copied();
+            let number = stage.runtime.numbers.get(self.object).copied();
             Own::new(Arc::clone(&kept.state), number.unwrap_or(0))
         });
         for event in self.events {
@@ -525,17 +582,23 @@ impl Turn<'_> {
                     tick,
                     used,
                     state,
-                } if object == self.object => own.hear(Answer {
-                    tick: *tick,
-                    used: *used,
-                    state: Arc::clone(state),
-                }),
+                } if object == self.object => match self.step.check(state) {
+                    Ok(()) => own.hear(Answer {
+                        tick: *tick,
+                        used: *used,
+                        state: Arc::clone(state),
+                    }),
+                    Err(error) => stage.warnings.push(format!(
+                        "{}: an answer from the host was left out: {error}",
+                        self.object
+                    )),
+                },
                 _ => {}
             }
         }
         let before = place_of(own.state());
         if let Some(again) = own.settle() {
-            runtime.corrected.push_back(self.now);
+            stage.runtime.corrected.push_back(self.now);
             if let Err(warning) = self.again(&mut own, again) {
                 stage
                     .warnings
@@ -544,22 +607,30 @@ impl Turn<'_> {
             kept.glide = Glide::corrected(kept.glide, before, place_of(own.state()));
         }
         let second = (1.0 / self.step.world.dt).round() as u64;
-        while (runtime.corrected.front()).is_some_and(|at| at + second <= self.now) {
-            runtime.corrected.pop_front();
+        let corrected = &mut stage.runtime.corrected;
+        while (corrected.front()).is_some_and(|at| at + second <= self.now) {
+            corrected.pop_front();
         }
         let mut moved = None;
         if own.has_room() {
             last_run();
-            let ran = self.run(&self.with_outside(own.state()), input)?;
-            moved = ran.moved;
+            let mut state = self.with_outside(own.state());
+            match self.step.attempt(&state, input) {
+                Ok(ran) => {
+                    moved = ran.moved;
+                    state = ran.state;
+                }
+                Err(error) => self.left_out(stage, &error),
+            }
             own.push(Record {
                 input: Arc::clone(input),
                 outside: self.outside,
-                state: Arc::new(ran.state),
+                state: Arc::new(state),
             });
         }
         kept.state = Arc::clone(own.state());
-        runtime.numbers.insert(self.object.to_owned(), own.newest());
+        let numbers = &mut stage.runtime.numbers;
+        numbers.insert(self.object.to_owned(), own.newest());
         let due = own
             .sent_at
             .is_none_or(|at| self.now.saturating_sub(at) >= self.interval);
@@ -669,6 +740,7 @@ impl Engine {
             text: &world.scene.script_files[source_id].text,
             hash: module.source_hash.clone(),
             world: Rc::new(step_world(world, owner, module, &actions, 1.0 / 60.0)),
+            reach: None,
         };
         test(&|state, input| step.run(state, &Arc::new(input.clone())).unwrap())
     }

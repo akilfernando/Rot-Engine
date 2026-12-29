@@ -1319,4 +1319,5 @@ Networking,left out,"on_predict meets moving platforms and other players where e
 Networking,left out,"A script on the host can move a predicted object but not set another part of its on_predict state, such as its speed",P5B-295,small,open
 Networking,left out,"on_predict input has no hold or tap interactions, and a predicted character cannot drop through a one-way platform",P5B-295,small,open
 Networking,flaw,"A changed game that sends no input stops its own character on the host, in the air as well; nothing makes it fall",P5B-295,small,open
+Networking,flaw,"With plain Net Sync a changed game can put a parent near the end of the world, so that a collider below it leaves the world and the host's Play ends",P5B-295,small,open
 Networking,left out,"The Walk Controller starter still moves in on_update, because on_predict goes through Dynamic bodies; its guide has the other form",P5B-295,small,open
