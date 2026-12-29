@@ -1536,6 +1536,27 @@ impl PhysicsState {
         desired_delta: [f64; 3],
         dt: f64,
     ) -> Result<CharacterMoveResult, String> {
+        self.move_character_past(
+            component_id,
+            owner_world_pos,
+            owner_world_rot,
+            desired_delta,
+            dt,
+            None,
+        )
+    }
+
+    /// `move_character`; with `past`, going through the colliders that names
+    /// and through no one-way collider the character is dropping from.
+    fn move_character_past(
+        &self,
+        component_id: &str,
+        owner_world_pos: [f64; 3],
+        owner_world_rot: [f64; 4],
+        desired_delta: [f64; 3],
+        dt: f64,
+        past: Option<&dyn Fn(&rapier3d_f64::geometry::Collider) -> bool>,
+    ) -> Result<CharacterMoveResult, String> {
         let Some(&slot_idx) = self.component_to_cc.get(component_id) else {
             return Err(format!("unknown CharacterController {component_id}"));
         };
@@ -1568,13 +1589,14 @@ impl PhysicsState {
             axis: rot_q * DVec3::Y,
             radius: slot.radius,
             half_height: slot.half_height,
-            dropping: self.is_dropping(component_id),
+            dropping: past.is_none() && self.is_dropping(component_id),
         };
         let platforms = |handle: ColliderHandle, collider: &rapier3d_f64::geometry::Collider| {
-            self.character_blocked_by(handle, collider, character)
+            !past.is_some_and(|past| past(collider))
+                && self.character_blocked_by(handle, collider, character)
         };
         // Without one-way colliders the query is unchanged.
-        let filter = if self.one_way.is_empty() {
+        let filter = if self.one_way.is_empty() && past.is_none() {
             filter
         } else {
             filter.predicate(&platforms)
@@ -2553,6 +2575,8 @@ mod net;
 pub(crate) mod one_way;
 #[path = "physics_overlap.rs"]
 pub(crate) mod overlap;
+#[path = "physics_predict.rs"]
+pub(crate) mod predict;
 #[path = "physics_ragdoll.rs"]
 pub(crate) mod ragdoll;
 #[path = "physics_sound.rs"]

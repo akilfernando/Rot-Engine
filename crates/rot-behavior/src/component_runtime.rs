@@ -135,6 +135,7 @@ pub(crate) struct ComponentWorld {
     pub(crate) nav_agents: Arc<[NavAgentSlot]>,
     pub(crate) timeline: TimelineRuntime,
     pub(crate) net_sync: NetSyncRuntime,
+    pub(crate) predict: component_predict::PredictRuntime,
     pub(crate) two_bone_ik: TwoBoneIkRuntime,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
     audio_requests: Option<audio::CueRequests>,
@@ -924,6 +925,8 @@ mod component_net_messages;
 mod component_object_loads;
 #[path = "component_particle_hits.rs"]
 mod component_particle_hits;
+#[path = "component_predict.rs"]
+pub(crate) mod component_predict;
 #[path = "component_save_edits.rs"]
 mod component_save_edits;
 #[path = "component_tree_scripts.rs"]
@@ -4383,6 +4386,7 @@ impl Engine {
                 nav_agents,
                 timeline: TimelineRuntime::default(),
                 net_sync: NetSyncRuntime::default(),
+                predict: Default::default(),
                 two_bone_ik,
                 audio_emitters,
                 audio_requests,
@@ -6063,6 +6067,33 @@ impl Engine {
             }
         }
         drop(span);
+        let mut staged_predict = None;
+        if let (true, Some(modules), Some(callback)) =
+            (simulate, modules.as_deref(), callback.as_ref())
+        {
+            let pass = component_predict::PredictPass {
+                world,
+                authoring: &runtime.authoring,
+                input: &validated,
+                actions: runtime.input_bindings.actions(),
+                dt,
+                debugger_armed,
+            };
+            staged_predict =
+                Some(self.run_predictions(callback, modules, &mut staged_transforms, &pass));
+        }
+        let staged_predict = match staged_predict.transpose() {
+            Ok(stage) => stage.flatten(),
+            Err(err) => {
+                drop(callback.take());
+                if use_batch {
+                    mark_batch_slots_attempted(&mut modules, batch_ran_upto, None, next);
+                }
+                return Err(err);
+            }
+        };
+        // A batched script keeps its own copy of the pose.
+        force_resync |= staged_predict.as_ref().is_some_and(|stage| stage.moved);
         let span = self.system_span(System::LateUpdate);
         if let (Some(modules_ref), Some(cb)) = (
             modules.as_deref_mut().filter(|_| simulate),
@@ -7111,6 +7142,18 @@ impl Engine {
         runtime.scene_flow.commit(scene_writes);
         if advance {
             runtime.scene_flow.end_load_tick();
+        }
+        if let Some(stage) = staged_predict {
+            world_mut.predict = stage.runtime;
+            net_warnings.extend(stage.warnings);
+            if topology_changed {
+                let kept = &world_mut.object_indices;
+                world_mut.predict.retain(|object| kept.contains_key(object));
+            }
+            runtime
+                .scene_flow
+                .net
+                .set_predicted(world_mut.predict.states());
         }
         if topology_changed {
             let net_sync = &world_mut.net_sync;

@@ -71,6 +71,17 @@ fn write_play_players(table: &Table, play: PlayPlayers) -> mlua::Result<()> {
     table.raw_set("play_players", play.players)
 }
 
+/// `host.net.state(object)`: a copy of what the object's `on_predict` left
+/// in its state last tick, or nil in a game that does not run it.
+fn predicted_state(lua: &Lua, object: Value) -> mlua::Result<Value> {
+    let object = live_object_id(lua, &object, "host.net.state")?;
+    let predicted = Arc::clone(&current_callback(lua)?.scene.net().predicted);
+    match predicted.get(&object) {
+        Some(state) => crate::lua_predict::state_to_lua(lua, state).map(Value::Table),
+        None => Ok(Value::Nil),
+    }
+}
+
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
     // Every host table shares one backing table, so `set_play_players`
     // reaches each of them.
@@ -92,6 +103,7 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
         lua.create_function(crate::net_value::set_value)?,
     )?;
     table.raw_set("value", lua.create_function(crate::net_value::value)?)?;
+    table.raw_set("state", lua.create_function(predicted_state)?)?;
     table.raw_set(
         "host",
         lua.create_function(|lua, (port, address): (Value, Value)| {

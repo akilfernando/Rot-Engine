@@ -40,6 +40,22 @@ impl ProjectModules {
     }
 }
 
+/// The project file a script names in `require`.
+pub(super) fn module_path(name: &str) -> mlua::Result<String> {
+    if name.len() > 245
+        || name.contains(['\\', '\0', ':'])
+        || name.ends_with(".lua")
+        || name
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == ".." || part.starts_with(".rot-"))
+    {
+        return Err(mlua::Error::runtime(format!(
+            "invalid Lua module path {name:?}; use a path relative to Assets without .lua"
+        )));
+    }
+    Ok(format!("Assets/{name}.lua"))
+}
+
 pub(super) fn install_require(
     lua: &Lua,
     environment: &Table,
@@ -53,18 +69,7 @@ pub(super) fn install_require(
     let require: Function = lua.create_function(move |lua, name: LuaString| {
         let name = name.to_str()?;
         let name = name.as_ref();
-        if name.len() > 245
-            || name.contains(['\\', '\0', ':'])
-            || name.ends_with(".lua")
-            || name.split('/').any(|part| {
-                part.is_empty() || part == "." || part == ".." || part.starts_with(".rot-")
-            })
-        {
-            return Err(mlua::Error::runtime(format!(
-                "invalid Lua module path {name:?}; use a path relative to Assets without .lua"
-            )));
-        }
-        let path = format!("Assets/{name}.lua");
+        let path = module_path(name)?;
         let Some((session, sandbox)) = session.upgrade().zip(sandbox.upgrade()) else {
             return Err(mlua::Error::runtime(
                 "Lua module belongs to a stopped Play session",

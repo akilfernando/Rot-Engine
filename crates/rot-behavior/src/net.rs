@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::component_runtime::component_predict::PredictedStates;
+
 /// Message names are 1 to 64 bytes.
 pub const MAX_NAME_BYTES: usize = 64;
 /// Commands a game can stage in one tick.
@@ -937,6 +939,8 @@ pub(crate) struct NetView {
     pub(crate) spawns: Arc<[SpawnAction]>,
     /// Peer data this tick ignored, for the Console.
     pub(crate) warnings: Arc<[String]>,
+    /// What the last tick's `on_predict` runs left, by object.
+    pub(crate) predicted: PredictedStates,
     /// How many inbox events this view covers.
     consumed: usize,
     /// Whether `spawns` starts with the backlog of folded events.
@@ -964,9 +968,14 @@ pub(crate) struct NetSession {
     /// The scene a committed tick heard the host choose, for the game to
     /// load; see [`crate::Runtime::take_scene_request`].
     load: Option<String>,
+    predicted: PredictedStates,
 }
 
 impl NetSession {
+    pub(crate) fn set_predicted(&mut self, predicted: PredictedStates) {
+        self.predicted = predicted;
+    }
+
     /// The session of a scene the host chose, continuing `state`'s.
     pub(crate) fn continuing(state: &NetState) -> Self {
         Self {
@@ -1094,6 +1103,7 @@ impl NetSession {
         if self.inbox.is_empty() && self.backlog.is_empty() {
             return NetView {
                 state: Arc::clone(&self.state),
+                predicted: Arc::clone(&self.predicted),
                 ..NetView::default()
             };
         }
@@ -1137,6 +1147,7 @@ impl NetSession {
             },
             spawns: actions.into(),
             warnings: warnings.into(),
+            predicted: Arc::clone(&self.predicted),
             consumed,
             backlog: !self.backlog.is_empty(),
         }

@@ -109,6 +109,11 @@ To move a camera after everything else has moved in a tick, use
 `on_update`, and reading another object's pose in it gives where that
 object moved this tick, so the camera does not trail one tick behind.
 
+To move a character that a network game plays without delay while the host
+decides, write its movement as `on_predict`. It works the same in a game
+without a network. See
+[Steps that can run again](../LUA-API.md#steps-that-can-run-again).
+
 ## Give an object a component while the game runs
 
 A script can add a Light when a torch catches fire, or a Rigid Body when a
