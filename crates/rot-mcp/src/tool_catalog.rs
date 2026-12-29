@@ -156,7 +156,9 @@ const PREFAB_PARTS: &str = concat!(
     "records each changed field, added component and removed base component as an override; ",
     "an unchanged field follows the prefab. Reordering base components is refused, as is adding or ",
     "removing child objects. scene_components_inspect lists them with property field, added ",
-    "or removed. scene_prefab revert and apply take the earlier kinds only."
+    "or removed. scene_prefab revert and plain apply take the earlier kinds only. ",
+    "apply_to lists the prefabs that could own a value; scene_prefab apply with prefab_id takes ",
+    "any kind."
 );
 
 fn describe_authoring_guides(args: &Map<String, Value>) -> Option<Value> {

@@ -337,6 +337,10 @@ mod inspector_lock;
 mod inspector_search;
 #[path = "lua_completion.rs"]
 pub(super) mod lua_completion;
+#[path = "prefab_change.rs"]
+mod prefab_change;
+#[path = "prefab_levels.rs"]
+mod prefab_levels;
 #[path = "prefab_marks.rs"]
 mod prefab_marks;
 #[path = "prefab_overrides.rs"]
@@ -985,6 +989,7 @@ pub(super) struct ComponentWorkspace {
     /// Prefab instance marks for Hierarchy rows, rebuilt with the rows.
     prefab_marks: prefab_marks::Marks,
     /// The Inspector's Overrides list and its Apply All question.
+    prefab_change: Option<prefab_change::Draft>,
     prefab_overrides: prefab_overrides::State,
     /// Assets > Create > Lua Completion Files: its question or result.
     lua_completion: lua_completion::State,
@@ -1470,6 +1475,7 @@ impl ComponentWorkspace {
             #[cfg(any(unix, windows))]
             revoke_ai_connection: false,
             prefab_marks: Default::default(),
+            prefab_change: None,
             prefab_overrides: Default::default(),
             lua_completion: Default::default(),
         };
@@ -2862,6 +2868,7 @@ impl ComponentWorkspace {
             || self.light_aim.is_some()
             || self.collider_fit.is_some()
             || self.unpack_prefab_draft.is_some()
+            || self.prefab_change.is_some()
             || self.prefab_overrides.apply_all.is_some()
     }
 
@@ -3919,6 +3926,7 @@ impl ComponentWorkspace {
         }
         self.local_transform_menu(ui);
         self.parent_ui(ui);
+        self.prefab_change_row(ui, blocked);
         ui.separator();
         let scripts = self.multi_script_metadata();
         let references = component_declared_properties::References {
@@ -6814,6 +6822,7 @@ impl ComponentWorkspace {
         self.show_light_aim(&ctx);
         self.show_collider_fit(&ctx);
         self.show_unpack_prefab(&ctx);
+        self.show_prefab_change(&ctx);
         self.show_apply_all_overrides(&ctx);
         self.show_lua_completion(&ctx);
         self.open_requested_prefab_stage(&ctx);

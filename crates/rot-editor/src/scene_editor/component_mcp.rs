@@ -591,6 +591,15 @@ impl ComponentWorkspace {
             Some("save") => &["object_id", "source"],
             Some("place") => &["asset_id", "object_id", "parent_id", "transform"],
             Some("unpack") => &["object_id", "asset_id", "expected_source_hash"],
+            Some("change") => &["object_ids", "asset_id", "preview"],
+            Some("apply") if map.contains_key("prefab_id") => &[
+                "object_id",
+                "property",
+                "component_id",
+                "field",
+                "script_property",
+                "prefab_id",
+            ],
             Some("apply" | "revert") if args["property"] == "material" => &[
                 "object_id",
                 "property",
@@ -1041,6 +1050,61 @@ impl ComponentWorkspace {
                         .create_prefab_variant(base, name)
                         .map_err(stage_error)?;
                     return Ok(json!({"asset_id":asset,"source":source,"base_asset_id":base}));
+                }
+                // What it drops is in the reply, before the change too when
+                // asked with preview.
+                "change" => {
+                    let asset = string("asset_id")?;
+                    let roots = args["object_ids"]
+                        .as_array()
+                        .filter(|ids| (1..=256).contains(&ids.len()))
+                        .and_then(|ids| ids.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
+                        .ok_or_else(invalid)?;
+                    let preview = match args.get("preview") {
+                        None => false,
+                        Some(value) => value.as_bool().ok_or_else(invalid)?,
+                    };
+                    let planned = self
+                        .plan_prefab_change(&roots, asset)
+                        .map_err(stage_error)?;
+                    let mut reply = json!({
+                        "asset_id": asset,
+                        "object_ids": planned.plan().roots,
+                        "kept": planned.plan().kept,
+                        "dropped": planned.lost,
+                        "changed": !preview && !planned.plan().roots.is_empty(),
+                    });
+                    if !preview {
+                        self.commit_prefab_change(planned).map_err(stage_error)?;
+                    }
+                    reply["dirty"] = json!(self.session.is_dirty());
+                    return Ok(reply);
+                }
+                "apply" if map.contains_key("prefab_id") => {
+                    let object = string("object_id")?;
+                    let level = string("prefab_id")?;
+                    let component = || string("component_id").map(str::to_owned);
+                    let property = match string("property")? {
+                        "position" => PrefabProperty::Transform(PrefabFields::Position),
+                        "rotation" => PrefabProperty::Transform(PrefabFields::Rotation),
+                        "scale" => PrefabProperty::Transform(PrefabFields::Scale),
+                        "tags" => PrefabProperty::Tags,
+                        "layer" => PrefabProperty::Layer,
+                        "tint" => PrefabProperty::Tint(component()?),
+                        "static" => PrefabProperty::Static(component()?),
+                        "material" => PrefabProperty::Material(component()?),
+                        "added" => PrefabProperty::Added(component()?),
+                        "removed" => PrefabProperty::Removed(component()?),
+                        "field" => PrefabProperty::Field(component()?, string("field")?.into()),
+                        "script" => {
+                            PrefabProperty::Script(component()?, string("script_property")?.into())
+                        }
+                        _ => return Err(invalid()),
+                    };
+                    self.apply_override_to(object, &property, level)
+                        .map_err(stage_error)?;
+                    return Ok(json!({"object_id":object,"property":args["property"],
+                        "prefab_id":level,"dirty":self.session.is_dirty()}));
                 }
                 _ => {}
             }

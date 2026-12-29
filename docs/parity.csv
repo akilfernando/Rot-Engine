@@ -133,8 +133,8 @@ Prefabs,Create instances from script at runtime,Instantiate,SpawnActor,common,do
 Prefabs,Tell instances and overridden objects apart in the Hierarchy,Blue icons and override marks,Outliner type column,common,done,"Italic names with Prefab, Nested Prefab, Missing Prefab and Changed text tags; no icon (P5B-145)"
 Prefabs,Find every scene and object that uses a prefab,Find References In Scene,Reference Viewer,common,done,"Find Uses names each instance by scene, prefab and Hierarchy path (P5B-145)"
 Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,partial,Components added or removed on an instance are overrides; added or removed children need Unpack
-Prefabs,Swap the asset an instance comes from,Replace Prefab,Replace Selected Actors With,advanced,none,P5B-270 planned
-Prefabs,Apply an override to a chosen level of a nested chain,Apply to base or variant,,advanced,none,P5B-270 planned
+Prefabs,Swap the asset an instance comes from,Replace Prefab,Replace Selected Actors With,advanced,done,Prefab row on an instance; matching changes stay and anything lost is listed first (P5B-270)
+Prefabs,Apply an override to a chosen level of a nested chain,Apply to base or variant,,advanced,done,Apply offers each prefab in the chain; one Undo restores files and scene (P5B-270)
 Materials,Create a material and assign it to an object,Material asset,Material asset,common,done,Assets > Create > Material; guide/assets.md
 Materials,"Give a surface color, metal, roughness and normal maps",Lit shader (Standard),Material Editor PBR inputs,common,done,Six maps; guide/assets.md
 Materials,Make a surface see-through or cut out,Surface Type and Alpha Clipping,Blend Mode Translucent and Masked,common,done,"Opaque, Mask and Blend alpha modes"

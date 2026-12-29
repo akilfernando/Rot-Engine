@@ -129,9 +129,22 @@ pub(super) struct Materialization {
     pub dropped: Vec<String>,
 }
 
-fn instance_id(root: &str, kind: &str, source: &str) -> String {
+pub(super) fn instance_id(root: &str, kind: &str, source: &str) -> String {
     let hash = Sha256::digest(format!("{root}/{kind}/{source}").as_bytes());
     format!("prefab-{hash:x}")
+}
+
+/// [`instance_id`], or the next like it that is not `taken`.
+pub(super) fn unused_id(
+    root: &str,
+    kind: &str,
+    source: &str,
+    taken: impl Fn(&str) -> bool,
+) -> String {
+    std::iter::once(instance_id(root, kind, source))
+        .chain((2..).map(|n| instance_id(root, kind, &format!("{source}/{n}"))))
+        .find(|id| !taken(id))
+        .expect("an unused prefab ID")
 }
 
 impl PrefabInstance {
@@ -745,13 +758,23 @@ impl PrefabSource {
         instance
             .parts
             .retain(|id, _| object_ids.contains(id.as_str()));
+        // Change Prefab keeps an object's ID under another source ID, so a
+        // later object of the prefab could be given one already in use here.
+        let kept: HashSet<String> = instance
+            .parts
+            .values()
+            .flat_map(|part| part.components.values().chain([&part.object]))
+            .cloned()
+            .collect();
+        let fresh =
+            |kind: &str, source: &str| unused_id(root, kind, source, |id| kept.contains(id));
         let mut dropped = Vec::new();
         for object in &self.scene.objects {
             let part = instance
                 .parts
                 .entry(object.id.clone())
                 .or_insert_with(|| PrefabPart {
-                    object: instance_id(root, "object", &object.id),
+                    object: fresh("object", &object.id),
                     components: BTreeMap::new(),
                     transform_overrides: BTreeSet::new(),
                     tint_overrides: BTreeSet::new(),
@@ -829,7 +852,7 @@ impl PrefabSource {
             for component in &object.components {
                 part.components
                     .entry(component.id.clone())
-                    .or_insert_with(|| instance_id(root, "component", &component.id));
+                    .or_insert_with(|| fresh("component", &component.id));
             }
         }
         instance
@@ -1212,6 +1235,26 @@ impl PrefabSource {
     ) -> Result<Self, SceneError> {
         let mut edited = self.clone();
         let scene = Arc::make_mut(&mut edited.scene);
+        Self::copy_property(
+            scene,
+            source_id,
+            source_property,
+            instance,
+            property,
+            materials,
+        )?;
+        Self::from_shared_document(edited.scene)
+    }
+
+    /// Give `source_id` in `scene` the value of one property of `instance`.
+    pub(super) fn copy_property(
+        scene: &mut ComponentScene,
+        source_id: &str,
+        source_property: PrefabProperty,
+        instance: &ObjectNode,
+        property: &PrefabProperty,
+        materials: &BTreeMap<String, OpaqueMaterial>,
+    ) -> Result<(), SceneError> {
         let object = scene
             .objects
             .iter_mut()
@@ -1363,7 +1406,7 @@ impl PrefabSource {
             }
             _ => return Err(invalid("Incompatible prefab property.")),
         }
-        Self::from_shared_document(edited.scene)
+        Ok(())
     }
 
     /// Extract a selected subtree, keeping its source-local IDs. Placement
