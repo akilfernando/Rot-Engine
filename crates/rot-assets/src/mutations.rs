@@ -578,7 +578,7 @@ fn validate_mutation(store: &AssetStore, mutation: &AssetMutation) -> Result<(),
                 record.source == *source
                     && record.mesh_normal_policy == policy
                     && record.texture_role == role
-                    && record.sound_settings() == settings
+                    && record.sound_settings().same_audio(settings)
             }) {
                 return Err(error(format!(
                     "source {source:?} is already registered with this import interpretation; use its existing asset ID"
@@ -603,7 +603,7 @@ fn validate_mutation(store: &AssetStore, mutation: &AssetMutation) -> Result<(),
             if store.registry.assets.iter().any(|(other, candidate)| {
                 other != id
                     && candidate.source == record.source
-                    && candidate.sound_settings() == *settings
+                    && candidate.sound_settings().same_audio(*settings)
             }) {
                 return Err(error(
                     "Another import from this source already has these audio import settings",
@@ -1009,6 +1009,7 @@ impl AssetRequest {
                     texture_role,
                     sound_load_type: None,
                     sound_encoding: SoundEncoding::PreserveSource,
+                    sound_beat: None,
                     texture_settings,
                     import_scale,
                     source: source.into(),
@@ -1093,6 +1094,7 @@ impl AssetRequest {
                     texture_role: None,
                     sound_load_type: settings.load_type,
                     sound_encoding: settings.encoding,
+                    sound_beat: settings.beat,
                     texture_settings: TextureImportSettings::default(),
                     import_scale: None,
                     source: source.into(),

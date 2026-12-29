@@ -253,6 +253,75 @@ fade, and playing it again carries on from there. Fades count real time
 and wait while the game is paused, except on the **UI** bus. See the
 [Lua Audio Source API](../LUA-API.md#audio-source).
 
+## Play sounds on the beat
+
+A scene can have one beat clock, which counts the beats of its music so
+that other sounds and music changes land on them.
+
+1. Select the music in **Assets** and tick **Has a Beat** under its import
+   settings. Set **Tempo**, or click **Tap** in time with the music: the
+   tempo is set to the nearest whole number of beats a minute, and saved
+   two seconds after the last tap. Set **Beats in Bar**, and **First Beat**
+   if the sound does not start on one. A sound rendered from a score in
+   [Music Composer](music.md) has these already.
+2. Tick **Click Track** and choose **Preview Sound** to hear a click on each
+   beat, higher on the first of a bar.
+3. On the **Audio Source** that plays the music, tick **Sets Beat**. Playing
+   it starts the clock at the sound's tempo, times the source's **Pitch**.
+4. In a script, ask for a beat or a bar:
+
+```lua
+drum:play_one_shot({ on = "beat" })
+host.audio.crossfade(calm, battle, 1, { on = "bar" })
+```
+
+`on_beat(transform, properties, bar, beat, host)` runs in the tick after
+each beat, and `host.audio.beat()` gives the bar, the beat and how far
+through it the music is. A script can also run a clock of its own with
+`host.audio.start_clock(120)`. The [Beat clock](../LUA-API.md#beat-clock)
+reference has every function and rule. **Window → Audio Mixer** shows the
+bar, beat and tempo during Play. The
+[Music on the Beat sample](../../examples/content/music-on-the-beat/beat.scene.json)
+has a drum on the next beat and a change of music on the next bar.
+
+### Sounds asked for too late
+
+A request takes the next beat at
+least 60 milliseconds away; one made closer to a beat, or on it, takes the
+one after. If the game stalls and the beat passes before the mixer hears of
+the request, the sound takes the next beat there is, never the middle of
+one.
+
+### Tempo changes, pauses and scenes
+
+Sounds that wait keep their beat, not their time,
+through a change of tempo, a pause and a pause of the music that sets the
+beat. Pausing that music holds the clock; stopping it stops the clock.
+Another source with **Sets Beat** that starts on a beat takes the clock over
+there, with its own tempo and a new bar. Music kept across scenes takes its
+clock along; any other clock ends with its scene. A clock is not saved.
+
+### How exact it is
+
+Scripts count beats in ticks and the mixer counts them
+in samples. A sound starts within one sample of its beat in the music. The
+two counts are compared every tick. A frame or a buffer of difference, up to
+30 milliseconds, is left alone. When a stall leaves more, the mixer runs the
+music and its own count 1% slower or faster until 5 milliseconds are left:
+half a second takes 50 seconds, and no sound jumps. When no music goes with
+the clock, the mixer's count moves to the game's at once. Bars are counted
+alike to within half a bar at most.
+
+### Loops that stay in step
+
+Two loops of one length that start together stay
+together, through repeats and pauses of the game. Pause and play layers in
+the same tick to keep them so. The clock takes a loop's length to be a whole
+number of beats when it is within 5 milliseconds of one. A loop that is not
+drifts from the beat a little more at each repeat. MP3 and OGG files can
+have a little silence at their ends, and then do not loop on the beat: use
+WAV or FLAC, or a score.
+
 ## Add reverb to an area
 
 Choose **Add Component → Audio Reverb Zone** on the object that marks the
@@ -282,6 +351,13 @@ which has no reverb.
 - **Clips** picks evenly at random; there are no weights and no set
   sequence.
 - Fades last at most 600 seconds.
+- **Has a Beat** holds one tempo for the whole sound; Rot does not listen
+  for it. Other Time Scales than 0 change neither sound nor the clock.
+- Music on the **UI** bus plays on while the game is paused and the clock
+  waits, so it is out of step afterwards. A source's **Doppler** does not
+  move the clock.
+- An editor older than the beat clock refuses a scene with **Sets Beat** on
+  and a sound with a beat. Files without them are the same as before.
 - Occlusion has one amount for every collider: sound does not bend round
   corners or through doorways, and walls of different materials muffle it
   the same. Reverb does not change with it.

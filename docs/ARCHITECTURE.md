@@ -61,6 +61,13 @@ The editor's Play and the shipped player run the same runtime.
   `rot-behavior`. Draw frames carry world-space emitters and the listener.
   Editor Play and the player deliver committed commands to the shared
   `rot-app` Kira mixer and refresh poses as frames are presented.
+  The beat clock is counted twice with the arithmetic in
+  `rot-scene/src/audio_beat.rs`: in ticks for scripts
+  (`rot-behavior/src/source_audio/beat.rs`) and in samples for what is heard
+  (`rot-app/src/audio/beat.rs`). Kira's own clock starts a sound at the edge
+  of a 128 frame block, so a voice works out the frame its beat falls on and
+  starts there. A commit is read by the audio callback as a whole or not at
+  all, so sounds sent together start together.
 - **Particles:** `rot-behavior/src/particles.rs` commits CPU emission and
   simulation after successful runtime updates. Game and the player use its
   shared draw frame, and the selected Scene-view preview uses the same

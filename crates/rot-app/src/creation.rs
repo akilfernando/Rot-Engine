@@ -1097,6 +1097,10 @@ pub struct CreationManifest {
     /// when there are none, so an existing descriptor is unchanged.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub language_assets: BTreeSet<String>,
+    /// The beat of each sound whose import settings give one. Omitted when
+    /// none does, so an existing descriptor is unchanged.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sound_beats: BTreeMap<String, rot_assets::SoundBeat>,
 }
 
 // A present null is invalid, rather than becoming an omitted time unit.
@@ -1218,6 +1222,13 @@ impl CreationManifest {
                 .is_none_or(|sounds| !sounds.contains_key(id))
         }) {
             return Err("Streamed sounds must be present in the sound map".into());
+        }
+        for (id, beat) in &self.sound_beats {
+            if !(self.sounds.as_ref()).is_some_and(|sounds| sounds.contains_key(id)) {
+                return Err("Sound beats must name sounds in the sound map".into());
+            }
+            beat.validate()
+                .map_err(|error| format!("Sound {id}: {error}"))?;
         }
         if self.language_assets.iter().any(|id| {
             !self.textures.contains_key(id)
@@ -1556,12 +1567,13 @@ impl CreationManifest {
         id: &str,
         path: &str,
     ) -> Result<rot_assets::ResourcePin, String> {
-        if let Some(pin) = self.cooked_sounds.get(id).copied() {
+        let pin = if let Some(pin) = self.cooked_sounds.get(id).copied() {
             root.sound_stream(path, Some(pin))?;
-            Ok(pin.source_pin())
+            pin.source_pin()
         } else {
-            root.sound_pin(path)
-        }
+            root.sound_pin(path)?
+        };
+        Ok(pin.with_beat(self.sound_beats.get(id).copied()))
     }
 
     pub fn load_sounds(&self, root: &ResourceRoot) -> Result<crate::audio::Sounds, String> {
@@ -1594,7 +1606,8 @@ impl CreationManifest {
             if total_bytes > rot_assets::MAX_SOUND_RESOLVED_BYTES {
                 return Err("Application samples exceed MAX_SOUND_RESOLVED_BYTES".into());
             }
-            sounds.insert(id.clone(), Arc::new(clip));
+            let beat = self.sound_beats.get(id).copied();
+            sounds.insert(id.clone(), Arc::new(clip.with_beat(beat)));
         }
         Ok(sounds)
     }
@@ -3060,6 +3073,7 @@ mod tests {
             development: false,
             texture_settings: BTreeMap::new(),
             language_assets: BTreeSet::new(),
+            sound_beats: BTreeMap::new(),
         };
         std::fs::write(
             directory.path().join(DESCRIPTOR_NAME),

@@ -438,7 +438,9 @@ the app can call `asset_refresh` with current scene and asset guards. The
 settings change together in one Undo step. Pass `sound_compression` as
 `preserve_source` or `flac`. With FLAC, set `sound_quality` to `economy`,
 `balanced`, or `high`.
-Use `sound_load_type` to change how the clip is loaded.
+Use `sound_load_type` to change how the clip is loaded, and `sound_tempo`,
+`sound_beats_in_bar` and `sound_first_beat` in `asset_texture_settings` to
+give it a beat (`sound_tempo` null removes it).
 
 ## Make and assign a material
 

@@ -158,6 +158,7 @@ pub(super) struct CheckResources {
     pub(super) prefabs: ScriptPrefabs,
     pub(super) meshes: rot_behavior::CollisionMeshes,
     sound_durations: rot_behavior::SoundDurations,
+    sound_beats: rot_behavior::SoundBeats,
     /// The project's Game Variables, part of the identity; a run starts at
     /// their defaults.
     game_variables: Arc<[rot_scene::game_variables::GameVariable]>,
@@ -256,6 +257,7 @@ impl CheckResources {
         check::ComponentResources {
             meshes: Arc::clone(&self.meshes),
             sound_durations: self.sound_durations.clone(),
+            sound_beats: self.sound_beats.clone(),
             physics: Arc::clone(physics),
             game_variables: Arc::clone(&self.game_variables),
             shader_values: Arc::clone(&self.shader_values),
@@ -384,6 +386,10 @@ fn collect_check_assets(
             Ok(((*id).to_owned(), clip.duration_seconds()))
         })
         .collect::<Result<_, String>>()?;
+    let sound_beats = sounds
+        .iter()
+        .filter_map(|id| Some(((*id).to_owned(), snapshot.sound_beat(id)?)))
+        .collect();
     for (assets, kind) in [
         (scripts, rot_assets::AssetKind::Script),
         (sounds, rot_assets::AssetKind::Sound),
@@ -411,6 +417,7 @@ fn collect_check_assets(
         prefabs,
         meshes: Arc::new(meshes),
         sound_durations,
+        sound_beats,
         game_variables: Arc::default(),
         shader_values: Arc::default(),
         actions: Arc::default(),

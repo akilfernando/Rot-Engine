@@ -79,6 +79,7 @@ Plays a sound asset from this object, in 2D or positioned in the scene. Inspecto
 | Volume Variation | `volume_variation` | number | 0..1. Each play multiplies volume by a random factor from 1 - this to 1. | `0` |
 | Doppler | `doppler` | number | 0..5. Pitch rises as the source and listener close and falls as they part; 1 is true to life. Scales the spatial share only. | `0` |
 | Occlusion | `occlusion` | number | 0..1. A solid collider on occlusion_layers between the listener and this source lowers it by up to 12 dB and cuts its high tones, easing over 0.15 s. Spatial share only; sensors, the source's own object and the listener's do not block. | `0` |
+| Sets Beat | `sets_beat` | boolean | The scene's beat clock starts and stops with this source, at the Tempo in its sound's import settings; pausing it holds the clock. Without a Tempo it does nothing. Scripts then use play{on="beat"}, host.audio.beat() and on_beat. | `false` |
 | Blocking Layers | `occlusion_layers` | integer | Collision layers that block it, bit n for layer n (0..31), as in project_physics. Every layer when omitted. | `4294967295` |
 
 ## Behavior Tree

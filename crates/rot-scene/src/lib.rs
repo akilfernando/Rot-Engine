@@ -60,6 +60,7 @@ mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};
 mod animation;
 mod animator_groups;
+pub mod audio_beat;
 pub mod audio_mixer;
 mod authoring;
 pub mod blend_space;

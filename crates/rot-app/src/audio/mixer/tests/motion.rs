@@ -12,6 +12,7 @@ const TONE: f32 = 400.0;
 fn tone() -> Arc<ResolvedSound> {
     let rate = OFFLINE_SAMPLE_RATE as f32;
     Arc::new(ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+        beat: None,
         channels: 2,
         sample_rate: OFFLINE_SAMPLE_RATE,
         frames: (0..OFFLINE_SAMPLE_RATE as usize * 2)

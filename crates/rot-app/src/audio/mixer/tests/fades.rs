@@ -6,6 +6,7 @@ use super::*;
 /// sample is that level times the gain at that sample.
 fn level_clip(left: f32, right: f32) -> ResolvedSound {
     ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+        beat: None,
         channels: 2,
         sample_rate: 8_000,
         frames: vec![[left, right]; 8_000].into(),
@@ -32,7 +33,7 @@ fn largest_step(levels: &[f32]) -> f32 {
 
 #[test]
 fn a_source_without_fades_renders_the_same_samples_as_its_volume() {
-    let mut device = Device::<RecordingBackend>::new(()).unwrap();
+    let mut device = Device::<RecordingBackend>::recording().unwrap();
     let mut request = request(SFX_BUS, Some("steady"), Route::Flat(None));
     request.values.volume = 0.3;
     assert_eq!(
@@ -49,7 +50,7 @@ fn a_source_without_fades_renders_the_same_samples_as_its_volume() {
 
 #[test]
 fn a_fade_ramps_every_sample_and_a_new_fade_starts_from_the_level_reached() {
-    let mut device = Device::<RecordingBackend>::new(()).unwrap();
+    let mut device = Device::<RecordingBackend>::recording().unwrap();
     assert_eq!(
         device.play(
             "music",
@@ -92,7 +93,7 @@ fn a_fade_ramps_every_sample_and_a_new_fade_starts_from_the_level_reached() {
 #[test]
 fn an_equal_power_crossfade_keeps_the_summed_power_level() {
     let crossfade = |curve: Curve| {
-        let mut device = Device::<RecordingBackend>::new(()).unwrap();
+        let mut device = Device::<RecordingBackend>::recording().unwrap();
         assert_eq!(
             device.play(
                 "from",
@@ -131,7 +132,7 @@ fn an_equal_power_crossfade_keeps_the_summed_power_level() {
 
 #[test]
 fn a_paused_source_holds_its_fade_where_it_is() {
-    let mut device = Device::<RecordingBackend>::new(()).unwrap();
+    let mut device = Device::<RecordingBackend>::recording().unwrap();
     assert_eq!(
         device.play(
             "music",

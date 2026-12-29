@@ -59,6 +59,7 @@ pub enum Callback {
     TypedCommand,
     SaveUpgrade,
     SaveEdited,
+    Beat,
 }
 
 impl Callback {
@@ -93,6 +94,7 @@ impl Callback {
             Self::TypedCommand => "host.commands",
             Self::SaveUpgrade => "host.save.on_upgrade",
             Self::SaveEdited => "on_save_edited",
+            Self::Beat => "on_beat",
         }
     }
 }

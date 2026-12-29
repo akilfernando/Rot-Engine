@@ -6,6 +6,7 @@ use crate::audio::{offline::Sink, Output, OFFLINE_SAMPLE_RATE};
 /// Two seconds of tone, long enough to mute and unmute in the middle.
 fn tone() -> Arc<ResolvedSound> {
     Arc::new(ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+        beat: None,
         channels: 2,
         sample_rate: 8_000,
         frames: (0..16_000)

@@ -9,7 +9,7 @@
 //! and starts it with [`crate::SceneSession::with_kept`]. Scripts start again
 //! in the destination's new Lua VM; their properties are what the scene held.
 use crate::lua_component::{current_callback, push_script_log, ObjectHandle};
-use crate::source_audio::SourceStates;
+use crate::source_audio::{BeatState, SourceStates};
 use crate::{Runtime, ScriptLogLevel};
 use mlua::{AnyUserData, Lua, Table, Value};
 use rot_scene::camera_output::CameraOutput;
@@ -86,6 +86,8 @@ pub struct KeptArrival {
     pub(super) carried: crate::carried::CarriedData,
     /// Kept Audio Sources' playback, by component ID.
     pub(super) audio: Arc<SourceStates>,
+    /// The beat clock, when a kept source uses it.
+    pub(super) beat: BeatState,
 }
 
 impl KeptArrival {
@@ -115,6 +117,8 @@ pub struct KeptObjects {
     /// Kept Audio Sources' playback at the last committed tick, by
     /// component ID: transport, seconds, variation, fade and volume.
     audio: Arc<SourceStates>,
+    /// The beat clock, when a kept source uses it.
+    beat: BeatState,
 }
 
 impl KeptObjects {
@@ -309,6 +313,7 @@ impl KeptObjects {
             velocities: self.velocities.clone(),
             carried: Arc::clone(&self.carried),
             audio: Arc::clone(&self.audio),
+            beat: self.beat.clone(),
         })
     }
 }
@@ -604,6 +609,7 @@ impl Runtime {
             runtime_prefabs: scene.runtime_prefabs.clone(),
             objects,
             carried,
+            beat: self.source_audio.beat.kept(&audio),
             audio,
         })))
     }

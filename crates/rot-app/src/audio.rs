@@ -1,9 +1,12 @@
 //! Cross-platform device output for committed cues and Audio Source commands.
 use rot_assets::ResolvedSound;
+use rot_behavior::Runtime;
 use rot_scene::{
+    audio_beat::{BeatClock, BeatUnit},
     audio_mixer::{AudioMixerState, SFX_BUS, UI_BUS},
     component_audio::{
-        AudioCommand, AudioFrame, AudioMotion, AudioPose, SourceAction, SourceFade, Variation,
+        AtBeat, AudioCommand, AudioFrame, AudioMotion, AudioPose, BeatOrder, SourceAction,
+        SourceFade, Variation,
     },
     localization::assets::AssetChoices,
     SceneDrawFrame,
@@ -14,13 +17,16 @@ use std::{
     time::Instant,
 };
 
+mod beat;
 mod bus_effects;
+mod click;
 mod device;
 mod duck;
 mod gain;
 mod meter;
 mod mixer;
 mod offline;
+use beat::{Ending, Gate};
 use gain::Curve;
 use mixer::{Route, Values, VoiceRequest};
 use offline::Sink;
@@ -35,6 +41,34 @@ pub fn sound_durations(sounds: &Sounds) -> BTreeMap<String, f64> {
         .iter()
         .map(|(id, clip)| (id.clone(), clip.duration_seconds()))
         .collect()
+}
+
+/// The tempo and first beat of each sound that has them, for the scene's
+/// beat clock.
+pub fn sound_beats(sounds: &Sounds) -> rot_behavior::SoundBeats {
+    sounds
+        .iter()
+        .filter_map(|(id, clip)| Some((id.clone(), clip.beat()?)))
+        .collect()
+}
+
+/// A play held while its bus is paused.
+#[derive(Clone, Copy, Debug)]
+struct Pending {
+    variation: Variation,
+    /// The fade in it starts with.
+    fade: Option<SourceFade>,
+    at: Option<BeatStart>,
+}
+
+/// A play on a beat.
+#[derive(Clone, Copy, Debug)]
+struct BeatStart {
+    /// The run of the clock, the beat's number and its unit.
+    beat: (u64, i64, BeatUnit),
+    /// Seconds into the clip.
+    position: f32,
+    fade: f32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
@@ -119,8 +153,8 @@ pub struct Output {
     status: Option<OutputStatus>,
     unavailable: bool,
     device: Option<Sink>,
-    /// Renders into memory instead of the audio output.
-    offline: bool,
+    /// Renders into memory at this rate instead of the audio output.
+    offline: Option<u32>,
     /// Mute Audio: everything is silenced after Master. Bus volumes, fades
     /// and what scripts read back are unchanged.
     muted: bool,
@@ -133,9 +167,16 @@ pub struct Output {
     /// What the shown language plays instead of the sounds the game names.
     language: Option<Arc<AssetChoices>>,
     values: BTreeMap<String, Values>,
-    /// Plays held while their bus is paused, with what each picked and the
-    /// fade in each starts with.
-    pending_plays: BTreeMap<String, (Variation, Option<SourceFade>)>,
+    /// Plays held while their bus is paused.
+    pending_plays: BTreeMap<String, Pending>,
+    /// The scene's beat clock at the last tick, and whether the source that
+    /// sets it started then.
+    clock: Option<(BeatClock, bool)>,
+    /// The commit the clock was last read at.
+    clock_commit: Option<u64>,
+    /// Held while a commit is written, so the mixer reads all of it at one
+    /// place in the sound.
+    gate: Option<Gate>,
 }
 
 impl Output {
@@ -169,6 +210,7 @@ impl Output {
         self.sounds = sounds;
         self.guard = guard;
         self.last_commit = None;
+        self.clock_commit = None;
         self.values.retain(|id, _| kept.contains(id));
         self.pending_plays.retain(|id, _| kept.contains(id));
     }
@@ -252,8 +294,17 @@ impl Output {
     pub fn offline(sounds: Sounds) -> Self {
         Self {
             sounds,
-            offline: true,
+            offline: Some(OFFLINE_SAMPLE_RATE),
             ..Self::default()
+        }
+    }
+
+    /// The same at another sample rate.
+    #[cfg(test)]
+    fn offline_at(sounds: Sounds, sample_rate: u32) -> Self {
+        Self {
+            offline: Some(sample_rate),
+            ..Self::offline(sounds)
         }
     }
 
@@ -267,11 +318,76 @@ impl Output {
         samples
     }
 
+    /// Play a committed tick: its frame, mixer, beat clock and sounds. The
+    /// mixer reads them together. `paused` is the host's own pause, when it
+    /// sets that with each tick.
+    pub fn commit(&mut self, runtime: &Runtime, at: Instant, paused: Option<bool>) {
+        self.gated(|output| {
+            output.frame(runtime.draw_frame(), at);
+            let batch = runtime.audio_batch();
+            let revision = runtime.commit_revision();
+            if output.clock_commit.is_none_or(|last| last < revision) {
+                output.clock_commit = Some(revision);
+                let commands = batch.map_or(&[][..], |batch| &batch.commands);
+                output.set_clock(runtime.beat_clock(), runtime.beat_source(), commands);
+            }
+            output.set_mixer(
+                runtime.audio_mixer(),
+                runtime.ui_session().paused || runtime.time_scale() == 0.0,
+            );
+            if let Some(paused) = paused {
+                output.pause(paused);
+            }
+            if let Some(batch) = batch {
+                output.consume_frame(
+                    batch.commit_revision,
+                    &batch.commands,
+                    batch
+                        .cues
+                        .iter()
+                        .map(|cue| (cue.asset_id.as_str(), cue.gain, cue.pan, cue.position)),
+                );
+            }
+        });
+    }
+
+    /// Have the mixer read what `change` sends at one time.
+    fn gated(&mut self, change: impl FnOnce(&mut Self)) {
+        let outer = self.gate.is_none();
+        if let (true, Some(device)) = (outer, &self.device) {
+            self.gate = Some(device.line().commit());
+        }
+        change(self);
+        if outer {
+            self.gate = None;
+        }
+    }
+
+    fn set_clock(
+        &mut self,
+        clock: Option<&BeatClock>,
+        source: Option<&str>,
+        commands: &[AudioCommand],
+    ) {
+        let leads = commands.iter().any(|command| {
+            Some(command.source_id.as_str()) == source
+                && match command.action {
+                    SourceAction::Play | SourceAction::PlayVariation(_) => true,
+                    SourceAction::Fade(fade) => fade.start.is_some(),
+                    _ => false,
+                }
+        });
+        self.clock = clock.map(|clock| (*clock, leads));
+        if let Some(device) = &mut self.device {
+            device.set_clock(clock, leads);
+        }
+    }
+
     /// Host pause also covers the debugger and single-step.
     pub fn pause(&mut self, paused: bool) {
         if self.hard_paused != paused {
             self.hard_paused = paused;
-            self.sync_mixer(true);
+            self.gated(|output| output.sync_mixer(true));
         }
     }
 
@@ -284,7 +400,7 @@ impl Output {
         }
         self.game_paused = game_paused;
         if changed || pause_changed {
-            self.sync_mixer(pause_changed);
+            self.gated(|output| output.sync_mixer(pause_changed));
         }
     }
 
@@ -301,8 +417,8 @@ impl Output {
             }
         }
         if pause_changed && !self.hard_paused {
-            for (id, (variation, fade)) in std::mem::take(&mut self.pending_plays) {
-                self.play_source(&id, None, variation, fade);
+            for (id, play) in std::mem::take(&mut self.pending_plays) {
+                self.start_source(&id, None, play);
             }
         }
     }
@@ -376,6 +492,15 @@ impl Output {
         commands: &[AudioCommand],
         cues: impl IntoIterator<Item = (&'a str, f64, Option<f64>, Option<[f32; 3]>)>,
     ) {
+        self.gated(|output| output.play_frame(revision, commands, cues));
+    }
+
+    fn play_frame<'a>(
+        &mut self,
+        revision: u64,
+        commands: &[AudioCommand],
+        cues: impl IntoIterator<Item = (&'a str, f64, Option<f64>, Option<[f32; 3]>)>,
+    ) {
         if self.last_commit.is_some_and(|last| revision <= last)
             || self.guard.as_ref().is_some_and(|guard| !guard())
         {
@@ -406,6 +531,8 @@ impl Output {
                     variation: Variation::NONE,
                     silent: false,
                     start_position: 0.0,
+                    at: None,
+                    follows: false,
                 },
             );
         }
@@ -413,6 +540,15 @@ impl Output {
 
     fn command(&mut self, id: &str, action: SourceAction) {
         match action {
+            SourceAction::AtBeat(at) => self.at_beat(id, at),
+            SourceAction::CancelBeat => {
+                self.pending_plays.remove(id);
+                if let Some(device) = &mut self.device {
+                    device.cancel_beat(id);
+                }
+            }
+            // Scripts' requests; rot-behavior gives each its beat.
+            SourceAction::OnBeat(..) | SourceAction::Clock(_) => {}
             SourceAction::Play => self.play_source(id, None, Variation::NONE, None),
             SourceAction::OneShot(gain) => self.play_source(id, Some(gain), Variation::NONE, None),
             SourceAction::PlayVariation(variation) => self.play_source(id, None, variation, None),
@@ -464,6 +600,51 @@ impl Output {
         }
     }
 
+    /// Do something on a beat. A sound asked for while its bus is paused
+    /// waits as one asked for now does.
+    fn at_beat(&mut self, id: &str, at: AtBeat) {
+        let beat = (at.run, at.beat, at.on);
+        let ending = match at.what {
+            BeatOrder::Start {
+                pick,
+                position,
+                fade,
+            } => {
+                let play = Pending {
+                    variation: pick,
+                    fade: None,
+                    at: Some(BeatStart {
+                        beat,
+                        position,
+                        fade,
+                    }),
+                };
+                return self.start_source(id, None, play);
+            }
+            BeatOrder::OneShot {
+                gain,
+                pick,
+                position,
+            } => {
+                let play = Pending {
+                    variation: pick,
+                    fade: None,
+                    at: Some(BeatStart {
+                        beat,
+                        position,
+                        fade: 0.0,
+                    }),
+                };
+                return self.start_source(id, Some(gain), play);
+            }
+            BeatOrder::Stop => Ending::Stop,
+            BeatOrder::FadeOut(seconds) => Ending::FadeOut(seconds),
+        };
+        if let Some(device) = &mut self.device {
+            device.end_source(id, beat, ending);
+        }
+    }
+
     /// Move a source's level from where it is. A fade that starts a stopped
     /// source plays it from silence.
     fn fade_source(&mut self, id: &str, fade: SourceFade) {
@@ -478,7 +659,11 @@ impl Output {
             self.play_source(id, None, start, Some(fade));
             return;
         }
-        if let Some((_, Some(pending))) = self.pending_plays.get_mut(id) {
+        if let Some(pending) = self
+            .pending_plays
+            .get_mut(id)
+            .and_then(|play| play.fade.as_mut())
+        {
             pending.level = fade.level;
             pending.seconds = fade.seconds;
             pending.equal_power = fade.equal_power;
@@ -495,6 +680,20 @@ impl Output {
         variation: Variation,
         fade: Option<SourceFade>,
     ) {
+        let play = Pending {
+            variation,
+            fade,
+            at: None,
+        };
+        self.start_source(id, one_shot, play);
+    }
+
+    fn start_source(&mut self, id: &str, one_shot: Option<f32>, play: Pending) {
+        let Pending {
+            variation,
+            fade,
+            at,
+        } = play;
         let Some(emitter) = self.frame.as_ref().and_then(|frame| frame.emitters.get(id)) else {
             return;
         };
@@ -503,11 +702,12 @@ impl Output {
         };
         if self.bus_paused(&emitter.source.bus) {
             if one_shot.is_none() {
-                self.pending_plays.insert(id.into(), (variation, fade));
+                self.pending_plays.insert(id.into(), play);
             }
             return;
         }
         let bus = emitter.source.bus.clone();
+        let sets_beat = emitter.source.sets_beat;
         let mut values = self
             .values
             .get(id)
@@ -518,7 +718,7 @@ impl Output {
             values.looping = false;
             None
         } else {
-            if let Some(device) = &mut self.device {
+            if let (Some(device), None) = (&mut self.device, at) {
                 if device.resume_source(id) {
                     return;
                 }
@@ -526,6 +726,15 @@ impl Output {
             }
             Some(id.to_owned())
         };
+        let follows = managed.is_some()
+            && (sets_beat
+                || at.is_some()
+                || self
+                    .sounds
+                    .get(self.heard(&clip))
+                    .is_some_and(|sound| sound.beat().is_some()));
+        let fades = fade.is_some() || at.is_some_and(|at| at.fade > 0.0);
+        let position = at.map(|at| at.position).or(fade.map(|fade| fade.position));
         self.play_voice(
             &clip,
             VoiceRequest {
@@ -534,28 +743,33 @@ impl Output {
                 route: Route::Source(id.to_owned()),
                 values,
                 variation,
-                silent: fade.is_some(),
-                start_position: fade.map_or(0.0, |fade| f64::from(fade.position)),
+                silent: fades,
+                start_position: position.map_or(0.0, f64::from),
+                at: at.map(|at| at.beat),
+                follows,
             },
         );
         if let (Some(fade), Some(device)) = (fade, &mut self.device) {
             device.fade_source(id, fade.level, fade.seconds, curve(fade));
         }
+        if let (Some(at), Some(device)) = (at.filter(|_| fades), &mut self.device) {
+            device.fade_waiting(id, at.fade);
+        }
+    }
+
+    /// The one place a sound the game names becomes the one the shown
+    /// language plays. A voice already playing keeps its clip.
+    fn heard<'a>(&'a self, id: &'a str) -> &'a str {
+        self.language.as_ref().map_or(id, |choices| {
+            choices.pick(id, |id| self.sounds.contains_key(id))
+        })
     }
 
     fn play_voice(&mut self, id: &str, request: VoiceRequest) {
         if self.status() == OutputStatus::Unavailable {
             return;
         }
-        // The one place a sound the game names becomes the one the shown
-        // language plays. A voice already playing keeps its clip.
-        let heard = self
-            .language
-            .as_ref()
-            .map_or(id, |choices| {
-                choices.pick(id, |id| self.sounds.contains_key(id))
-            })
-            .to_owned();
+        let heard = self.heard(id).to_owned();
         let Some(clip) = self.sounds.get(&heard) else {
             self.status = Some(OutputStatus::MissingAsset);
             return;
@@ -569,6 +783,10 @@ impl Output {
                     return;
                 }
             };
+            self.gate = Some(device.line().commit());
+            if let Some((clock, leads)) = &self.clock {
+                device.set_clock(Some(clock), *leads);
+            }
             device.set_mixer(&self.mixer, self.hard_paused, self.game_paused);
             if self.muted {
                 device.set_muted(true, true);
@@ -624,6 +842,16 @@ impl Audition {
         self.play_source(clip, gain, 1.0, wake)
     }
 
+    /// With `click`, a click sounds on each beat of a clip that has them.
+    pub fn play_with_click(
+        &mut self,
+        clip: Arc<ResolvedSound>,
+        click: bool,
+        wake: impl FnOnce() + Send + 'static,
+    ) -> Result<(), String> {
+        self.start(clip, (1.0, 1.0), click, wake)
+    }
+
     pub fn play_source(
         &mut self,
         clip: Arc<ResolvedSound>,
@@ -634,10 +862,20 @@ impl Audition {
         if !(0.0..=1.0).contains(&gain) || !(0.1..=3.0).contains(&pitch) {
             return Err("Invalid preview gain or pitch.".into());
         }
+        self.start(clip, (gain, pitch), false, wake)
+    }
+
+    fn start(
+        &mut self,
+        clip: Arc<ResolvedSound>,
+        levels: (f64, f32),
+        click: bool,
+        wake: impl FnOnce() + Send + 'static,
+    ) -> Result<(), String> {
         if self.task.is_some() {
             return Err("The previous preview is still closing. Try again.".into());
         }
-        self.task = Some(audition::Task::start(clip, gain, pitch, wake)?);
+        self.task = Some(audition::Task::start(clip, levels, click, wake)?);
         Ok(())
     }
 
@@ -656,6 +894,7 @@ impl Audition {
 
 mod audition {
     use super::{
+        click::ClickTrack,
         mixer::{Device, Route, Values, VoiceRequest},
         OutputStatus, ResolvedSound,
     };
@@ -678,8 +917,8 @@ mod audition {
     impl Task {
         pub(super) fn start(
             clip: Arc<ResolvedSound>,
-            gain: f64,
-            pitch: f32,
+            levels: (f64, f32),
+            click: bool,
             wake: impl FnOnce() + Send + 'static,
         ) -> Result<Self, String> {
             let live = Arc::new(AtomicBool::new(true));
@@ -688,7 +927,7 @@ mod audition {
             let worker = thread::Builder::new()
                 .name("rot-sound-preview".into())
                 .spawn(move || {
-                    let mut result = audition(&worker_live, &clip, gain, pitch);
+                    let mut result = audition(&worker_live, &clip, levels, click);
                     if !worker_live.load(Ordering::Acquire) {
                         result = Ok(());
                     }
@@ -733,8 +972,8 @@ mod audition {
     fn audition(
         live: &Arc<AtomicBool>,
         clip: &ResolvedSound,
-        gain: f64,
-        pitch: f32,
+        (gain, pitch): (f64, f32),
+        click: bool,
     ) -> Result<(), String> {
         if !live.load(Ordering::Acquire) {
             return Ok(());
@@ -744,6 +983,9 @@ mod audition {
         if !live.load(Ordering::Acquire) {
             return Ok(());
         }
+        let mut clicks = click
+            .then(|| ClickTrack::start(clip, &mut device))
+            .flatten();
         if device.play(
             "preview",
             clip,
@@ -759,6 +1001,8 @@ mod audition {
                 variation: rot_scene::component_audio::Variation::NONE,
                 silent: false,
                 start_position: 0.0,
+                at: None,
+                follows: true,
             },
         ) != OutputStatus::Ready
         {
@@ -767,6 +1011,9 @@ mod audition {
         while live.load(Ordering::Acquire) {
             if device.failed() {
                 return Err("The audio output disconnected during preview.".into());
+            }
+            if let Some(clicks) = &mut clicks {
+                clicks.feed(&mut device);
             }
             if !device.has_active_voice() {
                 return Ok(());

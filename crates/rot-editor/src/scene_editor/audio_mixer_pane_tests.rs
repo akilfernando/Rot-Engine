@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 const QUIET_MUSIC: &str = r#"return {
     on_start = function(_, _, host)
         host.audio.set_bus_volume("Music", 0.3)
+        host.audio.start_clock(240, 3)
     end,
 }"#;
 
@@ -285,6 +286,20 @@ fn play_shows_script_volumes_and_peaks_read_only_and_solo_reaches_play() {
             break;
         }
         assert!(Instant::now() < deadline, "Play did not show Music at 0.3");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // The script's clock is shown while it runs.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut seen = std::collections::BTreeSet::new();
+    while seen.len() < 4 {
+        workspace_frame(&mut editor);
+        pane.frame(&mut editor, vec![]);
+        if let Some((_, beat, tempo)) = editor.audio_mixer.beat {
+            assert_eq!(tempo, 240.0);
+            assert!((1..=3).contains(&beat), "{beat}");
+            seen.extend(editor.audio_mixer.beat.map(|(bar, beat, _)| (bar, beat)));
+        }
+        assert!(Instant::now() < deadline, "the clock did not run: {seen:?}");
         std::thread::sleep(Duration::from_millis(2));
     }
     let music = editor.audio_mixer.drawn["music"];

@@ -10,6 +10,7 @@ const RATE: f32 = 8_000.0;
 /// `amplitude`, on one channel.
 fn tone(channel: usize, period: usize, amplitude: f32) -> ResolvedSound {
     ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+        beat: None,
         channels: 2,
         sample_rate: 8_000,
         frames: (0..16_000)
@@ -27,6 +28,7 @@ fn tone(channel: usize, period: usize, amplitude: f32) -> ResolvedSound {
 /// A burst of `frames` frames of a tone, then silence.
 fn burst(period: usize, frames: usize) -> ResolvedSound {
     ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+        beat: None,
         channels: 2,
         sample_rate: 8_000,
         frames: (0..frames)
@@ -76,7 +78,7 @@ fn db_ratio(after: f32, before: f32) -> f32 {
 /// The energy of a tone of `period` on Music (left) and the same tone on UI
 /// (right), after the effects settle, with Music set up by `mixer`.
 fn tones(period: usize, mixer: &Arc<AudioMixerState>) -> [f32; 2] {
-    let mut device = Device::<RecordingBackend>::new(()).unwrap();
+    let mut device = Device::<RecordingBackend>::recording().unwrap();
     device.set_mixer(mixer, false, false);
     for (id, channel, bus) in [("music", 0, MUSIC_BUS), ("ui", 1, UI_BUS)] {
         assert_eq!(
@@ -151,7 +153,7 @@ fn a_bus_equaliser_shapes_low_middle_and_high_tones_on_that_bus_only() {
 #[test]
 fn a_bus_equaliser_at_zero_decibels_renders_the_same_samples_as_none() {
     let render_with = |mixer: Arc<AudioMixerState>| {
-        let mut device = Device::<RecordingBackend>::new(()).unwrap();
+        let mut device = Device::<RecordingBackend>::recording().unwrap();
         device.set_mixer(&mixer, false, false);
         device.play(
             "music",
@@ -176,7 +178,7 @@ fn compressed(
     bus: &str,
     mixer: &Arc<AudioMixerState>,
 ) -> (f32, BTreeMap<String, f32>) {
-    let mut device = Device::<RecordingBackend>::new(()).unwrap();
+    let mut device = Device::<RecordingBackend>::recording().unwrap();
     device.set_mixer(mixer, false, false);
     device.play(
         "tone",
@@ -283,7 +285,7 @@ fn a_master_compressor_and_equaliser_act_on_every_bus() {
 /// The energy of a burst's tail on Music between `from` and `to` seconds
 /// after the burst starts.
 fn tail(period: usize, mixer: &Arc<AudioMixerState>, [from, to]: [f32; 2]) -> f32 {
-    let mut device = Device::<RecordingBackend>::new(()).unwrap();
+    let mut device = Device::<RecordingBackend>::recording().unwrap();
     device.set_mixer(mixer, false, false);
     device.play(
         "burst",
@@ -339,7 +341,7 @@ fn echo_time_and_feedback_set_the_spacing_and_level_of_repeats() {
             bus.echo_ms = ms;
             bus.echo_feedback_db = feedback_db;
         });
-        let mut device = Device::<RecordingBackend>::new(()).unwrap();
+        let mut device = Device::<RecordingBackend>::recording().unwrap();
         device.set_mixer(&mixer, false, false);
         device.play(
             "burst",
@@ -453,7 +455,7 @@ fn changing_any_effect_field_during_play_makes_no_step_above_a_volume_change() {
     // The step a full-scale plain bus volume change takes each sample.
     let threshold = 1.0 / (BUS_VOLUME_SECONDS * RATE);
     for (name, change) in changes {
-        let mut device = Device::<RecordingBackend>::new(()).unwrap();
+        let mut device = Device::<RecordingBackend>::recording().unwrap();
         let mut mixer = mixer_with(all);
         device.set_mixer(&mixer, false, false);
         device.play(
@@ -531,7 +533,7 @@ fn four_buses_with_every_effect_render_well_inside_real_time() {
     };
     let seconds = 120;
     let time = |effects: bool| {
-        let mut device = Device::<RecordingBackend>::new(()).unwrap();
+        let mut device = Device::<RecordingBackend>::recording().unwrap();
         device.set_mixer(&buses(effects), false, false);
         for (index, bus) in ["music", "sfx", "ui", "ambience"].into_iter().enumerate() {
             let id = format!("tone-{bus}");

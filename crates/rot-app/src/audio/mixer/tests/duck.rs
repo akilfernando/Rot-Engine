@@ -6,6 +6,7 @@ use rot_scene::audio_mixer::{AudioBus, BusDuck};
 /// `seconds` of a tone of `period` samples at `amplitude` on `channel`.
 fn tone_on(channel: usize, period: usize, amplitude: f32, seconds: f32) -> ResolvedSound {
     ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+        beat: None,
         channels: 2,
         sample_rate: 8_000,
         frames: (0..(seconds * 8_000.0) as usize)
@@ -50,7 +51,7 @@ fn peak_db(device: &mut Device<RecordingBackend>, frames: usize) -> f32 {
 /// to 1.5 seconds. The left channel's peak before the line, late in it and
 /// after it, and the largest drop the pane reads.
 fn music_under_a_voice(mixer: &Arc<AudioMixerState>) -> ([f32; 3], BTreeMap<String, f32>) {
-    let mut device = Device::<RecordingBackend>::new(()).unwrap();
+    let mut device = Device::<RecordingBackend>::recording().unwrap();
     device.set_mixer(mixer, false, false);
     device.play(
         "music",
@@ -108,7 +109,7 @@ fn soloing_another_bus_in_the_editor_does_not_change_what_ducks() {
     // Mute and Solo come after the level the Duck listens to, as a built
     // game, which has neither, would hear it.
     let mixer = ducked_mixer("voice");
-    let mut device = Device::<RecordingBackend>::new(()).unwrap();
+    let mut device = Device::<RecordingBackend>::recording().unwrap();
     device.set_mixer(&mixer, false, false);
     device.set_monitor(&crate::audio::BusMonitor {
         soloed: [MUSIC_BUS.to_owned()].into(),

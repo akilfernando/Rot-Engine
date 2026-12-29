@@ -1,4 +1,7 @@
 //! Committed source transport. Lua reads this snapshot and stages commands.
+mod beat;
+pub(super) use beat::BeatState;
+pub use beat::SoundBeats;
 use rot_scene::audio_mixer::{AudioMixerState, UI_BUS};
 use rot_scene::component_audio::{
     fade_level, AudioCommand, AudioFrame, AudioSource, SourceAction, SourceFade, Variation,
@@ -44,6 +47,14 @@ pub(super) struct SourcePlayback {
     /// A Timeline sound clip's volume, times `volume` while it plays; 1
     /// otherwise. The mixer is given `volume` back when the clip ends.
     gain: f32,
+    /// A start that waits for a beat of the clock.
+    next: Option<beat::Next>,
+    /// A stop or fade out that waits for a beat.
+    end: Option<beat::End>,
+    /// What plays now started on a beat, so it goes with the clock.
+    on_clock: bool,
+    /// Set by a start this pass, to where in the clip it started.
+    began: Option<f64>,
 }
 
 /// A fade as the runtime counts it: the mixer makes the same ramp sample by
@@ -91,6 +102,10 @@ impl SourcePlayback {
             last_clip: None,
             fade: None,
             gain: 1.0,
+            next: None,
+            end: None,
+            on_clock: false,
+            began: None,
         }
     }
 
@@ -129,6 +144,7 @@ impl SourcePlayback {
     /// once and ends it; `set_volume` ends it at the new Volume; `pause`
     /// holds it where it is.
     fn stage(&mut self, id: &str, action: SourceAction, commands: &mut Vec<AudioCommand>) {
+        self.drop_waiting(id, action, commands);
         match action {
             SourceAction::FadeIn {
                 seconds,
@@ -199,7 +215,7 @@ impl SourcePlayback {
                 }
                 // A clip restarts: the mixer resumes a paused voice and
                 // would not move a playing one.
-                if self.transport != Transport::Stopped {
+                if self.is_started() {
                     self.stage(id, SourceAction::Stop, commands);
                 }
                 self.end_fade(id, commands);
@@ -209,6 +225,7 @@ impl SourcePlayback {
                 };
                 self.apply(SourceAction::PlayVariation(start));
                 self.seconds = f64::from(at);
+                self.began = Some(self.seconds);
                 self.gain = gain;
                 let to = self.volume * gain;
                 self.fade = (fade_in > 0.0).then_some(Fade {
@@ -259,7 +276,11 @@ impl SourcePlayback {
         if fade.elapsed + 1e-9 < fade.seconds {
             return;
         }
-        if fade.out {
+        if fade.out && self.next.is_some() {
+            // The mixer holds it silent until the start that waits.
+            self.apply(SourceAction::Stop);
+            self.fade = None;
+        } else if fade.out {
             self.stage(id, SourceAction::Stop, commands);
         } else {
             self.fade = None;
@@ -297,7 +318,12 @@ impl SourcePlayback {
         (self.authored.clip_at(self.playing.clip), f64::from(pitch))
     }
 
+    /// Playing, or waiting for the beat it starts on.
     pub(super) fn is_playing(&self) -> bool {
+        self.sounding() || self.next.is_some()
+    }
+
+    fn sounding(&self) -> bool {
         self.transport == Transport::Playing
     }
 
@@ -319,9 +345,9 @@ impl SourcePlayback {
         self.fade.map(|fade| fade.seconds - fade.elapsed)
     }
 
-    /// Playing or paused: the mixer holds a voice for it.
+    /// Playing, paused or waiting: the mixer holds a voice for it.
     pub(super) fn is_started(&self) -> bool {
-        self.transport != Transport::Stopped
+        self.transport != Transport::Stopped || self.next.is_some()
     }
 
     fn apply(&mut self, action: SourceAction) {
@@ -332,6 +358,8 @@ impl SourcePlayback {
                 }
                 if self.transport != Transport::Paused {
                     self.seconds = 0.0;
+                    self.began = Some(0.0);
+                    self.on_clock = false;
                     self.heard = None;
                     self.playing = match action {
                         SourceAction::PlayVariation(variation) => variation,
@@ -344,7 +372,7 @@ impl SourcePlayback {
                 self.seconds = 0.0;
                 self.transport = Transport::Stopped;
             }
-            SourceAction::Pause if self.is_playing() => {
+            SourceAction::Pause if self.sounding() => {
                 self.transport = Transport::Paused;
             }
             SourceAction::Pause
@@ -354,7 +382,11 @@ impl SourcePlayback {
             | SourceAction::FadeIn { .. }
             | SourceAction::FadeOut { .. }
             | SourceAction::FadeTo { .. }
-            | SourceAction::PlayAt { .. } => {}
+            | SourceAction::PlayAt { .. }
+            | SourceAction::OnBeat(..)
+            | SourceAction::Clock(_)
+            | SourceAction::AtBeat(_)
+            | SourceAction::CancelBeat => {}
             SourceAction::SetDoppler(doppler) => self.doppler = doppler,
             SourceAction::SetOcclusion(occlusion) => self.occlusion = occlusion,
             SourceAction::SetVolume(volume) => self.volume = volume,
@@ -392,17 +424,28 @@ pub(super) struct SourceRuntime {
     pub(super) language: Option<Arc<AssetChoices>>,
     /// Where sources and the listener were, for Doppler. Never saved.
     pub(super) motion: crate::audio_motion::MotionState,
+    /// The scene's beat clock and who sets it.
+    pub(super) beat: BeatState,
+    /// The beat each sound's import settings give it.
+    pub(super) beats: Arc<SoundBeats>,
 }
 
 impl SourceRuntime {
     /// A scene's sources as it starts: those that arrived on kept objects
     /// keep the state they left with, so Play On Start does not pick again
     /// and a fade in progress goes on.
-    pub(super) fn arriving(arrived: Option<&Arc<SourceStates>>) -> Self {
+    pub(super) fn arriving(
+        arrived: Option<(&Arc<SourceStates>, &BeatState)>,
+        beats: &Arc<SoundBeats>,
+    ) -> Self {
         Self {
-            states: arrived.cloned().unwrap_or_default(),
+            states: arrived
+                .map(|(states, _)| Arc::clone(states))
+                .unwrap_or_default(),
             language: None,
             motion: Default::default(),
+            beat: arrived.map(|(_, beat)| beat.clone()).unwrap_or_default(),
+            beats: Arc::clone(beats),
         }
     }
 
@@ -417,11 +460,7 @@ impl SourceRuntime {
             .states
             .iter()
             .filter(|(_, state)| {
-                state.is_started()
-                    && state
-                        .playing_clip()
-                        .0
-                        .is_some_and(|clip| !durations.contains_key(clip))
+                state.is_started() && state.held_clips().any(|clip| !durations.contains_key(clip))
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -459,13 +498,20 @@ impl SourceRuntime {
     ) -> Vec<AudioCommand> {
         let mut commands = Vec::new();
         if frame.is_none() && self.states.is_empty() {
+            self.beat.request_all(staged);
             return commands;
         }
         let states = Arc::make_mut(&mut self.states);
         let emitters = frame.map(|frame| &frame.emitters);
+        let sounds = beat::Sounds {
+            durations,
+            beats: &self.beats,
+            language: self.language.as_deref(),
+        };
+        let clock = &mut self.beat;
         states.retain(|id, playback| {
             let keep = emitters.is_some_and(|emitters| emitters.contains_key(id));
-            if !keep && playback.transport != Transport::Stopped {
+            if !keep && playback.is_started() {
                 commands.push(command(id, SourceAction::Stop));
             }
             keep
@@ -481,16 +527,13 @@ impl SourceRuntime {
                 }
                 playback
             });
-            if state.is_playing() && !(game_paused && mixer.settings.route(&source.bus) != UI_BUS) {
+            if state.sounding() && !(game_paused && mixer.settings.route(&source.bus) != UI_BUS) {
                 state.advance_fade(id, dt, &mut commands);
             }
-            if state.is_playing() {
+            if state.sounding() {
                 if state.heard.is_none() {
                     state.heard = Some(state.playing_clip().0.and_then(|clip| {
-                        let heard = self
-                            .language
-                            .as_ref()?
-                            .pick(clip, |id| durations.contains_key(id));
+                        let heard = sounds.heard(clip);
                         (heard != clip).then(|| heard.to_owned())
                     }));
                 }
@@ -512,6 +555,9 @@ impl SourceRuntime {
                         }
                     }
                 }
+            }
+            if let Some(clock) = &clock.clock {
+                state.reach_beats(id, clock, &mut commands);
             }
             if !Arc::ptr_eq(&state.authored, source) && state.authored != *source {
                 let previous = Arc::clone(&state.authored);
@@ -554,12 +600,26 @@ impl SourceRuntime {
                     }
                 }
             }
+            clock.lead(id, state, &sounds);
         }
         for change in staged {
-            if let Some(state) = states.get_mut(&change.source_id) {
-                state.stage(&change.source_id, change.action, &mut commands);
+            let id = &change.source_id;
+            if let SourceAction::Clock(request) = change.action {
+                clock.request(request, states, &mut commands);
+            } else if let Some(state) = states.get_mut(id) {
+                match (change.action, &mut clock.clock) {
+                    (SourceAction::OnBeat(on, what), Some(clock)) => {
+                        state.stage_on_beat(id, (on, what), clock, &sounds, &mut commands);
+                    }
+                    (SourceAction::OnBeat(_, what), None) => {
+                        state.stage(id, beat::now(what), &mut commands);
+                    }
+                    (action, _) => state.stage(id, action, &mut commands),
+                }
+                clock.lead(id, state, &sounds);
             }
         }
+        clock.settle(states, &sounds, &mut commands);
         commands
     }
 }

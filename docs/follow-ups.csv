@@ -1281,3 +1281,12 @@ Networking,left out,"Poses and Animators travel as JSON, about 60 bytes a pose; 
 Networking,left out,"Near has two answers, sent or not: no lower send rate far away, and no per-prefab limit on how many objects one game gets",P5B-289,package,open
 Networking,left out,"The net-session sample has no Send To object, because tests pin its scenes; the guide says how to add one",P5B-289,small,open
 Networking,flaw,"UDP needs the same local address as the TCP connection: a phone that changes networks loses both and must join again",P5B-289,small,open
+Audio,not verified,"Nobody has listened to the beat clock: hits, a crossfade on a bar, the click track or Tap; tests measure offline renders only",P5B-286,user,open
+Audio,left out,"Visual Script has no beat event and Play Sound no beat option; crossfade and one-shot options have no nodes either",P5B-286,small,open
+Audio,left out,"The Import settings panel for several sounds has no beat rows, and Has a Beat cannot be set for several sounds at once",P5B-286,small,open
+Audio,left out,"MP3 and OGG padding is not trimmed, so such loops drift from the beat at each repeat; the guide says to use WAV or FLAC",P5B-286,small,open
+Audio,left out,"Doppler on the source that sets the beat shifts its pitch but not the clock, and UI-bus music falls out of step in a pause",P5B-286,small,open
+Audio,not verified,"On a real audio device the beat clock ran only muted, in one editor Play; buffer sizes, underruns and drift were not measured there",P5B-286,hardware,open
+Editor shell,flaw,"Preview Sound plays aloud in a driven test window: ROT_EDITOR_MUTE_AUDIO mutes Play only, so the click track was checked offline and not in the editor",P5B-286,small,open
+Audio,flaw,"In a full mixer a sound waiting for its beat holds a voice and can be stolen before it starts, with no message",P5B-286,small,open
+Extensibility,left out,"Scripts that run by themselves on import or around a build: today one runs only when a person chooses it, so the user must agree first",P5B-68,package,open

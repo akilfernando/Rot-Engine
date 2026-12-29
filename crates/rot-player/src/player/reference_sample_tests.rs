@@ -145,6 +145,17 @@ fn baked_scene(example: &Path, scene: &str) -> ComponentScene {
     scene
 }
 
+/// A sample's sounds, read from a copy of its Assets.
+fn sample_sounds(folder: &str) -> rot_app::audio::Sounds {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let temp = tempfile::tempdir().unwrap();
+    let assets = root.join("examples/content").join(folder).join("Assets");
+    copy_dir(&assets, &temp.path().join("Assets"));
+    let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    assets.sound_snapshots()
+}
+
 /// The project's collision and Sorting Layers, as a build carries them.
 fn project_physics(example: &Path) -> Option<rot_scene::physics_settings::PhysicsSettings> {
     project_settings(example)?.physics
@@ -884,6 +895,48 @@ fn harbor_bell_sample_plays_its_cue_once_at_startup() {
         );
     }
     assert_eq!(plays, [0], "one Play when Play starts");
+}
+
+#[test]
+fn music_on_the_beat_sample_drums_on_a_beat_and_changes_the_music_on_a_bar() {
+    use rot_scene::component_audio::{BeatOrder, SourceAction};
+    let mut run = play_with("music-on-the-beat", "beat.scene.json", |app| {
+        app.audio = rot_app::audio::Output::offline(Default::default());
+        app.set_sounds(sample_sounds("music-on-the-beat"));
+    });
+    let mut orders = Vec::new();
+    let mut second_bar = None;
+    let shown = |run: &Run| text(run, "place-text").unwrap();
+    while run.tick() < ticks(12.0) {
+        let input = match run.tick() {
+            tick if tick == ticks(0.8) => press("drum"),
+            tick if tick == ticks(6.0) => press("battle"),
+            _ => ActionFrame::default(),
+        };
+        step_input(&mut run, input);
+        if shown(&run) == "Bar 2, beat 1" {
+            second_bar.get_or_insert(run.tick());
+        }
+        let batch = run.app().audio_batch();
+        for command in batch.map_or(&[][..], |batch| &batch.commands) {
+            if let SourceAction::AtBeat(at) = command.action {
+                orders.push((command.source_id.clone(), at.beat, at.what));
+            }
+        }
+    }
+    // Four beats at 96 a minute take 2.5 s.
+    let second_bar = second_bar.expect("a second bar");
+    assert!(second_bar.abs_diff(ticks(2.5)) <= 2, "{second_bar}");
+    // Beat 3 is at 1.25 s, and bar 4 at 7.5 s.
+    let [drum, calm, battle] = &orders[..] else {
+        panic!("{orders:?}");
+    };
+    assert_eq!((drum.0.as_str(), drum.1), ("drum-source", 2));
+    assert_eq!((calm.0.as_str(), calm.1), ("calm", 12));
+    assert_eq!(calm.2, BeatOrder::FadeOut(1.0));
+    assert_eq!((battle.0.as_str(), battle.1), ("battle", 12));
+    // 4.5 s of battle at 150 a minute: bar 4 and 11 beats.
+    assert_eq!(shown(&run), "Bar 6, beat 4");
 }
 
 #[test]

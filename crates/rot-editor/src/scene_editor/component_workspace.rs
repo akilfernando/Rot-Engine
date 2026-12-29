@@ -235,6 +235,8 @@ mod component_model_shapes;
 pub(super) mod component_project_uses;
 #[path = "component_sound_audition.rs"]
 pub(super) mod component_sound_audition;
+#[path = "component_sound_beat.rs"]
+mod component_sound_beat;
 #[path = "component_texture_settings.rs"]
 pub(super) mod component_texture_settings;
 #[path = "component_timeline_file.rs"]
