@@ -1483,6 +1483,7 @@ fn shared_spot_range_is_relative_saveable_and_atomic() {
                         },
                     },
                     affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                    cookie: None,
                 },
             }];
         }

@@ -2,8 +2,6 @@
 
 A terrain is a `.terrain` file in **Assets** that imports as a mesh. You
 sculpt it, paint it with up to four textures and paint foliage onto it.
-Creating, sculpting and painting the ground require the Linux editor.
-On Windows you can open the sample and use an existing terrain mesh.
 For water, see [Add water](look.md#add-water).
 
 ## Look at the hills
@@ -31,8 +29,8 @@ file stays in **Assets**. The next terrain is `Terrain 2.terrain`.
 
 1. Put a PNG, JPEG or TGA image in **Assets**. Bright pixels are high
    ground and dark pixels are low. Up to 257 by 257 pixels are used.
-2. Open the image's **Asset Actions** and choose **Create Terrain**, or
-   select it and choose **Assets → Create → Terrain from Selected Image**.
+2. Select it and choose **Assets → Create → Terrain from Selected Image**.
+   In the Linux editor its **Asset Actions** have **Create Terrain** too.
    A `.terrain` file appears beside it and imports as a mesh, 64 by 64
    units and 8 high.
 3. Create an object and set its Mesh Renderer **Geometry** to that mesh.
@@ -72,6 +70,59 @@ Undo history. If the `.terrain` file was changed outside the editor after
 a stroke, Undo and Redo leave it alone and say so. A connected AI app
 uses `terrain_sculpt` with a `center` in the terrain's own X and Z, or
 `stamps`, a list of up to 256 centres that make one stroke.
+
+## Cover the ground with hills
+
+1. Select the object that shows the terrain and choose the Scene view's
+   **Tools → Shape Terrain**.
+2. **Noise** is chosen. The Scene view shows the hills at once, and the
+   file is not changed yet. **Height** is how far the highest hills rise,
+   **Hill Size** the distance from one to the next, and another **Seed**
+   gives other hills. **Detail** and **Roughness** set the small hills on
+   the large ones. Tick **Ridges** for sharp crests, or set **Terraces**
+   for level steps.
+3. Choose **Apply**. That writes the `.terrain` file as one **Shape
+   Terrain** step in the Undo history and closes the window.
+
+**Stamp** in the same window presses a grey picture into the ground at
+**Center X** and **Center Z**: a mountain, a crater, a ridge, or any PNG,
+JPEG or TGA in **Assets**. White is high and black leaves the ground. **Join**
+is how it meets the ground: **Add** and **Subtract** raise and dig,
+**Highest** and **Lowest** keep the higher or lower of the two, measured
+from the ground under the stamp's middle. **Falloff** fades the edges.
+
+**Erosion** wears the ground. **Water** cuts valleys and leaves the soil
+below; **Slides** let ground steeper than the **Rest Angle** slip down.
+**Strength** and **Passes** set how much. Ten passes over a full-size
+terrain take a while, and a bar shows how far they are.
+
+Tick **Paint by Slope and Height** to paint the new ground as well, or
+choose **Paint Only** to leave its shape. Each takes one **Layer** for the
+**Ground**, one for **Steep** places and one for **High** ones, and replaces
+all paint the terrain had.
+
+**Cancel**, closing the window, Play and Prefab Mode stop the work and leave
+the file as it was. If another program changes the file, the preview is
+made again from the new ground. Ground stops at the terrain's lowest and
+highest height, and the window says how many samples did. Holes stay holes,
+and the ground under them is shaped too. The same settings and Seed give the
+same ground on every computer.
+
+Roads that follow the ground follow the preview too. Mesh colliders and Nav
+Agents follow on the next Play. Plants stay where they were: erase and
+repaint them. Bake lights and reflections again if the scene has baked ones.
+
+### Shape under the brush
+
+**Tools → Sculpt Terrain** has the same three as brushes, which fade toward
+the ring. **Noise** and **Erode** keep working while you hold the pointer
+still. For **Stamp**, choose the picture, press where its middle goes, and
+drag: the distance is its size and the direction its turn. The next click
+repeats both. Hold **Shift** as you press to dig instead. **Settings** in
+the bar holds the rest, such as Seed, Join and Rest Angle.
+
+A connected AI app uses `terrain_sculpt` with mode `noise`, `stamp` or
+`erode`; see [Sculpt a terrain](ai.md#sculpt-a-terrain).
 
 ## Cut holes
 
@@ -200,6 +251,9 @@ Distance of 60 m and a light wind.
 
 - A terrain holds at most 257 by 257 samples, with no chunks or level of
   detail for larger worlds.
+- Noise, stamps and erosion are written into the heights. There are no
+  layers of edits to change later, only Undo.
+- A stamp picture has 256 grey levels, softened so that they leave no steps.
 - A terrain cannot be resized or resampled after it is made, and its
   settings are not in the Inspector.
 - The edge of a hole follows the grid squares.

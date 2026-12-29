@@ -35,6 +35,7 @@ class DistributionTests(unittest.TestCase):
             put(f"crates/{name}/src/lib.rs", "pub fn run() {}\n")
         put("crates/rot-behavior/templates/follower.lua", "return {}\n")
         put("crates/rot-render/assets/rot-mushroom-128.png", "icon fixture\n")
+        put("crates/rot-render/assets/area-light-table.bin", "table fixture\n")
         put("crates/rot-scene/tests/fixtures/legacy-v1.scene.json", "{}\n")
         put("examples/motion-lab/Cargo.toml", '[package]\nname = "rot-motion-lab"\nversion.workspace = true\n[dependencies]\nrot-app = {path = "../../crates/rot-app"}\n')
         put("examples/motion-lab/src/main.rs", "fn main() {}\n")

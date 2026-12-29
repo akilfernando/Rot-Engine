@@ -271,8 +271,8 @@ fresh when you open another scene.
 
 Click an icon to select its owning object. Hover over it to see the object
 name and component type. **View Presets → Scene Icons** lists each kind
-of icon: **Camera**, **Point Light**, **Spot Light**, **Directional
-Light** and **Audio Source**. Clear a kind to hide its icons, or use
+of icon: **Camera**, **Point Light**, **Spot Light**, **Area
+Light**, **Directional Light** and **Audio Source**. Clear a kind to hide its icons, or use
 **Show All** and **Hide All**. A hidden kind cannot be hovered or clicked.
 The setting applies to the Scene view across projects.
 
@@ -481,7 +481,7 @@ ground it was built from, as with any other moved scenery.
 A connected AI app adds one with `scene_components_edit`, `type:
 "path_mesh"`, beside a `path` and a `mesh_renderer`.
 
-**Component → Flatten Along Path** (Linux) levels the terrain under the
+**Component → Flatten Along Path** levels the terrain under the
 selected road and blends it back over half the road's width, in one Undo
 step. A road that follows the ground gets its own height, evened out; one
 that does not brings the ground up or down to the path. It changes the one

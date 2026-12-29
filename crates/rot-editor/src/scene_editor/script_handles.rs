@@ -135,6 +135,19 @@ impl ComponentWorkspace {
         } else {
             (false, false)
         };
+        // An Area Light's grips come next, as handles do.
+        let (sizing, size_hovered) = if frame.is_none() && editing {
+            let blocked = edit_blocked
+                || handling
+                || handle_hovered
+                || self.surface_edit_pending()
+                || self.ai_transition_pending();
+            self.draw_area_light_tool(ui, interaction, blocked)
+        } else {
+            (false, false)
+        };
+        let handling = handling || sizing;
+        let handle_hovered = handle_hovered || size_hovered;
         let handle_owns = handling || handle_hovered;
         let (colliding, collider_hovered) = if frame.is_none() {
             self.draw_collider_tool(ui, interaction, edit_blocked || handle_owns)

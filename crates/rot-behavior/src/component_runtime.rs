@@ -910,6 +910,8 @@ mod component_ui;
 
 #[path = "component_animation_events.rs"]
 mod component_animation_events;
+#[path = "component_beat.rs"]
+mod component_beat;
 #[path = "component_breaks.rs"]
 mod component_breaks;
 #[path = "component_commands.rs"]
@@ -956,8 +958,7 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
         ov.intensity.is_some()
             || ov.color.is_some()
             || ov.enabled.is_some()
-            || ov.range.is_some()
-            || ov.spot_angle.is_some()
+            || ov.shapes()
             || ov.affects_layers.is_some()
     });
     overrides.meshes.retain(|id, ov| {
@@ -1064,6 +1065,16 @@ fn build_trial_overrides(
                 if let Some(layers) = ov.affects_layers {
                     entry.affects_layers = Some(layers);
                     visual_changed = true;
+                }
+                for (set, slot) in [
+                    (ov.width, &mut entry.width),
+                    (ov.height, &mut entry.height),
+                    (ov.radius, &mut entry.radius),
+                ] {
+                    if set.is_some() {
+                        *slot = set;
+                        visual_changed = true;
+                    }
                 }
             }
         }
@@ -3142,6 +3153,7 @@ impl Engine {
                     .snapshot(runtime.scene_flow.time(), self.limits.fixed_dt),
                 queries: &queries,
                 audio_sources: Arc::clone(&runtime.source_audio.states),
+                beat_clock: runtime.source_audio.beat.clock,
                 playing_particles: world.particles.playing(),
                 ribbon_states: world.particles.ribbon_states(),
                 sprite_states: world.sprites.states(),
@@ -3992,6 +4004,10 @@ impl Engine {
                             .arrival
                             .as_ref()
                             .map_or_else(Arc::default, |arrival| Arc::clone(&arrival.audio)),
+                        beat_clock: scene_flow
+                            .arrival
+                            .as_ref()
+                            .and_then(|arrival| arrival.beat.clock),
                         playing_particles: particles.playing(),
                         ribbon_states: particles.ribbon_states(),
                         sprite_states: sprites.states(),
@@ -4270,7 +4286,11 @@ impl Engine {
             .and_then(|writes| writes.cameras.switch.as_ref());
         let camera_presentation = CameraPresentation::stage(&draw_frame, camera_switch, false);
         let source_audio = super::source_audio::SourceRuntime::arriving(
-            scene_flow.arrival.as_ref().map(|arrival| &arrival.audio),
+            scene_flow
+                .arrival
+                .as_ref()
+                .map(|arrival| (&arrival.audio, &arrival.beat)),
+            &self.sound_beats,
         );
         let staged_globals = globals
             .stage()
@@ -4647,6 +4667,15 @@ impl Engine {
         let previous_chase = runtime.draw_frame.chase_camera_samples().cloned();
         let chase_dt = if simulate { unscaled_dt } else { 0.0 };
         let elapsed = if advance { dt } else { 0.0 };
+        // The beat clock goes with the mixer: by unscaled time, held while
+        // sound is paused. Staged, so a tick that fails leaves it.
+        let mut beat = runtime.source_audio.beat.clone();
+        let beats = if simulate && !runtime.scene_flow.mixer().paused && !runtime.ui_session.paused
+        {
+            beat.tick(unscaled_dt)
+        } else {
+            Vec::new()
+        };
         let time = runtime.scene_flow.time() + elapsed;
         if !time.is_finite() {
             return Err(diag(
@@ -4776,6 +4805,7 @@ impl Engine {
                 Some(world_mut.sound_walls(physics.as_deref())),
             );
             drop(physics);
+            runtime.source_audio.beat = beat;
             runtime.audio_batch = None;
             runtime.query_observations.clear();
             runtime.tick = next;
@@ -4937,6 +4967,7 @@ impl Engine {
                 Some(world_mut.sound_walls(physics.as_deref())),
             );
             drop(physics);
+            runtime.source_audio.beat = beat;
             runtime.tick = next;
             runtime.scene_flow.advance(dt);
             runtime.scene_flow.end_load_tick();
@@ -5337,6 +5368,7 @@ impl Engine {
                         .as_ref()
                         .expect("component callbacks can run queries"),
                     audio_sources: Arc::clone(&runtime.source_audio.states),
+                    beat_clock: beat.clock,
                     playing_particles: world.particles.playing(),
                     ribbon_states: world.particles.ribbon_states(),
                     sprite_states: world.sprites.states(),
@@ -5452,6 +5484,22 @@ impl Engine {
                     callback,
                     next,
                     &mut staged_transforms,
+                )?;
+            }
+        }
+        // The beats this tick reached, in order.
+        for beat in beats {
+            if let (Some(modules), Some(callback)) = (modules.as_deref_mut(), callback.as_ref()) {
+                had_device_writes |= component_beat::tell_scripts(
+                    self,
+                    world,
+                    &runtime.authoring,
+                    modules,
+                    callback,
+                    next,
+                    &mut staged_transforms,
+                    Module::handles_beat,
+                    |module, pose| module.invoke_beat(self, pose, beat, next),
                 )?;
             }
         }
@@ -7000,6 +7048,7 @@ impl Engine {
         runtime
             .scene_flow
             .advance_bus_fades(if simulate { unscaled_dt } else { 0.0 }, audio_paused);
+        runtime.source_audio.beat = beat;
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
             &self.sound_durations,
@@ -7831,6 +7880,7 @@ mod tests {
                 intensity: 0.25,
                 kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         }
     }
@@ -9288,6 +9338,7 @@ mod tests {
                             shadow: Default::default(),
                         },
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                        cookie: None,
                     },
                 },
                 ComponentInstance {
@@ -9535,6 +9586,7 @@ mod tests {
                             shadow: Default::default(),
                         },
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                        cookie: None,
                     },
                 },
                 ComponentInstance {
@@ -9548,6 +9600,7 @@ mod tests {
                             shadow: Default::default(),
                         },
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                        cookie: None,
                     },
                 },
                 ComponentInstance {

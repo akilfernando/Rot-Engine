@@ -5,6 +5,7 @@
 //! reads it at the start of each block and ramps from the level it has
 //! reached. The latest command wins. Nothing here allocates on the audio
 //! thread, and a ramp costs the same for every sample.
+use super::beat::{ending_ramp, CueReader, Ending};
 use super::mixer::db;
 use kira::{
     effect::{Effect, EffectBuilder},
@@ -152,6 +153,25 @@ impl Ramp {
         self.length = ((f64::from(millis) / 1000.0 / dt).round() as u32).max(1);
     }
 
+    /// Move to `to` over `length` samples from here on.
+    fn begin(&mut self, to: f32, length: usize, curve: Curve) {
+        self.from = self.level;
+        self.to = to;
+        self.curve = curve;
+        self.done = 0;
+        self.length = (length as u32).max(1);
+    }
+
+    /// Take a plain change at once, for a sound that has not begun. A fade
+    /// keeps its length for when it does.
+    fn settle(&mut self, control: &LevelControl, dt: f64) {
+        self.poll(control, dt);
+        if f64::from(self.length) * dt <= f64::from(DECLICK_SECONDS) * 1.5 {
+            self.done = self.length;
+            self.level = self.to;
+        }
+    }
+
     pub(super) fn idle(&self) -> bool {
         self.done >= self.length
     }
@@ -195,6 +215,12 @@ pub(super) struct GainSound {
     /// Whether this path reports the level it reaches.
     pub(super) publish: bool,
     steady: (f32, f32, f32),
+    /// What it does on the beats of the clock.
+    cue: CueReader,
+    /// Seconds a frame, once the first block has told it.
+    dt: f64,
+    /// Stopping on a beat: later levels do not bring it back.
+    stopping: bool,
 }
 
 impl GainSound {
@@ -204,6 +230,7 @@ impl GainSound {
         factor_control: Arc<LevelControl>,
         pan: Panning,
         publish: bool,
+        cue: CueReader,
     ) -> Self {
         let level = Ramp::join(&level_control);
         let factor = Ramp::join(&factor_control);
@@ -216,6 +243,9 @@ impl GainSound {
             pan,
             publish,
             steady: (f32::NAN, f32::NAN, 0.0),
+            cue,
+            dt: 1.0 / 48_000.0,
+            stopping: false,
         }
     }
 
@@ -226,18 +256,18 @@ impl GainSound {
         }
         self.steady.2
     }
-}
 
-impl Sound for GainSound {
-    fn on_start_processing(&mut self) {
-        self.inner.on_start_processing();
-    }
-
-    fn process(&mut self, out: &mut [Frame], dt: f64, info: &Info) {
-        self.inner.process(out, dt, info);
-        self.level.poll(&self.level_control, dt);
+    /// Sound for `out`, its rate scaled by `rate`.
+    fn sound(&mut self, out: &mut [Frame], dt: f64, rate: f64, info: &Info) {
+        if out.is_empty() {
+            return;
+        }
+        self.inner.process(out, dt * rate, info);
+        if !self.stopping {
+            self.level.poll(&self.level_control, dt);
+        }
         self.factor.poll(&self.factor_control, dt);
-        let hold = self.level_control.hold.load(Ordering::Acquire);
+        let hold = self.level_control.hold.load(Ordering::Acquire) && !self.stopping;
         if (self.level.idle() || hold) && self.factor.idle() {
             let gain = self.steady_gain();
             if gain != 1.0 || self.pan != Panning::CENTER {
@@ -256,6 +286,63 @@ impl Sound for GainSound {
                 *frame = (*frame * gain).panned(self.pan);
             }
         }
+        if self.cue.freezing(dt) {
+            self.cue.shade(out, dt);
+        }
+    }
+
+    /// Silence, with commands taken and nothing moved on.
+    fn rest(&mut self, out: &mut [Frame], dt: f64, info: &Info) {
+        if out.is_empty() {
+            return;
+        }
+        // No time passes, so the sound stays where it is.
+        self.inner.process(&mut [Frame::ZERO], 0.0, info);
+        self.level.settle(&self.level_control, dt);
+        self.factor.settle(&self.factor_control, dt);
+        out.fill(Frame::ZERO);
+    }
+
+    fn run(&mut self, out: &mut [Frame], dt: f64, rate: f64, info: &Info) {
+        let run = self.cue.run(out.len());
+        let (sounds, still) = out.split_at_mut(run);
+        self.sound(sounds, dt, rate, info);
+        if !still.is_empty() {
+            self.inner.process(&mut [Frame::ZERO], 0.0, info);
+            still.fill(Frame::ZERO);
+        }
+    }
+
+    fn end(&mut self, ending: Ending, dt: f64) {
+        let (seconds, curve) = ending_ramp(ending);
+        self.stopping |= ending == Ending::Stop;
+        let length = (f64::from(seconds) / dt).round() as usize;
+        self.level.begin(0.0, length, curve);
+    }
+}
+
+impl Sound for GainSound {
+    fn on_start_processing(&mut self) {
+        self.inner.on_start_processing();
+        self.cue.poll(self.dt);
+    }
+
+    fn process(&mut self, out: &mut [Frame], dt: f64, info: &Info) {
+        self.dt = dt;
+        let plan = self.cue.plan(out.len(), dt);
+        let (silent, rest) = out.split_at_mut(plan.silent);
+        self.rest(silent, dt, info);
+        if let Some((frame, ending)) = plan.end {
+            let (before, after) = rest.split_at_mut(frame - plan.silent);
+            self.run(before, dt, plan.rate, info);
+            self.end(ending, dt);
+            self.run(after, dt, plan.rate, info);
+        } else {
+            self.run(rest, dt, plan.rate, info);
+        }
+        if self.stopping && (self.level.idle() || self.cue.frozen()) {
+            self.cue.end();
+        }
         if self.publish {
             self.level_control
                 .reached
@@ -264,7 +351,7 @@ impl Sound for GainSound {
     }
 
     fn finished(&self) -> bool {
-        self.inner.finished()
+        self.inner.finished() || self.cue.ended()
     }
 }
 

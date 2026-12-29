@@ -367,7 +367,7 @@ pub(super) fn scene_packet(
     start: Instant,
 ) -> SceneCallback {
     let scene = draw.scene;
-    let (mut lighting, shadow, _) = pack_view_lighting(draw);
+    let (mut lighting, shadow, _) = pack_view_lighting(draw, textures);
     let camera = projection * view;
     let view_post = crate::post_volumes::for_view(&draw, view);
     let post = view_post.as_ref().or(draw.post_process);

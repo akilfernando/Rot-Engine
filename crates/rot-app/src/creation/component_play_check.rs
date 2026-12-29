@@ -297,8 +297,8 @@ fn run_verified(
         let scene = manifest.load_runtime_scene(root)?;
         let meshes = Arc::new(manifest.load_meshes(root)?);
         let clips = manifest.load_clips(root, &Default::default())?.clips();
-        let sound_durations = crate::audio::sound_durations(&manifest.load_sounds(root)?);
-        Ok((scene, clips, meshes, sound_durations))
+        let sounds = manifest.load_sounds(root)?;
+        Ok((scene, clips, meshes, sounds))
     })();
 
     for (path, bytes, limit) in [
@@ -313,7 +313,7 @@ fn run_verified(
     stamp.verify_manifest(&current)?;
     stamp.verify_content(root, &manifest, &cancel)?;
 
-    let (scene, clips, meshes, sound_durations) = loaded.map_err(|error| {
+    let (scene, clips, meshes, sounds) = loaded.map_err(|error| {
         invalid(format!(
             "Could not load packaged Play Check content: {error}."
         ))
@@ -336,7 +336,8 @@ fn run_verified(
         &clips,
         ComponentResources {
             meshes,
-            sound_durations,
+            sound_durations: crate::audio::sound_durations(&sounds),
+            sound_beats: crate::audio::sound_beats(&sounds),
             physics: Arc::new(manifest.physics),
             game_variables: manifest.game_variables.into(),
             shader_values: manifest.shader_values.into(),

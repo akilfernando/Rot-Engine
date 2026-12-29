@@ -32,6 +32,7 @@ mod reflection_tools;
 mod runtime_tools;
 mod shader_value_tools;
 mod sorting_layer_tools;
+mod terrain_shape_tools;
 mod timeline_file_tools;
 mod timeline_tools;
 mod tool_catalog;
@@ -1162,6 +1163,15 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             )
             && choice("sound_compression", &["preserve_source", "flac"])
             && choice("sound_quality", &["economy", "balanced", "high"])
+            && args.get("sound_tempo").is_none_or(|tempo| {
+                tempo.is_null() || tempo.as_f64().is_some_and(|v| (20.0..=400.0).contains(&v))
+            })
+            && args
+                .get("sound_beats_in_bar")
+                .is_none_or(|beats| beats.as_u64().is_some_and(|v| (1..=16).contains(&v)))
+            && args
+                .get("sound_first_beat")
+                .is_none_or(|first| first.as_f64().is_some_and(|v| (0.0..=60.0).contains(&v)))
             && exact_keys(
                 args,
                 &[
@@ -1179,6 +1189,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     "sound_load_type",
                     "sound_compression",
                     "sound_quality",
+                    "sound_tempo",
+                    "sound_beats_in_bar",
+                    "sound_first_beat",
                     "labels",
                     "add_labels",
                     "remove_labels",
@@ -1263,8 +1276,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                         .all(|value| value.as_f64().is_some_and(|n| n.abs() <= 10_000.0))
             })
         };
+        let whole = terrain_shape_tools::whole_terrain(args);
         let mode = args.get("mode").and_then(Value::as_str);
-        let blend = matches!(mode, Some("smooth" | "flatten" | "paint"));
+        let blend = matches!(mode, Some("smooth" | "flatten" | "paint" | "erode"));
         return exact_keys(
             args,
             &[
@@ -1273,13 +1287,16 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 "expected_asset_revision",
                 "asset_id",
                 "mode",
-                "radius",
-                "strength",
             ],
-            &["center", "stamps", "height", "layer"],
-        ) && args["expected_session_token"]
-            .as_str()
-            .is_some_and(|value| !value.is_empty() && value.len() <= 256)
+            &[
+                ["center", "stamps", "radius", "strength", "height", "layer"].as_slice(),
+                &terrain_shape_tools::KEYS,
+            ]
+            .concat(),
+        ) && terrain_shape_tools::valid(args)
+            && args["expected_session_token"]
+                .as_str()
+                .is_some_and(|value| !value.is_empty() && value.len() <= 256)
             && canonical_u64(&args["expected_revision"])
             && canonical_u64(&args["expected_asset_revision"])
             && args["asset_id"]
@@ -1287,7 +1304,18 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 .is_some_and(|id| !id.is_empty() && id.len() <= 128)
             && matches!(
                 mode,
-                Some("raise" | "lower" | "smooth" | "flatten" | "paint" | "hole" | "fill_hole")
+                Some(
+                    "raise"
+                        | "lower"
+                        | "smooth"
+                        | "flatten"
+                        | "paint"
+                        | "hole"
+                        | "fill_hole"
+                        | "noise"
+                        | "stamp"
+                        | "erode"
+                )
             )
             && args.get("layer").is_none_or(|layer| {
                 mode == Some("paint") && layer.as_u64().is_some_and(|layer| layer <= 3)
@@ -1297,12 +1325,15 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 (None, Some(stamps)) => stamps.as_array().is_some_and(|stamps| {
                     (1..=256).contains(&stamps.len()) && stamps.iter().all(point)
                 }),
-                _ => false,
+                _ => whole,
             }
-            && number("radius", 0.01, 10_000.0)
-            && args["strength"]
-                .as_f64()
-                .is_some_and(|n| n > 0.0 && n <= if blend { 1.0 } else { 10_000.0 })
+            && (whole || number("radius", 0.01, 10_000.0))
+            && match args.get("strength") {
+                Some(strength) => strength
+                    .as_f64()
+                    .is_some_and(|n| n > 0.0 && n <= if blend { 1.0 } else { 10_000.0 }),
+                None => whole && mode == Some("paint"),
+            }
             && match args.get("height") {
                 Some(_) => number("height", 0.0, 10_000.0),
                 None => mode != Some("flatten"),
@@ -1627,8 +1658,8 @@ fn tools() -> Value {
         ("scene_prefab", "Open, save or close Prefab Mode. Create, place, change, apply, revert or unpack a prefab from the scene, or make a Prefab Variant."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
         ("terrain_create", "Make a .terrain height file and import it as a mesh. With image, the file goes beside that project image and bright pixels are high ground; without one it is a flat Assets/Terrain.terrain (then Terrain 2, ...) of 129 by 129 samples, its ground a quarter of the way up so lower has room. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
-        ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. mode hole cuts the whole grid squares under the brush out of the ground, so bodies, rays and agents pass through; fill_hole puts them back; neither uses strength, which must still be above 0. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke. The .terrain file is rewritten and reimported, so every object showing the mesh follows. Each call is one step in the shared Undo history, named Sculpt Terrain or Paint Terrain; scene_undo puts the file back and refuses if it changed on disk since. Returns asset_id, source, asset_revision and the new revision."),
-        ("asset_texture_settings", "Set a texture's own import settings, read back by asset_inspect: max_size (32 to 8192, a power of two; 8192 means no limit) drops whole mip levels until the longest edge fits; compression automatic (a build block-compresses by role) or none (a build ships the source; for pixel art and gradients); filter smooth or pixel; edges repeat or clamp. Omitted keys keep their values. Materials, sprites, UI images and particles that keep their default filter and edges follow the texture; a material's own Nearest or Clamp still wins. Only the texture is re-imported. One step in the shared Undo history. asset_inspect reports the result as build_format and build_gpu_bytes. Give asset_ids instead of asset_id to change up to 200 assets in one Undo step: every file is written or none is. On sounds, sound_load_type, sound_compression and sound_quality work as in asset_refresh. labels replaces the labels of any kind of asset ([] removes them); add_labels and remove_labels change single ones. An asset has at most 8 labels of 32 bytes, compared without case; asset_inspect lists them. With asset_ids, sound settings or labels the reply is changed (the number of assets) and asset_revision."),
+        ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. mode hole cuts the whole grid squares under the brush out of the ground, so bodies, rays and agents pass through; fill_hole puts them back; neither uses strength, which must still be above 0. mode noise lays hills up to strength units high, mode stamp presses a grey picture into the ground, and mode erode wears the ground with water and slides. Leave center, stamps and radius out to shape the whole terrain with noise or erode, or to paint it by slope and height with paint_rules. The same settings and seed give the same ground. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke. The .terrain file is rewritten and reimported, so every object showing the mesh follows. Each call is one step in the shared Undo history, named Sculpt Terrain, Paint Terrain or Shape Terrain; scene_undo puts the file back and refuses if it changed on disk since. Returns asset_id, source, asset_revision and the new revision."),
+        ("asset_texture_settings", "Set a texture's own import settings, read back by asset_inspect: max_size (32 to 8192, a power of two; 8192 means no limit) drops whole mip levels until the longest edge fits; compression automatic (a build block-compresses by role) or none (a build ships the source; for pixel art and gradients); filter smooth or pixel; edges repeat or clamp. Omitted keys keep their values. Materials, sprites, UI images and particles that keep their default filter and edges follow the texture; a material's own Nearest or Clamp still wins. Only the texture is re-imported. One step in the shared Undo history. asset_inspect reports the result as build_format and build_gpu_bytes. Give asset_ids instead of asset_id to change up to 200 assets in one Undo step: every file is written or none is. On sounds, sound_load_type, sound_compression and sound_quality work as in asset_refresh. sound_tempo gives a sound its beats a minute for the beat clock (null: none), sound_beats_in_bar the beats in a bar (4 at first) and sound_first_beat the seconds into it of its first beat. labels replaces the labels of any kind of asset ([] removes them); add_labels and remove_labels change single ones. An asset has at most 8 labels of 32 bytes, compared without case; asset_inspect lists them. With asset_ids, sound settings or labels the reply is changed (the number of assets) and asset_revision."),
         ("asset_import_scale", "Set an OBJ's or a GLB, glTF or FBX model's Import Scale, 0.0001 to 10000 (1 is the default). Positions, node offsets, bind poses and animated translations are multiplied by it, so a skinned clip keeps its shape. Refused while the open scene uses the model's meshes. The scale is written to the sidecar and the watcher re-imports the asset. One step in the shared Undo history. For a model, lods lists up to three descending triangle ratios (0.5 keeps half) for generated LOD meshes; [] removes them. asset_inspect lists each mesh's lod_mesh_ids; put them in a Mesh Renderer's lod_levels. retarget_from, on its own, lists up to 8 model IDs whose clips this model gets copies of, retargeted to its humanoid bones and named like \"Run (Runner)\"; [] removes them. humanoid, on its own, maps bones to nodes: {left_hand: node path or unique name, left_index_proximal: \"\" for no node, neck: null for automatic}; {} only reads; null resets every bone to automatic. It returns the whole map, the edited bones and the required bones missing. asset_inspect shows each model's humanoid_missing bones, retarget_from, retarget_problems and each copy's from."),
         ("asset_find_uses", "Find exact asset IDs and paths in the open scene, saved sibling scenes, prefabs, materials and project settings. The open_scene count includes unsaved edits and excludes its saved copy from files. For prefabs, instances list object_id, name, path and any inside_prefab. Check partial and unreadable before interpreting zero matches. Missing, changed or invalid files and bounded searches (4096 files, 256 MiB) can leave gaps."),
         ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb (amount, size, damping), echo (amount, time_ms, feedback_db), EQ, compressor or duck (an object of fields, or null for none; a new duck needs listen_to, the bus to duck under), in shared Undo. Or capture, apply, rename or remove a named snapshot of every bus's volume. Fields left out are kept. Master takes only an EQ and a compressor. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
@@ -1744,17 +1775,18 @@ fn tools() -> Value {
         if name == "terrain_sculpt" {
             properties.insert("expected_asset_revision".into(), decimal.clone());
             properties.insert("asset_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"The mesh asset terrain_create returned."}));
-            properties.insert("mode".into(), json!({"enum":["raise","lower","smooth","flatten","paint","hole","fill_hole"]}));
+            properties.insert("mode".into(), json!({"enum":["raise","lower","smooth","flatten","paint","hole","fill_hole","noise","stamp","erode"]}));
+            terrain_shape_tools::add_schema(&mut properties);
             properties.insert("layer".into(), json!({"type":"integer","minimum":0,"maximum":3,"description":"For paint: 0 is the material's Base Color map, 1 to 3 its terrain_layers. Default 0."}));
             let point = json!({"type":"array","items":{"type":"number","minimum":-10000,"maximum":10000},"minItems":2,"maxItems":2});
             let mut center = point.clone();
             center["description"] = json!("[x, z] in the terrain's own space; [0, 0] is its middle. Give center or stamps.");
             properties.insert("center".into(), center);
             properties.insert("stamps".into(), json!({"type":"array","items":point,"minItems":1,"maxItems":256,"description":"A stroke: [x, z] centres stamped in order with the same brush, written once and undone as one Undo Stamp. Replaces center."}));
-            properties.insert("radius".into(), json!({"type":"number","minimum":0.01,"maximum":10000,"description":"Units. Must reach at least one height sample."}));
-            properties.insert("strength".into(), json!({"type":"number","exclusiveMinimum":0,"maximum":10000,"description":"Units of height at the centre for raise and lower; 0 to 1 for smooth, flatten and paint."}));
+            properties.insert("radius".into(), json!({"type":"number","minimum":0.01,"maximum":10000,"description":"Units. Must reach at least one height sample. Needed with center or stamps."}));
+            properties.insert("strength".into(), json!({"type":"number","exclusiveMinimum":0,"maximum":10000,"description":"Units of height for raise, lower, noise and stamp; 0 to 1 for smooth, flatten, paint and erode. Leave out only for paint by paint_rules."}));
             properties.insert("height".into(), json!({"type":"number","minimum":0,"maximum":10000,"description":"The height flatten moves toward. Required for flatten."}));
-            required.extend(["expected_asset_revision", "asset_id", "mode", "radius", "strength"]);
+            required.extend(["expected_asset_revision", "asset_id", "mode"]);
         }
         if matches!(name, "asset_texture_settings" | "asset_import_scale" | "asset_find_uses") {
             properties.insert("asset_id".into(), json!({"type":"string","minLength":1,"maxLength":128}));
@@ -1769,6 +1801,9 @@ fn tools() -> Value {
             properties.insert("sound_load_type".into(), json!({"enum":["automatic","decompress_on_load","streaming"]}));
             properties.insert("sound_compression".into(), json!({"enum":["preserve_source","flac"]}));
             properties.insert("sound_quality".into(), json!({"enum":["economy","balanced","high"]}));
+            properties.insert("sound_tempo".into(), json!({"type":["number","null"],"minimum":20,"maximum":400}));
+            properties.insert("sound_beats_in_bar".into(), json!({"type":"integer","minimum":1,"maximum":16}));
+            properties.insert("sound_first_beat".into(), json!({"type":"number","minimum":0,"maximum":60}));
             properties.insert("expected_asset_revision".into(), decimal.clone());
             properties.insert("max_size".into(), json!({"enum":[32,64,128,256,512,1024,2048,4096,8192]}));
             properties.insert("compression".into(), json!({"enum":["automatic","none"]}));
@@ -3339,6 +3374,8 @@ mod tests {
             json!({"expected_asset_revision": "2", "asset_ids": ["a"], "labels": []}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "add_labels": ["b"], "remove_labels": ["c"]}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "sound_compression": "flac", "sound_quality": "high", "sound_load_type": "streaming"}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "sound_tempo": 93.5, "sound_beats_in_bar": 3, "sound_first_beat": 0.25}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "sound_tempo": null}),
         ] {
             assert!(
                 valid_arguments("asset_texture_settings", &with(good.clone())),
@@ -3361,6 +3398,9 @@ mod tests {
             json!({"expected_asset_revision": "2", "asset_id": "a", "labels": [" "]}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "labels": [], "add_labels": ["b"]}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "sound_quality": "best"}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "sound_tempo": 5}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "sound_beats_in_bar": 0}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "sound_first_beat": -1}),
         ] {
             assert!(
                 !valid_arguments("asset_texture_settings", &with(bad.clone())),
@@ -3450,9 +3490,7 @@ mod tests {
                 "expected_revision",
                 "expected_asset_revision",
                 "asset_id",
-                "mode",
-                "radius",
-                "strength"
+                "mode"
             ])
         );
         assert_eq!(schema["additionalProperties"], false);

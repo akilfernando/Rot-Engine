@@ -1,4 +1,6 @@
 //! Viewport editing for one exact authored Collider.
+#[path = "component_area_light.rs"]
+pub(in crate::scene_editor) mod area_light;
 #[path = "component_foliage.rs"]
 pub(super) mod foliage;
 #[path = "collider_outlines.rs"]
@@ -11,7 +13,7 @@ pub(super) mod scene_measure;
 pub(super) mod script_gizmos_paint;
 #[path = "script_handles.rs"]
 pub(super) mod script_handles;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "terrain_sculpt.rs"]
 pub(super) mod terrain_sculpt;
 #[path = "tilemap_paint.rs"]

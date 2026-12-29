@@ -90,6 +90,7 @@ pub(super) fn palette_label(action: Action) -> String {
         | CreateLight
         | CreateDirectionalLight
         | CreateSpotLight
+        | CreateAreaLight
         | Front
         | Back
         | Left

@@ -265,12 +265,14 @@ pub(super) enum Action {
     SnapSelectionToSurface,
     SnapVertexToVertex,
     SculptTerrain,
+    ShapeTerrain,
     CreateFoliage,
     PaintFoliage,
     PaintTiles,
     EraseTiles,
     CreateDirectionalLight,
     CreateSpotLight,
+    CreateAreaLight,
     GameCamera,
     SetGameCameraFromView,
     GameUi,
@@ -358,7 +360,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 158 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 160 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -445,12 +447,14 @@ impl Action {
         Self::SnapSelectionToSurface,
         Self::SnapVertexToVertex,
         Self::SculptTerrain,
+        Self::ShapeTerrain,
         Self::CreateFoliage,
         Self::PaintFoliage,
         Self::PaintTiles,
         Self::EraseTiles,
         Self::CreateDirectionalLight,
         Self::CreateSpotLight,
+        Self::CreateAreaLight,
         Self::GameCamera,
         Self::SetGameCameraFromView,
         Self::GameUi,
@@ -613,12 +617,14 @@ impl Action {
             Self::SnapSelectionToSurface => Text::SnapSelectionToSurface.plain(),
             Self::SnapVertexToVertex => Text::SnapVertexToVertex.plain(),
             Self::SculptTerrain => Text::TerrainSculpt.plain(),
+            Self::ShapeTerrain => Text::LabelShapeTerrain.plain(),
             Self::CreateFoliage => Text::FoliageCreate.plain(),
             Self::PaintFoliage => Text::FoliagePaint.plain(),
             Self::PaintTiles => Text::TilemapPaint.plain(),
             Self::EraseTiles => Text::TilemapErase.plain(),
             Self::CreateDirectionalLight => Text::LabelCreateDirectionalLight.plain(),
             Self::CreateSpotLight => Text::LabelCreateSpotLight.plain(),
+            Self::CreateAreaLight => Text::LabelCreateAreaLight.plain(),
             Self::GameCamera => Text::LabelGameCamera.plain(),
             Self::SetGameCameraFromView => Text::SetGameCameraFromView.plain(),
             Self::GameUi => Text::LabelGameUi.plain(),
@@ -781,12 +787,14 @@ impl Action {
             Self::SnapSelectionToSurface => "Snap selection to surface",
             Self::SnapVertexToVertex => "Snap vertex to vertex",
             Self::SculptTerrain => "Sculpt the selected terrain with a brush",
+            Self::ShapeTerrain => "Cover the selected terrain with hills, a stamp or erosion",
             Self::CreateFoliage => "Create a foliage group under the selected terrain",
             Self::PaintFoliage => "Toggle the foliage brush for the selected group",
             Self::PaintTiles => "Toggle the tile brush for the selected tilemap",
             Self::EraseTiles => "Toggle the tile eraser for the selected tilemap",
             Self::CreateDirectionalLight => "Create directional light",
             Self::CreateSpotLight => "Create spot light",
+            Self::CreateAreaLight => "Create area light",
             Self::GameCamera => "Game camera",
             Self::SetGameCameraFromView => "Set Game Camera from View",
             Self::GameUi => "Game UI",
@@ -997,12 +1005,14 @@ pub(super) enum SceneIcon {
     SpotLight,
     DirectionalLight,
     AudioSource,
+    AreaLight,
 }
 impl SceneIcon {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Camera,
         Self::PointLight,
         Self::SpotLight,
+        Self::AreaLight,
         Self::DirectionalLight,
         Self::AudioSource,
     ];
@@ -1012,6 +1022,7 @@ impl SceneIcon {
             Self::Camera => "camera",
             Self::PointLight => "point_light",
             Self::SpotLight => "spot_light",
+            Self::AreaLight => "area_light",
             Self::DirectionalLight => "directional_light",
             Self::AudioSource => "audio_source",
         }
@@ -1021,6 +1032,7 @@ impl SceneIcon {
             Self::Camera => Text::ComponentCamera,
             Self::PointLight => Text::LabelCreateLight,
             Self::SpotLight => Text::LabelCreateSpotLight,
+            Self::AreaLight => Text::LabelCreateAreaLight,
             Self::DirectionalLight => Text::LabelCreateDirectionalLight,
             Self::AudioSource => Text::AudioSource,
         }
@@ -1039,7 +1051,7 @@ impl Default for SceneIcons {
     }
 }
 impl SceneIcons {
-    pub const ALL: Self = Self(0b1_1111);
+    pub const ALL: Self = Self(0b11_1111);
     pub const NONE: Self = Self(0);
     pub fn shows(self, kind: SceneIcon) -> bool {
         self.0 & kind.bit() != 0
@@ -1246,6 +1258,7 @@ impl Default for Preferences {
                         Action::CreatePieces,
                         Action::FlattenAlongPath,
                         Action::SculptTerrain,
+                        Action::ShapeTerrain,
                         Action::CreateFoliage,
                         Action::PaintFoliage,
                         Action::PaintTiles,
@@ -1286,6 +1299,7 @@ impl Default for Preferences {
                         Action::CreateUiDropdown,
                         Action::CreateDirectionalLight,
                         Action::CreateSpotLight,
+                        Action::CreateAreaLight,
                         Action::GameCamera,
                         Action::SetGameCameraFromView,
                         Action::GameUi,

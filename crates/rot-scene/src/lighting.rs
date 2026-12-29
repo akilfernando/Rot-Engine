@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use glam::{DMat3, DMat4, DQuat, DVec3, EulerRot};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{validate_id, validate_name, SceneError, Transform};
@@ -102,12 +103,14 @@ impl Lighting {
             light.validate()?;
             match light.kind {
                 LightKind::Directional { .. } => directional_count += 1,
-                LightKind::Point { .. } | LightKind::Spot { .. } => point_count += 1,
+                LightKind::Point { .. } | LightKind::Spot { .. } | LightKind::Area { .. } => {
+                    point_count += 1
+                }
             }
         }
         if directional_count > MAX_DIRECTIONAL_LIGHTS || point_count > max_local {
             return Err(SceneError::Invalid(format!(
-                "lighting permits at most {MAX_DIRECTIONAL_LIGHTS} directional and {max_local} local lights (Point or Spot, including disabled lights)"
+                "lighting permits at most {MAX_DIRECTIONAL_LIGHTS} directional and {max_local} local lights (Point, Spot or Area, including disabled lights)"
             )));
         }
         Ok(())
@@ -164,6 +167,9 @@ pub struct Light {
         skip_serializing_if = "is_affects_all_layers"
     )]
     pub affects_layers: u32,
+    /// The picture a Spot or Directional light shines through.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cookie: Option<LightCookie>,
 }
 
 impl Light {
@@ -184,6 +190,7 @@ impl Light {
                 shadow: SunShadow::default(),
             },
             affects_layers: AFFECTS_ALL_LAYERS,
+            cookie: None,
         }
     }
 
@@ -203,6 +210,7 @@ impl Light {
                 shadow: LocalShadow::default(),
             },
             affects_layers: AFFECTS_ALL_LAYERS,
+            cookie: None,
         }
     }
 
@@ -212,6 +220,18 @@ impl Light {
                 range: 5.0,
                 inner_degrees: 0.0,
                 outer_degrees: 45.0,
+                shadow: LocalShadow::default(),
+            },
+            ..Self::point(name)
+        }
+    }
+
+    pub fn area(name: Option<String>) -> Self {
+        Self {
+            kind: LightKind::Area {
+                shape: AreaShape::default(),
+                range: 10.0,
+                two_sided: false,
                 shadow: LocalShadow::default(),
             },
             ..Self::point(name)
@@ -260,6 +280,24 @@ impl Light {
                 }
                 shadow.validate()?;
             }
+            LightKind::Area {
+                shape,
+                range,
+                two_sided: _,
+                shadow,
+            } => {
+                shape.validate()?;
+                validate_range(range, "area")?;
+                shadow.validate()?;
+            }
+        }
+        if let Some(cookie) = &self.cookie {
+            if !self.kind.takes_cookie() {
+                return Err(SceneError::Invalid(
+                    "only a spot or directional light takes a cookie".into(),
+                ));
+            }
+            cookie.validate()?;
         }
         Ok(())
     }
@@ -293,13 +331,211 @@ pub enum LightKind {
         #[serde(default, skip_serializing_if = "LocalShadow::is_default")]
         shadow: LocalShadow,
     },
+    /// A flat shape that lights from its whole face, along local -Z.
+    Area {
+        shape: AreaShape,
+        /// Metres from the nearest point of the shape.
+        range: f32,
+        /// Also lights along local +Z.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        two_sided: bool,
+        #[serde(default, skip_serializing_if = "LocalShadow::is_default")]
+        shadow: LocalShadow,
+    },
+}
+
+impl LightKind {
+    pub fn is_directional(&self) -> bool {
+        matches!(self, Self::Directional { .. })
+    }
+
+    /// Whether the whole of its object's rotation shows, not only the way
+    /// it faces or nothing at all.
+    pub fn is_turned(&self) -> bool {
+        match self {
+            Self::Spot { .. } | Self::Area { .. } => true,
+            Self::Directional { .. } | Self::Point { .. } => false,
+        }
+    }
+
+    pub fn takes_cookie(&self) -> bool {
+        match self {
+            Self::Spot { .. } | Self::Directional { .. } => true,
+            Self::Point { .. } | Self::Area { .. } => false,
+        }
+    }
+}
+
+/// The sizes an area light's Width and Height take, in metres.
+pub const AREA_SIZE: (f32, f32) = (0.01, 1000.0);
+/// The sizes a disc light's Radius takes, in metres.
+pub const AREA_RADIUS: (f32, f32) = (0.01, 500.0);
+
+/// The lit shape of an area light, in its object's local XY plane. The
+/// object's scale does not change it, as it does not change a Range.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AreaShape {
+    Rectangle {
+        /// Along local X.
+        width: f32,
+        /// Along local Y.
+        height: f32,
+    },
+    Disc {
+        radius: f32,
+    },
+}
+
+impl Default for AreaShape {
+    fn default() -> Self {
+        Self::Rectangle {
+            width: 1.0,
+            height: 1.0,
+        }
+    }
+}
+
+impl AreaShape {
+    /// Square metres of one face.
+    pub fn area(&self) -> f32 {
+        match *self {
+            Self::Rectangle { width, height } => width * height,
+            Self::Disc { radius } => std::f32::consts::PI * radius * radius,
+        }
+    }
+
+    /// Half its size along local X and Y.
+    pub fn half_size(&self) -> [f32; 2] {
+        match *self {
+            Self::Rectangle { width, height } => [width * 0.5, height * 0.5],
+            Self::Disc { radius } => [radius; 2],
+        }
+    }
+
+    /// From the middle to the farthest point.
+    pub fn reach(&self) -> f32 {
+        match *self {
+            Self::Rectangle { width, height } => 0.5 * width.hypot(height),
+            Self::Disc { radius } => radius,
+        }
+    }
+
+    /// The other shape at about the same size.
+    pub fn as_disc(&self) -> Self {
+        match *self {
+            Self::Rectangle { width, height } => Self::Disc {
+                radius: (width.min(height) * 0.5).clamp(AREA_RADIUS.0, AREA_RADIUS.1),
+            },
+            Self::Disc { .. } => *self,
+        }
+    }
+
+    pub fn as_rectangle(&self) -> Self {
+        match *self {
+            Self::Rectangle { .. } => *self,
+            Self::Disc { radius } => Self::Rectangle {
+                width: radius * 2.0,
+                height: radius * 2.0,
+            },
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), SceneError> {
+        let within = |value: f32, (low, high): (f32, f32)| (low..=high).contains(&value);
+        let valid = match *self {
+            Self::Rectangle { width, height } => {
+                within(width, AREA_SIZE) && within(height, AREA_SIZE)
+            }
+            Self::Disc { radius } => within(radius, AREA_RADIUS),
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(SceneError::Invalid(
+                "area light width and height must be in 0.01..=1000 and radius in 0.01..=500"
+                    .into(),
+            ))
+        }
+    }
+}
+
+/// Where a Directional light with a cookie faces in the world, with the turn
+/// about that direction that a sun without one leaves out: the picture's top
+/// follows the object's local +Y. `None` when the object has no direction.
+pub fn turned_sun_rotation(world: DMat4) -> Option<[f32; 3]> {
+    let unit = |axis: DVec3| {
+        let magnitude = axis.abs().max_element();
+        (magnitude.is_finite() && magnitude > 0.0).then(|| (axis / magnitude).normalize())
+    };
+    let z = unit(world.z_axis.truncate())?;
+    let up = unit(world.y_axis.truncate()).unwrap_or(DVec3::Y);
+    let flat = up - z * up.dot(z);
+    let y = if flat.length_squared() > 1e-12 {
+        flat.normalize()
+    } else {
+        z.any_orthonormal_vector()
+    };
+    let turn = DQuat::from_mat3(&DMat3::from_cols(y.cross(z), y, z));
+    let (z, y, x) = turn.to_euler(EulerRot::ZYX);
+    Some([x as f32, y as f32, z as f32])
+}
+
+/// The different cookie pictures one view draws at once.
+pub const MAX_COOKIES: usize = 16;
+/// The metres a sun's Cookie Size takes.
+pub const COOKIE_SIZE: (f32, f32) = (0.01, 10_000.0);
+const DEFAULT_COOKIE_SIZE: f32 = 10.0;
+
+fn default_cookie_size() -> f32 {
+    DEFAULT_COOKIE_SIZE
+}
+
+fn is_default_cookie_size(size: &f32) -> bool {
+    *size == DEFAULT_COOKIE_SIZE
+}
+
+/// A picture that colours and masks a light. The top of the picture is the
+/// light's local +Y and its right side the light's local +X.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LightCookie {
+    /// A Base Color texture asset ID.
+    pub texture: String,
+    /// Metres one repeat covers under a Directional light. A Spot light
+    /// fits the picture to its outer angle instead.
+    #[serde(
+        default = "default_cookie_size",
+        skip_serializing_if = "is_default_cookie_size"
+    )]
+    pub size: f32,
+}
+
+impl LightCookie {
+    pub fn new(texture: impl Into<String>) -> Self {
+        Self {
+            texture: texture.into(),
+            size: DEFAULT_COOKIE_SIZE,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), SceneError> {
+        validate_id(&self.texture)?;
+        if (COOKIE_SIZE.0..=COOKIE_SIZE.1).contains(&self.size) {
+            Ok(())
+        } else {
+            Err(SceneError::Invalid(
+                "cookie size must be finite in 0.01..=10000".into(),
+            ))
+        }
+    }
 }
 
 fn default_local_depth_bias() -> f32 {
     0.15
 }
 
-/// Authored Spot or Point shadow settings, retained when disabled.
+/// Authored Spot, Point or Area shadow settings, retained when disabled.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocalShadow {
@@ -494,6 +730,10 @@ where
     struct Empty {}
     Empty::deserialize(deserializer).map(|_| ())
 }
+
+#[cfg(test)]
+#[path = "lighting_area_tests.rs"]
+mod area_tests;
 
 #[cfg(test)]
 mod tests {

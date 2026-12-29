@@ -424,7 +424,7 @@ impl ComponentPicker {
                         (
                             Text::PathMeshFlatten,
                             Action::FlattenAlongPath,
-                            cfg!(target_os = "linux")
+                            cfg!(any(target_os = "linux", windows))
                                 && has(|part| matches!(part, Component::PathMesh(_))),
                         ),
                     ] {

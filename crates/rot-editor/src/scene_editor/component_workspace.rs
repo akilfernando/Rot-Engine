@@ -57,6 +57,8 @@ pub(super) mod component_decal;
 pub(super) mod component_foliage_settings;
 #[path = "component_game_ui.rs"]
 pub(super) mod component_game_ui;
+#[path = "component_light_cookie.rs"]
+pub(super) mod component_light_cookie;
 #[path = "component_navigation.rs"]
 pub(super) mod component_navigation;
 #[path = "component_net_sync.rs"]
@@ -67,7 +69,7 @@ pub(super) mod component_ribbons;
 pub(super) mod component_sequencer;
 #[path = "component_sprite.rs"]
 pub(super) mod component_sprite;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_terrain.rs"]
 mod component_terrain;
 #[path = "component_tilemap.rs"]
@@ -80,6 +82,18 @@ pub(super) mod component_water;
 mod component_wind;
 #[path = "sprite_preview.rs"]
 mod sprite_preview;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "terrain_pictures.rs"]
+mod terrain_pictures;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "terrain_shape_request.rs"]
+mod terrain_shape_request;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "terrain_shape_rows.rs"]
+mod terrain_shape_rows;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "terrain_shape_window.rs"]
+mod terrain_shape_window;
 
 #[path = "component_animation_preview.rs"]
 pub(super) mod component_animation_preview;
@@ -237,6 +251,8 @@ mod component_model_shapes;
 pub(super) mod component_project_uses;
 #[path = "component_sound_audition.rs"]
 pub(super) mod component_sound_audition;
+#[path = "component_sound_beat.rs"]
+mod component_sound_beat;
 #[path = "component_texture_settings.rs"]
 pub(super) mod component_texture_settings;
 #[path = "component_timeline_file.rs"]
@@ -781,7 +797,7 @@ pub(super) struct ComponentWorkspace {
     ai_scene_list: Option<scene_list::PendingSceneList>,
     #[cfg(any(target_os = "linux", windows))]
     ai_asset_uses: Option<component_project_uses::PendingUses>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     terrain_reply: Option<asset_writes::TerrainReply>,
     /// A script creation waiting for the new file to import.
     #[cfg(any(target_os = "linux", windows))]
@@ -790,7 +806,7 @@ pub(super) struct ComponentWorkspace {
     material_create: Option<material_create::Pending>,
     /// Create > 3D Object > Terrain is writing its file: the parent the new
     /// object goes under once the mesh has imported.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     terrain_placement: Option<Option<String>>,
     #[cfg(all(any(target_os = "linux", windows), feature = "inspection"))]
     inspection_asset_drop: bool,
@@ -865,7 +881,12 @@ pub(super) struct ComponentWorkspace {
     collider_tool: component_collider::ColliderTool,
     /// Drags of the handles editor scripts draw in the Scene view.
     script_handles: component_collider::script_handles::Tool,
-    #[cfg(target_os = "linux")]
+    area_light_tool: component_collider::area_light::Tool,
+    #[cfg(any(target_os = "linux", windows))]
+    terrain_shape: terrain_shape_window::ShapeWindow,
+    #[cfg(any(target_os = "linux", windows))]
+    terrain_pictures: terrain_pictures::Pictures,
+    #[cfg(any(target_os = "linux", windows))]
     terrain_tool: component_collider::terrain_sculpt::Tool,
     foliage_tool: component_collider::foliage::Tool,
     tile_tool: component_collider::tilemap_paint::Tool,
@@ -1269,7 +1290,12 @@ impl ComponentWorkspace {
             inspector_scrub_release: viewport_transform::PointerRelease::Idle,
             collider_tool: Default::default(),
             script_handles: Default::default(),
-            #[cfg(target_os = "linux")]
+            area_light_tool: Default::default(),
+            #[cfg(any(target_os = "linux", windows))]
+            terrain_shape: Default::default(),
+            #[cfg(any(target_os = "linux", windows))]
+            terrain_pictures: Default::default(),
+            #[cfg(any(target_os = "linux", windows))]
             terrain_tool: Default::default(),
             foliage_tool: Default::default(),
             tile_tool: Default::default(),
@@ -1415,13 +1441,13 @@ impl ComponentWorkspace {
             ai_scene_list: None,
             #[cfg(any(target_os = "linux", windows))]
             ai_asset_uses: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             terrain_reply: None,
             #[cfg(any(target_os = "linux", windows))]
             script_create: None,
             #[cfg(windows)]
             material_create: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             terrain_placement: None,
             #[cfg(all(any(target_os = "linux", windows), feature = "inspection"))]
             inspection_asset_drop: false,
@@ -2122,7 +2148,7 @@ impl ComponentWorkspace {
                 Err(error) => self.asset_error = Some(error),
             }
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.terrain_preview_frame();
         self.reconcile_prefabs();
     }
@@ -2144,30 +2170,27 @@ impl ComponentWorkspace {
                     created_script,
                     #[cfg(target_os = "linux")]
                     created_material,
-                    #[cfg(target_os = "linux")]
                     created_terrain,
-                    #[cfg(target_os = "linux")]
                     terrain_stroke,
                 }) => {
                     self.asset_import = None;
                     #[cfg(target_os = "linux")]
-                    {
-                        self.finish_native_visual_script_save(&errors);
-                        self.settle_terrain_stroke(&errors);
-                        if let Some(stroke) = terrain_stroke {
-                            self.record_terrain_stroke(stroke);
+                    self.finish_native_visual_script_save(&errors);
+                    self.settle_terrain_stroke(&errors);
+                    self.settle_terrain_shape(&errors);
+                    if let Some(stroke) = terrain_stroke {
+                        self.record_terrain_stroke(stroke);
+                    }
+                    if self.terrain_reply.is_some() {
+                        if errors.is_empty() {
+                            self.poll_assets(ctx);
                         }
-                        if self.terrain_reply.is_some() {
-                            if errors.is_empty() {
-                                self.poll_assets(ctx);
-                            }
-                            self.finish_terrain_create(&errors, created_terrain);
-                        } else if self.terrain_placement.is_some() {
-                            if errors.is_empty() {
-                                self.poll_assets(ctx);
-                            }
-                            self.place_created_terrain(created_terrain);
+                        self.finish_terrain_create(&errors, created_terrain);
+                    } else if self.terrain_placement.is_some() {
+                        if errors.is_empty() {
+                            self.poll_assets(ctx);
                         }
+                        self.place_created_terrain(created_terrain);
                     }
                     if self.asset_import_cancel.take().is_some() {
                         self.poll_assets(ctx);
@@ -2222,18 +2245,16 @@ impl ComponentWorkspace {
                         self.finish_native_visual_script_save(&[
                             "The project asset worker stopped.".into(),
                         ]);
-                        self.finish_terrain_create(
-                            &["The project asset worker stopped.".into()],
-                            None,
-                        );
                         self.finish_script_create(
                             ctx,
                             &["The project asset worker stopped.".into()],
                             None,
                         );
-                        self.terrain_placement = None;
-                        self.settle_terrain_stroke(&["The project asset worker stopped.".into()]);
                     }
+                    self.finish_terrain_create(&["The project asset worker stopped.".into()], None);
+                    self.terrain_placement = None;
+                    self.settle_terrain_stroke(&["The project asset worker stopped.".into()]);
+                    self.settle_terrain_shape(&["The project asset worker stopped.".into()]);
                 }
                 Err(TryRecvError::Empty) => {}
             }
@@ -2949,13 +2970,14 @@ impl ComponentWorkspace {
     }
 
     fn viewport_edit_active(&self) -> bool {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let sculpting = self.terrain_tool.stroking();
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let sculpting = false;
         self.transform_tool.active()
             || self.collider_tool.active()
             || self.script_handles.active()
+            || self.area_light_tool.active()
             || self.tile_tool.stroking()
             || sculpting
     }
@@ -3010,6 +3032,7 @@ impl ComponentWorkspace {
         self.transform_tool.cancel();
         self.collider_tool.cancel();
         self.script_handles.cancel();
+        self.area_light_tool.cancel();
         self.transform_tool.invalidate_target();
         #[cfg(any(unix, windows))]
         {
@@ -3475,6 +3498,9 @@ impl ComponentWorkspace {
             Action::CreateLight => Some((AddComponent::Light, rot_scene::Light::point(None))),
             Action::CreateSpotLight => {
                 Some((AddComponent::SpotLight, rot_scene::Light::spot(None)))
+            }
+            Action::CreateAreaLight => {
+                Some((AddComponent::AreaLight, rot_scene::Light::area(None)))
             }
             Action::CreateDirectionalLight => Some((
                 AddComponent::DirectionalLight,
@@ -4186,6 +4212,7 @@ impl ComponentWorkspace {
             self.menu_action(ui, Action::CreateDirectionalLight);
             self.menu_action(ui, Action::CreateLight);
             self.menu_action(ui, Action::CreateSpotLight);
+            self.menu_action(ui, Action::CreateAreaLight);
         });
         self.menu_action(ui, Action::GameCamera);
         ui.menu_button(Text::UiMenu.plain(), |ui| {
@@ -4309,10 +4336,17 @@ impl ComponentWorkspace {
     }
 
     /// Whether Sculpt Terrain can be turned on, or is on and can be turned off.
+    fn shape_terrain_available(&self) -> bool {
+        #[cfg(any(target_os = "linux", windows))]
+        return self.can_shape_terrain();
+        #[cfg(not(any(target_os = "linux", windows)))]
+        false
+    }
+
     fn sculpt_terrain_available(&self) -> bool {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         return self.terrain_tool.active() || self.can_sculpt_terrain();
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         false
     }
 
@@ -4396,22 +4430,28 @@ impl ComponentWorkspace {
                 self.measure.exit();
                 self.tile_tool.exit();
                 self.foliage_tool.exit();
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 self.toggle_terrain_tool();
                 return Handled::Done;
             }
-            #[cfg(target_os = "linux")]
+            Action::ShapeTerrain => {
+                self.foliage_tool.exit();
+                #[cfg(any(target_os = "linux", windows))]
+                self.toggle_terrain_shape();
+                return Handled::Done;
+            }
+            #[cfg(any(target_os = "linux", windows))]
             Action::CreateTerrain => {
                 self.create_terrain(None);
                 return Handled::Done;
             }
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", windows)))]
             Action::CreateTerrain => return Handled::Package("not available on this platform"),
             Action::SelectTool => {
                 self.measure.exit();
                 self.tile_tool.exit();
                 self.foliage_tool.exit();
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 self.terrain_tool.exit();
                 self.transform_tool.cancel_surface();
                 self.collider_tool.exit();
@@ -4425,7 +4465,7 @@ impl ComponentWorkspace {
                 self.measure.exit();
                 self.tile_tool.exit();
                 self.foliage_tool.exit();
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 self.terrain_tool.exit();
                 self.transform_tool.cancel_surface();
                 self.collider_tool.exit();
@@ -4445,7 +4485,7 @@ impl ComponentWorkspace {
                     self.transform_tool.cancel_surface();
                     self.tile_tool.exit();
                     self.foliage_tool.exit();
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     self.terrain_tool.exit();
                     self.collider_tool.exit();
                     self.transform_tool.enabled = true;
@@ -4466,7 +4506,7 @@ impl ComponentWorkspace {
                     self.transform_tool.cancel_surface();
                     self.tile_tool.exit();
                     self.foliage_tool.exit();
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     self.terrain_tool.exit();
                     self.collider_tool.exit();
                     self.transform_tool.enabled = true;
@@ -4683,12 +4723,12 @@ impl ComponentWorkspace {
                 self.open_create_pieces();
                 return Handled::Done;
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Action::FlattenAlongPath => {
                 self.flatten_along_path();
                 return Handled::Done;
             }
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", windows)))]
             Action::FlattenAlongPath => return Handled::Package("not available on this platform"),
             Action::GroupSelection => {
                 self.group_selection_from_ui(None);
@@ -4737,7 +4777,7 @@ impl ComponentWorkspace {
                 } else {
                     self.tile_tool.exit();
                     self.foliage_tool.exit();
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     self.terrain_tool.exit();
                     self.transform_tool.cancel_surface();
                     self.collider_tool.exit();
@@ -4827,7 +4867,8 @@ impl ComponentWorkspace {
             | Action::CreateTilemap
             | Action::CreateLight
             | Action::CreateDirectionalLight
-            | Action::CreateSpotLight => {
+            | Action::CreateSpotLight
+            | Action::CreateAreaLight => {
                 self.create(action, None);
                 return Handled::Done;
             }
@@ -5333,11 +5374,7 @@ impl ComponentWorkspace {
         }
         let tools_enabled = !blocked && !self.runtime.in_play_mode();
         let surface_tool_enabled = tools_enabled && self.can_snap_to_surface();
-        #[cfg(target_os = "linux")]
-        let sculpt_tool_enabled =
-            tools_enabled && (self.terrain_tool.active() || self.can_sculpt_terrain());
-        #[cfg(not(target_os = "linux"))]
-        let sculpt_tool_enabled = false;
+        let sculpt_tool_enabled = tools_enabled && self.sculpt_terrain_available();
         let tiles_tool_enabled = tools_enabled && self.can_paint_tiles();
         let mut view_items = self.view_move_commands();
         view_items.extend(self.view_preset_commands());
@@ -5617,15 +5654,16 @@ impl ComponentWorkspace {
                                 sphere,
                             );
                         }
-                        if matches!(
-                            component.kind,
-                            Component::Light {
-                                kind: rot_scene::LightKind::Spot { .. },
-                                ..
-                            }
-                        ) {
+                        if matches!(&component.kind, Component::Light { kind, .. } if kind.is_turned())
+                        {
                             if let Some(light) = preview.scene().lighting.light(&component.id) {
                                 super::lighting_viewport::spot_guide(ui, &interaction, light);
+                                component_collider::area_light::guide(
+                                    ui,
+                                    &interaction,
+                                    light,
+                                    self.area_light_tool.dragged(&component.id),
+                                );
                             }
                         }
                     }
@@ -5701,9 +5739,9 @@ impl ComponentWorkspace {
             editing,
             frame.as_ref(),
         );
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let sculpting = !moving && self.draw_terrain_tool(ui, &interaction, edit_blocked);
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let sculpting = false;
         let sculpting =
             sculpting || (!moving && self.draw_foliage_tool(ui, &interaction, edit_blocked));
@@ -6729,6 +6767,7 @@ impl ComponentWorkspace {
                             | Action::CreateLight
                             | Action::CreateDirectionalLight
                             | Action::CreateSpotLight
+                            | Action::CreateAreaLight
                             | Action::GroupSelection
                             | Action::PlaceSelectionOnGround
                             | Action::SaveAsPrefab
@@ -6737,6 +6776,7 @@ impl ComponentWorkspace {
                             | Action::SnapSelectionToSurface
                             | Action::SnapVertexToVertex
                             | Action::SculptTerrain
+                            | Action::ShapeTerrain
                             | Action::CreateFoliage
                             | Action::PaintFoliage
                             | Action::PaintTiles
@@ -6812,13 +6852,7 @@ impl ComponentWorkspace {
                     ) || cfg!(any(target_os = "linux", windows))
                         && matches!(action, Action::RefreshAssets | Action::ImportAsset)
                         || cfg!(target_os = "linux")
-                            && matches!(
-                                action,
-                                Action::ExportPackage
-                                    | Action::ImportPackage
-                                    | Action::CreateTerrain
-                                    | Action::FlattenAlongPath
-                            )
+                            && matches!(action, Action::ExportPackage | Action::ImportPackage)
                         || cfg!(any(target_os = "linux", windows))
                             && matches!(
                                 action,
@@ -6826,6 +6860,8 @@ impl ComponentWorkspace {
                                     | Action::BuildAndRun
                                     | Action::BakeLightProbes
                                     | Action::BakeLighting
+                                    | Action::CreateTerrain
+                                    | Action::FlattenAlongPath
                             )
                 },
                 |action| {
@@ -6856,6 +6892,7 @@ impl ComponentWorkspace {
                             Action::SnapSelectionToSurface | Action::SnapVertexToVertex
                         ) || self.can_snap_to_surface())
                         && (action != Action::SculptTerrain || self.sculpt_terrain_available())
+                        && (action != Action::ShapeTerrain || self.shape_terrain_available())
                         && (action != Action::CreateFoliage || self.can_create_foliage())
                         && (action != Action::PaintFoliage || self.can_paint_foliage())
                         && (!matches!(action, Action::PaintTiles | Action::EraseTiles)
@@ -6988,6 +7025,8 @@ impl ComponentWorkspace {
         self.show_unpack_prefab(&ctx);
         self.show_prefab_change(&ctx);
         self.show_create_pieces(&ctx);
+        #[cfg(any(target_os = "linux", windows))]
+        self.show_terrain_shape(&ctx);
         self.show_apply_all_overrides(&ctx);
         self.show_lua_completion(&ctx);
         self.open_requested_prefab_stage(&ctx);
@@ -8016,6 +8055,7 @@ mod tests {
                     shadow: Default::default(),
                 },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         };
         scene.objects = vec![
@@ -8562,6 +8602,7 @@ mod tests {
                 intensity: sun.intensity,
                 kind: sun.kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         });
         let world = authored.world_matrices().unwrap()[0];
@@ -8930,6 +8971,7 @@ mod tests {
                 shadow: Default::default(),
             },
             affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+            cookie: None,
         };
         let result = editor.ai_command("scene", "scene_components_edit", &json!({
             "expected_session_token":"scene", "expected_revision":editor.session.revision().to_string(),
@@ -9047,6 +9089,7 @@ mod tests {
             intensity: 1.5,
             kind: LightKind::Directional { shadow },
             affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+            cookie: None,
         };
         let result = editor.ai_command("scene", "scene_components_edit", &json!({
             "expected_session_token":"scene", "expected_revision":editor.session.revision().to_string(),
@@ -9076,6 +9119,7 @@ mod tests {
                 intensity: 2.0,
                 kind: LightKind::Directional { shadow },
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             }
         );
         editor.command(Action::Undo);
@@ -9214,6 +9258,7 @@ mod tests {
                         intensity: spot.intensity,
                         kind: spot.kind,
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                        cookie: None,
                     },
                 }
             }],
@@ -10212,6 +10257,7 @@ mod tests {
                         intensity: 2.0,
                         kind: rot_scene::Light::point(None).kind,
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                        cookie: None,
                     },
                 },
             ],
@@ -10347,6 +10393,7 @@ mod tests {
                 intensity: 8.0,
                 kind: rot_scene::Light::point(None).kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         };
         let res = editor.ai_command(
@@ -10426,6 +10473,7 @@ mod tests {
                 intensity: 1.5,
                 kind: rot_scene::Light::point(None).kind,
                 affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                cookie: None,
             },
         });
         scene.save_new(&path).unwrap();

@@ -109,6 +109,7 @@ fn metadata(id: String) -> Metadata {
         texture_role: None,
         sound_load_type: None,
         sound_encoding: Default::default(),
+        sound_beat: None,
         texture_max_size: None,
         texture_filter: Default::default(),
         texture_edges: Default::default(),
@@ -128,6 +129,7 @@ fn prefab_metadata(entries: &[Metadata]) -> Result<&Metadata, AssetError> {
                 && entry.texture_role.is_none()
                 && entry.sound_load_type.is_none()
                 && entry.sound_encoding.is_preserve()
+                && entry.sound_beat.is_none()
                 && entry.texture_settings().is_default()
                 && entry.import_scale.is_none()
                 && entry.lods.is_empty() =>

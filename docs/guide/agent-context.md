@@ -35,7 +35,7 @@ operation or a Linux app save with an uncertain outcome.
 
 On Windows, ask the creator to use **Assets → Import…** and change import
 settings in the Inspector. Read `asset_inspect` again before placing a
-model. Use the Linux editor to create or sculpt terrain.
+model.
 
 The client's tools list contains the common operations. For additional
 ones, use `rot_tools` with `{"action":"list"}`, then `describe` for a

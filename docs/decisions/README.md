@@ -1,5 +1,7 @@
 # Architecture and project decisions
 
+- [Terrain shapes](2026-12-29-terrain-shapes.md) records how P5B-288 makes noise, stamps and erosion the same on every machine, and how the preview works.
+
 - [Network relevance and the fast path](2026-12-29-network-relevance-and-fast-path.md) records how P5B-289 hides far objects and uses UDP beside TCP, and why.
 
 - [Session access and Lua publication](2026-12-14-agent-consent.md) records the optional docked grant and global Lua review preference.

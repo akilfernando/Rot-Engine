@@ -144,6 +144,8 @@ pub(crate) struct AudioMix {
     /// How far each Duck held its bus down since the previous frame, in
     /// decibels, for each bus with a Duck.
     pub ducks: std::collections::BTreeMap<String, f32>,
+    /// The bar and beat the scene's clock is at, from 1, and its tempo.
+    pub beat: Option<(i64, i64, f64)>,
 }
 
 #[derive(Clone, Debug)]
@@ -1777,20 +1779,8 @@ impl Execution {
             self.audio.set_monitor(&monitor);
         }
         let commit = if let Some(runtime) = &self.runtime {
-            self.audio.frame(runtime.draw_frame(), Instant::now());
-            self.audio.set_mixer(
-                runtime.audio_mixer(),
-                runtime.ui_session().paused || runtime.time_scale() == 0.0,
-            );
+            self.audio.commit(runtime, Instant::now(), None);
             if let Some(batch) = runtime.audio_batch() {
-                self.audio.consume_frame(
-                    batch.commit_revision,
-                    &batch.commands,
-                    batch
-                        .cues
-                        .iter()
-                        .map(|cue| (cue.asset_id.as_str(), cue.gain, cue.pan, cue.position)),
-                );
                 self.audio_last_batch = Some(Arc::new(batch.clone()));
             }
             #[cfg(test)]
@@ -2089,6 +2079,10 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
                 peaks: audio_peaks(shared, &execution.audio),
                 reductions: audio_reductions(shared, &execution.audio),
                 ducks: audio_ducks(shared, &execution.audio),
+                beat: runtime.beat_clock().map(|clock| {
+                    let (bar, beat, _) = clock.place();
+                    (bar, beat, clock.count.tempo)
+                }),
             })),
             component_scene: runtime.component_scene_snapshot(),
             component_transforms: runtime.component_transform_snapshot(),
@@ -2537,6 +2531,7 @@ fn process(
                 };
             engine.set_collision_meshes(meshes);
             engine.set_sound_durations(rot_app::audio::sound_durations(&sounds));
+            engine.set_sound_beats(rot_app::audio::sound_beats(&sounds));
             execution.play_scenes = shared
                 .play_scenes
                 .lock()
@@ -6385,6 +6380,7 @@ mod tests {
                     intensity: 1.0,
                     kind: Light::point(None).kind,
                     affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                    cookie: None,
                 },
             }],
         };

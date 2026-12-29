@@ -332,8 +332,9 @@ texture row of `asset_inspect` reports `build_format` (`bc1`, `bc3`,
 `bc4`, `bc5` or `uncompressed`) and `build_gpu_bytes`, the GPU memory a
 built game uses for it. [Texture settings](assets.md#set-a-textures-size-filter-and-edges)
 
-The same command takes `sound_load_type`, `sound_compression` and
-`sound_quality` for sounds, and `labels`, `add_labels` or `remove_labels`
+The same command takes `sound_load_type`, `sound_compression`,
+`sound_quality`, `sound_tempo`, `sound_beats_in_bar` and
+`sound_first_beat` for sounds, and `labels`, `add_labels` or `remove_labels`
 for any asset. Send `asset_ids` instead of `asset_id` to change up to 200
 assets in one Undo step: either every file is written or none is. Assets
 with labels list them in `asset_inspect`. [Labels](assets.md#label-assets-and-find-them)
@@ -574,8 +575,7 @@ shows the value as a `scene_ref`. No asset revision is needed.
 
 ## Sculpt a terrain
 
-On Linux, discover `terrain_create` and `terrain_sculpt` through `rot_tools`.
-On Windows, use an existing terrain mesh or create the terrain on Linux.
+Discover `terrain_create` and `terrain_sculpt` through `rot_tools`.
 
 `terrain_create` without an `image` writes a flat `Assets/Terrain.terrain`
 (then `Terrain 2`, and so on); with one, the heights come from the image.
@@ -588,6 +588,31 @@ centres stamped in order with the same brush, for example a path. A
 Undo** history, like a drag by hand, so `scene_undo` and `scene_redo`
 take it back and put it back. The reply's `revision` is the scene
 revision after that step. Sending both is refused.
+
+Three modes shape the ground, each with its settings in an object of the
+same call:
+
+- `noise` lays hills up to `strength` units high. `noise` takes `seed`,
+  `size`, `detail`, `roughness`, `ridges` and `terraces`.
+- `erode` wears the ground at `strength` 0 to 1. `erosion` takes `seed`,
+  `water`, `slides` and `rest_angle`.
+- `stamp` presses a grey picture into the ground, `strength` units high.
+  `stamp` needs `image` (`mountain`, `crater`, `ridge` or an image under
+  `Assets/`) and takes `turn`, `join` and `falloff`.
+
+Leave `center`, `stamps` and `radius` out to use `noise` or `erode` on the
+whole terrain. Erosion then takes `passes`, 1 to 50. Add `paint_rules` to
+paint the shaped ground by slope and height, or send it with mode `paint`
+alone to change only the paint:
+
+```json
+{"mode": "erode", "strength": 0.5, "passes": 20,
+ "paint_rules": {"ground": 0, "steep": 1, "steep_from": 35,
+                 "high": 2, "high_from": 6}}
+```
+
+The step is named **Shape Terrain** in the Undo history. The same settings
+and seed give the same ground.
 
 The textures a terrain paints are the material's `terrain_layers`, set
 with `scene_material_set`. `terrain_layer_tiling` gives each one its own

@@ -4,6 +4,7 @@ use rot_scene::audio_mixer::BusFade;
 
 fn level_clip() -> ResolvedSound {
     ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+        beat: None,
         channels: 2,
         sample_rate: 8_000,
         frames: vec![[0.5, 0.5]; 8_000].into(),
@@ -49,7 +50,7 @@ fn fading(
 
 #[test]
 fn a_bus_fade_ramps_every_sample_from_the_level_reached() {
-    let mut device = Device::<RecordingBackend>::new(()).unwrap();
+    let mut device = Device::<RecordingBackend>::recording().unwrap();
     device.set_mixer(&Arc::new(AudioMixerState::default()), false, false);
     assert_eq!(
         device.play(
@@ -79,7 +80,7 @@ fn a_bus_fade_ramps_every_sample_from_the_level_reached() {
 
 #[test]
 fn a_bus_track_made_during_a_fade_starts_at_the_level_reached() {
-    let mut device = Device::<RecordingBackend>::new(()).unwrap();
+    let mut device = Device::<RecordingBackend>::recording().unwrap();
     // Half way through a one-second fade from 1 to 0 when the first sound
     // on the bus starts.
     device.set_mixer(&fading(MUSIC_BUS, 1.0, 0.0, 1.0, 0.5, 1), false, false);
@@ -102,7 +103,7 @@ fn a_bus_track_made_during_a_fade_starts_at_the_level_reached() {
 
 #[test]
 fn a_master_fade_holds_while_the_host_pauses() {
-    let mut device = Device::<RecordingBackend>::new(()).unwrap();
+    let mut device = Device::<RecordingBackend>::recording().unwrap();
     device.set_mixer(&fading(MASTER_BUS, 1.0, 0.0, 1.0, 0.0, 1), false, false);
     assert_eq!(
         device.play(

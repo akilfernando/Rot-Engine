@@ -2,6 +2,7 @@
 //! Inspector: each change one Undo step that saves and reopens, and the
 //! defaults write nothing.
 use super::Rig;
+use crate::scene_editor::component_field;
 use crate::scene_editor::component_inspector::AddComponent;
 use crate::scene_editor::component_workspace::component_audio::blocking_tick;
 use crate::strings::Text;
@@ -100,4 +101,29 @@ fn doppler_occlusion_and_blocking_layers_are_each_one_undo_step() {
         assert_eq!(rig.editor.session.scene(), expected);
     }
     assert_eq!(rig.editor.session.scene(), &untouched);
+}
+
+#[test]
+fn sets_beat_is_one_undo_step_and_writes_nothing_when_off() {
+    let mut rig = source_rig();
+    let untouched = rig.editor.session.scene().clone();
+    let before = saved(&mut rig);
+    assert!(!before.contains("sets_beat"), "{before}");
+    let id = component_field::test_field(&rig.ctx, Text::AudioSetsBeat).unwrap();
+    rig.ctx.memory_mut(|memory| memory.request_focus(id));
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert!(source(&rig).sets_beat);
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::AudioSetsBeat.plain())
+    );
+    assert!(saved(&mut rig).contains("\"sets_beat\": true"));
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        rig.editor.session.scene()
+    );
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &untouched);
+    assert_eq!(saved(&mut rig), before);
 }

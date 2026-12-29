@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 157 open rows of size `user` in
+This covers all 160 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (139 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (142 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 511 minutes of checks plus
+  grouped so each project is opened once. About 529 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 157 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, AL1, AM1, AN1, AO1, AP1, AQ1, AR1, AS1, AT1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, G16, G17, H5, I5, K6, M3, O2, O3, O4, P4, P5, T2, U3, W2, Y2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -1030,6 +1030,36 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/net-session ~/rot-h
 - Do: 1. Select **Session** and set **Start** to `auto`. Select **Capsule 1** and, under **Net Sync**, set **Send To** to **Near** and **Near Distance** to 3. Save. 2. Choose **2 Players** and the **Poor** connection, press **Play** and turn on **Stats** in the Game view. 3. In the second window move Capsule 2 up to Capsule 1, then away again. **Stop**.
 - Works: Capsule 1 is missing from the second window until Capsule 2 comes near, appears where it really is and goes again as you leave. **Network** in Stats says UDP. Both capsules move without long stalls.
 - Fault: Capsule 1 slides in from another place, flickers at the edge of its distance, never comes back, or Stats says TCP for the whole run.
+
+## AR. Music on the Beat copy (`~/rot-hands-on/music-on-the-beat`, open `beat.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/music-on-the-beat ~/rot-hands-on/`. Needs an editor installed from main after P5B-286, and speakers or headphones.
+
+### AR1. Audio — Nobody has listened to the beat clock (6 min)
+- Open: the copy above.
+- Do: 1. Press **Play**, click in the game and press Space at odd moments for 20 s. 2. Press B, and B again a few bars later. 3. Pause for 5 s and go on. **Stop**. 4. Select **Calm.wav**, turn on **Click Track** and press **Preview Sound**. Press **Tap** in time with it eight times and wait 3 s.
+- Works: Every drum lands on a beat and none sounds late. The music changes on the first beat of a bar with no gap or click. After the pause the cube still jumps on the beat. The clicks sit on the music's beats, and Tap gives 96 or close to it.
+- Fault: A drum lands between beats, the change stumbles or clicks, the cube and the music drift apart, or the click track is off the beat.
+
+## AS. Light Shapes copy (`~/rot-hands-on/light-shapes`, open `light-shapes.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/light-shapes ~/rot-hands-on/`. Needs an editor installed from main after P5B-280.
+
+### AS1. Lighting and shadows — Nobody has judged Area Lights, their grips or Cookies by eye or by hand (6 min)
+- Open: the copy above.
+- Do: 1. Select **Window Light**. Drag one of its edge squares in the Scene view, then tick **Two-Sided**. Press Ctrl+Z twice. 2. Select **Patterned Lamp** and change **Cookie** to `leaves.png` and back. 3. Open **Game**, choose **Tools › Bake Lighting** and compare with **Edit › Undo**. 4. Open `leaf-shade.scene.json`, select **Sun**, change **Cookie Size** and turn the light.
+- Works: The grip follows the pointer, and the light and its shine on the floor grow with it. The pattern is sharp and turns with its light. The baked room looks like the room before, except for two wall pieces by the window that turn flat, which is known.
+- Fault: The shine jumps or flickers while dragging, light leaks behind a one-sided panel, the pattern swims as the camera moves, or other surfaces change after the bake.
+
+## AT. Terrain copy (`~/rot-hands-on/terrain-shapes`, open `hills.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/terrain ~/rot-hands-on/terrain-shapes`. Needs an editor installed from main after P5B-288.
+
+### AT1. Terrain, foliage, water — Nobody has used Shape Terrain or the Noise, Stamp and Erode brushes by hand (6 min)
+- Open: the copy above. Select **Ground**.
+- Do: 1. In the Scene view choose **Tools › Shape Terrain › Noise**, change **Seed** a few times, then **Apply**. 2. Open it again, choose **Erosion**, tick **Paint by Slope and Height**, wait and **Apply**. 3. Choose **Tools › Sculpt Terrain**, pick **Stamp** and **Crater**, press on the ground and drag to size and turn it. Try **Noise** and **Erode** too. 4. Press Ctrl+Z until the ground is as it was.
+- Works: The preview follows each change within a second, and erosion shows its progress. The hills look natural, water has worn valleys into them, and rock shows on steep ground. The stamp follows the pointer. Each Apply and each stroke is one step back.
+- Fault: The editor freezes while it works, steps or spikes show in the ground, the edge of the terrain tears, or Undo leaves a trace.
 
 ## Decisions and things only you can supply
 

@@ -244,7 +244,8 @@ impl ComponentPreview {
             };
             for (id, world, rotation) in lights {
                 let light = authored.get_mut(id).expect("preview light ID");
-                light.transform = light_transform(world, &light.kind, id, rotation)?;
+                let cookie = light.cookie.is_some();
+                light.transform = light_transform(world, (&light.kind, cookie), id, rotation)?;
             }
         }
         Ok(())
@@ -255,9 +256,8 @@ impl ComponentPreview {
         if let Some(light) = self.scene.lighting.light(id) {
             // Spot orientation is a finite rigid rotation of authored Euler
             // values. Its affine position is the only scale-dependent input.
-            let rotation =
-                matches!(light.kind, LightKind::Spot { .. }).then_some(glam::DQuat::IDENTITY);
-            light_transform(world, &light.kind, id, rotation)?;
+            let rotation = light.kind.is_turned().then_some(glam::DQuat::IDENTITY);
+            light_transform(world, (&light.kind, light.cookie.is_some()), id, rotation)?;
         }
         Ok(())
     }
@@ -280,7 +280,8 @@ impl ComponentPreview {
         let lights = lights
             .map(|(id, world, rotation)| {
                 let light = self.scene.lighting.light(id).expect("preview light ID");
-                light_transform(world, &light.kind, id, rotation).map(|pose| (id, pose))
+                let kind = (&light.kind, light.cookie.is_some());
+                light_transform(world, kind, id, rotation).map(|pose| (id, pose))
             })
             .collect::<Result<Vec<_>, _>>()?;
         for (row, matrix) in draws {
@@ -967,7 +968,7 @@ fn draw_matrix(world: DMat4, id: &str) -> Result<Mat4, SceneError> {
 
 fn light_transform(
     world: DMat4,
-    kind: &LightKind,
+    (kind, has_cookie): (&LightKind, bool),
     id: &str,
     rotation: Option<glam::DQuat>,
 ) -> Result<Transform, SceneError> {
@@ -979,7 +980,13 @@ fn light_transform(
         let (z, y, x) = rotation.normalize().to_euler(EulerRot::ZYX);
         transform.rotation = [x as f32, y as f32, z as f32];
     } else if matches!(kind, LightKind::Directional { .. }) {
-        transform.rotation = directional_light_rotation(world).ok_or_else(|| {
+        // The Sun's own turn shows only in the picture it shines through.
+        let rotation = if has_cookie {
+            rot_scene::turned_sun_rotation(world)
+        } else {
+            directional_light_rotation(world)
+        };
+        transform.rotation = rotation.ok_or_else(|| {
             SceneError::Invalid(format!(
                 "world direction on {id} exceeds renderer precision"
             ))
@@ -1362,11 +1369,12 @@ pub fn project_editor_keeping_lights(
                     intensity,
                     kind,
                     affects_layers,
+                    cookie,
                 } => {
                     let (count, limit) = match kind {
-                        LightKind::Point { .. } | LightKind::Spot { .. } => {
-                            (&mut point_lights, MAX_CLUSTERED_LOCAL_LIGHTS)
-                        }
+                        LightKind::Point { .. }
+                        | LightKind::Spot { .. }
+                        | LightKind::Area { .. } => (&mut point_lights, MAX_CLUSTERED_LOCAL_LIGHTS),
                         LightKind::Directional { .. } => {
                             (&mut directional_lights, MAX_DIRECTIONAL_LIGHTS)
                         }
@@ -1376,9 +1384,15 @@ pub fn project_editor_keeping_lights(
                         continue;
                     }
                     *count += 1;
-                    let rotation = matches!(kind, LightKind::Spot { .. })
+                    let rotation = kind
+                        .is_turned()
                         .then(|| component_scene.world_rotation(index, &hierarchy.parents));
-                    let transform = light_transform(world[index], kind, &object.id, rotation)?;
+                    let transform = light_transform(
+                        world[index],
+                        (kind, cookie.is_some()),
+                        &object.id,
+                        rotation,
+                    )?;
                     lights.insert(
                         component.id.clone(),
                         Light {
@@ -1389,6 +1403,7 @@ pub fn project_editor_keeping_lights(
                             intensity: *intensity,
                             kind: kind.clone(),
                             affects_layers: *affects_layers,
+                            cookie: cookie.clone(),
                         },
                     );
                 }
@@ -1819,6 +1834,7 @@ mod tests {
                         intensity: 0.72,
                         kind: Light::directional(None).kind,
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                        cookie: None,
                     },
                 }],
             },
@@ -1884,6 +1900,7 @@ mod tests {
                         intensity: light.intensity,
                         kind: light.kind,
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                        cookie: None,
                     },
                 }],
             });
@@ -1929,6 +1946,7 @@ mod tests {
                         intensity: 1.0,
                         kind: Light::point(None).kind,
                         affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
+                        cookie: None,
                     },
                 }],
             });

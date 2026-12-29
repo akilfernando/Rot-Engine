@@ -125,6 +125,7 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
                     color,
                     intensity,
                     affects_layers,
+                    kind,
                     ..
                 } => {
                     if let Some(ov) = overrides.lights.get(&component.id) {
@@ -136,6 +137,9 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
                         }
                         if let Some(layers) = ov.affects_layers {
                             *affects_layers = layers;
+                        }
+                        if ov.shapes() {
+                            *kind = ov.shape(kind);
                         }
                         if let Some(e) = ov.enabled {
                             component.enabled = e;

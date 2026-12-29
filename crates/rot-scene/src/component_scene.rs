@@ -1246,6 +1246,7 @@ impl ComponentScene {
                         intensity,
                         kind,
                         affects_layers,
+                        cookie,
                     } => Light {
                         name: None,
                         transform: Transform::default(),
@@ -1254,6 +1255,7 @@ impl ComponentScene {
                         intensity: *intensity,
                         kind: kind.clone(),
                         affects_layers: *affects_layers,
+                        cookie: cookie.clone(),
                     }
                     .validate()?,
                     Component::Collider {
@@ -1631,6 +1633,7 @@ impl ComponentScene {
                             intensity: light.intensity,
                             kind: light.kind.clone(),
                             affects_layers: light.affects_layers,
+                            cookie: light.cookie.clone(),
                         },
                     }],
                 }));
@@ -2922,6 +2925,9 @@ pub enum Component {
             skip_serializing_if = "crate::lighting::is_affects_all_layers"
         )]
         affects_layers: u32,
+        /// Cookie: the picture a Spot or Directional light shines through.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cookie: Option<crate::LightCookie>,
     },
     Collider {
         role: ColliderRole,
@@ -5125,6 +5131,7 @@ mod tests {
                     intensity: light.intensity,
                     kind: light.kind,
                     affects_layers: crate::AFFECTS_ALL_LAYERS,
+                    cookie: None,
                 }
             );
         }

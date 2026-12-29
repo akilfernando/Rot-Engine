@@ -55,7 +55,9 @@ fn rot_yard_gallery_scene_loads_and_projects_phase3b_features() {
                             sun_shadows += 1;
                         }
                     }
-                    LightKind::Point { shadow, .. } | LightKind::Spot { shadow, .. } => {
+                    LightKind::Point { shadow, .. }
+                    | LightKind::Spot { shadow, .. }
+                    | LightKind::Area { shadow, .. } => {
                         local_lights += 1;
                         if shadow.enabled {
                             local_shadows += 1;

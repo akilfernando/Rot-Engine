@@ -288,6 +288,7 @@ mod tests {
                 intensity: light.intensity,
                 kind: light.kind,
                 affects_layers,
+                cookie: None,
             },
         }
     }

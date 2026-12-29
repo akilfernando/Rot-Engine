@@ -6,6 +6,7 @@ use rot_scene::audio_zone::{AudioReverbZone, ZoneFrame, ZoneShape};
 /// A tenth of a second of tone, then silence.
 fn burst() -> ResolvedSound {
     ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+        beat: None,
         channels: 2,
         sample_rate: 8_000,
         frames: (0..800)
@@ -41,7 +42,7 @@ fn pose(x: f32) -> AudioPose {
 /// at `x`, the zones placed, and Music's own reverb at `base`. `moved` puts
 /// the listener at another place first, so the change is a move.
 fn tail(zones: Vec<ZoneFrame>, x: f32, base: f32, moved: Option<f32>) -> f32 {
-    let mut device = Device::<RecordingBackend>::new(()).unwrap();
+    let mut device = Device::<RecordingBackend>::recording().unwrap();
     let mut mixer = AudioMixerState::default();
     mixer.settings.buses[1].reverb = base;
     device.set_mixer(&Arc::new(mixer), false, false);

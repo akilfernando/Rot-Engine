@@ -1,0 +1,45 @@
+{
+  "game_identity": { "id": "cab497bbe8fe2f2647bf1de0b0bccf60" },
+  "startup_scene": {
+    "file": "beat.scene.json",
+    "scene_id": "music-on-the-beat"
+  },
+  "scenes_in_build": [
+    {
+      "file": "beat.scene.json",
+      "scene_id": "music-on-the-beat"
+    }
+  ],
+  "player": {
+    "title": "Music on the Beat",
+    "product_version": "1.0.0"
+  },
+  "actions": {
+    "battle": {
+      "label": "Battle",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "b"
+        ],
+        "mouse_buttons": [],
+        "gamepad_buttons": [
+          "west"
+        ]
+      }
+    },
+    "drum": {
+      "label": "Drum",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "space"
+        ],
+        "mouse_buttons": [],
+        "gamepad_buttons": [
+          "south"
+        ]
+      }
+    }
+  }
+}
