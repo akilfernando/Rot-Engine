@@ -72,6 +72,11 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-277](briefs/P5B-277.md) | Terrain: holes, and roads along a path | Play | in progress — Opus helper, 2026-12-29 |
 | [P5B-278](briefs/P5B-278.md) | Localization: assets by language, dates and money | Play | in progress — Opus helper, 2026-12-29 |
 | [P5B-279](briefs/P5B-279.md) | Visual scripting: call Lua, and stop on an action | Play | in progress — Opus helper, 2026-12-29 |
+| [P5B-280](briefs/P5B-280.md) | Lighting: rectangle and disc lights, and a pattern through a light | Play | ready |
+| [P5B-281](briefs/P5B-281.md) | Prefabs: add and remove child objects on one instance | Play | ready |
+| [P5B-282](briefs/P5B-282.md) | Animation: states in groups, and getting up from a ragdoll | Play | ready |
+| [P5B-283](briefs/P5B-283.md) | Game UI: a Canvas in the 3D world | Play | ready |
+| [P5B-284](briefs/P5B-284.md) | Effects: particles as meshes, and lens flares | Play | ready |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 
