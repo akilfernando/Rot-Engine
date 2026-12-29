@@ -779,7 +779,12 @@ pub fn catalog() -> Value {
         "drag": optional("number", water.drag, "0..20 per second. Slows the speed and spin of bodies in the water so they settle."),
         "foam": optional("number", water.foam, "0..10 metres of depth the foam line covers where the water meets the ground and around anything standing in it; 0 is none. The Inspector's Add Component starts at 0.15."),
         "foam_color": optional("RGB", water.foam_color, "Colour of the shore foam and whitecaps, linear 0..1."),
-        "whitecaps": optional("number", water.whitecaps, "0..1, the top fraction of each wave's rise that foams; 0 is none, 0.3 caps the tallest crests.")
+        "whitecaps": optional("number", water.whitecaps, "0..1, the top fraction of each wave's rise that foams; 0 is none, 0.3 caps the tallest crests."),
+        "depth": optional("number", water.depth, "0.01..100000 metres of water below the surface, before the object's scale. A point lower than this is not under water: Water:contains(x, y, z) and underwater stop there. Buoyancy does not read it."),
+        "underwater": optional("boolean", water.underwater, "A camera under the waves, inside size and above depth sees the view fade to underwater_color with distance, a line where the surface cuts the view, and the surface from beneath. Surface HDR and perspective cameras only. The Inspector's Add Component starts with it on."),
+        "underwater_color": optional("RGB", water.underwater_color, "What the view fades to under water, linear 0..1. Like fog it is not lit, so pick a darker one for the night."),
+        "underwater_visibility": optional("number", water.underwater_visibility, "0.1..10000 metres of water through which 5% of the view is left."),
+        "underwater_distortion": optional("number", water.underwater_distortion, "0..1, how much the view bends at the waterline and wavers under water; 0 is still.")
     });
     catalog["particle_system"] = json!({
         "duration": optional("number", particle.duration, "0.001..1000000 seconds"),
@@ -1198,6 +1203,11 @@ mod tests {
                 foam: 0.2,
                 foam_color: [0.9, 0.95, 1.0],
                 whitecaps: 0.3,
+                depth: 4.0,
+                underwater: true,
+                underwater_color: [0.0, 0.2, 0.3],
+                underwater_visibility: 8.0,
+                underwater_distortion: 0.5,
             }),
             Component::Decal(crate::decal::Decal {
                 texture: Some("arrow".into()),

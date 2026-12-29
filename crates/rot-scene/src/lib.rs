@@ -150,6 +150,7 @@ pub mod timeline_sequence;
 pub mod two_bone_ik;
 pub mod vehicle;
 pub mod water;
+pub mod water_volume;
 pub mod wind;
 pub mod window_settings;
 pub use animation::{

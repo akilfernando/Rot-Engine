@@ -28,6 +28,7 @@ pub enum Pass {
     OcclusionBlur,
     BloomDown(usize),
     BloomUp(usize),
+    Underwater,
     TemporalAa,
     DofPrefilter,
     DofBlur,

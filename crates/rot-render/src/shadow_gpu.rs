@@ -1806,6 +1806,7 @@ mod tests {
             let cb = SceneCallback {
                 motion: None,
                 flares: None,
+                underwater: None,
                 velocity: None,
                 particles: None,
                 background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
@@ -2487,6 +2488,7 @@ mod tests {
             let cb = SceneCallback {
                 motion: None,
                 flares: None,
+                underwater: None,
                 velocity: None,
                 fixed_size: None,
                 particles: None,

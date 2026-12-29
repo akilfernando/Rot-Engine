@@ -1,0 +1,705 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "dive",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            1.4,
+            10.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 60.0
+            }
+          },
+          {
+            "id": "camera-dive",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "camera",
+              "source_id": "dive-camera-lua",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            8.0,
+            0.0
+          ],
+          "rotation": [
+            -0.9,
+            0.5,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.95,
+              0.85
+            ],
+            "intensity": 2.5,
+            "kind": {
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "standard",
+                "depth_bias_texels": 1.5,
+                "normal_bias_texels": 2.0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "lagoon",
+        "name": "Lagoon",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "lagoon-water",
+            "enabled": true,
+            "type": "water",
+            "size": [
+              60.0,
+              60.0
+            ],
+            "color": [
+              0.05,
+              0.32,
+              0.36
+            ],
+            "deep_color": [
+              0.01,
+              0.1,
+              0.16
+            ],
+            "clarity": 5.0,
+            "shore_fade": 0.3,
+            "opacity": 0.8,
+            "smoothness": 0.9,
+            "wave_height": 0.12,
+            "wave_length": 3.0,
+            "wave_speed": 0.9,
+            "direction": 60.0,
+            "foam": 0.15,
+            "depth": 6.0,
+            "underwater": true,
+            "underwater_color": [
+              0.02,
+              0.2,
+              0.26
+            ],
+            "underwater_visibility": 16.0
+          }
+        ]
+      },
+      {
+        "id": "sand",
+        "name": "Sand",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -5.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            60.0,
+            1.0,
+            60.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sand-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "sand"
+          }
+        ]
+      },
+      {
+        "id": "pier-near",
+        "name": "Pier Post Near",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.2,
+            -1.5,
+            3.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            7.0,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "pier-near-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "wood"
+          }
+        ]
+      },
+      {
+        "id": "pier-middle",
+        "name": "Pier Post Middle",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.2,
+            -1.5,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            7.0,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "pier-middle-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "wood"
+          }
+        ]
+      },
+      {
+        "id": "pier-far",
+        "name": "Pier Post Far",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.2,
+            -1.5,
+            -7.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            7.0,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "pier-far-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "wood"
+          }
+        ]
+      },
+      {
+        "id": "pier-deck",
+        "name": "Pier Deck",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.2,
+            1.1,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.6,
+            0.2,
+            13.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pier-deck-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "wood"
+          }
+        ]
+      },
+      {
+        "id": "rock-near",
+        "name": "Rock Near",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.6,
+            -4.4,
+            3.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.4,
+            2.0,
+            2.0
+          ]
+        },
+        "components": [
+          {
+            "id": "rock-near-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "rock"
+          }
+        ]
+      },
+      {
+        "id": "rock-tall",
+        "name": "Rock Tall",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.6,
+            -2.2,
+            -4.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            7.0,
+            3.0
+          ]
+        },
+        "components": [
+          {
+            "id": "rock-tall-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "rock"
+          }
+        ]
+      },
+      {
+        "id": "rock-far",
+        "name": "Rock Far",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.0,
+            -3.6,
+            -16.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            6.0,
+            5.0,
+            4.0
+          ]
+        },
+        "components": [
+          {
+            "id": "rock-far-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "rock"
+          }
+        ]
+      },
+      {
+        "id": "chest",
+        "name": "Chest",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.6,
+            -4.7,
+            1.0
+          ],
+          "rotation": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "scale": [
+            0.9,
+            0.6,
+            0.6
+          ]
+        },
+        "components": [
+          {
+            "id": "chest-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "gold"
+          }
+        ]
+      },
+      {
+        "id": "hud",
+        "name": "HUD",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "sort_order": 0,
+            "reference_height": 1080.0
+          }
+        ]
+      },
+      {
+        "id": "place",
+        "name": "Place",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "place-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              1.0
+            ],
+            "anchor_max": [
+              0.0,
+              1.0
+            ],
+            "offset_min": [
+              40.0,
+              -100.0
+            ],
+            "offset_max": [
+              520.0,
+              -40.0
+            ]
+          },
+          {
+            "id": "place-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Above water",
+            "font_size": 36.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "left",
+            "align_y": "center",
+            "wrap": false
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "sand": {
+        "name": "Sand",
+        "tint": [
+          0.62,
+          0.54,
+          0.4
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.95
+        }
+      },
+      "wood": {
+        "name": "Wood",
+        "tint": [
+          0.32,
+          0.22,
+          0.14
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.85
+        }
+      },
+      "rock": {
+        "name": "Rock",
+        "tint": [
+          0.36,
+          0.37,
+          0.38
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.9
+        }
+      },
+      "gold": {
+        "name": "Gold",
+        "tint": [
+          0.8,
+          0.55,
+          0.15
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.35
+        }
+      }
+    },
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0.0
+    },
+    "background": [
+      0.4,
+      0.6,
+      0.8
+    ],
+    "sky": {
+      "zenith": [
+        0.12,
+        0.3,
+        0.68
+      ],
+      "horizon": [
+        0.62,
+        0.74,
+        0.85
+      ],
+      "ground": [
+        0.2,
+        0.2,
+        0.18
+      ],
+      "intensity": 0.9,
+      "show_backdrop": true
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

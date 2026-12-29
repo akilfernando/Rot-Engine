@@ -417,6 +417,11 @@ pub(super) fn scene_packet(
             material_shader::view_time(navigation.shader_time, draw.shader_time),
             true,
         ),
+        underwater: crate::underwater::ViewWater::new(
+            &draw,
+            (view, projection),
+            material_shader::view_time(navigation.shader_time, draw.shader_time),
+        ),
         velocity,
         receipt: FrameReceipt(Arc::new(FrameEvidence {
             view_key: navigation.view_key,

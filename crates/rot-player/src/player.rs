@@ -38,6 +38,8 @@ mod debug_draw_sample_tests;
 #[cfg(test)]
 mod decal_sample_tests;
 #[cfg(test)]
+mod dive_sample_tests;
+#[cfg(test)]
 mod force_volume_sample_tests;
 #[cfg(test)]
 mod hill_road_sample_tests;

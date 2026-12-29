@@ -15,6 +15,10 @@ pub(in crate::scene_editor) fn fields(ui: &mut egui::Ui, value: &mut Water, lega
     for (label, side) in [(Text::WaterSizeX, x), (Text::WaterSizeZ, z)] {
         number(ui, label, side, 0.1, 0.01..=Water::MAX_SIZE);
     }
+    ui_kit::with_row_tip(ui, Some(Text::WaterDepthHint.plain()), |ui| {
+        let range = Water::MIN_DEPTH..=Water::MAX_DEPTH;
+        measure(ui, Text::WaterDepth, &mut value.depth, 0.1, range, " m");
+    });
     color(ui, Text::Color, &mut value.color);
     color(ui, Text::WaterDeepColor, &mut value.deep_color);
     number(
@@ -96,9 +100,66 @@ pub(in crate::scene_editor) fn fields(ui: &mut egui::Ui, value: &mut Water, lega
         0.05,
         0.0..=Water::MAX_DRAG,
     );
+    underwater(ui, value);
     if legacy_display {
         ui.weak(Text::WaterSurfaceHdrOnly.plain());
     }
+}
+
+/// What a camera under the surface sees; the rest shows while it is on.
+fn underwater(ui: &mut egui::Ui, value: &mut Water) {
+    let label = Text::WaterUnderwater;
+    if ui_kit::checkbox_row(ui, &mut value.underwater, label.plain())
+        .on_hover_text(Text::WaterUnderwaterHint.plain())
+        .changed()
+    {
+        component_field::note(ui, label);
+    }
+    if !value.underwater {
+        return;
+    }
+    color_with_tip(
+        ui,
+        Text::WaterUnderwaterColor,
+        Text::WaterUnderwaterColorHint,
+        &mut value.underwater_color,
+    );
+    for (label, hint, number, speed, range, unit) in [
+        (
+            Text::WaterVisibility,
+            Text::WaterVisibilityHint,
+            &mut value.underwater_visibility,
+            0.1,
+            Water::MIN_VISIBILITY..=Water::MAX_VISIBILITY,
+            " m",
+        ),
+        (
+            Text::WaterDistortion,
+            Text::WaterDistortionHint,
+            &mut value.underwater_distortion,
+            0.01,
+            0.0..=1.0,
+            "",
+        ),
+    ] {
+        ui_kit::with_row_tip(ui, Some(hint.plain()), |ui| {
+            measure(ui, label, number, speed, range, unit);
+        });
+    }
+}
+
+/// A number with its unit, its tip taken from the row.
+fn measure(
+    ui: &mut egui::Ui,
+    label: Text,
+    value: &mut f32,
+    speed: f64,
+    range: RangeInclusive<f32>,
+    unit: &str,
+) {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+        component_field::number_with_suffix(ui, value, label, speed, range, unit).labelled_by(id);
+    });
 }
 
 fn number(ui: &mut egui::Ui, label: Text, value: &mut f32, speed: f64, range: RangeInclusive<f32>) {
@@ -110,12 +171,16 @@ fn number(ui: &mut egui::Ui, label: Text, value: &mut f32, speed: f64, range: Ra
 }
 
 fn color(ui: &mut egui::Ui, label: Text, value: &mut [f32; 3]) {
+    color_with_tip(ui, label, label, value);
+}
+
+fn color_with_tip(ui: &mut egui::Ui, label: Text, tip: Text, value: &mut [f32; 3]) {
     ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
         let mut picked = *value;
         if ui
             .color_edit_button_rgb(&mut picked)
             .labelled_by(id)
-            .on_hover_text(label.plain())
+            .on_hover_text(tip.plain())
             .changed()
         {
             *value = picked.map(|channel| channel.clamp(0.0, 1.0));
@@ -218,6 +283,7 @@ mod tests {
         assert_eq!(stored(&editor).unwrap().buoyancy, 1.0, "floats bodies");
         assert_eq!(stored(&editor).unwrap().drag, 1.0);
         assert_eq!(stored(&editor).unwrap().foam, 0.15, "a foam line");
+        assert!(stored(&editor).unwrap().underwater, "seen from below");
         editor.command(Action::Undo);
         assert_eq!(editor.session.scene(), &before, "one Undo step");
     }
@@ -268,7 +334,9 @@ mod tests {
             "pond-water",
             json!({"wave_height":0.4, "direction":90.0, "opacity":0.5,
                    "clarity":5.0, "shore_fade":0.0, "buoyancy":0.8, "drag":2.5,
-                   "foam":0.3, "foam_color":[0.9, 0.95, 0.8], "whitecaps":0.4}),
+                   "foam":0.3, "foam_color":[0.9, 0.95, 0.8], "whitecaps":0.4,
+                   "depth":3.0, "underwater":true, "underwater_color":[0.1, 0.2, 0.3],
+                   "underwater_visibility":6.0, "underwater_distortion":0.0}),
         );
         assert_eq!(changed["ok"], true, "{changed}");
         let inspected = editor.ai_command(
@@ -295,6 +363,11 @@ mod tests {
             ),
             (0.3, [0.9, 0.95, 0.8], 0.4)
         );
+        assert_eq!(component["depth"].as_f64(), Some(3.0));
+        assert_eq!(component["underwater"], true);
+        assert_eq!(component["underwater_visibility"].as_f64(), Some(6.0));
+        assert_eq!(component["underwater_distortion"].as_f64(), Some(0.0));
+        assert_eq!(stored_foam.underwater_color, [0.1, 0.2, 0.3]);
         let revision = editor.session.revision();
         for invalid in [
             json!({"opacity":2.0}),
@@ -306,6 +379,10 @@ mod tests {
             json!({"foam":11.0}),
             json!({"foam_color":[1.5, 1.0, 1.0]}),
             json!({"whitecaps":2.0}),
+            json!({"depth":0.0}),
+            json!({"underwater_color":[0.0, 0.0, 2.0]}),
+            json!({"underwater_visibility":0.0}),
+            json!({"underwater_distortion":1.5}),
         ] {
             let refused = edit(&mut editor, "replace", "pond-water", invalid);
             assert_eq!(refused["ok"], false, "{refused}");
