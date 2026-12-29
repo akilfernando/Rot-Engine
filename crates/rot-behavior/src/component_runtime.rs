@@ -442,7 +442,7 @@ impl ComponentWorld {
             && !self
                 .physics
                 .as_ref()
-                .is_some_and(|p| p.borrow().has_simulation())
+                .is_some_and(|p| p.borrow().has_simulation() || p.borrow().holds_breaks())
     }
 
     /// Lay the Timelines' screen fade on the draw frame, after a tick.
@@ -828,6 +828,8 @@ mod component_ui;
 
 #[path = "component_animation_events.rs"]
 mod component_animation_events;
+#[path = "component_breaks.rs"]
+mod component_breaks;
 #[path = "component_commands.rs"]
 pub(crate) mod component_commands;
 #[path = "component_input_device.rs"]
@@ -874,6 +876,7 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
             || ov.enabled.is_some()
             || ov.range.is_some()
             || ov.spot_angle.is_some()
+            || ov.affects_layers.is_some()
     });
     overrides.meshes.retain(|id, ov| {
         if !lookup.contains_mesh(id) {
@@ -972,6 +975,10 @@ fn build_trial_overrides(
                 }
                 if let Some(angle) = ov.spot_angle {
                     entry.spot_angle = Some(angle);
+                    visual_changed = true;
+                }
+                if let Some(layers) = ov.affects_layers {
+                    entry.affects_layers = Some(layers);
                     visual_changed = true;
                 }
             }
@@ -1979,6 +1986,7 @@ impl Engine {
                     }
                     Component::RigidBody { .. }
                     | Component::Joint { .. }
+                    | Component::Breakable(_)
                     | Component::CharacterController { .. }
                     | Component::Vehicle(_) => {
                         physics_dirty = true;
@@ -4317,6 +4325,8 @@ impl Engine {
                     }
                     phys_mut.apply_lua_writes(&writes.rigid_bodies);
                     phys_mut.apply_joint_motor_writes(&writes.joint_motors);
+                    phys_mut.apply_joint_restores(&writes.joint_restores);
+                    phys_mut.request_breaks(&writes.breaks);
                     phys_mut.apply_force_volume_writes(&writes.force_volumes);
                     phys_mut.apply_vehicle_inputs(&writes.vehicle_inputs);
                     for (id, seconds) in &writes.drops {
@@ -4613,7 +4623,9 @@ impl Engine {
         if simulate
             && world.physics.as_ref().is_some_and(|p| {
                 let physics = p.borrow();
-                physics.has_simulation() && !physics.has_driven()
+                physics.has_simulation()
+                    && !physics.has_driven()
+                    && !physics.breaks_due(runtime.scene_flow.time())
             })
             && world.scripts.is_empty()
             && world.animations.is_empty()
@@ -5421,6 +5433,50 @@ impl Engine {
                 }
             }
         }
+        // Then what the last step broke.
+        if simulate && !world.scripts.is_empty() {
+            let joints = world.physics.as_ref().map_or_else(Vec::new, |physics| {
+                physics.borrow().pending_joint_breaks().to_vec()
+            });
+            if let (false, Some(modules), Some(callback)) =
+                (joints.is_empty(), modules.as_deref_mut(), callback.as_ref())
+            {
+                had_contact_writes |= component_breaks::Stage {
+                    engine: self,
+                    world,
+                    authoring: &runtime.authoring,
+                    callback,
+                    attempt: next,
+                }
+                .joint_breaks(&joints, modules, &mut staged_transforms)?;
+            }
+        }
+        let breaking = simulate
+            && world
+                .physics
+                .as_ref()
+                .is_some_and(|physics| physics.borrow().breaks_due(runtime.scene_flow.time()));
+        let mut break_plan = crate::physics::breakable::BreakPlan::default();
+        let mut break_warnings = Vec::new();
+        if let (true, Some(modules), Some(callback)) =
+            (breaking, modules.as_deref_mut(), callback.as_ref())
+        {
+            let (plan, moved) = component_breaks::step(
+                &component_breaks::Stage {
+                    engine: self,
+                    world,
+                    authoring: &runtime.authoring,
+                    callback,
+                    attempt: next,
+                },
+                modules,
+                &mut staged_transforms,
+                runtime.scene_flow.time(),
+                &mut break_warnings,
+            )?;
+            break_plan = plan;
+            had_contact_writes |= moved;
+        }
         // Particle hits from the last tick follow contacts, in the order the
         // systems logged them.
         let mut had_particle_hit_writes = false;
@@ -5863,6 +5919,15 @@ impl Engine {
                 cb.take_scene_writes(),
             )
         } else {
+            let mut topology = TopologyEdits::default();
+            if breaking {
+                break_plan = component_breaks::step_unheard(
+                    world,
+                    &mut topology,
+                    runtime.scene_flow.time(),
+                    &mut break_warnings,
+                );
+            }
             (
                 {
                     let mut staged = timeline_writes.staged(&world.scene, &world.hierarchy.parents);
@@ -5871,7 +5936,7 @@ impl Engine {
                     }
                     staged
                 },
-                TopologyEdits::default(),
+                topology,
                 component_commands::unheard(&validated, self.commands_enabled),
                 false,
                 Default::default(),
@@ -6136,7 +6201,9 @@ impl Engine {
                     .then(|| world.scene.as_ref().clone())
             });
         let span = self.system_span(System::Transforms);
+        let breaks_land = !break_plan.is_empty();
         let mut net_warnings = anim_warnings;
+        net_warnings.append(&mut break_warnings);
         let pre_commit: Result<_, Diagnostic> = (|| {
             let trial_overrides = trial_overrides_owned
                 .as_ref()
@@ -6272,7 +6339,7 @@ impl Engine {
                         physics.map(|mut physics| {
                             if let Some(previous) = prev_physics
                                 .as_ref()
-                                .filter(|_| population.components_changed)
+                                .filter(|_| population.components_changed || breaks_land)
                             {
                                 physics.carry_contacts(previous);
                             }
@@ -6468,6 +6535,9 @@ impl Engine {
                 if simulate {
                     physics.clear_pending_events();
                 }
+                if breaks_land {
+                    physics.finish_breaks(std::mem::take(&mut break_plan));
+                }
                 // Dynamic bodies another game controls follow its poses.
                 if let Some(view) = net_view
                     .as_ref()
@@ -6492,6 +6562,8 @@ impl Engine {
                         ));
                     }
                     physics.apply_joint_motor_writes(&writes.joint_motors);
+                    physics.apply_joint_restores(&writes.joint_restores);
+                    physics.request_breaks(&writes.breaks);
                     physics.apply_force_volume_writes(&writes.force_volumes);
                     physics.apply_vehicle_inputs(&writes.vehicle_inputs);
                     for (id, seconds) in &writes.drops {
@@ -7425,6 +7497,7 @@ mod tests {
                 color: [1.0; 3],
                 intensity: 0.25,
                 kind,
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         }
     }
@@ -8871,6 +8944,7 @@ mod tests {
                             outer_degrees: 30.0,
                             shadow: Default::default(),
                         },
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 },
                 ComponentInstance {
@@ -9109,6 +9183,7 @@ mod tests {
                             range: 5.0,
                             shadow: Default::default(),
                         },
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 },
                 ComponentInstance {
@@ -9121,6 +9196,7 @@ mod tests {
                             range: 5.0,
                             shadow: Default::default(),
                         },
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 },
                 ComponentInstance {

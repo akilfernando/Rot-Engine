@@ -407,7 +407,7 @@ impl ComponentWorkspace {
         expected_digest: &str,
         text: String,
     ) -> Result<(), String> {
-        if self.asset_import.is_some() || self.ai_asset_write.is_some() {
+        if self.asset_worker_busy() || self.ai_asset_write.is_some() {
             return Err(Text::AssetOperationBusy.plain().into());
         }
         let catalog = self

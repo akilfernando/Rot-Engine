@@ -83,6 +83,8 @@ Return a table with at least one callback or a `functions` table of functions ot
 | `on_trigger_exit(transform, properties, other, host)` | Runs when a sensor overlap with `other` ends. |
 | `on_input_device_changed(transform, properties, device, host)` | Runs once on each active script when the player picks up the other device; `device` is `"keyboard"` or `"gamepad"`, as `host.input_device()` returns. Runs after `host.on` input events, before `on_update`, and also while the game is paused by its menu. See [Device in use](#device-in-use). |
 | `on_particle_hit(transform, properties, hit, host)` | Runs on scripts on a Particle System's object for each hit of one of its particles on a solid collider. `hit` is `{position, normal, object, object_id}`. See [Particle System](#particle-system). |
+| `on_joint_break(transform, properties, info, host)` | Runs once on scripts on both objects a Joint held, in the tick after it breaks. `info` is `{force, torque, joint, object, object_id}`. See [Joint](#joint). |
+| `on_break(transform, properties, contact, host)` | Runs once on scripts on an object with a [Breakable](#breakable) in the tick it breaks, before its pieces take its place. `contact` is `{point, normal, impulse, object, object_id}`, or `nil` when a script broke it. |
 | `on_save()` | Runs when `host.save.objects` saves this script's object; returns a table to save, or nil. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
 | `on_load(transform, properties, data, host)` | Runs at the start of the tick after `host.save.restore` with the table `on_save` returned. |
 | `on_save_edited(slot, host)` | Runs once for a save slot whose file was changed outside the game. See [Noticing edited saves](#noticing-edited-saves). |
@@ -1220,7 +1222,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Collider`, `Decal`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Path`, `TargetGroup`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Collider`, `Decal`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Breakable`, `Path`, `TargetGroup`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 | `Object:add_component(kind [, fields])` | Adds a component to a live object, or to one spawned this tick, and returns its handle. See [Add and remove components](#add-and-remove-components). |
 | `Object:remove_component(kind [, which])` | Removes the first component of the kind, the one numbered `which` from 1, or the one with that component ID. Raises an error when there is none. |
 | `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
@@ -1418,6 +1420,8 @@ a call.
 | `Light.spot_angle` | A spot light's outer half-angle in degrees, or `nil` on other lights. |
 | `Light:set_range(range)` | Stages a range in `[0.1, 10000]` on a point or spot light. |
 | `Light:set_spot_angle(degrees)` | Stages a spot light's outer half-angle in `[1, 90]`; its inner angle is held below it. |
+| `Light.affects_layers` | Bit `n` is set while the light reaches objects on collision layer `n`; 4294967295 is every layer. |
+| `Light:set_affects_layers(layers)` | Stages the collision layers it lights and casts shadows from: a sequence of names, or a mask from `host.layer_mask`. `{}` or 0 lights nothing. |
 | `Light:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 A Foliage group's object controls all its placements. Use
@@ -2347,6 +2351,55 @@ back.
 An Inspector edit to Force, Drag or the component's Enabled made in Play
 does not replace a value a script has already set in that session.
 
+### Breakable
+
+An object with a **Breakable** and a Collider breaks when one contact pushes
+it with more than its **Strength** in one tick. `contact.impulse` in
+`on_collision_enter` is that same number, a mass times a change of speed.
+In the next tick, after contact and joint callbacks, its scripts hear
+`on_break(transform, properties, contact, host)`; then the object and its
+children go, as with `host.destroy`, and its **Pieces** prefab takes its
+place, turn and size.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Breakable.enabled` | Authored component enabled flag. |
+| `Breakable.strength` | Authored Strength, in newton seconds. |
+| `Breakable:break_now()` | Breaks the object without a hit. `on_break` runs in the next tick with a `nil` contact. Returns `false` when it cannot break: it is switched off, has no Collider or is already breaking. |
+
+| Field | Value |
+| --- | --- |
+| `contact.point` | Where it was hit, in the world. |
+| `contact.normal` | The direction of the hit, into the object that breaks. |
+| `contact.impulse` | How hard, in newton seconds: more than Strength. |
+| `contact.object`, `contact.object_id` | What hit it, as a handle and an ID; `nil` when that has gone. |
+
+```lua
+return {
+  on_break = function(transform, properties, contact, host)
+    if contact then
+      host.log(string.format("hit with %.1f", contact.impulse))
+    end
+  end,
+}
+```
+
+The pieces are ordinary objects from the next step on: find them with a tag
+on the prefab. They go on with the object's speed and spin unless **Carry
+Speed** is off, and share an impulse of Strength, most of it near the hit.
+What hit the object keeps the rest of its speed. An object breaks once, and
+one its own `on_break` destroys leaves no pieces. **Pieces Last** counts game
+time and takes the pieces whatever a script does with them.
+
+One tick makes at most 1000 objects of pieces. The breaks past that wait for
+the next ticks, in the order they came (those of one tick in Hierarchy
+order), and the Console says so. `host.save.objects` keeps a broken object as
+destroyed. It keeps pieces as it keeps any spawned object, by the root of the
+prefab; the time they have left is not saved, so restored pieces stay. In a
+networked session a hit breaks an object only in the game that controls it.
+`break_now` breaks the caller's own copy, so tell the other games with
+`host.net.send_to` and call it there too.
+
 ### Path
 
 Use `host.find("rail"):component("Path")` to measure a path and place
@@ -2401,6 +2454,39 @@ A Hinge or Slider joint with **Motor** ticked drives itself at a target velocity
 | `Joint.enabled` | Authored component enabled flag. |
 | `Joint.motor_velocity` | The motor's target velocity, including a request made earlier in this tick: radians per second for a hinge, units per second for a slider. `nil` without a motor. |
 | `Joint:set_motor_velocity(velocity)` | Retargets the motor from this tick's physics step, for the rest of the Play session. Use a number in `[-10000, 10000]`; `0` holds the joint still against forces up to Max Force. Fails on a joint without a motor. |
+| `Joint.broken` | `true` once the joint has let go past its **Break Force** or **Break Torque**, for the rest of Play. |
+
+A Joint with a **Break Force** (newtons) or **Break Torque** (newton metres)
+lets go when it carries more, as Unity's `breakForce` does: both objects stay,
+and the joint stops acting. In the next tick, after contact callbacks, each
+script on the object with the Joint and then on the object it was connected
+to hears `on_joint_break(transform, properties, info, host)` once. `info` has:
+
+| Field | Value |
+| --- | --- |
+| `info.force` | The pull that broke it, in newtons. |
+| `info.torque` | The twist about the anchor, in newton metres. |
+| `info.joint` | The Joint. Its `broken` reads `true`. |
+| `info.object`, `info.object_id` | The object at the other end, as a handle and an ID; `nil` for a joint to the world. |
+
+```lua
+return {
+  on_joint_break = function(transform, properties, info, host)
+    host.log(string.format("let go at %.0f N", info.force))
+  end,
+}
+```
+
+Both are the mean over one tick: a blow that takes 5 kg m/s through the joint
+in one tick reads as 300 N at 60 ticks a second. Joints that break in one tick
+are heard in scene order. A broken joint stays broken when its object is
+switched off and on; **Reset** and loading the scene again make it whole.
+`host.save.objects` remembers which joints were broken and
+`host.save.restore` puts them back that way, broken or whole, without
+calling `on_joint_break`. In a networked session a joint is judged only by
+the game that controls both of its objects: other games see the objects come
+apart, but their copy of the joint does not break and their scripts hear
+nothing.
 
 ### CharacterController
 

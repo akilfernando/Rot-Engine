@@ -67,7 +67,7 @@ impl SoundSettingsHistory {
     }
 }
 
-fn load_type_label(load_type: SoundLoadType) -> &'static str {
+pub(super) fn load_type_label(load_type: SoundLoadType) -> &'static str {
     match load_type {
         SoundLoadType::DecompressOnLoad => Text::SoundDecompress.plain(),
         SoundLoadType::Streaming => Text::SoundStreaming.plain(),
@@ -364,7 +364,7 @@ impl ComponentWorkspace {
     }
 }
 
-fn encoding_label(encoding: SoundEncoding) -> &'static str {
+pub(super) fn encoding_label(encoding: SoundEncoding) -> &'static str {
     match encoding {
         SoundEncoding::PreserveSource => Text::SoundPreserveSource,
         SoundEncoding::FlacEconomy => Text::SoundFlacEconomy,

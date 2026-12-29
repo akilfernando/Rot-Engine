@@ -384,6 +384,12 @@ jobs:
           $env:VK_DRIVER_FILES = $icd.FullName
           cargo build --locked -p rot-editor --features inspection -p rot-mcp
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($filter in 'cli_run', 'configurations', 'output_folder') {
+            cargo test -p rot-editor --locked $filter
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          cargo test -p rot-editor --locked real_binary_runs_a_script -- --ignored --nocapture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:ROT_AGENT_PANEL_SMOKE_MCP = (Resolve-Path 'target/debug/rot-mcp.exe').Path
           cargo test -p rot-editor --locked windows_editor_owned_panel -- --ignored --nocapture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

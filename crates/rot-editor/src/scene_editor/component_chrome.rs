@@ -320,8 +320,8 @@ impl ComponentWorkspace {
                         )
                     }) {
                         self.add_component(kind);
-                    } else if self.component_menu_picker.take_ragdoll() {
-                        self.command_from_ui(ui.ctx(), Action::CreateRagdoll);
+                    } else if let Some(action) = self.component_menu_picker.take_tool() {
+                        self.command_from_ui(ui.ctx(), action);
                     } else if self.draft.is_none() {
                         ui.add_enabled(
                             false,
@@ -856,7 +856,7 @@ impl ComponentWorkspace {
         let (build_width, import_width, compact) = status_task_widths(
             counts_left - inset.left(),
             self.build.notice().is_some(),
-            self.asset_import.is_some(),
+            self.asset_worker_busy(),
         );
         #[cfg(any(target_os = "linux", windows))]
         let import_left = counts_left - import_width;
@@ -916,19 +916,21 @@ impl ComponentWorkspace {
             ui.scope_builder(slot("status_import", import_left, counts_left), |ui| {
                 ui.set_clip_rect(inset.with_min_x(import_left).with_max_x(counts_left));
                 use std::sync::atomic::Ordering;
-                let cancelling = self
-                    .asset_import_cancel
-                    .as_ref()
-                    .is_some_and(|cancel| cancel.load(Ordering::Acquire));
-                let status = if cancelling {
-                    Text::StatusImportCancelling
-                } else {
-                    Text::ImportingAssets
+                let batch = self.asset_batch.as_ref();
+                let cancel = batch
+                    .map(|batch| &batch.cancel)
+                    .or(self.asset_import_cancel.as_ref());
+                let cancelling = cancel.is_some_and(|cancel| cancel.load(Ordering::Acquire));
+                let status = match (batch, cancelling) {
+                    (Some(_), true) => Text::AssetBatchCancelling.plain().to_owned(),
+                    (Some(batch), false) => batch.status(),
+                    (None, true) => Text::StatusImportCancelling.plain().to_owned(),
+                    (None, false) => Text::ImportingAssets.plain().to_owned(),
                 };
                 if ui.available_width() >= 200.0 {
                     ui.add(egui::Spinner::new().size(ICON));
                 }
-                let reserved = if self.asset_import_cancel.is_some() {
+                let reserved = if cancel.is_some() {
                     (if compact {
                         MIN_HIT
                     } else {
@@ -937,10 +939,15 @@ impl ComponentWorkspace {
                 } else {
                     0.0
                 };
-                crate::ui_kit::status_bar_label(ui, status.plain(), palette.secondary, reserved)
-                    .on_hover_text(status.plain());
-                if let Some(cancel) = &self.asset_import_cancel {
-                    let label = Text::StatusCancelImport.plain();
+                crate::ui_kit::status_bar_label(ui, &status, palette.secondary, reserved)
+                    .on_hover_text(&status);
+                if let Some(cancel) = cancel {
+                    let label = if batch.is_some() {
+                        Text::AssetBatchCancel
+                    } else {
+                        Text::StatusCancelImport
+                    }
+                    .plain();
                     let button = ui
                         .add_enabled_ui(!cancelling, |ui| {
                             if compact {
@@ -954,7 +961,7 @@ impl ComponentWorkspace {
                             }
                         })
                         .inner
-                        .on_disabled_hover_text(status.plain());
+                        .on_disabled_hover_text(&status);
                     editor_theme::paint_focus_ring(ui, &button);
                     if button.clicked() {
                         cancel.store(true, Ordering::Release);

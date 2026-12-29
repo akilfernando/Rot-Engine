@@ -1008,10 +1008,11 @@ impl ComponentWorkspace {
             self.transform_tool.cancel_surface();
             ui.ctx().request_repaint();
         }
-        if self.asset_browser.has_thumbnail_demand()
-            && (maximized && !self.popped.contains(Pane::Assets) || !self.pane_active(Pane::Assets))
-        {
-            self.asset_browser.hide_thumbnails();
+        if maximized && !self.popped.contains(Pane::Assets) || !self.pane_active(Pane::Assets) {
+            self.asset_browser.hide();
+            if self.asset_browser.has_thumbnail_demand() {
+                self.asset_browser.hide_thumbnails();
+            }
         }
         if !maximized && !self.pane_active(Pane::Game) {
             self.game_view.clear_ui_textures();
@@ -1594,7 +1595,7 @@ impl ComponentWorkspace {
             actions,
         );
         if let Some(id) = selected.filter(|_| !blocked && self.apply()) {
-            self.asset_browser.selected = Some(id);
+            self.asset_browser.accept_click(id);
         }
         if let Some(place) = place {
             self.place_asset(&place, None);
@@ -2282,6 +2283,10 @@ impl ComponentWorkspace {
                 .id_salt("asset_inspector")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    if self.asset_browser.has_several() {
+                        self.several_assets_inspector(ui, blocked);
+                        return;
+                    }
                     let actions = self.asset_browser_actions(blocked);
                     if let Some((id, kind)) = self.asset_browser.selected_usage_asset() {
                         if ui
@@ -2304,6 +2309,8 @@ impl ComponentWorkspace {
                     ) {
                         self.place_asset(&asset, None);
                     }
+                    #[cfg(any(target_os = "linux", windows))]
+                    self.asset_label_controls(ui, blocked);
                     self.sound_audition_controls(ui, blocked);
                     self.physics_material_inspector(ui, blocked);
                     self.texture_import_controls(ui, blocked);
@@ -2863,7 +2870,7 @@ impl ComponentWorkspace {
 }
 
 /// The modifiers held when the primary button was released this frame.
-fn release_modifiers(input: &egui::InputState) -> Option<egui::Modifiers> {
+pub(super) fn release_modifiers(input: &egui::InputState) -> Option<egui::Modifiers> {
     input.events.iter().rev().find_map(|event| match event {
         egui::Event::PointerButton {
             button: egui::PointerButton::Primary,
@@ -3056,6 +3063,12 @@ mod tests {
             rig.frame(&mut editor, chord(key, egui::Modifiers::NONE));
             assert_eq!(tool(&editor), expected, "{key:?} from a focused row");
         }
+        // Ctrl+A from a focused row selects every listed object.
+        rig.frame(&mut editor, chord(egui::Key::A, ctrl));
+        assert_eq!(editor.selection.len(), scene.objects.len());
+        editor.select(Some(first.clone()));
+        editor.hierarchy_focus = Some((0, false));
+        rig.frame(&mut editor, vec![]);
         // Frame from a focused row runs and reports nothing wrong.
         editor.error = None;
         rig.frame(&mut editor, chord(egui::Key::F, egui::Modifiers::NONE));
@@ -3361,6 +3374,83 @@ mod tests {
                 .live_views()
                 .contains(&rot_render::ViewKey::CameraPreview));
         }
+    }
+
+    /// The selected camera's preview follows Play when an object goes.
+    #[test]
+    fn a_camera_preview_outlives_an_object_that_breaks() {
+        use crate::scene_editor::component_inspector::AddComponent;
+
+        let mut rig = Rig::new();
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let camera = &mut scene.objects[0];
+        let owner = camera.id.clone();
+        camera
+            .components
+            .push(AddComponent::Camera.instance("preview-camera".into()));
+        // An egg inside a wall: the first contact breaks it.
+        for (id, parts) in [
+            ("wall", vec![AddComponent::Collider]),
+            (
+                "egg",
+                vec![
+                    AddComponent::Collider,
+                    AddComponent::RigidBody,
+                    AddComponent::Breakable,
+                ],
+            ),
+        ] {
+            let mut object = scene.objects[0].clone();
+            object.id = id.into();
+            object.name = id.into();
+            object.parent = None;
+            object.transform = Default::default();
+            object.transform.translation = [50.0, if id == "egg" { 0.8 } else { 0.0 }, 0.0];
+            object.components = parts
+                .into_iter()
+                .enumerate()
+                .map(|(index, part)| part.instance(format!("{id}-{index}")))
+                .collect();
+            for part in &mut object.components {
+                if let Component::Breakable(breakable) = &mut part.kind {
+                    breakable.strength = 0.0;
+                }
+            }
+            scene.objects.push(object);
+        }
+        let mut editor = rig.editor_with(scene);
+        editor.select(Some(owner));
+        rig.frame(&mut editor, vec![]);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut before = false;
+        for tick in 1.. {
+            editor.command(Action::Step);
+            while editor
+                .runtime
+                .displayed_frame()
+                .is_none_or(|frame| frame.tick < tick)
+            {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "tick {tick}: {}",
+                    editor.runtime.status
+                );
+                rig.frame(&mut editor, vec![]);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            rig.frame(&mut editor, vec![]);
+            assert!(editor
+                .live_views()
+                .contains(&rot_render::ViewKey::CameraPreview));
+            let frame = editor.runtime.displayed_frame().unwrap();
+            let scene = frame.component_scene.as_ref().unwrap();
+            if scene.objects.iter().any(|object| object.id == "egg") {
+                before = true;
+            } else {
+                break;
+            }
+        }
+        assert!(before, "the preview was drawn before the egg broke");
     }
 
     #[test]

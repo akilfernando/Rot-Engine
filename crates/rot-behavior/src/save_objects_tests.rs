@@ -599,6 +599,8 @@ fn rig(steps: &str) -> ComponentScene {
             damping: 0.0,
             collide_connected: false,
             motor: None,
+            break_force: None,
+            break_torque: None,
         },
     });
     let mut side = simple_object("side", Some("bob"));

@@ -255,14 +255,19 @@ fn manual_script_starter_cancels_native_close_until_both_worker_and_recovery_fin
     host.editor.recovery = crate::recovery_ui::RecoveryUi::at(
         crate::recovery::Store::open(project.path().join("recovery")).unwrap(),
     );
+    let (recovery_started, recovery_begun) = mpsc::channel();
     let (finish_recovery, recovery_gate) = mpsc::channel();
     host.editor
         .recovery
         .dispatch(Box::new(move || {
-            recovery_gate.recv_timeout(TIMEOUT).unwrap();
+            recovery_started.send(()).unwrap();
+            // Ends with an error if the test stops and drops the sender.
+            recovery_gate.recv().unwrap();
             capture()
         }))
         .unwrap();
+    // The worker skips a step that a close overtakes, so wait until it holds.
+    recovery_begun.recv_timeout(TIMEOUT).unwrap();
     let (send, receipt) = hold_receipt(host.editor.component.as_mut().unwrap());
 
     let commands = native_close(&mut host, &ctx);

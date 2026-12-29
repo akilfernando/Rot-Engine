@@ -90,6 +90,8 @@ fn label(owner: &str, field: &str, kind: Text) -> Option<Text> {
         (_, "kind") if kind == Text::ComponentJoint => Text::ComponentJointType,
         (_, "connected_body") => Text::ComponentConnectedBody,
         (_, "collide_connected") => Text::ComponentCollideConnected,
+        (_, "break_force") => Text::JointBreakForce,
+        (_, "break_torque") => Text::JointBreakTorque,
         (_, "limits") => Text::ComponentUseLimits,
         (_, "clip") if kind == Text::ComponentAnimator => Text::Clip,
         (_, "looping") => Text::Loop,

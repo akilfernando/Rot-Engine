@@ -563,6 +563,29 @@ impl RunFiles {
         Ok(())
     }
 
+    /// The text files and the other changes `commit` would make now.
+    pub(super) fn planned(&self) -> (Vec<String>, moves::Changes) {
+        let mut changes = moves::Changes::default();
+        let (created, written) = self
+            .staged
+            .iter()
+            .map(|staged| staged.relative.clone())
+            .partition(|relative| self.materials.contains(relative));
+        changes.created = created;
+        for operation in &self.operations {
+            match operation {
+                moves::Operation::Copy { relative, .. } => changes
+                    .copied
+                    .push(format!("{} to {}", relative.0, relative.1)),
+                moves::Operation::Move { relative, .. } => changes
+                    .moved
+                    .push(format!("{} to {}", relative.0, relative.1)),
+                moves::Operation::Delete { relative, .. } => changes.deleted.push(relative.clone()),
+            }
+        }
+        (written, changes)
+    }
+
     /// Undo what this run did to Assets: drop staged files, remove the
     /// files it created, put back the bytes of the files it replaced and
     /// remove the folders it created. Returns what could not be put back,

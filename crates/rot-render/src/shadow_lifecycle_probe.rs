@@ -165,6 +165,7 @@ impl Probe {
                         masks: None,
                     },
                     Request {
+                        sun_excluded: 0,
                         settings,
                         direction,
                         builtin: true,

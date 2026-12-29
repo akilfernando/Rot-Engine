@@ -1,6 +1,10 @@
-//! Project scene order, published through the shared undo history.
-use super::super::project_startup::{BuildScenesProfile, Observation, ProjectDirectory};
-use super::ComponentWorkspace;
+//! Project scene order, published through the shared undo history. The list
+//! is the chosen build configuration's.
+use super::super::project_startup::{
+    configurations::{Configuration, Configurations},
+    BuildPreferences, BuildScenesProfile, Observation, ProjectDirectory,
+};
+use super::{component_build_configurations as configurations, ComponentWorkspace};
 use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::{component_scene::ProjectPlayerEdit, SceneError};
@@ -12,9 +16,49 @@ pub(super) struct BuildScenesHistory {
 }
 
 pub(super) struct BuildScenesSettings {
-    observed: Observation,
-    scenes: Vec<(String, String)>,
+    /// The project through its chosen configuration.
+    pub(super) observed: Observation,
+    pub(super) scenes: Vec<(String, String)>,
     candidates: Option<Result<Vec<String>, String>>,
+    /// Listed scenes whose file is gone or can't be read.
+    missing: std::collections::BTreeSet<String>,
+    pub(super) all: Configurations,
+    /// The chosen configuration's name; `None` is Default.
+    pub(super) configuration: Option<String>,
+    pub(super) preferences: BuildPreferences,
+    /// The chosen configuration's folder, or why it can't be used.
+    pub(super) output: Result<Option<std::path::PathBuf>, String>,
+    pub(super) error: Option<String>,
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) browse:
+        Option<std::sync::mpsc::Receiver<super::super::project_picker::BrowseResult>>,
+}
+
+impl BuildScenesSettings {
+    fn read(project: &ProjectDirectory) -> Result<Self, String> {
+        let observed = project.observe_chosen()?;
+        let scenes = observed.play_scene_list()?;
+        Ok(Self {
+            missing: scenes
+                .iter()
+                .filter(|(file, _)| !observed.has_scene_file(file))
+                .map(|(file, _)| file.clone())
+                .collect(),
+            all: observed.configurations()?,
+            configuration: observed
+                .configuration()
+                .map(Configuration::name)
+                .map(str::to_owned),
+            preferences: observed.build_preferences()?,
+            output: observed.output_folder(),
+            observed,
+            scenes,
+            candidates: None,
+            error: None,
+            #[cfg(any(target_os = "linux", windows))]
+            browse: None,
+        })
+    }
 }
 
 pub(super) fn publish(
@@ -55,25 +99,21 @@ pub(super) fn publish(
 impl ComponentWorkspace {
     pub(super) fn show_build_scenes(&mut self, ui: &mut egui::Ui, editable: bool) {
         let state = self.build_scenes_settings.get_or_insert_with(|| {
-            let observed = self
-                .startup_project
+            self.startup_project
                 .as_ref()
                 .map_err(Clone::clone)
-                .and_then(ProjectDirectory::observe)?;
-            let scenes = observed.play_scene_list()?;
-            Ok(BuildScenesSettings {
-                observed,
-                scenes,
-                candidates: None,
-            })
+                .and_then(BuildScenesSettings::read)
         });
-        let state = match state {
-            Ok(state) => state,
-            Err(error) => {
-                ui_kit::status_warning(ui, error);
-                return;
-            }
+        if let Err(error) = state {
+            ui_kit::status_warning(ui, error);
+            return;
+        }
+        self.show_build_configurations(ui, editable);
+        // One of its edits reads the page again on the next frame.
+        let Some(Ok(state)) = &mut self.build_scenes_settings else {
+            return;
         };
+        ui.separator();
         ui.heading(Text::BuildScenes.plain());
         let mut changed = None;
         let mut added = None;
@@ -91,6 +131,11 @@ impl ComponentWorkspace {
                             egui::Layout::left_to_right(egui::Align::Center),
                             |ui| {
                                 ui.set_min_width(width);
+                                if state.missing.contains(file) {
+                                    let text = Text::BuildSceneMissing.plain();
+                                    ui_kit::status_warning(ui, &text.replace("{scene}", file));
+                                    return;
+                                }
                                 ui.add(egui::Label::new(file).truncate())
                                     .on_hover_text(file);
                             },
@@ -180,25 +225,20 @@ impl ComponentWorkspace {
             }
         }
         if let Some(scenes) = changed {
-            let result = publish(&mut self.session, &state.observed, scenes);
+            let result = match &state.configuration {
+                Some(name) => state
+                    .all
+                    .with_scenes(name, scenes)
+                    .map_err(SceneError::Invalid)
+                    .and_then(|after| {
+                        let label = Text::BuildScenesEdit;
+                        configurations::publish(&mut self.session, &state.observed, after, label)
+                    }),
+                None => publish(&mut self.session, &state.observed, scenes),
+            };
             match result {
-                Ok(()) => {
-                    self.build_scenes_settings = None;
-                    self.player_settings = None;
-                    self.startup_settings = None;
-                    self.error = None;
-                    self.observe_runtime();
-                }
-                Err(error) => {
-                    self.error = Some(match error {
-                        SceneError::Invalid(message)
-                            if message == super::super::project_startup::CHANGED =>
-                        {
-                            Text::BuildScenesReopen.plain().into()
-                        }
-                        other => other.to_string(),
-                    });
-                }
+                Ok(()) => self.build_page_changed(),
+                Err(error) => self.error = Some(configurations::failure(error)),
             }
         }
     }

@@ -215,6 +215,7 @@ impl Host {
         #[cfg(any(target_os = "linux", windows))]
         {
             component.poll_asset_write(ctx, self.editor.ai_status.paused);
+            component.poll_import_edits(ctx);
             component.poll_music_request(ctx, self.editor.ai_status.paused);
             component.poll_probe_bake(ctx, self.editor.ai_status.paused);
             component.poll_lighting_bake(ctx, self.editor.ai_status.paused);

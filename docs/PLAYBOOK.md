@@ -372,6 +372,8 @@ next package.
   frame's start (`focus::move_on_next_frame`).
 - **Draw order is behavior.** Panels see a key in the order they draw.
   Moving a panel changes which one handles Escape first.
+- **egui responses.** Between frames, `read_response` reports the frame
+  before the last. A test that waits for a change draws one more frame first.
 - **egui_tiles.** Hiding a tile in the middle of a frame panics in debug
   builds. Queue the change and apply it at the start of the next frame.
 - **Colours.** A near-black background and the dark theme surface look the

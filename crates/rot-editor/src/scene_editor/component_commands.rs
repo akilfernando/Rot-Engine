@@ -200,6 +200,13 @@ impl ComponentWorkspace {
     /// Select every object the Hierarchy lists. Children of a collapsed
     /// object are not listed and stay unselected.
     pub(super) fn select_all(&mut self) {
+        if self.asset_browser.takes_select_all() {
+            // The Inspector turns to the assets, as a click on one does.
+            if self.apply() {
+                self.asset_browser.select_all_shown();
+            }
+            return;
+        }
         let objects = &self.session.scene().objects;
         let ids: Vec<String> = (0..self.visible_row_count())
             .map(|row| objects[self.row_at(row).0].id.clone())
@@ -267,7 +274,7 @@ impl ComponentWorkspace {
             return true;
         }
         #[cfg(any(target_os = "linux", windows))]
-        return !(self.asset_import.is_some() || self.asset_publish_pending())
+        return !(self.asset_worker_busy() || self.asset_publish_pending())
             || self.manual_script_create_publishing();
         #[cfg(not(any(target_os = "linux", windows)))]
         true
@@ -792,6 +799,7 @@ mod tests {
         let workspace = include_str!("component_workspace.rs");
         let dock = include_str!("component_dock.rs");
         let chrome = include_str!("component_chrome.rs");
+        let component = include_str!("component_inspector/picker.rs");
         let slice = |text: &'static str, from: &str, to: &str| {
             let start = text.find(from).unwrap_or_else(|| panic!("missing {from}"));
             let end = start
@@ -807,6 +815,11 @@ mod tests {
                 "let marker = if self.session.is_dirty()",
             ),
             slice(workspace, "fn create_menu(", "fn add_component("),
+            slice(
+                component,
+                "if label == Text::ComponentMenu",
+                "self.tool = Some(action)",
+            ),
             slice(dock, "fn window_panel_items(", "fn assets_panel("),
             slice(chrome, "const TOOL_ACTIONS:", "impl ComponentWorkspace"),
             slice(

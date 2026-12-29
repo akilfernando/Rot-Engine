@@ -14,7 +14,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// The per-draw flag in `Instance::normal[2][3]`: 1 when the material has
-/// terrain layers. Draws without it keep multiplying by vertex colour.
+/// terrain layers. Draws without it keep multiplying by vertex colour. The
+/// object's layer is added to it after (`light_layers::tag`).
 pub(super) fn flag(material: Option<&rot_scene::OpaqueMaterial>) -> f32 {
     f32::from(u8::from(
         material.is_some_and(|material| !material.terrain_layers.is_empty()),

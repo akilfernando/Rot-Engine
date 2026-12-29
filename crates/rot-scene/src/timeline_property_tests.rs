@@ -177,6 +177,7 @@ fn fields_that_are_not_numbers_toggles_or_colours_or_that_play_cannot_change_are
     assert_eq!(
         names,
         [
+            "affects_layers",
             "color",
             "intensity",
             "kind",
@@ -185,13 +186,14 @@ fn fields_that_are_not_numbers_toggles_or_colours_or_that_play_cannot_change_are
             "enabled"
         ]
     );
-    // The kind itself is an object; its range and spot angle are numbers.
+    // Affects Layers is a mask, which only a script sets. The kind itself
+    // is an object; its range and spot angle are numbers.
     let refused: Vec<_> = light
         .iter()
         .filter(|(_, keyable)| keyable.is_err())
         .map(|(name, _)| name.as_str())
         .collect();
-    assert_eq!(refused, ["kind"]);
+    assert_eq!(refused, ["affects_layers", "kind"]);
     assert!(fields("camera")
         .iter()
         .any(|(name, keyable)| name == "view.clip.far" && keyable.is_ok()));

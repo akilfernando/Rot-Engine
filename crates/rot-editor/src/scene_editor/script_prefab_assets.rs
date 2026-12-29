@@ -10,7 +10,8 @@ use rot_scene::physics_material::{physics_material_ids, PhysicsMaterial};
 use rot_scene::timeline_sequence::{sequence_ids, TimelineSequence};
 use rot_scene::PropertyValue;
 
-/// Prefab files and saved scenes reachable by saved Script references. Pin
+/// Prefab files and saved scenes reachable by saved Script references, and
+/// the prefabs Breakables turn into. Pin
 /// the sidecars and bytes alongside the other resources used by a build or a
 /// Play Check. Each source is flat: the prefabs inside it are resolved and
 /// their files pinned too. A scene named by a `SceneRef` is read from its
@@ -465,6 +466,8 @@ fn references(
     mut declared: impl FnMut(&str) -> Option<BTreeSet<String>>,
 ) -> Refs {
     let mut refs = Refs::default();
+    refs.prefabs
+        .extend(rot_scene::breakable::pieces_ids(&scene.objects).map(str::to_owned));
     for component in scene.objects.iter().flat_map(|object| &object.components) {
         let Component::Script {
             binding,
@@ -776,6 +779,58 @@ pub(super) mod tests {
         let mut run = engine.reset_component(&authored, 0).unwrap();
         engine.step(&mut run).unwrap();
         (pinned, run.component_scene().unwrap().clone())
+    }
+
+    /// The pieces of a Breakable are carried, and the pieces of its pieces.
+    #[test]
+    fn a_breakable_s_pieces_and_their_own_pieces_are_carried() {
+        let temporary_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        fs::create_dir_all(&temporary_root).unwrap();
+        let folder = tempfile::Builder::new()
+            .prefix("breakable-pieces-")
+            .tempdir_in(temporary_root.canonicalize().unwrap())
+            .unwrap();
+        let breaks_into = |id: &str, pieces: &str| {
+            let mut scene =
+                ComponentScene::from_legacy(&Session::new(Scene::empty("pieces")).unwrap())
+                    .unwrap();
+            let mut crate_object = object(id, None);
+            crate_object
+                .components
+                .push(rot_scene::component_scene::ComponentInstance {
+                    id: format!("{id}-breakable"),
+                    enabled: true,
+                    kind: Component::Breakable(rot_scene::breakable::Breakable {
+                        pieces: Some(pieces.into()),
+                        ..Default::default()
+                    }),
+                });
+            scene.objects.push(crate_object);
+            scene
+        };
+        let mut splinter = breaks_into("splinter", "none");
+        splinter.objects[0].components.clear();
+        for (id, scene) in [
+            ("splinter", splinter),
+            ("plank", breaks_into("plank", "splinter")),
+        ] {
+            let bytes = PrefabSource::from_selection(&scene, id)
+                .unwrap()
+                .bytes()
+                .unwrap();
+            let path = format!("Assets/{id}.prefab");
+            rot_assets::publish_project_prefab(folder.path(), &path, id, None, Some(&bytes))
+                .unwrap();
+        }
+        let store = AssetStore::open(folder.path()).unwrap();
+        let scene = breaks_into("crate", "plank");
+        let prefabs = ScriptPrefabs::capture(&scene, Some(&store)).unwrap();
+        prefabs.verify().unwrap();
+        let carried = prefabs.authored(&scene).unwrap().runtime_prefabs;
+        assert_eq!(
+            carried.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["plank", "splinter"]
+        );
     }
 
     #[test]

@@ -86,21 +86,21 @@ pub(super) fn ready_texture<'a>(store: &'a AssetStore, id: &str) -> Option<&'a A
     })
 }
 
-fn filter_label(filter: TextureFilterMode) -> &'static str {
+pub(super) fn filter_label(filter: TextureFilterMode) -> &'static str {
     match filter {
         TextureFilterMode::Smooth => Text::TextureFilterSmooth.plain(),
         TextureFilterMode::Pixel => Text::TextureFilterPixel.plain(),
     }
 }
 
-fn edges_label(edges: TextureEdgeMode) -> &'static str {
+pub(super) fn edges_label(edges: TextureEdgeMode) -> &'static str {
     match edges {
         TextureEdgeMode::Repeat => Text::TextureEdgesRepeat.plain(),
         TextureEdgeMode::Clamp => Text::TextureEdgesClamp.plain(),
     }
 }
 
-fn compression_label(compression: TextureCompression) -> &'static str {
+pub(super) fn compression_label(compression: TextureCompression) -> &'static str {
     match compression {
         TextureCompression::Automatic => Text::TextureCompressionAutomatic.plain(),
         TextureCompression::None => Text::TextureCompressionNone.plain(),
@@ -178,6 +178,12 @@ fn size_label(size: u32) -> &'static str {
         .map_or("8192", |index| SIZE_LABELS[index])
 }
 
+/// Every Max Size with its label.
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+pub(super) fn size_choices() -> impl Iterator<Item = (u32, &'static str)> {
+    TEXTURE_MAX_SIZES.into_iter().zip(SIZE_LABELS)
+}
+
 impl ComponentWorkspace {
     pub(super) fn texture_import_controls(&mut self, ui: &mut egui::Ui, blocked: bool) {
         let Some(id) = self.asset_browser.selected.as_deref() else {
@@ -237,10 +243,7 @@ impl ComponentWorkspace {
                             Text::TextureMaxSize,
                             size,
                             size_label(size),
-                            TEXTURE_MAX_SIZES
-                                .iter()
-                                .zip(SIZE_LABELS)
-                                .map(|(&size, label)| (size, label)),
+                            size_choices(),
                         );
                         selected.max_size = Some(chosen);
                         selected.compression = super::component_sound_audition::import_choice(

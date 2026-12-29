@@ -591,6 +591,15 @@ impl ComponentWorkspace {
             Some("save") => &["object_id", "source"],
             Some("place") => &["asset_id", "object_id", "parent_id", "transform"],
             Some("unpack") => &["object_id", "asset_id", "expected_source_hash"],
+            Some("change") => &["object_ids", "asset_id", "preview"],
+            Some("apply") if map.contains_key("prefab_id") => &[
+                "object_id",
+                "property",
+                "component_id",
+                "field",
+                "script_property",
+                "prefab_id",
+            ],
             Some("apply" | "revert") if args["property"] == "material" => &[
                 "object_id",
                 "property",
@@ -1041,6 +1050,61 @@ impl ComponentWorkspace {
                         .create_prefab_variant(base, name)
                         .map_err(stage_error)?;
                     return Ok(json!({"asset_id":asset,"source":source,"base_asset_id":base}));
+                }
+                // What it drops is in the reply, before the change too when
+                // asked with preview.
+                "change" => {
+                    let asset = string("asset_id")?;
+                    let roots = args["object_ids"]
+                        .as_array()
+                        .filter(|ids| (1..=256).contains(&ids.len()))
+                        .and_then(|ids| ids.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
+                        .ok_or_else(invalid)?;
+                    let preview = match args.get("preview") {
+                        None => false,
+                        Some(value) => value.as_bool().ok_or_else(invalid)?,
+                    };
+                    let planned = self
+                        .plan_prefab_change(&roots, asset)
+                        .map_err(stage_error)?;
+                    let mut reply = json!({
+                        "asset_id": asset,
+                        "object_ids": planned.plan().roots,
+                        "kept": planned.plan().kept,
+                        "dropped": planned.lost,
+                        "changed": !preview && !planned.plan().roots.is_empty(),
+                    });
+                    if !preview {
+                        self.commit_prefab_change(planned).map_err(stage_error)?;
+                    }
+                    reply["dirty"] = json!(self.session.is_dirty());
+                    return Ok(reply);
+                }
+                "apply" if map.contains_key("prefab_id") => {
+                    let object = string("object_id")?;
+                    let level = string("prefab_id")?;
+                    let component = || string("component_id").map(str::to_owned);
+                    let property = match string("property")? {
+                        "position" => PrefabProperty::Transform(PrefabFields::Position),
+                        "rotation" => PrefabProperty::Transform(PrefabFields::Rotation),
+                        "scale" => PrefabProperty::Transform(PrefabFields::Scale),
+                        "tags" => PrefabProperty::Tags,
+                        "layer" => PrefabProperty::Layer,
+                        "tint" => PrefabProperty::Tint(component()?),
+                        "static" => PrefabProperty::Static(component()?),
+                        "material" => PrefabProperty::Material(component()?),
+                        "added" => PrefabProperty::Added(component()?),
+                        "removed" => PrefabProperty::Removed(component()?),
+                        "field" => PrefabProperty::Field(component()?, string("field")?.into()),
+                        "script" => {
+                            PrefabProperty::Script(component()?, string("script_property")?.into())
+                        }
+                        _ => return Err(invalid()),
+                    };
+                    self.apply_override_to(object, &property, level)
+                        .map_err(stage_error)?;
+                    return Ok(json!({"object_id":object,"property":args["property"],
+                        "prefab_id":level,"dirty":self.session.is_dirty()}));
                 }
                 _ => {}
             }
@@ -1736,7 +1800,18 @@ impl ComponentWorkspace {
         self.assets.as_ref().ok_or_else(assets_unavailable)
     }
 
+    /// An asset's labels, left out when it has none.
+    fn add_labels(&self, row: &mut Value) {
+        let labels = row["id"]
+            .as_str()
+            .map_or(&[][..], |id| self.asset_browser.labels_of(id));
+        if !labels.is_empty() {
+            row["labels"] = json!(labels);
+        }
+    }
+
     fn add_source_vcs(&self, row: &mut Value) {
+        self.add_labels(row);
         if let Some(vcs) = self.version_control.status().and_then(|status| {
             row["source"]
                 .as_str()
@@ -1852,7 +1927,9 @@ impl ComponentWorkspace {
                 let hash = resolved[file.id.as_str()]
                     .as_ref()
                     .map_or(&file.hash, |resolved| &resolved.hash);
-                json!({"id":file.id,"source":file.source,"hash":hash})
+                let mut row = json!({"id":file.id,"source":file.source,"hash":hash});
+                self.add_labels(&mut row);
+                row
             })
             .collect::<Vec<_>>());
         result["prefab_count"] = json!(self.prefab_files.len());
@@ -1867,7 +1944,12 @@ impl ComponentWorkspace {
             .values()
             .skip(material_offset)
             .take(16)
-            .map(|file| asset_inspection::material_row(file, self.material_resolved.get(&file.id)))
+            .map(|file| {
+                let resolved = self.material_resolved.get(&file.id);
+                let mut row = asset_inspection::material_row(file, resolved);
+                self.add_labels(&mut row);
+                row
+            })
             .collect::<Vec<_>>());
         result["material_count"] = json!(self.material_files.len());
         result["material_next_offset"] = json!((material_offset + 16 < self.material_files.len())
@@ -2794,6 +2876,10 @@ impl ComponentWorkspace {
                     &changed[index],
                     fields,
                 );
+                let kept_light = crate::scene_editor::component_shadows::light_layers_to_keep(
+                    &changed[index],
+                    fields,
+                );
                 let kept_look =
                     super::component_post_volume::camera_post_to_keep(&changed[index], fields);
                 let kept_culling =
@@ -2806,6 +2892,12 @@ impl ComponentWorkspace {
                 )?;
                 if let Some(kept) = kept_renderer {
                     crate::scene_editor::component_shadows::keep_renderer(
+                        &mut changed[index],
+                        kept,
+                    );
+                }
+                if let Some(kept) = kept_light {
+                    crate::scene_editor::component_shadows::keep_light_layers(
                         &mut changed[index],
                         kept,
                     );
@@ -3179,6 +3271,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::PostProcessVolume(_) => "post_process_volume",
         Component::CameraArea(_) => "camera_area",
         Component::ForceVolume(_) => "force_volume",
+        Component::Breakable(_) => "breakable",
         Component::AnimationPlayer(_) => "animation_player",
         Component::Path(_) => "path",
         Component::TargetGroup(_) => "target_group",

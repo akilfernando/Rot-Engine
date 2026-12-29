@@ -870,6 +870,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 masks: None,
             },
             shadow_gpu::Request {
+                sun_excluded: 0,
                 settings: Some(SunShadow {
                     enabled: true,
                     quality: ShadowQuality::Standard,

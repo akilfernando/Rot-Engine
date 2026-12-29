@@ -71,6 +71,7 @@ pub(super) enum AddComponent {
     PostProcessVolume,
     CameraArea,
     ForceVolume,
+    Breakable,
     AnimationPlayer,
     Path,
     TargetGroup,
@@ -86,6 +87,7 @@ impl AddComponent {
             Self::PostProcessVolume => Text::PostVolume,
             Self::CameraArea => Text::CameraArea,
             Self::ForceVolume => Text::ForceVolume,
+            Self::Breakable => Text::Breakable,
             Self::AnimationPlayer => Text::AnimationPlayer,
             Self::Path => Text::PathComponent,
             Self::TargetGroup => Text::TargetGroupComponent,
@@ -146,6 +148,7 @@ impl AddComponent {
                 Self::PostProcessVolume => Component::PostProcessVolume(Default::default()),
                 Self::CameraArea => Component::CameraArea(Default::default()),
                 Self::ForceVolume => Component::ForceVolume(Default::default()),
+                Self::Breakable => Component::Breakable(Default::default()),
                 Self::AnimationPlayer => Component::AnimationPlayer(Default::default()),
                 Self::Path => Component::Path(Default::default()),
                 Self::TargetGroup => Component::TargetGroup(Default::default()),
@@ -228,6 +231,8 @@ impl AddComponent {
                     damping: 1.0,
                     collide_connected: false,
                     motor: None,
+                    break_force: None,
+                    break_torque: None,
                 },
                 Self::CharacterController => Component::CharacterController {
                     radius: 0.4,
@@ -267,6 +272,7 @@ impl AddComponent {
                         color: light.color,
                         intensity: light.intensity,
                         kind: light.kind,
+                        affects_layers: light.affects_layers,
                     }
                 }
             },
@@ -468,6 +474,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::PostProcessVolume(_) => Text::PostVolume,
         Component::CameraArea(_) => Text::CameraArea,
         Component::ForceVolume(_) => Text::ForceVolume,
+        Component::Breakable(_) => Text::Breakable,
         Component::AnimationPlayer(_) => Text::AnimationPlayer,
         Component::Path(_) => Text::PathComponent,
         Component::TargetGroup(_) => Text::TargetGroupComponent,
@@ -722,6 +729,7 @@ pub(super) fn components(
                 | Component::PostProcessVolume(_)
                 | Component::CameraArea(_)
                 | Component::ForceVolume(_)
+                | Component::Breakable(_)
                 | Component::AnimationPlayer(_)
                 | Component::Path(_)
                 | Component::TargetGroup(_)
@@ -1085,6 +1093,8 @@ pub(super) fn components(
                 damping,
                 collide_connected,
                 motor,
+                break_force,
+                break_torque,
             } => {
                 submit |= joint_fields(
                     ui,
@@ -1103,6 +1113,7 @@ pub(super) fn components(
                     collide_connected,
                     motor,
                 );
+                submit |= super::component_breakable::joint_limits(ui, break_force, break_torque);
             }
             Component::CharacterController {
                 radius,
@@ -1128,8 +1139,14 @@ pub(super) fn components(
                 color,
                 intensity,
                 kind,
+                affects_layers,
             } => {
                 submit |= light_fields(ui, color, intensity, kind);
+                submit |= super::component_shadows::affects_layers_field(
+                    ui,
+                    affects_layers,
+                    collision_layers,
+                );
                 if matches!(kind, LightKind::Spot { .. } | LightKind::Directional { .. })
                     && ui
                         .add_enabled(allow_light_aim, egui::Button::new(Text::SpotAim.plain()))
@@ -1561,6 +1578,12 @@ pub(super) fn components(
             }
             Component::ForceVolume(volume) => {
                 super::component_force_volume::fields(ui, volume);
+            }
+            Component::Breakable(breakable) => {
+                if let Some(target) = super::component_breakable::fields(ui, breakable, references)
+                {
+                    script_reveal = Some(target);
+                }
             }
             Component::Path(path) => {
                 super::component_path::fields(ui, path, &draft_id, scene_objects);
@@ -3098,7 +3121,7 @@ fn joint_kind_label(kind: JointKind) -> Text {
 
 /// A checkbox whose accessible name is its row's visible label, so a Tab
 /// walk or a screen reader names it.
-fn named_checkbox(
+pub(super) fn named_checkbox(
     ui: &mut egui::Ui,
     value: &mut bool,
     row: egui::Id,

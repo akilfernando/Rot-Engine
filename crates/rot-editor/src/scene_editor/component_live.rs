@@ -122,7 +122,10 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
         for component in &mut object.components {
             match &mut component.kind {
                 Component::Light {
-                    color, intensity, ..
+                    color,
+                    intensity,
+                    affects_layers,
+                    ..
                 } => {
                     if let Some(ov) = overrides.lights.get(&component.id) {
                         if let Some(v) = ov.intensity {
@@ -130,6 +133,9 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
                         }
                         if let Some(c) = ov.color {
                             *color = c;
+                        }
+                        if let Some(layers) = ov.affects_layers {
+                            *affects_layers = layers;
                         }
                         if let Some(e) = ov.enabled {
                             component.enabled = e;
@@ -289,6 +295,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::PostProcessVolume(_), Component::PostProcessVolume(_))
             | (Component::CameraArea(_), Component::CameraArea(_))
             | (Component::ForceVolume(_), Component::ForceVolume(_))
+            | (Component::Breakable(_), Component::Breakable(_))
             | (Component::AnimationPlayer(_), Component::AnimationPlayer(_))
             | (Component::Path(_), Component::Path(_))
             | (Component::TargetGroup(_), Component::TargetGroup(_))
@@ -582,6 +589,9 @@ pub(super) fn show(
                             Component::ForceVolume(volume) => {
                                 super::component_force_volume::fields(ui, volume);
                             }
+                            Component::Breakable(breakable) => {
+                                super::component_breakable::numbers(ui, breakable);
+                            }
                             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
                             Component::UiRect(value) => component_game_ui::rect_fields(
                                 ui,
@@ -626,6 +636,7 @@ pub(super) fn show(
                                 color,
                                 intensity,
                                 kind,
+                                ..
                             } => {
                                 component_inspector::light_fields(ui, color, intensity, kind);
                             }
@@ -838,6 +849,8 @@ pub(super) fn show(
                                 damping,
                                 collide_connected,
                                 motor,
+                                break_force,
+                                break_torque,
                             } => {
                                 let scene_objects = frame
                                     .component_scene
@@ -859,6 +872,11 @@ pub(super) fn show(
                                     damping,
                                     collide_connected,
                                     motor,
+                                );
+                                super::component_breakable::joint_limits(
+                                    ui,
+                                    break_force,
+                                    break_torque,
                                 );
                             }
                             Component::CharacterController {

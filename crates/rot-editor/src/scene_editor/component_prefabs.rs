@@ -6,7 +6,9 @@ use rot_assets::PrefabFile;
 #[cfg(any(target_os = "linux", windows))]
 use rot_assets::{AssetStatus, ProjectFileIssue};
 use rot_scene::{
-    component_scene::{PrefabFields, PrefabFileEdit, PrefabLibrary, PrefabProperty, PrefabSource},
+    component_scene::{
+        ObjectNode, PrefabFields, PrefabFileEdit, PrefabLibrary, PrefabProperty, PrefabSource,
+    },
     SceneError,
 };
 use std::collections::BTreeMap;
@@ -47,7 +49,7 @@ fn publish_terrain_history(
         .map_err(|error| invalid(error.to_string()))
 }
 
-fn publish(
+pub(super) fn publish(
     root: &Path,
     files: &BTreeMap<String, PrefabFile>,
     edit: &PrefabFileEdit,
@@ -68,7 +70,7 @@ fn publish(
     Ok(published)
 }
 
-fn prefab_name(source: &str) -> &str {
+pub(super) fn prefab_name(source: &str) -> &str {
     Path::new(source)
         .file_name()
         .and_then(|name| name.to_str())
@@ -365,7 +367,7 @@ impl ComponentWorkspace {
         let mut physics_material_published = None;
         let physics_material_files = &self.physics_material_files;
         #[cfg(target_os = "linux")]
-        let terrain_busy = self.asset_import.is_some();
+        let terrain_busy = self.asset_worker_busy();
         #[cfg(not(target_os = "linux"))]
         let terrain_busy = false;
         use super::component_player::HistoryChange;
@@ -374,6 +376,10 @@ impl ComponentWorkspace {
         let files = &self.prefab_files;
         let project = self.startup_project.as_ref();
         let assets = self.assets.as_ref();
+        #[cfg(any(target_os = "linux", windows))]
+        let browser = &self.asset_browser;
+        #[cfg(any(target_os = "linux", windows))]
+        let batch_busy = self.asset_batch.is_some();
         let revision = self.session.move_history_with_project(
             revision,
             undo,
@@ -391,6 +397,23 @@ impl ComponentWorkspace {
                 use rot_scene::component_scene::ProjectFileEdit;
                 match edit {
                     ProjectFileEdit::Player(edit) => {
+                        // Edit > Undo sends a batch to the project worker. An
+                        // AI request waits here: it needs the next revision.
+                        #[cfg(any(target_os = "linux", windows))]
+                        if let Some(edits) =
+                            super::component_asset_batch::ImportEditsHistory::edits(edit, |id| {
+                                browser.row_source_for(id)
+                            })
+                        {
+                            if batch_busy {
+                                return Err(invalid(Text::AssetOperationBusy.plain()));
+                            }
+                            return assets
+                                .ok_or_else(|| invalid("Wait for project assets to load."))?
+                                .publish_import_edits(&edits, &|| true)
+                                .map(|_| ())
+                                .map_err(|error| invalid(error.to_string()));
+                        }
                         if let Ok(before) = serde_json::from_slice::<
                             super::component_sound_audition::SoundSettingsHistory,
                         >(&edit.before)
@@ -684,6 +707,32 @@ impl ComponentWorkspace {
         Ok(id)
     }
 
+    /// Save a new prefab file and change `object` in the same Undo step.
+    pub(super) fn publish_prefab_with(
+        &mut self,
+        object: ObjectNode,
+        asset: String,
+        path: String,
+        source: &PrefabSource,
+    ) -> Result<(), SceneError> {
+        let root = project_directory(&self.path);
+        let files = &self.prefab_files;
+        let mut published = None;
+        let revision = self.session.revision();
+        self.session
+            .put_object_with_prefab(revision, object, asset, path, source, |edit| {
+                published = Some(publish(root, files, edit)?);
+                Ok(())
+            })?;
+        self.session
+            .label_edit(revision, Text::LabelCreatePieces.plain());
+        if let Some(edit) = published {
+            self.accept_prefab_edit(edit);
+        }
+        self.refresh();
+        Ok(())
+    }
+
     pub(super) fn place_prefab(
         &mut self,
         asset: &str,
@@ -867,6 +916,17 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn prefab_inspector(&mut self, ui: &mut egui::Ui, blocked: bool) {
+        let linked = self.draft.as_ref().is_some_and(|object| {
+            let mut links = self.session.scene().prefabs.values();
+            links.any(|link| link.parts.values().any(|part| part.object == object.id))
+        });
+        if !linked {
+            return;
+        }
+        ui.separator();
+        ui.strong(Text::Prefab.plain());
+        let row = self.prefab_change_row(ui, blocked);
+        let overrides = self.selected_override_rows();
         let Some(object) = self.draft.as_ref() else {
             return;
         };
@@ -885,8 +945,6 @@ impl ComponentWorkspace {
             return;
         };
         let file = self.prefab_files.get(&link.asset);
-        ui.separator();
-        ui.strong(Text::Prefab.plain());
         // The root of the open Prefab Variant: its link is the variant.
         let variant_root = self.session.prefab_root() == Some(root.as_str());
         if let Some(base) = super::prefab_variants::variant_base_name(self).filter(|_| variant_root)
@@ -931,7 +989,9 @@ impl ComponentWorkspace {
             return;
         }
         if let Some(file) = file {
-            ui.label(prefab_name(&file.source));
+            if !row {
+                ui.label(prefab_name(&file.source));
+            }
             if ui
                 .add_enabled(
                     !blocked && self.can_open_prefab_stage(),
@@ -975,10 +1035,25 @@ impl ComponentWorkspace {
                 .replace("{name}", prefab_name(&file.source))
         });
         let mut action = None;
+        let mut level = None;
+        let menu_row = |property: &PrefabProperty| {
+            overrides.iter().find(|row| {
+                row.object == object.id
+                    && &row.property == property
+                    && super::prefab_levels::has_menu(row)
+            })
+        };
+        let stage_blocked = in_stage.then_some(apply_blocked.as_str());
         for (label, property) in fields {
             ui.horizontal_wrapped(|ui| {
                 ui.label(label);
-                if ui
+                if let Some(row) = menu_row(&property) {
+                    let label = format!("Apply {label}");
+                    let chosen = self.apply_menu(ui, &label, row, stage_blocked, can_edit);
+                    level = level
+                        .take()
+                        .or(chosen.map(|asset| (property.clone(), asset)));
+                } else if ui
                     .add_enabled(
                         can_edit && !in_stage,
                         egui::Button::new(format!("Apply {label}")),
@@ -1018,7 +1093,12 @@ impl ComponentWorkspace {
             ui.horizontal_wrapped(|ui| {
                 ui.label(format!("{heading} · {}", state.plain()));
                 if local {
-                    if ui
+                    let property = PrefabProperty::Material(renderer.id.clone());
+                    if let Some(row) = menu_row(&property) {
+                        let label = Text::PrefabApplyToSource.plain();
+                        let chosen = self.apply_menu(ui, label, row, stage_blocked, can_edit);
+                        level = level.take().or(chosen.map(|asset| (property, asset)));
+                    } else if ui
                         .add_enabled(
                             can_edit && !in_stage,
                             egui::Button::new(Text::PrefabApplyToSource.plain()),
@@ -1040,7 +1120,11 @@ impl ComponentWorkspace {
                 }
             });
         }
-        if let Some((property, apply)) = action {
+        if let Some((property, asset)) = level {
+            let object = object.id.clone();
+            let result = self.apply_override_to(&object, &property, &asset);
+            self.report_prefab_result(Text::PrefabApply, result);
+        } else if let Some((property, apply)) = action {
             let object = object.id.clone();
             let hash =
                 matches!(property, PrefabProperty::Material(_)).then(|| link.source_hash.clone());

@@ -150,10 +150,10 @@ impl ComponentWorkspace {
     pub(in crate::scene_editor) fn selected_material_file(
         &self,
     ) -> Option<(String, String, String)> {
-        let id = self.asset_browser.selected.as_ref()?;
+        let id = self.asset_browser.single()?;
         let file = self.material_files.get(id)?;
         Some((
-            id.clone(),
+            id.to_owned(),
             file.source.clone(),
             self.material_file_name(id)?,
         ))

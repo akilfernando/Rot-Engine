@@ -520,6 +520,84 @@ through a temporary file and a rename, or in several writes.
 - **Edit → Preferences → General → Reload Editor Scripts When Saved** turns
   this off. **Tools → Reload Editor Scripts** works either way.
 
+## Run a script from the command line
+
+For a nightly job, a terminal or CI, run one script on a saved scene with
+no window:
+
+```sh
+rot-editor --run ~/Games/Canopy --script tidy
+rot-editor --run ~/Games/Canopy --script tidy --save
+rot-editor --run ~/Games/Canopy --script tidy --scene level-2.scene.json \
+  --arg count=12 --arg around=tree-1 --save --json
+```
+
+- `--script` is a file in `Editor/`, with or without `.lua`, that **Tools**
+  lists. A wrong name lists the files there are. No other script is read.
+- `--scene` is a scene file in the project folder. Without it, the script
+  gets the scene **Open Project** opens: the **Startup Scene**, or
+  `scene.json`.
+- `--arg KEY=VALUE` sets one of the script's `arguments`; the others keep
+  their defaults. Three numbers are `1,0,2.5`, a list is JSON such as
+  `["a","b"]`, and a reference is an object id, or an asset's id or
+  `Assets/` path. A value outside a range or options is refused before the
+  script runs.
+- Without `--save` nothing is kept. The command lists how many objects the
+  script added, changed or removed and which files it would write, copy,
+  move, delete or create, then takes everything back. Prefab files are the
+  one thing that exists on disk while the script runs; they are put back
+  too.
+- With `--save` the files take their names and the scene is saved. If the
+  scene changed on disk after the command read it, nothing is kept.
+- `--save` is refused while an editor has the project open. Rot knows this
+  from the record an editor keeps while AI apps can connect to it. With
+  that turned off, close the project yourself first; an editor that still
+  has the scene open then refuses to save over the result.
+- `print` goes to standard error. `--json` prints one object on standard
+  output with `script`, `name`, `scene`, `saved`, `scene_changed`,
+  `objects` (`added`, `removed`, `changed`), `files` (`written`, `created`,
+  `prefabs`, `copied`, `moved`, `deleted`), `log`, `warnings` when there
+  are any, and `seconds`. A failure prints `error` with its `code`, `exit`
+  and `message`, and the `log`.
+- There is no selection without a window: `editor.selection()` stops the
+  script until it has called `editor.select`. `context.object` is `nil`, as
+  from **Tools**, and report lines are printed.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | The script ran |
+| 1 | The script failed or reached a limit |
+| 2 | Bad arguments, or no such script; the message names the ones there are |
+| 3 | The project, scene or script can't be read |
+| 4 | Not saved: open in an editor, changed on disk or not writable |
+| 130 | Stopped with Ctrl+C |
+
+Every code but 0 leaves the scene and `Assets/` as they were. The limits are
+the ones **Tools** uses. As when you open a project, loading it may write
+missing `.rotmeta` files for new assets and leaves small hidden lock files.
+
+Only your own command runs a script. Opening, building, testing or importing
+a project runs none, a build configuration can't name one, and AI apps have
+no tool for it.
+
+This script tidies the project, then builds two configurations in turn (see
+[Several builds of one project](play-and-build.md#package-the-game-on-linux-or-windows)).
+Each build needs a new folder, so it puts them in one named after the day:
+
+```sh
+#!/bin/sh
+set -e
+project=~/Games/Canopy
+out=~/Releases/$(date +%Y-%m-%d)
+rot-editor --run "$project" --script tidy --save
+mkdir "$out"
+rot-editor --build "$project" --config Demo --out "$out/demo"
+rot-editor --build "$project" --config Full --out "$out/full"
+```
+
+`set -e` stops at the first command that fails. On Windows, use the same
+commands in PowerShell and check `$LASTEXITCODE` after each.
+
 ## The `editor` table
 
 | Call | Does |

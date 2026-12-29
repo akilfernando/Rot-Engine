@@ -95,6 +95,8 @@ mod audio_mixer_pane;
 mod behavior_tree_graph;
 #[path = "component_audio_settings.rs"]
 mod component_audio_settings;
+#[path = "component_build_configurations.rs"]
+mod component_build_configurations;
 #[path = "component_build_scenes.rs"]
 mod component_build_scenes;
 #[path = "component_display.rs"]
@@ -167,6 +169,8 @@ use component_project_switch::ProjectSwitch;
 mod component_commands;
 #[path = "component_hud.rs"]
 mod component_hud;
+#[path = "component_pieces.rs"]
+mod component_pieces;
 #[path = "component_placement.rs"]
 mod component_placement;
 #[path = "component_ragdoll.rs"]
@@ -200,6 +204,13 @@ pub(super) mod component_sensor;
 
 #[path = "component_animation_clip_mcp.rs"]
 pub(super) mod component_animation_clip_mcp;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_asset_batch.rs"]
+pub(super) mod component_asset_batch;
+#[path = "component_asset_labels.rs"]
+pub(super) mod component_asset_labels;
+#[path = "component_asset_several.rs"]
+mod component_asset_several;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_import_scale.rs"]
 pub(super) mod component_import_scale;
@@ -337,6 +348,10 @@ mod inspector_lock;
 mod inspector_search;
 #[path = "lua_completion.rs"]
 pub(super) mod lua_completion;
+#[path = "prefab_change.rs"]
+mod prefab_change;
+#[path = "prefab_levels.rs"]
+mod prefab_levels;
 #[path = "prefab_marks.rs"]
 mod prefab_marks;
 #[path = "prefab_overrides.rs"]
@@ -357,6 +372,9 @@ mod button_counter_play_tests;
 #[cfg(test)]
 #[path = "component_behavior_tree_tests.rs"]
 mod component_behavior_tree_tests;
+#[cfg(test)]
+#[path = "component_build_configurations_tests.rs"]
+mod component_build_configurations_tests;
 #[cfg(test)]
 #[path = "component_decal_inspector_tests.rs"]
 mod component_decal_inspector_tests;
@@ -703,6 +721,7 @@ pub(super) struct ComponentWorkspace {
     prefab_feedback: Option<prefabs::PrefabFeedback>,
     prefab_details_open: bool,
     unpack_prefab_draft: Option<prefabs::UnpackDraft>,
+    pieces_dialog: Option<component_pieces::PiecesDialog>,
     #[cfg(any(target_os = "linux", windows))]
     asset_watcher: Option<super::project_assets::ProjectAssets>,
     #[cfg(any(target_os = "linux", windows))]
@@ -715,6 +734,9 @@ pub(super) struct ComponentWorkspace {
     asset_import: Option<std::sync::mpsc::Receiver<super::project_assets::ImportResult>>,
     #[cfg(any(target_os = "linux", windows))]
     asset_import_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// Labels or import settings being changed on one or more assets.
+    #[cfg(any(target_os = "linux", windows))]
+    asset_batch: Option<component_asset_batch::PendingImports>,
     #[cfg(any(target_os = "linux", windows))]
     asset_move: Option<(String, PathBuf)>,
     #[cfg(any(target_os = "linux", windows))]
@@ -774,6 +796,7 @@ pub(super) struct ComponentWorkspace {
     startup_settings: Option<Result<super::project_startup::Observation, String>>,
     player_settings: Option<Result<component_player::PlayerSettings, String>>,
     build_scenes_settings: Option<Result<component_build_scenes::BuildScenesSettings, String>>,
+    build_configuration_rename: Option<component_build_configurations::Rename>,
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     /// Window → Audio Mixer.
     audio_mixer: audio_mixer_pane::MixerPane,
@@ -985,6 +1008,7 @@ pub(super) struct ComponentWorkspace {
     /// Prefab instance marks for Hierarchy rows, rebuilt with the rows.
     prefab_marks: prefab_marks::Marks,
     /// The Inspector's Overrides list and its Apply All question.
+    prefab_change: Option<prefab_change::Draft>,
     prefab_overrides: prefab_overrides::State,
     /// Assets > Create > Lua Completion Files: its question or result.
     lua_completion: lua_completion::State,
@@ -1051,6 +1075,17 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn open_in_project(
+        path: PathBuf,
+        session: ComponentSession,
+        prior: Option<&mut Self>,
+    ) -> Self {
+        let mut editor = Self::assemble(path, session, prior);
+        editor.load_editor_scripts();
+        editor
+    }
+
+    /// The workspace without its editor scripts: none of them is read.
+    pub(super) fn assemble(
         path: PathBuf,
         session: ComponentSession,
         prior: Option<&mut Self>,
@@ -1243,6 +1278,7 @@ impl ComponentWorkspace {
             startup_settings: None,
             player_settings: None,
             build_scenes_settings: None,
+            build_configuration_rename: None,
             audio_settings,
             game_variables,
             localization_settings: None,
@@ -1301,6 +1337,7 @@ impl ComponentWorkspace {
             prefab_feedback: None,
             prefab_details_open: false,
             unpack_prefab_draft: None,
+            pieces_dialog: None,
             #[cfg(any(target_os = "linux", windows))]
             asset_watcher: prior.and_then(|prior| prior.asset_watcher.take()),
             #[cfg(any(target_os = "linux", windows))]
@@ -1311,6 +1348,8 @@ impl ComponentWorkspace {
             asset_import: None,
             #[cfg(any(target_os = "linux", windows))]
             asset_import_cancel: None,
+            #[cfg(any(target_os = "linux", windows))]
+            asset_batch: None,
             #[cfg(any(target_os = "linux", windows))]
             asset_move: None,
             #[cfg(any(target_os = "linux", windows))]
@@ -1470,6 +1509,7 @@ impl ComponentWorkspace {
             #[cfg(any(unix, windows))]
             revoke_ai_connection: false,
             prefab_marks: Default::default(),
+            prefab_change: None,
             prefab_overrides: Default::default(),
             lua_completion: Default::default(),
         };
@@ -1505,7 +1545,6 @@ impl ComponentWorkspace {
                 .first()
                 .map(|object| object.id.clone()),
         );
-        editor.load_editor_scripts();
         editor
     }
 
@@ -1935,7 +1974,7 @@ impl ComponentWorkspace {
             || self.scene_picker.is_some()
             || self.new_scene.is_some();
         #[cfg(any(target_os = "linux", windows))]
-        let blocked = blocked || self.asset_import.is_some() || self.ai_asset_write.is_some();
+        let blocked = blocked || self.asset_worker_busy() || self.ai_asset_write.is_some();
         #[cfg(any(target_os = "linux", windows))]
         let blocked = blocked
             || self.asset_publish_pending()
@@ -2019,6 +2058,7 @@ impl ComponentWorkspace {
                     self.adopt_material_files(&mut snapshot.materials, &mut snapshot.issues);
                     self.adopt_animation_clips(&mut snapshot.clips, &mut snapshot.issues);
                     self.asset_browser.set_clips(&snapshot.clips);
+                    self.asset_browser.set_labels(snapshot.labels);
                     self.asset_browser.refresh(
                         &snapshot.store,
                         snapshot.folders,
@@ -2307,7 +2347,7 @@ impl ComponentWorkspace {
         if self.package_job.is_some() {
             return true;
         }
-        self.asset_import.is_some() || self.ai_asset_write.is_some() || self.asset_publish_pending()
+        self.asset_worker_busy() || self.ai_asset_write.is_some() || self.asset_publish_pending()
     }
 
     #[cfg(any(target_os = "linux", windows))]
@@ -2862,6 +2902,8 @@ impl ComponentWorkspace {
             || self.light_aim.is_some()
             || self.collider_fit.is_some()
             || self.unpack_prefab_draft.is_some()
+            || self.prefab_change.is_some()
+            || self.create_pieces_pending()
             || self.prefab_overrides.apply_all.is_some()
     }
 
@@ -3919,6 +3961,7 @@ impl ComponentWorkspace {
         }
         self.local_transform_menu(ui);
         self.parent_ui(ui);
+        self.prefab_change_row(ui, blocked);
         ui.separator();
         let scripts = self.multi_script_metadata();
         let references = component_declared_properties::References {
@@ -4241,6 +4284,17 @@ impl ComponentWorkspace {
             return Handled::Done;
         }
         if self.refuse_runtime_edit(action) {
+            return Handled::Done;
+        }
+        // Objects stay selected in the Hierarchy while assets are selected.
+        // With several assets highlighted these must not act on the objects.
+        if self.asset_browser.has_several()
+            && matches!(
+                action,
+                Action::Delete | Action::Duplicate | Action::Cut | Action::Rename
+            )
+        {
+            self.error = Some(Text::AssetsSelectedNoCommand.plain().into());
             return Handled::Done;
         }
         match action {
@@ -4569,6 +4623,10 @@ impl ComponentWorkspace {
             }
             Action::CreateRagdoll => {
                 self.create_ragdoll_from_ui();
+                return Handled::Done;
+            }
+            Action::CreatePieces => {
+                self.open_create_pieces();
                 return Handled::Done;
             }
             Action::GroupSelection => {
@@ -5803,7 +5861,7 @@ impl ComponentWorkspace {
             .startup_project
             .as_ref()
             .map_err(Clone::clone)
-            .and_then(super::project_startup::ProjectDirectory::observe);
+            .and_then(super::project_startup::ProjectDirectory::observe_chosen);
         self.build
             .open(&self.path, &self.session.scene().id, startup);
         self.build.prefer_run(action == Action::BuildAndRun);
@@ -6209,6 +6267,7 @@ impl ComponentWorkspace {
         }
         if self.project_settings != Some(ProjectPage::Build) {
             self.build_scenes_settings = None;
+            self.build_configuration_rename = None;
         }
         if self.project_settings != Some(ProjectPage::InputActions) {
             self.input_settings_observation = None;
@@ -6565,6 +6624,7 @@ impl ComponentWorkspace {
                             | Action::PlaceSelectionOnGround
                             | Action::SaveAsPrefab
                             | Action::CreateRagdoll
+                            | Action::CreatePieces
                             | Action::SnapSelectionToSurface
                             | Action::SnapVertexToVertex
                             | Action::SculptTerrain
@@ -6707,6 +6767,7 @@ impl ComponentWorkspace {
                         && (action != Action::PlayFromSceneView
                             || self.play_from_view_refusal().is_none())
                         && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())
+                        && (action != Action::CreatePieces || self.pieces_target().is_some())
                         && (action != Action::SaveAsPrefab
                             || self.can_save_as_prefab(false) && self.selected_index.is_some())
                         && (action != Action::ClearPlaySaveData || self.can_clear_play_save_data())
@@ -6814,6 +6875,8 @@ impl ComponentWorkspace {
         self.show_light_aim(&ctx);
         self.show_collider_fit(&ctx);
         self.show_unpack_prefab(&ctx);
+        self.show_prefab_change(&ctx);
+        self.show_create_pieces(&ctx);
         self.show_apply_all_overrides(&ctx);
         self.show_lua_completion(&ctx);
         self.open_requested_prefab_stage(&ctx);
@@ -7841,6 +7904,7 @@ mod tests {
                     range,
                     shadow: Default::default(),
                 },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         };
         scene.objects = vec![
@@ -8384,6 +8448,7 @@ mod tests {
                 color: sun.color,
                 intensity: sun.intensity,
                 kind: sun.kind,
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         });
         let world = authored.world_matrices().unwrap()[0];
@@ -8751,6 +8816,7 @@ mod tests {
                 range: 7.0,
                 shadow: Default::default(),
             },
+            affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
         };
         let result = editor.ai_command("scene", "scene_components_edit", &json!({
             "expected_session_token":"scene", "expected_revision":editor.session.revision().to_string(),
@@ -8867,6 +8933,7 @@ mod tests {
             color: [0.98, 0.96, 0.75],
             intensity: 1.5,
             kind: LightKind::Directional { shadow },
+            affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
         };
         let result = editor.ai_command("scene", "scene_components_edit", &json!({
             "expected_session_token":"scene", "expected_revision":editor.session.revision().to_string(),
@@ -8895,6 +8962,7 @@ mod tests {
                 color: [0.98, 0.96, 0.75],
                 intensity: 2.0,
                 kind: LightKind::Directional { shadow },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             }
         );
         editor.command(Action::Undo);
@@ -9032,6 +9100,7 @@ mod tests {
                         color: spot.color,
                         intensity: spot.intensity,
                         kind: spot.kind,
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 }
             }],
@@ -10027,6 +10096,7 @@ mod tests {
                         color: [1.0, 1.0, 1.0],
                         intensity: 2.0,
                         kind: rot_scene::Light::point(None).kind,
+                        affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
                     },
                 },
             ],
@@ -10161,6 +10231,7 @@ mod tests {
                 color: [1.0, 0.5, 0.25],
                 intensity: 8.0,
                 kind: rot_scene::Light::point(None).kind,
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         };
         let res = editor.ai_command(
@@ -10239,6 +10310,7 @@ mod tests {
                 color: [1.0, 1.0, 1.0],
                 intensity: 1.5,
                 kind: rot_scene::Light::point(None).kind,
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         });
         scene.save_new(&path).unwrap();

@@ -344,6 +344,7 @@ impl PropertyWrites {
             entry.enabled = entry.enabled.or(light.enabled);
             entry.range = entry.range.or(light.range);
             entry.spot_angle = entry.spot_angle.or(light.spot_angle);
+            entry.affects_layers = entry.affects_layers.or(light.affects_layers);
         }
         for (id, mesh) in std::mem::take(&mut self.meshes) {
             let entry = writes.meshes.entry(id).or_default();

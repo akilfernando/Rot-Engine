@@ -28,6 +28,7 @@ pub mod cook_cache;
 pub mod music;
 use audio::SOUND_CACHE_VERSION;
 mod fbx;
+pub mod fracture;
 mod glb;
 mod glb_catalog;
 mod glb_lod;
@@ -74,6 +75,10 @@ pub mod visual_script;
 pub use mutations::{
     AssetAdoption, AssetCompletion, AssetMutation, AssetOutcome, AssetRequest, AssetStateIdentity,
     PreparedAsset,
+};
+pub use project_files::{
+    label_key, normalize_labels, ImportEdit, ImportValue, PublishedImports, MAX_IMPORT_EDITS,
+    MAX_LABELS, MAX_LABEL_BYTES,
 };
 pub use project_files::{
     project_move_recovery_name, publish_project_material, publish_project_prefab,

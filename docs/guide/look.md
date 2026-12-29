@@ -45,6 +45,41 @@ an older editor reports the unknown field and does not open the scene.
 **Legacy SDR** scenes keep one sun shadow map for the whole scene, so
 they ignore **Shadow Distance** and draw **Softness** as a sharp edge.
 
+## Light only some objects
+
+A light can leave out whole layers, for example a rim light that touches
+only the hero.
+
+1. Name a layer under **Edit → Project Settings → Physics** and choose it
+   in the object's **Layer** row.
+2. Select the light. Under **Affects Layers**, untick every layer it
+   should not light. Each tick is one Undo step.
+
+An object on an unticked layer gets no light from this light and casts no
+shadow from it. Ambient light, the sky and other lights still reach the
+object, and other lights still draw its shadow. This works for Point, Spot
+and Directional Lights, in **Surface HDR** and **Legacy SDR**, in the
+Scene view, Game and a built game.
+
+**What ignores it.** Baked lighting, Light Probes, Light Probe Volumes and
+Reflection Probes light every layer, so a bake can still add this light's
+bounce to an object the light leaves out. Fog and the sun in the sky do not
+read it either.
+
+A tick changes only its own layer, so on a light you set here, a layer you
+name later is lit until you untick it. Lua and AI apps set the whole list.
+Deleting a layer ticks its slot again on the open scene's lights. Scenes saved with a layer
+unticked open only in an editor that has Affects Layers.
+
+In Lua, `light:set_affects_layers({"Hero"})` changes the layers during Play,
+and `object:set_layer("Hero")` moves an object into the light from the next
+frame. AI apps set `affects_layers` on the light with
+`scene_components_edit`: bit `n` lights layer `n`, and a `replace` that
+leaves it out keeps it.
+
+In the [camera looks sample](../../examples/content/camera-looks/README.md),
+**Rim Light** lights only the green block.
+
 ## Set the atmosphere and post-processing
 
 1. Choose **Edit → Scene Display**. New scenes and projects use the

@@ -598,9 +598,10 @@ the editor.
    These settings are also available under **Player** and share **Edit → Undo**.
 2. Choose **File → Build…**. If the open scene has unsaved changes, choose
    **Save and Continue** or **Cancel**. **Build and Run** uses the same prompt.
-3. In **Build Application**, check **Startup Scene** to see which scene
-   will open when the game starts. If the project has no startup scene
-   set, the editor build starts from the open scene.
+3. In **Build Application**, check **Startup Scene** before building.
+   A named configuration starts with its first listed scene. With
+   **Default**, the editor uses the open scene if the project has no
+   startup scene set.
 
    Choose **Folder** if the **Output Format** control is shown. The
    **Build Folder** starts as a new folder beside the project, named after
@@ -636,6 +637,43 @@ Windows, Build and Run also checks the game files before launch. If Rot
 reports a change or a folder left behind, inspect that location before
 removing anything. You can move the complete folder after a successful
 build, even with the editor open.
+
+**Several builds of one project**
+
+A project can keep up to 16 named configurations, such as a Demo with two
+scenes and the Full game. They are at the top of **Edit → Project Settings…
+→ Build**. **Default** is the project's own settings and is always there.
+
+1. Click **Add Configuration**. It starts with Default's **Scenes in
+   Build** and is chosen at once. **Duplicate** copies the chosen one
+   without its output folder.
+2. **Rename** it, then change its **Scenes in Build**, **Output Format**,
+   **Development Build** and **Output Folder**. The first scene in the list
+   is the one the build opens. Player settings stay shared by all.
+3. Click a configuration to choose it. **File → Build…** starts from the
+   chosen one and shows its name. Play in the editor follows its scenes
+   too. Saved Play Checks and `rot-editor --test` always use Default.
+
+Adding, duplicating, renaming, deleting, choosing and each option are one
+**Edit → Undo** step each. Deleting a configuration keeps its scene files
+and its builds. Deleting the chosen one goes back to **Default**.
+
+A scene file that is gone is marked in the list, and a build that needs it
+stops and names it. Remove it from the list or put the file back.
+
+The **Output Folder** is saved relative to the project when they share a
+folder, such as `../Releases/demo`, so it works on another computer. A
+folder on another drive is saved whole and works only on that system.
+It can't be the project folder, or inside `Assets`, `Editor` or a hidden
+folder of the project. Build never replaces what is there: when the
+folder exists, move it away or choose another. The page says when two
+configurations use the same folder.
+
+The configurations are saved in `.rot-project.json` under
+`configurations`. A project that never adds one keeps the file it had. An
+editor older than this feature refuses a project file that has it, and
+says the field is unknown; update that editor, or delete the added
+configurations and Default's **Output Folder**.
 
 **Credits for a game you share**
 
@@ -792,19 +830,28 @@ rot-editor --build ~/Games/Canopy --out ~/Releases/canopy-1.2
 rot-editor --build ~/Games/Canopy --out ~/Releases/canopy-1.2 --format archive
 rot-editor --build ~/Games/Canopy --out ~/Releases/canopy-1.2 --json
 rot-editor --build ~/Games/Canopy --out ~/Releases/canopy-dev --development
+rot-editor --build ~/Games/Canopy --config Demo
 ```
 
-It builds the project's saved scenes with its saved **Scenes in Build**,
-**Startup Scene** and **Player** settings. The result uses the same folder
-or archive format as **File → Build…**. If the project has no **Startup
-Scene**, a terminal build starts from `scene.json`. Set the project's
-**Startup Scene** to start both editor and terminal builds from the same
-scene. Save your changes in the editor before building.
+Save your changes in the editor before building. Without `--config`, the
+command uses the project's saved **Scenes in Build**, **Startup Scene**
+and **Player** settings. If no startup scene is set, it starts from
+`scene.json`. To match the opening scene in **File → Build…**, set a
+**Startup Scene** for **Default** or pass `--config` with the name selected
+in the editor.
 
+- `--config NAME` builds a saved configuration: its scenes, format,
+  **Development Build** and **Output Folder**. `--out`, `--format` and
+  `--development` win over what it saved. `--out` is needed when it has no
+  folder. A wrong name lists the ones the project has. Without `--config`
+  the command builds the project's own settings, whichever configuration
+  is chosen in the editor, and needs `--out`. With it, the report and
+  `--json` also name the `configuration`.
 - `--format` is `folder` (the default) or `archive`, a `.tar.gz` on Linux.
   An archive path gets `.tar.gz` added when it lacks it.
 - `--development` makes a Development Build. Without it the command builds
-  a normal game, whatever the Build dialog remembers for the project.
+  a normal game, whatever the Build dialog remembers for the project,
+  unless `--config` names a configuration that has it on.
 - The destination must be new and outside the project's `Assets` folder.
 - When the build ends, it prints the destination, the format, the number of
   scenes and files, their total size, the five largest files and the time

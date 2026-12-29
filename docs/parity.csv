@@ -120,8 +120,8 @@ Assets and import,Share a folder of assets with another project,Export Package,M
 Assets and import,Get ready-made assets from a store,Asset Store,Fab,common,none,
 Assets and import,Load assets on demand at runtime by address,Addressables,Asset Manager,advanced,none,Assets reach scripts only through Script properties
 Assets and import,Import a second UV set for lightmaps or detail,UV2 and Generate Lightmap UVs,Lightmap UV channel,advanced,none,
-Assets and import,Apply one set of import settings to many files,Presets,Bulk Edit via Property Matrix,advanced,none,P5B-271 planned
-Assets and import,Tag assets with labels to group and filter them,Asset Labels,Collections,advanced,none,P5B-271 planned
+Assets and import,Apply one set of import settings to many files,Presets,Bulk Edit via Property Matrix,advanced,done,Select several textures or sounds and set shared import settings as one Undo; no named presets (P5B-271)
+Assets and import,Tag assets with labels to group and filter them,Asset Labels,Collections,advanced,done,Labels in the Inspector; search label:name or use the Label filter (P5B-271)
 Prefabs,Save an object tree as a reusable asset,Prefab asset,Blueprint class from selected actors,common,done,"Save as Prefab in the Object menu, the palette and the Hierarchy menu"
 Prefabs,Place linked instances that follow the asset,Prefab instance,Blueprint actor instance,common,done,Refresh on scene switch is repaired in P5B-118
 Prefabs,Edit the asset in isolation,Prefab Mode,Blueprint Editor,common,done,P5B-75
@@ -133,8 +133,8 @@ Prefabs,Create instances from script at runtime,Instantiate,SpawnActor,common,do
 Prefabs,Tell instances and overridden objects apart in the Hierarchy,Blue icons and override marks,Outliner type column,common,done,"Italic names with Prefab, Nested Prefab, Missing Prefab and Changed text tags; no icon (P5B-145)"
 Prefabs,Find every scene and object that uses a prefab,Find References In Scene,Reference Viewer,common,done,"Find Uses names each instance by scene, prefab and Hierarchy path (P5B-145)"
 Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,partial,Components added or removed on an instance are overrides; added or removed children need Unpack
-Prefabs,Swap the asset an instance comes from,Replace Prefab,Replace Selected Actors With,advanced,none,P5B-270 planned
-Prefabs,Apply an override to a chosen level of a nested chain,Apply to base or variant,,advanced,none,P5B-270 planned
+Prefabs,Swap the asset an instance comes from,Replace Prefab,Replace Selected Actors With,advanced,done,Prefab row on an instance; matching changes stay and anything lost is listed first (P5B-270)
+Prefabs,Apply an override to a chosen level of a nested chain,Apply to base or variant,,advanced,done,Apply offers each prefab in the chain; one Undo restores files and scene (P5B-270)
 Materials,Create a material and assign it to an object,Material asset,Material asset,common,done,Assets > Create > Material; guide/assets.md
 Materials,"Give a surface color, metal, roughness and normal maps",Lit shader (Standard),Material Editor PBR inputs,common,done,Six maps; guide/assets.md
 Materials,Make a surface see-through or cut out,Surface Type and Alpha Clipping,Blend Mode Translucent and Masked,common,done,"Opaque, Mask and Blend alpha modes"
@@ -191,7 +191,7 @@ Lighting and shadows,Bake lighting into static scenery,Progressive Lightmapper,L
 Lighting and shadows,Get real-time bounced light,Realtime Global Illumination,Lumen,advanced,none,
 Lighting and shadows,Light from a rectangle or disc,Area Light,Rect Light,advanced,none,
 Lighting and shadows,Project a pattern through a light,Light Cookie,Light Function,advanced,none,
-Lighting and shadows,Limit which objects a light affects,Rendering Layers,Lighting Channels,advanced,none,P5B-269 planned
+Lighting and shadows,Limit which objects a light affects,Rendering Layers,Lighting Channels,advanced,done,Affects Layers on a Light; its shadows follow and Lua can set it; bakes and fog ignore it (P5B-269)
 Lighting and shadows,Show light shafts in fog,Volumetric Fog (HDRP),Volumetric Fog,advanced,none,
 Post-processing,Add bloom around bright areas,Bloom,Bloom,common,done,guide/look.md
 Post-processing,Choose a tonemapper,Tonemapping,Tone Mapper,common,done,Four tonemappers
@@ -267,7 +267,7 @@ Physics,A ragdoll from a rigged character,Ragdoll Wizard,Physics Asset,common,do
 Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,done,Ray-cast wheels with an engine torque curve and up to 8 gears and a handbrake (P5B-115 and 224)
 Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,none,
 Physics,Cloth,Cloth component,Chaos Cloth,advanced,none,
-Physics,Breakable objects,,Chaos Destruction,advanced,none,P5B-275 planned
+Physics,Breakable objects,,Chaos Destruction,advanced,done,A Breakable turns into pieces when hit; Create Pieces cuts a convex mesh; joints break past a limit (P5B-275)
 Physics,Wind and force volumes,Wind Zone,Physics Volume and fields,advanced,partial,Force Volume pushes and drags Dynamic bodies in a box (P5B-250); wind reaches foliage only and has no volume
 Animation,Play an imported clip on a character with loop and speed,Animator and Animation Clip,Animation Sequence,common,done,Animator Clip and Playback Speed; animation.md
 Animation,Preview and scrub a clip in the editor,Animation preview,Animation Editor preview,common,done,Animator Preview with Previous and Next Key
@@ -499,7 +499,7 @@ Build and platforms,Read the shipped game's log file,Player.log,Saved/Logs,commo
 Build and platforms,Ship for Android,Android Build Support,Android packaging,common,none,
 Build and platforms,Ship for iOS,iOS Build Support,iOS packaging,advanced,none,
 Build and platforms,Ship for the web browser,Web build,,advanced,none,
-Build and platforms,Keep several saved build configurations,Build Profiles,Project Launcher profiles,advanced,none,Open follow-up; P5B-276 planned
+Build and platforms,Keep several saved build configurations,Build Profiles,Project Launcher profiles,advanced,done,Build page and --build --config: scenes format Development and folder each; player settings shared (P5B-276)
 Build and platforms,Ship downloadable content or patches,Addressables,Pak chunks and DLC,advanced,none,
 Profiling and debugging,"Read logs, warnings and errors in a console",Console,Output Log,common,done,
 Profiling and debugging,Filter the console by severity and search it,Console filters,Output Log filters,common,done,console.rs
@@ -561,7 +561,7 @@ Extensibility,Install and update packages from a registry or store,Package Manag
 Extensibility,Write a native plugin in a compiled language,Native plugins,C++ plugins and modules,advanced,none,
 Extensibility,Run code when assets are imported,AssetPostprocessor,Interchange pipelines,advanced,none,
 Extensibility,Run code before or after a build,IPreprocessBuildWithReport,,advanced,none,
-Extensibility,Run editor code from the command line without a window,-batchmode -executeMethod,Commandlets,advanced,none,rot-editor --test runs Play Checks only; P5B-276 planned
+Extensibility,Run editor code from the command line without a window,-batchmode -executeMethod,Commandlets,advanced,done,rot-editor --run PROJECT --script NAME runs one Tools script; --save keeps it (P5B-276)
 Networking,Host a session or join one by address,NetworkManager StartHost and StartClient,Listen server and open command,common,done,host.net.host and join over TCP; networking.md
 Networking,React when players join or leave,OnClientConnectedCallback,PostLogin and Logout,common,done,net_peer_joined and net_peer_left events
 Networking,Replicate an object's position and rotation,NetworkTransform,Replicate Movement,common,done,Net Sync component (P5B-72)

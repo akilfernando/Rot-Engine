@@ -45,9 +45,9 @@ use notice::{BuildStage, ResultReport};
 pub(crate) use project_request::build_project;
 #[cfg(test)]
 pub(crate) use project_request::left_out_warning;
-#[cfg(test)]
-use project_request::ProjectBuildError;
-pub(crate) use project_request::{build_project_with, installed_player, ProjectBuild};
+pub(crate) use project_request::{
+    build_project_with, installed_player, ConfiguredProject, ProjectBuild, ProjectBuildError,
+};
 pub(super) use requested::RequestedBuild;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -468,6 +468,8 @@ pub(super) struct BuildUi {
     folder: Option<FolderArtifact>,
     folder_open_error: Option<Text>,
     player_window: Option<(PlayerWindow, String)>,
+    /// The build configuration, in a project that has more than one.
+    configuration: Option<String>,
     startup: Option<StartupSelection>,
     focus: bool,
     worker: Option<BuildWorker>,
@@ -571,15 +573,26 @@ impl Drop for BuildWorker {
 /// The Build dialog's first destination: a folder beside the project named
 /// after it, so a build never lands in the project. Without a project, the
 /// open scene's folder stands in for it.
-fn default_destination(project: Option<&Path>, scene: &Path, id: &str) -> PathBuf {
+/// A named build configuration adds its name.
+pub(super) fn default_destination(
+    project: Option<&Path>,
+    scene: &Path,
+    id: &str,
+    configuration: Option<&str>,
+) -> PathBuf {
+    let suffix = configuration.map_or_else(String::new, |name| {
+        format!("-{}", name.replace(|c| "<>:\"/\\|?*.".contains(c), "-"))
+    });
     let root = project.map_or_else(
         || scene.parent().unwrap_or_else(|| Path::new(".")).to_owned(),
         Path::to_owned,
     );
     let root = root.canonicalize().unwrap_or(root);
     match (root.parent(), root.file_name()) {
-        (Some(parent), Some(name)) => parent.join(format!("{}-build", name.to_string_lossy())),
-        _ => root.join(format!("{id}-build")),
+        (Some(parent), Some(name)) => {
+            parent.join(format!("{}{suffix}-build", name.to_string_lossy()))
+        }
+        _ => root.join(format!("{id}{suffix}-build")),
     }
 }
 
@@ -627,6 +640,25 @@ impl BuildUi {
             .ok()
             .and_then(|observed| observed.build_preferences().ok())
             .unwrap_or_default();
+        let chosen = startup
+            .as_ref()
+            .ok()
+            .and_then(|observed| observed.configuration())
+            .map(|one| one.name().to_owned());
+        self.configuration = startup
+            .as_ref()
+            .ok()
+            .and_then(|observed| observed.configurations().ok())
+            .filter(|all| all.names().len() > 1)
+            .map(|_| {
+                let default = super::project_startup::configurations::DEFAULT_CONFIGURATION;
+                chosen.clone().unwrap_or_else(|| default.into())
+            });
+        // Project Settings says why a folder can't be used.
+        let output = startup
+            .as_ref()
+            .ok()
+            .and_then(|observed| observed.output_folder().ok().flatten());
         let startup = startup.and_then(|observed| {
             self.player_window = observed.choice().ok().and_then(|_| {
                 observed
@@ -638,7 +670,9 @@ impl BuildUi {
             Ok(observed)
         });
         self.startup = Some(StartupSelection::prepare(startup));
-        self.default_path = default_destination(project.as_deref(), path, &id);
+        self.default_path = output.unwrap_or_else(|| {
+            default_destination(project.as_deref(), path, &id, chosen.as_deref())
+        });
         self.format = OutputFormat::remembered(remembered.format);
         self.development = remembered.development;
         let mut path = self.default_path.to_string_lossy().into_owned();
@@ -1051,6 +1085,12 @@ impl BuildUi {
                             let description = Text::BuildRequestedBy.plain().replace("{app}", &app);
                             ui.add(egui::Label::new(&description).truncate())
                                 .on_hover_text(&description);
+                        }
+                        if let Some(name) = &self.configuration {
+                            ui_kit::property_row(ui, Text::BuildConfiguration.plain(), |ui| {
+                                ui.add(egui::Label::new(name).truncate())
+                                    .on_hover_text(Text::BuildConfigurationDialogTip.plain());
+                            });
                         }
                         let old_format = self.format;
                         ui_kit::property_row_with_label(
@@ -1471,6 +1511,10 @@ impl BuildUi {
         let Some(StartupSelection::Ready(Ok(startup))) = &self.startup else {
             return;
         };
+        // A named configuration changes in Project Settings only.
+        if startup.observed.configuration().is_some() {
+            return;
+        }
         let preferences = super::project_startup::BuildPreferences {
             format: self.format.to_remember(),
             development: self.development,
@@ -1641,7 +1685,7 @@ mod tests {
         let _ = (path, mode);
     }
 
-    fn assert_startup_scene_label(
+    pub(super) fn assert_startup_scene_label(
         build: &mut BuildUi,
         session: &ComponentSession,
         assets: Option<&AssetStore>,
@@ -3019,6 +3063,7 @@ f 1 2 3
                     range: 6.0,
                     shadow: Default::default(),
                 },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         };
         scene.objects[0].enabled = false;
@@ -3241,6 +3286,7 @@ f 1 2 3
                     range: 8.0,
                     shadow: Default::default(),
                 },
+                affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
             },
         };
         authored.objects[0].components.push(lamp("accent"));
@@ -3891,6 +3937,10 @@ mod visual_script_test;
 #[cfg(test)]
 #[path = "component_build/cli_build_test.rs"]
 mod cli_build_test;
+
+#[cfg(test)]
+#[path = "component_build/configurations_test.rs"]
+mod configurations_test;
 
 #[cfg(test)]
 #[path = "component_build/development_test.rs"]

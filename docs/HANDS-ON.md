@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 141 open rows of size `user` in
+This covers all 146 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (123 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (128 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 429 minutes of checks plus
+  grouped so each project is opened once. About 453 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (5 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 141 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, I5, K6, O2, O3, O4, T2, W2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and C5, C6, D5, E5, F4, F5, G10, G11, G12, K5, M2, P3, S2, S3, U2, W1, X1, Y1, Z1, AA1, AB1, AC1, AD1, AE1, AF1, AE2, A11, AG1, AH1, AJ1, AK1, C7, C8, C9, D6, D7, E6, E7, G13, G14, G15, H5, I5, K6, O2, O3, O4, P4, T2, U3, W2, Z2 and the P5B-224 note in G6 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -433,6 +433,14 @@ Run each folder's `application`. If input is ignored, click the window.
 - Do: Run `builds/chase-camera/application`, move the mouse, press Esc, then click back in.
 - Works: The cursor is locked and hidden while playing, Esc frees it, and a click resumes. Fault: the cursor leaves the window while locked, or stays trapped after Esc.
 
+### H5. Build and platforms — Nobody has made two build configurations or run an editor script from a terminal by hand; checks were tests and injected events (7 min)
+- Open: the Rot Yard copy from section C, `lift.scene.json`. Needs an editor installed from main after P5B-276.
+- Do: 1. **Edit → Project Settings… → Build**. Click **Add Configuration**, then **Rename** it to Demo. Untick or tick **Development Build**, and remove one scene from **Scenes in Build**. Click **Default**, then **Demo**, and compare. 2. Close the editor. In a terminal run `rot-editor --build ~/rot-hands-on/rot-yard --config Demo --out ~/rot-hands-on/builds/yard-demo`, then the same with `--config Default` and `yard-full`. 3. Save this as `~/rot-hands-on/rot-yard/Editor/rename_first.lua`:
+  `return { name = "Rename First", run = function(editor) local first = editor.call("scene_inspect").objects[1] editor.call("scene_rename", { object_id = first.id, name = "From Terminal" }) end }`
+  Run `rot-editor --run ~/rot-hands-on/rot-yard --script rename_first --scene lift.scene.json`, then again with `--save`, and open the project.
+- Works: Each configuration keeps its own scenes and Development choice. The two builds hold different scenes. The first run says one object changed and nothing was saved; after `--save` the first object is called From Terminal. No window opens for any command.
+- Fault: A setting that leaks from one configuration to the other, a scene changed without `--save`, a message you cannot act on, or a window that flashes up.
+
 ## I. Input Modes copy (`~/rot-hands-on/input-modes`, open `walk.scene.json`)
 
 The sample's script walks the orange **Walker** with W A S D, the arrow
@@ -668,6 +676,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/nested-prefabs ~/ro
 - Works: The list reads *Fire · Point Light Range 3 → 8*, *Fire · Particle System · Added* and *Fire · Mesh Renderer · Removed*. After step 2 the first row ends in *→ 5*. Each Revert removes its row and the component goes or returns; one Ctrl+Z undoes each. The child object is refused with a message saying a Prefab Variant cannot add or remove child objects. On the placed stall the new component shows as an *Added* row.
 - Fault: A row is missing or shows the wrong values, a Revert needs more than one Ctrl+Z, the child object is added, or the placed stall refuses the component.
 
+### P4. Prefabs — Nobody has changed an instance's prefab, or applied a value to a chosen prefab, by hand; checks were tests and injected events (5 min)
+- Open: the copy above; take a fresh copy if you have changed yours. Needs an editor installed from main after P5B-270.
+- Do: 1. Expand the lone **Lantern**, select its **Flame** and type a new **Scale**. Select that **Lantern** again. 2. On its **Prefab** row open the arrow and pick **Assets/Brazier.prefab**. Read the dialog, then click **Change Prefab**. Press Ctrl+Z once. 3. Under **Blue Stall** expand **Lantern**, select **Flame** and type a new Scale. Click **Apply Scale** and read the menu, then choose **Market Stall**. Look at the other stalls. Press Ctrl+Z once.
+- Works: The dialog says Lantern becomes Brazier and that the Flame's Scale is dropped. The brazier stands where the lantern stood, and one Undo brings the lantern back with your Scale. The menu offers Lantern, Market Stall and Blue Stall with how many prefabs and copies each reaches. Choosing Market Stall changes the flame in every stall but not in the lone Lantern, and one Undo restores them all.
+- Fault: Something lost that the dialog did not name, an instance that moves or turns, a stall that does not follow, or an Undo that takes more than one step or leaves a file changed.
+
 ## Q. Graphics Settings copy (`~/rot-hands-on/graphics-settings`, open `settings.scene.json`)
 
 Copy it first: `cp -r ~/Projects/rot_engine/examples/content/graphics-settings ~/rot-hands-on/`. Needs an editor installed from main after P5B-148.
@@ -751,6 +765,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot
 - Works: The cart's shaded side picks up the room's warm colour near the furnace and loses it toward the yard, changing smoothly with no jump as it moves. The card reads **Baked** before and after; the bake shows progress with **Cancel** and is one Ctrl+Z. Every control has a tip.
 - Fault: The light on the cart jumps at a position, the cart goes black or glows, the card says the file is missing or damaged, or the bake needs more than one Ctrl+Z. The driven screenshots showed only a slight change, because the sun lights the cart directly: say whether you can see the change at all, and whether the sample needs a darker room to show it.
 
+### U3. Lighting and shadows — Nobody has limited a light to a layer and looked at the result by hand (3 min)
+- Open: in a terminal `cp -r ~/Projects/rot_engine/examples/content/camera-looks ~/rot-hands-on/`, then open `split.scene.json`. Needs an editor installed from main after P5B-269.
+- Do: 1. Press **Play** and look at the left side of the green block, then at the floor beside it. Press **Stop**. 2. Select **Rim Light** and tick **Default** under **Affects Layers**. Look at the floor between the red and green blocks. 3. Undo. 4. Select **Sun** and untick **Marker**. Undo.
+- Works: At first the pale light reaches only the green block. With Default ticked a pool of light appears on the floor, and Undo takes it away. With Marker off for the Sun, the green block goes dark and its shadow leaves the floor.
+- Fault: Light on the floor before you tick Default, a green block that stays sunlit or keeps its shadow in step 4, or a change that shows only after something else moves. Thin dark stripes on the blocks' sides are known.
+
 ## V. Retarget copy (`~/rot-hands-on/retarget`, open `retarget.scene.json`)
 
 In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/retarget ~/Projects/rot_engine/examples/content/root-motion ~/rot-hands-on/`.
@@ -808,6 +828,12 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/decals ~/rot-
 - Do: 1. Look at the crack and the wet patch. 2. Select **Dented Crack** and set **Normal Strength** to `0`, then back to `1.5`. 3. Select **Wet Patch** and set **Roughness** to `0.9`, then back to `0.1`. 4. Open **Normal Map** on the crack and pick **crack.png**, read the note, then press Ctrl+Z.
 - Works (look): With strength 1.5 the crack reads as a groove, lit on one wall and shaded on the other; at 0 it looks printed on. At roughness 0.1 the patch shows the sun as a bright highlight and looks wet; at 0.9 the highlight goes. Picking a colour texture shows *Import this texture as Linear data to use it as a normal map.* Each change is one Ctrl+Z.
 - Fault: The groove looks raised or lit from the wrong side, the highlight does not move with the value, the note is missing, or a change needs more than one Ctrl+Z. Say also whether the faint blue rim on the crack's walls bothers you: it is a known flaw.
+
+### Z2. Assets and import — Nobody has labelled assets or changed the settings of several at once by hand; the tests and screenshots use injected events (4 min)
+- Open: the copy above. Needs an editor installed from main after P5B-271.
+- Do: 1. In **Assets** click one texture. In the Inspector type `wall` in **Add Label** and press Enter. 2. Type `label:wall` in **Search Assets**, clear it, then pick **wall** in the **Label** filter and set it back to **All Labels**. 3. Click one texture, then hold Ctrl and click two more. Choose a **Max Size** and watch the status bar. Press Ctrl+Z. 4. With the three still selected press Delete.
+- Works: Both searches show only the labelled texture. The Inspector says how many are selected and shows **Mixed** where they differ. The new size reaches all three, and one Undo puts each back to its own value. Delete removes nothing and says to select one.
+- Fault: A click that loses the selection when it should not, a file left out of the change, an Undo that needs several steps, or anything deleted.
 
 ## AA. Kept Music copy (`~/rot-hands-on/kept-music`, open `first.scene.json`)
 
@@ -904,6 +930,16 @@ In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/ui-layout ~/r
 - Do: 1. Open the **Game** tab and read the prompt line and the **Start** button. 2. In the Game view's language menu (it reads **Project Start**) choose `de`. 3. Select **Prompt** in the Hierarchy and, in its **Text** card, change the text to `Press <b>E</b> or <color=red>Q</color>`. Then type a mistake, such as leaving out `</b>`, and look at the Console. 4. Select **Start Button** and look at its width field. 5. Select **Label**, untick **Fit Width** and switch the language again.
 - Works: The E in the prompt is yellow in the middle of a white line. In `de` the button widens to hold its longer label, with the same space round the words. Your own tags style only the words inside them. With the mistake the line shows exactly as typed and the Console says where the mistake is, once. The button's width is greyed out with a note that a Text sizes it. With **Fit Width** off the long label no longer fits its button.
 - Fault: Tags that are hard to guess or type; a styled word that sits higher or lower than its line; a button that jumps or flickers when the language changes; text cut off inside a fitted box; a warning that repeats or does not help you find the mistake. Bold draws in the regular face unless a **Bold Font** is chosen; that is expected.
+
+## AK. Breakables copy (`~/rot-hands-on/breakables`, open `crates-and-sign.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/breakables ~/rot-hands-on/`. Needs an editor installed from main after P5B-275.
+
+### AK1. Physics — Nobody has broken a crate or a joint in a running game by hand; tests and injected keys did, and how a hit looks and feels is not judged (5 min)
+- Open: the copy above.
+- Do: 1. Press **Play**, click the **Game** view and press **F**. Watch the ball, the crates and the pieces for 12 seconds. 2. Press **G** and watch the sign. Press **Stop**. 3. Select one crate, set its Breakable **Strength** to 500 and throw the ball again. Undo. 4. Create a cube, choose **Component → Create Pieces**, then **Create**. Look at its **Breakable** and at **Assets**. Undo.
+- Works: The crates that are hit hard burst into pieces that fly on with the blow; the others stay or topple. The ball keeps going. The pieces go after about 10 seconds. The small ball pulls the sign off its beam. The strong crate survives. Create Pieces adds a prefab of pieces and fills in the Breakable. Stop puts the whole scene back.
+- Fault: Crates that break by resting on each other, pieces that jump out or fall through the floor, a ball that stops dead in the air, a hitch you can feel when several break, or a crash.
 
 ## Decisions and things only you can supply
 

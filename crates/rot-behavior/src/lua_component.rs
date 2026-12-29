@@ -1438,6 +1438,8 @@ pub(super) struct Module {
     on_net_message: Option<Function>,
     on_input_device_changed: Option<Function>,
     on_particle_hit: Option<Function>,
+    on_joint_break: Option<Function>,
+    on_break: Option<Function>,
     on_late_update: Option<Function>,
     /// `on_carry()`: this script's data for the next scene when it is kept.
     on_carry: Option<Function>,
@@ -1455,6 +1457,8 @@ pub(super) struct Module {
     pub(super) source_hash: String,
 }
 
+#[path = "lua_breaks.rs"]
+pub(super) mod breaks;
 #[path = "lua_bus_tuning.rs"]
 mod bus_tuning;
 #[path = "lua_input_device.rs"]
@@ -2646,6 +2650,7 @@ struct LightSlot {
     authored_range: Option<f32>,
     /// A spot light's outer half-angle.
     authored_spot_angle: Option<f32>,
+    authored_affects_layers: u32,
 }
 
 #[derive(Debug)]
@@ -2816,7 +2821,7 @@ impl ObjectLookup {
                         color,
                         intensity,
                         kind,
-                        ..
+                        affects_layers,
                     } => {
                         first_light_indices.entry(index).or_insert(lights.len());
                         light_indices.insert(component.id.clone(), lights.len());
@@ -2826,6 +2831,7 @@ impl ObjectLookup {
                             authored_enabled: component.enabled,
                             authored_intensity: *intensity,
                             authored_color: *color,
+                            authored_affects_layers: *affects_layers,
                             authored_range: match kind {
                                 rot_scene::LightKind::Directional { .. } => None,
                                 rot_scene::LightKind::Point { range, .. }
@@ -3197,6 +3203,11 @@ pub(super) struct CallbackWrites {
     pub(super) nav_area_commands: Vec<(String, crate::navigation::AreaCommand)>,
     pub(super) timeline_commands: Vec<(String, TimelineCommand)>,
     pub(super) joint_motors: Vec<(String, f32)>,
+    /// Joints `host.save.restore` puts back broken (true) or whole, by
+    /// component ID.
+    pub(super) joint_restores: Vec<(String, bool)>,
+    /// Breakables scripts broke, by component ID.
+    pub(super) breaks: Vec<String>,
     /// Force Volume changes scripts made, by component ID, in call order.
     pub(super) force_volumes: Vec<(String, crate::physics::force_volume::VolumeCommand)>,
     pub(super) animator_writes: Vec<AnimatorWrite>,
@@ -3859,6 +3870,8 @@ impl CurrentCallback {
             || !writes.nav_area_commands.is_empty()
             || !writes.timeline_commands.is_empty()
             || !writes.joint_motors.is_empty()
+            || !writes.joint_restores.is_empty()
+            || !writes.breaks.is_empty()
             || !writes.force_volumes.is_empty()
             || !writes.animator_writes.is_empty()
             || !writes.audio.is_empty()
@@ -4064,7 +4077,7 @@ impl ObjectHandle {
     }
 }
 
-fn world_pose_to_transform(world: DMat4, rotation: DQuat) -> Transform {
+pub(super) fn world_pose_to_transform(world: DMat4, rotation: DQuat) -> Transform {
     let translation = world.w_axis.truncate().as_vec3().to_array();
     let (z, y, x) = rotation.normalize().to_euler(EulerRot::ZYX);
     let rotation = [x as f32, y as f32, z as f32];
@@ -4454,6 +4467,7 @@ impl UserData for ObjectHandle {
                     b"NavObstacle" => nav_area::obstacle(lua, &snapshot, owner, id),
                     b"Water" => water::component(lua, &snapshot, owner, id),
                     b"ForceVolume" => force_volume::component(lua, &snapshot, owner, id),
+                    b"Breakable" => breaks::component(lua, &snapshot, owner, id),
                     b"Path" => path::component(lua, &snapshot, owner, id),
                     b"TargetGroup" => target_group::component(lua, &snapshot, owner, id),
                     b"TwoBoneIk" => two_bone_ik::component(lua, &snapshot, owner, id),
@@ -4605,6 +4619,15 @@ impl UserData for LightHandle {
                     .map(|angle| ov.and_then(|o| o.spot_angle).unwrap_or(angle))
             }))
         });
+        fields.add_field_method_get("affects_layers", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.index_in(&snapshot)?.map(|index| {
+                let light = &snapshot.lookup.lights[index];
+                let ov = snapshot.visual_overrides.lights.get(&light.id);
+                ov.and_then(|o| o.affects_layers)
+                    .unwrap_or(light.authored_affects_layers)
+            }))
+        });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -4697,6 +4720,28 @@ impl UserData for LightHandle {
                 .entry(handle.id.clone())
                 .or_default()
                 .spot_angle = Some(degrees as f32);
+            Ok(())
+        });
+        methods.add_method("set_affects_layers", |lua, handle, layers: Value| {
+            let snapshot = current_callback(lua)?;
+            handle.index_in(&snapshot)?.ok_or_else(|| {
+                mlua::Error::runtime(
+                    "set_affects_layers requires a Light from the current Play session",
+                )
+            })?;
+            let layers = read_layers(&snapshot, layers)?.ok_or_else(|| {
+                mlua::Error::runtime(
+                    "set_affects_layers requires layer names or a 32-bit layer mask",
+                )
+            })?;
+            snapshot.writes_dirty.set(true);
+            snapshot
+                .writes
+                .borrow_mut()
+                .lights
+                .entry(handle.id.clone())
+                .or_default()
+                .affects_layers = Some(layers);
             Ok(())
         });
         methods.add_method("set_enabled", |lua, handle, enabled: bool| {
@@ -5413,6 +5458,7 @@ impl JointHandle {
 
 impl UserData for JointHandle {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        breaks::joint_fields(fields);
         fields.add_field_method_get("kind", |lua, handle| {
             use rot_scene::component_scene::JointKind;
             let snapshot = current_callback(lua)?;
@@ -6445,11 +6491,18 @@ fn query_layers(snapshot: &CallbackSnapshot, options: Option<&Table>) -> mlua::R
     };
     match options.raw_get("layers")? {
         Value::Nil => Ok(None),
+        layers => read_layers(snapshot, layers)?.map(Some).ok_or_else(|| {
+            mlua::Error::runtime("options.layers requires layer names or a 32-bit layer mask")
+        }),
+    }
+}
+
+/// Layer names or a mask as a script passes them; none for any other value.
+fn read_layers(snapshot: &CallbackSnapshot, layers: Value) -> mlua::Result<Option<u32>> {
+    match layers {
         Value::Table(names) => layer_mask(snapshot, names).map(Some),
-        Value::Integer(mask) if u32::try_from(mask).is_ok() => Ok(Some(mask as u32)),
-        _ => Err(mlua::Error::runtime(
-            "options.layers requires layer names or a 32-bit layer mask",
-        )),
+        Value::Integer(mask) => Ok(u32::try_from(mask).ok()),
+        _ => Ok(None),
     }
 }
 
@@ -6958,6 +7011,8 @@ impl Engine {
             let on_input_device_changed: Option<Function> =
                 module.raw_get("on_input_device_changed")?;
             let on_particle_hit: Option<Function> = module.raw_get("on_particle_hit")?;
+            let on_joint_break: Option<Function> = module.raw_get("on_joint_break")?;
+            let on_break: Option<Function> = module.raw_get("on_break")?;
             let on_late_update: Option<Function> = module.raw_get("on_late_update")?;
             let on_carry: Option<Function> = module.raw_get("on_carry")?;
             let on_save: Option<Function> = module.raw_get("on_save")?;
@@ -6980,6 +7035,8 @@ impl Engine {
                 && on_net_message.is_none()
                 && on_input_device_changed.is_none()
                 && on_particle_hit.is_none()
+                && on_joint_break.is_none()
+                && on_break.is_none()
                 && on_late_update.is_none()
                 && on_carry.is_none()
                 && on_save.is_none()
@@ -7022,6 +7079,8 @@ impl Engine {
                 on_net_message,
                 on_input_device_changed,
                 on_particle_hit,
+                on_joint_break,
+                on_break,
                 on_late_update,
                 on_carry,
                 on_load,

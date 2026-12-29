@@ -13,7 +13,9 @@ struct LocalLight {
     position_range: vec4<f32>,
     color_inv_range_sq: vec4<f32>,
     spot_axis_outer: vec4<f32>,
-    params: vec4<f32>,
+    params: vec3<f32>,
+    // Read by the surface shader; a light keeps its place in the clusters.
+    excluded_layers: u32,
 };
 
 @group(0) @binding(0) var<uniform> params: ClusterParams;

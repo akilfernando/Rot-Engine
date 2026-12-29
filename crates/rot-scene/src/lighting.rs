@@ -11,6 +11,18 @@ pub const MAX_POINT_LIGHTS: usize = 4;
 pub const MAX_LIGHTS: usize = MAX_DIRECTIONAL_LIGHTS + MAX_POINT_LIGHTS;
 pub const MAX_CLUSTERED_LOCAL_LIGHTS: usize = 1024;
 
+/// A light's Affects Layers when none is left out: every layer, and every
+/// layer named later.
+pub const AFFECTS_ALL_LAYERS: u32 = u32::MAX;
+
+pub(crate) fn affects_all_layers() -> u32 {
+    AFFECTS_ALL_LAYERS
+}
+
+pub(crate) fn is_affects_all_layers(layers: &u32) -> bool {
+    *layers == AFFECTS_ALL_LAYERS
+}
+
 /// Missing lighting in older scenes preserves the fixed legacy illumination.
 /// Authored zero ambient and zero lights deliberately produces no illumination.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -145,6 +157,13 @@ pub struct Light {
     pub color: [f32; 3],
     pub intensity: f32,
     pub kind: LightKind,
+    /// Bit `n` lights objects on collision layer `n`. An object on a layer
+    /// left out gets no light and casts no shadow from this light.
+    #[serde(
+        default = "affects_all_layers",
+        skip_serializing_if = "is_affects_all_layers"
+    )]
+    pub affects_layers: u32,
 }
 
 impl Light {
@@ -164,6 +183,7 @@ impl Light {
             kind: LightKind::Directional {
                 shadow: SunShadow::default(),
             },
+            affects_layers: AFFECTS_ALL_LAYERS,
         }
     }
 
@@ -182,6 +202,7 @@ impl Light {
                 range: 5.0,
                 shadow: LocalShadow::default(),
             },
+            affects_layers: AFFECTS_ALL_LAYERS,
         }
     }
 

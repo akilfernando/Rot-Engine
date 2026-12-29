@@ -24,7 +24,7 @@ Shaders,not verified,No release benchmark for graph outputs; the colour-only WGS
 Shaders,flaw,The material editor offers Terrain Layers on a material that has shader textures; choosing one is refused,P5B-92,small,open
 Shaders,not verified,Material Graph with a real AI client and in a built game,"P5B-92, 95, 99",user,open
 Shaders,flaw,A Sample Texture card does not show its slot or channel until selected,P5B-92,small,open
-Build and platforms,left out,Build profiles with several saved configurations,,package,open
+Build and platforms,left out,Build profiles with several saved configurations,,package,done
 Build and platforms,left out,An installer,,package,open
 Build and platforms,flaw,`rot-editor --build` uses a debug binary and is Linux only,P5B-89,package,open
 Build and platforms,flaw,The Build dialog does not refuse a destination inside `Assets`,P5B-89,small,done
@@ -67,7 +67,7 @@ Localization,not verified,The asynchronous scene load path keeps the string tabl
 Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,done
 Particles and effects,left out,Sub-emitters,"P5B-42, 43",package,done
 Scripting,left out,"Script list properties: lists of vectors, of sounds and of groups; MCP replaces a whole list, not one entry",P5B-150,small,open
-Physics,left out,"Joint position and spring drives, Ball joints, breakable joints",P5B-20,package,open
+Physics,left out,"Joint position and spring drives (Ball joints and breakable joints have landed)",P5B-20,package,open
 Physics,flaw,"Joint Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard",,small,done
 Physics,flaw,Scripts that set a motor velocity reversed in P5B-61; only files were converted,P5B-61,small,open
 Timeline and cinematics,left out,"Curves, multi-select, Animator state previews, clips without states, event parameters, reusable sequence assets",,package,open
@@ -374,7 +374,7 @@ AI workflow,left out,Resume Agent conversations after reopening through the Hub 
 Visual scripting,left out,"Game Variables (P5B-144 step 4) were not built. Helper's design: game-variables.json at the project root, game.<name> in scripts, host.vars.get and set, change events on the next tick",P5B-144,package,done
 Visual scripting,not verified,"Variable and event name fields in the Visual Script editor could not be typed into by the driver, so the driven script kept default names; names are covered by MCP and the sample",P5B-144,user,open
 Visual scripting,flaw,"rot-editor --build opens scene.json when a project has no startup settings, so a sample whose scene has another name builds only from a renamed copy (seen in P5B-137, 141 and 144)",P5B-144,small,open
-Prefabs,left out,"Tags, layer and script overrides cannot be applied or reverted through MCP (scene_prefab's advertised list is at the tool list cap); a missing prefab file is not reported through MCP",P5B-145,small,open
+Prefabs,left out,"Tags, layer and script overrides cannot be reverted through MCP (apply takes them with a prefab_id); a missing prefab file is not reported through MCP",P5B-145,small,open
 Prefabs,flaw,"A prefab nested in a scene instance shows as an italic part with no tag, while Find Uses lists it as an instance inside the outer prefab",P5B-145,small,open
 Prefabs,left out,Select All Instances is only in the Uses dialog and Find Uses only in the Assets context menu; neither is in the Inspector's Prefab section,P5B-145,small,open
 Prefabs,not verified,The override in the Overrides captures was made through MCP (Inspector number fields did not take injected drags); nobody has changed a value by hand and used Apply or Revert from the list,P5B-145,user,open
@@ -876,7 +876,7 @@ Visual scripting,not verified,"The property hover tips and keyboard use of the C
 Visual scripting,left out,"Setters that take a vector, an asset, a list or several arguments are not runtime fields; the table lists each with its reason",P5B-232,package,open
 Prefabs,not verified,"Nobody has changed a field or added or removed a component by hand in a variant or on a placed prefab, or used the new Overrides rows; checks were tests and injected events",P5B-231,user,open
 Prefabs,left out,"A variant or instance cannot add or remove child objects, reorder base components, rename a part or change a child part's active state",P5B-231,package,open
-Prefabs,left out,scene_prefab revert and apply do not take changed fields or added or removed components; the Overrides list and the Inspector do,P5B-231,small,open
+Prefabs,left out,"scene_prefab revert does not take changed fields or added or removed components (apply does, with a prefab_id); the Overrides list and the Inspector do",P5B-231,small,open
 Prefabs,flaw,"Apply refuses a changed field or added component whose value contains a scene object, component or material ID; a plain text equal to an ID is refused too",P5B-231,small,open
 Prefabs,flaw,A changed field the base no longer has is dropped with a Console warning only; the Overrides list shows nothing for it,P5B-231,small,open
 Prefabs,left out,The Canvas view still refuses moving a rect transform on a prefab part,P5B-231,small,open
@@ -1149,7 +1149,7 @@ Input,left out,Gamepad Labels and Gamepad Dead Zone cannot be set through MCP; b
 Input,left out,"Play Checks run with Neutral labels and no string table, so a script that branches on host.binding_prompt text can differ",P5B-265,small,open
 Input,left out,Prompts in a Text follow the main player; a Text cannot show gamepad slot 2's prompt without a script,P5B-265,small,open
 Game view and Play,flaw,"A key pressed while the game worker holds the input lock is refused as Busy and the Game view loses control until clicked; seen once in a loaded gate; a test pins no retry (P4-08b)",P5B-265,small,open
-Editor shell,flaw,Flaky under load: manual_script_starter_cancels_native_close_until_both_worker_and_recovery_finish failed once; its held recovery step gives up after 10 s,P5B-265,small,open
+Editor shell,flaw,Flaky under load: manual_script_starter_cancels_native_close_until_both_worker_and_recovery_finish did not wait for its held step to begin; now it does,P5B-265,small,done
 Save data,not verified,"Nobody has upgraded an old save, edited one, or played with a large save by hand",P5B-266,user,open
 Save data,not verified,"The save writer thread, its waits and the newer save format have not run on Windows; hosted CI is the only check there",P5B-266,small,open
 Save data,flaw,"Each host.save.set still copies and measures the whole slot during the tick, so changing a slot of several MiB takes long however it is written",P5B-266,package,open
@@ -1172,3 +1172,37 @@ Scripting,flaw,"A Collider added under a parent spawned in the same tick is size
 Scripting,left out,"Saves do not record added or removed components: a script saves what it needs and adds them again in on_load",P5B-268,small,open
 Physics,flaw,"A spawn, destroy or enabled change rebuilds physics and every touching pair gives on_collision_enter again; only add and remove carry pairs over",P5B-268,small,open
 Scripting,flaw,"One add or remove rebuilds the world as a spawn does: about 110 ms among 10,000 objects in a debug build, so a change every few ticks in a large scene stutters",P5B-268,package,open
+Lighting and shadows,left out,"Baked Lighting, Light Probes, Light Probe Volumes and Reflection Probes ignore a light's Affects Layers, so a bake can add its bounce to an object the light leaves out",P5B-269,package,open
+Lighting and shadows,left out,"Fog, the sky's sun disc and the Cascades debug view do not read a sun's Affects Layers",P5B-269,small,open
+Lighting and shadows,left out,Affects Layers is not in multi-select editing and Play Values does not show it; Apply to Scene does save a value a script set,P5B-269,small,open
+Lighting and shadows,left out,"A light still takes a place in the clusters (64 lights each) near objects it leaves out, and a Sun or shadow map is still fitted to casters it leaves out",P5B-269,small,open
+Lighting and shadows,flaw,"A change to only the fifth or later local light (colour, range, layers) does not tell TAA's still test or auto exposure that the picture changed; older than P5B-269",P5B-269,small,open
+Lighting and shadows,not verified,The many-lights scene cost of Affects Layers was timed only on Intel in a debug build under load 4-7 (median 4.52 ms before and after); not on NVIDIA or AMD,P5B-269,small,open
+Lighting and shadows,not verified,Nobody has limited a light to a layer and looked at the result by hand,P5B-269,user,open
+Lighting and shadows,flaw,"Block sides nearly edge-on to the sun show dark stripes in camera-looks split.scene.json (its sun sets low shadow biases); an editor from before P5B-269 shows the same",P5B-269,small,open
+Prefabs,not verified,"Nobody has changed an instance's prefab, or applied a value to a chosen prefab, by hand; checks were tests and injected events",P5B-270,user,open
+Prefabs,left out,"Apply All still writes only the instance's own prefab and leaves rows of inner prefabs and variants; it has no choice of prefab",P5B-270,small,open
+Prefabs,left out,"Change Prefab keeps an instance's own name, so a Lantern made a Brazier is still called Lantern until renamed",P5B-270,small,open
+Assets and import,not verified,Nobody has labelled assets or changed the settings of several at once by hand; the tests and screenshots use injected events,P5B-271,user,open
+Assets and import,left out,"With several assets selected, Delete, Move, Duplicate, drag and place act on none and say to select one; each needs its own all-or-none form",P5B-271,package,open
+Assets and import,flaw,"A bulk change imports one file at a time: 200 textures of 512 pixels took 34 s in a debug build, and 48 to 59 s among 5,000 assets, as each import writes the whole catalog; release was not timed",P5B-271,small,open
+Assets and import,left out,"An editor or computer that stops during a bulk change leaves some files new and some old with no Undo step; nothing at the next start says so",P5B-271,small,open
+Assets and import,left out,"Labels are compared after lower-casing only: two spellings of one accented letter in different Unicode forms count as two labels",P5B-271,small,open
+Assets and import,not verified,Labels and bulk changes were never run on Windows: hosted CI builds the editor code there but its new tests are for Linux only,P5B-271,hardware,open
+Assets and import,flaw,"With one asset selected, Delete and Ctrl+D act on the objects still selected in the Hierarchy, not on the asset, as they did before P5B-271",P5B-271,small,open
+Build and platforms,not verified,Nobody has made two build configurations or run an editor script from a terminal by hand; checks were tests and injected events,P5B-276,user,open
+Build and platforms,not verified,"Building configurations and running an editor script from a Windows terminal, with a drive-letter output folder, was only read, not run on a Windows machine",P5B-276,hardware,open
+Build and platforms,left out,"Player settings such as name, icon and window size are shared by every build configuration",P5B-276,package,open
+Build and platforms,left out,"No flag turns Development off for --build --config when the configuration has it on, and an AI build request cannot name a configuration",P5B-276,small,open
+Extensibility,left out,rot-editor --run --save sees an open editor only while that editor lets AI apps connect; otherwise only the guarded save protects the scene,P5B-276,small,open
+Extensibility,left out,"--arg cannot give an editor script a list of objects, assets, prefabs or scenes, or one scene; those keep their defaults",P5B-276,small,open
+Extensibility,left out,rot-editor --run edits one scene per command; a script over every scene needs a loop in the shell,P5B-276,small,open
+Physics,not verified,"Nobody has broken a crate or a joint in a running game by hand; tests and injected keys did, and how a hit looks and feels is not judged",P5B-275,user,open
+Physics,left out,"A Breakable cannot be added or removed while the game runs, and its fields have no Visual Script or Timeline rows",P5B-275,small,open
+Physics,left out,"host.save keeps no Pieces Last countdown: pieces a script saves and brings back stay until something destroys them",P5B-275,small,open
+Physics,left out,"In a networked game a hit breaks an object only in the game that controls it; other copies need a message and break_now",P5B-275,package,open
+Physics,flaw,"A joint's load is what gravity, forces, damping and contacts do not explain; friction is approximate, so a body scraping along something may read some percent off",P5B-275,small,open
+Physics,not verified,"The cost of 1, 10 and 50 crates breaking at once was measured in a test build (unoptimised) under load only; no release timing was taken",P5B-275,small,open
+Physics,left out,"Create Pieces drops vertex colours, takes only the first Mesh Renderer, refuses concave meshes and leaves its mesh file in Assets after Undo",P5B-275,package,open
+Physics,left out,"There is no MCP command for Create Pieces, as there is none for Create Ragdoll",P5B-275,small,open
+Physics,flaw,"The mesh file Create Pieces saves has every piece at its own centre, so its Assets thumbnail shows a heap; the prefab lays them out",P5B-275,small,open

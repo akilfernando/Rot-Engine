@@ -332,6 +332,12 @@ texture row of `asset_inspect` reports `build_format` (`bc1`, `bc3`,
 `bc4`, `bc5` or `uncompressed`) and `build_gpu_bytes`, the GPU memory a
 built game uses for it. [Texture settings](assets.md#set-a-textures-size-filter-and-edges)
 
+The same command takes `sound_load_type`, `sound_compression` and
+`sound_quality` for sounds, and `labels`, `add_labels` or `remove_labels`
+for any asset. Send `asset_ids` instead of `asset_id` to change up to 200
+assets in one Undo step: either every file is written or none is. Assets
+with labels list them in `asset_inspect`. [Labels](assets.md#label-assets-and-find-them)
+
 To edit shipping settings, read `project_player` from the first
 `scene_inspect` page. Discover `project_player_edit` through `rot_tools`.
 Send the inspected session token, revision and Player fingerprint with
@@ -519,7 +525,13 @@ visit to a prefab starts a fresh conversation.
 
 You can also ask an app to edit a linked object in the scene and apply
 the relevant prefab override. Applying a tint to Coin this way updates
-the shared Coin and its linked instances.
+the shared Coin and its linked instances. When the object comes through
+several prefabs, say which one takes the change: "apply the flame's size
+to the Lantern, not just this stall".
+
+Ask for another prefab in place of one you placed: "turn these three
+crates into barrels". The app can list what would be lost before it
+changes them.
 
 ## Put a prefab inside a prefab
 
@@ -646,6 +658,12 @@ publishes the result as a content-addressed HDR under
 Undo step. The result names the texture and counts the renderers and
 vertices. It fails as stale if the scene or project assets change during
 the bake. Bake Light Probes afterwards so they capture the baked room.
+
+## Make an object break
+
+There is no MCP command for **Component → Create Pieces**; ask the creator
+to choose it on the object, or build a prefab with a `rigid_body` and a
+`collider` on each piece and name it as `pieces` on a `breakable`.
 
 ## Make a ragdoll
 

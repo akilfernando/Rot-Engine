@@ -37,6 +37,7 @@ fn light(id: &str) -> ComponentInstance {
                 range: 5.0,
                 shadow: Default::default(),
             },
+            affects_layers: rot_scene::AFFECTS_ALL_LAYERS,
         },
     }
 }

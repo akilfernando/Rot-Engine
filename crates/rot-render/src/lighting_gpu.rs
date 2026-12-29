@@ -1,4 +1,5 @@
 //! Fixed authored-diffuse uniform packet + clustered local-light storage packing.
+use super::light_layers;
 use bytemuck::{Pod, Zeroable};
 use glam::{EulerRot, Quat, Vec3};
 use rot_scene::{Light, LightKind, Lighting, SceneError};
@@ -13,8 +14,10 @@ pub(super) struct LocalLightGpu {
     pub position_range: [f32; 4],
     pub color_inv_range_sq: [f32; 4],
     pub spot_axis_outer: [f32; 4],
-    /// x: spot inverse width (>0 for spot, 0 for point), y: shadow slot (-1 for none), z: outer cos, w: reserved.
-    pub params: [f32; 4],
+    /// x: spot inverse width (>0 for spot, 0 for point), y: shadow slot (-1 for none), z: outer cos.
+    pub params: [f32; 3],
+    /// Bit `n`: objects on layer `n` get no light from it (`light_layers`).
+    pub excluded_layers: u32,
 }
 
 #[repr(C, align(16))]
@@ -35,6 +38,10 @@ pub(super) struct LightingPacket {
     pub points: [PointPacket; LOCAL_LIGHTS],
     /// Local +Z (toward the spot source) and squared chord at the outer edge.
     pub spot_cones: [[f32; 4]; LOCAL_LIGHTS],
+    /// The layers each of `points` leaves out, for the Legacy SDR shader.
+    pub point_excluded_layers: [u32; LOCAL_LIGHTS],
+    /// x: the layers the Sun leaves out; yzw are zero.
+    pub sun_excluded_layers: [u32; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,6 +55,8 @@ pub(super) struct LocalShadowCaster {
     pub depth_bias_texels: f32,
     pub normal_bias_texels: f32,
     pub softness: f32,
+    /// Objects on these layers cast no shadow from it.
+    pub excluded_layers: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -122,7 +131,8 @@ pub(super) fn pack_local_light(light: &Light) -> PackedLocalLight {
         position_range: [px, py, pz, range],
         color_inv_range_sq: [color[0], color[1], color[2], inv_range_sq],
         spot_axis_outer,
-        params: [spot_inv_width, -1.0, outer_cos, 0.0],
+        params: [spot_inv_width, -1.0, outer_cos],
+        excluded_layers: light_layers::excluded(light.affects_layers),
     };
     PackedLocalLight {
         gpu,
@@ -163,6 +173,7 @@ impl LightingPacket {
                     let incoming = incoming_direction(light.transform.rotation);
                     packet.direction_to_light[..3].copy_from_slice(&incoming.to_array());
                     packet.directional_color_intensity[..3].copy_from_slice(&color);
+                    packet.sun_excluded_layers[0] = light_layers::excluded(light.affects_layers);
                     packet.mode_counts[2] = 1;
                 }
                 LightKind::Point { .. } | LightKind::Spot { .. } => {
@@ -176,6 +187,7 @@ impl LightingPacket {
                         packed.inv_range_sq,
                     ];
                     point.color_intensity = [color[0], color[1], color[2], packed.inv_width];
+                    packet.point_excluded_layers[index] = packed.gpu.excluded_layers;
                     if let Some(cone) = packed.spot_cone {
                         packet.spot_cones[index] = cone;
                         packet.mode_counts[3] = 1;
@@ -242,7 +254,8 @@ impl PackedLighting {
                         inv_range_sq,
                     ],
                     spot_axis_outer,
-                    params: [spot_inv_width, -1.0, 0.0, 0.0],
+                    params: [spot_inv_width, -1.0, 0.0],
+                    excluded_layers: packet.point_excluded_layers[i],
                 });
             }
         }
@@ -270,6 +283,7 @@ impl PackedLighting {
                     let incoming = incoming_direction(light.transform.rotation);
                     uniform.direction_to_light[..3].copy_from_slice(&incoming.to_array());
                     uniform.directional_color_intensity[..3].copy_from_slice(&color);
+                    uniform.sun_excluded_layers[0] = light_layers::excluded(light.affects_layers);
                     uniform.mode_counts[2] = 1;
                 }
                 LightKind::Point { .. } | LightKind::Spot { .. } => {
@@ -295,6 +309,7 @@ impl PackedLighting {
                                 inv_width,
                             ],
                         };
+                        uniform.point_excluded_layers[index] = local.excluded_layers;
                         if let Some(cone) = spot_cone {
                             uniform.spot_cones[index] = cone;
                             uniform.mode_counts[3] = 1;
@@ -321,6 +336,7 @@ impl PackedLighting {
                                 depth_bias_texels: shadow.depth_bias_texels,
                                 normal_bias_texels: shadow.normal_bias_texels,
                                 softness: shadow.softness,
+                                excluded_layers: local.excluded_layers,
                             });
                         }
                     }
@@ -333,6 +349,19 @@ impl PackedLighting {
             local_lights,
             local_shadow_casters,
         })
+    }
+
+    /// Let every light reach every layer. Probe captures draw the scene
+    /// this way: a bake does not read Affects Layers.
+    pub fn light_every_layer(&mut self) {
+        self.uniform.point_excluded_layers = [0; LOCAL_LIGHTS];
+        self.uniform.sun_excluded_layers = [0; 4];
+        for light in &mut self.local_lights {
+            light.excluded_layers = 0;
+        }
+        for caster in &mut self.local_shadow_casters {
+            caster.excluded_layers = 0;
+        }
     }
 }
 
