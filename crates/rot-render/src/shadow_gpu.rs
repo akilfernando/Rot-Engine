@@ -19,7 +19,7 @@ pub(super) const CSM_UNIFORM_BYTES: u64 = size_of::<CsmShadowUniform>() as u64;
 pub(super) const LOCAL_SHADOW_ENTRY_BYTES: u64 = size_of::<LocalShadowEntry>() as u64;
 pub(super) const ATLAS_SIZE: u32 = 2048;
 const ATLAS_GRID: u32 = 4;
-const ATLAS_TILE_SIZE: u32 = ATLAS_SIZE / ATLAS_GRID;
+pub(super) const ATLAS_TILE_SIZE: u32 = ATLAS_SIZE / ATLAS_GRID;
 pub(super) const MAX_ATLAS_TILES: usize = (ATLAS_GRID * ATLAS_GRID) as usize;
 const MAX_DEPTH_SLOTS: usize = MAX_CSM_CASCADES + MAX_ATLAS_TILES + 4;
 

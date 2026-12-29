@@ -502,3 +502,53 @@ fn an_area_light_casts_a_shadow_from_its_middle_gpu_probe() {
         assert!((beside(&open) - beside(&shaded)).abs() < 0.02 * beside(&open));
     }
 }
+
+/// A light beside a floor does not shade the floor with itself: the picture
+/// with its shadow on is the one with it off.
+#[ignore = "requires GPU Vulkan adapter"]
+#[test]
+fn an_area_light_leaves_open_ground_clean_gpu_probe() {
+    let harness = Harness::new(SIZE, 1);
+    for two_sided in [false, true] {
+        for turn in [0.0, 0.4, 1.3] {
+            let shape = AreaShape::Rectangle {
+                width: 2.0,
+                height: 1.3,
+            };
+            let turned = [0.0, std::f32::consts::PI + turn, 0.0];
+            let draw = |enabled: bool, softness: f32| {
+                let mut light = placed(shape, [0.5, 1.65, -4.0], turned, 8.0);
+                if let LightKind::Area {
+                    two_sided: both,
+                    shadow,
+                    ..
+                } = &mut light.kind
+                {
+                    *both = two_sided;
+                    shadow.enabled = enabled;
+                    shadow.softness = softness;
+                }
+                shoot(&harness, &room(MATTE, vec![light]), EYE, TARGET)
+            };
+            let open = draw(false, 0.0);
+            for softness in [0.0, 0.5] {
+                let shaded = draw(true, softness);
+                let (mut darker, mut lit, mut worst) = (0, 0, 0.0_f32);
+                for (open, shaded) in open.iter().zip(&shaded) {
+                    let (open, shaded) = (open.element_sum(), shaded.element_sum());
+                    if open > 0.02 {
+                        lit += 1;
+                        worst = worst.max(1.0 - shaded / open);
+                        darker += usize::from(shaded < 0.98 * open);
+                    }
+                }
+                eprintln!(
+                    "GPU probe: two-sided {two_sided}, turned {turn}, softness {softness}: \
+                     {darker} of {lit} pixels darker, at most {worst:.3}"
+                );
+                assert!(lit > 5_000);
+                assert!(darker * 200 < lit, "{darker} of {lit}");
+            }
+        }
+    }
+}

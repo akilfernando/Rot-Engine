@@ -75,6 +75,27 @@ fn rot_form_factor(center: vec3<f32>, ax: vec3<f32>, ay: vec3<f32>, sides: u32) 
     return vec4<f32>(sum, max(sum.z, 0.0) / 6.2831853);
 }
 
+// How far a surface moves off itself to read an Area Light's shadow map, in
+// metres along its normal: the two texels the filter reaches where the
+// surface lies along the map's depth, and nothing where it faces the map.
+fn rot_area_shadow_step(light: LocalLight, world: vec3<f32>, normal: vec3<f32>) -> f32 {
+    if light.params.x >= 0.0 {
+        return 0.0;
+    }
+    let delta = light.position_range.xyz - world;
+    let size = abs(delta);
+    var ahead = max(size.x, max(size.y, size.z));
+    var facing = dot(normal, select(vec3<f32>(0.0), vec3<f32>(1.0), size == vec3<f32>(ahead)));
+    var spread = 1.0;
+    if light.params.z > 1.5 {
+        ahead = max(dot(delta, light.spot_axis_outer.xyz), 0.0);
+        facing = dot(normal, light.spot_axis_outer.xyz);
+        spread = 3.7320508;
+    }
+    let sine = sqrt(max(1.0 - facing * facing, 0.0));
+    return 2.0 * sine * ahead * 2.0 * spread / ROT_SHADOW_TILE;
+}
+
 // What one Area Light adds, before its shadow. `light.params.x` is minus
 // one more than the row of its shape, which holds: right and half its width,
 // up and half its height, then its sides, whether it lights from both, and
@@ -109,7 +130,9 @@ fn rot_area_light(light: LocalLight, world: vec3<f32>, albedo: vec3<f32>, n: vec
     }
     let t1 = normalize(across);
     let frame = mat3x3<f32>(t1, cross(n, t1), n);
-    let center = delta * frame;
+    // A tenth of a millimetre off the surface, so a wall that a light is set
+    // into does not catch it by rounding.
+    let center = delta * frame - vec3<f32>(0.0, 0.0, 1e-4);
     let ax = shape.position_range.xyz * half_size.x * frame;
     let ay = shape.color_inv_range_sq.xyz * half_size.y * frame;
     let diffuse_form = rot_form_factor(center, ax, ay, sides);

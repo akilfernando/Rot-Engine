@@ -54,7 +54,9 @@ impl AreaLight {
         }
         let ax = self.right * self.half_size[0];
         let ay = self.up * self.half_size[1];
-        let share = form_factor(delta, ax, ay, self.sides, normal);
+        // Off the surface as the shader is, against rounding in a wall that
+        // the light is set into.
+        let share = form_factor(delta - normal * 1e-4, ax, ay, self.sides, normal);
         if share <= 0.0 {
             return Vec3::ZERO;
         }

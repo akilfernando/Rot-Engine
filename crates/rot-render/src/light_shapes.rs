@@ -86,7 +86,9 @@ pub(super) fn axes([x, y, z]: [f32; 3]) -> [glam::Vec3; 3] {
 /// one stays byte-identical.
 pub(super) fn with_light_shapes(mut shader: String) -> String {
     let functions = format!(
-        "const ROT_PAGE_SIZE: f32 = {PAGE}.0;\n{}{}fn shade(",
+        "const ROT_PAGE_SIZE: f32 = {PAGE}.0;\n\
+         const ROT_SHADOW_TILE: f32 = {}.0;\n{}{}fn shade(",
+        super::shadow_gpu::ATLAS_TILE_SIZE,
         include_str!("light_shapes.wgsl"),
         include_str!("light_cookies.wgsl")
     );
@@ -102,6 +104,13 @@ pub(super) fn with_light_shapes(mut shader: String) -> String {
             "        light.params.x > 0.0,\n",
             2,
             "        light.params.x > 0.0 || light.params.z > 1.5,\n",
+        ),
+        // Its tile covers 150 degrees, so a texel is wide far from it: a
+        // surface steps off itself by the texels the filter reads.
+        (
+            "    let world_biased = world + normal * entry.bias_params.y;\n",
+            1,
+            "    let world_biased = world + normal * (entry.bias_params.y + rot_area_shadow_step(light, world, normal));\n",
         ),
         (
             "            let direction = delta / sqrt(max(d2, 1e-8));\n",

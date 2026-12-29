@@ -71,6 +71,14 @@ is a point's: it does not widen with distance. Outside the 150 degrees
 nothing is shaded; at that angle the light is a quarter of the light ahead
 or less. Real-time shadows by shape are left out.
 
+A texel of a tile that wide is 6 cm across at 4 metres, and the bias a Spot
+Light starts with left stripes on every wall beside the light. So a surface
+steps off itself by the two texels the filter reads, scaled by how far it
+turns from the map, before the light's own bias. The price is that a shadow
+starts up to that far from what casts it.
+`an_area_light_leaves_open_ground_clean_gpu_probe` draws a floor with the
+shadow on and off and wants the same picture.
+
 ## Bake
 
 A bake takes the same edge formula and sends four shadow rays, spread over
