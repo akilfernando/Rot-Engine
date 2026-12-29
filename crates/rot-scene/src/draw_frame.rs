@@ -231,6 +231,8 @@ pub const MAX_SCRIPT_MATERIAL_COPIES: usize = 4096;
 pub struct RuntimeVisualOverrides {
     pub lights: BTreeMap<String, LightRuntimeOverride>,
     pub meshes: BTreeMap<String, MeshRuntimeOverride>,
+    /// Lens Flares switched or dimmed.
+    pub flares: BTreeMap<String, crate::lens_flare::FlareRuntimeOverride>,
     pub object_enabled: BTreeMap<usize, bool>,
     pub camera_fovs: BTreeMap<String, f32>,
     /// Transform cameras' clip planes and orthographic sizes.
@@ -245,6 +247,7 @@ impl RuntimeVisualOverrides {
     pub fn is_empty(&self) -> bool {
         self.lights.is_empty()
             && self.meshes.is_empty()
+            && self.flares.is_empty()
             && self.object_enabled.is_empty()
             && self.camera_fovs.is_empty()
             && self.camera_lenses.is_empty()
@@ -657,6 +660,13 @@ impl SceneDrawFrame {
         });
     }
 
+    /// Place the Canvases on screen that ask for it inside the safe area.
+    pub fn keep_ui_inside(&mut self, area: crate::game_ui::safe_area::SafeParts) {
+        if let Some(ui) = &mut self.ui {
+            crate::game_ui::safe_area::SafePlacer::default().place(ui, area);
+        }
+    }
+
     /// Give the frame's Canvas what its `{action:jump}` places show.
     pub fn set_ui_prompts(&mut self, prompts: &Arc<crate::input::ActionPrompts>) {
         if let Some(ui) = &mut self.ui {
@@ -1037,6 +1047,7 @@ pub struct HierarchyDraw {
     /// Enabled Post Process Volumes where this frame places them; each view
     /// resolves them for its own camera.
     post_volumes: Vec<crate::post_volume::VolumeFrame>,
+    flares: Vec<crate::lens_flare::DrawFlare>,
     /// Cameras whose Post-processing is not Scene, sorted by ID.
     camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
     /// Cameras that hide a layer, sorted by ID.
@@ -1123,6 +1134,7 @@ impl HierarchyDraw {
             player_view,
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
+            flares: Vec::new(),
             camera_looks: None,
             camera_culling: None,
             pixel_snap: None,
@@ -1149,6 +1161,11 @@ impl HierarchyDraw {
 
     pub fn light_probe_volumes(&self) -> &[crate::ResolvedLightProbeVolume] {
         &self.light_probe_volumes
+    }
+
+    /// The Lens Flares that show something, in Hierarchy order.
+    pub fn flares(&self) -> &[crate::lens_flare::DrawFlare] {
+        &self.flares
     }
 
     pub fn post_volumes(&self) -> &[crate::post_volume::VolumeFrame] {
@@ -1234,6 +1251,7 @@ impl HierarchyDraw {
             player_view,
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
+            flares: Vec::new(),
             camera_looks: None,
             camera_culling: None,
             pixel_snap: None,
@@ -1266,6 +1284,7 @@ impl HierarchyDraw {
             player_view,
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
+            flares: Vec::new(),
             camera_looks: None,
             camera_culling: None,
             pixel_snap: None,
@@ -1611,12 +1630,24 @@ fn chase_target_index(id: &str, index: Option<usize>) -> Result<usize, SceneErro
 }
 
 impl ComponentDrawPlan {
+    /// Whether `scene`, which this plan is of, has a Lens Flare. A frame's
+    /// flares then need resolving again when a light changes.
+    pub fn has_flares(&self, scene: &ComponentScene) -> bool {
+        self.probe_owners.iter().any(|&(owner, slot, _)| {
+            matches!(
+                scene.objects[owner].components[slot].kind,
+                Component::LensFlare(_)
+            )
+        })
+    }
+
     fn attach_probes(
         &self,
         mut draw: HierarchyDraw,
         scene: &ComponentScene,
         world: &[DMat4],
         enabled: Option<&[bool]>,
+        flares: &BTreeMap<String, crate::lens_flare::FlareRuntimeOverride>,
     ) -> HierarchyDraw {
         draw.camera_looks.clone_from(&self.camera_looks);
         draw.camera_culling.clone_from(&self.camera_culling);
@@ -1641,6 +1672,16 @@ impl ComponentDrawPlan {
                         volume: volume.clone(),
                         world: world[owner],
                     })
+                }
+                Component::LensFlare(_) => {
+                    let flare = crate::lens_flare::DrawFlare::resolve(
+                        &scene.objects[owner],
+                        slot,
+                        world[owner],
+                        &draw.lighting,
+                        flares.get(&part.id),
+                    );
+                    draw.flares.extend(flare);
                 }
                 _ => {}
             }
@@ -1732,14 +1773,16 @@ impl ComponentDrawPlan {
         let mut foliage_groups = Vec::new();
         for (index, object) in scene.objects.iter().enumerate() {
             for (slot, component) in object.components.iter().enumerate() {
-                if component.enabled
-                    && matches!(
-                        component.kind,
-                        Component::ReflectionProbe(_)
-                            | Component::LightProbe(_)
-                            | Component::LightProbeVolume(_)
-                            | Component::PostProcessVolume(_)
-                    )
+                // A script or a Timeline may switch a flare that starts off.
+                if matches!(component.kind, Component::LensFlare(_))
+                    || component.enabled
+                        && matches!(
+                            component.kind,
+                            Component::ReflectionProbe(_)
+                                | Component::LightProbe(_)
+                                | Component::LightProbeVolume(_)
+                                | Component::PostProcessVolume(_)
+                        )
                 {
                     probe_owners.push((index, slot, hierarchy.effectively_enabled[index]));
                 }
@@ -2085,6 +2128,7 @@ impl ComponentDrawPlan {
                     | Component::UiToggle(_)
                     | Component::UiDropdown(_)
                     | Component::UiInputField(_)
+                    | Component::UiOnScreenControl(_)
                     | Component::NavAgent(_)
                     | Component::NavLink(_)
                     | Component::NavArea(_)
@@ -2101,6 +2145,7 @@ impl ComponentDrawPlan {
                     | Component::UiImage(_)
                     | Component::AudioReverbZone(_)
                     | Component::PostProcessVolume(_)
+                    | Component::LensFlare(_)
                     | Component::CameraArea(_)
                     | Component::ForceVolume(_)
                     | Component::Breakable(_)
@@ -2799,6 +2844,7 @@ impl ComponentDrawPlan {
                         scene,
                         world,
                         Some(effective),
+                        &overrides.flares,
                     ),
                 ),
                 transform_camera,
@@ -2906,6 +2952,7 @@ impl ComponentDrawPlan {
                         scene,
                         world,
                         None,
+                        &BTreeMap::new(),
                     ),
                 ),
                 transform_camera,

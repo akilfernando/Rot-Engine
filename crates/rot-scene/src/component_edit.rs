@@ -14,6 +14,7 @@ pub const RUNTIME_COMPONENTS: &[&str] = &[
     "collider",
     "decal",
     "force_volume",
+    "lens_flare",
     "light",
     "line_renderer",
     "look_at",
@@ -79,6 +80,7 @@ impl Keep {
             | Component::Tilemap(_)
             | Component::Water(_)
             | Component::Decal(_)
+            | Component::LensFlare(_)
             | Component::LineRenderer(_)
             | Component::TrailRenderer(_)
             | Component::NavAgent(_)
@@ -109,6 +111,7 @@ impl Keep {
             | Component::UiToggle(_)
             | Component::UiLayout(_)
             | Component::UiDropdown(_)
+            | Component::UiOnScreenControl(_)
             | Component::NavLink(_)
             | Component::NavArea(_)
             | Component::AiController(_)
@@ -211,7 +214,7 @@ pub fn validate_edited_object<'a>(
 
 fn without_material(component: &ComponentInstance) -> ComponentInstance {
     let mut component = component.clone();
-    if let Component::MeshRenderer { material, .. } = &mut component.kind {
+    if let Some(material) = component.kind.render_material_mut() {
         *material = None;
     }
     component
@@ -293,6 +296,9 @@ impl CarriedAssets {
             {
                 carried.pictures.insert(cookie.texture.clone());
             }
+            if let Component::LensFlare(flare) = &component.kind {
+                carried.pictures.extend(flare.textures().cloned());
+            }
             let picture = match &component.kind {
                 Component::UiImage(image) => &image.texture,
                 Component::ParticleSystem(system) => &system.texture,
@@ -319,25 +325,35 @@ impl CarriedAssets {
                 .map(|id| {
                     format!(
                         "texture \"{id}\" is not loaded: no sprite, particle, decal, tilemap, \
-                         light or UI image in this scene or its prefabs shows it"
+                         light, lens flare or UI image in this scene or its prefabs shows it"
                     )
                 })
         };
+        let mesh = component
+            .render_geometry()
+            .and_then(|(geometry, _, lod_levels)| {
+                std::iter::once(geometry)
+                    .chain(lod_levels.iter().map(|level| &level.geometry))
+                    .find_map(|geometry| match geometry {
+                        Geometry::Imported { asset } if !self.meshes.contains(asset) => {
+                            Some(format!(
+                                "mesh \"{asset}\" is not loaded: nothing in this scene or its \
+                                 prefabs draws it"
+                            ))
+                        }
+                        _ => None,
+                    })
+            });
+        if mesh.is_some() {
+            return mesh;
+        }
         match component {
-            Component::MeshRenderer {
-                geometry,
-                lod_levels,
-                ..
-            } => std::iter::once(geometry)
-                .chain(lod_levels.iter().map(|level| &level.geometry))
-                .find_map(|geometry| match geometry {
-                    Geometry::Imported { asset } if !self.meshes.contains(asset) => Some(format!(
-                        "mesh \"{asset}\" is not loaded: nothing in this scene or its prefabs draws it"
-                    )),
-                    _ => None,
-                }),
             Component::SpriteRenderer(sprite) => picture(&sprite.texture),
             Component::ParticleSystem(system) => picture(&system.texture),
+            Component::LensFlare(flare) => flare
+                .elements
+                .iter()
+                .find_map(|element| picture(&element.texture)),
             Component::Light {
                 cookie: Some(cookie),
                 ..

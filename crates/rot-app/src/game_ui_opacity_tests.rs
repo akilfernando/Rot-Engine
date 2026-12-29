@@ -47,6 +47,7 @@ fn frame(panel: f32, child: f32) -> UiFrame {
     UiFrame {
         plan: Arc::new(UiDrawPlan {
             layers: vec![UiLayer {
+                safe_area: false,
                 canvas: "canvas".into(),
                 order: 0,
                 reference_height: 200.0,

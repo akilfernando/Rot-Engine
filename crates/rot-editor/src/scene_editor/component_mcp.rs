@@ -402,6 +402,7 @@ impl ComponentWorkspace {
                     "gamepad_axes": rot_scene::input::GamepadAxis::ALL,
                     "gamepad_dead_zone": self.runtime.input_settings().gamepad_dead_zone,
                     "gamepad_labels": self.runtime.input_settings().gamepad_labels,
+                    "touch_as_mouse": self.runtime.input_settings().touch_as_mouse,
                     "file_lua_api": 2,
                 },
             }));
@@ -3023,14 +3024,7 @@ impl ComponentWorkspace {
                 }
             }
             for component in &object.components {
-                if let Component::Foliage(foliage) = &component.kind {
-                    self.validate_foliage_mesh_assignment(
-                        before,
-                        component,
-                        foliage,
-                        asset_revision,
-                    )?;
-                }
+                self.validate_drawn_mesh(before, component, asset_revision)?;
                 // Play refuses a follow camera whose look action is missing
                 // or a Button; refuse the edit that would cause it.
                 if let Component::Camera {
@@ -3168,15 +3162,16 @@ impl ComponentWorkspace {
                 }
             }
             self.check_zone_buses(before, object)?;
-            let new_textures = object.components.iter().filter_map(|component| {
-                let texture = component_texture(component)?;
-                (!before.components.iter().any(|prior| {
+            let new_textures = object.components.iter().flat_map(|component| {
+                let had = before.components.iter().find(|prior| {
                     prior.id == component.id
                         && std::mem::discriminant(&prior.kind)
                             == std::mem::discriminant(&component.kind)
-                        && component_texture(prior) == Some(texture)
-                }))
-                .then_some(texture)
+                });
+                let had = had.map_or_else(Vec::new, component_textures);
+                let mut textures = component_textures(component);
+                textures.retain(|texture| !had.contains(texture));
+                textures
             });
             for texture in new_textures {
                 self.require_component_asset_revision(asset_revision)?;
@@ -3321,8 +3316,10 @@ fn component_not_found() -> CommandError {
     )
 }
 
-fn component_texture(component: &ComponentInstance) -> Option<&str> {
-    match &component.kind {
+/// The Base Color textures a component names itself.
+fn component_textures(component: &ComponentInstance) -> Vec<&str> {
+    let texture = match &component.kind {
+        Component::LensFlare(flare) => return flare.textures().map(String::as_str).collect(),
         Component::UiImage(image) => image.texture.as_deref(),
         Component::ParticleSystem(system) => system.texture.as_deref(),
         Component::SpriteRenderer(sprite) => sprite.texture.as_deref(),
@@ -3331,9 +3328,10 @@ fn component_texture(component: &ComponentInstance) -> Option<&str> {
         Component::Light {
             cookie: Some(cookie),
             ..
-        } => Some(&cookie.texture),
+        } => Some(cookie.texture.as_str()),
         _ => None,
-    }
+    };
+    texture.into_iter().collect()
 }
 
 fn component_type(component: &Component) -> &'static str {
@@ -3368,6 +3366,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Tilemap(_) => "tilemap",
         Component::Water(_) => "water",
         Component::Decal(_) => "decal",
+        Component::LensFlare(_) => "lens_flare",
         Component::LineRenderer(_) => "line_renderer",
         Component::TrailRenderer(_) => "trail_renderer",
         Component::TwoBoneIk(_) => "two_bone_ik",
@@ -3383,6 +3382,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::UiInputField(_) => "ui_input_field",
         Component::UiLayout(_) => "ui_layout",
         Component::UiDropdown(_) => "ui_dropdown",
+        Component::UiOnScreenControl(_) => "ui_on_screen_control",
         Component::NavAgent(_) => "nav_agent",
         Component::NavLink(_) => "nav_link",
         Component::NavArea(_) => "nav_area",

@@ -4,7 +4,9 @@
 //! [`DrawTrailPoint`]s through [`push_ribbon`], the same tangent and fold
 //! rule particle trails use.
 use crate::component_scene::{Component, ComponentScene, ObjectHierarchy};
-use crate::particles::{DrawParticleSystem, DrawTrailPoint, ParticleBlend, ParticleFrame};
+use crate::particles::{
+    DrawMeshSystem, DrawParticleSystem, DrawTrailPoint, ParticleBlend, ParticleFrame,
+};
 use crate::SceneError;
 use glam::{DMat4, Mat4, Vec3};
 use serde::{Deserialize, Serialize};
@@ -441,11 +443,14 @@ pub fn merged(frame: &ParticleFrame, extra: &ParticleFrame) -> ParticleFrame {
         systems: frame.systems.clone(),
         looks: frame.looks.clone(),
         trail_points: frame.trail_points.clone(),
+        meshes: frame.meshes.clone(),
+        mesh_systems: frame.mesh_systems.clone(),
     };
-    let (particles, looks, points) = (
+    let (particles, looks, points, meshes) = (
         merged.particles.len(),
         merged.looks.len(),
         merged.trail_points.len(),
+        merged.meshes.len(),
     );
     merged.particles.extend_from_slice(&extra.particles);
     merged.looks.extend_from_slice(&extra.looks);
@@ -461,6 +466,13 @@ pub fn merged(frame: &ParticleFrame, extra: &ParticleFrame) -> ParticleFrame {
             ..system.clone()
         }
     }));
+    merged.meshes.extend_from_slice(&extra.meshes);
+    merged
+        .mesh_systems
+        .extend(extra.mesh_systems.iter().map(|system| DrawMeshSystem {
+            start: system.start + meshes,
+            ..system.clone()
+        }));
     merged
 }
 

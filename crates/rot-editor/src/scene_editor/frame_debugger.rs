@@ -437,6 +437,7 @@ fn pass_label(pass: Pass) -> String {
         Pass::DofComposite => (Text::FrameDebugDofComposite, None),
         Pass::MotionBlur => (Text::FrameDebugMotionBlur, None),
         Pass::Exposure => (Text::FrameDebugExposure, None),
+        Pass::Flares => (Text::FrameDebugFlares, None),
         Pass::Composite => (Text::FrameDebugComposite, None),
     };
     number.map_or_else(

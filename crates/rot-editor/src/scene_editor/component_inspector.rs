@@ -30,6 +30,7 @@ pub(super) enum AddComponent {
     Tilemap,
     Water,
     Decal,
+    LensFlare,
     LineRenderer,
     TrailRenderer,
     TwoBoneIk,
@@ -45,6 +46,7 @@ pub(super) enum AddComponent {
     UiInputField,
     UiLayout,
     UiDropdown,
+    UiOnScreenControl,
     NavAgent,
     NavLink,
     NavArea,
@@ -99,6 +101,7 @@ impl AddComponent {
             Self::Tilemap => Text::Tilemap,
             Self::Water => Text::Water,
             Self::Decal => Text::Decal,
+            Self::LensFlare => Text::LensFlare,
             Self::LineRenderer => Text::LineRenderer,
             Self::TrailRenderer => Text::TrailRenderer,
             Self::TwoBoneIk => Text::TwoBoneIk,
@@ -114,6 +117,7 @@ impl AddComponent {
             Self::UiInputField => Text::UiInputField,
             Self::UiLayout => Text::UiLayout,
             Self::UiDropdown => Text::UiDropdown,
+            Self::UiOnScreenControl => Text::UiOnScreenControl,
             Self::NavAgent => Text::NavAgent,
             Self::NavLink => Text::NavLink,
             Self::NavArea => Text::NavArea,
@@ -168,6 +172,7 @@ impl AddComponent {
                     ..Default::default()
                 }),
                 Self::Decal => Component::Decal(Default::default()),
+                Self::LensFlare => Component::LensFlare(Default::default()),
                 Self::LineRenderer => Component::LineRenderer(Default::default()),
                 Self::TrailRenderer => Component::TrailRenderer(Default::default()),
                 Self::TwoBoneIk => Component::TwoBoneIk(Default::default()),
@@ -185,6 +190,7 @@ impl AddComponent {
                 Self::UiInputField => Component::UiInputField(Default::default()),
                 Self::UiLayout => Component::UiLayout(Default::default()),
                 Self::UiDropdown => Component::UiDropdown(Default::default()),
+                Self::UiOnScreenControl => Component::UiOnScreenControl(Default::default()),
                 Self::NavAgent => Component::NavAgent(Default::default()),
                 Self::NavLink => Component::NavLink(Default::default()),
                 Self::NavArea => Component::NavArea(Default::default()),
@@ -493,6 +499,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::Tilemap(_) => Text::Tilemap,
         Component::Water(_) => Text::Water,
         Component::Decal(_) => Text::Decal,
+        Component::LensFlare(_) => Text::LensFlare,
         Component::LineRenderer(_) => Text::LineRenderer,
         Component::TrailRenderer(_) => Text::TrailRenderer,
         Component::TwoBoneIk(_) => Text::TwoBoneIk,
@@ -508,6 +515,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::UiInputField(_) => Text::UiInputField,
         Component::UiLayout(_) => Text::UiLayout,
         Component::UiDropdown(_) => Text::UiDropdown,
+        Component::UiOnScreenControl(_) => Text::UiOnScreenControl,
         Component::NavAgent(_) => Text::NavAgent,
         Component::NavLink(_) => Text::NavLink,
         Component::NavArea(_) => Text::NavArea,
@@ -758,6 +766,7 @@ pub(super) fn components(
                 | Component::Tilemap(_)
                 | Component::Water(_)
                 | Component::Decal(_)
+                | Component::LensFlare(_)
                 | Component::LineRenderer(_)
                 | Component::TrailRenderer(_)
                 | Component::TwoBoneIk(_)
@@ -781,6 +790,7 @@ pub(super) fn components(
                 | Component::Timeline(_)
                 | Component::UiLayout(_)
                 | Component::UiDropdown(_)
+                | Component::UiOnScreenControl(_)
                 | Component::Script {
                     source_kind: Some(_),
                     ..
@@ -1672,6 +1682,20 @@ pub(super) fn components(
                     component: &component.id,
                     objects: scene_objects,
                 },
+                Some(&mut |ui, geometry, material| {
+                    mesh_reveal = mesh_fields(
+                        ui,
+                        geometry,
+                        material,
+                        meshes,
+                        assets,
+                        asset_browser,
+                        materials,
+                        material_files,
+                        allow_mesh_reveal,
+                    )
+                    .or(mesh_reveal.take());
+                }),
             ),
             Component::Tilemap(value) => super::component_workspace::component_tilemap::fields(
                 ui,
@@ -1692,6 +1716,14 @@ pub(super) fn components(
                 legacy_display,
                 sorting_layers,
             ),
+            Component::LensFlare(flare) => {
+                super::component_workspace::component_lens_flare::fields(
+                    ui,
+                    flare,
+                    assets,
+                    legacy_display,
+                )
+            }
             Component::LineRenderer(line) => {
                 super::component_workspace::component_ribbons::line_fields(ui, line);
             }
@@ -1732,6 +1764,15 @@ pub(super) fn components(
             Component::UiInputField(value) => component_game_ui::input_fields(ui, value),
             Component::UiLayout(value) => component_game_ui::layout_fields(ui, value),
             Component::UiDropdown(value) => component_game_ui::dropdown_fields(ui, value),
+            Component::UiOnScreenControl(value) => {
+                super::component_workspace::component_on_screen::fields(
+                    ui,
+                    value,
+                    &draft_id,
+                    scene_objects,
+                    Some(actions),
+                )
+            }
             Component::NavArea(value) => {
                 super::component_workspace::component_navigation::area_fields(ui, value);
             }

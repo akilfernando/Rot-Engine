@@ -4,9 +4,9 @@ use crate::scene_editor::combo_focus::ComboFocus;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_assets::AssetStore;
-use rot_scene::component_scene::ObjectNode;
+use rot_scene::component_scene::{Geometry, ObjectNode};
 use rot_scene::particles::{
-    Burst, ColorKey, ParticleBlend, ParticleCollision, ParticleNoise, ParticleShape,
+    Burst, ColorKey, ParticleBlend, ParticleCollision, ParticleMesh, ParticleNoise, ParticleShape,
     ParticleSystem, ParticleTrail, SheetMode, SimulationSpace, SubEmitter, SubEmitterTrigger,
     MAX_DEGREES, MAX_SHEET_CELLS, SHEET_FRAME_RATE,
 };
@@ -52,8 +52,8 @@ impl Property {
     }
 }
 
-/// Noise and Sub Emitter values a multi-object edit sets one by one, so
-/// each system keeps the ones not edited.
+/// Noise, Sub Emitter and Render As values a multi-object edit sets one by
+/// one, so each system keeps the ones not edited.
 #[derive(Clone, Copy)]
 enum Part {
     NoiseOn,
@@ -63,6 +63,10 @@ enum Part {
     /// Sub Emitter `n`'s Trigger, then its Count.
     Trigger(usize),
     Count(usize),
+    /// Render As Mesh, and what it sets besides the mesh and material.
+    MeshOn,
+    MeshShadows,
+    MeshTumble,
 }
 
 impl Part {
@@ -74,11 +78,19 @@ impl Part {
             Self::Scroll => 3,
             Self::Trigger(index) => 4 + 2 * index,
             Self::Count(index) => 5 + 2 * index,
+            // After the last of the sub emitters.
+            Self::MeshOn => 4 + 2 * SubEmitter::MAX,
+            Self::MeshShadows => 5 + 2 * SubEmitter::MAX,
+            Self::MeshTumble => 6 + 2 * SubEmitter::MAX,
         }
     }
 }
 
 const NOISE_VALUES: u32 = 0b1110;
+
+fn mesh_values() -> u32 {
+    Part::MeshShadows.bit() | Part::MeshTumble.bit()
+}
 
 fn part_difference(left: &ParticleSystem, right: &ParticleSystem) -> u32 {
     let mut parts = 0;
@@ -96,6 +108,18 @@ fn part_difference(left: &ParticleSystem, right: &ParticleSystem) -> u32 {
         }
         (None, None) => {}
         _ => parts |= Part::NoiseOn.bit() | NOISE_VALUES,
+    }
+    match (&left.mesh, &right.mesh) {
+        (Some(left), Some(right)) => {
+            if left.cast_shadows != right.cast_shadows {
+                parts |= Part::MeshShadows.bit();
+            }
+            if left.tumble != right.tumble {
+                parts |= Part::MeshTumble.bit();
+            }
+        }
+        (None, None) => {}
+        _ => parts |= Part::MeshOn.bit() | mesh_values(),
     }
     for (index, (left, right)) in left
         .sub_emitters
@@ -153,10 +177,16 @@ impl MultiFields {
         ui: &mut egui::Ui,
         assets: Option<&AssetStore>,
     ) -> bool {
-        let changed = draw_fields(ui, &mut self.values, self.mixed & !self.edits, assets, None);
-        self.edits |= changed;
         let mixed = self.parts_mixed & !self.parts_edited;
-        let mut parts = 0;
+        let (changed, mut parts) = draw_fields(
+            ui,
+            &mut self.values,
+            (self.mixed & !self.edits, mixed),
+            assets,
+            None,
+            None,
+        );
+        self.edits |= changed;
         ui_kit::section(ui, Text::ParticleNoise.plain(), false, |ui| {
             parts |= noise(ui, &mut self.values, mixed);
         });
@@ -171,6 +201,9 @@ impl MultiFields {
         // Noise turned on in a mixed selection keeps each system's values.
         if parts & Part::NoiseOn.bit() != 0 {
             self.parts_mixed &= !NOISE_VALUES;
+        }
+        if parts & Part::MeshOn.bit() != 0 {
+            self.parts_mixed &= !mesh_values();
         }
         self.parts_edited |= parts;
         changed != 0 || parts != 0
@@ -211,6 +244,26 @@ impl MultiFields {
                 (Some(shared), None) => Some(*shared),
             };
         }
+        if edited(Part::MeshOn) {
+            value.mesh = match (&self.values.mesh, value.mesh.take()) {
+                (None, _) => None,
+                (Some(_), Some(own)) => Some(own),
+                // The mesh and material stay per system: a new one is a cube.
+                (Some(shared), None) => Some(ParticleMesh {
+                    cast_shadows: shared.cast_shadows,
+                    tumble: shared.tumble,
+                    ..Default::default()
+                }),
+            };
+        }
+        if let (Some(shared), Some(own)) = (&self.values.mesh, &mut value.mesh) {
+            if edited(Part::MeshShadows) {
+                own.cast_shadows = shared.cast_shadows;
+            }
+            if edited(Part::MeshTumble) {
+                own.tumble = shared.tumble;
+            }
+        }
         if let (Some(shared), Some(own)) = (&self.values.noise, &mut value.noise) {
             if edited(Part::Strength) {
                 own.strength = shared.strength;
@@ -247,23 +300,32 @@ pub(in crate::scene_editor) struct Owner<'a> {
     pub objects: &'a [ObjectNode],
 }
 
+/// Draws the Geometry and Material rows of a Render As Mesh system.
+pub(in crate::scene_editor) type MeshRows<'a> =
+    &'a mut dyn FnMut(&mut egui::Ui, &mut Geometry, &mut Option<String>);
+
+/// `mesh_rows` is absent where a mesh cannot be chosen, as in the live
+/// Inspector.
 pub(in crate::scene_editor) fn fields(
     ui: &mut egui::Ui,
     value: &mut ParticleSystem,
     assets: Option<&AssetStore>,
     owner: Owner<'_>,
+    mesh_rows: Option<MeshRows<'_>>,
 ) {
-    draw_fields(ui, value, 0, assets, Some(owner));
+    draw_fields(ui, value, (0, 0), assets, Some(owner), mesh_rows);
 }
 
 fn draw_fields(
     ui: &mut egui::Ui,
     value: &mut ParticleSystem,
-    mixed: u32,
+    (mixed, parts_mixed): (u32, u32),
     assets: Option<&AssetStore>,
     owner: Option<Owner<'_>>,
-) -> u32 {
+    mesh_rows: Option<MeshRows<'_>>,
+) -> (u32, u32) {
     use Property::*;
+    let mut parts = 0;
     let mixed = |property: Property| mixed & property.bit() != 0;
     let mut edits = 0;
     let mut record = |property: Property, changed| {
@@ -490,10 +552,20 @@ fn draw_fields(
         size_over_lifetime(ui, value, &mixed, &mut record);
     });
     ui_kit::section(ui, Text::ParticleRenderer.plain(), false, |ui| {
-        record(
-            Texture,
-            super::component_game_ui::texture_field(ui, &mut value.texture, assets, mixed(Texture)),
-        );
+        parts = render_as(ui, value, parts_mixed, mesh_rows);
+        // A mesh takes its look from its material.
+        let meshes = value.mesh.is_some() && parts_mixed & Part::MeshOn.bit() == 0;
+        if !meshes {
+            record(
+                Texture,
+                super::component_game_ui::texture_field(
+                    ui,
+                    &mut value.texture,
+                    assets,
+                    mixed(Texture),
+                ),
+            );
+        }
         record(
             Blend,
             choice(
@@ -507,7 +579,9 @@ fn draw_fields(
                 ],
             ),
         );
-        sheet(ui, value, &mixed, &mut record);
+        if !meshes {
+            sheet(ui, value, &mixed, &mut record);
+        }
         trail(ui, value, &mixed, &mut record);
     });
     ui_kit::section(ui, Text::ParticleCollision.plain(), false, |ui| {
@@ -543,7 +617,66 @@ fn draw_fields(
             sub_emitters(ui, &mut value.sub_emitters, owner)
         });
     }
-    edits
+    (edits, parts)
+}
+
+/// Render As and, for meshes, what they draw. `mixed` holds the [`Part`]s
+/// that differ across systems; returns those changed.
+fn render_as(
+    ui: &mut egui::Ui,
+    value: &mut ParticleSystem,
+    mixed: u32,
+    mesh_rows: Option<MeshRows<'_>>,
+) -> u32 {
+    let differs = |part: Part| mixed & part.bit() != 0;
+    let mut changed = 0;
+    let mut on = value.mesh.is_some();
+    if hinted(ui, Text::ParticleRenderAsHint, |ui| {
+        choice(
+            ui,
+            Text::ParticleRenderAs,
+            &mut on,
+            differs(Part::MeshOn),
+            &[(false, Text::ParticleBillboard), (true, Text::ParticleMesh)],
+        )
+    }) {
+        value.mesh = on.then(|| value.mesh.take().unwrap_or_default());
+        changed |= Part::MeshOn.bit();
+    }
+    if differs(Part::MeshOn) && changed == 0 {
+        return 0;
+    }
+    let Some(mesh) = &mut value.mesh else {
+        return changed;
+    };
+    match mesh_rows {
+        Some(rows) => rows(ui, &mut mesh.geometry, &mut mesh.material),
+        None => {
+            ui.label(egui::RichText::new(Text::ParticleMeshOneAtATime.plain()).weak());
+        }
+    }
+    for (part, label, hint, field) in [
+        (
+            Part::MeshShadows,
+            Text::CastShadows,
+            Text::ParticleMeshShadowsHint,
+            &mut mesh.cast_shadows,
+        ),
+        (
+            Part::MeshTumble,
+            Text::ParticleTumble,
+            Text::ParticleTumbleHint,
+            &mut mesh.tumble,
+        ),
+    ] {
+        if hinted(ui, hint, |ui| checkbox(ui, label, field, differs(part))) {
+            changed |= part.bit();
+        }
+    }
+    if value.max_particles as usize > ParticleMesh::MAX_LIVE {
+        ui.label(egui::RichText::new(Text::ParticleMeshCap.plain()).weak());
+    }
+    changed
 }
 
 /// The Noise switch and, while on, its strength, frequency and scroll speed.
@@ -1440,6 +1573,15 @@ impl ScenePreview {
         self.builds
     }
 
+    /// The previewed mesh particles, after the last frame.
+    #[cfg(test)]
+    pub(super) fn meshes(&self) -> Vec<rot_scene::particles::DrawMeshParticle> {
+        self.last
+            .iter()
+            .flat_map(|frame| frame.meshes.iter().copied())
+            .collect()
+    }
+
     /// The previewed particles' positions, after the last frame.
     #[cfg(test)]
     pub(super) fn positions(&self) -> Vec<[f32; 3]> {
@@ -1643,5 +1785,45 @@ mod tests {
         assert_eq!(second.trail, None);
         // All 29 fields fit the edit mask.
         assert!((Property::Trail as u32) < 32);
+    }
+
+    #[test]
+    fn a_shadow_edit_across_mesh_systems_keeps_their_meshes() {
+        let mesh = |shape, tumble| ParticleSystem {
+            mesh: Some(ParticleMesh {
+                geometry: Geometry::Primitive { shape },
+                tumble,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let first = mesh(rot_scene::Primitive::Sphere, true);
+        let mut second = mesh(rot_scene::Primitive::Capsule, false);
+        let mut billboards = ParticleSystem::default();
+        let mut fields = MultiFields::new(&first);
+        fields.observe(&second);
+        assert_eq!(fields.parts_mixed, Part::MeshTumble.bit());
+        fields.observe(&billboards);
+        assert_eq!(fields.parts_mixed, Part::MeshOn.bit() | mesh_values());
+        fields.values.mesh.as_mut().unwrap().cast_shadows = false;
+        fields.parts_edited = Part::MeshShadows.bit();
+        fields.write(&mut second);
+        let mut expected = mesh(rot_scene::Primitive::Capsule, false);
+        expected.mesh.as_mut().unwrap().cast_shadows = false;
+        assert_eq!(second, expected);
+        fields.write(&mut billboards);
+        assert_eq!(billboards.mesh, None);
+        // Render As gives a billboard system a cube of its own to change.
+        fields.parts_edited |= Part::MeshOn.bit();
+        fields.write(&mut billboards);
+        assert_eq!(
+            billboards.mesh,
+            Some(ParticleMesh {
+                cast_shadows: false,
+                ..Default::default()
+            })
+        );
+        // Every part fits its mask.
+        assert_eq!(Part::MeshTumble.bit().count_ones(), 1);
     }
 }

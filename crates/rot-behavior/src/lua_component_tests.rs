@@ -1398,7 +1398,7 @@ fn bad_locale_requests_fail_and_change_nothing() {
 
 #[test]
 fn canvas_script_updates_commit_and_reveal_nested_ui_atomically() {
-    use rot_scene::game_ui::{UiCanvas, UiElement, UiImage, UiRect, UiText};
+    use rot_scene::game_ui::{UiCanvas, UiImage, UiRect, UiText};
 
     let mut scene = empty_component_scene("canvas-test");
     scene.objects.extend([
@@ -1471,9 +1471,7 @@ fn canvas_script_updates_commit_and_reveal_nested_ui_atomically() {
             .rows
             .iter()
             .flat_map(|row| &row.elements)
-            .map(|element| match element {
-                UiElement::Text { id, .. } | UiElement::Image { id, .. } => id.clone(),
-            })
+            .map(|element| element.id().to_owned())
             .collect::<Vec<_>>()
     };
     let mut engine = Engine::new(Limits::default()).unwrap();

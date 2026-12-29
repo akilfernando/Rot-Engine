@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use mlua::{HookTriggers, VmState};
 
 use super::component_edits::{ColliderHandle, DecalHandle};
+use super::lens_flare::LensFlareHandle;
 use super::*;
 
 const REFERENCE: &str = include_str!("../../../docs/LUA-API.md");
@@ -177,6 +178,7 @@ fn each_handle(
     check_removable!(MeshRendererHandle, "MeshRenderer");
     check_removable!(ColliderHandle, "Collider");
     check_removable!(DecalHandle, "Decal");
+    check_removable!(LensFlareHandle, "LensFlare");
     check_handle!(CameraHandle, "Camera");
     check_removable!(RigidBodyHandle, "RigidBody");
     check_handle!(CharacterControllerHandle, "CharacterController");

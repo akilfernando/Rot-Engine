@@ -1513,6 +1513,7 @@ mod tests {
                 .drop_without_applying_deltas();
             let cb = SceneCallback {
                 motion: None,
+                flares: None,
                 velocity: None,
                 particles: None,
                 background: Some(BackgroundColor::new([0.05, 0.05, 0.08]).unwrap()),
@@ -1973,6 +1974,7 @@ mod tests {
                 .drop_without_applying_deltas();
             let cb = SceneCallback {
                 motion: None,
+                flares: None,
                 velocity: None,
                 fixed_size: None,
                 particles: None,

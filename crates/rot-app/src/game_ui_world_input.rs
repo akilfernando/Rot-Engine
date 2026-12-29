@@ -131,6 +131,7 @@ impl GameUiWorld {
         };
         let mut input = GameUiInput::default();
         let mut taken = Vec::new();
+        let mut presses = Vec::new();
         if matches!(pointer, WorldPointer::None) {
             canvases.leave(&scene, &mut input);
         } else {
@@ -156,11 +157,21 @@ impl GameUiWorld {
                 }
                 if canvases.point(&scene, place, Some(&event), &mut input) {
                     taken.push(index);
+                    if let Event::PointerButton {
+                        pos, pressed: true, ..
+                    } = event
+                    {
+                        presses.push(pos);
+                    }
                 }
             }
             // Once more where it is now: the canvas or the camera may have
             // moved under a pointer that did not.
             canvases.point(&scene, middle.unwrap_or(hover), None, &mut input);
+            // A finger the system took away does not click what it held.
+            if canvases.pointer.held.is_some() && crate::native_touch::finger_cancelled(ctx) {
+                canvases.leave(&scene, &mut input);
+            }
         }
         // A slider is asked again where the pointer rests, and says the same.
         input.events.dedup_by(|next, last| {
@@ -169,6 +180,7 @@ impl GameUiWorld {
         canvases.settle();
         if !taken.is_empty() {
             crate::game_ui_device::note_keyboard(ctx);
+            crate::native_touch::note_presses(ctx, &presses);
             match pointer {
                 WorldPointer::Locked(native) => native.remove_locked_events(ctx, &taken),
                 _ => remove_events(ctx, &taken),

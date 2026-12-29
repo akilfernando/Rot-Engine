@@ -2,6 +2,7 @@
 use std::sync::{Arc, Weak};
 
 use crate::egui;
+use crate::native_touch::{is_pointer, ui_fingers, FingerId, PointerSource, TouchReader};
 use egui_winit::RotModifierKey;
 use rot_scene::input::{
     ActionKind, ActionMap, CursorSettings, InputKey, MouseButton, MousePosition, NativeInputFrame,
@@ -124,6 +125,8 @@ pub struct NativeActionInput {
     /// Game pixels per point on each axis while the view draws the game at a
     /// fixed resolution; the window's pixels per point otherwise.
     game_scale: Option<egui::Vec2>,
+    touch: TouchReader,
+    on_screen: crate::game_ui_navigation::on_screen::Heard,
 }
 
 impl NativeActionInput {
@@ -189,6 +192,13 @@ impl NativeActionInput {
         self.hover = None;
         self.position = None;
         self.grabbed_events.clear();
+        self.touch.clear();
+        self.on_screen.clear();
+    }
+
+    /// Whether the first finger on a touch screen is also the mouse.
+    pub fn set_touch_as_mouse(&mut self, on: bool) {
+        self.touch.set_as_mouse(on);
     }
 
     pub fn preserves_release(&self, events: &[egui::Event]) -> bool {
@@ -275,6 +285,8 @@ impl NativeActionInput {
             crate::game_ui_navigation::text_captured(ctx),
         );
         let menu = crate::game_ui_device::take(ctx);
+        let on_ui = ui_fingers(ctx);
+        let on_screen = self.on_screen.frame(ctx);
         ctx.input(|input| {
             let grabbed = std::mem::take(&mut self.grabbed_events);
             let mut grabbed_events = grabbed.iter().peekable();
@@ -297,6 +309,7 @@ impl NativeActionInput {
                 self.events(
                     input.events.iter(),
                     &modifiers,
+                    &on_ui,
                     input.pointer.hover_pos(),
                     content,
                     input.pixels_per_point,
@@ -305,6 +318,7 @@ impl NativeActionInput {
                 self.events(
                     merged,
                     &modifiers,
+                    &on_ui,
                     input.pointer.hover_pos(),
                     content,
                     input.pixels_per_point,
@@ -313,6 +327,7 @@ impl NativeActionInput {
             self.grabbed_events = grabbed;
             self.grabbed_events.clear();
             frame.menu = menu;
+            frame.on_screen = on_screen;
             frame
         })
     }
@@ -321,6 +336,7 @@ impl NativeActionInput {
         &mut self,
         events: impl IntoIterator<Item = &'a egui::Event>,
         modifiers: &[egui_winit::RotModifierEvent],
+        on_ui: &[FingerId],
         hover: Option<egui::Pos2>,
         content: Option<egui::Rect>,
         pixels_per_point: f32,
@@ -338,6 +354,16 @@ impl NativeActionInput {
         }
         let inside_content =
             |pos| content.is_some_and(|rect| rect.is_positive() && rect.contains(pos));
+        let place = |pos: egui::Pos2| {
+            let rect = content.filter(egui::Rect::is_positive)?;
+            let local = pos - rect.min;
+            let place = MousePosition {
+                pixels: (local * scale).into(),
+                normalized: [local.x / rect.width(), local.y / rect.height()],
+            };
+            Some((place, rect.contains(pos)))
+        };
+        self.touch.begin_frame();
         let mut pointer = self.hover;
         for (index, event) in events.into_iter().map(Some).chain([None]).enumerate() {
             while modifiers
@@ -350,7 +376,22 @@ impl NativeActionInput {
                     modifier.pressed,
                 ));
             }
+            if event.is_some_and(|event| {
+                is_pointer(event)
+                    && self.touch.pointer(event, &mut frame.touches) == PointerSource::Ignored
+            }) {
+                self.last_position = None;
+                continue;
+            }
             match event {
+                Some(event @ egui::Event::Touch { .. }) => {
+                    let let_go = self.touch.touch(event, on_ui, place, &mut frame.touches);
+                    let left = &mut self.held[MouseButton::Left as usize];
+                    if let_go && std::mem::take(left) {
+                        let release = (PhysicalInput::Mouse(MouseButton::Left), false);
+                        frame.transitions.push(release);
+                    }
+                }
                 Some(egui::Event::Key {
                     key,
                     pressed,
@@ -412,23 +453,19 @@ impl NativeActionInput {
                 }
                 _ => {}
             }
-            if frame.transitions.len() > 256 {
+            if frame.transitions.len() > 256 || frame.touches.len() > 256 {
                 break;
             }
         }
         self.hover = pointer;
         if !locked {
-            self.position =
+            // A finger that is not the mouse takes the pointer from it.
+            let hover = hover.filter(|_| !self.touch.ignores_pointer());
+            self.position = self.touch.mouse_place().or_else(|| {
                 hover
-                    .filter(|&pos| inside_content(pos))
-                    .zip(content)
-                    .map(|(pos, rect)| {
-                        let local = pos - rect.min;
-                        MousePosition {
-                            pixels: (local * scale).into(),
-                            normalized: [local.x / rect.width(), local.y / rect.height()],
-                        }
-                    });
+                    .and_then(place)
+                    .and_then(|(place, inside)| inside.then_some(place))
+            });
             if self.last_position.is_none() {
                 self.last_position = hover.filter(|&pos| inside_content(pos));
             }
@@ -645,7 +682,7 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         };
         let scroll = |input: &mut NativeActionInput, events: &[egui::Event], hover| {
-            input.events(events, &[], hover, content, 1.0).scroll
+            input.events(events, &[], &[], hover, content, 1.0).scroll
         };
         let moved = egui::Event::PointerMoved;
         assert_eq!(
@@ -763,6 +800,7 @@ mod tests {
             .events(
                 &[pointer(2., true), pointer(40., false)],
                 &[],
+                &[],
                 None,
                 content,
                 1.0
@@ -771,7 +809,14 @@ mod tests {
             .is_empty());
         assert_eq!(
             input
-                .events(&[pointer(40., true), key], &[modifier], None, content, 1.0)
+                .events(
+                    &[pointer(40., true), key],
+                    &[modifier],
+                    &[],
+                    None,
+                    content,
+                    1.0
+                )
                 .transitions,
             [
                 (PhysicalInput::Mouse(MouseButton::Right), true),
@@ -782,7 +827,9 @@ mod tests {
         let release = [pointer(100., false)];
         assert!(input.preserves_release(&release));
         assert_eq!(
-            input.events(&release, &[], None, None, 1.0).transitions,
+            input
+                .events(&release, &[], &[], None, None, 1.0)
+                .transitions,
             [(PhysicalInput::Mouse(MouseButton::Right), false)]
         );
     }
@@ -800,7 +847,7 @@ mod tests {
             egui::Event::PointerMoved(cursor),
             egui::Event::MouseMoved(egui::vec2(12.5, -1.25)),
         ];
-        let unlocked = input.events(&events, &[], Some(cursor), content, 2.0);
+        let unlocked = input.events(&events, &[], &[], Some(cursor), content, 2.0);
         assert_eq!(unlocked.motion, [20.0, -20.0]);
         assert_eq!(
             unlocked.position,
@@ -810,7 +857,7 @@ mod tests {
             })
         );
         input.cursor.grab = Some(CursorGrabMode::Locked);
-        let locked = input.events(&events, &[], None, content, 2.0);
+        let locked = input.events(&events, &[], &[], None, content, 2.0);
         assert_eq!(locked.motion, [12.5, -1.25]);
         assert_eq!(locked.position, unlocked.position);
     }
@@ -829,11 +876,11 @@ mod tests {
             egui::Event::PointerMoved(cursor),
         ];
         let mut window = NativeActionInput::default();
-        let physical = window.events(&events, &[], Some(cursor), content, 1.25);
+        let physical = window.events(&events, &[], &[], Some(cursor), content, 1.25);
         assert_eq!(physical.position.unwrap().pixels, [400.0, 225.0]);
         let mut input = NativeActionInput::default();
         input.set_game_scale(Some(egui::vec2(3.0, 3.0)));
-        let fixed = input.events(&events, &[], Some(cursor), content, 1.25);
+        let fixed = input.events(&events, &[], &[], Some(cursor), content, 1.25);
         assert_eq!(
             fixed.position,
             Some(MousePosition {
@@ -843,7 +890,7 @@ mod tests {
         );
         assert_eq!(fixed.motion, [30.0, 30.0]);
         input.set_game_scale(None);
-        let restored = input.events(&events, &[], Some(cursor), content, 1.25);
+        let restored = input.events(&events, &[], &[], Some(cursor), content, 1.25);
         assert_eq!(restored.position, physical.position);
     }
 }

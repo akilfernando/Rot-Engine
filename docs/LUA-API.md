@@ -82,7 +82,7 @@ Return a table with at least one callback or a `functions` table of functions ot
 | `on_collision_exit(transform, properties, other, host)` | Runs when solid collider contact with `other` ends. |
 | `on_trigger_enter(transform, properties, other, host)` | Runs when a sensor overlap with `other` begins. |
 | `on_trigger_exit(transform, properties, other, host)` | Runs when a sensor overlap with `other` ends. |
-| `on_input_device_changed(transform, properties, device, host)` | Runs once on each active script when the player picks up the other device; `device` is `"keyboard"` or `"gamepad"`, as `host.input_device()` returns. Runs after `host.on` input events, before `on_update`, and also while the game is paused by its menu. See [Device in use](#device-in-use). |
+| `on_input_device_changed(transform, properties, device, host)` | Runs once on each active script when the player picks up another device; `device` is `"keyboard"`, `"gamepad"` or `"touch"`, as `host.input_device()` returns. Runs after `host.on` input events, before `on_update`, and also while the game is paused by its menu. See [Device in use](#device-in-use). |
 | `on_particle_hit(transform, properties, hit, host)` | Runs on scripts on a Particle System's object for each hit of one of its particles on a solid collider. `hit` is `{position, normal, object, object_id}`. See [Particle System](#particle-system). |
 | `on_joint_break(transform, properties, info, host)` | Runs once on scripts on both objects a Joint held, in the tick after it breaks. `info` is `{force, torque, joint, object, object_id}`. See [Joint](#joint). |
 | `on_break(transform, properties, contact, host)` | Runs once on scripts on an object with a [Breakable](#breakable) in the tick it breaks, before its pieces take its place. `contact` is `{point, normal, impulse, object, object_id}`, or `nil` when a script broke it. |
@@ -438,7 +438,7 @@ The editor steps for actions, bindings and rebinding are on the
 | `host.key_pressed(name)` | Returns `true` in the tick the key went down. A tap shorter than a tick reports both pressed and released with the key not held. |
 | `host.key_released(name)` | Returns `true` in the tick the key went up. A key held across a scene change or a loss of window focus reports no release. |
 | `host.gamepad_connected()` | Returns whether a gamepad is connected. Play Checks and other device-free runs return false. |
-| `host.input_device([slot])` | Returns the device the player last used: `"keyboard"` for the keyboard and mouse, or `"gamepad"`. With a gamepad slot from 1 to 4 it returns `"gamepad"` while a pad holds that slot and `nil` while none does. See [Device in use](#device-in-use). |
+| `host.input_device([slot])` | Returns the device the player last used: `"keyboard"` for the keyboard and mouse, `"gamepad"` or `"touch"`. With a gamepad slot from 1 to 4 it returns `"gamepad"` while a pad holds that slot and `nil` while none does. See [Device in use](#device-in-use). |
 | `host.gamepad_count()` | Returns how many gamepad slots hold a pad, from 0 to 4. A run with no device returns 0; recorded input and Play Checks return what was recorded. |
 | `host.gamepad(n)` | Returns the Gamepad for slot `n`, from 1 to 4; any other value raises an error that names the range. A pad takes the lowest free slot when it connects and keeps it until it disconnects, so player 2 stays player 2 when player 1's pad leaves. Use it for a game with several players on one machine: `host.button` and the other existing calls read the keyboard, the mouse and the first pad only. A handle reads the current tick whenever it is used. |
 | `host.bindings(action)` | Returns the active source IDs in a 1-based array. Examples include `key:space`, `negative:a`, `mouse:x`, and `gamepad:south`. Authored Button slots start with keys, mouse buttons, then gamepad buttons. Axis slots start with negative keys, then positive keys, the mouse axis, and the gamepad axis. |
@@ -447,6 +447,8 @@ The editor steps for actions, bindings and rebinding are on the
 | `host.capture_binding(action, slot)` | Arms capture for a 1-based source slot. Use the next slot after the current array to add a source. Buttons accept a key, mouse button, or gamepad button. Axes accept a key, mouse motion or wheel, or gamepad axis. A new axis key uses the original slot's direction when replacing a key and otherwise contributes in the positive direction. Escape, Tab, and F11 are reserved. |
 | `host.reset_bindings()` | Restores the authored map and cancels any ongoing capture for the current Play session. |
 | `host.mouse_position()` | Returns four numbers `x, y, u, v` measured from the top left of the Game content. `x, y` are pixels and `u, v` are normalized to `0..1`. Returns `nil` when no in-view position is available, including neutral or supplied input. While locked, the last in-view position is held. |
+| `host.screen()` | Returns `{width, height, safe}` in pixels: the size of the Game view and the edges of its safe area, or `nil` when no window shows the game. See [Screen and safe area](#screen-and-safe-area). |
+| `host.touches()` | Returns the fingers on a touch screen this tick as a 1-based array ordered by `id`, empty when there are none. At most 10. See [Touch](#touch). |
 | `host.set_cursor_locked(locked)` | Requests a cursor grab while the Game view owns input. Mouse X and Y use raw motion while grabbed. Escape releases input and the native grab. |
 | `host.set_cursor_visible(visible)` | Shows or hides the cursor while Game owns input. The host restores visibility when you release input. |
 | `host.active_camera()` | Returns the current Camera handle from the committed game state, or `nil` when no enabled camera is available. The destination is active during a blend. Compare Camera handles with `==`. |
@@ -491,6 +493,7 @@ and are restored for actions that still match their authored definitions.
 | --- | --- |
 | `"keyboard"` | Presses any key or mouse button, moves the mouse 24 pixels or more from where it was within 30 ticks, or turns the wheel half a notch or more. |
 | `"gamepad"` | Presses any button of the first pad, or pushes a stick or trigger past the project's Gamepad Dead Zone, or past 0.15 when the dead zone is smaller. |
+| `"touch"` | Puts a finger on a touch screen, or moves one. |
 
 A key or button counts whether an Input Action uses it or not, and also when
 a Canvas menu took it. Connecting a pad, letting go of a control, a drifting
@@ -498,8 +501,8 @@ stick inside the dead zone and a bumped mouse change nothing. Sticks are
 measured as a circle. The device stays across scene changes, and stays
 `"gamepad"` when the pad disconnects until the keyboard or mouse is used.
 
-The device is that of the main player, who has the keyboard, the mouse and
-the first pad, as `host.button` does. In a game for several pads,
+The device is that of the main player, who has the keyboard, the mouse, the
+touch screen and the first pad, as `host.button` does. In a game for several pads,
 `host.input_device(slot)` is the device of the player in that slot, which can
 only be a gamepad.
 
@@ -512,15 +515,16 @@ return {
 ```
 
 The device is part of each tick's input. While it is a gamepad the frame
-carries `"$device": {"type": "device", "device": "gamepad"}`, which
-recordings and Play Checks keep; a frame without the entry means
-`"keyboard"`. In a network game each player's own game has its own device.
+carries `"$device": {"type": "device", "device": "gamepad"}`, and `"touch"`
+for a finger, which recordings and Play Checks keep; a frame without the entry
+means `"keyboard"`. In a network game each player's own game has its own device.
 
 ### Prompt names
 
 `host.binding_prompt(action)` names the action's first source on the device
 in use, and changes when the player rebinds it. When the action has no source
-on that device, it names the other device's. An axis on keys names the first
+on that device, it names the other device's. While the device is `"touch"` it
+names the keyboard's and mouse's. An axis on keys names the first
 key of each direction, such as `A/D` or `W/A/S/D`; an axis on a gamepad names
 its stick or trigger, such as `Left Stick`.
 
@@ -554,6 +558,90 @@ A place that names no action, or an action with nothing bound, shows as
 written. `\{action:jump\}` shows the place itself. `host.locale.format` and
 a value given with `set_values` never fill one: `format` returns the place as
 written, for the Text that shows its result to fill.
+
+### Screen and safe area
+
+`host.screen()` returns one table:
+
+| Field | Value |
+| --- | --- |
+| `width`, `height` | The size of the Game view in pixels. In a built game, the window's. |
+| `safe` | `{left, top, right, bottom}`: where the part begins and ends that a phone's notch and system bars leave free, in pixels from the top left. |
+
+```lua
+local screen = host.screen()
+if screen then
+  local room = screen.safe.right - screen.safe.left
+end
+```
+
+On a desktop the safe area is the whole window: `left` and `top` are 0, `right`
+is `width` and `bottom` is `height`. Only a phone size in the editor's Game view
+gives other edges today. The pixels are the whole screen's, so with split screen
+or a camera with a fixed aspect ratio they are not those of
+`host.mouse_position()`, which counts from the main view. It is `nil` in a Play
+Check and on a server, so a replay does not depend on it.
+
+A Canvas with **Safe Area** on keeps clear by itself; see
+[Build game UI](guide/ui.md#keep-clear-of-a-phones-notch).
+
+### Touch
+
+`host.touches()` returns one table for each finger:
+
+| Field | Value |
+| --- | --- |
+| `id` | 1 to 10: the lowest number no other finger has when it goes down. It stays the same until the finger is gone, and may then be given to the next one. |
+| `phase` | `"began"` on the finger's first tick, `"moved"` on every tick it stays down, moving or not, then `"ended"` when it is lifted or `"cancelled"` when it is taken away. |
+| `x`, `y` | Pixels from the top left of the Game content, as `host.mouse_position()` gives them. A finger can slide past the edge, so they can be below 0 or past the size. |
+| `nx`, `ny` | The same place from 0 to 1. |
+| `dx`, `dy` | Pixels moved since the last tick. `"began"` has 0. |
+| `ui` | The finger went down on a Canvas control. It stays `true` while the finger is down. |
+| `mouse` | The finger is also the mouse. |
+
+```lua
+return {
+  on_update = function(transform, properties, dt, host)
+    for _, touch in ipairs(host.touches()) do
+      if touch.phase == "began" and not touch.ui then
+        host.log("Finger " .. touch.id .. " at " .. touch.x .. ", " .. touch.y)
+      end
+    end
+  end,
+}
+```
+
+A script can rely on these:
+
+- `"moved"` and `"ended"` are only given for a finger that was `"began"`, and
+  every finger that was `"began"` is `"ended"` or `"cancelled"` once.
+- A tap shorter than a tick is `"began"` on one tick and `"ended"` on the next.
+- The `dx` and `dy` of a finger add up to the whole way it went.
+- A finger is `"cancelled"` when the window loses the focus, the game pauses,
+  or the system takes it over. It says nothing more, even when it is still on
+  the screen. After a scene change, scripts may read `"cancelled"` for a finger
+  the last scene had.
+- A finger that goes down beside the picture, or an eleventh finger, is not
+  given at all.
+
+**The first finger and the mouse.** The first finger down is also the mouse:
+`host.mouse_position()` follows it, a Mouse axis reads its movement, and it
+holds the left button. Its table has `mouse = true`, so a script that reads
+both can skip one. A later finger never becomes the mouse, also when the first
+is lifted. Turn off **Edit → Project Settings… → Input Actions → Touch as
+Mouse** to keep touch and the mouse apart.
+
+**Fingers on a Canvas.** A finger on a Button, Slider or any other control
+works it as the mouse does, whichever finger it is, one at a time. It is given
+with `ui = true` and is never the mouse, so it does not press an Input Action
+as well.
+
+Each tick's frame carries the fingers under `$touches`, which recordings and
+Play Checks keep:
+`{"$touches":{"type":"touches","touches":[{"id":1,"phase":"began","x":40,"y":60,"nx":0.1,"ny":0.2}]}}`.
+A frame without a finger has no such entry. With split screen, places are
+measured in the main view, as the mouse is, and a finger in another view is
+not given. `host.touches()` is empty in a Canvas event between two ticks.
 
 ### Several gamepads
 
@@ -1242,7 +1330,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Collider`, `Decal`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Breakable`, `Path`, `TargetGroup`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `LensFlare`, `MeshRenderer`, `Camera`, `RigidBody`, `Collider`, `Decal`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `ForceVolume`, `Breakable`, `Path`, `TargetGroup`, `TwoBoneIk`, `LookAt`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 | `Object:add_component(kind [, fields])` | Adds a component to a live object, or to one spawned this tick, and returns its handle. See [Add and remove components](#add-and-remove-components). |
 | `Object:remove_component(kind [, which])` | Removes the first component of the kind, the one numbered `which` from 1, or the one with that component ID. Raises an error when there is none. |
 | `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
@@ -1281,7 +1369,7 @@ return {
 | `MeshRenderer` | A white cube. |
 | `Collider` | A blocker shaped as a box 1 unit wide, high and deep. |
 | `RigidBody` | A Dynamic body with mass 1. |
-| `SpriteRenderer`, `Decal`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `AudioSource`, `ForceVolume`, `LookAt`, `NavObstacle` | What **Add Component** gives in the editor. A Decal shows nothing without a `texture`. |
+| `SpriteRenderer`, `Decal`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `AudioSource`, `ForceVolume`, `LookAt`, `NavObstacle`, `LensFlare` | What **Add Component** gives in the editor. A Decal shows nothing without a `texture`. |
 
 `fields` has the names the component has in a scene file, plus `enabled`. A
 list is a Lua list, a vector is `{ x, y, z }`, and a field with choices is a
@@ -1458,6 +1546,20 @@ function to wait there; the call returns at once and the coroutine goes on.
 A Foliage group's object controls all its placements. Use
 `Object:set_enabled(enabled)` to show or hide the group during Play. Paint
 and erase stored placements in the [terrain guide](guide/physics.md#paint-foliage-on-terrain).
+
+### Lens Flare
+
+`Object:component("LensFlare")` switches a flare during Play. A flare beside a
+light also goes out with that light and takes its colour. A flare that is
+switched on starts at the full value of how much of its source shows.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `LensFlare.enabled` | Component enabled flag, including a change made earlier in this tick. |
+| `LensFlare.intensity` | Intensity in `[0, 100]`, including a change made earlier in this tick. |
+| `LensFlare:set_enabled(enabled)` | Stages the Boolean enabled flag. |
+| `LensFlare:set_intensity(value)` | Stages intensity in `[0, 100]`; raises an error naming the range otherwise. |
+| `LensFlare:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 ### MeshRenderer
 
@@ -2031,7 +2133,8 @@ callback commits, and the getter reads the state at callback start.
 | `ParticleSystem:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
 
 The system's Max Particles and the scene-wide safety ceiling of 1,000,000
-live particles apply to both scripted and automatic emission. Emission
+live particles apply to both scripted and automatic emission. Systems that
+draw meshes also share a limit of 20,000 live particles a scene. Emission
 time and particle ages use scaled simulation time. Explicit calls can
 emit during a paused UI callback. Particles a script emits fire the
 system's sub emitters like any others. Scripts get no callback when a

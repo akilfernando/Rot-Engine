@@ -77,6 +77,9 @@ pub struct InputSettings {
     /// The names prompts use for gamepad buttons.
     #[serde(skip_serializing_if = "super::GamepadLabels::is_default")]
     pub gamepad_labels: super::GamepadLabels,
+    /// The first finger on a touch screen is also the mouse.
+    #[serde(skip_serializing_if = "Clone::clone")]
+    pub touch_as_mouse: bool,
 }
 
 impl Default for InputSettings {
@@ -84,6 +87,7 @@ impl Default for InputSettings {
         Self {
             gamepad_dead_zone: 0.15,
             gamepad_labels: super::GamepadLabels::Neutral,
+            touch_as_mouse: true,
         }
     }
 }

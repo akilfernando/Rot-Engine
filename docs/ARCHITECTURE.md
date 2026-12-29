@@ -234,9 +234,28 @@ The editor's Play and the shipped player run the same runtime.
   rumble, and every pad feeds one of four slots. The accumulator resolves
   each slot's actions into the frame's `$pads` entry, which recordings and
   Play Checks keep; `host.gamepad(n)` is `rot-behavior/src/lua_gamepad.rs`.
-- **The device in use** (Keyboard and Mouse, or Gamepad) is decided in the
-  accumulator (`rot-scene/src/input/device.rs`) from physical events, with
-  thresholds, and rides in the frame's `$device` entry while it is a gamepad.
+- **Touch:** the window toolkit sends every finger as a touch event and makes
+  the first one the mouse too. `rot-app/src/native_touch.rs` tells those mouse
+  events from a real mouse's; `game_ui_fingers.rs` gives one finger at a time
+  to the Canvas and marks it. The accumulator follows each finger
+  (`rot-scene/src/input/touch.rs`) and writes the frame's `$touches` entry
+  while there is one; `host.touches()` is `rot-behavior/src/lua_touch.rs`.
+- **On-Screen Controls:** `rot-app/src/game_ui_on_screen.rs` decides which
+  finger or mouse holds each stick and button on the Canvas and notes it for
+  the input reader of the same frame. The accumulator
+  (`rot-scene/src/input/on_screen.rs`) keeps what is held and adds it to the
+  action beside its other controls, so a recording holds the action only.
+- **Phone sizes and the safe area:** `rot-editor/src/scene_editor/game_phone.rs`
+  holds the phones, paints their corners and cut-out over the Game view and
+  turns Ctrl and the mouse into touch events before anything reads them. The
+  Game view gives `SafePlacer` (`rot-scene/src/game_ui_safe_area.rs`) the edges,
+  which moves the anchors of the top elements of a Canvas with Safe Area on;
+  painting, input, Fit and Follow read the moved plan. The player has no phone
+  and never calls it.
+- **The device in use** (Keyboard and Mouse, Gamepad or Touch) is decided in
+  the accumulator (`rot-scene/src/input/device.rs`) from physical events, with
+  thresholds, and rides in the frame's `$device` entry while it is not the
+  keyboard.
   `rot-app/src/game_ui_device.rs` adds the events Canvas navigation took. A
   paused game gets it through `UiInput::DeviceChange`.
 - **One tick** is `Engine::step_with_input` (`rot-behavior/src/lib.rs`), which

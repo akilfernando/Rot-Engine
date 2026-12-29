@@ -799,10 +799,7 @@ impl ComponentWorkspace {
             }
             let mut touched = false;
             for component in &mut object.components {
-                if let Component::MeshRenderer { material, .. }
-                | Component::Foliage(rot_scene::foliage::Foliage { material, .. }) =
-                    &mut component.kind
-                {
+                if let Some(material) = component.kind.render_material_mut() {
                     if material.as_deref() == Some(old_id) {
                         *material = Some(asset_id.clone());
                         touched = true;

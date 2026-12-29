@@ -25,6 +25,7 @@ impl GameUiNavigation {
             || self.pointer_owned
             || self.hit(pos).is_some()
             || self.bar_at(pos).is_some()
+            || self.control_covers(pos)
             || self
                 .views
                 .iter()

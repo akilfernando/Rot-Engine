@@ -57,12 +57,16 @@ pub(super) mod component_decal;
 pub(super) mod component_foliage_settings;
 #[path = "component_game_ui.rs"]
 pub(super) mod component_game_ui;
+#[path = "component_lens_flare.rs"]
+pub(super) mod component_lens_flare;
 #[path = "component_light_cookie.rs"]
 pub(super) mod component_light_cookie;
 #[path = "component_navigation.rs"]
 pub(super) mod component_navigation;
 #[path = "component_net_sync.rs"]
 pub(super) mod component_net_sync;
+#[path = "component_on_screen.rs"]
+pub(super) mod component_on_screen;
 #[path = "component_ribbons.rs"]
 pub(super) mod component_ribbons;
 #[path = "component_sequencer.rs"]
@@ -422,6 +426,9 @@ mod component_inspector_commit_tests;
 #[cfg(test)]
 #[path = "component_inspector_lock_tests.rs"]
 mod component_inspector_lock_tests;
+#[cfg(test)]
+#[path = "component_lens_flare_tests.rs"]
+mod component_lens_flare_tests;
 #[cfg(test)]
 #[path = "component_live_sprite_tests.rs"]
 mod component_live_sprite_tests;
@@ -4257,6 +4264,8 @@ impl ComponentWorkspace {
                 Action::CreateUiToggle,
                 Action::CreateUiInputField,
                 Action::CreateUiDropdown,
+                Action::CreateOnScreenStick,
+                Action::CreateOnScreenButton,
             ] {
                 self.menu_action(ui, action);
             }
@@ -4891,7 +4900,9 @@ impl ComponentWorkspace {
             | Action::CreateUiSlider
             | Action::CreateUiToggle
             | Action::CreateUiInputField
-            | Action::CreateUiDropdown => {
+            | Action::CreateUiDropdown
+            | Action::CreateOnScreenStick
+            | Action::CreateOnScreenButton => {
                 self.create_game_ui(action);
                 return Handled::Done;
             }
@@ -6805,6 +6816,8 @@ impl ComponentWorkspace {
                             | Action::CreateUiToggle
                             | Action::CreateUiInputField
                             | Action::CreateUiDropdown
+                            | Action::CreateOnScreenStick
+                            | Action::CreateOnScreenButton
                             | Action::CreateCube
                             | Action::CreateSphere
                             | Action::CreateCapsule

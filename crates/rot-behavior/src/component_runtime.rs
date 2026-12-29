@@ -989,6 +989,19 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
             || ov.material_values.is_some()
     });
     overrides.shapes.retain(|id, _| lookup.contains_mesh(id));
+    if !overrides.flares.is_empty() {
+        let flares: std::collections::HashSet<&str> = lookup
+            .scene
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .filter(|part| matches!(part.kind, Component::LensFlare(_)))
+            .map(|part| part.id.as_str())
+            .collect();
+        overrides
+            .flares
+            .retain(|id, _| flares.contains(id.as_str()));
+    }
     if overrides.ui.keys().any(|id| !lookup.contains_ui(id)) {
         Arc::make_mut(&mut overrides.ui).retain(|id, _| lookup.contains_ui(id));
     }
@@ -1003,6 +1016,7 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
 
 fn has_visual_writes(writes: &CallbackWrites) -> bool {
     !writes.lights.is_empty()
+        || !writes.flares.is_empty()
         || !writes.meshes.is_empty()
         || !writes.shapes.is_empty()
         || !writes.ui.is_empty()
@@ -1077,6 +1091,12 @@ fn build_trial_overrides(
                     }
                 }
             }
+        }
+        for (id, set) in &writes.flares {
+            let entry = next.flares.entry(id.clone()).or_default();
+            entry.enabled = set.enabled.or(entry.enabled);
+            entry.intensity = set.intensity.or(entry.intensity);
+            visual_changed = true;
         }
         for (id, ov) in &writes.meshes {
             if !contains(ObjectLookup::contains_mesh, id) {
@@ -2107,7 +2127,7 @@ impl Engine {
                             overrides_changed = true;
                         }
                     }
-                    Component::Foliage(_) => {}
+                    Component::Foliage(_) | Component::UiOnScreenControl(_) => {}
                     Component::Tilemap(tilemap) => {
                         if crate::spatial::tilemap_colliders_changed(existing, updated, tilemap) {
                             colliders_dirty = true;
@@ -2346,6 +2366,11 @@ impl Engine {
                     | Component::Water(_)
                     | Component::ForceVolume(_)
                     | Component::Decal(_) => {}
+                    Component::LensFlare(_) => {
+                        if next_overrides.flares.remove(&updated.id).is_some() {
+                            overrides_changed = true;
+                        }
+                    }
                     // A Mesh collider beside a Path Mesh has its shape.
                     Component::Path(_) | Component::PathMesh(_) => {
                         physics_dirty |= path_meshes;
@@ -4336,6 +4361,7 @@ impl Engine {
             binding_command,
             control_sets: Default::default(),
             interactions: Default::default(),
+            touches: Default::default(),
             rumble_command: None,
             gamepad_connected,
             component_world: Some(ComponentWorld {
@@ -4718,10 +4744,16 @@ impl Engine {
             .with_mouse_position(mouse_position)
             .with_mouse_motion(devices.mouse_motion)
             .with_game_screen(devices.game_screen)
+            .with_safe_area(devices.safe_area)
             .with_devices(Arc::clone(&binding_view), devices.gamepad_connected)
             .with_input_device(device);
         // Processors shape the recorded values once, before control sets.
         taken.apply_processors(actions);
+        let mut touches = runtime.touches.clone();
+        if advance {
+            let given = touches.admit(taken.touches());
+            taken = taken.with_touches(given);
+        }
         let validated = Rc::new(interactions.step(
             control_sets.filter(taken, actions),
             actions,
@@ -6555,9 +6587,13 @@ impl Engine {
                 None
             };
 
-            // A script's Game UI Follow needs the world positions, as a tint does.
+            // A script's Game UI Follow needs the world positions, as a tint
+            // does. A flare does too, and takes the light beside it.
             let mesh_tint_changed = trial_overrides_owned.as_ref().is_some_and(|next| {
                 next.meshes != world.visual_overrides.meshes
+                    || next.flares != world.visual_overrides.flares
+                    || next.lights != world.visual_overrides.lights
+                        && world.draw_plan.has_flares(&world.scene)
                     || next.shapes != world.visual_overrides.shapes
                     || ui_follow_changed(&next.ui, &world.visual_overrides.ui)
             });
@@ -7228,6 +7264,7 @@ impl Engine {
         }
         runtime.control_sets = control_sets;
         runtime.interactions = interactions;
+        runtime.touches = touches;
         if rumble.is_some() {
             runtime.rumble_command = rumble;
         }

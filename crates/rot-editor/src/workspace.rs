@@ -258,6 +258,8 @@ pub(super) enum Action {
     CreateUiToggle,
     CreateUiInputField,
     CreateUiDropdown,
+    CreateOnScreenStick,
+    CreateOnScreenButton,
     GroupSelection,
     PlaceSelectionOnGround,
     SaveAsPrefab,
@@ -364,7 +366,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 162 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 164 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -442,6 +444,8 @@ impl Action {
         Self::CreateUiToggle,
         Self::CreateUiInputField,
         Self::CreateUiDropdown,
+        Self::CreateOnScreenStick,
+        Self::CreateOnScreenButton,
         Self::GroupSelection,
         Self::PlaceSelectionOnGround,
         Self::SaveAsPrefab,
@@ -614,6 +618,8 @@ impl Action {
             Self::CreateUiToggle => Text::UiToggle.plain(),
             Self::CreateUiInputField => Text::UiInputField.plain(),
             Self::CreateUiDropdown => Text::UiDropdown.plain(),
+            Self::CreateOnScreenStick => Text::CreateOnScreenStick.plain(),
+            Self::CreateOnScreenButton => Text::CreateOnScreenButton.plain(),
             Self::GroupSelection => Text::LabelGroupSelection.plain(),
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
             Self::SaveAsPrefab => Text::SaveAsPrefab.plain(),
@@ -786,6 +792,8 @@ impl Action {
             Self::CreateUiToggle => "Create UI Toggle",
             Self::CreateUiInputField => "Create UI Input Field",
             Self::CreateUiDropdown => "Create UI Dropdown",
+            Self::CreateOnScreenStick => "Create On-Screen Stick",
+            Self::CreateOnScreenButton => "Create On-Screen Button",
             Self::GroupSelection => "Group selection",
             Self::PlaceSelectionOnGround => "Place selection on ground",
             Self::SaveAsPrefab => "Save as prefab",
@@ -1016,14 +1024,16 @@ pub(super) enum SceneIcon {
     DirectionalLight,
     AudioSource,
     AreaLight,
+    LensFlare,
 }
 impl SceneIcon {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Camera,
         Self::PointLight,
         Self::SpotLight,
         Self::AreaLight,
         Self::DirectionalLight,
+        Self::LensFlare,
         Self::AudioSource,
     ];
     /// Stored in `hidden_scene_icons`.
@@ -1035,6 +1045,7 @@ impl SceneIcon {
             Self::AreaLight => "area_light",
             Self::DirectionalLight => "directional_light",
             Self::AudioSource => "audio_source",
+            Self::LensFlare => "lens_flare",
         }
     }
     pub fn label(self) -> Text {
@@ -1045,6 +1056,7 @@ impl SceneIcon {
             Self::AreaLight => Text::LabelCreateAreaLight,
             Self::DirectionalLight => Text::LabelCreateDirectionalLight,
             Self::AudioSource => Text::AudioSource,
+            Self::LensFlare => Text::LensFlare,
         }
     }
     fn bit(self) -> u8 {
@@ -1061,7 +1073,7 @@ impl Default for SceneIcons {
     }
 }
 impl SceneIcons {
-    pub const ALL: Self = Self(0b11_1111);
+    pub const ALL: Self = Self(0b111_1111);
     pub const NONE: Self = Self(0);
     pub fn shows(self, kind: SceneIcon) -> bool {
         self.0 & kind.bit() != 0
@@ -1307,6 +1319,8 @@ impl Default for Preferences {
                         Action::CreateUiToggle,
                         Action::CreateUiInputField,
                         Action::CreateUiDropdown,
+                        Action::CreateOnScreenStick,
+                        Action::CreateOnScreenButton,
                         Action::CreateDirectionalLight,
                         Action::CreateSpotLight,
                         Action::CreateAreaLight,

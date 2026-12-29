@@ -21,6 +21,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "force_volume",
     "joint",
     "keep_across_scenes",
+    "lens_flare",
     "light",
     "light_probe",
     "light_probe_volume",
@@ -52,6 +53,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "ui_image",
     "ui_input_field",
     "ui_layout",
+    "ui_on_screen_control",
     "ui_rect",
     "ui_slider",
     "ui_text",
@@ -237,6 +239,19 @@ fn force_volume_entry() -> Value {
     })
 }
 
+/// The Lens Flare. Kept apart so the catalog's other entries stay as they
+/// were.
+fn lens_flare_entry() -> Value {
+    let flare = crate::lens_flare::LensFlare::default();
+    json!({
+        "intensity": optional("number", flare.intensity, "0..100, how bright every element is; 0 draws none. The flare adds light before tone mapping, so exposure and bloom act on it. Lua LensFlare:set_intensity."),
+        "color": optional("RGB", flare.color, "Channels 0..1; multiplies every element, and the colour of the light on the same object."),
+        "size": optional("number", flare.size, "0..10, multiplies every element's size."),
+        "source_radius": optional("number", flare.source_radius, "0..1000 scene units, how wide the source is. The flare fades by how much of this disc opaque objects leave in view, easing over about a quarter of a second, and near the view's edge. Glass, particles and world canvases do not hide it. With a directional light on the object the source is the light's direction, any distance away, with a width of its own; it shows in perspective cameras only. Otherwise it is the object's place. The flare goes out with that light. One per object. Shows in the Surface HDR display only."),
+        "elements": optional("array", &flare.elements, "0..16 {shape?:disc|ring|streak|texture (default disc), texture?:ID (Base Color, for shape texture), position?:-2..4 (default 0: at the source; 1 is the middle of the view, 2 as far again on the other side), size?:0.001..4 (default 0.2, width as a share of the view's height), color?:RGB channels 0..1, brightness?:0..100 (default 0.5), softness?:0..1 (default 1; 0 is a hard edge), angle?:-360..360 degrees counter-clockwise}. The default list is the Sun preset. A view draws at most 32 flares, the first in the Hierarchy.")
+    })
+}
+
 /// The Breakable. Kept apart so the catalog's other entries stay as they
 /// were.
 fn breakable_entry() -> Value {
@@ -347,6 +362,7 @@ pub fn catalog() -> Value {
     let toggle = crate::game_ui::UiToggle::default();
     let dropdown = crate::game_ui::UiDropdown::default();
     let field = crate::game_ui::UiInputField::default();
+    let on_screen = crate::game_ui::UiOnScreenControl::default();
     let mut catalog = json!({
         "audio_listener": {},
         "keep_across_scenes": {},
@@ -498,6 +514,7 @@ pub fn catalog() -> Value {
         "ui_canvas": {
             "sort_order": optional("integer", 0, "Root Canvas order, low to high. Ties use Hierarchy order."),
             "reference_height": optional("number", 1080, "1..16384 reference pixels. Viewport height divided by reference height scales descendant offsets and fonts."),
+            "safe_area": optional("boolean", false, "On screen, keeps the elements directly on the Canvas, and so their children, clear of a phone's notch and system bars. On a desktop the safe area is the whole window. Not used in Space World."),
             "world": optional("object or null", Value::Null, "Space World: {size, pixels_per_metre, face_camera, double_sided, reach, blocked_by}. The Canvas is a surface at its object instead of the screen. size [width, height] in metres, 0.01..100 each; reference_height units span its height. pixels_per_metre 1..8192 sets sharpness only. face_camera: off, upright or full. reach 0..1000 metres from the camera for the pointer. blocked_by: a bit per collision layer whose solid colliders keep the pointer off, all by default. Null: Space Screen.")
         },
         "ui_rect": {
@@ -619,6 +636,13 @@ pub fn catalog() -> Value {
             "joints": required("ID array", "1..256 existing joint object IDs in palette order; one skin per object"),
             "inverse_bind_matrices": required("matrix array", "One 16-number finite column-major inverse bind matrix per joint")
         }
+    });
+    catalog["ui_on_screen_control"] = json!({
+        "control": optional("enum", "stick", "stick or button. Requires a Rect Transform on the same object under a Canvas on screen, and no Button, Slider, Input Field, Toggle or Dropdown there. It is the largest circle in the middle of the rect, held by one finger or the mouse."),
+        "action": optional("string", "", "ID of the project's Input Action it feeds, beside its keys, mouse and gamepad: a 1D or 2D Axis for a stick, a Button for a button. Empty for none."),
+        "color": optional("RGBA", on_screen.color, "The disc, over a same-object Image. Channels 0..1; alpha 0 for none."),
+        "active_color": optional("RGBA", on_screen.active_color, "A stick's knob, or a button's disc while held. Channels 0..1."),
+        "touch_only": optional("boolean", false, "Shown and working only while touch is the device in use.")
     });
     catalog["joint"]["break_force"] = optional("number or null", Value::Null, "0.001..1000000000 newtons: past this pull the joint lets go for the rest of Play and scripts on both objects hear on_joint_break. A resting mass pulls with mass times gravity. null never breaks");
     catalog["joint"]["break_torque"] = optional(
@@ -787,7 +811,8 @@ pub fn catalog() -> Value {
         "random_spin_direction": optional("boolean", particle.random_spin_direction, "Half of the particles, chosen at random, spin the other way"),
         "trail": optional("object or null", particle.trail, "{time:0.01..10 seconds default 0.25, width:0.01..10 default 0.5, fade:boolean default true}: each particle draws a camera-facing ribbon through where it was over the last time seconds, width times its size wide, in its colour and the system's blend, fading to the tail when fade is on. Up to 4096 particles of a system carry one at once. null or omitted is off."),
         "noise": optional("object or null", particle.noise, "{strength:0..1000 units per second default 1, frequency:0.001..100 swirls per unit default 0.5, scroll_speed:0..100 swirls per second default 0}: particles drift through a smooth swirling field in the simulation space, at about strength units per second, on top of their velocity, which is unchanged. Higher frequency is finer motion; scroll_speed moves the field itself. Strength 0 is the same as none. Runs in Play and the Scene preview. null or omitted is off."),
-        "sub_emitters": optional("object array", particle.sub_emitters, "Up to 4 [{trigger:death|collision default death, target: object ID, count:1..1000000 default 1}]. Where a particle dies (lifetime ends or a hit ends it) or hits a solid collider, the target object's first enabled Particle System emits count particles from its own shape and settings, placed there; nothing is inherited. The target must exist and following targets must not lead back to this system. Up to 4096 deaths and hits fire per tick in a scene.")
+        "sub_emitters": optional("object array", particle.sub_emitters, "Up to 4 [{trigger:death|collision default death, target: object ID, count:1..1000000 default 1}]. Where a particle dies (lifetime ends or a hit ends it) or hits a solid collider, the target object's first enabled Particle System emits count particles from its own shape and settings, placed there; nothing is inherited. The target must exist and following targets must not lead back to this system. Up to 4096 deaths and hits fire per tick in a scene."),
+        "mesh": optional("object or null", particle.mesh, "{geometry: as mesh_renderer, default cube, material: ID or null, cast_shadows: boolean default true, tumble: boolean default true}: Render As Mesh. Each particle draws as a lit mesh at the mesh's own size times the particle's, tinted by its colour, and its alpha multiplies the opacity of a Blend or Mask material. tumble starts each turned at random and turns it about an axis of its own by start_rotation and spin; off turns it about its up axis. texture, sheet_* and blend then apply to trails and billboards only. At most 20000 mesh particles live at once in a scene. null or omitted draws billboards.")
     });
     catalog["camera"]["view"]["third_person_follow"] = chase_camera_view_schema();
     catalog["camera"]["view"]["vertical_fov_degrees"] = optional(
@@ -888,6 +913,7 @@ pub fn catalog() -> Value {
     catalog["post_process_volume"] = post_process_volume_entry();
     catalog["camera_area"] = camera_area_entry();
     catalog["force_volume"] = force_volume_entry();
+    catalog["lens_flare"] = lens_flare_entry();
     catalog["breakable"] = breakable_entry();
     catalog["path"] = path_entry();
     catalog["path_mesh"] = path_mesh_entry();
@@ -961,6 +987,7 @@ mod tests {
             Component::Tilemap(_) => "tilemap",
             Component::Water(_) => "water",
             Component::Decal(_) => "decal",
+            Component::LensFlare(_) => "lens_flare",
             Component::LineRenderer(_) => "line_renderer",
             Component::TrailRenderer(_) => "trail_renderer",
             Component::ReflectionProbe(_) => "reflection_probe",
@@ -988,6 +1015,7 @@ mod tests {
             Component::UiInputField(_) => "ui_input_field",
             Component::UiToggle(_) => "ui_toggle",
             Component::UiDropdown(_) => "ui_dropdown",
+            Component::UiOnScreenControl(_) => "ui_on_screen_control",
             Component::AiController(_) => "ai_controller",
             Component::BehaviorTree(_) => "behavior_tree",
             Component::NavAgent(_) => "nav_agent",
@@ -1182,6 +1210,22 @@ mod tests {
                 roughness: 0.2,
                 metallic: 0.5,
             }),
+            Component::LensFlare(crate::lens_flare::LensFlare {
+                intensity: 2.0,
+                color: [0.5, 0.6, 0.7],
+                size: 1.5,
+                source_radius: 0.25,
+                elements: vec![crate::lens_flare::FlareElement {
+                    shape: crate::lens_flare::FlareShape::Texture,
+                    texture: Some("star".into()),
+                    position: 1.5,
+                    size: 0.3,
+                    color: [0.1, 0.2, 0.3],
+                    brightness: 0.4,
+                    softness: 0.2,
+                    angle: 45.0,
+                }],
+            }),
             Component::LineRenderer(crate::ribbon::LineRenderer {
                 points: vec![[0.0; 3], [1.0, 2.0, 3.0], [4.0, 0.0, 0.0]],
                 use_world_space: true,
@@ -1208,6 +1252,11 @@ mod tests {
             }),
             Component::UiToggle(Default::default()),
             Component::UiDropdown(Default::default()),
+            Component::UiOnScreenControl(crate::game_ui::UiOnScreenControl {
+                action: "move".into(),
+                touch_only: true,
+                ..Default::default()
+            }),
             Component::NavAgent(Default::default()),
             Component::NavLink(Default::default()),
             Component::NavArea(Default::default()),
@@ -1387,6 +1436,7 @@ mod tests {
                     blocked_by: 1,
                     ..Default::default()
                 }),
+                safe_area: true,
                 ..Default::default()
             }),
             Component::UiRect(crate::game_ui::UiRect {

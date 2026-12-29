@@ -192,6 +192,7 @@ any value and shows it as text, as **Log** does. **Target** works as for
 | Component | Properties |
 | --- | --- |
 | Light | Color (0..1), Enabled, Intensity (0..16), Range (0.1..10000), Spot Angle (1..90), Width (0.01..1000), Height (0.01..1000), Radius (0.01..500) |
+| Lens Flare | Enabled, Intensity (0..100) |
 | Mesh Renderer | Enabled, Tint (0..1) |
 | Audio Source | Doppler (0..5), Loop, Occlusion (0..1), Pitch (0.1..3), Volume (0..1) |
 | Image | Color (0..1), Fill (0..1) |

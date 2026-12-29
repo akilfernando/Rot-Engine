@@ -347,13 +347,22 @@ impl ComponentWorkspace {
             let language = self.preview_assets();
             self.shown_textures
                 .follow(&self.textures, language.as_ref());
+            // The draft is as authored; the Canvas is already placed.
+            let placed = design.drag.as_ref().map(|drag| {
+                let draft = if canvas.in_safe_area(drag.owner) {
+                    self.game_view.safe_parts.place(&drag.draft)
+                } else {
+                    drag.draft.clone()
+                };
+                (drag.owner, draft)
+            });
             self.game_view.ui_painter.paint_design(
                 ui.painter(),
                 content,
                 canvas,
                 self.shown_textures
                     .textures(&self.textures, language.as_ref()),
-                design.drag.as_ref().map(|drag| (drag.owner, &drag.draft)),
+                placed.as_ref().map(|(owner, draft)| (*owner, draft)),
                 &mut design.geometry,
             );
         } else {

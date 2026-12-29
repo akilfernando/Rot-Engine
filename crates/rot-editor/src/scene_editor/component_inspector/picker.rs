@@ -181,6 +181,7 @@ impl ComponentPicker {
                     AddComponent::Tilemap,
                     AddComponent::Water,
                     AddComponent::Decal,
+                    AddComponent::LensFlare,
                     AddComponent::LineRenderer,
                     AddComponent::TrailRenderer,
                     AddComponent::TwoBoneIk,
@@ -192,6 +193,7 @@ impl ComponentPicker {
                     AddComponent::UiInputField,
                     AddComponent::UiLayout,
                     AddComponent::UiDropdown,
+                    AddComponent::UiOnScreenControl,
                     AddComponent::Collider,
                     AddComponent::RigidBody,
                     AddComponent::Joint,
@@ -228,6 +230,7 @@ impl ComponentPicker {
                             | AddComponent::UiToggle
                             | AddComponent::UiInputField
                             | AddComponent::UiDropdown
+                            | AddComponent::UiOnScreenControl
                     ) && (!owner
                         .components
                         .iter()
@@ -240,6 +243,7 @@ impl ComponentPicker {
                                     | Component::UiToggle(_)
                                     | Component::UiInputField(_)
                                     | Component::UiDropdown(_)
+                                    | Component::UiOnScreenControl(_)
                             )
                         }))
                     {
@@ -376,6 +380,7 @@ impl ComponentPicker {
                     }
                     if !component_workspace::component_water::can_add(&kind, owner)
                         || !component_workspace::component_decal::can_add(&kind, owner)
+                        || !component_workspace::component_lens_flare::can_add(&kind, owner)
                     {
                         continue;
                     }

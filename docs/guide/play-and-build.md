@@ -21,14 +21,21 @@ to try these steps.
    **Pixel Size**, the menu also offers it, listed with its size as
    Pixel Size (320 × 180). It shows the game as the built game does: in whole-number
    steps with bars (see [Draw pixel art at a fixed size](#draw-pixel-art-at-a-fixed-size)).
-4. In **Edit → Preferences… → General**, turn on **Switch to Game on Play**
+4. To see the game on a phone, choose **Phone, Round Hole**, **Phone, Notch**
+   or **Phone, Pill** in the same menu; beside each is the size on its side.
+   The view draws the rounded corners and the cut-out over the picture.
+   A **Canvas** with **Safe Area** on keeps clear of them, as
+   [Build game UI](ui.md#keep-clear-of-a-phones-notch) shows. In Play, hold
+   Ctrl and drag for two fingers, the second across the middle of the picture
+   from the first, or Ctrl+Shift for one. A press on the cut-out does nothing.
+5. In **Edit → Preferences… → General**, turn on **Switch to Game on Play**
    to open the Game view when you start Play from the toolbar or shortcut.
    In **Game**, turn on
    **Maximize on Play** to give it the dock area during Play. Click
    **Stop** to restore the previous editing view and layout. A panel you
    maximized yourself with **Shift+Space** stays maximized through Play and
    Stop.
-5. Turn on **Mute Audio** in **Game** (or **Edit → Mute Game Audio**) to
+6. Turn on **Mute Audio** in **Game** (or **Edit → Mute Game Audio**) to
    play without sound. Volumes and what scripts read are unchanged, sounds
    keep playing silently, and the Inspector's sound preview stays audible.
    The setting is kept between sessions.

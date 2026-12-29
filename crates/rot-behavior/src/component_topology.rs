@@ -361,6 +361,7 @@ impl ObjectSession {
                     | Component::UiSlider(_)
                     | Component::UiToggle(_)
                     | Component::UiDropdown(_)
+                    | Component::UiOnScreenControl(_)
                     | Component::UiInputField(_)
                     | Component::NavAgent(_)
                     | Component::NavLink(_)
@@ -391,6 +392,7 @@ impl ObjectSession {
                     | Component::Breakable(_)
                     | Component::Path(_)
                     | Component::PathMesh(_)
+                    | Component::LensFlare(_)
                     | Component::Decal(_) => continue,
                 };
                 return Err(format!(
@@ -705,6 +707,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
         object.components.retain_mut(|component| {
             match &mut component.kind {
                 Component::UiCanvas(_)
+                | Component::UiOnScreenControl(_)
                 | Component::UiRect(_)
                 | Component::UiText(_)
                 | Component::UiButton(_)
@@ -837,6 +840,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 // The runtime list leaves out a destroyed member by itself.
                 | Component::TargetGroup(_)
                 | Component::Decal(_)
+                | Component::LensFlare(_)
                 | Component::CharacterController { .. } => {}
             }
             true

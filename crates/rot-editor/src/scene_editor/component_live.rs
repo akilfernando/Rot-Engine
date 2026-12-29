@@ -287,6 +287,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::Tilemap(_), Component::Tilemap(_))
             | (Component::Water(_), Component::Water(_))
             | (Component::Decal(_), Component::Decal(_))
+            | (Component::LensFlare(_), Component::LensFlare(_))
             | (Component::LineRenderer(_), Component::LineRenderer(_))
             | (Component::TrailRenderer(_), Component::TrailRenderer(_))
             | (Component::TwoBoneIk(_), Component::TwoBoneIk(_))
@@ -313,6 +314,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::UiInputField(_), Component::UiInputField(_))
             | (Component::UiLayout(_), Component::UiLayout(_))
             | (Component::UiDropdown(_), Component::UiDropdown(_))
+            | (Component::UiOnScreenControl(_), Component::UiOnScreenControl(_))
             | (Component::NavAgent(_), Component::NavAgent(_))
             | (Component::NavLink(_), Component::NavLink(_))
             | (Component::NavArea(_), Component::NavArea(_))
@@ -491,8 +493,8 @@ pub(super) fn show(
                         | Component::CharacterController { .. }
                         | Component::Skin { .. }
                         | Component::ParticleSystem(_)
-                        | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::LookAt(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::BehaviorTree(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
+                        | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LensFlare(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::LookAt(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::BehaviorTree(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_) | Component::UiOnScreenControl(_)
                 );
                 // A script added it to this object in Play: shown read-only,
                 // as an object the game created is.
@@ -530,8 +532,8 @@ pub(super) fn show(
                                 | Component::CharacterController { .. }
                                 | Component::Skin { .. }
                                 | Component::ParticleSystem(_)
-                                | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::LookAt(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::BehaviorTree(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
+                                | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LensFlare(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::LookAt(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::BehaviorTree(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_) | Component::UiOnScreenControl(_)
                         );
                         if supports_toggle {
                             ui.checkbox(
@@ -554,11 +556,13 @@ pub(super) fn show(
                                     component: &comp_id,
                                     objects: frame.component_scene.as_deref().map_or(&[], |scene| scene.objects.as_slice()),
                                 },
+                                None,
                             ),
                             Component::SpriteRenderer(sprite) => component_game_ui::sprite_fields(ui, sprite, assets, layers),
                             Component::Tilemap(value) => crate::scene_editor::component_workspace::component_tilemap::fields(ui, value, assets, layers),
                             Component::Water(water) => crate::scene_editor::component_workspace::component_water::fields(ui, water, false),
                             Component::Decal(decal) => crate::scene_editor::component_workspace::component_decal::fields(ui, decal, assets, false, layers),
+                            Component::LensFlare(flare) => crate::scene_editor::component_workspace::component_lens_flare::fields(ui, flare, assets, false),
                             Component::LineRenderer(line) => crate::scene_editor::component_workspace::component_ribbons::line_fields(ui, line),
                             Component::TrailRenderer(trail) => crate::scene_editor::component_workspace::component_ribbons::trail_fields(ui, trail),
                             Component::TwoBoneIk(ik) => super::component_two_bone_ik::fields(
@@ -616,6 +620,13 @@ pub(super) fn show(
                             Component::UiInputField(value) => component_game_ui::input_fields(ui, value),
                             Component::UiLayout(value) => component_game_ui::layout_fields(ui, value),
                             Component::UiDropdown(value) => component_game_ui::dropdown_fields(ui, value),
+                            Component::UiOnScreenControl(value) => crate::scene_editor::component_workspace::component_on_screen::fields(
+                                ui,
+                                value,
+                                &live.id,
+                                frame.component_scene.as_deref().map_or(&[], |scene| scene.objects.as_slice()),
+                                None,
+                            ),
                             Component::NavLink(value) => crate::scene_editor::component_workspace::component_navigation::link_fields(ui, value),
                             Component::NavArea(value) => crate::scene_editor::component_workspace::component_navigation::area_fields(ui, value),
                             Component::NavObstacle(value) => crate::scene_editor::component_workspace::component_navigation::obstacle_fields(ui, value),

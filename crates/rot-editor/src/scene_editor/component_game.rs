@@ -14,6 +14,8 @@ use std::sync::Arc;
 mod canvas_design;
 #[path = "game_language.rs"]
 mod language;
+#[path = "game_phone.rs"]
+mod phone;
 pub(in crate::scene_editor) use language::PreviewChoice;
 
 type GamePreview = (u64, Result<SceneDrawFrame, rot_scene::SceneError>);
@@ -55,6 +57,12 @@ pub(super) struct GameView {
     limited_resolution: Option<([u32; 2], [u32; 2])>,
     /// The Language menu's choice, for this session only.
     language: language::LanguagePreview,
+    /// The mouse as fingers, in Play on a phone size.
+    mouse_fingers: phone::MouseFingers,
+    /// Places Canvases inside the previewed phone's safe area.
+    safe_placer: rot_scene::game_ui::safe_area::SafePlacer,
+    /// What it kept clear in the last frame, as parts of the Canvas.
+    safe_parts: rot_scene::game_ui::safe_area::SafeParts,
 }
 
 impl GameView {
@@ -155,6 +163,9 @@ impl Default for GameView {
             custom_resolution: CustomResolution::default(),
             limited_resolution: None,
             language: Default::default(),
+            mouse_fingers: Default::default(),
+            safe_placer: Default::default(),
+            safe_parts: Default::default(),
         }
     }
 }
@@ -207,7 +218,11 @@ impl GameViewSize {
             Some([width, height]) if self.aspect == GameAspect::PixelSize => {
                 format!("{} ({width} × {height})", Text::PlayerPixelSize.plain()).into()
             }
-            Some([width, height]) => format!("{width} × {height}").into(),
+            Some([width, height]) => match phone::PhoneView::of(self) {
+                Some(phone) => format!("{} ({width} × {height})", phone.name().plain()),
+                None => format!("{width} × {height}"),
+            }
+            .into(),
             None => self.aspect.label(size),
         }
     }
@@ -294,15 +309,25 @@ fn game_size_menu(
             .clicked();
     }
     ui.separator();
-    for resolution in GameViewSize::RESOLUTIONS {
-        let fixed = GameViewSize::fixed(resolution);
-        submitted |= ui
-            .selectable_value(choice, fixed, fixed.label(size))
-            .clicked();
-    }
-    let is_custom = choice
-        .resolution
-        .is_some_and(|size| !GameViewSize::RESOLUTIONS.contains(&size));
+    // Two in a row: a popup is at most 400 points high, or it scrolls.
+    egui::Grid::new("game-resolutions").show(ui, |ui| {
+        for (index, resolution) in GameViewSize::RESOLUTIONS.into_iter().enumerate() {
+            let fixed = GameViewSize::fixed(resolution);
+            submitted |= ui
+                .selectable_value(choice, fixed, fixed.label(size))
+                .clicked();
+            if index % 2 == 1 {
+                ui.end_row();
+            }
+        }
+    });
+    ui.separator();
+    submitted |= phone::size_rows(ui, choice, size);
+    ui.separator();
+    let is_custom = phone::PhoneView::of(*choice).is_none()
+        && choice
+            .resolution
+            .is_some_and(|size| !GameViewSize::RESOLUTIONS.contains(&size));
     // The fields start from the current size each time the menu opens.
     if !custom.open {
         custom.open = true;
@@ -310,12 +335,12 @@ fn game_size_menu(
         custom.width = width.to_string();
         custom.height = height.to_string();
     }
-    let row = ui.selectable_label(is_custom, Text::GameResolutionCustom.plain());
-    if row.clicked() {
-        custom.focus = true;
-    }
     let mut enter = false;
     ui.horizontal(|ui| {
+        let row = ui.selectable_label(is_custom, Text::GameResolutionCustom.plain());
+        if row.clicked() {
+            custom.focus = true;
+        }
         for (label, text, id) in [
             (
                 Text::GameResolutionWidth,
@@ -639,6 +664,13 @@ impl ComponentWorkspace {
         if source != GameFrameSource::Runtime {
             self.preview_frame(&mut draw);
         }
+        // The Canvas as the view lays it out, without the phone's glass.
+        if let Some(phone) = phone::PhoneView::of(self.game_view_size()) {
+            let [width, height] = source_layout.size_in_pixels.map(|edge| edge as f32);
+            let picture = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+            let aspect = camera.and_then(|camera| camera.aspect_ratio);
+            draw.keep_ui_inside(phone.safe_parts(picture, aspect_rect(picture, 1.0, aspect)));
+        }
         let fonts = draw.ui().map(|_| self.game_project_fonts().fonts.clone());
         Ok(GameCaptureFrame {
             draw,
@@ -851,6 +883,11 @@ impl ComponentWorkspace {
         let screen = rot_render::game_screen_pixels(surface.rect, dpi);
         self.runtime
             .observe_game_screen(game_size.resolution.filter(|_| screen.is_some()).or(screen));
+        self.runtime.observe_safe_area(
+            phone::PhoneView::of(game_size)
+                .map(phone::PhoneView::safe_area)
+                .unwrap_or_default(),
+        );
         self.runtime.set_game_pixel_scale(
             game_size
                 .resolution
@@ -883,9 +920,21 @@ impl ComponentWorkspace {
             self.game_view.ui_painter.start_session();
             self.game_view.canvases.start_session();
         }
+        let mut fitted_canvas = false;
+        // A phone's safe area moves the elements of the Canvases that ask
+        // for it, for input, the Edit Canvas and painting alike.
+        let phone = phone::PhoneView::of(game_size);
+        self.game_view.safe_parts = phone
+            .map(|phone| phone.safe_parts(output, content))
+            .unwrap_or_default();
+        if let Some(canvas) = canvas.as_mut() {
+            fitted_canvas = self
+                .game_view
+                .safe_placer
+                .place(canvas, self.game_view.safe_parts);
+        }
         // Fitted Texts size their rectangles, measured with the game's
         // fonts, for input, the Edit Canvas and painting alike.
-        let mut fitted_canvas = false;
         let fit = match design_aspect {
             Some(_) => world_fit.as_ref(),
             None => draw.and_then(SceneDrawFrame::ui_fit),
@@ -919,6 +968,13 @@ impl ComponentWorkspace {
                 fitted_canvas = true;
             }
         }
+        // On a phone size the mouse can be fingers, before anything reads it.
+        let fingers = phone.filter(|_| playing && !blocked && !designing && !game_locked);
+        ctx.input_mut(|input| {
+            self.game_view
+                .mouse_fingers
+                .read(fingers, output, &mut input.events)
+        });
         let mut hud_owns = false;
         let mut keep_game_keyboard = false;
         if let Some(frame) = frame.as_ref().filter(|_| {
@@ -1156,6 +1212,14 @@ impl ComponentWorkspace {
         // A Timeline fade covers the whole picture, Game UI and HUD
         // included, in Play and in the stopped Timeline preview.
         rot_app::hud::paint_screen_fade(viewport_ui.painter(), output, screen_fade);
+        // A phone's glass is the editor's: no capture and no build has it.
+        if let Some(phone) = phone.filter(|_| design_aspect.is_none()) {
+            phone.paint(viewport_ui.painter(), output);
+            phone::paint_fingers(
+                viewport_ui.painter(),
+                self.game_view.mouse_fingers.shown(output),
+            );
+        }
         self.runtime.paint_play_border(ui, rect);
 
         #[cfg(any(unix, windows))]

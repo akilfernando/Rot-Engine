@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::{GamepadAxis, GamepadStick, PhysicalInput};
 
 /// The frame entry that carries the device in use. It is written only while
-/// that is a gamepad: a frame without it means Keyboard and Mouse, as every
+/// that is not the keyboard: a frame without it means Keyboard and Mouse, as every
 /// frame recorded before this entry existed does.
 pub const DEVICE_ID: &str = "$device";
 
@@ -33,6 +33,8 @@ pub enum InputDevice {
     #[default]
     Keyboard,
     Gamepad,
+    /// A finger on a touch screen, on the game or on a Canvas.
+    Touch,
 }
 
 impl InputDevice {
@@ -41,6 +43,7 @@ impl InputDevice {
         match self {
             Self::Keyboard => "keyboard",
             Self::Gamepad => "gamepad",
+            Self::Touch => "touch",
         }
     }
 }
@@ -85,6 +88,11 @@ impl DeviceTracker {
             PhysicalInput::Key(_) | PhysicalInput::Mouse(_) => InputDevice::Keyboard,
             PhysicalInput::Gamepad(_) => InputDevice::Gamepad,
         });
+    }
+
+    /// A finger touched the screen or moved on it.
+    pub(super) fn touch(&mut self) {
+        self.select(InputDevice::Touch);
     }
 
     /// The mouse moved by `[x, y]` pixels and the wheel by `scroll` notches.

@@ -1,0 +1,40 @@
+{
+  "game_identity": { "id": "58284556aa5e24dfebb2d2ceb17d4f97" },
+  "actions": {
+    "jump": {
+      "label": "Jump",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "space"
+        ],
+        "gamepad_buttons": [
+          "south"
+        ]
+      }
+    },
+    "move": {
+      "label": "Move",
+      "kind": {
+        "type": "axis2d",
+        "up": [
+          "w",
+          "arrow_up"
+        ],
+        "down": [
+          "s",
+          "arrow_down"
+        ],
+        "left": [
+          "a",
+          "arrow_left"
+        ],
+        "right": [
+          "d",
+          "arrow_right"
+        ],
+        "stick": "left"
+      }
+    }
+  }
+}

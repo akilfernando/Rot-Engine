@@ -31,6 +31,7 @@ pub(super) const fn type_key(component: &Component) -> &'static str {
         Component::CharacterController { .. } => "character_controller",
         Component::Collider { .. } => "collider",
         Component::Decal(_) => "decal",
+        Component::LensFlare(_) => "lens_flare",
         Component::Foliage(_) => "foliage",
         Component::Joint { .. } => "joint",
         Component::Light { .. } => "light",
@@ -64,6 +65,7 @@ pub(super) const fn type_key(component: &Component) -> &'static str {
         Component::UiText(_) => "ui_text",
         Component::UiToggle(_) => "ui_toggle",
         Component::UiDropdown(_) => "ui_dropdown",
+        Component::UiOnScreenControl(_) => "ui_on_screen_control",
         Component::Vehicle(_) => "vehicle",
         Component::Water(_) => "water",
     }

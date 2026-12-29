@@ -19,6 +19,10 @@ mod rebinding;
 pub use rebinding::*;
 mod project_actions;
 pub use project_actions::*;
+mod touch;
+pub use touch::*;
+mod on_screen;
+pub use on_screen::*;
 #[cfg(test)]
 mod action_options_tests;
 #[cfg(test)]
@@ -30,9 +34,13 @@ mod control_set_tests;
 #[cfg(test)]
 mod device_tests;
 #[cfg(test)]
+mod on_screen_tests;
+#[cfg(test)]
 mod pads_tests;
 #[cfg(test)]
 mod raw_keys_tests;
+#[cfg(test)]
+mod touch_tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -573,6 +581,10 @@ pub enum ActionValue {
     Device {
         device: InputDevice,
     },
+    /// The fingers on the screen, only under [`TOUCHES_ID`] in a frame.
+    Touches {
+        touches: Vec<Touch>,
+    },
 }
 
 impl ActionValue {
@@ -587,13 +599,17 @@ impl ActionValue {
             Self::Commands { lines } => lines.is_empty(),
             // What a frame without the entry means.
             Self::Device { device } => *device == InputDevice::Keyboard,
+            Self::Touches { touches } => touches.is_empty(),
         }
     }
 }
 
+/// Every frame entry that is not an action.
+pub const SPECIAL_ENTRIES: [&str; 5] = [RAW_KEYS_ID, PADS_ID, COMMANDS_ID, DEVICE_ID, TOUCHES_ID];
+
 /// Whether a frame entry ID is one of the special `$` entries.
 fn is_special_entry(id: &str) -> bool {
-    id == RAW_KEYS_ID || id == PADS_ID || id == COMMANDS_ID || id == DEVICE_ID
+    SPECIAL_ENTRIES.contains(&id)
 }
 
 /// The frame entry that carries raw key states. `$` cannot start an action
@@ -723,7 +739,10 @@ impl<'de> Deserialize<'de> for ActionFrame {
                 )
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                if map.size_hint().is_some_and(|count| count > MAX_ACTIONS + 4) {
+                if map
+                    .size_hint()
+                    .is_some_and(|count| count > MAX_ACTIONS + SPECIAL_ENTRIES.len())
+                {
                     return Err(A::Error::custom(format_args!(
                         "input frame exceeds {MAX_ACTIONS} actions"
                     )));
@@ -787,6 +806,15 @@ impl ActionFrame {
                         "input frame entry '{DEVICE_ID}' must hold the device in use"
                     )));
                 }
+                continue;
+            }
+            if id == TOUCHES_ID {
+                let ActionValue::Touches { touches } = value else {
+                    return Err(SceneError::Invalid(format!(
+                        "input frame entry '{TOUCHES_ID}' must hold touches"
+                    )));
+                };
+                touch::validate(touches)?;
                 continue;
             }
             if id == PADS_ID {
@@ -872,12 +900,17 @@ impl ActionFrame {
                 Some(ActionValue::Device { device }) => *device,
                 _ => InputDevice::default(),
             },
+            touches: match self.0.get(TOUCHES_ID) {
+                Some(ActionValue::Touches { touches }) => touches.clone(),
+                _ => Vec::new(),
+            },
             pad_readings: Default::default(),
             mouse_position: None,
             mouse_motion: [0.0; 3],
             binding_view: None,
             gamepad_connected: false,
             game_screen: None,
+            safe_area: Default::default(),
             interactions: BTreeMap::new(),
             values: actions
                 .iter()
@@ -909,6 +942,8 @@ pub struct ValidatedActionFrame {
     commands: Vec<String>,
     /// The device in use, recorded under [`DEVICE_ID`] while a gamepad.
     device: InputDevice,
+    /// The fingers on the screen, recorded under [`TOUCHES_ID`] when any.
+    touches: Vec<Touch>,
     /// Derived by the runtime per slot, so never serialized.
     pad_readings: Box<[PadReadings; MAX_GAMEPADS]>,
     mouse_position: Option<MousePosition>,
@@ -919,6 +954,7 @@ pub struct ValidatedActionFrame {
     gamepad_connected: bool,
     /// The Game view's size in physical pixels, when a window shows it.
     game_screen: Option<[u32; 2]>,
+    safe_area: crate::game_ui::safe_area::SafeArea,
     /// What each action with an interaction reports this tick. Derived by
     /// the runtime from the button states, so never serialized.
     interactions: BTreeMap<String, InteractionReading>,
@@ -931,7 +967,8 @@ impl Serialize for ValidatedActionFrame {
         let pads = !self.pads.is_empty();
         let commands = !self.commands.is_empty();
         let device = self.device != InputDevice::default();
-        let entries = [raw, pads, commands, device];
+        let touches = !self.touches.is_empty();
+        let entries = [raw, pads, commands, device, touches];
         let mut map = serializer.serialize_map(Some(
             self.values.len() + entries.iter().filter(|entry| **entry).count(),
         ))?;
@@ -953,6 +990,10 @@ impl Serialize for ValidatedActionFrame {
         if raw {
             map.serialize_entry(RAW_KEYS_ID, &ActionValue::Keys(self.raw_keys))?;
         }
+        if touches {
+            let touches = self.touches.clone();
+            map.serialize_entry(TOUCHES_ID, &ActionValue::Touches { touches })?;
+        }
         for (id, value) in &self.values {
             map.serialize_entry(id, value)?;
         }
@@ -966,9 +1007,11 @@ impl PartialEq for ValidatedActionFrame {
             && self.pads == other.pads
             && self.commands == other.commands
             && self.device == other.device
+            && self.touches == other.touches
             && self.mouse_position == other.mouse_position
             && self.gamepad_connected == other.gamepad_connected
             && self.game_screen == other.game_screen
+            && self.safe_area == other.safe_area
     }
 }
 
@@ -999,6 +1042,10 @@ impl ValidatedActionFrame {
             let device = self.device;
             values.insert(DEVICE_ID.into(), ActionValue::Device { device });
         }
+        if !self.touches.is_empty() {
+            let touches = self.touches;
+            values.insert(TOUCHES_ID.into(), ActionValue::Touches { touches });
+        }
         ActionFrame(values)
     }
 
@@ -1011,6 +1058,17 @@ impl ValidatedActionFrame {
     /// and must not change it.
     pub fn with_input_device(mut self, device: InputDevice) -> Self {
         self.device = device;
+        self
+    }
+
+    /// The fingers on the screen this tick, by ID.
+    pub fn touches(&self) -> &[Touch] {
+        &self.touches
+    }
+
+    /// Give scripts the fingers the runtime admitted.
+    pub fn with_touches(mut self, touches: Vec<Touch>) -> Self {
+        self.touches = touches;
         self
     }
 
@@ -1098,6 +1156,16 @@ impl ValidatedActionFrame {
     /// Play Checks and while no window shows the Game view.
     pub fn game_screen(&self) -> Option<[u32; 2]> {
         self.game_screen
+    }
+
+    /// Carry what that screen keeps clear along its edges.
+    pub fn with_safe_area(mut self, area: crate::game_ui::safe_area::SafeArea) -> Self {
+        self.safe_area = area;
+        self
+    }
+
+    pub fn safe_area(&self) -> crate::game_ui::safe_area::SafeArea {
+        self.safe_area
     }
 
     /// The part of an Axis action's value that came from moving the mouse:
@@ -1259,11 +1327,23 @@ pub struct NativeInputFrame {
     pub gamepad: Option<GamepadFrame>,
     /// What Canvas controls took this frame, for the device in use only.
     pub menu: MenuInput,
+    /// What the fingers on the screen did, in order.
+    pub touches: Vec<TouchEvent>,
+    /// What the Canvas's On-Screen Controls did, in order.
+    pub on_screen: Vec<OnScreenEvent>,
 }
 
 impl NativeInputFrame {
     pub fn has_transitions(&self) -> bool {
         !self.transitions.is_empty()
+            || self
+                .touches
+                .iter()
+                .any(|touch| touch.phase != TouchPhase::Moved)
+            || self
+                .on_screen
+                .iter()
+                .any(|event| !matches!(event, OnScreenEvent::Move { .. }))
             || self
                 .gamepad
                 .as_ref()
@@ -1296,6 +1376,10 @@ pub struct KeyEventAccumulator {
     pads: [pads::PadLatch; MAX_GAMEPADS],
     /// Which device the player last used.
     device: DeviceTracker,
+    /// The fingers on the screen, read only through `host.touches()`.
+    touches: touch::TouchTracker,
+    /// The Canvas's sticks and buttons that are held.
+    on_screen: on_screen::OnScreenControls,
 }
 
 impl KeyEventAccumulator {
@@ -1329,6 +1413,8 @@ impl KeyEventAccumulator {
             raw: KeyStates::default(),
             pads,
             device: DeviceTracker::default(),
+            touches: touch::TouchTracker::default(),
+            on_screen: Default::default(),
         })
     }
 
@@ -1353,6 +1439,9 @@ impl KeyEventAccumulator {
             pad.carry_into(next, self.settings.gamepad_dead_zone);
         }
         next.device = std::mem::take(&mut self.device);
+        // An object kept across the change sees its fingers cancelled.
+        next.touches = std::mem::take(&mut self.touches);
+        next.touches.cancel();
         *self = next;
     }
 
@@ -1404,11 +1493,11 @@ impl KeyEventAccumulator {
         if !bound {
             return;
         }
-        for (action, edges) in self
+        for ((id, action), edges) in self
             .bindings
             .actions()
-            .values()
-            .filter(|action| matches!(action.kind, ActionKind::Button { .. }))
+            .iter()
+            .filter(|(_, action)| matches!(action.kind, ActionKind::Button { .. }))
             .zip(self.edges.values_mut())
         {
             if let ActionKind::Button {
@@ -1426,6 +1515,7 @@ impl KeyEventAccumulator {
                     && !any_button_source(keys, mouse_buttons, gamepad_buttons, |source| {
                         source != input && self.held.contains(&source)
                     })
+                    && !self.on_screen.holds(id)
                 {
                     edges.pressed |= pressed;
                     edges.released |= !pressed;
@@ -1450,6 +1540,40 @@ impl KeyEventAccumulator {
             .menu(frame.menu, self.settings.gamepad_dead_zone);
         if let Some(gamepad) = &frame.gamepad {
             self.gamepad_frame(gamepad);
+        }
+        for event in &frame.on_screen {
+            self.on_screen_event(event);
+        }
+        for touch in &frame.touches {
+            self.touches.event(touch);
+        }
+        if !frame.touches.is_empty() {
+            // After the mouse and the menu: a finger drives both.
+            self.device.touch();
+        }
+    }
+
+    /// An On-Screen Control is one more source of its action, beside the
+    /// keys, the mouse and the first gamepad.
+    fn on_screen_event(&mut self, event: &OnScreenEvent) {
+        let Some((id, pressed)) = self.on_screen.event(event) else {
+            return;
+        };
+        let Some(ActionKind::Button {
+            keys,
+            mouse_buttons,
+            gamepad_buttons,
+        }) = self.bindings.actions().get(&id).map(|action| &action.kind)
+        else {
+            return;
+        };
+        if !any_button_source(keys, mouse_buttons, gamepad_buttons, |source| {
+            self.held.contains(&source)
+        }) {
+            if let Some(edges) = self.edges.get_mut(&id) {
+                edges.pressed |= pressed;
+                edges.released |= !pressed;
+            }
         }
     }
 
@@ -1525,6 +1649,7 @@ impl KeyEventAccumulator {
             binding_change: self.candidate.take(),
             mouse_motion: [0.0; 3],
             game_screen: None,
+            safe_area: Default::default(),
             device: None,
         }
     }
@@ -1632,7 +1757,11 @@ impl KeyEventAccumulator {
                     }
                     _ => ButtonEdges::default(),
                 };
-                (id.clone(), resolve(action, self.settings, edges, &sources))
+                let on_screen = self.on_screen.reading(id, dead_zone(action, self.settings));
+                (
+                    id.clone(),
+                    resolve(action, self.settings, edges, &sources, on_screen),
+                )
             })
             .collect();
         debug_assert!(edge_entries.next().is_none());
@@ -1647,12 +1776,14 @@ impl KeyEventAccumulator {
             pads,
             commands: Vec::new(),
             device,
+            touches: self.touches.tick(),
             pad_readings: Default::default(),
             mouse_position: self.position,
             mouse_motion: [x, y, scroll],
             binding_view: None,
             gamepad_connected: self.gamepad_connected,
             game_screen: None,
+            safe_area: Default::default(),
             interactions: BTreeMap::new(),
         }
     }
@@ -1662,6 +1793,8 @@ impl KeyEventAccumulator {
     pub fn cancel(&mut self) {
         self.held.clear();
         self.raw = KeyStates::default();
+        self.touches.cancel();
+        self.on_screen.cancel();
         self.capture = None;
         self.candidate = None;
         self.gamepad_axes.fill(0.0);
@@ -1689,21 +1822,26 @@ pub(crate) struct Sources<'a> {
     pub(crate) mouse: Option<[f64; 3]>,
 }
 
+/// The project's settings with the action's own dead zone, when it has one.
+fn dead_zone(action: &ActionDefinition, project: InputSettings) -> InputSettings {
+    action
+        .processors
+        .dead_zone
+        .map_or(project, |gamepad_dead_zone| InputSettings {
+            gamepad_dead_zone,
+            ..project
+        })
+}
+
 /// One action's value from its sources, with its own dead zone when set.
 pub(crate) fn resolve(
     action: &ActionDefinition,
     project: InputSettings,
     edges: ButtonEdges,
     sources: &Sources,
+    on_screen: OnScreenReading,
 ) -> ActionValue {
-    // A per-action dead zone replaces the project's.
-    let settings = action
-        .processors
-        .dead_zone
-        .map_or(project, |gamepad_dead_zone| InputSettings {
-            gamepad_dead_zone,
-            ..project
-        });
+    let settings = dead_zone(action, project);
     let held = sources.held;
     let pad_axis = |axis: GamepadAxis| {
         if sources.axes_suppressed[axis as usize] {
@@ -1718,7 +1856,7 @@ pub(crate) fn resolve(
             mouse_buttons,
             gamepad_buttons,
         } => ActionValue::Button(ButtonState {
-            held: any_button_source(keys, mouse_buttons, gamepad_buttons, held),
+            held: any_button_source(keys, mouse_buttons, gamepad_buttons, held) || on_screen.held,
             pressed: edges.pressed,
             released: edges.released,
         }),
@@ -1736,6 +1874,14 @@ pub(crate) fn resolve(
             if let Some(raw) = gamepad.and_then(pad_axis) {
                 let pad = settings.normalize(raw);
                 keyboard = (keyboard + f64::from(pad)).clamp(-1.0, 1.0);
+            }
+            if let Some([x, _]) = on_screen.stick {
+                let mut x = f64::from(x);
+                if gamepad.is_none() && mouse.is_none() {
+                    // An axis on keys alone is -1, 0 or 1: past half counts.
+                    x = if x.abs() > 0.5 { x.signum() } else { 0.0 };
+                }
+                keyboard = (keyboard + x).clamp(-1.0, 1.0);
             }
             let value = match (mouse, sources.mouse) {
                 (Some(MouseAxis::X), Some([x, _, _])) => keyboard + x * f64::from(*sensitivity),
@@ -1767,6 +1913,10 @@ pub(crate) fn resolve(
                 // A stick's Y reads positive downward; 2D y is up.
                 settings.normalize_stick(read(horizontal), -read(vertical))
             });
+            let stick = match (stick, on_screen.stick) {
+                (Some([x, y]), Some([more_x, more_y])) => Some([x + more_x, y + more_y]),
+                (stick, on_screen) => stick.or(on_screen),
+            };
             let motion = sources.mouse.filter(|_| *mouse).map(|[x, y, _]| [x, y]);
             let [x, y] = axis2d_value(
                 [
