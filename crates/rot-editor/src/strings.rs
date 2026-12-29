@@ -3376,6 +3376,8 @@ editor_text! {
     GamepadLabelsPlayStation => "PlayStation",
     GamepadLabelsNintendo => "Nintendo",
     GamepadLabelsHelp => "Names for gamepad buttons in prompts, such as South, A, Cross or B.",
+    TouchAsMouse => "Touch as Mouse",
+    TouchAsMouseHelp => "The first finger on a touch screen also moves and clicks the mouse.",
     GamepadButtons => "Gamepad Buttons",
     GamepadAxis => "Gamepad Axis",
     PressKeyOrGamepad => "Press a Key or Use a Gamepad",

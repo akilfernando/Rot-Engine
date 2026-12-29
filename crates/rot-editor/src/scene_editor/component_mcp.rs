@@ -398,6 +398,7 @@ impl ComponentWorkspace {
                     "gamepad_axes": rot_scene::input::GamepadAxis::ALL,
                     "gamepad_dead_zone": self.runtime.input_settings().gamepad_dead_zone,
                     "gamepad_labels": self.runtime.input_settings().gamepad_labels,
+                    "touch_as_mouse": self.runtime.input_settings().touch_as_mouse,
                     "file_lua_api": 2,
                 },
             }));

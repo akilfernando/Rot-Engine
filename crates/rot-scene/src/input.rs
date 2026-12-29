@@ -19,6 +19,8 @@ mod rebinding;
 pub use rebinding::*;
 mod project_actions;
 pub use project_actions::*;
+mod touch;
+pub use touch::*;
 #[cfg(test)]
 mod action_options_tests;
 #[cfg(test)]
@@ -33,6 +35,8 @@ mod device_tests;
 mod pads_tests;
 #[cfg(test)]
 mod raw_keys_tests;
+#[cfg(test)]
+mod touch_tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -573,6 +577,10 @@ pub enum ActionValue {
     Device {
         device: InputDevice,
     },
+    /// The fingers on the screen, only under [`TOUCHES_ID`] in a frame.
+    Touches {
+        touches: Vec<Touch>,
+    },
 }
 
 impl ActionValue {
@@ -587,13 +595,17 @@ impl ActionValue {
             Self::Commands { lines } => lines.is_empty(),
             // What a frame without the entry means.
             Self::Device { device } => *device == InputDevice::Keyboard,
+            Self::Touches { touches } => touches.is_empty(),
         }
     }
 }
 
+/// Every frame entry that is not an action.
+pub const SPECIAL_ENTRIES: [&str; 5] = [RAW_KEYS_ID, PADS_ID, COMMANDS_ID, DEVICE_ID, TOUCHES_ID];
+
 /// Whether a frame entry ID is one of the special `$` entries.
 fn is_special_entry(id: &str) -> bool {
-    id == RAW_KEYS_ID || id == PADS_ID || id == COMMANDS_ID || id == DEVICE_ID
+    SPECIAL_ENTRIES.contains(&id)
 }
 
 /// The frame entry that carries raw key states. `$` cannot start an action
@@ -723,7 +735,10 @@ impl<'de> Deserialize<'de> for ActionFrame {
                 )
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                if map.size_hint().is_some_and(|count| count > MAX_ACTIONS + 4) {
+                if map
+                    .size_hint()
+                    .is_some_and(|count| count > MAX_ACTIONS + SPECIAL_ENTRIES.len())
+                {
                     return Err(A::Error::custom(format_args!(
                         "input frame exceeds {MAX_ACTIONS} actions"
                     )));
@@ -787,6 +802,15 @@ impl ActionFrame {
                         "input frame entry '{DEVICE_ID}' must hold the device in use"
                     )));
                 }
+                continue;
+            }
+            if id == TOUCHES_ID {
+                let ActionValue::Touches { touches } = value else {
+                    return Err(SceneError::Invalid(format!(
+                        "input frame entry '{TOUCHES_ID}' must hold touches"
+                    )));
+                };
+                touch::validate(touches)?;
                 continue;
             }
             if id == PADS_ID {
@@ -872,6 +896,10 @@ impl ActionFrame {
                 Some(ActionValue::Device { device }) => *device,
                 _ => InputDevice::default(),
             },
+            touches: match self.0.get(TOUCHES_ID) {
+                Some(ActionValue::Touches { touches }) => touches.clone(),
+                _ => Vec::new(),
+            },
             pad_readings: Default::default(),
             mouse_position: None,
             mouse_motion: [0.0; 3],
@@ -909,6 +937,8 @@ pub struct ValidatedActionFrame {
     commands: Vec<String>,
     /// The device in use, recorded under [`DEVICE_ID`] while a gamepad.
     device: InputDevice,
+    /// The fingers on the screen, recorded under [`TOUCHES_ID`] when any.
+    touches: Vec<Touch>,
     /// Derived by the runtime per slot, so never serialized.
     pad_readings: Box<[PadReadings; MAX_GAMEPADS]>,
     mouse_position: Option<MousePosition>,
@@ -931,7 +961,8 @@ impl Serialize for ValidatedActionFrame {
         let pads = !self.pads.is_empty();
         let commands = !self.commands.is_empty();
         let device = self.device != InputDevice::default();
-        let entries = [raw, pads, commands, device];
+        let touches = !self.touches.is_empty();
+        let entries = [raw, pads, commands, device, touches];
         let mut map = serializer.serialize_map(Some(
             self.values.len() + entries.iter().filter(|entry| **entry).count(),
         ))?;
@@ -953,6 +984,10 @@ impl Serialize for ValidatedActionFrame {
         if raw {
             map.serialize_entry(RAW_KEYS_ID, &ActionValue::Keys(self.raw_keys))?;
         }
+        if touches {
+            let touches = self.touches.clone();
+            map.serialize_entry(TOUCHES_ID, &ActionValue::Touches { touches })?;
+        }
         for (id, value) in &self.values {
             map.serialize_entry(id, value)?;
         }
@@ -966,6 +1001,7 @@ impl PartialEq for ValidatedActionFrame {
             && self.pads == other.pads
             && self.commands == other.commands
             && self.device == other.device
+            && self.touches == other.touches
             && self.mouse_position == other.mouse_position
             && self.gamepad_connected == other.gamepad_connected
             && self.game_screen == other.game_screen
@@ -999,6 +1035,10 @@ impl ValidatedActionFrame {
             let device = self.device;
             values.insert(DEVICE_ID.into(), ActionValue::Device { device });
         }
+        if !self.touches.is_empty() {
+            let touches = self.touches;
+            values.insert(TOUCHES_ID.into(), ActionValue::Touches { touches });
+        }
         ActionFrame(values)
     }
 
@@ -1011,6 +1051,17 @@ impl ValidatedActionFrame {
     /// and must not change it.
     pub fn with_input_device(mut self, device: InputDevice) -> Self {
         self.device = device;
+        self
+    }
+
+    /// The fingers on the screen this tick, by ID.
+    pub fn touches(&self) -> &[Touch] {
+        &self.touches
+    }
+
+    /// Give scripts the fingers the runtime admitted.
+    pub fn with_touches(mut self, touches: Vec<Touch>) -> Self {
+        self.touches = touches;
         self
     }
 
@@ -1259,11 +1310,17 @@ pub struct NativeInputFrame {
     pub gamepad: Option<GamepadFrame>,
     /// What Canvas controls took this frame, for the device in use only.
     pub menu: MenuInput,
+    /// What the fingers on the screen did, in order.
+    pub touches: Vec<TouchEvent>,
 }
 
 impl NativeInputFrame {
     pub fn has_transitions(&self) -> bool {
         !self.transitions.is_empty()
+            || self
+                .touches
+                .iter()
+                .any(|touch| touch.phase != TouchPhase::Moved)
             || self
                 .gamepad
                 .as_ref()
@@ -1296,6 +1353,8 @@ pub struct KeyEventAccumulator {
     pads: [pads::PadLatch; MAX_GAMEPADS],
     /// Which device the player last used.
     device: DeviceTracker,
+    /// The fingers on the screen, read only through `host.touches()`.
+    touches: touch::TouchTracker,
 }
 
 impl KeyEventAccumulator {
@@ -1329,6 +1388,7 @@ impl KeyEventAccumulator {
             raw: KeyStates::default(),
             pads,
             device: DeviceTracker::default(),
+            touches: touch::TouchTracker::default(),
         })
     }
 
@@ -1353,6 +1413,9 @@ impl KeyEventAccumulator {
             pad.carry_into(next, self.settings.gamepad_dead_zone);
         }
         next.device = std::mem::take(&mut self.device);
+        // An object kept across the change sees its fingers cancelled.
+        next.touches = std::mem::take(&mut self.touches);
+        next.touches.cancel();
         *self = next;
     }
 
@@ -1450,6 +1513,13 @@ impl KeyEventAccumulator {
             .menu(frame.menu, self.settings.gamepad_dead_zone);
         if let Some(gamepad) = &frame.gamepad {
             self.gamepad_frame(gamepad);
+        }
+        for touch in &frame.touches {
+            self.touches.event(touch);
+        }
+        if !frame.touches.is_empty() {
+            // After the mouse and the menu: a finger drives both.
+            self.device.touch();
         }
     }
 
@@ -1647,6 +1717,7 @@ impl KeyEventAccumulator {
             pads,
             commands: Vec::new(),
             device,
+            touches: self.touches.tick(),
             pad_readings: Default::default(),
             mouse_position: self.position,
             mouse_motion: [x, y, scroll],
@@ -1662,6 +1733,7 @@ impl KeyEventAccumulator {
     pub fn cancel(&mut self) {
         self.held.clear();
         self.raw = KeyStates::default();
+        self.touches.cancel();
         self.capture = None;
         self.candidate = None;
         self.gamepad_axes.fill(0.0);

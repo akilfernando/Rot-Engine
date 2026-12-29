@@ -545,3 +545,122 @@ fn a_canvas_that_goes_away_under_a_press_keeps_the_release_from_the_game() {
     output.textures_delta.clear();
     assert!(!window.world.owns_pointer());
 }
+
+#[test]
+fn a_finger_on_a_world_canvas_is_marked_and_is_not_the_mouse() {
+    use crate::native_touch::tests::Toolkit;
+    use rot_scene::input::TouchPhase::{Began, Cancelled, Ended};
+    let frame = with_camera(panel("door", at(0.0, 0.0, 0.0), Default::default()));
+    let world = frame.ui_world().unwrap();
+    let on = seen(&frame, 0, [-100.0, 0.0]);
+    let beside = pos2(on.x, SCREEN.max.y - 10.0);
+    for (place, ui, last, clicks) in [
+        (on, true, egui::TouchPhase::End, clicked("door-open")),
+        (on, true, egui::TouchPhase::Cancel, vec![]),
+        (beside, false, egui::TouchPhase::End, vec![]),
+    ] {
+        let mut window = Window::default();
+        let mut native = NativeActionInput::default();
+        let mut toolkit = Toolkit::default();
+        let mut sent = Vec::new();
+        let mut touches = Vec::new();
+        for phase in [egui::TouchPhase::Start, last] {
+            let input = egui::RawInput {
+                screen_rect: Some(SCREEN),
+                events: toolkit.send(4, phase, place),
+                ..Default::default()
+            };
+            let context = window.context.clone();
+            let mut output = context.run_ui(input, |ui| {
+                window
+                    .world
+                    .painter(ui.ctx(), Some(world), &TextureMap::default());
+                let input = window.world.interact(
+                    ui.ctx(),
+                    world,
+                    &views(&frame),
+                    Some(&window.screen_ui),
+                    &UiSession::default(),
+                    WorldPointer::Free,
+                );
+                sent.extend(input.events);
+                let native = native.frame(ui.ctx(), Some(SCREEN));
+                // The game hears no click of a finger on a control.
+                assert_eq!(
+                    native.transitions.is_empty(),
+                    native.touches.iter().all(|touch| touch.ui)
+                );
+                touches.extend(native.touches);
+            });
+            output.textures_delta.clear();
+        }
+        let ended = if last == egui::TouchPhase::End {
+            Ended
+        } else {
+            Cancelled
+        };
+        assert_eq!(
+            touches
+                .iter()
+                .map(|t| (t.phase, t.ui, t.mouse))
+                .collect::<Vec<_>>(),
+            [(Began, ui, !ui), (ended, ui, !ui)],
+            "{place:?}"
+        );
+        assert_eq!(sent, clicks, "{place:?}");
+    }
+}
+
+#[test]
+fn split_screen_reads_fingers_in_the_main_view_as_the_mouse() {
+    use crate::native_touch::tests::Toolkit;
+    use rot_scene::camera_output::CameraOutput;
+    let mut left = camera([0.0, 0.0, 3.0]);
+    let mut right = camera([3.0, 0.0, 0.0]);
+    right.id = "side".into();
+    right.components[0].id = "side-0".into();
+    for (node, x) in [(&mut left, 0.0), (&mut right, 0.5)] {
+        let Component::Camera {
+            output, priority, ..
+        } = &mut node.components[0].kind
+        else {
+            unreachable!()
+        };
+        *priority = i32::from(x == 0.5);
+        *output = Some(CameraOutput::Viewport {
+            rect: [x, 0.0, 0.5, 1.0],
+            primary: x == 0.5,
+            order: i32::from(x > 0.0),
+        });
+    }
+    let mut objects = panel("door", at(0.0, 0.0, 0.0), Default::default());
+    objects.extend([left, right]);
+    let frame = draw(objects);
+    let main = views(&frame).into_iter().find(|view| view.primary).unwrap();
+    assert_eq!(main.rect.min, pos2(500.0, 0.0));
+    let context = egui::Context::default();
+    let mut native = NativeActionInput::default();
+    let mut toolkit = Toolkit::default();
+    let mut read = Vec::new();
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(SCREEN),
+            events: [
+                toolkit.send(1, egui::TouchPhase::Start, pos2(100.0, 400.0)),
+                toolkit.send(2, egui::TouchPhase::Start, pos2(600.0, 400.0)),
+            ]
+            .concat(),
+            ..Default::default()
+        },
+        |ui| read = native.frame(ui.ctx(), Some(main.rect)).touches,
+    );
+    output.textures_delta.clear();
+    // The first finger went down in the other view, and the second is read
+    // from the corner of the main one.
+    let [finger] = read[..] else {
+        panic!("{read:?}");
+    };
+    assert_eq!(finger.position.pixels, [100.0, 400.0]);
+    assert_eq!(finger.position.normalized, [0.2, 0.5]);
+    assert!(!finger.mouse);
+}

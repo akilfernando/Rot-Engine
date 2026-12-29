@@ -195,6 +195,73 @@ mod tests {
     }
 
     #[test]
+    fn a_recorded_play_keeps_fingers_and_the_touch_device() {
+        use rot_scene::input::{
+            ActionValue, KeyEventAccumulator, MousePosition, NativeInputFrame, TouchEvent,
+            TouchPhase, DEVICE_ID, TOUCHES_ID,
+        };
+        let map = ActionMap::new();
+        let mut input = KeyEventAccumulator::new(map.clone()).unwrap();
+        let finger = |finger: u64, phase, x: f32| TouchEvent {
+            finger,
+            phase,
+            position: MousePosition {
+                pixels: [x, 20.0],
+                normalized: [x / 100.0, 0.5],
+            },
+            ui: false,
+            mouse: false,
+        };
+        let mut buffer = InputRecording::new(RunKey::default(), 100);
+        for touches in [
+            vec![
+                finger(1, TouchPhase::Began, 10.0),
+                finger(2, TouchPhase::Began, 90.0),
+            ],
+            vec![finger(1, TouchPhase::Ended, 30.0)],
+            vec![finger(2, TouchPhase::Cancelled, 90.0)],
+            vec![],
+        ] {
+            input.native_frame(&NativeInputFrame {
+                touches,
+                ..Default::default()
+            });
+            buffer.push(&input.take_snapshot().into_frame());
+        }
+        let RecordingOutcome::Captured { frames, .. } = buffer.finish().outcome else {
+            panic!("recorded");
+        };
+        let phases: Vec<Vec<_>> = frames
+            .iter()
+            .map(|frame| match frame.0.get(TOUCHES_ID) {
+                Some(ActionValue::Touches { touches }) => touches
+                    .iter()
+                    .map(|touch| (touch.id, touch.phase))
+                    .collect(),
+                None => Vec::new(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        use TouchPhase::{Began, Cancelled, Ended, Moved};
+        assert_eq!(
+            phases,
+            [
+                vec![(1, Began), (2, Began)],
+                vec![(1, Ended), (2, Moved)],
+                vec![(2, Cancelled)],
+                vec![],
+            ]
+        );
+        for frame in &frames {
+            let file: ActionFrame =
+                serde_json::from_slice(&serde_json::to_vec(frame).unwrap()).unwrap();
+            let replayed = file.validate_against(&map).unwrap().into_frame();
+            assert_eq!(replayed.0.get(TOUCHES_ID), frame.0.get(TOUCHES_ID));
+            assert_eq!(replayed.0.get(DEVICE_ID), frame.0.get(DEVICE_ID));
+        }
+    }
+
+    #[test]
     fn recording_caps_case_bytes_including_separators_and_frame_count() {
         // A neutral frame takes two bytes, then the following frame takes
         // another two plus its separator in the existing frames array.

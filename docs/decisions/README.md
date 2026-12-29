@@ -1,5 +1,7 @@
 # Architecture and project decisions
 
+- [Touch input](2026-12-29-touch-input.md) records how P5B-293 reads fingers, shares the first with the mouse, and why.
+
 - [Network relevance and the fast path](2026-12-29-network-relevance-and-fast-path.md) records how P5B-289 hides far objects and uses UDP beside TCP, and why.
 
 - [Session access and Lua publication](2026-12-14-agent-consent.md) records the optional docked grant and global Lua review preference.

@@ -2051,6 +2051,15 @@ fn listed(bound_to_editor: bool) -> Value {
         if name == "asset_refresh" {
             schema.as_object_mut().expect("tool schema").remove("not");
         }
+        // How to send a device or fingers is in the full schema.
+        if let Some(frame) = schema
+            .pointer_mut("/properties/input_frame/properties")
+            .and_then(Value::as_object_mut)
+        {
+            for entry in [rot_scene::input::DEVICE_ID, rot_scene::input::TOUCHES_ID] {
+                frame.remove(entry);
+            }
+        }
         if name == "scene_display_set" {
             // Advertise compact fog/post shapes; rot_tools describe exposes full bounds.
             if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {

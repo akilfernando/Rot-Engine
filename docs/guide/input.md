@@ -199,7 +199,9 @@ The device in use starts as the keyboard and mouse. It changes to:
 - the gamepad, when the player presses any button of the first gamepad, or
   pushes a stick or trigger past **Gamepad Dead Zone** (never less than 0.15);
 - the keyboard and mouse, when they press any key or mouse button, move the
-  mouse 24 pixels within half a second, or turn the wheel half a notch.
+  mouse 24 pixels within half a second, or turn the wheel half a notch;
+- touch, when they put a finger on a touch screen. Prompts then name the
+  keyboard's and mouse's controls.
 
 Connecting a gamepad, a stick that drifts inside the dead zone and a bumped
 mouse change nothing.
@@ -215,7 +217,7 @@ To translate a name, add a string for it in **Localization**, such as
 `input.key.space` or `input.gamepad.south`.
 
 A script reads the device with `host.input_device()`, which returns
-`"keyboard"` or `"gamepad"`, reads a prompt with `host.binding_prompt("jump")`,
+`"keyboard"`, `"gamepad"` or `"touch"`, reads a prompt with `host.binding_prompt("jump")`,
 and can act on a switch:
 
 ```lua
@@ -230,6 +232,47 @@ The device is part of each tick's recorded input, so a Play Check replays the
 same switches. In a game for several gamepads it is that of the player with
 the keyboard, the mouse and the first gamepad; `host.input_device(2)` tells
 whether anyone holds slot 2.
+
+## Touch
+
+A game reads fingers on a touch screen in two ways:
+
+- As the mouse, with nothing to set up. The first finger moves the mouse
+  and holds its left button, so a game made for a mouse can be tapped and
+  dragged.
+- Each finger on its own, with `host.touches()`:
+
+```lua
+return {
+  on_update = function(transform, properties, dt, host)
+    for _, touch in ipairs(host.touches()) do
+      if not touch.ui and touch.phase == "moved" then
+        transform.translation[1] = transform.translation[1] + touch.dx * 0.01
+      end
+    end
+  end,
+}
+```
+
+Each finger has an `id` from 1 to 10, a `phase` (`"began"`, `"moved"`,
+`"ended"` or `"cancelled"`), a place in the same pixels as the mouse, and how
+far it moved. The [Lua reference](../LUA-API.md#touch) lists every field and
+what a script can rely on.
+
+Two fields keep one tap from counting twice:
+
+- `touch.ui` is true for a finger that went down on a Canvas control. The
+  control has it, and Input Actions do not see a click.
+- `touch.mouse` is true for the finger that is also the mouse. A script that
+  reads both touches and the mouse can skip one of them.
+
+Any finger can press a Canvas control while another is on the game. To keep
+touch and the mouse apart, turn off **Touch as Mouse** at the top of the
+**Input Actions** page. It is one choice for the project and is included in
+builds. Canvas controls take a finger either way.
+
+A game that pauses, loses the window's focus or changes scene cancels its
+fingers. They say nothing more until they are lifted and put down again.
 
 ## Show a binding and let the player rebind
 
@@ -282,7 +325,7 @@ with the input map named as the reason; capture them again.
 ## Test with Play Checks
 
 **Play Checks** can save and replay input frames, including the fractional
-mouse values and each gamepad slot. See [Play and build](play-and-build.md#run-every-play-check).
+mouse values, each gamepad slot and each finger. See [Play and build](play-and-build.md#run-every-play-check).
 
 ## Work with an AI app
 
@@ -308,7 +351,17 @@ connecting an app.
 - Prompts and `host.binding_names` give names only: there are no pictures of
   buttons. Rot does not detect the make of a gamepad. Nobody has yet switched
   between a real keyboard and a real gamepad to watch a prompt change.
-- Touch input is not supported.
+- Rot does not build for phones or tablets. Touch works in the desktop game
+  and in the editor's Game view, on a computer with a touch screen.
+- Nobody has tried touch on a real touch screen: it has been tested with
+  events sent by tests only. What the window system sends was read from its
+  source for Windows, X11 and Wayland. A pen may arrive as a finger on
+  Windows. On X11 the mouse also jumps to the first finger, whatever **Touch
+  as Mouse** says.
+- With split screen, touches are read in the main view only.
+- An editor from before touch does not open a project with **Touch as Mouse**
+  turned off, or a Play Check or recording that holds a finger or the touch
+  device.
 - The Input Actions list does not show an action's interaction or processors;
   open **Edit** to see them.
 - An off control set still lets a Chase Camera's look action take mouse

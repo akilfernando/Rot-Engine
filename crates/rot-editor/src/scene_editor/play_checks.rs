@@ -2031,6 +2031,9 @@ fn edit_frame_action(
                 ActionValue::Device { device } => {
                     ui.label(device.id());
                 }
+                ActionValue::Touches { touches } => {
+                    ui.label(rot_scene::input::describe_touches(touches));
+                }
             }
             !Icon::Remove
                 .button(ui, true, None, Text::RemoveAction.plain(), "")

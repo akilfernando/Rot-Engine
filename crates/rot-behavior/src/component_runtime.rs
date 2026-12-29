@@ -4325,6 +4325,7 @@ impl Engine {
             binding_command,
             control_sets: Default::default(),
             interactions: Default::default(),
+            touches: Default::default(),
             rumble_command: None,
             gamepad_connected,
             component_world: Some(ComponentWorld {
@@ -4711,6 +4712,11 @@ impl Engine {
             .with_input_device(device);
         // Processors shape the recorded values once, before control sets.
         taken.apply_processors(actions);
+        let mut touches = runtime.touches.clone();
+        if advance {
+            let given = touches.admit(taken.touches());
+            taken = taken.with_touches(given);
+        }
         let validated = Rc::new(interactions.step(
             control_sets.filter(taken, actions),
             actions,
@@ -7217,6 +7223,7 @@ impl Engine {
         }
         runtime.control_sets = control_sets;
         runtime.interactions = interactions;
+        runtime.touches = touches;
         if rumble.is_some() {
             runtime.rumble_command = rumble;
         }

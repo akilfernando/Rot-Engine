@@ -152,6 +152,11 @@ impl SessionBindings {
         labels: GamepadLabels,
         strings: Strings<'_>,
     ) -> Option<String> {
+        // A finger has no controls of its own to name: the keyboard's stand in.
+        let device = match device {
+            InputDevice::Gamepad => InputDevice::Gamepad,
+            InputDevice::Keyboard | InputDevice::Touch => InputDevice::Keyboard,
+        };
         let (mut on, other): (Vec<_>, Vec<_>) = self
             .sources(action)?
             .into_iter()

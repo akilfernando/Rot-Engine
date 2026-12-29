@@ -96,7 +96,7 @@ fn optional(name: &str) -> &'static [&'static str] {
 fn input_frame_schema() -> Value {
     json!({"type":"object","maxProperties":rot_scene::input::MAX_ACTIONS,
         "propertyNames":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[$A-Za-z0-9_.-]+$"},
-        "properties":{"$keys":{},"$pads":{},"$commands":{}},
+        "properties":{"$keys":{},"$pads":{},"$commands":{},"$device":{},"$touches":{"type":"object","description":"Fingers on a touch screen: {\"type\":\"touches\",\"touches\":[...]}, up to 10. Each has id 1 to 10, phase began, moved, ended or cancelled, x and y in Game view pixels, nx and ny from 0 to 1; dx, dy, ui and mouse are optional. A finger begins before it moves or ends."}},
         "additionalProperties":{"oneOf":[
             super::object_schema(json!({"type":{"const":"button"},"held":{"type":"boolean"},"pressed":{"type":"boolean"},"released":{"type":"boolean"}}), vec!["type","held","pressed","released"]),
             super::object_schema(json!({"type":{"const":"axis1d"},"value":{"type":"number","description":"Keyboard-only axes use -1, 0 or 1. Gamepad axes accept fractional values between -1 and 1. Mouse axes accept fractional deltas."}}), vec!["type","value"]),
@@ -153,14 +153,17 @@ fn valid_device(value: &Value) -> bool {
     )
 }
 
+/// The `$touches` entry: the fingers `host.touches` reads this tick.
+fn valid_touches(value: &Value) -> bool {
+    use rot_scene::input::{ActionFrame, ActionMap, TOUCHES_ID};
+    let mut frame = Map::new();
+    frame.insert(TOUCHES_ID.into(), value.clone());
+    serde_json::from_value::<ActionFrame>(Value::Object(frame))
+        .is_ok_and(|frame| frame.validate_only_against(&ActionMap::new()).is_ok())
+}
+
 fn special(id: &str) -> bool {
-    [
-        rot_scene::input::RAW_KEYS_ID,
-        rot_scene::input::PADS_ID,
-        rot_scene::input::COMMANDS_ID,
-        rot_scene::input::DEVICE_ID,
-    ]
-    .contains(&id)
+    rot_scene::input::SPECIAL_ENTRIES.contains(&id)
 }
 
 fn valid_input_frame(value: &Value) -> bool {
@@ -169,11 +172,13 @@ fn valid_input_frame(value: &Value) -> bool {
         let pads = frame.get(rot_scene::input::PADS_ID);
         let commands = frame.get(rot_scene::input::COMMANDS_ID);
         let device = frame.get(rot_scene::input::DEVICE_ID);
+        let touches = frame.get(rot_scene::input::TOUCHES_ID);
         frame.keys().filter(|id| !special(id)).count() <= rot_scene::input::MAX_ACTIONS
             && raw.is_none_or(valid_raw_keys)
             && pads.is_none_or(valid_pads)
             && commands.is_none_or(valid_commands)
             && device.is_none_or(valid_device)
+            && touches.is_none_or(valid_touches)
             && frame
                 .iter()
                 .filter(|(id, _)| !special(id))
@@ -255,7 +260,19 @@ pub(super) fn step_hint(args: &Map<String, Value>) -> Option<String> {
         return Some(
             concat!(
                 r#"The device in use is {"$device":{"type":"device","device":"gamepad"}}, "#,
-                r#"or "keyboard", which a frame without it means."#
+                r#""touch", or "keyboard", which a frame without it means."#
+            )
+            .into(),
+        );
+    }
+    if frame
+        .get("$touches")
+        .is_some_and(|touches| !valid_touches(touches))
+    {
+        return Some(
+            concat!(
+                r#"Fingers use {"$touches":{"type":"touches","touches":[{"id":1,"phase":"began","x":40,"y":60,"nx":0.1,"ny":0.2}]}}. "#,
+                "IDs are 1 to 10, once each. Phases are began, moved, ended and cancelled."
             )
             .into(),
         );
@@ -745,18 +762,43 @@ mod tests {
         let mut args = json!({"expected_session_token":"session","expected_revision":"3",
             "expected_run_id":"1:2:3","expected_tick":"4","expected_map_identity":"ab".repeat(32),
             "expected_input_epoch":"1"});
-        for device in ["gamepad", "keyboard"] {
+        for device in ["gamepad", "keyboard", "touch"] {
             args["input_frame"] = json!({"$device":{"type":"device","device":device}});
             assert!(valid("behavior_runtime_step", &args), "{args}");
         }
         for frame in [
-            json!({"$device":{"type":"device","device":"touch"}}),
+            json!({"$device":{"type":"device","device":"pen"}}),
             json!({"$device":"gamepad"}),
         ] {
             args["input_frame"] = frame;
             assert!(!valid("behavior_runtime_step", &args), "{args}");
             assert!(super::step_hint(args.as_object().unwrap())
                 .is_some_and(|hint| hint.contains("$device")));
+        }
+    }
+
+    #[test]
+    fn a_supplied_step_may_carry_touches() {
+        let mut args = json!({"expected_session_token":"session","expected_revision":"3",
+            "expected_run_id":"1:2:3","expected_tick":"4","expected_map_identity":"ab".repeat(32),
+            "expected_input_epoch":"1"});
+        let touch = |id: u32| json!({"id":id,"phase":"began","x":4,"y":6,"nx":0.1,"ny":0.2});
+        let entry = |touches: Value| json!({"$touches":{"type":"touches","touches":touches}});
+        for frame in [entry(json!([touch(1), touch(2)])), entry(json!([]))] {
+            args["input_frame"] = frame;
+            assert!(valid("behavior_runtime_step", &args), "{args}");
+            assert_eq!(super::step_hint(args.as_object().unwrap()), None);
+        }
+        for frame in [
+            entry(json!([touch(1), touch(1)])),
+            entry(json!([touch(11)])),
+            entry(json!([{"id":1,"phase":"held","x":4,"y":6,"nx":0.1,"ny":0.2}])),
+            json!({"$touches":[touch(1)]}),
+        ] {
+            args["input_frame"] = frame;
+            assert!(!valid("behavior_runtime_step", &args), "{args}");
+            assert!(super::step_hint(args.as_object().unwrap())
+                .is_some_and(|hint| hint.contains("$touches")));
         }
     }
 

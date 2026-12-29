@@ -83,7 +83,11 @@ document and project access. A discovery topic itself reads no project data.
    slots `"1"` to `"4"`, each with the same action values.
    For a player on the gamepad, add
    `{"$device":{"type":"device","device":"gamepad"}}` to every frame;
-   without it `host.input_device()` is `"keyboard"`.
+   without it `host.input_device()` is `"keyboard"`. For `host.touches()`,
+   use
+   `{"$touches":{"type":"touches","touches":[{"id":1,"phase":"began","x":40,"y":60,"nx":0.1,"ny":0.2}]}}`,
+   then `"moved"` frames, then one `"ended"`. A finger left out of a frame
+   reads as cancelled.
 4. Inspect each returned `operation_id` before sending the next frame.
    On completion, match `last_committed_input.tick` to the receipt's
    `operation.committed_input.tick` and the inspected tick. Read the

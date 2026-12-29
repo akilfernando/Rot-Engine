@@ -243,4 +243,23 @@ fn gamepad_labels_are_a_project_setting_with_undo_steps_of_their_own() {
     assert_eq!(settings(&rig), Default::default());
     rig.editor.command(Action::Redo);
     assert_eq!(settings(&rig).gamepad_labels, GamepadLabels::PlayStation);
+
+    // Touch as Mouse starts on and unwritten, and is a step of its own.
+    assert!(settings(&rig).touch_as_mouse);
+    let file = std::fs::read_to_string(project_file(&rig.editor.path)).unwrap();
+    assert!(!file.contains("touch_as_mouse"), "{file}");
+    let id = component_field::test_field(&rig.ctx, Text::TouchAsMouse).unwrap();
+    rig.ctx.memory_mut(|memory| memory.request_focus(id));
+    rig.frame(vec![]);
+    rig.key(egui::Key::Space);
+    rig.frame(vec![]);
+    assert!(!settings(&rig).touch_as_mouse);
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some("Touch as Mouse")
+    );
+    let file = std::fs::read_to_string(project_file(&rig.editor.path)).unwrap();
+    assert!(file.contains(r#""touch_as_mouse":false"#), "{file}");
+    rig.editor.command(Action::Undo);
+    assert!(settings(&rig).touch_as_mouse);
 }

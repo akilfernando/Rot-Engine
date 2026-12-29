@@ -527,5 +527,8 @@ pub(super) fn at_rest(value: &ActionValue) -> ActionValue {
         ActionValue::Device { .. } => ActionValue::Device {
             device: Default::default(),
         },
+        ActionValue::Touches { .. } => ActionValue::Touches {
+            touches: Vec::new(),
+        },
     }
 }

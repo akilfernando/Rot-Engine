@@ -500,11 +500,13 @@ impl<A: Application> Host<A> {
             return;
         }
         self.last_action_frame = Some(frame);
+        let as_mouse = self.runtime.app().touch_as_mouse();
+        self.native_action_input.set_touch_as_mouse(as_mouse);
         let mut events = self
             .native_action_input
             .frame(ctx, self.action_content_rect);
         events.gamepad = self.gamepad_frame.take();
-        if events.transitions.len() > 256 {
+        if events.transitions.len() > 256 || events.touches.len() > 256 {
             self.release_action_control(ctx);
             self.report(Err(
                 "Input overflow; controls suspended. Reset to recover.".into()
