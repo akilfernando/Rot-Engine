@@ -559,3 +559,6 @@ fn a_followed_element_stays_at_its_authored_place_with_a_note() {
     assert!(shows(&mut game));
     assert!(!shows(&mut plain));
 }
+
+#[path = "component_canvas_safe_area_tests.rs"]
+mod safe_area;

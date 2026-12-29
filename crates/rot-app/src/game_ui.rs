@@ -1518,6 +1518,7 @@ mod tests {
             plan: Arc::new(UiDrawPlan {
                 has_buttons: false,
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "benchmark".into(),
                     order: 0,
                     reference_height: 1080.0,
@@ -1625,6 +1626,7 @@ mod tests {
             plan: Arc::new(UiDrawPlan {
                 has_buttons: false,
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "canvas".into(),
                     order: 0,
                     reference_height: 50.0,

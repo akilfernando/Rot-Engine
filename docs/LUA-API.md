@@ -447,6 +447,7 @@ The editor steps for actions, bindings and rebinding are on the
 | `host.capture_binding(action, slot)` | Arms capture for a 1-based source slot. Use the next slot after the current array to add a source. Buttons accept a key, mouse button, or gamepad button. Axes accept a key, mouse motion or wheel, or gamepad axis. A new axis key uses the original slot's direction when replacing a key and otherwise contributes in the positive direction. Escape, Tab, and F11 are reserved. |
 | `host.reset_bindings()` | Restores the authored map and cancels any ongoing capture for the current Play session. |
 | `host.mouse_position()` | Returns four numbers `x, y, u, v` measured from the top left of the Game content. `x, y` are pixels and `u, v` are normalized to `0..1`. Returns `nil` when no in-view position is available, including neutral or supplied input. While locked, the last in-view position is held. |
+| `host.screen()` | Returns `{width, height, safe}` in pixels: the size of the Game view and the edges of its safe area, or `nil` when no window shows the game. See [Screen and safe area](#screen-and-safe-area). |
 | `host.touches()` | Returns the fingers on a touch screen this tick as a 1-based array ordered by `id`, empty when there are none. At most 10. See [Touch](#touch). |
 | `host.set_cursor_locked(locked)` | Requests a cursor grab while the Game view owns input. Mouse X and Y use raw motion while grabbed. Escape releases input and the native grab. |
 | `host.set_cursor_visible(visible)` | Shows or hides the cursor while Game owns input. The host restores visibility when you release input. |
@@ -557,6 +558,32 @@ A place that names no action, or an action with nothing bound, shows as
 written. `\{action:jump\}` shows the place itself. `host.locale.format` and
 a value given with `set_values` never fill one: `format` returns the place as
 written, for the Text that shows its result to fill.
+
+### Screen and safe area
+
+`host.screen()` returns one table:
+
+| Field | Value |
+| --- | --- |
+| `width`, `height` | The size of the Game view in pixels. In a built game, the window's. |
+| `safe` | `{left, top, right, bottom}`: where the part begins and ends that a phone's notch and system bars leave free, in pixels from the top left. |
+
+```lua
+local screen = host.screen()
+if screen then
+  local room = screen.safe.right - screen.safe.left
+end
+```
+
+On a desktop the safe area is the whole window: `left` and `top` are 0, `right`
+is `width` and `bottom` is `height`. Only a phone size in the editor's Game view
+gives other edges today. The pixels are the whole screen's, so with split screen
+or a camera with a fixed aspect ratio they are not those of
+`host.mouse_position()`, which counts from the main view. It is `nil` in a Play
+Check and on a server, so a replay does not depend on it.
+
+A Canvas with **Safe Area** on keeps clear by itself; see
+[Build game UI](guide/ui.md#keep-clear-of-a-phones-notch).
 
 ### Touch
 

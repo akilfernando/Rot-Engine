@@ -209,6 +209,13 @@ impl RuntimeUi {
         self.input_control.native.set_game_scale(scale);
     }
 
+    /// Tell Play what the previewed phone keeps clear, for `host.screen`.
+    pub(crate) fn observe_safe_area(&mut self, area: rot_scene::game_ui::safe_area::SafeArea) {
+        if let Some(worker) = &self.worker {
+            worker.observe_safe_area(area);
+        }
+    }
+
     /// Tell Play the Game view's pixel size for Lua's screen conversions.
     pub(crate) fn observe_game_screen(&mut self, size: Option<[u32; 2]>) {
         if let Some(worker) = &self.worker {
@@ -761,7 +768,10 @@ impl RuntimeUi {
                 }
             }
         }
-        if events.transitions.len() > 256 || events.touches.len() > 256 {
+        if events.transitions.len() > 256
+            || events.touches.len() > 256
+            || events.on_screen.len() > 256
+        {
             self.release_input(ctx);
             self.status = Text::RuntimeInputKeyboardInputOverflowClick.plain().into();
             return;

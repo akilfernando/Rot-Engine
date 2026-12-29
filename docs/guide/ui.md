@@ -345,6 +345,26 @@ distance, be hidden by walls, or belong to a surface, such as a door panel.
   `set_screen_position` counts pixels of the canvas's own picture, and
   **Follow** does nothing on it.
 
+## Keep clear of a phone's notch
+
+1. Select the **Canvas** and turn on **Safe Area**.
+2. In the Game view's **Aspect Ratio or Resolution** menu choose **Phone,
+   Notch**. Elements at the edges move inside the notch and the bar at the
+   bottom.
+
+The elements directly on the Canvas place their anchors in the safe area
+instead of the whole screen, and their children move with them. Sizes, offsets
+and the **Reference Height** stay as they are, so an element at the middle of a
+stretched screen barely moves. **Edit Canvas** shows it, and dragging there
+never saves anything of the phone in the scene. For a background that should
+reach the edges of the glass, use a second Canvas with **Safe Area** off and a
+lower **Sort Order**.
+
+On a desktop, and in every built game today, the safe area is the whole window
+and the switch changes nothing. A script reads the edges with
+[`host.screen()`](../LUA-API.md#screen-and-safe-area). It is for a Canvas whose
+**Space** is Screen.
+
 ## Put a stick or a button on the screen
 
 1. Choose **Object → UI → On-Screen Stick** or **On-Screen Button**. The
@@ -475,6 +495,13 @@ view's language to German to see its button grow with its longer label.
   Input Field's placeholder, and shows a name, not a picture of the button.
 - An On-Screen Control works on a Canvas whose **Space** is Screen, not in the
   world, and not while a script has the cursor locked.
+- The phone sizes are three common shapes with rounded numbers, not exact
+  models, and Rot does not build for phones. Nothing here was compared with a
+  real phone.
+- A camera with a fixed aspect ratio leaves bars that count towards the safe
+  area; in split screen only the main view's Canvas is placed.
+- An older editor or player refuses a scene with **Safe Area** on or an
+  On-Screen Control. Without them a scene is saved as before.
 - A Dropdown chooses one option; there is no multiple choice, search or
   images in the list.
 - A Sliced Image does not tile its edges or middle, and has no pixels-per-

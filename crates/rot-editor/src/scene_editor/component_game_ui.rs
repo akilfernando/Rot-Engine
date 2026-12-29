@@ -347,6 +347,14 @@ pub(in crate::scene_editor) fn canvas_fields(
     layers: Option<&rot_scene::physics_settings::PhysicsSettings>,
 ) {
     super::component_world_canvas::fields(ui, value, layers);
+    if value.world.is_none() {
+        flag(
+            ui,
+            Text::UiSafeArea,
+            Text::UiSafeAreaHint,
+            &mut value.safe_area,
+        );
+    }
     number(
         ui,
         Text::UiSortOrder,

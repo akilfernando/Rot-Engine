@@ -4708,6 +4708,7 @@ impl Engine {
             .with_mouse_position(mouse_position)
             .with_mouse_motion(devices.mouse_motion)
             .with_game_screen(devices.game_screen)
+            .with_safe_area(devices.safe_area)
             .with_devices(Arc::clone(&binding_view), devices.gamepad_connected)
             .with_input_device(device);
         // Processors shape the recorded values once, before control sets.

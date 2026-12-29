@@ -910,6 +910,7 @@ impl ActionFrame {
             binding_view: None,
             gamepad_connected: false,
             game_screen: None,
+            safe_area: Default::default(),
             interactions: BTreeMap::new(),
             values: actions
                 .iter()
@@ -953,6 +954,7 @@ pub struct ValidatedActionFrame {
     gamepad_connected: bool,
     /// The Game view's size in physical pixels, when a window shows it.
     game_screen: Option<[u32; 2]>,
+    safe_area: crate::game_ui::safe_area::SafeArea,
     /// What each action with an interaction reports this tick. Derived by
     /// the runtime from the button states, so never serialized.
     interactions: BTreeMap<String, InteractionReading>,
@@ -1009,6 +1011,7 @@ impl PartialEq for ValidatedActionFrame {
             && self.mouse_position == other.mouse_position
             && self.gamepad_connected == other.gamepad_connected
             && self.game_screen == other.game_screen
+            && self.safe_area == other.safe_area
     }
 }
 
@@ -1153,6 +1156,16 @@ impl ValidatedActionFrame {
     /// Play Checks and while no window shows the Game view.
     pub fn game_screen(&self) -> Option<[u32; 2]> {
         self.game_screen
+    }
+
+    /// Carry what that screen keeps clear along its edges.
+    pub fn with_safe_area(mut self, area: crate::game_ui::safe_area::SafeArea) -> Self {
+        self.safe_area = area;
+        self
+    }
+
+    pub fn safe_area(&self) -> crate::game_ui::safe_area::SafeArea {
+        self.safe_area
     }
 
     /// The part of an Axis action's value that came from moving the mouse:
@@ -1636,6 +1649,7 @@ impl KeyEventAccumulator {
             binding_change: self.candidate.take(),
             mouse_motion: [0.0; 3],
             game_screen: None,
+            safe_area: Default::default(),
             device: None,
         }
     }
@@ -1769,6 +1783,7 @@ impl KeyEventAccumulator {
             binding_view: None,
             gamepad_connected: self.gamepad_connected,
             game_screen: None,
+            safe_area: Default::default(),
             interactions: BTreeMap::new(),
         }
     }

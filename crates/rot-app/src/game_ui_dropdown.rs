@@ -440,6 +440,7 @@ mod tests {
         UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "settings".into(),
                     order: 0,
                     reference_height: 200.0,

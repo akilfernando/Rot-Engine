@@ -696,6 +696,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
         fields: &[
             f("sort_order", &[T::UiSortOrder]),
             f("reference_height", &[T::UiReferenceHeight]),
+            w("safe_area", &[T::UiSafeArea], "Space is Screen"),
             f("world", &[T::UiSpace, T::UiWidth, T::UiHeight, T::UiPixelsPerMetre, T::UiFaceCamera, T::DoubleSided, T::UiReach, T::UiBlockedBy]),
         ],
     },

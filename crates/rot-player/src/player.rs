@@ -1741,6 +1741,7 @@ impl Application for PlayerApp {
                     binding_change: None,
                     mouse_motion: [0.0; 3],
                     game_screen: self.game_screen,
+                    safe_area: Default::default(),
                     device: None,
                 },
             )?;
@@ -1783,6 +1784,7 @@ impl Application for PlayerApp {
             binding_change: None,
             mouse_motion: [0.0; 3],
             game_screen: self.game_screen,
+            safe_area: Default::default(),
             device: None,
         };
         for event in &input.events {
@@ -1931,6 +1933,7 @@ impl Application for PlayerApp {
                     rot_scene::input::InputDevices {
                         gamepad_connected: self.gamepad_connected,
                         game_screen: self.game_screen,
+                        safe_area: Default::default(),
                         device: Some(device),
                         ..Default::default()
                     },

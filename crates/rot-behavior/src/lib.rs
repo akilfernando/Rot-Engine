@@ -126,6 +126,7 @@ mod lua_locale;
 mod lua_locale_dates;
 mod lua_modules;
 mod lua_pcall;
+mod lua_screen;
 mod lua_source;
 mod lua_touch;
 pub use lua_source::lua_source_tokens;

@@ -600,6 +600,17 @@ impl Shared {
         let size = [(packed >> 32) as u32, packed as u32];
         (size[0] > 0 && size[1] > 0).then_some(size)
     }
+
+    fn safe_area(&self) -> rot_scene::game_ui::safe_area::SafeArea {
+        let packed = self.safe_area.load(Ordering::Relaxed);
+        let edge = |index: u32| (packed >> (16 * index)) as u32 & 0xffff;
+        rot_scene::game_ui::safe_area::SafeArea {
+            left: edge(0),
+            top: edge(1),
+            right: edge(2),
+            bottom: edge(3),
+        }
+    }
 }
 
 struct Shared {
@@ -636,6 +647,8 @@ struct Shared {
     offline_audio: AtomicBool,
     /// The Game view's size in pixels, width high and height low; 0 for none.
     game_screen: AtomicU64,
+    /// Left, top, right and bottom, 16 bits each from the lowest.
+    safe_area: AtomicU64,
     capture_active: AtomicBool,
     input_settings: Mutex<InputSettings>,
     audio_settings: Mutex<rot_scene::audio_mixer::AudioMixerSettings>,
@@ -835,6 +848,7 @@ impl Worker {
             #[cfg(test)]
             offline_audio: AtomicBool::new(false),
             game_screen: AtomicU64::new(0),
+            safe_area: AtomicU64::new(0),
             capture_active: AtomicBool::new(false),
             input_settings: Mutex::default(),
             audio_settings: Mutex::default(),
@@ -1092,6 +1106,17 @@ impl Worker {
     pub fn observe_game_screen(&self, size: Option<[u32; 2]>) {
         let packed = size.map_or(0, |[w, h]| (u64::from(w) << 32) | u64::from(h));
         self.shared.game_screen.store(packed, Ordering::Relaxed);
+    }
+
+    /// Record what the previewed phone keeps clear, for `host.screen`.
+    pub fn observe_safe_area(&self, area: rot_scene::game_ui::safe_area::SafeArea) {
+        let packed = [area.left, area.top, area.right, area.bottom]
+            .into_iter()
+            .enumerate()
+            .fold(0, |packed, (index, edge)| {
+                packed | u64::from(edge.min(0xffff)) << (16 * index)
+            });
+        self.shared.safe_area.store(packed, Ordering::Relaxed);
     }
 
     pub fn set_input_settings(&self, settings: InputSettings) {
@@ -2914,6 +2939,7 @@ fn process(
                 binding_change: None,
                 mouse_motion: [0.0; 3],
                 game_screen: shared.game_screen(),
+                safe_area: shared.safe_area(),
                 device: None,
             };
             dispatch_game_ui(execution, shared, repaint, input, devices)
@@ -3204,6 +3230,7 @@ fn step(
                 binding_change: slot.keys.take_devices().binding_change,
                 mouse_motion: snapshot.mouse_motion(),
                 game_screen: shared.game_screen(),
+                safe_area: shared.safe_area(),
                 device: None,
             },
             frame: {
@@ -3777,6 +3804,7 @@ fn run(
                     let devices = InputDevices {
                         gamepad_connected: shared.gamepad_connected.load(Ordering::Relaxed),
                         game_screen: shared.game_screen(),
+                        safe_area: shared.safe_area(),
                         device: Some(device),
                         ..InputDevices::default()
                     };

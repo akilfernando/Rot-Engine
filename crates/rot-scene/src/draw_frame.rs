@@ -657,6 +657,13 @@ impl SceneDrawFrame {
         });
     }
 
+    /// Place the Canvases on screen that ask for it inside the safe area.
+    pub fn keep_ui_inside(&mut self, area: crate::game_ui::safe_area::SafeParts) {
+        if let Some(ui) = &mut self.ui {
+            crate::game_ui::safe_area::SafePlacer::default().place(ui, area);
+        }
+    }
+
     /// Give the frame's Canvas what its `{action:jump}` places show.
     pub fn set_ui_prompts(&mut self, prompts: &Arc<crate::input::ActionPrompts>) {
         if let Some(ui) = &mut self.ui {

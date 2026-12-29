@@ -11,6 +11,8 @@ pub mod fit;
 pub mod follow;
 #[path = "game_ui_on_screen.rs"]
 mod on_screen;
+#[path = "game_ui_safe_area.rs"]
+pub mod safe_area;
 pub use on_screen::{UiOnScreenControl, UiOnScreenKind};
 #[path = "game_ui_prompt.rs"]
 pub mod prompt;
@@ -32,6 +34,10 @@ pub struct UiCanvas {
     /// object, instead of the whole screen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub world: Option<world::UiWorldCanvas>,
+    /// On screen, its elements keep clear of a phone's notch and system
+    /// bars. A canvas in the world does not use it.
+    #[serde(skip_serializing_if = "is_false")]
+    pub safe_area: bool,
 }
 
 impl Default for UiCanvas {
@@ -40,6 +46,7 @@ impl Default for UiCanvas {
             sort_order: 0,
             reference_height: 1080.0,
             world: None,
+            safe_area: false,
         }
     }
 }
@@ -1367,6 +1374,8 @@ pub struct UiLayer {
     pub canvas: String,
     pub order: usize,
     pub reference_height: f32,
+    /// Its elements are placed inside the screen's safe area.
+    pub safe_area: bool,
     pub rows: Vec<UiRow>,
 }
 
@@ -1594,6 +1603,7 @@ impl UiDrawPlan {
                 canvas: scene.objects[index].id.clone(),
                 order: index,
                 reference_height: canvas.reference_height,
+                safe_area: canvas.safe_area && canvas.world.is_none(),
                 rows,
             });
             if canvas.world.is_some() {

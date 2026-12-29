@@ -4052,6 +4052,12 @@ editor_text! {
     GameAspectWidescreen => "16:10",
     GameAspectStandard => "4:3",
     GameAspectProject => "Project Size",
+    // Phone sizes in the Game view (P5B-293)
+    PhoneHole => "Phone, Round Hole",
+    PhoneNotch => "Phone, Notch",
+    PhonePill => "Phone, Pill",
+    PhoneHint => "The corners and the cut-out are drawn over the game, not into it.",
+    PhoneFingers => "In Play, Ctrl-drag: two fingers. Ctrl+Shift-drag: one.",
     GameAspectPixelSizeHint => "The project's Pixel Size in whole-number steps, as the game shows it.",
     ScenePane => "Scene",
     GamePane => "Game",
@@ -5186,6 +5192,8 @@ editor_text! {
     UiFillCenter => "Fill Center",
     UiDropdown => "Dropdown",
     // On-Screen Controls (P5B-293)
+    UiSafeArea => "Safe Area",
+    UiSafeAreaHint => "Keeps its elements clear of a phone's notch and system bars.",
     UiOnScreenControl => "On-Screen Control",
     CreateOnScreenStick => "On-Screen Stick",
     CreateOnScreenButton => "On-Screen Button",

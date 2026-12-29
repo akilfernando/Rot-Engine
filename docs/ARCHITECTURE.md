@@ -236,6 +236,13 @@ The editor's Play and the shipped player run the same runtime.
   the input reader of the same frame. The accumulator
   (`rot-scene/src/input/on_screen.rs`) keeps what is held and adds it to the
   action beside its other controls, so a recording holds the action only.
+- **Phone sizes and the safe area:** `rot-editor/src/scene_editor/game_phone.rs`
+  holds the phones, paints their corners and cut-out over the Game view and
+  turns Ctrl and the mouse into touch events before anything reads them. The
+  Game view gives `SafePlacer` (`rot-scene/src/game_ui_safe_area.rs`) the edges,
+  which moves the anchors of the top elements of a Canvas with Safe Area on;
+  painting, input, Fit and Follow read the moved plan. The player has no phone
+  and never calls it.
 - **The device in use** (Keyboard and Mouse, Gamepad or Touch) is decided in
   the accumulator (`rot-scene/src/input/device.rs`) from physical events, with
   thresholds, and rides in the frame's `$device` entry while it is not the

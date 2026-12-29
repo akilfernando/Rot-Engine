@@ -69,3 +69,35 @@ change and a closed Canvas without a rule for each.
 A Canvas in the world gets the pointer through a ray, one at a time, and does
 not take several fingers. A control there would seem to work and lose its
 finger, so it does nothing and the Inspector says so.
+
+## Phone sizes
+
+A phone in the size menu is its resolution and nothing else: the preferences
+store a width and height as for any fixed size, and the view finds the phone by
+its pixels. The
+preferences reader refuses a whole file for a value it does not know, so a new
+value would have cost an older editor all its settings. An older editor reads
+the size as a custom resolution. A custom size typed with a phone's exact
+pixels shows that phone.
+
+The three shapes are a round hole, a notch and a pill, each upright and on its
+side. The numbers are rounded from published screen layouts as remembered, and
+not measured on a phone.
+
+Corners and cut-out are painted by the editor over the picture. Captures for
+tools do not have them, as they would hide what the game draws; the Canvas in a
+capture is placed in the safe area as the view shows it.
+
+Ctrl and the mouse stand for two fingers because phone emulators use the same
+key. It works on phone sizes only, so Ctrl-click in other sizes is what it was.
+
+## Safe area
+
+The switch moves the anchors of the elements directly on the Canvas, in the
+plan the frame is drawn from, before anything reads it. Painting, input, fitted
+Texts, Follow and Edit Canvas therefore agree without a change of their own,
+and nothing is written to the scene. The alternative, a smaller Canvas
+rectangle, would have changed the scale from Reference Height as well.
+
+`host.screen()` returns edges as places, not widths to keep clear, so
+`safe.right - safe.left` is the room there is.

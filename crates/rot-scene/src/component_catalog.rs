@@ -500,6 +500,7 @@ pub fn catalog() -> Value {
         "ui_canvas": {
             "sort_order": optional("integer", 0, "Root Canvas order, low to high. Ties use Hierarchy order."),
             "reference_height": optional("number", 1080, "1..16384 reference pixels. Viewport height divided by reference height scales descendant offsets and fonts."),
+            "safe_area": optional("boolean", false, "On screen, keeps the elements directly on the Canvas, and so their children, clear of a phone's notch and system bars. On a desktop the safe area is the whole window. Not used in Space World."),
             "world": optional("object or null", Value::Null, "Space World: {size, pixels_per_metre, face_camera, double_sided, reach, blocked_by}. The Canvas is a surface at its object instead of the screen. size [width, height] in metres, 0.01..100 each; reference_height units span its height. pixels_per_metre 1..8192 sets sharpness only. face_camera: off, upright or full. reach 0..1000 metres from the camera for the pointer. blocked_by: a bit per collision layer whose solid colliders keep the pointer off, all by default. Null: Space Screen.")
         },
         "ui_rect": {
@@ -1402,6 +1403,7 @@ mod tests {
                     blocked_by: 1,
                     ..Default::default()
                 }),
+                safe_area: true,
                 ..Default::default()
             }),
             Component::UiRect(crate::game_ui::UiRect {

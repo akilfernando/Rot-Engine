@@ -1753,6 +1753,7 @@ mod tests {
         UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "test-menu".into(),
                     order: 0,
                     reference_height: 200.0,
@@ -1869,6 +1870,7 @@ mod tests {
         let frame = UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "menu".into(),
                     order: 0,
                     reference_height: 200.0,
@@ -2034,6 +2036,7 @@ mod tests {
         UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "settings".into(),
                     order: 0,
                     reference_height: 200.0,
@@ -2166,6 +2169,7 @@ mod tests {
         UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "settings".into(),
                     order: 0,
                     reference_height: 200.0,
@@ -2432,6 +2436,7 @@ mod tests {
         UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "entry".into(),
                     order: 0,
                     reference_height: 200.0,
@@ -2769,6 +2774,7 @@ mod tests {
         UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "lists".into(),
                     order: 0,
                     reference_height: 200.0,
@@ -3238,6 +3244,7 @@ mod tests {
         UiFrame {
             plan: Arc::new(UiDrawPlan {
                 layers: vec![UiLayer {
+                    safe_area: false,
                     canvas: "nested".into(),
                     order: 0,
                     reference_height: 200.0,

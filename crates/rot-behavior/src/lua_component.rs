@@ -676,6 +676,7 @@ fn build_host_table(
     )?;
     crate::lua_gamepad::install(lua, &host)?;
     crate::lua_touch::install(lua, &host)?;
+    crate::lua_screen::install(lua, &host)?;
     input_device::install(lua, &host)?;
     host.raw_set(
         "bindings",

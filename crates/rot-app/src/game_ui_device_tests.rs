@@ -36,6 +36,7 @@ fn screen() -> UiFrame {
     UiFrame {
         plan: Arc::new(UiDrawPlan {
             layers: vec![UiLayer {
+                safe_area: false,
                 canvas: "menu".into(),
                 order: 0,
                 reference_height: 200.0,
