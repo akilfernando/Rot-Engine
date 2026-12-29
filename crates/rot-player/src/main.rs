@@ -681,13 +681,16 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             Err(error) => localization_problem(&error),
         }
         // A headless run is a check or a replay: it starts in the project's
-        // default language whatever the machine's language is.
+        // default language and stays in UTC, whatever the machine is set to.
         let system = if windowless {
             std::sync::Arc::default()
         } else {
             rot_support::platform::locale::system_languages()
         };
         app.set_localization(manifest.player.localization.clone(), system);
+        if !windowless {
+            app.set_time_zone(rot_support::platform::time_zone::local_time_zone());
+        }
         // A listed font that is missing or broken is named here and left
         // out; its characters come from the next font or the built-in one.
         let fonts =

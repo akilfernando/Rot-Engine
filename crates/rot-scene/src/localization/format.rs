@@ -5,12 +5,17 @@
 //! is the number. A place with a style writes a number for the language:
 //! `{score, number}`, `{share, percent}` or `{left, duration}` (see
 //! [`super::number`]); a plain place writes it as Rust's `{}` does.
+//! `{when, date}` writes a date (see [`super::date`]), with a style after
+//! another comma: `{when, date, long}`. `{price, currency, EUR}` writes
+//! money (see [`super::currency`]).
 //! `{action:jump}` is the Text's own place for a prompt (see
 //! [`crate::game_ui::prompt`]) and passes through as written.
 //! `\{`, `\}`, `\#` and `\\` write the character itself.
 //! Strings are creator and translator input: a malformed string is shown as
 //! written with one problem, a place with no value is shown as written, and
 //! the result is bounded.
+use super::currency::{self, CurrencyCode};
+use super::date::{self, DateStyle, Moment};
 use super::number::{self, Style};
 use super::plural::{self, PluralCategory};
 use std::borrow::Cow;
@@ -31,6 +36,8 @@ pub enum FormatValue {
     Text(String),
     Integer(i64),
     Number(f64),
+    /// A date and time from its parts.
+    Moment(Moment),
 }
 
 impl FormatValue {
@@ -44,6 +51,22 @@ impl FormatValue {
             Self::Number(value) => {
                 let _ = write!(out, "{value}");
             }
+            Self::Moment(moment) => {
+                let _ = write!(out, "{moment}");
+            }
+        }
+    }
+
+    /// The value as a date: its own, or a number's seconds from 1970-01-01
+    /// 00:00 in UTC, down to the whole second.
+    fn moment(&self) -> Option<Moment> {
+        match self {
+            Self::Moment(moment) => Some(*moment),
+            _ => Moment::from_seconds(match self.number()? {
+                number::Value::Integer(seconds) => seconds,
+                // `as` saturates, which is out of range either way.
+                number::Value::Float(seconds) => seconds.floor() as i64,
+            }),
         }
     }
 
@@ -62,6 +85,7 @@ impl FormatValue {
                         .map(number::Value::Float)
                 })
             }
+            Self::Moment(_) => None,
         }
     }
 
@@ -75,7 +99,7 @@ impl FormatValue {
                 Some(*value as i64)
             }
             Self::Text(text) => text.trim().parse().ok(),
-            Self::Number(_) => None,
+            Self::Number(_) | Self::Moment(_) => None,
         }
     }
 }
@@ -181,6 +205,16 @@ pub(super) enum Part<'a> {
         name: &'a str,
         style: Style,
     },
+    /// `{name, date}` and `{name, date, style}`.
+    Date {
+        name: &'a str,
+        style: DateStyle,
+    },
+    /// `{name, currency, CODE}`.
+    Currency {
+        name: &'a str,
+        code: CurrencyCode,
+    },
     /// `#` inside a plural form.
     Number,
     Plural {
@@ -214,6 +248,31 @@ impl Output<'_> {
         }
     }
 
+    /// A place whose value `write` turns into text. One it cannot is written
+    /// plainly and reported as not being `wanted`.
+    fn written(
+        &mut self,
+        values: &FormatValues,
+        name: &str,
+        wanted: &str,
+        write: impl Fn(&FormatValue) -> Option<String>,
+    ) {
+        let Some(value) = values.get(name) else {
+            self.push(&format!("{{{name}}}"));
+            self.problem(format!("no value for {{{name}}}"));
+            return;
+        };
+        match write(value) {
+            Some(text) => self.push(&text),
+            None => {
+                let mut text = String::new();
+                value.write(&mut text);
+                self.push(&text);
+                self.problem(format!("{{{name}}} is not {wanted}"));
+            }
+        }
+    }
+
     /// `number` is what `#` shows in the innermost plural form.
     fn parts(&mut self, parts: &[Part<'_>], values: &FormatValues, number: Option<&str>) {
         for part in parts {
@@ -235,23 +294,25 @@ impl Output<'_> {
                         self.problem(format!("no value for {{{name}}}"));
                     }
                 },
-                Part::Styled { name, style } => match values.get(*name) {
-                    Some(value) => match value.number() {
-                        Some(number) => {
-                            self.push(&number::write(number, *style, None, self.language));
-                        }
-                        None => {
-                            let mut text = String::new();
-                            value.write(&mut text);
-                            self.push(&text);
-                            self.problem(format!("{{{name}}} is not a number"));
-                        }
-                    },
-                    None => {
-                        self.push(&format!("{{{name}}}"));
-                        self.problem(format!("no value for {{{name}}}"));
-                    }
-                },
+                Part::Styled { name, style } => {
+                    let language = self.language;
+                    self.written(values, name, "a number", |value| {
+                        let number = value.number()?;
+                        Some(number::write(number, *style, None, language))
+                    });
+                }
+                Part::Date { name, style } => {
+                    let language = self.language;
+                    self.written(values, name, "a date", |value| {
+                        Some(date::write(value.moment()?, *style, language))
+                    });
+                }
+                Part::Currency { name, code } => {
+                    let language = self.language;
+                    self.written(values, name, "a number", |value| {
+                        Some(currency::write(value.number()?, *code, language))
+                    });
+                }
                 Part::Plural { name, forms } => {
                     let value = values.get(*name);
                     let whole = value.and_then(FormatValue::whole);
@@ -404,7 +465,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `{name}`, `{name, style}`, `{name, plural, forms}` or `{action:id}`.
+    /// `{name}`, `{name, style}`, `{name, date, style}`,
+    /// `{name, currency, CODE}`, `{name, plural, forms}` or `{action:id}`.
     fn place(&mut self, depth: usize) -> Result<Part<'a>, String> {
         let source = self.source;
         if let Some((action, length)) =
@@ -430,12 +492,18 @@ impl<'a> Parser<'a> {
                 self.skip_spaces();
                 let word = self.word(|c| c.is_ascii_alphabetic());
                 self.skip_spaces();
+                if matches!(word, "date" | "currency") {
+                    return self.date_or_currency(name, word);
+                }
                 if !word.is_empty() && word != "plural" && self.peek() == Some('}') {
                     self.bump();
                     return Style::parse(word)
                         .map(|style| Part::Styled { name, style })
                         .ok_or_else(|| {
-                            format!("{word} is not a style; use number, percent or duration")
+                            format!(
+                                "{word} is not a style; use number, percent, duration, \
+                                 date or currency"
+                            )
                         });
                 }
                 self.position = after;
@@ -444,6 +512,39 @@ impl<'a> Parser<'a> {
             None => Err("a { is not closed".into()),
             Some(_) => Err(format!("{{{name} must be closed with }}")),
         }
+    }
+
+    /// The rest of `{name, date, long}` or `{name, currency, EUR}` after the
+    /// word `date` or `currency`.
+    fn date_or_currency(&mut self, name: &'a str, word: &str) -> Result<Part<'a>, String> {
+        let choice = match self.bump() {
+            Some('}') => "",
+            Some(',') => {
+                let choice = self.word(|c| c.is_ascii_alphanumeric() || c == ' ').trim();
+                if self.bump() != Some('}') {
+                    return Err(format!("{{{name} must be closed with }}"));
+                }
+                choice
+            }
+            None => return Err("a { is not closed".into()),
+            Some(_) => return Err(format!("{{{name} must be closed with }}")),
+        };
+        if word == "currency" {
+            return CurrencyCode::parse(choice)
+                .map(|code| Part::Currency { name, code })
+                .ok_or_else(|| {
+                    format!("write {{{name}, currency, EUR}} with a three-letter code")
+                });
+        }
+        let style = match choice {
+            "" => Some(DateStyle::Short),
+            choice => DateStyle::parse(choice),
+        };
+        style
+            .map(|style| Part::Date { name, style })
+            .ok_or_else(|| {
+                format!("{choice} is not a date style; use short, long, time or date and time")
+            })
     }
 
     /// The rest of `{name, plural, =0 {…} one {…} other {…}}` after the

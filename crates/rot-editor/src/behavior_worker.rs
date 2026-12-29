@@ -2539,6 +2539,7 @@ fn process(
                             scenes.initial_file.clone(),
                         )
                         .with_save_store(scenes.saves.clone())
+                        .with_time_zone(rot_support::platform::time_zone::local_time_zone())
                         .with_game_variables(
                             &scenes.observation.game_variables().unwrap_or_default(),
                         )

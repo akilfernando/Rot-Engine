@@ -15,6 +15,7 @@ use rot_scene::physics_settings::PhysicsSettings;
 use rot_scene::quality::{
     PlayerQuality, QualityChoice, QualitySettings, RenderScale, ResolvedQuality,
 };
+use rot_support::platform::time_zone::TimeZone;
 use rot_support::save_data::{SaveMap, SaveStore};
 #[path = "scene_bus_tuning.rs"]
 mod bus_tuning;
@@ -54,6 +55,8 @@ pub(super) struct Locale {
     choices: Option<Arc<AssetChoices>>,
     /// The system's languages, read once by the host before the run.
     system: Arc<[String]>,
+    /// The player's time zone; UTC for runs that must not depend on it.
+    zone: Arc<TimeZone>,
     /// The editor chose the start language to preview it: the saved choice
     /// does not replace it. A script's `host.locale.set` still does.
     preview: bool,
@@ -258,6 +261,13 @@ impl SceneSession {
         locale.fallback = settings.fallback(locale.tables.keys());
         locale.system = system;
         locale.refresh();
+        self
+    }
+
+    /// The zone `"local"` means in `host.locale.date`. Without it local time
+    /// is UTC, so give none to a run that must not depend on the machine.
+    pub fn with_time_zone(mut self, zone: Arc<TimeZone>) -> Self {
+        Arc::make_mut(&mut self.locale).zone = zone;
         self
     }
 
@@ -1326,6 +1336,11 @@ impl SceneCallback {
     /// must not depend on the machine, such as Play Checks.
     pub(super) fn locale_system(&self) -> Arc<[String]> {
         self.locale.system.clone()
+    }
+
+    /// Seconds from UTC to the player's clock at a moment.
+    pub(super) fn local_offset(&self, seconds: i64) -> i32 {
+        self.locale.zone.offset_at(seconds)
     }
 
     /// Whether a string problem is new to this session. After 256 problems

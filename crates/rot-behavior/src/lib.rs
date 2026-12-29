@@ -121,6 +121,7 @@ mod lua_debug_draw;
 mod lua_gamepad;
 mod lua_json;
 mod lua_locale;
+mod lua_locale_dates;
 mod lua_modules;
 mod lua_pcall;
 mod lua_source;

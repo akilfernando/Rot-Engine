@@ -193,6 +193,8 @@ pub struct PlayerApp {
     language_assets: Option<Arc<rot_scene::localization::assets::LanguageAssets>>,
     localization: rot_scene::localization::LocalizationSettings,
     system_languages: Arc<[String]>,
+    /// What `"local"` means in a script's dates; UTC when not given.
+    time_zone: Arc<rot_support::platform::time_zone::TimeZone>,
     quality_settings: rot_scene::quality::QualitySettings,
     /// The window the host last reported, for `host.window.get()`.
     window_state: Option<rot_scene::window_settings::WindowState>,
@@ -309,6 +311,7 @@ impl PlayerApp {
             language_assets: None,
             localization: Default::default(),
             system_languages: Arc::default(),
+            time_zone: Arc::default(),
             quality_settings: Default::default(),
             window_state: None,
             gamepad_connected: false,
@@ -632,6 +635,7 @@ impl PlayerApp {
         candidate.language_assets = self.language_assets.clone();
         candidate.localization = self.localization.clone();
         candidate.system_languages = self.system_languages.clone();
+        candidate.time_zone = self.time_zone.clone();
         candidate.quality_settings = self.quality_settings;
         candidate.window_state = self.window_state;
         candidate.asynchronous_start = self.asynchronous_start;
@@ -846,6 +850,13 @@ impl PlayerApp {
     ) {
         self.localization = settings;
         self.system_languages = system_languages;
+        self.needs_reset = true;
+    }
+
+    /// The player's time zone, for scripts that write local dates. Pass none
+    /// for a run that must not depend on the machine: it stays in UTC.
+    pub fn set_time_zone(&mut self, zone: Arc<rot_support::platform::time_zone::TimeZone>) {
+        self.time_zone = zone;
         self.needs_reset = true;
     }
 
@@ -1495,6 +1506,7 @@ impl Application for PlayerApp {
                 .with_audio_settings(self.audio_settings.clone())
                 .with_physics_settings(self.physics_settings.clone())
                 .with_game_variables(&self.game_variables)
+                .with_time_zone(self.time_zone.clone())
                 .with_gamepad_labels(self.input_settings.gamepad_labels);
             if let Some(assets) = &self.language_assets {
                 session = session.with_language_assets(assets.clone());
