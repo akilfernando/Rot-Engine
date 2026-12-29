@@ -13,9 +13,9 @@ const TOOLS: &[(&str, &str, &[&str])] = &[
     ("behavior_runtime_pause", "Pause between atomic ticks.", &["expected_run_id"]),
     ("behavior_runtime_step", "Queue one complete atomic fixed tick while paused. Omit all input fields for a neutral tick, or supply all four input fields to pin one frame to the exact run/map/ownership epoch/committed tick. Supplied input never becomes held native input. Playing, pending operations and physical input ownership reject without implicit pause; inspect the operation receipt before further work and never replay an unknown outcome.", &["expected_run_id"]),
     ("behavior_runtime_stop", "Cancel the inspected run immediately and return authored display; inspect asynchronous cleanup.", &["expected_run_id"]),
-    ("script_debugger_inspect", "Page through saved project breakpoints and watches and identify the current stop. Pin expected_run_id and expected_stop_id to read a page of that stop's call stack and locals, with each watch's value in the stopped frame. Offset selects the page of breakpoints or Lua value nodes.", &[]),
-    ("script_debugger_breakpoint", "Set, enable, disable or remove one project breakpoint shared with the Script Debugger panel, or replace its watch list. Use an asset ID and a positive line number. Set requires the accepted Lua source hash and enabled flag. Remove also works if the asset is missing. Operation watches takes up to 32 dotted paths such as self.target.name: a local, then entry names or numbers. A watch is never run as code.", &["operation"]),
-    ("script_debugger_resume", "Resume the exact current Script Debugger stop: step over one Lua line, step into the next line that runs (inside a called function too), step out to the caller, or continue. Resuming consumes the stop identity. When the worker is busy, inspect before retrying.", &["mode","expected_run_id","expected_stop_id"]),
+    ("script_debugger_inspect", "Page through saved project breakpoints and watches and identify the current stop. Pin expected_run_id and expected_stop_id to read a page of that stop's call stack and locals, with each watch's value in the stopped frame. Offset selects the page of breakpoints or Lua value nodes. In a Visual Script, breakpoints, the stop and its frames name the action by its path in the file, such as events[0].actions[2]; watch v.name for a variable.", &[]),
+    ("script_debugger_breakpoint", "Set, enable, disable or remove one project breakpoint shared with the Script Debugger panel, or replace its watch list. Use an asset ID and a positive line number, or for a Visual Script the path of an action, such as events[0].actions[2].then[0]. Set requires the accepted Lua source hash and enabled flag. Remove also works if the asset is missing. Operation watches takes up to 32 dotted paths such as self.target.name: a local, then entry names or numbers. A watch is never run as code.", &["operation"]),
+    ("script_debugger_resume", "Resume the exact current Script Debugger stop: step over one Lua line, step into the next line that runs (inside a called function too), step out to the caller, or continue. In a Visual Script a step goes to the next action, after a wait too. Resuming consumes the stop identity. When the worker is busy, inspect before retrying.", &["mode","expected_run_id","expected_stop_id"]),
 ];
 const INPUT_FIELDS: &[&str] = &[
     "input_frame",
@@ -85,6 +85,7 @@ fn optional(name: &str) -> &'static [&'static str] {
         "script_debugger_breakpoint" => &[
             "asset_id",
             "line",
+            "action",
             "expected_source_hash",
             "enabled",
             "watches",
@@ -291,6 +292,9 @@ fn shape(field: &str) -> Value {
             json!({"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9_.-]+$"})
         }
         "line" => json!({"type":"string","pattern":"^[1-9][0-9]*$","maxLength":10}),
+        "action" => {
+            json!({"type":"string","minLength":1,"maxLength":256,"pattern":r"^[a-z0-9_.\[\]]+$"})
+        }
         "enabled" => json!({"type":"boolean"}),
         "operation" => json!({"enum":["set","remove","watches"]}),
         "mode" => json!({"enum":["step","step_into","step_out","continue"]}),
@@ -323,8 +327,9 @@ pub fn list() -> Vec<Value> {
                 "else":{"not":{"anyOf":[{"required":["enabled"]},{"required":["expected_source_hash"]}]}}
             },{
                 "if":{"properties":{"operation":{"const":"watches"}}},
-                "then":{"required":["watches"],"not":{"anyOf":[{"required":["asset_id"]},{"required":["line"]}]}},
-                "else":{"required":["asset_id","line"],"not":{"required":["watches"]}}
+                "then":{"required":["watches"],"not":{"anyOf":[{"required":["asset_id"]},{"required":["line"]},{"required":["action"]}]}},
+                "else":{"required":["asset_id"],"not":{"required":["watches"]},
+                    "oneOf":[{"required":["line"]},{"required":["action"]}]}
             }]);
         }
         json!({"name":name,"description":description,"inputSchema":schema,"annotations":{"readOnlyHint":read_only(name),"openWorldHint":false}})
@@ -362,7 +367,8 @@ pub fn valid(name: &str, args: &Value) -> bool {
         let watches = args["operation"] == "watches";
         if watches != args.contains_key("watches")
             || watches == args.contains_key("asset_id")
-            || watches == args.contains_key("line")
+            || watches == (args.contains_key("line") || args.contains_key("action"))
+            || args.contains_key("line") && args.contains_key("action")
         {
             return false;
         }
@@ -387,6 +393,14 @@ pub fn valid(name: &str, args: &Value) -> bool {
                         .and_then(|line| line.parse::<u32>().ok())
                         .is_some_and(|line| line > 0)
             }
+            "action" => value.as_str().is_some_and(|path| {
+                (1..=256).contains(&path.len())
+                    && path.bytes().all(|byte| {
+                        byte.is_ascii_lowercase()
+                            || byte.is_ascii_digit()
+                            || b"_.[]".contains(&byte)
+                    })
+            }),
             "enabled" => value.is_boolean(),
             "operation" => matches!(value.as_str(), Some("set" | "remove" | "watches")),
             "mode" => matches!(
@@ -630,9 +644,26 @@ mod tests {
             json!({"operation":"watches","watches":["a"],"asset_id":"turn","line":"5"}),
             json!({"operation":"remove","watches":["a"],"asset_id":"turn","line":"5"}),
             json!({"operation":"remove"}),
+            json!({"operation":"remove","asset_id":"gate","line":"5","action":"events[0].actions[0]"}),
+            json!({"operation":"remove","asset_id":"gate","action":""}),
+            json!({"operation":"remove","asset_id":"gate","action":"events[0]; os.exit()"}),
+            json!({"operation":"watches","watches":["a"],"action":"events[0].actions[0]"}),
         ] {
             assert!(!valid(name, &with(bad.clone())), "{bad}");
         }
+        // A Visual Script's breakpoint names an action in place of the line.
+        let action = "events[0].actions[2].then[0]";
+        assert!(valid(
+            name,
+            &with(
+                json!({"operation":"set","asset_id":"gate","action":action,"enabled":true,
+                "expected_source_hash":"ab".repeat(32)})
+            )
+        ));
+        assert!(valid(
+            name,
+            &with(json!({"operation":"remove","asset_id":"gate","action":action}))
+        ));
         let changed = json!({"ok":true,"result":{"changed":true}});
         let response = server
             .handle(

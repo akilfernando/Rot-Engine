@@ -241,6 +241,9 @@ jobs:
           log=$(mktemp)
           cargo test -p rot-editor --locked component_visual_script::tests | tee "$log"
           grep -Fq 'malformed_visual_script_only_offers_a_working_external_editor ... ok' "$log"
+          # Saving on Windows writes the file at once; the watcher reads it back.
+          cargo test -p rot-editor --locked marks_follow_a_move_leave_with_their_action | tee "$log"
+          grep -Fq 'marks_follow_a_move_leave_with_their_action_and_drop_on_a_change_elsewhere ... ok' "$log"
           cargo test -p rot-editor --locked component_inspector:: | tee "$log"
           grep -Fq 'wheel_reaches_the_last_row_of_both_picker_pages ... ok' "$log"
           grep -Fq 'search_typing_carries_into_scripts_and_enter_attaches_the_filtered_asset_once ... ok' "$log"

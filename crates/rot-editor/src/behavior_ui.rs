@@ -3352,6 +3352,12 @@ impl RuntimeUi {
         let command = request.command();
         let key = command.key();
         if self.reset_key == Some(key) {
+            if worker
+                .set_debug_actions(self.debugger_actions().to_vec())
+                .is_err()
+            {
+                return;
+            }
             match worker.set_breakpoints(key, self.resolved_debugger_points()) {
                 Ok(_) => {}
                 Err(crate::behavior_worker::DebugRequestError::Busy) => return,

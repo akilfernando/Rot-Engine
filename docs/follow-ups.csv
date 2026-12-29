@@ -96,7 +96,7 @@ Navigation and AI,left out,MCP path queries,,small,done
 Navigation and AI,left out,Behavior trees,,package,done
 Lighting and shadows,not verified,First-frame time of a new shadowed Basic 3D project in a focused window,P5B-11,user,open
 Scene view,not verified,Open time and idle frames of the new-scene look in a focused window,P5B-08,user,open
-Visual scripting,left out,"A node canvas (planned as P5B-245), drag to reorder, breakpoints on actions",,package,open
+Visual scripting,left out,"A node canvas (planned as P5B-245), drag to reorder",,package,open
 Visual scripting,not verified,Typing in the editor and the Create menu item were tested in-process only,,user,open
 Visual scripting,flaw,A combo opened by an injected click swallowed the first Escape,,small,open
 Networking,left out,"UDP gameplay traffic, encryption, client prediction",,package,open
@@ -1221,3 +1221,7 @@ Localization,flaw,"Italian numbers and money write 1.234 where CLDR 49 writes fo
 Localization,left out,"Fonts, render textures, baked lighting, prefabs and scenes do not change with the language",P5B-278,package,open
 Localization,left out,"Every language's pictures and sounds are in memory from scene load; none is loaded only when its language is chosen",P5B-278,package,open
 Localization,flaw,"The built-in font lacks the signs of the won, shekel, dong, peso, rouble, lira and baht, so those prices show a box without a Game Font",P5B-278,small,open
+Visual scripting,not verified,"Nobody has called a Lua function from a Visual Script or stopped on an action by hand; tests and ui_drive sent injected events",P5B-279,user,open
+Visual scripting,left out,"Breakpoints never stop in On Start or on_start before its first wait, as Play starts with stops off (decision 0024); the mark's tip says so",P5B-279,package,open
+Visual scripting,not verified,"The Visual Script Save that carries breakpoints to moved actions has a second path off Linux; the hosted Windows job now runs its test",P5B-279,hardware,done
+Visual scripting,left out,"The dialog cannot switch a breakpoint off without removing it, or name the object a stop is on; the Script Debugger does the first",P5B-279,small,open

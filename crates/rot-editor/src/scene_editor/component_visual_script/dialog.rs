@@ -1,6 +1,6 @@
 //! Layout and keyboard interaction for the Visual Script dialog.
 
-use super::{script_ui, Editor, Outcome};
+use super::{debug, script_ui, Editor, Outcome};
 use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_M, SPACE_XS, TEXT_DIALOG_TITLE, TEXT_TITLE};
 use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
@@ -42,6 +42,7 @@ impl Editor {
             && ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::Enter));
         let first_frame = !std::mem::replace(&mut self.opened, true);
         let confirm = self.confirm;
+        let mut step = None;
 
         let frame = editor_theme::dialog_frame(ctx);
         let usable = ctx.content_rect().shrink(SPACE_M).size() - frame.total_margin().sum();
@@ -59,11 +60,17 @@ impl Editor {
                 let message = if confirm {
                     validation
                 } else {
-                    self.save_error.as_deref().or(validation)
+                    self.save_error
+                        .as_deref()
+                        .or(self.debug.error.as_deref())
+                        .or(validation)
                 };
                 // Feedback can appear while Tab is moving focus. Keep its
                 // allocations inside the header so the fields and footer keep their IDs.
                 ui.scope(|ui| header(ui, &self.file, message, usable.y * 0.2));
+                if !confirm {
+                    step = ui.scope(|ui| self.debug.strip_ui(ui, usable.y * 0.2)).inner;
+                }
 
                 // The footer fits on one row at the supported window sizes.
                 let body_height =
@@ -78,6 +85,9 @@ impl Editor {
                         body_height,
                         egui::RichText::new(question).font(ui_kit::semibold(TEXT_TITLE)),
                     );
+                } else if let Some((text, line)) = self.debug.shows_lua() {
+                    let stop = self.debug.stop.as_ref().map(|stop| stop.id);
+                    debug::lua_ui(ui, &text, line, body_height, stop);
                 } else {
                     match &mut self.draft {
                         Ok(draft) => {
@@ -97,10 +107,12 @@ impl Editor {
                                 script_ui(
                                     ui,
                                     draft,
-                                    first_frame,
+                                    first_frame && !self.debug.from_stop,
                                     &self.inputs,
                                     &self.games,
                                     &self.owners,
+                                    &self.offers,
+                                    &self.debug,
                                 );
                                 reveal_focus(ui, &mut self.body_focus, &mut self.body_clip_size);
                             });
@@ -142,6 +154,9 @@ impl Editor {
         }
         if self.saving {
             return None;
+        }
+        if let Some(action) = step {
+            return Some(Outcome::Debug(action));
         }
         let escape = response.is_top_modal
             && !response.any_popup_open

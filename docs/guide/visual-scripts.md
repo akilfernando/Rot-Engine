@@ -9,8 +9,9 @@ can write it too, and the editor reloads it when it changes.
 
 The sample in
 [`examples/content/visual-script`](../../examples/content/visual-script)
-opens a gate after one second, turns off its lamp and spins a fan. This page
-walks through it.
+opens a gate after one second, turns off its lamp and spins a fan. Its
+`Lantern.vscript` fills a slider, switches a light and calls a function in
+`Lantern Oil.lua`. This page walks through it.
 
 ## Make a Visual Script and attach it
 
@@ -289,6 +290,108 @@ press.
   as a waiting event does; a script can have at most 64 waits running.
 
 Functions belong to one script; another script cannot run them.
+
+## Call a function in a Lua script
+
+**Call Script Function** runs a function that a Lua script on an object
+offers, and can keep what it returns. A Lua script offers functions in its
+`functions` table:
+
+```lua
+return {
+    functions = {
+        take_damage = function(properties, host, amount)
+            properties.health = properties.health - amount
+            return properties.health
+        end,
+    },
+}
+```
+
+1. Choose **Add Action → Call Script Function** and set **Target** to the
+   object: **Self**, an Object variable, or **Other** in trigger and
+   collision events.
+2. Type the **Function**, `take_damage`, or choose it from the **⌄** menu.
+   The menu is there when the object is known: **Self**, or a variable you
+   filled in the scene. A function the script adds while it runs is not in
+   the menu, but its name can be typed.
+3. **Add Argument** passes a value: a number, Boolean, text, vector or
+   Object variable, at most 8. The function gets them after `properties`
+   and `host`.
+4. Choose a variable for **Result** to keep what the function returns, or
+   leave it at **None**.
+
+- On an object with several scripts, the first enabled one that offers the
+  function runs, in the order they have in the **Inspector**.
+- The function runs at once, as its own script. The event goes on when it
+  returns.
+- A call that cannot be made never stops the event. The **Console** shows one
+  warning for that action, such as `On Click › Call Script Function
+  (events[0].actions[0]): no script on "Door" offers a function "open"`, and
+  the next action runs. The same goes for an empty or destroyed target, a
+  disabled script and an error inside the function.
+- A result the variable cannot hold exactly, such as text for a Number,
+  shows a warning and leaves the variable as it was. A vector is a table of
+  three numbers. No result empties an Object variable.
+- The function cannot wait. `host.wait` in it is an error like any other;
+  start a coroutine there with `host.start_coroutine` and the call returns
+  at once.
+- An object destroyed by a call can still be called until the tick ends. From
+  the next tick the call warns.
+
+In the file:
+
+```json
+{ "do": "call_script_function", "target": "door", "function": "take_damage", "args": [10], "result": "health" }
+```
+
+## Stop on an action
+
+A breakpoint stops the game just before an action runs, so you can look at the
+script's variables.
+
+1. Open the Visual Script and click the round mark at the start of an action.
+   The mark fills. Click it again to remove the breakpoint. In the sample, open
+   **Lantern.vscript** and mark **Call Script Function**.
+2. Click **Cancel** to close the editor; marks are kept without **Save**. Press
+   **Play**. When the action is reached the game stops, and the script opens
+   with that action outlined.
+3. Above the lists, **Variables** shows each variable of this object's script
+   and **Event Values** what the event or function was given: **Other**, a
+   function's inputs, **Index**, **Delta Time**.
+4. Go on:
+   - **Step** (**F10**) runs this action and stops at the next one, also in a
+     **Then**, a loop or a function. After a **Wait** the game runs until the
+     wait ends.
+   - **Step Into** (**F11**) also enters a Lua function or another script the
+     action runs.
+   - **Step Out** (**Shift+F11**) finishes a function and stops at the action
+     that ran it.
+   - **Continue** (**F5**) runs to the next breakpoint.
+5. **Show Lua** shows the Lua the action became, at the line the game is
+   stopped on.
+
+- **In Lua.** Step Into on **Call Script Function**, or a breakpoint in the
+  Lua function, shows that file at its line in place of the lists. Click
+  **Show Lua** to see the action that called it. A step there goes line by
+  line; after the function returns it stops at the next action.
+- **On Start.** The actions before its first **Wait** run while Play is being
+  made, before the game can stop. Breakpoints there never stop; hover the mark
+  to see which.
+- **Loops** stop before each run and once more when they end. An **If** that
+  is always true stops at its first action.
+- **Moving actions.** Save keeps each breakpoint on its action when you move
+  it, and drops it with an action you remove. When something else changes the
+  file, such as a code editor or an AI app, its breakpoints are removed and the
+  **Console** says so.
+- **Editing while stopped.** You can edit and save; the running script
+  changes when the game goes on.
+- **Closing.** The editor closes by itself once the game runs on, unless you
+  opened it or changed something. Closing it leaves the game stopped: the
+  **Script Debugger** shows the same stop, lists every breakpoint with a check
+  box to switch it off, and its buttons do the same.
+- Add the first breakpoint before you press **Play**. Without any, Play
+  runs with no debugger at all.
 
 ## The file underneath
 

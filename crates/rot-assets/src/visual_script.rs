@@ -13,12 +13,19 @@ use std::fmt::Write as _;
 #[path = "visual_script_calc.rs"]
 mod calc;
 pub use calc::{sentence, Calc, CalcOp, Shape, MAX_CALC_DEPTH};
+#[path = "visual_script_call.rs"]
+mod call;
+#[path = "visual_script_lines.rs"]
+mod lines;
 #[path = "visual_script_property.rs"]
 mod property;
 pub use crate::runtime_fields::{
     field_components, fields_of, runtime_field, RuntimeField, Setter, ValueKind, WriteLands,
     RUNTIME_FIELDS,
 };
+pub use call::{CALL_RESULTS, MAX_CALL_ARGS};
+pub use lines::{ActionLine, ActionLines};
+use lines::{Marks, Part};
 
 pub const EXTENSION: &str = ".vscript";
 /// A Target spelling that cannot be a declared variable name.
@@ -158,6 +165,10 @@ pub enum FieldKind {
     /// One value per input of the function the node's `function` key
     /// names: `[{ "name", "value" }]`.
     Inputs,
+    /// The name of a function a Lua script on the target offers.
+    ScriptFunction,
+    /// A list of values of any type, at most [`MAX_CALL_ARGS`].
+    Values,
 }
 
 impl FieldKind {
@@ -169,10 +180,13 @@ impl FieldKind {
             Self::Bool => Arg::Value(Expr::Bool(true)),
             Self::Text | Self::Value => Arg::Value(Expr::Text(String::new())),
             Self::Target => Arg::Name("self".into()),
-            Self::Variable(_) | Self::GameVariable | Self::Name | Self::Function => {
-                Arg::Name(String::new())
-            }
+            Self::Variable(_)
+            | Self::GameVariable
+            | Self::Name
+            | Self::Function
+            | Self::ScriptFunction => Arg::Name(String::new()),
             Self::Inputs => Arg::Inputs(Vec::new()),
+            Self::Values => Arg::Values(Vec::new()),
             Self::Component => Arg::Name(DEFAULT_PROPERTY.0.into()),
             Self::Property => Arg::Name(DEFAULT_PROPERTY.1.into()),
             Self::Condition => Arg::Condition(Condition::Compare {
@@ -686,6 +700,7 @@ pub const ACTIONS: &[Spec] = &[
         ],
         example: r#"{ "do": "run_function", "function": "show_presses", "inputs": [{ "name": "count", "value": 3 }] }"#,
     },
+    call::SPEC,
 ];
 
 /// The Calculations section of the reference: one row and example per operation.
@@ -861,6 +876,7 @@ pub fn reference_markdown() -> String {
          The generated Lua starts with a `-- Generated from` comment and marks each action with \
          `-- events[E].actions[N]`, so a Console error line can be traced back to the file.\n",
     );
+    out.push_str(call::REFERENCE);
     out
 }
 
@@ -939,6 +955,30 @@ pub struct Node {
     pub spec: &'static Spec,
     /// One entry per `spec.fields`; `None` when the key is absent.
     pub args: Vec<Option<Arg>>,
+    /// Which node this is while it is edited: kept by a clone and a move,
+    /// never written to the file and never part of a comparison.
+    pub id: NodeId,
+}
+
+/// See [`Node::id`]. Every parsed or added node has its own.
+#[derive(Clone, Copy, Debug)]
+pub struct NodeId(u64);
+
+impl NodeId {
+    fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
+impl PartialEq for NodeId {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 /// The value of one key.
@@ -952,6 +992,8 @@ pub enum Arg {
     Actions(Vec<Node>),
     /// The Inputs key of `run_function`.
     Inputs(Vec<InputValue>),
+    /// The arguments of `call_script_function`.
+    Values(Vec<Expr>),
 }
 
 /// A value: a literal, a variable or something read from the game.
@@ -1078,6 +1120,7 @@ impl Node {
                 .iter()
                 .map(|field| field.required.then(|| field.kind.default_arg()))
                 .collect(),
+            id: NodeId::new(),
         }
     }
 
@@ -1126,12 +1169,14 @@ impl Node {
                     | FieldKind::Component
                     | FieldKind::Property
                     | FieldKind::Name
-                    | FieldKind::Function,
+                    | FieldKind::Function
+                    | FieldKind::ScriptFunction,
                     Some(Arg::Name(_)),
                 )
                 | (FieldKind::Condition, Some(Arg::Condition(_)))
                 | (FieldKind::Actions, Some(Arg::Actions(_)))
-                | (FieldKind::Inputs, Some(Arg::Inputs(_))) => true,
+                | (FieldKind::Inputs, Some(Arg::Inputs(_)))
+                | (FieldKind::Values, Some(Arg::Values(_))) => true,
                 _ => false,
             };
             if !fits {
@@ -1346,7 +1391,11 @@ fn parse_node(path: &str, value: &Value, head: &str, depth: usize) -> Result<Nod
                 .transpose()?,
         );
     }
-    Ok(Node { spec, args })
+    Ok(Node {
+        spec,
+        args,
+        id: NodeId::new(),
+    })
 }
 
 fn parse_arg(
@@ -1368,14 +1417,17 @@ fn parse_arg(
                 .ok_or_else(|| at(path, "expected a variable name in quotes"))?
                 .to_owned(),
         ),
-        FieldKind::Name | FieldKind::Component | FieldKind::Property | FieldKind::Function => {
-            Arg::Name(
-                value
-                    .as_str()
-                    .ok_or_else(|| at(path, "expected a name in quotes"))?
-                    .to_owned(),
-            )
-        }
+        FieldKind::Name
+        | FieldKind::Component
+        | FieldKind::Property
+        | FieldKind::Function
+        | FieldKind::ScriptFunction => Arg::Name(
+            value
+                .as_str()
+                .ok_or_else(|| at(path, "expected a name in quotes"))?
+                .to_owned(),
+        ),
+        FieldKind::Values => Arg::Values(call::parse_values(path, value, depth)?),
         FieldKind::Inputs => Arg::Inputs(
             array(path, value)?
                 .iter()
@@ -1741,6 +1793,7 @@ fn write_node(out: &mut String, node: &Node, level: usize, head: &str) {
                 out.push_str(" }");
             }
             Arg::Actions(actions) => write_nodes(out, actions, level + 1, "do"),
+            Arg::Values(values) => call::write_values(out, values),
             Arg::Inputs(inputs) => {
                 out.push('[');
                 for (index, input) in inputs.iter().enumerate() {
@@ -2027,10 +2080,16 @@ struct Compiler {
     assigns: std::cell::Cell<bool>,
     /// Whether the Lua rounds a whole number with `whole`.
     wholes: std::cell::Cell<bool>,
+    /// Whether the Lua calls a script's function with `call_function`.
+    calls: std::cell::Cell<bool>,
+    /// Whether the Lua keeps a call's result with `call_result`.
+    results: std::cell::Cell<bool>,
     /// The file's functions, for `run_function`.
     functions: Vec<FunctionInfo>,
     /// The inputs of the function being compiled; `None` in an event.
     inputs: Option<Vec<(String, Ty)>>,
+    /// Where each action's Lua is.
+    marks: Marks,
 }
 
 /// What a `run_function` action needs to know about a function.
@@ -2158,6 +2217,11 @@ impl VisualScript {
     /// The Lua for this script, or the first name or type mistake with the
     /// path to it.
     pub fn compile(&self) -> Result<String> {
+        self.compile_with_lines().map(|(text, _)| text)
+    }
+
+    /// The Lua, and which of its lines each action became.
+    pub fn compile_with_lines(&self) -> Result<(String, ActionLines)> {
         let mut compiler = Compiler {
             vars: Vec::new(),
             repeats: std::cell::Cell::new(0),
@@ -2171,8 +2235,11 @@ impl VisualScript {
             properties: std::cell::Cell::new(false),
             assigns: std::cell::Cell::new(false),
             wholes: std::cell::Cell::new(false),
+            calls: std::cell::Cell::new(false),
+            results: std::cell::Cell::new(false),
             functions: Vec::new(),
             inputs: None,
+            marks: Marks::default(),
         };
         let mut properties = String::new();
         let mut state = String::new();
@@ -2244,7 +2311,7 @@ impl VisualScript {
             let waits = waits(actions, &compiler.functions);
             let mut body = String::new();
             let _ = writeln!(body, "        -- {path}: on {on}");
-            let (target, indent, scope) = match on {
+            let (part, indent, scope) = match on {
                 "event" => {
                     let event = name(&format!("{path}.name"), event.name("name"))?;
                     let _ = writeln!(
@@ -2252,7 +2319,7 @@ impl VisualScript {
                         "        host.on({}, function(payload, host)",
                         lua_string(event)
                     );
-                    (&mut listeners, 3, Scope::new(false, 3))
+                    (Part::Listeners, 3, Scope::new(false, 3))
                 }
                 "button_pressed" | "button_released" | "button_triggered" => {
                     // Read from the tick's input in on_update, the same
@@ -2268,7 +2335,7 @@ impl VisualScript {
                         .iter()
                         .position(|(event, _, _)| *event == "update")
                         .expect("update callback");
-                    (&mut bodies[slot], 3, Scope::new(false, 3))
+                    (Part::Callback(slot), 3, Scope::new(false, 3))
                 }
                 "game_variable_changed" => {
                     // Polled in on_update like the button events; the game
@@ -2283,7 +2350,7 @@ impl VisualScript {
                         .iter()
                         .position(|(event, _, _)| *event == "update")
                         .expect("update callback");
-                    (&mut bodies[slot], 3, Scope::new(false, 3))
+                    (Part::Callback(slot), 3, Scope::new(false, 3))
                 }
                 _ => {
                     let slot = CALLBACKS
@@ -2295,9 +2362,9 @@ impl VisualScript {
                         let marker = name(&format!("{path}.name"), event.name("name"))?;
                         let _ =
                             writeln!(body, "        if event_name == {} then", lua_string(marker));
-                        (&mut bodies[slot], 3, Scope::new(other, 3))
+                        (Part::Callback(slot), 3, Scope::new(other, 3))
                     } else {
-                        (&mut bodies[slot], 2, Scope::new(other, 2))
+                        (Part::Callback(slot), 2, Scope::new(other, 2))
                     }
                 }
             };
@@ -2322,6 +2389,11 @@ impl VisualScript {
             if indent == 3 {
                 let _ = writeln!(body, "        end{}", if on == "event" { ")" } else { "" });
             }
+            let target = match part {
+                Part::Callback(slot) => &mut bodies[slot],
+                _ => &mut listeners,
+            };
+            compiler.marks.moved(Part::Event, part, target.len());
             target.push_str(&body);
         }
         let mut out = String::from(HEADER);
@@ -2362,6 +2434,15 @@ impl VisualScript {
         if compiler.wholes.get() {
             out.push_str(property::WHOLE_HELPER);
         }
+        if compiler.calls.get() {
+            out.push_str(call::CALL_HELPER);
+        }
+        if compiler.results.get() {
+            out.push_str(call::RESULT_HELPER);
+        }
+        compiler
+            .marks
+            .moved(Part::Functions, Part::Whole, out.len());
         out.push_str(&functions);
         out.push_str(
             "local function state(properties)\n    if vars == nil then\n        vars = {}\n",
@@ -2375,15 +2456,21 @@ impl VisualScript {
             .position(|(event, _, _)| *event == "start")
             .expect("start callback");
         if !listeners.is_empty() || bodies.iter().all(String::is_empty) {
+            let callback = Part::Callback(start);
+            compiler.marks.moved(callback, callback, listeners.len());
+            compiler.marks.moved(Part::Listeners, callback, 0);
             bodies[start] = listeners + &bodies[start];
         }
-        for ((_, callback, parameters), body) in CALLBACKS.iter().zip(&bodies) {
+        for (slot, ((_, callback, parameters), body)) in CALLBACKS.iter().zip(&bodies).enumerate() {
             if body.is_empty() && !(*callback == "on_start" && bodies.iter().all(String::is_empty))
             {
                 continue;
             }
             let _ = writeln!(out, "    {callback} = function({parameters})");
             out.push_str("        local v = state(properties)\n");
+            compiler
+                .marks
+                .moved(Part::Callback(slot), Part::Whole, out.len());
             out.push_str(body);
             out.push_str("    end,\n");
         }
@@ -2393,7 +2480,8 @@ impl VisualScript {
                 "the generated Lua is over {MAX_LUA_SOURCE_BYTES} bytes (MAX_LUA_SOURCE_BYTES)"
             )));
         }
-        Ok(out)
+        let lines = compiler.marks.lines(&out);
+        Ok((out, lines))
     }
 }
 
@@ -2698,6 +2786,7 @@ impl Compiler {
             out.push_str("    return steps\nend\n");
         }
         self.inputs = None;
+        self.marks.moved(Part::Event, Part::Functions, 0);
         Ok(out)
     }
 
@@ -3100,7 +3189,9 @@ impl Compiler {
         depth: usize,
     ) -> Result<()> {
         let outer = self.scope.replace((scope.other, scope.current));
+        let mark = self.marks.open(path, out.len());
         let result = self.action_body(out, path, node, scope, depth);
+        self.marks.close(mark, out.len());
         self.scope.set(outer);
         result
     }
@@ -3482,6 +3573,9 @@ impl Compiler {
                 let _ = writeln!(out, "{i}end");
             }
             "run_function" => self.run_function(out, path, node, scope, depth)?,
+            "call_script_function" => {
+                self.call_script_function(out, path, node, scope, &handle, depth)?
+            }
             _ => unreachable!("every action in ACTIONS is compiled"),
         }
         Ok(())
@@ -3491,6 +3585,14 @@ impl Compiler {
 #[cfg(test)]
 #[path = "visual_script_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "visual_script_lines_tests.rs"]
+mod lines_tests;
+
+#[cfg(test)]
+#[path = "visual_script_call_tests.rs"]
+mod call_tests;
 
 #[cfg(test)]
 #[path = "visual_script_property_tests.rs"]

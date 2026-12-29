@@ -368,3 +368,6 @@ fn watches_are_added_edited_and_removed_within_the_limit() {
     assert_eq!(reopened.debugger.watches, ["level"]);
     assert_eq!(reopened.debugger.points.len(), 1);
 }
+
+#[path = "component_debugger_action_tests.rs"]
+mod actions;
