@@ -71,6 +71,10 @@ pub struct ComponentPreview {
     post_volumes: Option<Box<PreviewVolumes>>,
     /// Lens Flares that show something; none in a scene without one.
     flares: Option<Box<PreviewFlares>>,
+    /// Light 2Ds that give light; none in a scene without one.
+    lights_2d: Option<Box<PreviewLights2d>>,
+    /// Without a Light 2D, Lit sprites show their own colours.
+    own_sprite_colors: bool,
     /// Cameras whose Post-processing is not Scene, for the camera feeds the
     /// Scene view shows; the Scene view's own camera never takes one.
     camera_looks: Option<Arc<[rot_scene::camera_post::CameraLook]>>,
@@ -109,11 +113,47 @@ struct PreviewFlares {
     owners: Vec<usize>,
 }
 
+#[derive(Clone, Debug, Default)]
+struct PreviewLights2d {
+    lights: Vec<rot_scene::light_2d::DrawLight2d>,
+    /// Where their objects are now.
+    worlds: Vec<DMat4>,
+    /// Sorted owner indices parallel to both.
+    owners: Vec<usize>,
+}
+
 #[derive(Debug)]
 struct PreviewCameras {
     transform: Option<rot_scene::component_scene::TransformCameraPose>,
     active: Option<rot_scene::ActiveCamera>,
     outputs: Option<Arc<[rot_scene::camera_output::CameraOutputView]>>,
+}
+
+impl PreviewLights2d {
+    fn of(
+        scene: &ComponentScene,
+        hierarchy: &rot_scene::component_scene::ObjectHierarchy,
+        hidden: &BTreeSet<String>,
+        world: &[DMat4],
+        layers: &rot_scene::sorting_layers::SortingLayers,
+    ) -> Option<Box<Self>> {
+        use rot_scene::light_2d::DrawLight2d;
+        let mut preview = Self::default();
+        for (owner, object) in scene.objects.iter().enumerate() {
+            if !hierarchy.effectively_enabled[owner] || hidden.contains(&object.id) {
+                continue;
+            }
+            for slot in 0..object.components.len() {
+                let light = DrawLight2d::resolve(object, slot, world[owner], layers, None);
+                if let Some(light) = light {
+                    preview.lights.push(light);
+                    preview.worlds.push(world[owner]);
+                    preview.owners.push(owner);
+                }
+            }
+        }
+        (!preview.lights.is_empty()).then(|| Box::new(preview))
+    }
 }
 
 impl PreviewFlares {
@@ -373,8 +413,17 @@ impl ComponentPreview {
             || !self.light_probe_volume_owners.is_empty()
             || self.post_volumes.is_some()
             || self.flares.is_some()
+            || self.lights_2d.is_some()
             || self.path_meshes.is_some()
             || self.ui_world.is_some()
+    }
+
+    /// Show Lit sprites in their own colours while the scene has no Light 2D
+    /// that gives light, as Prefab Mode does: the scene a prefab is placed
+    /// in lights it.
+    pub fn with_own_sprite_colors(mut self) -> Self {
+        self.own_sprite_colors = true;
+        self
     }
 
     /// Canvases in the world, where their objects are now.
@@ -482,6 +531,14 @@ impl ComponentPreview {
             {
                 place(&mut preview.worlds[slot]);
                 preview.flares[slot].move_to(preview.worlds[slot]);
+            }
+        }
+        if let Some(preview) = self.lights_2d.as_deref_mut() {
+            for (slot, _) in
+                (preview.owners.iter().enumerate()).filter(|(_, &index)| index == owner)
+            {
+                place(&mut preview.worlds[slot]);
+                preview.lights[slot].move_to(preview.worlds[slot]);
             }
         }
         let Some(volumes) = self.post_volumes.as_deref_mut() else {
@@ -638,6 +695,11 @@ impl ComponentPreview {
                 .as_deref()
                 .map_or(&[], |volumes| volumes.frames.as_slice()),
             flares: (self.flares.as_deref()).map_or(&[], |preview| preview.flares.as_slice()),
+            lights_2d: match self.lights_2d.as_deref() {
+                Some(preview) => Some(&preview.lights),
+                None if self.own_sprite_colors => None,
+                None => Some(&[]),
+            },
             camera_looks: self.camera_looks.as_deref().unwrap_or_default(),
             camera_post: None,
             camera_key: 0,
@@ -1462,6 +1524,7 @@ pub fn project_editor_keeping_lights(
                 }
                 Component::Camera { .. }
                 | Component::LensFlare(_)
+                | Component::Light2d(_)
                 | Component::Collider { .. }
                 | Component::RigidBody { .. }
                 | Component::Joint { .. }
@@ -1524,6 +1587,7 @@ pub fn project_editor_keeping_lights(
     }
     scene.lighting.validate_clustered()?;
     let flares = PreviewFlares::of(component_scene, &hierarchy, hidden, &world, &scene.lighting);
+    let lights_2d = PreviewLights2d::of(component_scene, &hierarchy, hidden, &world, layers);
     let skin = if skin_bindings.is_empty() {
         None
     } else {
@@ -1596,6 +1660,8 @@ pub fn project_editor_keeping_lights(
                 })
             }),
             flares,
+            lights_2d,
+            own_sprite_colors: false,
             camera_looks: rot_scene::camera_post::camera_looks(component_scene),
             camera_culling: rot_scene::camera_culling::camera_culling(component_scene),
             object_layers: None,
@@ -2101,6 +2167,7 @@ mod tests {
             post_process: None,
             post_volumes: &[],
             flares: &[],
+            lights_2d: None,
             camera_looks: &[],
             camera_post: None,
             camera_key: 0,

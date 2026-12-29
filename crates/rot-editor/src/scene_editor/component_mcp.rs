@@ -3366,6 +3366,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Water(_) => "water",
         Component::Decal(_) => "decal",
         Component::LensFlare(_) => "lens_flare",
+        Component::Light2d(_) => "light_2d",
         Component::LineRenderer(_) => "line_renderer",
         Component::TrailRenderer(_) => "trail_renderer",
         Component::TwoBoneIk(_) => "two_bone_ik",

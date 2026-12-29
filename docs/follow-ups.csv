@@ -1328,3 +1328,7 @@ Post-processing,flaw,"A flare fades by the share of a disc that shows, facing th
 Post-processing,flaw,"A flare begins to fade at 85% of the way to the edge of the view, so a source that leaves the picture takes its flare with it; Unity can keep an off-screen flare",P5B-284,small,open
 Post-processing,not verified,Lens Flare cost was timed in a debug build on one integrated GPU with other builds running; no discrete GPU was timed,P5B-284,hardware,open
 Post-processing,not verified,"Lens Flares judged by eye in a running game, and their Inspector rows used by a person: presets, elements, the fade behind a wall",P5B-284,user,open
+2D,left out,"Light 2D casts no shadows: Tilemap and box collider edges would have to be gathered each tick and masked for each Point light",P5B-287,package,open
+2D,left out,"Lit sprites have no normal maps, so a Light 2D has no direction; blend styles, freeform shapes and light textures are not there either",P5B-287,package,open
+2D,flaw,"Past 64 Point Light 2Ds in a view, or 8 sets of them, lights are dropped or merged and nothing on screen says so",P5B-287,small,open
+2D,not verified,"Light 2D with Pixel Size was reasoned about, not probed: the light texture takes the size of the scaled view",P5B-287,small,open

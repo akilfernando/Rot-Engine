@@ -96,6 +96,7 @@ mod tests {
             Action::CreateSprite,
             Action::CreatePhysicsSprite,
             Action::CreateTilemap,
+            Action::CreateLight2d,
             Action::GameCamera,
         ] {
             let revision = editor.session.revision();

@@ -55,6 +55,7 @@ removable! {
     ColliderHandle => "Collider",
     DecalHandle => "Decal",
     lens_flare::LensFlareHandle => "LensFlare",
+    light_2d::Light2dHandle => "Light2D",
 }
 
 /// `Object:component("Collider")`: only there to be removed.
@@ -87,7 +88,9 @@ impl UserData for DecalHandle {
 pub(crate) fn lua_name(kind: &str) -> String {
     kind.split('_')
         .flat_map(|word| {
-            let (first, rest) = word.split_at(1);
+            // `light_2d` is Light2D.
+            let capitals = word.starts_with(|first: char| first.is_ascii_digit());
+            let (first, rest) = word.split_at(if capitals { word.len() } else { 1 });
             [first.to_ascii_uppercase(), rest.to_owned()]
         })
         .collect()
@@ -378,6 +381,7 @@ fn component_kind(component: &Component) -> Option<&'static str> {
         Component::Decal(_) => "decal",
         Component::ForceVolume(_) => "force_volume",
         Component::LensFlare(_) => "lens_flare",
+        Component::Light2d(_) => "light_2d",
         Component::Light { .. } => "light",
         Component::LineRenderer(_) => "line_renderer",
         Component::LookAt(_) => "look_at",
@@ -412,6 +416,7 @@ fn handle(
         Component::Decal(_) => handle!(DecalHandle),
         Component::ForceVolume(_) => handle!(force_volume::ForceVolumeHandle),
         Component::LensFlare(_) => handle!(lens_flare::LensFlareHandle),
+        Component::Light2d(_) => handle!(light_2d::Light2dHandle),
         Component::Light { .. } => handle!(LightHandle),
         Component::LineRenderer(_) => handle!(ribbons::LineHandle),
         Component::LookAt(_) => handle!(look_at::LookAtHandle),

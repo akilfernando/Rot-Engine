@@ -16,6 +16,7 @@ pub const RUNTIME_COMPONENTS: &[&str] = &[
     "force_volume",
     "lens_flare",
     "light",
+    "light_2d",
     "line_renderer",
     "look_at",
     "mesh_renderer",
@@ -81,6 +82,7 @@ impl Keep {
             | Component::Water(_)
             | Component::Decal(_)
             | Component::LensFlare(_)
+            | Component::Light2d(_)
             | Component::LineRenderer(_)
             | Component::TrailRenderer(_)
             | Component::NavAgent(_)

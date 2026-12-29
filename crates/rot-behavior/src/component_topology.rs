@@ -392,6 +392,7 @@ impl ObjectSession {
                     | Component::Path(_)
                     | Component::PathMesh(_)
                     | Component::LensFlare(_)
+                    | Component::Light2d(_)
                     | Component::Decal(_) => continue,
                 };
                 return Err(format!(
@@ -839,6 +840,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::TargetGroup(_)
                 | Component::Decal(_)
                 | Component::LensFlare(_)
+                | Component::Light2d(_)
                 | Component::CharacterController { .. } => {}
             }
             true

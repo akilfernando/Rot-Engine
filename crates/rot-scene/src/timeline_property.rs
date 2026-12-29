@@ -322,6 +322,7 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::Water(_) => "water",
         Component::Decal(_) => "decal",
         Component::LensFlare(_) => "lens_flare",
+        Component::Light2d(_) => "light_2d",
         Component::LineRenderer(_) => "line_renderer",
         Component::TrailRenderer(_) => "trail_renderer",
         Component::ReflectionProbe(_) => "reflection_probe",
@@ -809,6 +810,7 @@ pub fn drawn(lands: WriteLands) -> bool {
         lands,
         WriteLands::LightOverride
             | WriteLands::FlareOverride
+            | WriteLands::Light2dOverride
             | WriteLands::MeshOverride
             | WriteLands::CameraFov
             | WriteLands::CameraLens
@@ -821,6 +823,7 @@ pub fn drawn(lands: WriteLands) -> bool {
 pub struct DrawnWrites<'a> {
     pub lights: &'a mut BTreeMap<String, crate::LightRuntimeOverride>,
     pub flares: &'a mut BTreeMap<String, crate::lens_flare::FlareRuntimeOverride>,
+    pub lights_2d: &'a mut BTreeMap<String, crate::light_2d::Light2dRuntimeOverride>,
     pub meshes: &'a mut BTreeMap<String, crate::MeshRuntimeOverride>,
     pub fovs: &'a mut BTreeMap<String, f32>,
     pub lenses: &'a mut BTreeMap<String, crate::CameraLensOverride>,
@@ -868,6 +871,18 @@ impl DrawnWrites<'_> {
                 match (field, value) {
                     ("intensity", TimelineValue::Number(value)) => flare.intensity = Some(*value),
                     ("enabled", TimelineValue::Toggle(on)) => flare.enabled = Some(*on),
+                    _ => {}
+                }
+            }
+            (WriteLands::Light2dOverride, field, value) => {
+                let light = self.lights_2d.entry(id()).or_default();
+                match (field, value) {
+                    ("intensity", TimelineValue::Number(value)) => light.intensity = Some(*value),
+                    ("outer_radius", TimelineValue::Number(value)) => {
+                        light.outer_radius = Some(*value);
+                    }
+                    ("color", TimelineValue::Rgb(value)) => light.color = Some(*value),
+                    ("enabled", TimelineValue::Toggle(on)) => light.enabled = Some(*on),
                     _ => {}
                 }
             }
@@ -955,6 +970,7 @@ pub fn preview_overrides(
     let mut drawn = DrawnWrites {
         lights: &mut overrides.lights,
         flares: &mut overrides.flares,
+        lights_2d: &mut overrides.lights_2d,
         meshes: &mut overrides.meshes,
         fovs: &mut overrides.camera_fovs,
         lenses: &mut overrides.camera_lenses,

@@ -1501,6 +1501,7 @@ pub(in crate::scene_editor) fn sprite_fields(
             component_field::note(ui, label);
         }
     }
+    super::component_light_2d::lit_field(ui, &mut value.lit);
     super::component_sprite::frame_fields(ui, value, assets);
     sprite_sheet_fields(ui, value, layers);
     super::component_sprite::clip_fields(ui, value);

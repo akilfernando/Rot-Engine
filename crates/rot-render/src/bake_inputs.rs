@@ -229,7 +229,7 @@ pub fn collect<'a>(
                             / std::f32::consts::PI,
                     }
                 }
-                MaterialResponse::Unlit => Response::Unlit,
+                MaterialResponse::Unlit | MaterialResponse::Lit2d => Response::Unlit,
                 MaterialResponse::LegacyDiffuse => Response::Lit { diffuse: 1.0 },
             };
         }

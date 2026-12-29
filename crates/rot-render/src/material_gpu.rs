@@ -38,6 +38,8 @@ pub(super) struct BindingKey<Id = String> {
     /// zero for 1; all zero by default. A new value is a new binding, never
     /// a new pipeline.
     pub parameters: [u32; PARAMETER_WORDS],
+    /// A Lit sprite or tilemap: `lights_2d` draws it.
+    pub lit_2d: bool,
 }
 
 impl BindingKey<&str> {
@@ -63,6 +65,7 @@ impl BindingKey<&str> {
             sampling: self.sampling,
             surface: self.surface.map(str::to_owned),
             parameters: self.parameters,
+            lit_2d: self.lit_2d,
         }
     }
 }
@@ -91,6 +94,7 @@ impl BindingKey {
             sampling: self.sampling,
             surface: self.surface.as_deref(),
             parameters: self.parameters,
+            lit_2d: self.lit_2d,
         }
     }
 }

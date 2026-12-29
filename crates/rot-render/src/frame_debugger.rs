@@ -21,6 +21,7 @@ pub enum Pass {
     ShadowCascade(usize),
     LocalShadows,
     Cluster,
+    Lights2d,
     Color,
     Selection,
     Velocity,

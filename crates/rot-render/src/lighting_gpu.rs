@@ -78,6 +78,9 @@ pub(super) struct PackedLighting {
     pub local_lights: Vec<LocalLightGpu>,
     pub local_shadow_casters: Vec<LocalShadowCaster>,
     pub shapes: light_shapes::Shapes,
+    /// The Light 2Ds of the view, once its draws are known; none while it
+    /// draws no Lit sprite.
+    pub lights_2d: Option<std::sync::Arc<crate::lights_2d::ViewLights2d>>,
 }
 
 fn pack_spot_cone(rotation: [f32; 3], inner_degrees: f32, outer_degrees: f32) -> (Vec3, f32, f32) {
@@ -281,6 +284,7 @@ impl PackedLighting {
             local_lights: Vec::new(),
             local_shadow_casters: Vec::new(),
             shapes: Default::default(),
+            lights_2d: None,
         }
     }
 
@@ -291,6 +295,7 @@ impl PackedLighting {
             local_lights: Vec::new(),
             local_shadow_casters: Vec::new(),
             shapes: Default::default(),
+            lights_2d: None,
         }
     }
 
@@ -342,6 +347,7 @@ impl PackedLighting {
             local_lights,
             local_shadow_casters: Vec::new(),
             shapes: Default::default(),
+            lights_2d: None,
         }
     }
 
@@ -450,6 +456,7 @@ impl PackedLighting {
             local_lights,
             local_shadow_casters,
             shapes,
+            lights_2d: None,
         })
     }
 

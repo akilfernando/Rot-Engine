@@ -147,7 +147,7 @@ fn response(material: Floor, n: DVec3, view: DVec3, light: DVec3) -> DVec3 {
     let (roughness, metallic) = match material {
         (MaterialResponse::LegacyDiffuse, _) => return albedo * n.dot(light).max(0.0),
         (MaterialResponse::Dielectric { roughness }, metallic) => (roughness, f64::from(metallic)),
-        (MaterialResponse::Unlit, _) => unreachable!(),
+        (MaterialResponse::Unlit | MaterialResponse::Lit2d, _) => unreachable!(),
     };
     let (nl, nv) = (n.dot(light), n.dot(view));
     if nl <= 0.0 || nv <= 0.0 {

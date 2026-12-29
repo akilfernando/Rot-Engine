@@ -28,6 +28,7 @@ pub(super) struct SpriteFields {
     pub(super) color: Field<[f32; 4]>,
     pub(super) flip_x: Field<bool>,
     pub(super) flip_y: Field<bool>,
+    pub(super) lit: Field<bool>,
     pub(super) layer: Field<u32>,
     pub(super) order: Number,
 }
@@ -39,6 +40,7 @@ impl SpriteFields {
             color: Field::new(sprite.color),
             flip_x: Field::new(sprite.flip_x),
             flip_y: Field::new(sprite.flip_y),
+            lit: Field::new(sprite.lit),
             layer: Field::new(sprite.sorting_layer),
             order: Number::new_whole(sprite.sorting_order, SpriteRenderer::SORTING_ORDER),
         }
@@ -49,6 +51,7 @@ impl SpriteFields {
         self.color.observe(&sprite.color);
         self.flip_x.observe(&sprite.flip_x);
         self.flip_y.observe(&sprite.flip_y);
+        self.lit.observe(&sprite.lit);
         self.layer.observe(&sprite.sorting_layer);
         self.order.observe_f64(f64::from(sprite.sorting_order));
     }
@@ -58,6 +61,7 @@ impl SpriteFields {
             || self.color.edit.is_some()
             || self.flip_x.edit.is_some()
             || self.flip_y.edit.is_some()
+            || self.lit.edit.is_some()
             || self.layer.edit.is_some()
             || self.order.dirty()
     }
@@ -77,6 +81,7 @@ impl SpriteFields {
             .tick(ui, Text::SpriteFlipX, Text::SpriteFlipXHint);
         self.flip_y
             .tick(ui, Text::SpriteFlipY, Text::SpriteFlipYHint);
+        self.lit.tick(ui, Text::SpriteLit, Text::SpriteLitHint);
         self.layer.combo_hint(
             ui,
             Text::SortingLayer,
@@ -102,6 +107,7 @@ impl SpriteFields {
         self.color.write(&mut sprite.color);
         self.flip_x.write(&mut sprite.flip_x);
         self.flip_y.write(&mut sprite.flip_y);
+        self.lit.write(&mut sprite.lit);
         self.layer.write(&mut sprite.sorting_layer);
         sprite.sorting_order = self
             .order

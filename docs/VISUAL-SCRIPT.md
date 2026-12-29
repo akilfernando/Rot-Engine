@@ -103,6 +103,10 @@ A value can be `{ "component": type, "field": name, "target": ... }`: a property
 | `light` (Light) | `kind.shape.radius` (Radius) | number | 0.01..500 | `Light.radius`, `:set_radius(value)` |
 | `lens_flare` (Lens Flare) | `enabled` (Enabled) | Boolean | — | `LensFlare.enabled`, `:set_enabled(value)` |
 | `lens_flare` (Lens Flare) | `intensity` (Intensity) | number | 0..100 | `LensFlare.intensity`, `:set_intensity(value)` |
+| `light_2d` (Light 2D) | `color` (Color) | [r, g, b] vector | 0..1 | `Light2D.color`, `:set_color(value)` |
+| `light_2d` (Light 2D) | `enabled` (Enabled) | Boolean | — | `Light2D.enabled`, `:set_enabled(value)` |
+| `light_2d` (Light 2D) | `intensity` (Intensity) | number | 0..100 | `Light2D.intensity`, `:set_intensity(value)` |
+| `light_2d` (Light 2D) | `outer_radius` (Outer Radius) | number | 0.01..10000 | `Light2D.outer_radius`, `:set_outer_radius(value)` |
 | `mesh_renderer` (Mesh Renderer) | `enabled` (Enabled) | Boolean | — | `MeshRenderer.enabled`, `:set_enabled(value)` |
 | `mesh_renderer` (Mesh Renderer) | `tint` (Tint) | [r, g, b] vector | 0..1 | `MeshRenderer.tint`, `:set_tint(value)` |
 | `audio_source` (Audio Source) | `doppler` (Doppler) | number | 0..5 | `AudioSource.doppler`, `:set_doppler(value)` |

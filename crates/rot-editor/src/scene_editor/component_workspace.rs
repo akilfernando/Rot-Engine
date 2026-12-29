@@ -59,6 +59,8 @@ pub(super) mod component_foliage_settings;
 pub(super) mod component_game_ui;
 #[path = "component_lens_flare.rs"]
 pub(super) mod component_lens_flare;
+#[path = "component_light_2d.rs"]
+pub(super) mod component_light_2d;
 #[path = "component_light_cookie.rs"]
 pub(super) mod component_light_cookie;
 #[path = "component_navigation.rs"]
@@ -425,6 +427,9 @@ mod component_inspector_lock_tests;
 #[cfg(test)]
 #[path = "component_lens_flare_tests.rs"]
 mod component_lens_flare_tests;
+#[cfg(test)]
+#[path = "component_light_2d_tests.rs"]
+mod component_light_2d_tests;
 #[cfg(test)]
 #[path = "component_live_sprite_tests.rs"]
 mod component_live_sprite_tests;
@@ -4236,6 +4241,7 @@ impl ComponentWorkspace {
                 Action::CreatePhysicsSprite,
                 Action::Create2dCamera,
                 Action::CreateTilemap,
+                Action::CreateLight2d,
             ] {
                 self.menu_action(ui, action);
             }
@@ -4910,6 +4916,7 @@ impl ComponentWorkspace {
             | Action::CreatePhysicsSprite
             | Action::Create2dCamera
             | Action::CreateTilemap
+            | Action::CreateLight2d
             | Action::CreateLight
             | Action::CreateDirectionalLight
             | Action::CreateSpotLight
@@ -6804,6 +6811,7 @@ impl ComponentWorkspace {
                             | Action::CreatePhysicsSprite
                             | Action::Create2dCamera
                             | Action::CreateTilemap
+                            | Action::CreateLight2d
                             | Action::CreateLight
                             | Action::CreateDirectionalLight
                             | Action::CreateSpotLight

@@ -4,6 +4,7 @@ use mlua::{HookTriggers, VmState};
 
 use super::component_edits::{ColliderHandle, DecalHandle};
 use super::lens_flare::LensFlareHandle;
+use super::light_2d::Light2dHandle;
 use super::*;
 
 const REFERENCE: &str = include_str!("../../../docs/LUA-API.md");
@@ -179,6 +180,7 @@ fn each_handle(
     check_removable!(ColliderHandle, "Collider");
     check_removable!(DecalHandle, "Decal");
     check_removable!(LensFlareHandle, "LensFlare");
+    check_removable!(Light2dHandle, "Light2D");
     check_handle!(CameraHandle, "Camera");
     check_removable!(RigidBodyHandle, "RigidBody");
     check_handle!(CharacterControllerHandle, "CharacterController");

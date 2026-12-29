@@ -2682,6 +2682,15 @@ impl ComponentWorkspace {
                                     references: &references,
                                     actions: &self.input_action_map,
                                     scene_objects: &self.session.scene().objects,
+                                    lighting_objects: self.prefab_stage.is_none().then(|| {
+                                        self.open_scenes
+                                            .view
+                                            .as_ref()
+                                            .map_or(&self.session.scene().objects, |view| {
+                                                &view.objects
+                                            })
+                                            .as_slice()
+                                    }),
                                     driven_by_layout,
                                     asset_browser: &self.asset_browser,
                                     allow_new_material: allow_new,

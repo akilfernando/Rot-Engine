@@ -386,6 +386,7 @@ pub(super) fn scene_packet(
         baked_starts,
         velocity,
         shapes,
+        lights_2d,
         ..
     } = build_draw_groups::<false>(
         &DrawScene {
@@ -408,6 +409,7 @@ pub(super) fn scene_packet(
         group.qualify_assets();
     }
     material_shader::set_view_values(&mut lighting, &groups, navigation, &draw);
+    lighting.lights_2d = lights_2d.map(Arc::new);
     SceneCallback {
         motion: draw.motion_frame(navigation),
         flares: crate::flares::ViewFlares::new(

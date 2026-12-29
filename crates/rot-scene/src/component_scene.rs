@@ -924,6 +924,7 @@ impl ComponentScene {
             crate::water::validate_water(&object.id, &object.components)?;
             crate::decal::validate_decal(&object.id, &object.components)?;
             crate::lens_flare::validate_owner(object)?;
+            crate::light_2d::validate_owner(object)?;
             crate::two_bone_ik::validate_two_bone_ik(
                 owner,
                 &self.objects,
@@ -1007,6 +1008,7 @@ impl ComponentScene {
                     | Component::Water(_)
                     | Component::Decal(_)
                     | Component::LensFlare(_)
+                    | Component::Light2d(_)
                     | Component::TwoBoneIk(_)
                     | Component::LookAt(_)
                     | Component::Vehicle(_)
@@ -2837,6 +2839,8 @@ pub enum Component {
     Water(crate::water::Water),
     Decal(crate::decal::Decal),
     LensFlare(crate::lens_flare::LensFlare),
+    #[serde(rename = "light_2d")]
+    Light2d(crate::light_2d::Light2d),
     LineRenderer(crate::ribbon::LineRenderer),
     TrailRenderer(crate::ribbon::TrailRenderer),
     ReflectionProbe(crate::ReflectionProbe),
