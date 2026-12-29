@@ -6,7 +6,7 @@
 use super::parked_document::ParkedDocument;
 use super::*;
 use crate::workspace::MAX_OPEN_SCENES;
-use rot_scene::component_scene::{ComponentScene, SceneBeside};
+use rot_scene::component_scene::{scene_part_document, ComponentScene, SceneBeside};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
@@ -32,6 +32,8 @@ struct Drawn {
     rows: Vec<(usize, usize)>,
     /// The rows of `rows` under no closed row.
     visible: Vec<usize>,
+    /// Why Play cannot load the scene beside another.
+    refusal: Option<String>,
 }
 
 pub(super) struct OpenScene {
@@ -175,15 +177,18 @@ impl OpenScene {
             beside,
             rows,
             visible,
+            refusal: scene_part_document(self.file(), scene.clone())
+                .err()
+                .map(super::open_scenes_move::plain),
         });
     }
 
     /// The objects listed under the heading: index and depth.
     pub(super) fn listed(&mut self, by_name: bool) -> usize {
+        self.prepare(by_name);
         if !self.expanded {
             return 0;
         }
-        self.prepare(by_name);
         self.drawn.as_ref().map_or(0, |drawn| drawn.visible.len())
     }
 
@@ -197,6 +202,11 @@ impl OpenScene {
             .get(at + 1)
             .is_some_and(|&(_, next)| next > depth);
         Some((index, depth, parent))
+    }
+
+    /// Why Play cannot start with this scene open, when it cannot.
+    pub(super) fn refusal(&self) -> Option<&str> {
+        self.drawn.as_ref()?.refusal.as_deref()
     }
 
     pub(super) fn toggle(&mut self, id: &str) {
@@ -286,6 +296,26 @@ pub(super) struct OpenScenes {
 impl OpenScenes {
     pub(super) fn is_empty(&self) -> bool {
         self.others.is_empty()
+    }
+
+    /// What Play loads beside the active scene: each as it is shown.
+    pub(super) fn play_parts(&self) -> Vec<crate::behavior_ui::OpenPart> {
+        self.others
+            .iter()
+            .map(|scene| crate::behavior_ui::OpenPart {
+                file: scene.file().to_owned(),
+                version: (scene.number, scene.document.session.revision()),
+                scene: scene.document.session.shared_scene(),
+            })
+            .collect()
+    }
+
+    /// The other scenes for an AI app, which works with the active one.
+    pub(super) fn status(&self) -> serde_json::Value {
+        self.others
+            .iter()
+            .map(|scene| serde_json::json!({"file": scene.file(), "dirty": scene.is_dirty()}))
+            .collect()
     }
 
     pub(super) fn position(&self, number: u64) -> Option<usize> {

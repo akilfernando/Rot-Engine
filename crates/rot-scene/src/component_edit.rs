@@ -223,6 +223,7 @@ fn check_scene(objects: Vec<ObjectNode>) -> ComponentScene {
         objects,
         prefabs: BTreeMap::new(),
         runtime_prefabs: BTreeMap::new(),
+        open_parts: Vec::new(),
         materials: BTreeMap::new(),
         display: Default::default(),
         background: None,

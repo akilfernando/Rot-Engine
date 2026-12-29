@@ -1,5 +1,7 @@
 # Architecture and project decisions
 
+- [Several scenes open together](2026-12-29-several-scenes-open.md) records how P5B-290 keeps one active scene, moves objects between scenes and plays them together.
+
 - [Network relevance and the fast path](2026-12-29-network-relevance-and-fast-path.md) records how P5B-289 hides far objects and uses UDP beside TCP, and why.
 
 - [Session access and Lua publication](2026-12-14-agent-consent.md) records the optional docked grant and global Lua review preference.

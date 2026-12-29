@@ -69,6 +69,10 @@ pub struct ComponentScene {
     /// Prefab hierarchies baked by the project snapshot for runtime spawning.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub runtime_prefabs: BTreeMap<String, RuntimePrefab>,
+    /// The scenes the editor's Play starts beside this one, by their
+    /// `runtime_prefabs` keys. Never in a file.
+    #[serde(skip)]
+    pub open_parts: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub materials: BTreeMap<String, OpaqueMaterial>,
     #[serde(default, skip_serializing_if = "DisplayProfile::is_legacy")]
@@ -1733,6 +1737,7 @@ impl ComponentScene {
             objects,
             prefabs: BTreeMap::new(),
             runtime_prefabs: BTreeMap::new(),
+            open_parts: Vec::new(),
             materials: scene.materials.clone(),
             display: scene.display,
             background: None,
@@ -5175,6 +5180,7 @@ mod tests {
             objects: vec![cube, object("root".into(), None, true)],
             prefabs: BTreeMap::new(),
             runtime_prefabs: BTreeMap::new(),
+            open_parts: Vec::new(),
             materials: BTreeMap::new(),
             display: DisplayProfile::default(),
             background: None,
@@ -5254,6 +5260,7 @@ mod tests {
             objects,
             prefabs: BTreeMap::new(),
             runtime_prefabs: BTreeMap::new(),
+            open_parts: Vec::new(),
             materials: BTreeMap::new(),
             display: DisplayProfile::default(),
             background: None,

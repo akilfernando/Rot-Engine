@@ -1877,7 +1877,9 @@ impl Modules {
         coroutines: Rc<RefCell<CoroutineScheduler>>,
         calls: Rc<ScriptCalls>,
     ) -> Option<Rc<RefCell<Self>>> {
-        instances.iter().any(Option::is_some).then(|| {
+        // The scripts of scenes open beside this one come in at the start.
+        let opens_parts = !lookup.scene.open_parts.is_empty();
+        (opens_parts || instances.iter().any(Option::is_some)).then(|| {
             let batch = BatchState::try_build(engine, &instances, slots)
                 .ok()
                 .flatten();

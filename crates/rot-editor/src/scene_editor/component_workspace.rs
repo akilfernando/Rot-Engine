@@ -432,6 +432,9 @@ mod nav_area_mcp_tests;
 #[path = "nav_obstacle_mcp_tests.rs"]
 mod nav_obstacle_mcp_tests;
 #[cfg(test)]
+#[path = "open_scenes_play_tests.rs"]
+mod open_scenes_play_tests;
+#[cfg(test)]
 #[path = "particle_preview_tests.rs"]
 mod particle_preview_tests;
 #[cfg(test)]

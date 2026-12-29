@@ -153,6 +153,11 @@ impl ComponentWorkspace {
             }
             OnDisk::Missing => Some(Text::OpenScenesMissing.plain().to_owned()),
         };
+        let problem = match (problem, scene.refusal()) {
+            (Some(problem), _) => Some(problem),
+            (None, Some(why)) => Some(format!("{}\n{why}", Text::OpenScenesNoPlay.plain())),
+            (None, None) => None,
+        };
         let mut clicked = None;
         ui.push_id(("open_scene", index), |ui| {
             let row = ui.horizontal(|ui| {

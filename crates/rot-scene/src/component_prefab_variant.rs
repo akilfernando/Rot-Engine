@@ -76,6 +76,7 @@ fn empty_prefab(id: &str) -> ComponentScene {
         objects: Vec::new(),
         prefabs: BTreeMap::new(),
         runtime_prefabs: BTreeMap::new(),
+        open_parts: Vec::new(),
         materials: BTreeMap::new(),
         display: Default::default(),
         background: None,

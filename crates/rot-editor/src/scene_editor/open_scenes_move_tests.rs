@@ -199,7 +199,7 @@ fn references_that_would_cross_are_shown_before_anything_moves() {
     );
     assert_eq!(
         moving.effect,
-        "2 objects move from town.scene.json to park.scene.json."
+        "Objects to move from town.scene.json to park.scene.json: 2."
     );
     assert_eq!(editor.session.scene(), &before);
     editor

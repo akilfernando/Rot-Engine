@@ -44,6 +44,13 @@ The editor's Play and the shipped player run the same runtime.
   session while the draft uses the normal editing tools. Publishing commits the
   asset and its linked instances together. `component_build/placed_prefabs.rs`
   pins current assets and resolves them in transient copies of saved scenes.
+- **Several scenes open:** `ComponentWorkspace::session` is always the active
+  scene. `scene_editor/open_scenes.rs` holds the others as parked documents,
+  the same type Prefab Mode parks (`parked_document.rs`), and
+  `open_scenes_switch.rs` swaps one in. Object IDs may repeat between files,
+  so what another scene draws has IDs of its own. `component_scene_move.rs`
+  in `rot-scene` moves objects as one Undo step in both sessions. Play bakes
+  the others as additive parts (`ComponentScene::open_parts`).
 - **Changing and applying prefabs:** `component_prefab_swap.rs` plans Change
   Prefab and `component_prefab_apply.rs` applies a value to a chosen prefab.
   Children an instance added or removed are listed on its link

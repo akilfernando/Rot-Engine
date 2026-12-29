@@ -9,7 +9,7 @@ use rot_scene::component_scene::{
 use rot_scene::{BehaviorBinding, BindingTarget, PropertyValue, Scene, Session, Transform};
 use std::sync::atomic::AtomicBool;
 
-fn object(id: &str, name: &str, components: Vec<ComponentInstance>) -> ObjectNode {
+pub(super) fn object(id: &str, name: &str, components: Vec<ComponentInstance>) -> ObjectNode {
     ObjectNode {
         tags: Vec::new(),
         layer: 0,
@@ -23,7 +23,7 @@ fn object(id: &str, name: &str, components: Vec<ComponentInstance>) -> ObjectNod
     }
 }
 
-fn script(
+pub(super) fn script(
     owner: &str,
     source: &str,
     properties: BTreeMap<String, PropertyValue>,
@@ -46,7 +46,7 @@ fn script(
     }
 }
 
-fn empty(id: &str) -> ComponentScene {
+pub(super) fn empty(id: &str) -> ComponentScene {
     ComponentScene::from_legacy(&Session::new(Scene::empty(id)).unwrap()).unwrap()
 }
 
@@ -77,7 +77,7 @@ const ROOM: &str = r#"return {
 /// A project with a hub scene whose Script loads `room.scene.json`; the
 /// room's own Script spawns a coin prefab, and its floor uses a mesh and a
 /// texture the hub does not use. Returns the open hub session and store.
-fn project(root: &Path) -> (ComponentSession, AssetStore) {
+pub(super) fn project(root: &Path) -> (ComponentSession, AssetStore) {
     let assets = root.join("Assets");
     fs::create_dir_all(&assets).unwrap();
     for (file, id, body) in [

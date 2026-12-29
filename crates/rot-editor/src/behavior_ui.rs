@@ -4,12 +4,14 @@ mod clip_cache;
 mod command_catalog;
 mod hud_activation;
 mod input_recording;
+mod open_parts;
 mod play_start;
 use crate::strings::Text;
 #[cfg(test)]
 use command_catalog::{command_claim, command_clicked, command_field_focus, command_key};
 pub(crate) use input_recording::RecordingArm;
 use input_recording::{InputRecording, RecordingSettings};
+pub(crate) use open_parts::OpenPart;
 pub(crate) use play_start::PlayStart;
 mod runtime_commands;
 mod runtime_debug;
@@ -2291,6 +2293,7 @@ pub(super) struct RuntimeUi {
     /// Play From Scene View: queued, then kept for restarts until Stop.
     play_start_request: Option<play_start::PlayStart>,
     play_start: Option<play_start::PlayStart>,
+    open_parts: open_parts::OpenParts,
 }
 /// Play-mode shortcuts (Ctrl+P, Ctrl+Shift+P, Ctrl+Alt+P), as in Unity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2357,6 +2360,7 @@ fn continues_without(message: &str) -> rot_behavior::ScriptLog {
 
 pub(crate) fn prepare_start_target(
     scene: &rot_scene::component_scene::ComponentScene,
+    open: &[OpenPart],
     actions: &rot_scene::input::ActionMap,
     assets: Option<&rot_assets::AssetStore>,
 ) -> Result<
@@ -2367,7 +2371,7 @@ pub(crate) fn prepare_start_target(
     String,
 > {
     let (resolved, provenance) =
-        crate::scene_editor::script_assets::resolved_for_play(scene, assets)?;
+        crate::scene_editor::script_assets::resolved_with_open_scenes(scene, open, assets)?;
     let mut runtime_scene = resolved.unwrap_or_else(|| scene.clone());
     runtime_scene.actions.clone_from(actions);
     let runtime = rot_app::creation::RuntimeScene::from_components(Box::new(runtime_scene))?;
@@ -3127,7 +3131,11 @@ impl RuntimeUi {
             RuntimeSource::Components(session, project_route, actions) => {
                 let scene = session.scene();
                 let (resolved, project_sources) =
-                    crate::scene_editor::script_assets::resolved_for_play(scene, assets)?;
+                    crate::scene_editor::script_assets::resolved_with_open_scenes(
+                        scene,
+                        self.open_parts.next(),
+                        assets,
+                    )?;
                 // Play gives the scene the project's Input Actions.
                 let mut runtime_scene = resolved.unwrap_or_else(|| scene.clone());
                 runtime_scene.actions.clone_from(actions);
@@ -3198,6 +3206,7 @@ impl RuntimeUi {
                                 observation,
                                 initial_file: name.to_owned(),
                                 initial_scene: self.synced_scene.as_ref().unwrap().clone(),
+                                open_parts: self.open_parts.next().to_vec(),
                                 actions: Arc::new(actions.clone()),
                                 assets: assets.map(rot_assets::AssetStore::play_snapshot),
                             }
@@ -3228,6 +3237,7 @@ impl RuntimeUi {
                             .unwrap_or_default(),
                     ),
                 });
+                self.open_parts.started();
                 self.finish_reset_submission(key);
                 Ok(key)
             }
@@ -3811,7 +3821,7 @@ impl RuntimeUi {
                 && !self.hud_activation_busy()
                 && !stopped
                 && !self.shutdown;
-            let fresh = self.ready && !self.stale;
+            let fresh = self.ready && !self.stale && self.open_parts.is_current();
             // Play and Step run the current scene in one action: when the run
             // is not ready for it, they reset from the scene first.
             let ctx = ui.ctx().clone();
@@ -3825,6 +3835,7 @@ impl RuntimeUi {
                 before_start(operation, !runtime.in_play_mode());
                 let moved =
                     from_editor && enters_play && runtime.take_play_start(recording.is_some());
+                runtime.open_parts.set_alone(recording.is_some());
                 let key = if let Some(key) = runtime
                     .worker
                     .as_ref()

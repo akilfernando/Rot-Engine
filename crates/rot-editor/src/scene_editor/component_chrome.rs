@@ -557,6 +557,11 @@ impl ComponentWorkspace {
                 let conditions = self.play_connection_choice().conditions();
                 #[cfg(any(target_os = "linux", windows))]
                 self.runtime.set_net_conditions(conditions);
+                // Play keeps the scenes it started with when it restarts.
+                if !self.runtime.in_play_mode() {
+                    let parts = self.open_scenes.play_parts();
+                    self.runtime.set_open_parts(parts);
+                }
                 let ctx = ui.ctx().clone();
                 ui.scope_builder(part(playback_left, playback_right, "playback"), |ui| {
                     self.runtime.controls_for_source(
@@ -598,6 +603,13 @@ impl ComponentWorkspace {
                                         self.assets.as_ref(),
                                         &ctx,
                                     );
+                                    if !self.open_scenes.is_empty() {
+                                        self.console.push(
+                                            crate::console::Level::Warning,
+                                            Text::PlayPlayers.plain(),
+                                            Text::PlayExtraPlayersBeside.plain(),
+                                        );
+                                    }
                                 }
                             }
                         },

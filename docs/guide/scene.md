@@ -1000,6 +1000,28 @@ app does not take back a move.
 An AI app always works with the active scene. When you change scenes, it has
 to read the open scene again before its next edit, as with Prefab Mode.
 
+### Play with several scenes open
+
+**Play** runs the active scene and adds every other open scene when it
+starts, unsaved changes included. Each is added as `host.load_additive`
+would add it: its objects come under one new object named after the file, at
+their own places, and the active scene keeps its own sky, camera, gravity and
+input. The scenes' own lights and cameras are part of the game, so Play can
+be brighter than the Scene view. A Script that loads one of these scenes
+itself adds a second copy: close the scene beside, or leave the loading to
+the editor while you test.
+
+A scene that has an Application script or Net Sync cannot be added this way.
+It is marked with **!** in the Hierarchy, and Play does not start until you
+close it or make it the active scene.
+
+Only the editor's own Play adds the open scenes. **Build Game**, Play
+Checks (also while one is recorded) and the extra players of **Players** use
+the active scene's saved file and the scenes its Scripts load. In a game, a
+Script has to load the others.
+
+### Which scenes come back
+
 The editor remembers which scenes were open together. They come back when
 you next open one of them, until you open a scene that was not among them.
 The list is kept with the window's settings, never in a scene file.

@@ -285,6 +285,10 @@ impl ComponentWorkspace {
             self.sound_audition.stop();
             self.music_composer.stop();
         }
+        if op == "behavior_runtime_reset" {
+            let parts = self.open_scenes.play_parts();
+            self.runtime.set_open_parts(parts);
+        }
         self.observe_runtime();
         let value = self
             .runtime
@@ -490,6 +494,9 @@ impl ComponentWorkspace {
                 })),
                 "dirty":self.session.is_dirty(), "drafts_pending":self.authored_edit_pending(),
             });
+            if offset == 0 && !self.open_scenes.is_empty() {
+                result["open_scenes"] = self.open_scenes.status();
+            }
             if offset == 0 {
                 result["project_startup"] = self.startup_context();
                 result["project_audio"] = self.inspect_project_audio();
