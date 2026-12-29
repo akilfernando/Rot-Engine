@@ -228,6 +228,8 @@ pub struct SceneDrawFrame {
     ui_fit: Option<Arc<crate::game_ui::fit::UiFitPlan>>,
     /// Present when a Canvas element follows an object this frame.
     ui_follow: Option<Arc<crate::game_ui::follow::UiFollowFrame>>,
+    /// Present when a Canvas is in the world.
+    ui_world: Option<Arc<crate::game_ui::world::UiWorldFrame>>,
     audio: Option<Arc<crate::component_audio::AudioFrame>>,
     /// What the tick worked out from how sources and the listener moved;
     /// present while a source uses it.
@@ -283,6 +285,7 @@ impl SceneDrawFrame {
             ui: None,
             ui_fit: None,
             ui_follow: None,
+            ui_world: None,
             audio: None,
             audio_motion: None,
             particles: None,
@@ -320,6 +323,7 @@ impl SceneDrawFrame {
             ui: None,
             ui_fit: None,
             ui_follow: None,
+            ui_world: None,
             audio: None,
             audio_motion: None,
             particles: None,
@@ -523,6 +527,40 @@ impl SceneDrawFrame {
         self.ui_follow.as_ref()
     }
 
+    /// The Canvases in the world; none in a scene without one. See
+    /// [`crate::game_ui::world`].
+    pub fn ui_world(&self) -> Option<&Arc<crate::game_ui::world::UiWorldFrame>> {
+        self.ui_world.as_ref()
+    }
+
+    /// Whether `find` holds for the Canvas on screen or for one in the world.
+    pub fn any_ui(&self, find: impl Fn(&crate::game_ui::UiFrame) -> bool) -> bool {
+        self.ui().is_some_and(&find)
+            || self
+                .ui_world()
+                .is_some_and(|world| world.shown().any(|(index, ..)| find(&world.ui(index))))
+    }
+
+    /// Change the Canvases in the world, when there are any.
+    fn edit_ui_world(&mut self, edit: impl FnOnce(&mut crate::game_ui::world::UiWorldFrame)) {
+        if let Some(world) = &mut self.ui_world {
+            edit(Arc::make_mut(world));
+        }
+    }
+
+    /// What may stand between the camera and a Canvas in the world.
+    pub fn set_ui_blocker(
+        &mut self,
+        blocker: Option<Arc<dyn crate::game_ui::world::UiRayBlocker>>,
+    ) {
+        self.edit_ui_world(|world| world.blocker = blocker);
+    }
+
+    fn with_ui_world(mut self, world: Option<Arc<crate::game_ui::world::UiWorldFrame>>) -> Self {
+        self.ui_world = world;
+        self
+    }
+
     fn with_ui_follow(
         mut self,
         follow: Option<Arc<crate::game_ui::follow::UiFollowFrame>>,
@@ -554,6 +592,7 @@ impl SceneDrawFrame {
         if let Some(ui) = &mut self.ui {
             ui.overrides = Arc::clone(overrides);
         }
+        self.edit_ui_world(|world| world.overrides = Arc::clone(overrides));
         self
     }
 
@@ -571,6 +610,10 @@ impl SceneDrawFrame {
                 ui.language = Arc::clone(language);
             }
         }
+        self.edit_ui_world(|world| {
+            world.strings = Arc::clone(strings);
+            world.language = Arc::clone(language);
+        });
     }
 
     /// Give the frame's Canvas what its `{action:jump}` places show.
@@ -580,6 +623,7 @@ impl SceneDrawFrame {
                 ui.prompts = Arc::clone(prompts);
             }
         }
+        self.edit_ui_world(|world| world.prompts = Arc::clone(prompts));
     }
 
     pub fn is_component_frame(&self) -> bool {
@@ -1402,6 +1446,7 @@ pub struct ComponentDrawPlan {
     ui: Option<Arc<crate::game_ui::UiDrawPlan>>,
     ui_fit: Option<Arc<crate::game_ui::fit::UiFitPlan>>,
     ui_follow: Option<Arc<crate::game_ui::follow::UiFollowPlan>>,
+    ui_world: Option<Arc<crate::game_ui::world::UiWorldPlan>>,
     audio: Option<crate::component_audio::AudioPlan>,
     /// Authored Sorting Orders; none when every sprite's is 0.
     sprites: Option<Arc<crate::sprite::SpriteFrame>>,
@@ -2037,7 +2082,7 @@ impl ComponentDrawPlan {
             }
         }
         base.lighting.validate_clustered()?;
-        let ui = crate::game_ui::UiDrawPlan::new(scene, hierarchy);
+        let (ui, ui_world) = crate::game_ui::UiDrawPlan::plans(scene, hierarchy);
         Ok(Self {
             base_scene: Arc::new(base),
             draw_owners,
@@ -2078,6 +2123,7 @@ impl ComponentDrawPlan {
                 crate::game_ui::follow::UiFollowPlan::new(scene, hierarchy, plan).map(Arc::new)
             }),
             ui,
+            ui_world,
             audio: crate::component_audio::AudioPlan::new(scene, hierarchy),
             sprites: crate::sprite::SpriteFrame::with_material_orders(
                 crate::sprite::SpriteFrame::with_tilemap_orders(
@@ -2673,6 +2719,11 @@ impl ComponentDrawPlan {
                     .as_ref()
                     .and_then(|plan| plan.frame(world, Some(effective), &overrides.ui)),
             )
+            .with_ui_world(
+                self.ui_world
+                    .as_ref()
+                    .map(|plan| plan.frame(world, Some(effective), &overrides.ui)),
+            )
             .with_sprites(self.sprites.clone())
             .with_meshes(&self.generated(world)),
             world,
@@ -2772,6 +2823,11 @@ impl ComponentDrawPlan {
                 self.ui_follow
                     .as_ref()
                     .and_then(|plan| plan.frame(world, None, &BTreeMap::new())),
+            )
+            .with_ui_world(
+                self.ui_world
+                    .as_ref()
+                    .map(|plan| plan.frame(world, None, &Arc::default())),
             )
             .with_sprites(self.sprites.clone())
             .with_meshes(&self.generated(world)),

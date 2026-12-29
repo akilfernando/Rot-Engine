@@ -453,6 +453,7 @@ fn event_title(event: &Event, mesh: Option<&str>) -> String {
         Kind::Sky => Text::FrameDebugSky,
         Kind::Grid => Text::FrameDebugGrid,
         Kind::Particles => Text::FrameDebugParticles,
+        Kind::WorldUi => Text::FrameDebugWorldUi,
     };
     if let Some(mesh) = mesh {
         format!("{} · {} · {mesh}", pass_label(event.pass), text.plain())

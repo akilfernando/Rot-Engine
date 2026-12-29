@@ -61,6 +61,7 @@ fn canvas() -> ObjectNode {
         vec![Component::UiCanvas(UiCanvas {
             sort_order: 0,
             reference_height: 200.0,
+            ..Default::default()
         })],
     )
 }

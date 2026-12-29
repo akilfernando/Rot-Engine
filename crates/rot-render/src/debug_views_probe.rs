@@ -660,7 +660,8 @@ fn frame_debugger_gpu_probe() {
                     }),
                 ),
                 particles: (!empty).then_some(ParticleDraws {
-                    snapshot: emitter,
+                    snapshot: Some(emitter),
+                    world_ui: None,
                     draws,
                     transparent: vec![particles::TransparentDraw::Particles(0)],
                 }),

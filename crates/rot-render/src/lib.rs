@@ -150,6 +150,7 @@ pub use shader_variant::{
 };
 mod shadow_gpu;
 mod shadow_math;
+pub mod world_ui;
 pub use shadow_gpu::ShadowStatus;
 #[cfg(test)]
 mod light_probe_tests;
@@ -1493,6 +1494,11 @@ impl Resources {
                 "Reflection probes",
                 r.ibl_shared.local.bytes(),
             ),
+            (
+                MemoryKind::RenderTarget,
+                "World canvases",
+                r.world_ui.as_ref().map_or(0, |ui| ui.stats().bytes),
+            ),
         ];
         let mut targets = Vec::new();
         for key in ViewKey::ALL {
@@ -1620,6 +1626,9 @@ pub struct NavigationOptions {
     /// whole-number multiple of it shows it with no blending between pixels
     /// (`pixel_size_layout` gives that view).
     pub pixel_perfect: bool,
+    /// Paints the frame's Canvases in the world. Without it they are not
+    /// drawn.
+    pub world_ui: Option<world_ui::WorldUi>,
 }
 
 impl NavigationOptions {
@@ -1674,6 +1683,7 @@ impl Default for NavigationOptions {
             quality: Default::default(),
             fixed_resolution: None,
             pixel_perfect: false,
+            world_ui: None,
         }
     }
 }
@@ -1992,6 +2002,9 @@ struct DrawScene<'a> {
     hidden_layers: u32,
     /// The camera this view draws has Snap to Pixels.
     snaps_to_pixels: bool,
+    /// Canvases in the world, and what paints them.
+    ui_world: Option<&'a Arc<rot_scene::game_ui::world::UiWorldFrame>>,
+    world_ui: Option<&'a world_ui::WorldUi>,
 }
 
 impl<'a> From<&'a Scene> for DrawScene<'a> {
@@ -2031,6 +2044,8 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             object_layers: None,
             hidden_layers: 0,
             snaps_to_pixels: false,
+            ui_world: None,
+            world_ui: None,
         }
     }
 }
@@ -2080,6 +2095,7 @@ impl<'a> DrawScene<'a> {
             object_layers: frame.object_layers().map(Arc::as_ref),
             camera_outputs: frame.camera_outputs(),
             debug_shapes: frame.debug_shapes().filter(|shapes| !shapes.is_empty()),
+            ui_world: frame.ui_world(),
             ..frame.scene().into()
         }
     }
@@ -3829,8 +3845,10 @@ fn render_draw_scene_to(
     let view_post = post_volumes::for_single_view(draw, navigation, view);
     let post = view_post.as_ref().or(draw.post_process);
     let view_screen_color = post_volumes::single_view_screen_color(draw, navigation, view);
+    let world_ui = navigation.world_ui.clone();
     let draw = DrawScene {
         motion_vectors: post_velocity::wanted(post, navigation),
+        world_ui: world_ui.as_ref(),
         ..draw
     };
     let PreparedDraws {
@@ -3875,6 +3893,7 @@ fn render_draw_scene_to(
         && output.is_window()
         && scene.objects.is_empty()
         && particles.is_none()
+        && draw.ui_world.is_none()
         && draw.debug_shapes.is_none()
         && scene.display.is_legacy()
         && scene.sky.is_none()
@@ -4103,9 +4122,13 @@ struct PreparedDraws {
     velocity: Option<Arc<post_velocity::Rows>>,
 }
 
+/// The transparent draws that are not meshes, and their order among those
+/// that are.
 struct ParticleDraws {
-    snapshot: Arc<rot_scene::particles::ParticleFrame>,
+    /// None when a view has Canvases in the world and no particles.
+    snapshot: Option<Arc<rot_scene::particles::ParticleFrame>>,
     draws: Vec<particles::Draw>,
+    world_ui: Option<world_ui::ViewDraws>,
     // Mesh draws are coalesced only when adjacent in this order.
     transparent: Vec<particles::TransparentDraw>,
 }
@@ -4779,8 +4802,30 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         |owner| draw.skips(owner),
         transparent_depth,
     );
+    let world_ui = world_ui::draws(
+        draw.ui_world,
+        draw.world_ui,
+        view_projection,
+        camera_eye_mode,
+        |owner| draw.skips(owner),
+        transparent_depth,
+    );
+    // Particles sort by depth among draws of Sorting Order 0; a Canvas in
+    // the world sorts by its Sort Order, as a sprite does.
+    let mut others: Vec<_> = (particle_draws.iter().enumerate())
+        .map(|(index, draw)| (0, draw.depth, TransparentDraw::Particles(index)))
+        .collect();
+    if let Some(world_ui) = &world_ui {
+        others.extend(
+            (world_ui.draws.iter().enumerate()).map(|(index, draw)| {
+                (draw.sort_order, draw.depth, TransparentDraw::WorldUi(index))
+            }),
+        );
+        others.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.total_cmp(&a.1)));
+    }
+    let has_others = !others.is_empty();
     let mut transparent = Vec::new();
-    let mut particle_cursor = particle_draws.iter().enumerate().peekable();
+    let mut others = others.into_iter().peekable();
     if !blended.is_empty() {
         // Sorting Order first, so a higher order draws later and on top;
         // then farther before nearer; then plan order.
@@ -4808,14 +4853,13 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                     .push(order_idx);
             }
             // Mesh Hierarchy order and particle snapshot order both remain stable at ties.
-            // Particles sort by depth among draws of Sorting Order 0.
-            while particle_cursor.peek().is_some_and(|(_, draw)| {
-                sorting_order > 0 || (sorting_order == 0 && draw.depth.total_cmp(&depth).is_gt())
+            while let Some((_, _, other)) = others.next_if(|(order, other_depth, _)| {
+                sorting_order > *order
+                    || (sorting_order == *order && other_depth.total_cmp(&depth).is_gt())
             }) {
-                let (index, _) = particle_cursor.next().expect("peeked particle draw");
-                transparent.push(TransparentDraw::Particles(index));
+                transparent.push(other);
             }
-            let same_last = !matches!(transparent.last(), Some(TransparentDraw::Particles(_)))
+            let same_last = matches!(transparent.last(), None | Some(TransparentDraw::Mesh(_)))
                 && groups.last().is_some_and(|last| {
                     last.alpha_mode == rot_scene::AlphaMode::Blend
                         && last.key.as_deref() == key
@@ -4846,21 +4890,26 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 group.range = offset..offset + 1;
                 group.visible_range = group.range.clone();
                 offset += 1;
-                if !particle_draws.is_empty() {
+                if has_others {
                     transparent.push(TransparentDraw::Mesh(groups.len()));
                 }
                 groups.push(group);
             }
         }
     }
-    transparent.extend(particle_cursor.map(|(index, _)| TransparentDraw::Particles(index)));
+    transparent.extend(others.map(|(_, _, other)| other));
     triangles += particle_draws
         .iter()
         .map(particles::Draw::triangles)
-        .sum::<u64>();
-    let particles = (!particle_draws.is_empty()).then(|| ParticleDraws {
-        snapshot: Arc::clone(draw.particles.expect("particle draws require a snapshot")),
+        .sum::<u64>()
+        + world_ui.as_ref().map_or(0, |ui| 2 * ui.draws.len() as u64);
+    let particles = has_others.then(|| ParticleDraws {
+        snapshot: draw
+            .particles
+            .filter(|_| !particle_draws.is_empty())
+            .cloned(),
         draws: particle_draws,
+        world_ui,
         transparent,
     });
     let velocity = velocity.map(|velocity| {
@@ -5586,6 +5635,8 @@ struct SharedResources {
     shadows_shared: shadow_gpu::ShadowGpuShared,
     post_shared: post_gpu::PostGpuShared,
     particle_pipelines: Option<particles::ParticleGpuShared>,
+    /// Made the first time a view shows a Canvas in the world.
+    world_ui: Option<world_ui::Shared>,
     metrics: [MetricsHandle; ViewKey::COUNT],
     /// Made on the first frame with `host.debug` line pieces.
     debug_lines: Option<debug_lines::DebugLinesShared>,
@@ -5840,6 +5891,7 @@ impl SharedResources {
             shadows_shared,
             post_shared,
             particle_pipelines: None,
+            world_ui: None,
             metrics,
             debug_lines: None,
         }
@@ -6558,8 +6610,16 @@ impl SceneCallback {
                 texture.as_ref().map(Arc::as_ptr).hash(&mut hasher);
             }
         }
+        if let Some(world_ui) = self.world_ui() {
+            world_ui.hash(&mut hasher);
+        }
         self.receipt.0.view_content_epoch.hash(&mut hasher);
         hasher.finish()
+    }
+
+    /// The Canvases in the world this view shows.
+    fn world_ui(&self) -> Option<&world_ui::ViewDraws> {
+        self.particles.as_ref()?.world_ui.as_ref()
     }
 
     /// What TAA's still test compares besides the camera and game time:
@@ -6571,7 +6631,8 @@ impl SceneCallback {
         self.drawn_content().hash(&mut hasher);
         self.particles
             .as_ref()
-            .map(|particles| Arc::as_ptr(&particles.snapshot))
+            .and_then(|particles| particles.snapshot.as_ref())
+            .map(Arc::as_ptr)
             .hash(&mut hasher);
         self.debug_lines.as_ref().map(Arc::as_ptr).hash(&mut hasher);
         for matrix in &self.skin_matrices {
@@ -7204,6 +7265,9 @@ impl SceneCallback {
             );
         }
         let particles_ready = self.particles.as_ref().is_some_and(|particles| {
+            let Some(snapshot) = &particles.snapshot else {
+                return false;
+            };
             let shared = r.particle_pipelines.get_or_insert_with(|| {
                 particles::ParticleGpuShared::new(
                     device,
@@ -7217,7 +7281,7 @@ impl SceneCallback {
             let ready = gpu.prepare(
                 device,
                 queue,
-                &particles.snapshot,
+                snapshot,
                 particles::Camera::from_view(
                     Mat4::from_cols_array(&self.camera_view),
                     gpu_camera,
@@ -7229,6 +7293,20 @@ impl SceneCallback {
             }
             ready
         });
+        if let (Some(world_ui), Some(shared)) = (self.world_ui(), &mut r.world_ui) {
+            view.world_ui.prepare(
+                device,
+                queue,
+                shared,
+                world_ui,
+                particles::Camera::from_view(
+                    Mat4::from_cols_array(&self.camera_view),
+                    gpu_camera,
+                    self.camera_eye_mode,
+                ),
+                (format, samples),
+            );
+        }
         if self.show_editor_grid {
             if applied_hdr {
                 r.editor_grid_hdr.entry(samples).or_insert_with(|| {
@@ -7353,6 +7431,7 @@ impl SceneCallback {
             &r.pipeline
         };
         let mut indexed_draws = 0;
+        let mut world_ui_draws = 0;
         let mut color_instances = 0;
         let mut color_indices = 0;
         // A blended draw whose material reads the scene's depth needs the
@@ -7498,6 +7577,23 @@ impl SceneCallback {
                             mesh_bound = false;
                         }
                         TransparentDraw::Particles(_) => {}
+                        TransparentDraw::WorldUi(index) => {
+                            if r.world_ui.as_ref().is_some_and(|shared| {
+                                view.world_ui.draw(
+                                    &mut pass,
+                                    shared,
+                                    index,
+                                    lighting,
+                                    (format, samples),
+                                )
+                            }) {
+                                world_ui_draws += 1;
+                                if let Some(ops) = &mut color_ops {
+                                    ops.push(ColorOp::WorldUi(index));
+                                }
+                            }
+                            mesh_bound = false;
+                        }
                     }
                 }
             } else if self
@@ -7664,7 +7760,8 @@ impl SceneCallback {
                         || lighting_uploaded
                         || sky_bind_changed
                         || display_changed
-                        || self.particles.is_some(),
+                        || (self.particles.as_ref())
+                            .is_some_and(|particles| particles.snapshot.is_some()),
                     motion: self.motion.filter(|frame| frame.blur),
                 },
                 velocity,
@@ -7763,6 +7860,7 @@ impl SceneCallback {
         metrics.draw_calls = indexed_draws
             + debug_drawn.draws
             + usize::from(self.show_editor_grid)
+            + world_ui_draws
             + self
                 .particles
                 .as_ref()

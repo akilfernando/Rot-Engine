@@ -356,6 +356,7 @@ pub(super) fn scene_packet(
     let screen_color = crate::post_volumes::screen_color(&draw, navigation, view);
     let draw = DrawScene {
         motion_vectors: crate::post_velocity::wanted(post, navigation),
+        world_ui: navigation.world_ui.as_ref(),
         ..draw
     };
     let PreparedDraws {

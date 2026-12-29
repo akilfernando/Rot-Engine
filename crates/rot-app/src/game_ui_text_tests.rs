@@ -44,6 +44,7 @@ fn frame_with(text: UiText) -> SceneDrawFrame {
             vec![Component::UiCanvas(UiCanvas {
                 sort_order: 0,
                 reference_height: 400.0,
+                ..Default::default()
             })],
         ),
         object(

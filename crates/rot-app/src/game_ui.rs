@@ -1240,6 +1240,7 @@ mod tests {
             Component::UiCanvas(UiCanvas {
                 sort_order,
                 reference_height: 200.0,
+                ..Default::default()
             })
         };
         scene.objects = vec![

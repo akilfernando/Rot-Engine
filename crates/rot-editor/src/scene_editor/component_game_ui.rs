@@ -264,7 +264,7 @@ fn number<N: component_field::FieldNumber>(
     });
 }
 
-fn selection<T: Copy + PartialEq>(
+pub(super) fn selection<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     label: Text,
     current: &mut T,
@@ -297,7 +297,12 @@ fn selection<T: Copy + PartialEq>(
     });
 }
 
-pub(in crate::scene_editor) fn canvas_fields(ui: &mut egui::Ui, value: &mut UiCanvas) {
+pub(in crate::scene_editor) fn canvas_fields(
+    ui: &mut egui::Ui,
+    value: &mut UiCanvas,
+    layers: Option<&rot_scene::physics_settings::PhysicsSettings>,
+) {
+    super::component_world_canvas::fields(ui, value, layers);
     number(
         ui,
         Text::UiSortOrder,

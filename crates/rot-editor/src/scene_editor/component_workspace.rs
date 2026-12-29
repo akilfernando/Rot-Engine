@@ -43,6 +43,8 @@ mod component_markers;
 pub(super) mod component_particles;
 #[path = "component_post_volume.rs"]
 pub(super) mod component_post_volume;
+#[path = "component_world_canvas.rs"]
+pub(super) mod component_world_canvas;
 
 #[path = "component_camera.rs"]
 pub(super) mod component_camera;

@@ -54,6 +54,7 @@ impl TexturePackets {
                     view_content_epoch: navigation.view_content_epoch,
                     shader_time: navigation.shader_time,
                     quality: navigation.quality,
+                    world_ui: navigation.world_ui.clone(),
                     ..Default::default()
                 };
                 let scene = camera_presentation::scene_packet(
