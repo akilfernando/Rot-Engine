@@ -5349,6 +5349,8 @@ editor_text! {
     NetSyncAnimator => "Sync Animator",
     NetSyncAnimatorHelp => "Also send this object's Animator: its state, time and parameters.",
     // Which games are sent an object (P5B-289)
+    NetHostDecides => "Host Decides",
+    NetHostDecidesHelp => "The host moves this from the player's input; on_predict hides the delay.",
     NetSendTo => "Send To",
     NetSendToHelp => "Which games get this object. The host and the game controlling it always do.",
     NetSendToEveryone => "Everyone",

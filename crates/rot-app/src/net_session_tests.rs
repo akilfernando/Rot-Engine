@@ -6,6 +6,7 @@ use rot_behavior::{Engine, Limits, Runtime};
 use rot_scene::component_scene::{
     Component, ComponentInstance, ComponentScene, RuntimePrefab, ScriptFile, ScriptMovement,
 };
+use rot_scene::input::ActionFrame;
 use rot_scene::{BehaviorBinding, BindingTarget, PropertyValue};
 use serde_json::json;
 
@@ -62,14 +63,14 @@ fn object(id: &str, x: f32, net_sync: Json) -> Json {
     })
 }
 
-fn read(id: &str, objects: Vec<Json>) -> ComponentScene {
+pub(super) fn read(id: &str, objects: Vec<Json>) -> ComponentScene {
     let scene = json!({
         "format": "rot-scene", "format_version": 23, "scene": {"id": id, "objects": objects},
     });
     ComponentScene::read_json(serde_json::to_vec(&scene).unwrap().as_slice()).unwrap()
 }
 
-fn script(scene: &mut ComponentScene, object: &str, source: &str, code: &str) {
+pub(super) fn script(scene: &mut ComponentScene, object: &str, source: &str, code: &str) {
     let file = ScriptFile {
         asset_id: format!("asset-{source}"),
         path: format!("Assets/{source}.lua"),
@@ -154,6 +155,16 @@ impl Game {
         }
     }
 
+    /// Puts the scene the host chose in place of this one.
+    pub(super) fn start_again(&mut self, scene: &ComponentScene) {
+        let session = self.runtime.net_scene_session_for(scene.id.clone());
+        let next = self
+            .engine
+            .reset_component_with_session(scene, 0, false, session);
+        self.runtime = next.unwrap();
+        self.driver.scene_ready();
+    }
+
     pub(super) fn order(&mut self, data: Json) {
         self.orders.push(NetEvent::Message {
             from: 9,
@@ -163,11 +174,27 @@ impl Game {
     }
 
     pub(super) fn step(&mut self) {
+        self.step_with(&ActionFrame::default());
+    }
+
+    /// Whether this game controls the object in its session.
+    pub(super) fn plays(&self, id: &str) -> bool {
+        let owners = self.runtime.net_owners().unwrap_or_default();
+        owners.get(id).is_some_and(|(_, own)| *own) && self.runtime.net_stats().role() == "client"
+    }
+
+    pub(super) fn path(&self) -> Option<&'static str> {
+        self.runtime.net_stats().path
+    }
+
+    pub(super) fn step_with(&mut self, input: &ActionFrame) {
         let mut events = self.driver.poll();
         events.append(&mut self.orders);
         self.runtime.set_net_inbox(events.clone());
         self.events = events;
-        self.engine.step(&mut self.runtime).unwrap();
+        self.engine
+            .step_with_input(&mut self.runtime, input)
+            .unwrap();
         self.logs.extend(
             self.runtime
                 .take_script_logs()
@@ -570,7 +597,12 @@ fn games_without_send_to_send_the_frames_they_did() {
             assert!(
                 !game.sent.iter().any(|command| matches!(
                     command,
-                    NetCommand::Limit { .. } | NetCommand::Show { .. } | NetCommand::Hide { .. }
+                    NetCommand::Limit { .. }
+                        | NetCommand::Show { .. }
+                        | NetCommand::Hide { .. }
+                        | NetCommand::Decides { .. }
+                        | NetCommand::Input { .. }
+                        | NetCommand::Answer { .. }
                 )),
                 "{:?}",
                 game.sent

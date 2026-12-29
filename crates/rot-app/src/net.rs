@@ -106,6 +106,9 @@ mod fast;
 mod relevance;
 use fast::{Key, Link, Settling, Update};
 use relevance::{Hidden, WireShown};
+use rot_behavior::net_predict::{InputRuns, PredictState};
+#[path = "net_predict.rs"]
+mod predict;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -156,6 +159,23 @@ enum Wire {
         from: Option<u32>,
         tick: u64,
         objects: Vec<WireAnim>,
+    },
+    /// The input a client gave object `o`, which it plays and the host
+    /// decides about, in its ticks up to number `k`: runs of equal ticks, as
+    /// [`InputRuns`] writes them. Its form is checked apart from the frame's,
+    /// so that a bad one is dropped alone.
+    Input {
+        o: String,
+        k: u64,
+        i: Json,
+    },
+    /// The host's answer to that client: the state of `o` in the host's tick
+    /// `k`, after its input number `u`. Only the host sends it.
+    Answer {
+        o: String,
+        k: u64,
+        u: u64,
+        s: PredictState,
     },
     /// The host hands a Net Sync object to a peer. Only the host sends it.
     Owner {
@@ -606,6 +626,8 @@ struct Peer {
     hidden: Hidden,
     /// Its fast path, once it was given a key.
     fast: Option<Link>,
+    /// `Input` frames taken from it since the last poll.
+    inputs: usize,
 }
 
 struct Hosting {
@@ -624,6 +646,8 @@ struct Hosting {
     values: BTreeMap<String, BTreeMap<String, (Json, u32)>>,
     /// Objects not sent to everyone, which a game that joins starts without.
     limited: BTreeSet<String>,
+    /// Objects the host decides about, whose controllers' poses are ignored.
+    decides: BTreeSet<String>,
     /// Where datagrams arrive, on the listener's port, if it could be had.
     socket: Option<Arc<UdpSocket>>,
     /// Updates sent by the fast path that TCP has yet to repeat.
@@ -663,6 +687,7 @@ impl Hosting {
             handed_from: BTreeMap::new(),
             values: BTreeMap::new(),
             limited: BTreeSet::new(),
+            decides: BTreeSet::new(),
             announcer: None,
             waiting: BTreeSet::new(),
             deadline: None,
@@ -738,6 +763,7 @@ impl Hosting {
         self.values.remove(object);
         self.handed_from.remove(object);
         self.limited.remove(object);
+        self.decides.remove(object);
         self.settling.forget(object);
         for peer in &mut self.peers {
             peer.hidden.remove(object);
@@ -1036,6 +1062,8 @@ impl Wire {
                 | Self::ObjectMsg { .. }
                 | Self::Sync { .. }
                 | Self::Anim { .. }
+                | Self::Input { .. }
+                | Self::Answer { .. }
                 | Self::Owner { .. }
                 | Self::Spawn { .. }
                 | Self::Despawn { .. }
@@ -1144,6 +1172,19 @@ impl NetDriver {
                 NetCommand::Despawn { object } => self.despawn(object),
                 NetCommand::Value { object, key, value } => self.value(object, key, value),
                 NetCommand::Limit { objects } => self.limit(objects),
+                NetCommand::Decides { objects } => self.decides(objects),
+                NetCommand::Input {
+                    object,
+                    number,
+                    inputs,
+                } => self.input(object, number, inputs),
+                NetCommand::Answer {
+                    peer,
+                    object,
+                    tick,
+                    used,
+                    state,
+                } => self.answer(peer, object, (tick, used), &state),
                 NetCommand::Show { peer, shown } => self.show(peer, &shown),
                 NetCommand::Hide { peer, objects } => self.hide(peer, &objects),
                 // The engine keeps this one.
@@ -1256,6 +1297,7 @@ impl NetDriver {
             host.handed_from.clear();
             host.values.clear();
             host.limited.clear();
+            host.decides.clear();
             host.settling.clear();
             for peer in &mut host.peers {
                 peer.hidden.clear();
@@ -1866,6 +1908,7 @@ impl NetDriver {
                     conn,
                     generation: 0,
                     fast: None,
+                    inputs: 0,
                     hidden: Hidden::new(),
                 });
                 continue;
@@ -1890,6 +1933,7 @@ impl NetDriver {
                 conn,
                 generation: 0,
                 fast: None,
+                inputs: 0,
                 hidden: host.unseen(),
             });
             self.events.push(NetEvent::PeerJoined(id));
@@ -2005,6 +2049,9 @@ impl NetDriver {
     fn read_peers(&mut self, host: &mut Hosting, now: Instant) {
         // Relaying can drop other peers, so look each one up by id.
         let ids: Vec<u32> = host.peers.iter().map(|peer| peer.id).collect();
+        for peer in &mut host.peers {
+            peer.inputs = 0;
+        }
         for id in ids {
             if self.read_peer(host, id, now).is_err() {
                 drop_peer(host, &mut self.events, id);
@@ -2062,6 +2109,7 @@ impl NetDriver {
                 Wire::Anim { tick, objects, .. } => {
                     self.peer_anim(host, from, tick, objects, size)?;
                 }
+                Wire::Input { o, k, i } => self.peer_input(host, from, (o, k, &i), size),
                 Wire::Spawn {
                     object,
                     asset,
@@ -2194,7 +2242,10 @@ impl NetDriver {
         size: usize,
     ) -> Result<(), Closed> {
         let mut objects = sync_poses(objects, velocities)?;
-        objects.retain(|pose| host.claim(from, &pose.object) == Claim::Controls);
+        objects.retain(|pose| {
+            host.claim(from, &pose.object) == Claim::Controls
+                && !host.decides.contains(&pose.object)
+        });
         if !objects.is_empty() {
             self.spread(host, from, &Update::Sync(tick, &objects));
             let event = NetEvent::Sync {
@@ -2331,6 +2382,10 @@ impl NetDriver {
                 }
                 (Some(own), wire @ (Wire::Msg { .. } | Wire::Sync { .. } | Wire::Anim { .. })) => {
                     update_event(own, wire)?
+                }
+                (Some(_), Wire::Answer { o, k, u, s }) => {
+                    self.take_answer((o, k, u, s), size)?;
+                    continue;
                 }
                 (
                     Some(own),
@@ -2576,3 +2631,7 @@ mod measure_tests;
 #[cfg(test)]
 #[path = "net_session_tests.rs"]
 mod session_tests;
+
+#[cfg(test)]
+#[path = "net_predict_tests.rs"]
+mod predict_tests;

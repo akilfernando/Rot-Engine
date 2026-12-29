@@ -161,6 +161,16 @@ limit fails the tick as in `on_update`. Only the first enabled script with
 `on_predict` on an object runs it; the Console names the object when there
 are more. At time scale 0 and in a paused game it does not run.
 
+With **Host Decides** on the object's Net Sync, a network session runs the
+step in two games: at once in the one that controls the object, and on the
+host with the same input. `dt` is then the fixed step whatever the time
+scale. The controlling game runs up to its last 120 ticks again when the
+host's answer differs, within about 1,000,000 instructions in all; past
+that it waits for the next answer. An error in a tick run again, or on the
+host in a step for another game's input, is written to the Console once and
+the step is left out. See
+[Let the host decide where a player is](guide/networking.md#let-the-host-decide-where-a-player-is).
+
 ### Catching an error
 
 `pcall(f, ...)` calls `f` with the arguments after it, like Unity's `try`
@@ -1042,11 +1052,11 @@ the host, which passes them on to everyone else or to the one peer named.
 | `host.net.play_players` | A number: how many players the editor's Play started, 1 to 4. 1 in an ordinary game. Read-only and fixed for the run. |
 | `host.net.server` | A Boolean, not a function: `true` in a game started with `rot-player --server`, which has no window, no GPU and no sound device and hosts from its first tick; `false` everywhere else. Read-only and fixed for the run. |
 | `host.net.ping([peer])` | Returns the round-trip time to a peer in milliseconds, the median of the last eight pings, or `nil` before the first answer. A host measures each client; a client measures only the host (peer 1), so another client's ping is `nil`. Without an argument: a client's ping to the host, or a host's mean over its clients. Updated about once a second. |
-| `host.net.stats()` | Returns `{role, peers, ping_ms, sent_per_second, received_per_second, dropped, path, loss}`: `role` is `"host"`, `"client"` (joining or connected) or `"offline"`, `peers` counts the other games, `ping_ms` is `host.net.ping()`, the rates are bytes a second over the last second, and `dropped` counts the messages this game dropped in this session: object messages for an object it has not got with Net Sync or from `host.net.spawn`, and messages sent from a scene the session was leaving. `path` is how this game's updates go out, `"udp"`, `"tcp"` or on a host with both `"mixed"`, and `nil` before the first measurement. `loss` is the per cent of the UDP datagrams sent to this game that did not arrive over the last 5 seconds, or `nil` while none are. |
+| `host.net.stats()` | Returns `{role, peers, ping_ms, sent_per_second, received_per_second, dropped, path, loss, corrections}`: `role` is `"host"`, `"client"` (joining or connected) or `"offline"`, `peers` counts the other games, `ping_ms` is `host.net.ping()`, the rates are bytes a second over the last second, and `dropped` counts the messages this game dropped in this session: object messages for an object it has not got with Net Sync or from `host.net.spawn`, and messages sent from a scene the session was leaving. `path` is how this game's updates go out, `"udp"`, `"tcp"` or on a host with both `"mixed"`, and `nil` before the first measurement. `loss` is the per cent of the UDP datagrams sent to this game that did not arrive over the last 5 seconds, or `nil` while none are. `corrections` is how often in the last second the host's answer moved an object this game controls, or `nil` when it controls none with **Host Decides** and `on_predict`. |
 | `host.net.spawn(prefab, pose)` | Spawns a prefab from a Script property in every game and returns its Object, like `host.spawn` without a parent. In a session its ID is `rot-net-{peer}-{n}` in every game, and so are its children's and components' IDs. This game controls it: with **Net Sync** it sends its pose. Outside a session it is `host.spawn`. Up to 64 a tick, and 1,024 spawned objects alive in a session. |
 | `host.net.set_owner(object, peer)` | Host only. Stages handing a scene object with **Net Sync**, or an object from `host.net.spawn`, to a peer in the session, or back to the host with `1`. That game then sends its position and rotation. |
 | `host.net.owner(object)` | Returns the peer that owns a Net Sync object while hosting or connected, else `nil`. The host owns every one until it hands it out. |
-| `host.net.is_owner(object)` | Returns `true` when this game decides where the object is: it owns it, there is no session, or the object has no Net Sync. |
+| `host.net.is_owner(object)` | Returns `true` when this game controls the object: it owns it, there is no session, or the object has no Net Sync. It then decides where the object is, unless its Net Sync has **Host Decides**. |
 | `host.net.set_visible(object, peer, visible)` | Host only. Stages whether a peer in the session gets an object with **Net Sync**: `true` always, `false` never, `nil` as its **Send To** says. The game that controls the object always gets it, and so does the host: naming peer `1` is an error. Lasts until the object, the peer, the scene or the session goes. |
 | `host.net.set_value(object, key, value)` | Stages a shared value on an object with **Net Sync**. Only the game that controls the object may set it; elsewhere it is an error naming the controlling peer. `key` is 1 to 32 bytes. `value` is `nil` (removes the key), a Boolean, a finite number, a string up to 256 bytes or a list of 1 to 4 numbers. An object holds up to 16 values. Setting the value it already has sends nothing. |
 | `host.net.state(object)` | Returns a copy of the state that the object's [`on_predict`](#steps-that-can-run-again) left when it last ran, or `nil` before that. Works with and without a session. |
@@ -1090,6 +1100,11 @@ leaves, its objects return to the host. Net Sync traffic does not count
 against the 256 events or calls a tick. Events a failed tick never handled
 wait for the next tick; past 1,024 of them the oldest are dropped, keeping
 the session state they describe.
+
+With **Host Decides** the host sends an object's place whichever game
+controls it, and ignores any place that game sends. The controlling game
+sends its input for the object's
+[`on_predict`](#steps-that-can-run-again) instead.
 
 Net Sync's **Send To** decides which games the host sends an object to:
 Everyone, Near (an enabled object that game controls is within **Near

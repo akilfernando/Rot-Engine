@@ -49,7 +49,7 @@ pub(crate) fn scene(objects: Vec<Value>) -> ComponentScene {
     all.extend(objects);
     let file = json!({"format": "rot-scene", "format_version": 23,
     "scene": {"id": "predict", "objects": all, "actions": {
-        "move_x": {"kind": {"type": "axis1d", "negative": ["a"], "positive": ["d"]}},
+        "move_x": {"kind": {"type": "axis1d", "negative": ["a"], "positive": ["d"], "gamepad": "left_x"}},
         "look": {"kind": {"type": "axis2d", "up": [], "down": [], "left": [], "right": [], "mouse": true}},
         "jump": {"kind": {"type": "button", "keys": ["space"]}},
     }}});

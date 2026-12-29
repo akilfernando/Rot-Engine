@@ -4,7 +4,7 @@
 //! Both are rounded the same way in every game before a script sees them,
 //! so a step run again, here or on the host, starts from the same numbers:
 //! numbers in a state to 32 bits, axes to four decimals.
-use rot_scene::input::{ActionValue, ValidatedActionFrame};
+use rot_scene::input::{ActionKind, ActionMap, ActionValue, ValidatedActionFrame};
 use serde::de::Error as _;
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -308,11 +308,56 @@ impl PredictInput {
         Self(values)
     }
 
+    /// Whether every value is one its action can have.
+    pub(crate) fn fits(&self, actions: &ActionMap) -> bool {
+        let mut last = None;
+        self.0.len() <= MAX_INPUT_ACTIONS
+            && self.0.iter().all(|(index, value)| {
+                let rising = last.is_none_or(|last| last < *index);
+                last = Some(*index);
+                rising
+                    && actions
+                        .values()
+                        .nth(usize::from(*index))
+                        .is_some_and(|action| {
+                            let [x, y] = action.processors.factors().map(f64::abs);
+                            in_range(&action.kind, value, x, y)
+                        })
+            })
+    }
+
     pub(crate) fn get(&self, index: usize) -> Option<InputValue> {
         self.0
             .iter()
             .find(|(at, _)| usize::from(*at) == index)
             .map(|(_, value)| *value)
+    }
+}
+
+/// Keys and sticks reach their Scale and no further; mouse motion has no
+/// end, so any finite distance will do.
+fn in_range(kind: &ActionKind, value: &InputValue, x: f64, y: f64) -> bool {
+    let within = |value: f32, most: f64, mouse: bool| {
+        value.is_finite() && (mouse || f64::from(value.abs()) <= most + 1.0e-4)
+    };
+    match (kind, value) {
+        (ActionKind::Button { .. }, InputValue::Button { .. }) => true,
+        (ActionKind::Axis1d { mouse, .. }, InputValue::Axis(value)) => {
+            within(*value, x, mouse.is_some())
+        }
+        (ActionKind::Axis2d { mouse, .. }, InputValue::Axis2([vx, vy])) => {
+            let length = |value: f32, most: f64| {
+                if most > 0.0 {
+                    f64::from(value) / most
+                } else {
+                    0.0
+                }
+            };
+            within(*vx, x, *mouse)
+                && within(*vy, y, *mouse)
+                && (*mouse || length(*vx, x).hypot(length(*vy, y)) <= 1.0 + 2.0e-4)
+        }
+        _ => false,
     }
 }
 

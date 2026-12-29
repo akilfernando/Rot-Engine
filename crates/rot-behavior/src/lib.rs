@@ -171,6 +171,7 @@ mod physics;
 pub mod physics_debug;
 mod physics_lock;
 mod physics_mesh;
+mod predict_net;
 mod root_motion;
 mod timeline;
 mod timeline_property;
@@ -2867,6 +2868,8 @@ mod net_sync_tests;
 mod net_value_tests;
 #[cfg(test)]
 mod physics_lock_tests;
+#[cfg(test)]
+mod predict_play_tests;
 #[cfg(test)]
 mod predict_tests;
 #[cfg(test)]

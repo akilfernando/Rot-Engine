@@ -95,6 +95,8 @@ pub(crate) struct Moved {
 pub(crate) struct Ran {
     pub(crate) state: PredictState,
     pub(crate) moved: Option<Moved>,
+    /// Lua instructions it took, in steps of the hook's interval.
+    pub(crate) instructions: u64,
 }
 
 /// The run in progress, if there is one, as the Lua state's app data.
@@ -781,11 +783,11 @@ impl Engine {
             .0
             .borrow_mut() = Some(run);
         // The limit is this step's own, below that of other callbacks.
-        self.binding_count.set(
-            self.limits
-                .binding_instructions
-                .saturating_sub(RUN_INSTRUCTIONS),
-        );
+        let start = self
+            .limits
+            .binding_instructions
+            .saturating_sub(RUN_INSTRUCTIONS);
+        self.binding_count.set(start);
         let environment = lua.create_table()?;
         environment.set_metatable(Some(shared.environment))?;
         main.set_environment(environment)?;
@@ -801,6 +803,10 @@ impl Engine {
         }
         let state = state_of(&table)?;
         let moved = ends.take().and_then(|running| running.moved);
-        Ok(Ran { state, moved })
+        Ok(Ran {
+            state,
+            moved,
+            instructions: self.binding_count.get().saturating_sub(start),
+        })
     }
 }

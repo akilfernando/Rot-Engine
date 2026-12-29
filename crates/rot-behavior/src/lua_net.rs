@@ -272,6 +272,7 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
             table.raw_set("received_per_second", stats.received_per_second)?;
             table.raw_set("path", stats.path)?;
             table.raw_set("loss", stats.loss)?;
+            table.raw_set("corrections", stats.corrections)?;
             let dropped = current_callback(lua)?.scene.net().state.dropped_messages;
             table.raw_set("dropped", dropped)?;
             Ok(table)
@@ -588,6 +589,8 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
             // Console; they never reach Lua.
             // Object messages go to the scripts on their object instead.
             NetEvent::ObjectMessage { .. }
+            | NetEvent::Input { .. }
+            | NetEvent::Answer { .. }
             | NetEvent::Sync { .. }
             | NetEvent::Anim { .. }
             | NetEvent::Owner { .. }
