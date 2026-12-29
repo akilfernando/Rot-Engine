@@ -3837,7 +3837,10 @@ impl Engine {
         let mut input_bindings = Arc::new(scene_flow.seed_settings(authoring.actions.clone()));
         let mut binding_command = None;
         let reset_anim_states = Arc::new(animator_states.clone());
-        if !scripts.is_empty() {
+        // Scenes open beside this one join it as a script's
+        // `host.load_additive` would add them, so their scripts can run.
+        let opens_parts = !scene.open_parts.is_empty();
+        if !scripts.is_empty() || opens_parts {
             let input = Rc::new(
                 ValidatedActionFrame::neutral(&authoring.actions)
                     .map_err(|error| {
@@ -3895,7 +3898,7 @@ impl Engine {
                         lua_component::legacy_file_source(&binding.source_id, source)
                     })
             });
-            lookup = is_file_based.then(|| {
+            lookup = (is_file_based || opens_parts).then(|| {
                 let mut protected = kinematic_owner.as_ref().map_or_else(HashMap::new, |owner| {
                     owner.protected_component_transforms(
                         &authoring,
@@ -4096,6 +4099,14 @@ impl Engine {
                 scene_flow.end_load_tick();
                 reset_writes = callback.finish_writes(&local_transforms, &mut start_transforms);
                 topology = callback.take_topology();
+                if let (true, Some(lookup)) = (opens_parts, &lookup) {
+                    lookup
+                        .session
+                        .load_open_parts(scene, &mut topology)
+                        .map_err(|message| {
+                            diag(DiagnosticCode::InvalidAuthoring, Phase::Setup, &message)
+                        })?;
+                }
                 reset_logs = callback.take_logs();
                 callback.cursor_writes().apply(&mut cursor);
                 binding_command = callback.take_binding_command();
@@ -7470,6 +7481,7 @@ mod tests {
             objects: Vec::new(),
             prefabs: BTreeMap::new(),
             runtime_prefabs: BTreeMap::new(),
+            open_parts: Vec::new(),
             materials: BTreeMap::new(),
             display: DisplayProfile::default(),
             background: None,

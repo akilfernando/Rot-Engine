@@ -621,3 +621,27 @@ fn a_full_store_prunes_only_the_oldest_published_slot() {
     drop(held);
     drop(replacement);
 }
+
+/// Each open scene has a record and a worker of its own. Saving all of them
+/// removes all the records at once.
+#[test]
+fn records_made_and_retired_at_the_same_time_all_succeed() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path().join("recovery")).unwrap();
+    let start = std::sync::Barrier::new(8);
+    std::thread::scope(|scope| {
+        for number in 0..8 {
+            let (store, start) = (&store, &start);
+            scope.spawn(move || {
+                let origin = std::env::temp_dir().join(format!("scene-{number}.scene.json"));
+                let snapshot = component_checkpoint(&origin, &format!("scene-{number}"), None);
+                start.wait();
+                let mut journal = store.allocate().unwrap();
+                journal.checkpoint(snapshot).unwrap();
+                start.wait();
+                journal.retire().unwrap();
+            });
+        }
+    });
+    assert!(store.scan().unwrap().is_empty());
+}

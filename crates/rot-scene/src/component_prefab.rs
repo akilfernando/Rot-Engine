@@ -1553,6 +1553,7 @@ impl PrefabSource {
             objects,
             prefabs,
             runtime_prefabs: BTreeMap::new(),
+            open_parts: Vec::new(),
             materials,
             display: Default::default(),
             background: None,

@@ -245,6 +245,21 @@ impl ObjectSession {
         }
     }
 
+    /// Queue the scenes the editor has open beside this one, each as
+    /// `host.load_additive` adds it: at the origin, under its own root.
+    pub(super) fn load_open_parts(
+        &self,
+        scene: &ComponentScene,
+        topology: &mut TopologyEdits,
+    ) -> Result<(), String> {
+        for key in &scene.open_parts {
+            let room = topology.remaining_queue_rows();
+            let part = self.spawn_prefab(key, Transform::default(), None, room)?;
+            topology.spawn_prefab(part);
+        }
+        Ok(())
+    }
+
     /// A prefab instance whose root has the ID `root`, the same in every
     /// game, as `host.net.spawn` needs.
     pub(super) fn spawn_prefab_as(

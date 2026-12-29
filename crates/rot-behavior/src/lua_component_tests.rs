@@ -14,6 +14,7 @@ use crate::{DiagnosticCode, Engine, Limits, LiveComponentPatch, ScriptLogLevel};
 
 pub(super) fn empty_component_scene(id: &str) -> ComponentScene {
     ComponentScene {
+        open_parts: Vec::new(),
         id: id.into(),
         objects: Vec::new(),
         prefabs: BTreeMap::new(),

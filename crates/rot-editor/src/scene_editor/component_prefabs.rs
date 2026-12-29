@@ -225,6 +225,7 @@ impl ComponentWorkspace {
         if self.prefab_files != accepted {
             self.prefab_generation = self.prefab_generation.wrapping_add(1);
             self.prefab_files = accepted;
+            self.open_scenes.linked_files_changed = true;
         }
         self.prefab_refresh_pending = true;
     }
@@ -333,6 +334,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn accept_prefab_edit(&mut self, edit: PrefabFileEdit) {
+        self.open_scenes.linked_files_changed = true;
         self.prefab_generation = self.prefab_generation.wrapping_add(1);
         if let Some(bytes) = edit.after {
             let file = PrefabFile::from_bytes(edit.asset.clone(), edit.path_hint, bytes);
@@ -380,6 +382,7 @@ impl ComponentWorkspace {
         let browser = &self.asset_browser;
         #[cfg(any(target_os = "linux", windows))]
         let batch_busy = self.asset_batch.is_some();
+        let other_scenes = &self.open_scenes.others;
         let revision = self.session.move_history_with_project(
             revision,
             undo,
@@ -388,6 +391,17 @@ impl ComponentWorkspace {
                     .map_err(|error| invalid(error.clone()))?
                     .verify()
                     .map_err(invalid)?;
+                // Undoing Create Prefab deletes its file.
+                if edit.after.is_none() {
+                    let user = other_scenes.iter().find(|scene| {
+                        let links = &scene.document.session.scene().prefabs;
+                        links.values().any(|link| link.asset == edit.asset)
+                    });
+                    if let Some(scene) = user {
+                        let text = Text::OpenScenesPrefabUsed.plain();
+                        return Err(invalid(text.replace("{file}", scene.file())));
+                    }
+                }
                 let edit = publish(root, files, edit)?;
                 let path = edit.path_hint.clone();
                 published.push(edit);

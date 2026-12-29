@@ -159,6 +159,13 @@ impl ComponentWorkspace {
             if self.start_import_history(undo, target) {
                 break;
             }
+            if let Some(id) = self.session.pending_move(undo) {
+                if let Err(error) = self.step_scene_move(id, undo) {
+                    self.error = Some(super::open_scenes_move::plain(error));
+                    break;
+                }
+                continue;
+            }
             if let Err(error) = self.history_step(self.session.revision(), undo) {
                 self.error = Some(match error {
                     HistoryStepError::PlayActive => Text::InputActionsStopPlay.plain().into(),

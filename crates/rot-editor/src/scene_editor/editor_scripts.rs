@@ -740,7 +740,7 @@ impl Host<'_> {
         let Some(store) = self.editor.assets.as_ref() else {
             return Ok(());
         };
-        if self.editor.session.is_dirty() {
+        if self.editor.any_unsaved_scene() {
             let ids: Vec<&str> = store
                 .infos()
                 .filter(|info| info.source == source)
@@ -752,10 +752,18 @@ impl Host<'_> {
                         .map(|model| model.id.as_str()),
                 )
                 .collect();
-            let scene = serde_json::to_string(self.editor.session.scene()).unwrap_or_default();
-            if ids
-                .iter()
-                .any(|id| scene.contains(&serde_json::to_string(id).unwrap_or_default()))
+            let used = |scene: &rot_scene::component_scene::ComponentScene| {
+                let scene = serde_json::to_string(scene).unwrap_or_default();
+                ids.iter()
+                    .any(|id| scene.contains(&serde_json::to_string(id).unwrap_or_default()))
+            };
+            let active = self.editor.session.is_dirty() && used(self.editor.session.scene());
+            if active
+                || self
+                    .editor
+                    .other_unsaved_scenes()
+                    .iter()
+                    .any(|(_, scene)| used(scene))
             {
                 return Err(Text::ScriptFileUnsavedUse
                     .plain()
