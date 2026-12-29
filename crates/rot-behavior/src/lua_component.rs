@@ -3232,6 +3232,9 @@ pub(super) struct CallbackWrites {
     pub(super) body_types: BTreeMap<String, RigidBodyType>,
     /// Animators scripts switched on or off, by component ID.
     pub(super) animators_enabled: BTreeMap<String, bool>,
+    /// Animators `play_from_pose` starts from the pose last drawn, by
+    /// component ID.
+    pub(super) animators_from_pose: BTreeMap<String, crate::animator_from_pose::Request>,
     /// Rigid Bodies and Character Controllers scripts dropped through
     /// one-way platforms, by component ID, with the seconds.
     pub(super) drops: BTreeMap<String, f64>,
@@ -3887,6 +3890,7 @@ impl CurrentCallback {
             || !writes.body_types.is_empty()
             || !writes.vehicle_inputs.is_empty()
             || !writes.animators_enabled.is_empty()
+            || !writes.animators_from_pose.is_empty()
             || !writes.drops.is_empty()
             || !writes.tiles.is_empty()
             || !writes.target_groups.is_empty();
@@ -4576,6 +4580,9 @@ pub(super) mod nav_area;
 
 #[path = "lua_two_bone_ik.rs"]
 mod two_bone_ik;
+
+#[path = "lua_animator_pose.rs"]
+mod animator_pose;
 
 #[path = "lua_look_at.rs"]
 mod look_at;
@@ -6224,6 +6231,9 @@ impl UserData for AnimatorHandle {
             })?;
             snapshot.writes_dirty.set(true);
             let mut writes = snapshot.writes.borrow_mut();
+            if !enabled {
+                writes.animators_from_pose.remove(&handle.id);
+            }
             if enabled == snapshot.lookup.animators[idx].authored_enabled {
                 writes.animators_enabled.remove(&handle.id);
             } else {
@@ -6483,6 +6493,7 @@ impl UserData for AnimatorHandle {
                 Ok(())
             },
         );
+        animator_pose::add_methods(methods);
     }
 }
 

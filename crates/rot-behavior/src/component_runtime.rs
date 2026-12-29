@@ -30,6 +30,7 @@ use super::animator::{
     self, AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, ResolvedAnimatorMode,
     ResolvedComponentAnimation, RuntimeAnimatorState, RuntimeParamValue,
 };
+use super::animator_from_pose::{self, FromPose, Request as FromPoseRequest};
 use super::component_topology::{ObjectSession, Population, TopologyEdits};
 use super::lua_component::{
     self, CallbackContext, CallbackWrites, CoroutineScheduler, CurrentCallback, EventBus,
@@ -248,6 +249,11 @@ impl RebuiltPopulation {
                 ));
                 animation.remap_objects(remap);
             }
+            for state in &mut world.animator_states {
+                if let Some(from_pose) = &mut state.from_pose {
+                    from_pose.remap(remap);
+                }
+            }
             retain_animation_rows(Arc::make_mut(&mut world.animations), &keep_animators);
             retain_animation_rows(&mut world.animator_states, &keep_animators);
             if !animation_starts.is_empty() {
@@ -361,6 +367,18 @@ impl RebuiltPopulation {
 }
 
 /// Whether an Animator's component is still present and enabled.
+/// How much of a pose solved over its Animator an object takes while that
+/// Animator blends from a captured pose; 1 otherwise.
+fn animators_ease(states: &[RuntimeAnimatorState]) -> impl Fn(usize) -> f64 + '_ {
+    |object| {
+        states
+            .iter()
+            .filter_map(|state| state.from_pose.as_ref())
+            .find(|from_pose| from_pose.holds(object))
+            .map_or(1.0, FromPose::alpha)
+    }
+}
+
 fn animator_enabled(
     scene: &ComponentScene,
     indices: &HashMap<String, usize>,
@@ -539,6 +557,51 @@ impl ComponentWorld {
         Ok((world, rotations, draw))
     }
 
+    /// Enter the requested state from the pose last drawn, leaving that
+    /// pose in `local`.
+    fn play_from_pose(
+        &self,
+        animation: &ResolvedComponentAnimation,
+        state: &mut RuntimeAnimatorState,
+        request: FromPoseRequest,
+        (scene, hierarchy): (&ComponentScene, &ObjectHierarchy),
+        drawn_index: impl Fn(usize) -> Option<usize>,
+        local: &mut [Transform],
+    ) -> Result<(), Diagnostic> {
+        let entry = match &animation.mode {
+            ResolvedAnimatorMode::StateMachine(machine) => machine.entry_state,
+            ResolvedAnimatorMode::SingleClip { .. } => 0,
+        };
+        animator::apply_play_state(state, request.state.unwrap_or(entry), 0.0);
+        let drawn = animator_from_pose::Drawn {
+            local: &self.local_transforms,
+            parents: &self.hierarchy.parents,
+        };
+        let from_pose = animator_from_pose::begin(
+            animation,
+            request.seconds,
+            (scene, hierarchy),
+            &drawn,
+            drawn_index,
+            local,
+            |local| {
+                let authored: Vec<_> = scene
+                    .objects
+                    .iter()
+                    .map(|object| object.transform.clone())
+                    .collect();
+                sample_initial_animations(
+                    std::slice::from_ref(animation),
+                    std::slice::from_ref(state),
+                    &authored,
+                    local,
+                )
+            },
+        )?;
+        state.from_pose = from_pose;
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn rebuild_population(
         &self,
@@ -551,6 +614,7 @@ impl ComponentWorld {
         session: &Rc<ObjectSession>,
         slots: &Arc<Vec<SlotMeta>>,
         revision: u64,
+        from_pose: &BTreeMap<String, FromPoseRequest>,
     ) -> Result<Option<RebuiltPopulation>, Diagnostic> {
         let base_scene = scene_with_enabled.as_ref().unwrap_or(&self.scene);
         let base_hierarchy = if scene_with_enabled.is_some() {
@@ -762,6 +826,18 @@ impl ComponentWorld {
                 &authored,
                 &mut local,
             )?;
+        }
+        for (animation, state) in spawned_animations.iter().zip(&mut spawned_animator_states) {
+            if let Some(request) = from_pose.get(&animation.component_id) {
+                self.play_from_pose(
+                    animation,
+                    state,
+                    *request,
+                    (&scene, &hierarchy),
+                    |index| self.object_indices.get(&scene.objects[index].id).copied(),
+                    &mut local,
+                )?;
+            }
         }
         let mut world = Vec::new();
         let mut rotations = Vec::new();
@@ -1131,6 +1207,9 @@ fn switched_on_animators(
     }
     found
 }
+
+/// No `play_from_pose` calls this tick.
+static EMPTY_FROM_POSE: BTreeMap<String, FromPoseRequest> = BTreeMap::new();
 
 fn scene_with_write_toggles(
     base_scene: &ComponentScene,
@@ -2390,6 +2469,7 @@ impl Engine {
                 let target = staged_local
                     .get_or_insert_with(|| world.spare_local.clone_from(&world.local_transforms));
                 if let ResolvedAnimatorMode::StateMachine(sm) = &world.animations[idx].mode {
+                    states[idx].step_from_pose(0.0, target);
                     animator::sample_state_machine(
                         sm,
                         &states[idx],
@@ -2404,6 +2484,7 @@ impl Engine {
                             &error.to_string(),
                         )
                     })?;
+                    states[idx].apply_from_pose(target);
                     sm.touched_objects.iter().for_each(|&obj| {
                         transformed_owners.push(obj);
                     });
@@ -2456,6 +2537,11 @@ impl Engine {
                     looks: None,
                     physics: physics.as_deref(),
                     dt: 0.0,
+                    ease: &animators_ease(
+                        staged_animator_states
+                            .as_deref()
+                            .unwrap_or(&world.animator_states),
+                    ),
                 },
                 |owner| hierarchy.effectively_enabled[owner],
                 &mut staged_local,
@@ -3140,6 +3226,9 @@ impl Engine {
                     &modules.lookup.session,
                     &modules.lookup.slots,
                     runtime.draw_frame.scene().revision,
+                    writes
+                        .as_ref()
+                        .map_or(&EMPTY_FROM_POSE, |writes| &writes.animators_from_pose),
                 )
                 .map_err(|mut error| {
                     if let Some((source, path)) = error
@@ -3980,6 +4069,26 @@ impl Engine {
                         )
                     })?;
             }
+            // Nothing is drawn yet: a call here is a plain start.
+            if let Some(writes) = &mut reset_writes {
+                for (id, request) in std::mem::take(&mut writes.animators_from_pose) {
+                    let row = animations.iter().position(|a| a.component_id == id);
+                    if row.is_none() {
+                        // The start switches it on.
+                        let request = FromPoseRequest {
+                            seconds: 0.0,
+                            ..request
+                        };
+                        writes.animators_from_pose.insert(id, request);
+                    } else if let (Some(animator_index), Some(state_index)) = (row, request.state) {
+                        writes.animator_writes.push(animator::AnimatorWrite::Play {
+                            animator_index,
+                            state_index,
+                            crossfade: 0.0,
+                        });
+                    }
+                }
+            }
             if let Some(writes) = reset_writes
                 .as_ref()
                 .filter(|w| !w.animator_writes.is_empty())
@@ -4226,6 +4335,7 @@ impl Engine {
                         looks: reset_writes.as_ref().map(|writes| &writes.look_at),
                         physics: physics.as_deref(),
                         dt: 0.0,
+                        ease: &|_| 1.0,
                     },
                     |owner| world.hierarchy.effectively_enabled[owner],
                     &mut staged,
@@ -4270,6 +4380,9 @@ impl Engine {
                     &modules.lookup.session,
                     &modules.lookup.slots,
                     revision,
+                    reset_writes
+                        .as_ref()
+                        .map_or(&EMPTY_FROM_POSE, |writes| &writes.animators_from_pose),
                 )? {
                     self.check_cancelled()?;
                     if let Some(spawned) = &rebuilt.spawned_scripts {
@@ -4945,6 +5058,7 @@ impl Engine {
                         single_clip_times[index] = Some(st.state_time);
                         let transforms = staged_transforms
                             .get_or_insert_with(|| world.local_transforms.as_ref().clone());
+                        st.step_from_pose(dt, transforms);
                         clip.apply_indexed(
                             resolved_tracks,
                             *looping,
@@ -4959,6 +5073,7 @@ impl Engine {
                             )
                         })?;
                         animator::hold_single_clip_root(animation, st, transforms);
+                        st.apply_from_pose(transforms);
                         if let Some(root) = animation
                             .root_motion
                             .as_ref()
@@ -4993,6 +5108,7 @@ impl Engine {
                         })?;
                         let transforms = staged_transforms
                             .get_or_insert_with(|| world.local_transforms.as_ref().clone());
+                        st.step_from_pose(dt, transforms);
                         animator::sample_state_machine(
                             sm,
                             st,
@@ -5007,6 +5123,7 @@ impl Engine {
                                 &error.to_string(),
                             )
                         })?;
+                        st.apply_from_pose(transforms);
                     }
                     ResolvedAnimatorMode::StateMachine(sm) => {
                         let st = &mut anim_states[index];
@@ -5033,6 +5150,7 @@ impl Engine {
                         }
                         let transforms = staged_transforms
                             .get_or_insert_with(|| world.local_transforms.as_ref().clone());
+                        st.step_from_pose(dt, transforms);
                         animator::sample_state_machine(
                             sm,
                             st,
@@ -5047,6 +5165,7 @@ impl Engine {
                                 &error.to_string(),
                             )
                         })?;
+                        st.apply_from_pose(transforms);
                     }
                 }
             }
@@ -6100,6 +6219,7 @@ impl Engine {
                             if let Some(time) = single_clip_times[idx] {
                                 let transforms = staged_transforms
                                     .get_or_insert_with(|| world.local_transforms.as_ref().clone());
+                                anim_states[idx].step_from_pose(0.0, transforms);
                                 clip.apply_indexed(
                                     resolved_tracks,
                                     *looping,
@@ -6118,6 +6238,7 @@ impl Engine {
                                     &anim_states[idx],
                                     transforms,
                                 );
+                                anim_states[idx].apply_from_pose(transforms);
                             }
                         }
                         ResolvedAnimatorMode::StateMachine(sm) => {
@@ -6127,6 +6248,7 @@ impl Engine {
                             if anim_states[idx].started {
                                 let transforms = staged_transforms
                                     .get_or_insert_with(|| world.local_transforms.as_ref().clone());
+                                anim_states[idx].step_from_pose(0.0, transforms);
                                 animator::sample_state_machine(
                                     sm,
                                     &anim_states[idx],
@@ -6141,11 +6263,43 @@ impl Engine {
                                         &error.to_string(),
                                     )
                                 })?;
+                                anim_states[idx].apply_from_pose(transforms);
                             }
                         }
                     }
                 }
             }
+        }
+        // Running Animators that start again from the pose they are in.
+        // One that is off starts in the rebuild that switches it on.
+        let from_pose = writes
+            .as_ref()
+            .map_or(&EMPTY_FROM_POSE, |writes| &writes.animators_from_pose);
+        for (id, request) in from_pose {
+            let row = world
+                .animations
+                .iter()
+                .position(|animation| animation.component_id == *id);
+            let (Some(idx), Some(anim_states)) = (row, staged_animator_states.as_mut()) else {
+                continue;
+            };
+            if follows(idx) {
+                anim_warnings.push(format!(
+                    "{}: Animator writes are ignored while another game controls it \
+                     with Sync Animator; check host.net.is_owner first",
+                    world.animations[idx].object_id
+                ));
+                continue;
+            }
+            world.play_from_pose(
+                &world.animations[idx],
+                &mut anim_states[idx],
+                *request,
+                (&world.scene, &world.hierarchy),
+                Some,
+                staged_transforms.get_or_insert_with(|| world.local_transforms.as_ref().clone()),
+            )?;
+            force_resync = true;
         }
         if !writes.as_ref().is_none_or(|w| w.animator_writes.is_empty()) {
             force_resync = true;
@@ -6165,6 +6319,11 @@ impl Engine {
                     looks: writes.as_ref().map(|writes| &writes.look_at),
                     physics: physics.as_deref(),
                     dt: elapsed,
+                    ease: &animators_ease(
+                        staged_animator_states
+                            .as_deref()
+                            .unwrap_or(&world.animator_states),
+                    ),
                 },
                 object_enabled,
                 &mut staged_transforms,
@@ -6240,6 +6399,7 @@ impl Engine {
                     &session,
                     &slots,
                     runtime.draw_frame.scene().revision,
+                    from_pose,
                 )?
             } else {
                 None
@@ -6352,6 +6512,19 @@ impl Engine {
                     })
                 })
                 .transpose()?;
+            for id in from_pose.keys() {
+                let (scene, hierarchy) = rebuilt
+                    .as_ref()
+                    .map_or((&world.scene, &world.hierarchy), |population| {
+                        (&population.scene, &population.hierarchy)
+                    });
+                if let Some((owner, body)) = animator_from_pose::still_limp(scene, hierarchy, id) {
+                    net_warnings.push(format!(
+                        "{owner}: play_from_pose: the Rigid Body on {body} is still Dynamic, \
+                         so it stays limp; set its body_type to \"kinematic\""
+                    ));
+                }
+            }
             self.check_cancelled()?;
             let observations = queries.map_or_else(Vec::new, |queries| queries.observations.take());
             Ok((

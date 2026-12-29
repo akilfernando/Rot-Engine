@@ -1,5 +1,6 @@
 //! Runtime animation state machine evaluation, cross-fade blending, and live inspection.
 
+use super::animator_from_pose::FromPose;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -626,6 +627,8 @@ pub(super) struct RuntimeAnimatorState {
     pub(super) params: Vec<RuntimeParamValue>,
     /// Whether Root Motion is on; scripts switch it during Play.
     pub(super) root_motion: bool,
+    /// The blend `play_from_pose` started, over whatever plays.
+    pub(super) from_pose: Option<FromPose>,
 }
 
 impl RuntimeAnimatorState {
@@ -643,6 +646,7 @@ impl RuntimeAnimatorState {
                 blend: None,
                 params: Vec::new(),
                 root_motion: resolved.root_motion.is_some(),
+                from_pose: None,
             },
             ResolvedAnimatorMode::StateMachine(sm) => Self {
                 started: resolved.button.is_none(),
@@ -653,7 +657,26 @@ impl RuntimeAnimatorState {
                 blend: None,
                 params: sm.param_defaults.clone(),
                 root_motion: resolved.root_motion.is_some(),
+                from_pose: None,
             },
+        }
+    }
+
+    /// Before this tick's sample: step a blend from a captured pose.
+    pub(super) fn step_from_pose(&mut self, dt: f64, transforms: &mut [Transform]) {
+        if let Some(from_pose) = &mut self.from_pose {
+            from_pose.before_sample(dt, transforms);
+        }
+    }
+
+    /// After a sample: lay the rest of the captured pose over it, and drop
+    /// the blend once nothing is left.
+    pub(super) fn apply_from_pose(&mut self, transforms: &mut [Transform]) {
+        if let Some(from_pose) = &self.from_pose {
+            from_pose.apply(transforms);
+            if from_pose.finished() {
+                self.from_pose = None;
+            }
         }
     }
 

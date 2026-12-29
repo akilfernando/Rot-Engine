@@ -2769,6 +2769,73 @@ State and parameter methods require an active Animator with an authored state ma
 | `Animator:set_trigger(name)` | Sets a Trigger parameter. |
 | `Animator:reset_trigger(name)` | Clears a Trigger parameter. |
 | `Animator:play(state [, crossfade])` | Plays the named state with a crossfade in `[0, 10]` seconds. The default is `0`. |
+| `Animator:play_from_pose([state [, seconds]])` | Starts the Animator from the pose its bones have now and blends to `state` (the entry state when omitted) over `seconds` in `[0, 10]`, `0.5` when omitted. It also switches the Animator on, so it works after `enabled = false`, and on an Animator that is running. See [Get up from a pose](#get-up-from-a-pose). |
+| `Animator:body_pose([object])` | Where the character's body is as the tick began, as a table `{position, ground, rotation, side, lying}`. See [Get up from a pose](#get-up-from-a-pose). |
+
+#### Get up from a pose
+
+A script gets a [ragdoll](guide/physics.md#get-up-again) up in one tick:
+
+```lua
+local animator = host.self:component("Animator")
+local body = animator:body_pose()
+if body.ground then
+    host.self:set_transform({
+        translation = body.ground, rotation = body.rotation, scale = {1, 1, 1},
+    })
+    for _, id in ipairs(bones) do
+        host.find(id):component("RigidBody").body_type = "kinematic"
+    end
+    animator:play_from_pose(body.side == "back" and "Get Up Back" or "Get Up Front", 0.5)
+end
+```
+
+`body_pose` returns, in world space:
+
+- `position`: the hips.
+- `ground`: the first solid straight below the hips within 100 units, not
+  counting the character's own colliders; `nil` over nothing.
+- `rotation`: an upright rotation for the object that turns it the way the
+  body would face standing up. Pass the object the script moves when it is a
+  parent of the Animator's; the default is the Animator's object.
+- `side`: `"back"` when the body's front is turned up, else `"front"`.
+- `lying`: whether the body leans more than 45 degrees.
+
+The hips, spine and upper legs are found by the names Create Ragdoll knows,
+and the front is read from the pose the scene places them in. Without a hips
+bone the topmost Rigid Body below the Animator stands in for it, and without
+both upper legs the front is the object's `+Z`. With neither a hips bone nor
+a Rigid Body the call raises an error. It counts as one physics query.
+
+`play_from_pose` captures the pose last drawn, whether the Animator, physics
+or a script made it, for every bone the clips move and every object below
+the Animator with a Kinematic Rigid Body. That tick draws the same pose
+again. Then each bone keeps what it had over the clip's first pose, and that
+fades to nothing over `seconds`, so no bone turns faster than 180 degrees
+over the blend on top of the clip's own motion, and the last frame is the
+clip's. The order of the calls in the tick does not matter. Bones stay where
+they lie when the object above them moves in the same tick; move it in the
+same tick or before, since a later move takes the body along. If the topmost
+body below the Animator is still Dynamic after the tick, the Console says
+so, because physics keeps the character limp.
+
+While it blends:
+
+- `enabled = false` ends the blend where it is, so a character can go limp
+  again at any time. In one tick, the last of the two calls wins.
+- Another `play_from_pose` starts again from the pose reached.
+- `play`, parameters and transitions work as usual under the blend.
+- At time scale 0 it holds. When its object is disabled the Animator carries
+  on unseen, and so does the blend.
+- A saved game holds no Animator pose, and a loaded scene starts its
+  Animators from their entry states.
+- Two Bone IK and Look At come back over the same time.
+
+An unknown state, one for an Animator without a state machine, or seconds
+outside the range raise an error. An Animator that plays one clip on a
+button cannot start this way. In `on_start` there is no pose yet and the
+state starts at once. In a network session the blend shows only in the game
+that calls it; with **Sync Animator** on, other games see the state change.
 
 ### Two Bone IK
 

@@ -69,6 +69,8 @@ use spatial_host::{
 };
 pub use spatial_host::{validate_kinematic_component_scene, QueryObservation, QueryResult};
 mod animator;
+mod animator_body;
+mod animator_from_pose;
 pub use animator::{AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, RuntimeParamValue};
 mod component_runtime;
 mod debug_draw;

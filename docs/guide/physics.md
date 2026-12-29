@@ -243,9 +243,33 @@ limits that were ignored before now keep to them. While a bone of a
 Dynamic body, the IK lets that chain go.
 
 Open the [ragdoll sample](../../examples/content/ragdoll/README.md): the
-runner runs into a swinging log and goes limp. There is no getting up or
-blending back to the animation yet, and the colliders keep the bone's
-rotation.
+runner runs into a swinging log and goes limp.
+The colliders keep the bone's rotation.
+
+### Get up again
+
+Two clips are enough: one that rises from lying face down and one from lying
+face up. Give each a state in the Animator, with a transition to standing or
+running at its end. [Put them in a group](animation.md#put-states-in-a-group)
+to need only one transition for both.
+
+When the character has lain still for a moment, a script does four things in
+one tick, in any order:
+
+1. Ask where the body is: `local body = animator:body_pose()` gives the
+   ground under the hips, the way the body faces and whether it lies on its
+   `"front"` or `"back"`.
+2. Move the character's object to `body.ground` with `body.rotation`. The
+   bones stay where they lie.
+3. Set every bone's `body_type` back to `"kinematic"`.
+4. Call `animator:play_from_pose(state, 0.5)` with the state for that side.
+
+The character is drawn in the fallen pose once more and then blends into the
+clip over half a second. It works from any pose, so it also fits a character
+that a script or a Timeline posed. A get-up clip looks best when it starts
+near the pose bodies come to rest in, with the hips over the clip's origin.
+[The Animator API](../LUA-API.md#get-up-from-a-pose) lists what each call
+returns and what ends the blend early.
 
 ## Drive a car with a Vehicle
 

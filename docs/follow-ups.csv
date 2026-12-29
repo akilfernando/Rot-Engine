@@ -186,7 +186,7 @@ Physics,flaw,A fast Kinematic body passes halfway into a ragdoll for a few frame
 Physics,flaw,The ragdoll sample goes limp at a fixed position because Kinematic against Kinematic contacts are not reported to scripts,P5B-111,package,open
 Physics,flaw,"Hinge limits are measured from aligned frames, so knees and elbows may snap slightly when the pose is off-axis at the switch",P5B-111,small,open
 Physics,not verified,Ragdoll skin at hips and shoulders up close; rigs other than Runner and Walker; a ragdoll under a Character Controller; many ragdolls,P5B-111,small,open
-Physics,left out,"Getting up or blending back to animation, partial ragdolls, self-collision control, an MCP Create Ragdoll operation",P5B-111,package,open
+Physics,left out,"Self-collision control on a ragdoll and an MCP Create Ragdoll operation; getting up is done in P5B-282",P5B-111,package,open
 Post-processing,flaw,"With auto exposure on, any redraw after it settles (pointer movement included) keeps the view repainting for the adaptation window",P5B-116,small,done
 Post-processing,not verified,Auto exposure after a real material edit in the editor (the restart rule is unit-tested only); its idle cost on a quiet machine,P5B-116,small,open
 Lighting and shadows,flaw,"Beacon Workshop's kiln Light Probe Volume (P5B-229) changes the cart's light only modestly: the sun lights it directly, and the probes change only its soft light",P5B-113,small,open
@@ -1226,3 +1226,5 @@ Visual scripting,left out,"Breakpoints never stop in On Start or on_start before
 Visual scripting,not verified,"The Visual Script Save that carries breakpoints to moved actions has a second path off Linux; the hosted Windows job now runs its test",P5B-279,hardware,done
 Visual scripting,left out,"The dialog cannot switch a breakpoint off without removing it, or name the object a stop is on; the Script Debugger does the first",P5B-279,small,open
 Animation,left out,"The Inspector's state list and the live Play Values list states flat, without the groups they are in; the graph and transition lists show them",P5B-282,small,open
+Animation,left out,"play_from_pose blends only in the game that calls it: Net Sync sends the state change, so other games see the get-up clip start at once",P5B-282,small,open
+Animation,not verified,Nobody has grouped Animator states or judged a get-up by eye; tests and screenshots used injected input,P5B-282,user,open
