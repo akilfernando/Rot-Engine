@@ -81,6 +81,8 @@ struct MaterialFields {
     material_graph: Option<MaterialGraph>,
     #[serde(default)]
     shader_parameters: std::collections::BTreeMap<String, [f32; 4]>,
+    #[serde(default)]
+    shader_switches: std::collections::BTreeMap<String, bool>,
 }
 
 // The scene format requires these fields. A project asset may omit
@@ -136,6 +138,7 @@ impl MaterialFields {
             surface_shader: fields.surface_shader,
             material_graph: None,
             shader_parameters: fields.shader_parameters,
+            shader_switches: fields.shader_switches,
         };
         if let Some(graph) = fields.material_graph {
             material.set_material_graph(graph)?;
@@ -202,6 +205,30 @@ pub(crate) fn validate_shader_parameters(
         }
     }
     Ok(())
+}
+
+/// Safety limit on stored switches: well past the four a shader declares,
+/// so those of an edited shader are kept.
+pub const MAX_SHADER_SWITCH_VALUES: usize = 64;
+
+/// Names a shader's switch may have.
+pub(crate) fn validate_shader_switches(
+    switches: &std::collections::BTreeMap<String, bool>,
+) -> Result<(), SceneError> {
+    if switches.len() > MAX_SHADER_SWITCH_VALUES {
+        return Err(SceneError::Invalid(format!(
+            "a material stores at most {MAX_SHADER_SWITCH_VALUES} shader switches"
+        )));
+    }
+    match switches
+        .keys()
+        .find(|name| !crate::shader_values::is_shader_name(name))
+    {
+        Some(name) => Err(SceneError::Invalid(format!(
+            "shader switch name {name:?} is not valid; use up to 64 letters, digits and _, not starting with a digit, and no shader word"
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// Read a material file of either kind: a key `parent` makes an instance.
@@ -282,6 +309,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_material_without_switches_writes_none_and_bad_names_are_refused() {
+        let write = |switches: &[(&str, bool)]| {
+            MaterialSource::new(OpaqueMaterial {
+                shader_switches: switches
+                    .iter()
+                    .map(|(name, on)| ((*name).to_owned(), *on))
+                    .collect(),
+                ..Default::default()
+            })
+            .and_then(|source| source.write_json())
+            .map(|bytes| String::from_utf8(bytes).unwrap())
+        };
+        assert!(!write(&[]).unwrap().contains("switches"));
+        let stored = write(&[("moss", false)]).unwrap();
+        assert!(stored.contains("\"shader_switches\""), "{stored}");
+        for name in ["", "2nd", "a b", "var", "surface"] {
+            let error = write(&[(name, true)]).unwrap_err().to_string();
+            assert!(error.contains(&format!("switch name {name:?}")), "{error}");
+        }
+    }
+
+    #[test]
     fn material_source_roundtrips_all_opaque_material_fields() {
         let material = OpaqueMaterial {
             name: Some("Brushed Bronze".into()),
@@ -321,6 +370,7 @@ mod tests {
                 ("stripe".into(), [1.0, 0.5, 0.0, 0.0]),
                 ("speed".into(), [2.5, 0.0, 0.0, 0.0]),
             ]),
+            shader_switches: std::collections::BTreeMap::from([("moss".into(), false)]),
         };
         let source = MaterialSource::new(material.clone()).unwrap();
         let bytes = source.write_json().unwrap();

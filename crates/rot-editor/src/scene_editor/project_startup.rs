@@ -7,6 +7,7 @@ use rot_scene::game_variables::GameVariable;
 use rot_scene::input::{ActionMap, InputSettings};
 use rot_scene::localization::{StringTable, MAX_FILE_BYTES, STRINGS_FILE};
 use rot_scene::physics_settings::{PhysicsSettings, LAYER_COUNT};
+use rot_scene::shader_values::ShaderValue;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -78,6 +79,13 @@ struct Settings {
         deserialize_with = "rot_scene::game_variables::deserialize_checked"
     )]
     variables: Vec<GameVariable>,
+    /// Shader Values, absent when there are none.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "rot_scene::shader_values::deserialize_checked"
+    )]
+    shader_values: Vec<ShaderValue>,
     /// The project's Input Actions, used by every scene. Absent when there
     /// are none.
     #[serde(
@@ -1932,6 +1940,7 @@ impl Observation {
             build: self.settings_value()?.build,
             configurations: self.settings_value()?.configurations,
             variables: self.settings_value()?.variables,
+            shader_values: self.settings_value()?.shader_values,
             actions: self.settings_value()?.actions,
         })
         .map_err(error)?;
@@ -2021,6 +2030,7 @@ impl Observation {
                         build: self.settings_value()?.build,
                         configurations: self.settings_value()?.configurations,
                         variables: self.settings_value()?.variables,
+                        shader_values: self.settings_value()?.shader_values,
                         actions: self.settings_value()?.actions,
                     })
                     .map_err(error)?;
@@ -2213,6 +2223,34 @@ impl Observation {
                 return Ok(());
             }
             settings.variables = variables;
+            self.publish_settings(&settings)
+        })
+    }
+
+    /// The project's Shader Values, checked.
+    pub(crate) fn shader_values(&self) -> Result<Vec<ShaderValue>, String> {
+        let values = self.settings_value()?.shader_values;
+        rot_scene::shader_values::validate(&values)?;
+        Ok(values)
+    }
+
+    /// Replace the whole Shader Values list if it is still `expected`.
+    pub(super) fn replace_shader_values(
+        &self,
+        expected: &[ShaderValue],
+        values: Vec<ShaderValue>,
+    ) -> Result<(), String> {
+        rot_scene::shader_values::validate(&values)?;
+        self.with_lock(|| {
+            self.verify_settings()?;
+            let mut settings = self.settings_value()?;
+            if settings.shader_values != expected {
+                return Err(CHANGED.into());
+            }
+            if settings.shader_values == values {
+                return Ok(());
+            }
+            settings.shader_values = values;
             self.publish_settings(&settings)
         })
     }
@@ -2507,6 +2545,7 @@ impl Observation {
             || !settings.build.is_default()
             || !settings.configurations.is_default()
             || !settings.variables.is_empty()
+            || !settings.shader_values.is_empty()
             || !settings.actions.is_empty()
         {
             let bytes = serde_json::to_vec(settings).map_err(error)?;
@@ -2530,6 +2569,7 @@ impl Observation {
                 build,
                 configurations,
                 variables,
+                shader_values,
                 actions,
                 ..
             } = self.settings_value().unwrap_or_default();
@@ -2542,6 +2582,7 @@ impl Observation {
                 build,
                 configurations,
                 variables,
+                shader_values,
                 actions,
                 ..Default::default()
             })

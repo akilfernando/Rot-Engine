@@ -1841,6 +1841,8 @@ fn material_graph_preview_gpu_probe() {
             let inputs = rot_scene::MaterialInputs {
                 base: TINT,
                 parameters: &parameters,
+                switches: &BTreeMap::new(),
+                shared: None,
                 sample,
             };
             uvs.map(|[u, v]| {

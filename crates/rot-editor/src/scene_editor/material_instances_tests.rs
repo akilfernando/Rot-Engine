@@ -573,6 +573,71 @@ fn mcp_creates_an_instance_sets_and_reverts_overrides_and_reports_them() {
     }
 }
 
+/// An instance sets a switch of its parent's shader, shows its own row for
+/// it, and goes back to the parent's setting.
+#[test]
+fn an_instance_overrides_and_reverts_a_shader_switch() {
+    let Project {
+        _dir: _keep,
+        root,
+        mut editor,
+        metal,
+        red,
+        blue,
+        asset_revision,
+        ..
+    } = project();
+    let shader = "override moss: bool = true;\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return select(base, base * 0.5, moss); }";
+    editor.begin_material_asset(&metal);
+    let mut draft = editor.material_draft.take().unwrap();
+    draft.value.surface_shader = Some(shader.into());
+    editor.apply_material(&draft).unwrap();
+    let set = |editor: &mut ComponentWorkspace, on: Value| {
+        let reply = editor.ai_command(
+            "scene",
+            "scene_material_set",
+            &json!({
+                "expected_session_token":"scene",
+                "expected_revision":editor.session.revision().to_string(),
+                "expected_asset_revision":asset_revision,
+                "material_id":red,
+                "overrides":{"shader_switches":{"moss":on}},
+            }),
+        );
+        assert_eq!(reply["ok"], true, "{reply}");
+        reply["result"]["overridden"].clone()
+    };
+    assert_eq!(
+        set(&mut editor, json!(false)),
+        json!(["tint", "shader_switches.moss"])
+    );
+    let compiled = |editor: &ComponentWorkspace, id: &str| {
+        let material = &editor.session.scene().materials[id];
+        rot_render::resolve_material_shader(material, None).unwrap()
+    };
+    assert_ne!(compiled(&editor, &red), compiled(&editor, &blue));
+    let text = std::fs::read_to_string(root.join("Assets/Materials/Red.material.json")).unwrap();
+    assert!(text.contains("\"moss\": false"), "{text}");
+
+    // The instance editor has the parent's switch, and drawing it changes
+    // nothing.
+    editor.begin_material_asset(&red);
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            editor.show_material_draft(ui.ctx())
+        })
+        .textures_delta
+        .clear();
+    }
+    let instance = editor.material_draft.take().unwrap().instance.unwrap();
+    assert_eq!(instance.switches.len(), 1);
+    assert_eq!(instance.overrides.keys(), ["tint", "shader_switches.moss"]);
+
+    assert_eq!(set(&mut editor, Value::Null), json!(["tint"]));
+    assert_eq!(compiled(&editor, &red), compiled(&editor, &blue));
+}
+
 #[test]
 fn the_material_instances_sample_shader_compiles_and_declares_wear() {
     let bytes = include_bytes!(

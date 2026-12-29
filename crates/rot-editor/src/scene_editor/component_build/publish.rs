@@ -317,9 +317,12 @@ impl BuildRequest {
                 BuildFailureKind::BuildFailed.detail(format!("{}: {error}", self.scene.scene().id))
             })?;
         }
+        let shader_values = rot_scene::shader_values::ShaderValues::new(&self.shader_values);
         for (id, material) in &self.scene.scene().materials {
-            if let Some(source) = &material.surface_shader {
-                rot_render::validate_surface_shader(source).map_err(|error| {
+            if let Some(source) =
+                rot_render::resolve_material_shader(material, Some(&shader_values))
+            {
+                rot_render::validate_surface_shader(&source).map_err(|error| {
                     BuildFailureKind::BuildFailed.detail(format!("material {id}: {error}"))
                 })?;
             }
@@ -353,6 +356,7 @@ impl BuildRequest {
             audio: self.audio,
             physics: self.physics,
             game_variables: self.game_variables,
+            shader_values: self.shader_values,
             scene: COOKED_SCENE_NAME.into(),
             meshes: BTreeMap::new(),
             mesh_normal_policies: BTreeMap::new(),
@@ -563,6 +567,7 @@ impl BuildRequest {
             let mut session = rot_behavior::SceneSession::new(Vec::new(), scene.scene().id.clone())
                 .with_audio_settings(manifest.audio.clone())
                 .with_physics_settings(manifest.physics.clone())
+                .with_shader_values(&manifest.shader_values)
                 .with_gamepad_labels(manifest.input.gamepad_labels);
             if let Some((_, table)) = &self.strings {
                 session = session.with_string_table(table.clone()).with_localization(

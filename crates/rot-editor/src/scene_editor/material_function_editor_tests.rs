@@ -348,6 +348,7 @@ fn function_node_preview_reads_what_the_inline_nodes_read() {
             index,
             material,
             &Default::default(),
+            None,
         );
         json.as_object_mut().unwrap().remove("node_id");
         json

@@ -60,6 +60,7 @@ impl PreviewPlan {
         source: PreviewSource,
         scene: &ComponentScene,
         settings: &rot_scene::physics_settings::PhysicsSettings,
+        shader_values: Option<std::sync::Arc<rot_scene::shader_values::ShaderValues>>,
     ) -> Result<Self, SceneError> {
         let hierarchy = ObjectHierarchy::build(&scene.objects)?;
         let indices = scene
@@ -93,6 +94,7 @@ impl PreviewPlan {
             draw.set_object_layers(rot_scene::camera_culling::object_layers(
                 scene, settings, None,
             ));
+            draw.set_shader_values(shader_values);
             Some(AuthoredPreview { draw, world })
         } else {
             None
@@ -211,7 +213,13 @@ impl ComponentWorkspace {
         if preview.plan.as_ref().is_none_or(|plan| {
             plan.source != source || plan.live.as_ref().map(Weak::as_ptr) != live.map(Arc::as_ptr)
         }) {
-            preview.plan = PreviewPlan::build(source, scene, &self.physics_settings).ok();
+            preview.plan = PreviewPlan::build(
+                source,
+                scene,
+                &self.physics_settings,
+                self.shader_values.shown(),
+            )
+            .ok();
             if let Some(plan) = &mut preview.plan {
                 plan.live = live.map(Arc::downgrade);
             }

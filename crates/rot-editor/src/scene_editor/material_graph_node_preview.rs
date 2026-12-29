@@ -3,6 +3,7 @@
 use super::super::asset_thumbnails::Pixels;
 use crate::{strings::Text, ui_kit, ui_kit::tokens::*};
 use eframe::egui;
+use rot_scene::shader_values::ShaderValues;
 use rot_scene::{
     MaterialGraph, MaterialGraphError, MaterialInputs, MaterialNode, MaterialNodeKind,
     MaterialTextureSlot, MaterialValue, NodeEvaluator, OpaqueMaterial, TextureAddress,
@@ -38,6 +39,8 @@ pub(in crate::scene_editor) struct Inputs<'a> {
     pub textures: [Slot; MAX_SHADER_TEXTURES],
     /// Seconds since Animate Materials was turned on; `None` while it is off.
     pub time: Option<f32>,
+    /// The project's Shader Values, for Shared Value nodes.
+    pub shared: Option<Arc<ShaderValues>>,
 }
 
 impl<'a> Inputs<'a> {
@@ -46,6 +49,7 @@ impl<'a> Inputs<'a> {
         material: &'a OpaqueMaterial,
         loaded: &rot_app::TextureMap,
         time: Option<f32>,
+        shared: Option<Arc<ShaderValues>>,
     ) -> Self {
         Self {
             material,
@@ -62,6 +66,7 @@ impl<'a> Inputs<'a> {
                 }
             }),
             time,
+            shared,
         }
     }
 }
@@ -74,6 +79,8 @@ struct Key {
     graph: MaterialGraph,
     base: [f32; 3],
     parameters: std::collections::BTreeMap<String, [f32; 4]>,
+    switches: std::collections::BTreeMap<String, bool>,
+    shared: Option<Arc<ShaderValues>>,
     textures: [Slot; MAX_SHADER_TEXTURES],
     address: TextureAddress,
     filter: TextureFilter,
@@ -102,6 +109,8 @@ impl Key {
             },
             base: material.tint,
             parameters: material.shader_parameters.clone(),
+            switches: material.shader_switches.clone(),
+            shared: inputs.shared.clone(),
             textures: inputs.textures.clone(),
             address: material.address,
             filter: material.filter,
@@ -121,6 +130,8 @@ impl Key {
             && self.filter == material.filter
             && self.textures == inputs.textures
             && self.parameters == material.shader_parameters
+            && self.switches == material.shader_switches
+            && self.shared == inputs.shared
             && self.graph.nodes.len() == graph.nodes.len()
             && self
                 .graph
@@ -293,8 +304,9 @@ pub(in crate::scene_editor) fn node_range_json(
     index: usize,
     material: &OpaqueMaterial,
     loaded: &rot_app::TextureMap,
+    shared: Option<Arc<ShaderValues>>,
 ) -> serde_json::Value {
-    let inputs = Inputs::new(material, loaded, None);
+    let inputs = Inputs::new(material, loaded, None, shared);
     let shown = compute(&Key::new(index, graph, &inputs, 0.0));
     let id = &graph.nodes[index].id;
     match shown.range {
@@ -383,6 +395,8 @@ fn compute_with(key: &Key, evaluator: Result<NodeEvaluator, MaterialGraphError>)
         &MaterialInputs {
             base: key.base,
             parameters: &key.parameters,
+            switches: &key.switches,
+            shared: key.shared.as_deref(),
             sample: &sample,
         },
     );

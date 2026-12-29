@@ -194,6 +194,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "project_player_edit",
     "project_sorting_layers_set",
     "project_game_variables_set",
+    "project_shader_values_set",
     "project_lua_completion_write",
     "scene_transform",
     "scene_model_place",

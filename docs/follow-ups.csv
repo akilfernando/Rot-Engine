@@ -1206,3 +1206,8 @@ Physics,not verified,"The cost of 1, 10 and 50 crates breaking at once was measu
 Physics,left out,"Create Pieces drops vertex colours, takes only the first Mesh Renderer, refuses concave meshes and leaves its mesh file in Assets after Undo",P5B-275,package,open
 Physics,left out,"There is no MCP command for Create Pieces, as there is none for Create Ragdoll",P5B-275,small,open
 Physics,flaw,"The mesh file Create Pieces saves has every piece at its own centre, so its Assets thumbnail shows a heap; the prefab lays them out",P5B-275,small,open
+Shaders,not verified,Nobody has set a shared Shader Value or a material's Shader Switches by hand; only injected ui_drive input and in-process tests,P5B-272,user,open
+Shaders,left out,"A Timeline cannot key a Shader Value; a script sets it with host.shader.set",P5B-272,package,open
+Shaders,left out,"A Material Graph reads Number, Vector 3 and Color Shader Values; Vector 2 and Vector 4 need WGSL",P5B-272,small,open
+Shaders,not verified,"Shader Values and switches were drawn on Intel Iris Xe only, not on NVIDIA, AMD or a Windows build",P5B-272,small,open
+Build and platforms,flaw,"The build's startup check gets no Game Variables (component_build/publish.rs), so a script reading one at start may fail it; read in code, not run",P5B-272,small,open

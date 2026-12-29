@@ -257,6 +257,8 @@ pub struct SceneDrawFrame {
     /// A Timeline's fade over the game picture: colour and alpha. Picture
     /// only; never saved and never read by scripts.
     screen_fade: Option<[f32; 4]>,
+    /// The project's Shader Values and what each holds this frame.
+    shader_values: Option<Arc<crate::shader_values::ShaderValues>>,
 }
 
 impl SceneDrawFrame {
@@ -291,6 +293,7 @@ impl SceneDrawFrame {
             debug_shapes: None,
             object_layers: None,
             screen_fade: None,
+            shader_values: None,
         }
     }
 
@@ -326,6 +329,7 @@ impl SceneDrawFrame {
             debug_shapes: None,
             object_layers: None,
             screen_fade: None,
+            shader_values: None,
         }
     }
 
@@ -337,6 +341,16 @@ impl SceneDrawFrame {
 
     pub fn set_screen_fade(&mut self, fade: Option<[f32; 4]>) {
         self.screen_fade = fade;
+    }
+
+    /// The project's Shader Values and what each holds this frame; none in
+    /// a project without any.
+    pub fn shader_values(&self) -> Option<&Arc<crate::shader_values::ShaderValues>> {
+        self.shader_values.as_ref()
+    }
+
+    pub fn set_shader_values(&mut self, values: Option<Arc<crate::shader_values::ShaderValues>>) {
+        self.shader_values = values;
     }
 
     /// Every object's layer for cameras' Culling Layers; none while no

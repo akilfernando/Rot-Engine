@@ -81,7 +81,7 @@ fn changed(list: &[GameVariable], change: Change) -> Vec<GameVariable> {
 }
 
 impl ComponentWorkspace {
-    fn observed_project(&self) -> Result<Observation, SceneError> {
+    pub(super) fn observed_project(&self) -> Result<Observation, SceneError> {
         self.startup_project
             .as_ref()
             .map_err(Clone::clone)

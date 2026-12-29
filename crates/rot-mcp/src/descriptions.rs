@@ -62,6 +62,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("project_music_render_sound", "Render the saved score to Assets/<output_id>.wav and return its verified Sound asset ID. Pin the session, revision and score digest."),
     ("project_music_export_midi", "Export Music/<output_id>.mid from the saved score. Pin the session, revision and score digest."),
     ("project_sorting_layers_set", "Replace the project Sorting Layers in draw order, back first, in shared Undo. Read project_physics.sorting_layers from scene_inspect first."),
+    ("project_shader_values_set", "Replace the project's Shader Values (name, type, default) in shared Undo. A shader reads one as shared.name. Read project_shader_values from scene_inspect first."),
     ("project_game_variables_set", "Replace the project's Game Variables (name, type, default) in shared Undo. Read project_game_variables from scene_inspect first."),
     ("project_lua_completion_write", "Write .luarc.json and rot-lua-api.lua in the project folder for a Lua language server, as Assets > Create > Lua Completion Files does. Refuses with file_not_ours when either file exists and the editor did not write it. Not part of Undo."),
     ("project_player_edit", "Replace the project Player profile in shared Undo. Read project_player from scene_inspect first."),

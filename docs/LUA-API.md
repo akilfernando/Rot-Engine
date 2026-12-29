@@ -614,6 +614,7 @@ fresh session.
 | `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
 | `host.ai` | Read-only namespace for making noises Behavior Trees hear. See [Noises for Behavior Trees](#noises-for-behavior-trees). |
 | `host.wind` | Read-only namespace for the scene's Wind while the game runs. See [Wind](#wind). |
+| `host.shader` | Read-only namespace for the project's Shader Values, which every material shader can read. See [Shader Values](#shader-values). |
 | `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
 | `host.profile` | Read-only namespace for naming a stretch of script time in the Profiler. See [Profile markers](#profile-markers). |
 | `host.commands` | Read-only namespace for commands typed into the running game. See [Typed commands](#typed-commands). |
@@ -1440,7 +1441,7 @@ and erase stored placements in the [terrain guide](guide/physics.md#paint-foliag
 | `MeshRenderer:set_cast_shadows(mode)` | Stages `"on"`, `"off"` or `"shadows_only"`; any other value raises `set_cast_shadows expects "on", "off" or "shadows_only"`. Applies when the tick commits; the end of Play returns the saved value. |
 | `MeshRenderer.material` | The asset ID of the material the renderer draws after the last tick, or `nil` without one. |
 | `MeshRenderer:set_material(material [, slot])` | Stages a swap to the material with that asset ID, usually an `"asset"` script property. The scene keeps a copy of every material a script property names, so Play and a built game have it; an ID it does not have raises an error naming it. `slot` may only be 1: a Mesh Renderer draws one material, and a model's other materials are on its child objects. Applies when the tick commits. |
-| `MeshRenderer:set_material_value(name, value)` | Stages a value for this renderer alone: other renderers using the material and the material file are unchanged. Names: `tint` and `emission_color` (`{r, g, b}` in `[0, 1]`), `opacity` (`[0, 1]`, Blend or Mask materials only), `emission_intensity` (`[0, 1000]`), `metallic` and `occlusion_strength` (`[0, 1]`), `roughness` (`[0, 1]`, Nonmetallic surfaces only), `normal_scale` (`[0, 2]`), `uv_tiling` and `uv_offset` (`{x, y}`), and the material's shader or graph parameters by name (a number, or a table of the parameter's 2 to 4 numbers). Other names and wrong types raise an error naming the value and what it accepts. Values stay across a swap and apply to the new material. Maps, the shader and the alpha mode cannot be changed. |
+| `MeshRenderer:set_material_value(name, value)` | Stages a value for this renderer alone: other renderers using the material and the material file are unchanged. Names: `tint` and `emission_color` (`{r, g, b}` in `[0, 1]`), `opacity` (`[0, 1]`, Blend or Mask materials only), `emission_intensity` (`[0, 1000]`), `metallic` and `occlusion_strength` (`[0, 1]`), `roughness` (`[0, 1]`, Nonmetallic surfaces only), `normal_scale` (`[0, 2]`), `uv_tiling` and `uv_offset` (`{x, y}`), and the material's shader or graph parameters by name (a number, or a table of the parameter's 2 to 4 numbers). Other names and wrong types raise an error naming the value and what it accepts. Values stay across a swap and apply to the new material. Maps, the shader, its switches and the alpha mode cannot be changed. |
 | `MeshRenderer:material_value(name)` | The value after the last tick: this renderer's own when set, else its material's. |
 | `MeshRenderer:reset_material_values()` | Stages a return to the material's own values. |
 | `MeshRenderer:remove()` | Removes the component when the tick commits. See [Add and remove components](#add-and-remove-components). |
@@ -1795,6 +1796,30 @@ A change commits when the callback pass succeeds and is drawn from the next
 frame. It lasts until the scene is left, Reset, or Play stops, and is never
 written to the scene file. The sway follows game time, so it pauses with
 the game and repeats exactly in a replay.
+
+### Shader Values
+
+Shader Values are the project's named values that any material shader reads
+as `shared.name`, such as one `wetness` that darkens every ground material
+at once. **Edit › Project Settings… › Shader Values** lists up to eight, each
+with a name, a type and a default; see [Values every material can
+read](guide/look.md#values-every-material-can-read).
+
+| Signature | Behavior |
+| --- | --- |
+| `host.shader.get(name)` | The value now: a number, or a table of 2 to 4 numbers for a Vector or a Color (`{red, green, blue}`, linear). It counts a value set earlier in the same callback. |
+| `host.shader.set(name, value)` | Stage a new value: a number, or a table with as many numbers as the value's type has. The last set in a tick wins. |
+
+A change commits when the callback pass succeeds, and every material that
+reads the value shows it in the next frame. It holds until it is set again,
+through scene loads too, and returns to its default when Play starts or
+stops. Saves do not store it: a game that wants it back sets it after
+loading. A Timeline cannot key one. In a network session each game has its
+own; to change one for all, send a message and set it in each game.
+
+An unknown name, a number that is not finite or the wrong count of numbers
+raises an error naming the value, such as `host.shader.set: "wetnes" is not
+a Shader Value; use wetness, sun_tint`.
 
 ### Audio Source
 

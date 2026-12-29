@@ -76,6 +76,16 @@ impl Sequencer {
         Some(&self.prepared.as_ref()?.sample.frame)
     }
 
+    /// Give the shown frame the project's Shader Values.
+    pub(super) fn show_shader_values(
+        &mut self,
+        values: &super::component_shader_values::ShaderValuesPage,
+    ) {
+        if let Some(prepared) = &mut self.prepared {
+            prepared.sample.frame.set_shader_values(values.shown());
+        }
+    }
+
     #[cfg(any(unix, windows))]
     pub(super) fn capture_sample(&self) -> Option<(&str, u64)> {
         self.prepared.as_ref()?;

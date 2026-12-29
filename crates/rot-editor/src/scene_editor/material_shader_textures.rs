@@ -127,12 +127,16 @@ pub(super) fn sources(assets: Option<&rot_assets::AssetStore>) -> BTreeMap<Strin
 
 /// Add the material's shader textures, and which ones its shader reads, to
 /// its `material_inspect` row.
-pub(super) fn inspect(material: &OpaqueMaterial, row: &mut serde_json::Value) {
+pub(super) fn inspect(
+    material: &OpaqueMaterial,
+    source: Option<&str>,
+    row: &mut serde_json::Value,
+) {
     use serde_json::json;
     if !material.shader_textures.is_empty() {
         row["material"]["shader_textures"] = json!(material.shader_textures);
     }
-    let used = rot_render::surface_shader_texture_uses(material.surface_shader.as_deref());
+    let used = rot_render::surface_shader_texture_uses(source);
     if used.contains(&true) {
         row["shader_textures_used"] = SHADER_TEXTURE_NAMES
             .into_iter()

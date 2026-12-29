@@ -91,13 +91,18 @@ pub(super) fn value_field(
 }
 
 /// Add the material's parameter values, and the parameters its shader
-/// declares, to its `material_inspect` row.
-pub(super) fn inspect(material: &OpaqueMaterial, row: &mut serde_json::Value) {
+/// declares, to its `material_inspect` row. `source` is the shader as it
+/// compiles in this project.
+pub(super) fn inspect(
+    material: &OpaqueMaterial,
+    source: Option<&str>,
+    row: &mut serde_json::Value,
+) {
     use serde_json::json;
     if !material.shader_parameters.is_empty() {
         row["material"]["shader_parameters"] = json!(material.shader_parameters);
     }
-    if let Some(source) = &material.surface_shader {
+    if let Some(source) = source {
         let declared = rot_render::surface_shader_parameters(source).unwrap_or_default();
         row["shader_parameters_declared"] = declared
             .iter()

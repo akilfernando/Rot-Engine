@@ -169,8 +169,8 @@ Shaders,Write a full-screen effect shader,Fullscreen Shader Graph,Post Process M
 Shaders,See a node's output while building the graph,Node previews,Node previews,common,done,Node Preview shows the selected node as an image with its range; no swatch on each card (P5B-191)
 Shaders,See compile errors and apply changes live,Shader compile errors,Apply and Stats,common,done,Compile and Apply keeps the last good shader; guide/look.md
 Shaders,Reuse a group of nodes across materials,Sub Graph,Material Function,common,done,Function files with named inputs and one output; a function may use others up to three deep (P5B-215)
-Shaders,Set one shader value for every material at once,Shader.SetGlobalFloat,Material Parameter Collection,advanced,none,P5B-272 planned
-Shaders,Switch shader features on or off per material,Keywords,Static Switch Parameter,advanced,none,P5B-272 planned
+Shaders,Set one shader value for every material at once,Shader.SetGlobalFloat,Material Parameter Collection,advanced,done,Shader Values in Project Settings; shared.name in WGSL; host.shader.set in Lua; a graph node (P5B-272)
+Shaders,Switch shader features on or off per material,Keywords,Static Switch Parameter,advanced,done,override name: bool; the off side is not compiled; per material or instance; a graph node (P5B-272)
 Shaders,Write a custom lighting model,Custom lighting in Shader Graph,Custom shading model,advanced,none,
 Shaders,Run general GPU work in a compute shader,Compute Shader,Compute shader (RDG),advanced,none,
 Lighting and shadows,Light the scene with a sun,Directional Light,Directional Light,common,done,guide/look.md

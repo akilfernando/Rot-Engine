@@ -103,12 +103,13 @@ impl ComponentWorkspace {
         if preview.navigation.shader_time.is_some() {
             ui.ctx().request_repaint();
         }
-        let Some((frame, pose)) = preview
+        let Some((mut frame, pose)) = preview
             .scene(material)
             .map(|(frame, pose)| (frame.clone(), pose))
         else {
             return;
         };
+        frame.set_shader_values(self.shader_values.shown());
         ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
         let mut child = ui.new_child(
             egui::UiBuilder::new()
