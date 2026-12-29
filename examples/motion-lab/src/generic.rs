@@ -612,6 +612,9 @@ impl GenericMotionLab {
                                 ActionValue::Pads(pads) => pads.describe(),
                                 ActionValue::Commands { lines } => lines.join(" · "),
                                 ActionValue::Device { device } => device.id().to_owned(),
+                                ActionValue::Touches { touches } => {
+                                    rot_scene::input::describe_touches(touches)
+                                }
                             };
                             ui.label(text);
                         }

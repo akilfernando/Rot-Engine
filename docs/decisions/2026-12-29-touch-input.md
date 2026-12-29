@@ -74,9 +74,8 @@ finger, so it does nothing and the Inspector says so.
 
 A phone in the size menu is its resolution and nothing else: the preferences
 store a width and height as for any fixed size, and the view finds the phone by
-its pixels. The
-preferences reader refuses a whole file for a value it does not know, so a new
-value would have cost an older editor all its settings. An older editor reads
+its pixels. The preferences reader refuses a whole file for a value it does not
+know, so a new value would have cost an older editor all its settings. An older editor reads
 the size as a custom resolution. A custom size typed with a phone's exact
 pixels shows that phone.
 
