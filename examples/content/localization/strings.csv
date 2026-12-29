@@ -4,3 +4,6 @@ menu.quit,Quit,Quitter,終了
 menu.french,French,Français,フランス語
 menu.coins,"{count, plural, =0 {No coins yet} one {{count, number} coin} other {{count, number} coins}}","{count, plural, =0 {Aucune pièce} one {{count, number} pièce} other {{count, number} pièces}}","{count, plural, =0 {コインなし} other {コイン{count, number}枚}}"
 menu.welcome,"Welcome, {name}","Bienvenue, {name}",ようこそ、{name}
+sign.opened,"Open since {when, date, long}","Ouvert depuis le {when, date, long}","{when, date, long}に開店"
+sign.price,"Entry: {price, currency, EUR}","Entrée : {price, currency, EUR}","入場料：{price, currency, EUR}"
+sign.greeting,Play the greeting,Écouter le message d'accueil,あいさつを聞く

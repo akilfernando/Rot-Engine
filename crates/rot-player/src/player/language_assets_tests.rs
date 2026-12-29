@@ -275,3 +275,110 @@ fn a_sheet_of_another_size_shows_the_same_cell() {
     assert_eq!(frame(&runtime), english);
     assert_eq!(english, sprite().uv_transform(3));
 }
+
+/// The localization sample's sign: its picture, its greeting and the date
+/// and price under it change with the French toggle.
+#[test]
+fn the_sign_sample_changes_its_picture_sound_date_and_price() {
+    use rot_scene::game_ui::{UiElement, UiInput};
+    use std::{fs, path::Path};
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/localization");
+    let temp = tempfile::tempdir().unwrap();
+    fs::create_dir(temp.path().join("Assets")).unwrap();
+    for entry in fs::read_dir(example.join("Assets")).unwrap() {
+        let entry = entry.unwrap();
+        let copy = temp.path().join("Assets").join(entry.file_name());
+        fs::copy(entry.path(), copy).unwrap();
+    }
+    let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let mut scene = ComponentScene::read_project_scene(&example.join("sign.scene.json")).unwrap();
+    let sources = scene
+        .script_asset_ids()
+        .into_iter()
+        .map(|id| {
+            let (info, text) = assets.verify_script(id).unwrap();
+            let file = ScriptFile {
+                asset_id: id.to_owned(),
+                path: info.source.clone(),
+                text: text.to_string(),
+            };
+            (id.to_owned(), file)
+        })
+        .collect();
+    scene.bake_script_assets(sources).unwrap();
+    let mut app = PlayerApp::from_component_scene(
+        "Sign".into(),
+        Box::new(scene),
+        Default::default(),
+        assets.texture_snapshots(),
+        DT,
+    )
+    .unwrap();
+    app.audio = rot_app::audio::Output::offline(Default::default());
+    let read = |name: &str| fs::read(example.join(name)).unwrap();
+    app.set_string_table(Arc::new(
+        StringTable::parse_bytes(&read("strings.csv")).unwrap(),
+    ));
+    app.set_language_assets(Arc::new(
+        LanguageAssets::parse_bytes(&read("localized-assets.csv")).unwrap(),
+    ));
+    let mut runtime = rot_app::Runtime::new(app, DT).unwrap();
+    runtime.reset().unwrap();
+    let shown = |runtime: &rot_app::Runtime<PlayerApp>| {
+        let frame = runtime.app().runtime.as_ref().unwrap().draw_frame();
+        let ui = frame.ui().unwrap();
+        let text = |wanted: &str| {
+            let rows = ui.plan.layers.iter().flat_map(|layer| &layer.rows);
+            rows.flat_map(|row| &row.elements)
+                .find_map(|element| match element {
+                    UiElement::Text { id, value } if id == wanted => {
+                        Some(ui.text(id, value).into_owned())
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let greeting = "localization-greeting";
+        let sound = frame
+            .language_assets()
+            .map_or(greeting, |choices| choices.pick(greeting, |_| true));
+        (
+            runtime.app().content.textures()["localization-sign"].width,
+            sound.to_owned(),
+            text("opened-text"),
+            text("price-text"),
+        )
+    };
+    let toggle = |runtime: &mut rot_app::Runtime<PlayerApp>, on: f32| {
+        let input = UiInput::ValueChanged("french".into(), on);
+        let app = runtime.app_mut();
+        app.dispatch_game_ui(input, Default::default()).unwrap();
+    };
+    let english = (
+        128,
+        "localization-greeting".to_owned(),
+        "Open since March 1, 2026".to_owned(),
+        "Entry: €4.50".to_owned(),
+    );
+    assert_eq!(shown(&runtime), english);
+    toggle(&mut runtime, 1.0);
+    assert_eq!(
+        shown(&runtime),
+        (
+            256,
+            "localization-greeting-french".to_owned(),
+            "Ouvert depuis le 1 mars 2026".to_owned(),
+            "Entrée : 4,50\u{a0}€".to_owned(),
+        )
+    );
+    toggle(&mut runtime, 0.0);
+    assert_eq!(shown(&runtime), english);
+    runtime.step().unwrap();
+    let logs = runtime.app().runtime.as_ref().unwrap().script_logs();
+    assert!(
+        logs.iter()
+            .all(|log| log.level == rot_behavior::ScriptLogLevel::Info),
+        "{logs:?}"
+    );
+}

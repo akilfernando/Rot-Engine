@@ -61,7 +61,7 @@ Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Pref
 2D,not verified,Tilemap strokes were exercised by tests only,,user,open
 2D,flaw,"Play Values shows the authored sprite Frame, not the live one",,small,done
 2D,not verified,Constrain to 2D and the Create items were not clicked natively,P5B-71,user,open
-Localization,left out,Right-to-left text and shaping; number and date formats,,package,open
+Localization,left out,Right-to-left text and shaping,,package,open
 Localization,flaw,"With no save store, Reset returns to the first language",R-LOCALE,small,done
 Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,done
 Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,done
@@ -1103,7 +1103,7 @@ Scene view,flaw,"Measure places no point on the back of a one-sided surface, so 
 Localization,not verified,"Nobody looked at a menu in Test: Long Text, read the formatted numbers as a native reader or used the Check list by hand; the number marks are a helper's table needing a native check",P5B-261,user,open
 Localization,flaw,"French, Swedish and others group with a no-break space where custom uses a narrow one (U+202F), which the built-in font lacks",P5B-261,small,open
 Localization,left out,"Numbers use Western digits and an ASCII minus in every language (Arabic included); a duration uses : everywhere, though Finnish writes a period",P5B-261,small,open
-Localization,left out,"A template place cannot fix decimals ({x, number} shows up to 3); dates, times of day, currencies and calendars are not written",P5B-261,package,open
+Localization,left out,"A template place cannot fix decimals ({x, number} shows up to 3); calendars other than the Gregorian are not written",P5B-261,package,open
 Localization,left out,The Check list does not read prefab files or strings typed in Lua; Test: Long Text lengthens only table strings,P5B-261,small,open
 Localization,flaw,"The Check list reads the open scene on the frame when it changes, unlike the build scan; a scene of thousands of Texts may hitch once per edit",P5B-261,small,open
 Localization,left out,"Test: Long Text uses only accents the built-in font draws, but does not fall back to plain letters for a Game Font that lacks them; those show boxes",P5B-261,small,open
@@ -1197,3 +1197,13 @@ Build and platforms,left out,"No flag turns Development off for --build --config
 Extensibility,left out,rot-editor --run --save sees an open editor only while that editor lets AI apps connect; otherwise only the guarded save protects the scene,P5B-276,small,open
 Extensibility,left out,"--arg cannot give an editor script a list of objects, assets, prefabs or scenes, or one scene; those keep their defaults",P5B-276,small,open
 Extensibility,left out,rot-editor --run edits one scene per command; a script over every scene needs a loop in the shell,P5B-276,small,open
+Localization,not verified,"Nobody has changed the language by hand and watched a picture and a sound follow; only tests and injected events have",P5B-278,user,open
+Localization,not verified,"The date and money tables for 22 languages are copied from Unicode CLDR 49; nobody who reads those languages has reviewed what they write",P5B-278,user,open
+Localization,not verified,"Local time on Windows was type-checked but never run; it uses the computer's offset now for every date, so a date across a clock change is an hour off",P5B-278,small,open
+Localization,left out,"MCP cannot edit localized-assets.csv; an AI app only reads its problems in the Check list",P5B-278,small,open
+Localization,left out,"Scripts have no clock, so a game cannot show today's date or when a save was made; dates come from the game's own numbers",P5B-278,small,open
+Localization,left out,"Only Portugal has rules of its own beside its language: en-GB writes dates month first and es-MX writes money as Spain does",P5B-278,small,open
+Localization,flaw,"Italian numbers and money write 1.234 where CLDR 49 writes four digits whole, 1234",P5B-278,small,open
+Localization,left out,"Fonts, render textures, baked lighting, prefabs and scenes do not change with the language",P5B-278,package,open
+Localization,left out,"Every language's pictures and sounds are in memory from scene load; none is loaded only when its language is chosen",P5B-278,package,open
+Localization,flaw,"The built-in font lacks the signs of the won, shekel, dong, peso, rouble, lira and baht, so those prices show a box without a Game Font",P5B-278,small,open

@@ -17,5 +17,17 @@ translation. `Assets/languages.lua` follows the Toggle and gives values to
 the name and coin-count Texts; the count is written with each language's
 digit grouping, such as `1,250` and `1 250`.
 
+## The sign
+
+Open [sign.scene.json](sign.scene.json) and press **Play**. Tick **French**:
+the sign's picture changes from OPEN to OUVERT, and the date and the price
+under it are written the French way. **Play the greeting** plays three notes
+in English and four in French; a greeting already playing finishes.
+[localized-assets.csv](localized-assets.csv) names the French picture and
+sound. Edit it under **Pictures and Sounds** on the same Localization page.
+
+`Sign.png`, `SignFrench.png`, `Greeting.wav` and `GreetingFrench.wav` were
+drawn and computed for this sample and are part of this repository.
+
 The guide page [Translate the game](../../../docs/guide/localization.md)
 explains each step.
