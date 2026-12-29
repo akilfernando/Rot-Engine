@@ -201,6 +201,7 @@ impl AddComponent {
                     material: None,
                     lod_levels: Vec::new(),
                     cross_fade: false,
+                    shapes: Default::default(),
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -873,6 +874,7 @@ pub(super) fn components(
                 material,
                 lod_levels,
                 cross_fade,
+                shapes,
                 cast_shadows,
                 is_static,
             } => {
@@ -943,6 +945,7 @@ pub(super) fn components(
                         *tint = color;
                     }
                 });
+                super::component_shapes::fields(ui, &component.id, geometry, shapes, meshes);
                 super::component_shadows::cast_shadows_field(ui, cast_shadows);
                 super::component_shadows::static_field(ui, is_static);
                 super::component_lod::fields(

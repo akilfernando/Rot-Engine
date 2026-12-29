@@ -2,7 +2,7 @@
 //! the tracks of a clip that move them.
 use crate::{animation::ClipInterpolation, SceneError};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 /// The most shapes one mesh has, and so the most weights one renderer sets.
 pub const MAX_SHAPES: usize = 64;
@@ -98,6 +98,88 @@ impl Serialize for ShapeWeights {
 impl<'de> Deserialize<'de> for ShapeWeights {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         BTreeMap::<String, f32>::deserialize(deserializer).map(Self::from_iter)
+    }
+}
+
+/// The shape weights beside projected renderer rows. No vector is allocated
+/// while every shape rests, so scenes without them carry nothing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShapeRows(Option<Arc<Vec<Option<Arc<ShapeWeights>>>>>);
+
+impl ShapeRows {
+    /// Record a row that plays a shape; rows in between rest.
+    pub fn set_row(
+        rows: &mut Vec<Option<Arc<ShapeWeights>>>,
+        index: usize,
+        weights: &ShapeWeights,
+    ) {
+        if !weights.is_empty() {
+            Self::share_row(rows, index, &Arc::new(weights.clone()));
+        }
+    }
+
+    fn share_row(
+        rows: &mut Vec<Option<Arc<ShapeWeights>>>,
+        index: usize,
+        weights: &Arc<ShapeWeights>,
+    ) {
+        if rows.len() <= index {
+            rows.resize(index + 1, None);
+        }
+        rows[index] = Some(Arc::clone(weights));
+    }
+
+    pub fn new(rows: Vec<Option<Arc<ShapeWeights>>>) -> Self {
+        Self(rows.iter().any(Option::is_some).then(|| Arc::new(rows)))
+    }
+
+    /// The weights a row plays; none while its shapes rest.
+    pub fn row(&self, index: usize) -> Option<&ShapeWeights> {
+        self.0.as_deref()?.get(index)?.as_deref()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+
+    /// These rows with one weight of one row changed, such as the one a
+    /// slider holds.
+    pub fn with_weight(&self, index: usize, name: &str, weight: f32) -> Self {
+        let mut rows = self.0.as_deref().cloned().unwrap_or_default();
+        if rows.len() <= index {
+            rows.resize(index + 1, None);
+        }
+        let mut weights = rows[index].as_deref().cloned().unwrap_or_default();
+        weights.set(name, weight);
+        rows[index] = (!weights.is_empty()).then(|| Arc::new(weights));
+        Self::new(rows)
+    }
+
+    /// These rows with the weights a running game set over them, by the
+    /// component of each row, in the order of `kept` when rows were left out.
+    pub fn played(
+        &self,
+        components: &[String],
+        played: &BTreeMap<String, Arc<ShapeWeights>>,
+        kept: Option<&[usize]>,
+    ) -> Self {
+        if self.is_empty() && played.is_empty() {
+            return Self::default();
+        }
+        if played.is_empty() && kept.is_none() {
+            return self.clone();
+        }
+        let mut rows = Vec::new();
+        let count = kept.map_or(components.len(), <[usize]>::len);
+        for index in 0..count {
+            let slot = kept.map_or(index, |kept| kept[index]);
+            let authored = self.0.as_deref().and_then(|rows| rows.get(slot)?.as_ref());
+            let weights = played.get(&components[slot]).or(authored);
+            if let Some(weights) = weights.filter(|weights| !weights.is_empty()) {
+                Self::share_row(&mut rows, index, weights);
+            }
+        }
+        Self::new(rows)
     }
 }
 
@@ -252,5 +334,111 @@ mod tests {
             track[key] = bad;
             assert!(clip(json!([track])).is_err(), "{key}");
         }
+    }
+
+    use crate::component_scene::{Component, ComponentScene};
+    use crate::draw_frame::{ComponentDrawPlan, RuntimeVisualOverrides};
+
+    /// Two cubes, `first` playing a smile.
+    fn faces() -> ComponentScene {
+        let mut legacy = crate::Scene::empty("faces");
+        for id in ["first", "second"] {
+            legacy.objects.push(crate::Object::cube(id, None));
+        }
+        let mut scene = ComponentScene::from_legacy(&crate::Session::new(legacy).unwrap()).unwrap();
+        *shapes_of(&mut scene, 0) = [("Smile", 0.5)].into_iter().collect();
+        scene
+    }
+
+    fn shapes_of(scene: &mut ComponentScene, object: usize) -> &mut ShapeWeights {
+        match &mut scene.objects[object].components[0].kind {
+            Component::MeshRenderer { shapes, .. } => shapes,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_renderer_saves_its_weights_and_nothing_while_they_rest() {
+        let mut scene = faces();
+        let json = |scene: &ComponentScene, object: usize| {
+            serde_json::to_value(&scene.objects[object].components[0]).unwrap()
+        };
+        assert_eq!(json(&scene, 0)["shapes"], json!({"Smile": 0.5}));
+        assert!(json(&scene, 1).get("shapes").is_none());
+        for object in 0..2 {
+            assert_eq!(
+                serde_json::from_value::<crate::component_scene::ComponentInstance>(json(
+                    &scene, object
+                ))
+                .unwrap(),
+                scene.objects[object].components[0]
+            );
+        }
+        scene.validate().unwrap();
+        shapes_of(&mut scene, 1).set("Smile", 1.5);
+        assert!(scene.validate().is_err(), "a weight above 1 is refused");
+    }
+
+    #[test]
+    fn draw_rows_follow_the_scene_then_the_running_game() {
+        let scene = faces();
+        let hierarchy = scene.validate().unwrap();
+        let plan = ComponentDrawPlan::new(
+            &scene,
+            &hierarchy,
+            &[("first".to_owned(), 0), ("second".to_owned(), 1)].into(),
+            0,
+            &Default::default(),
+        )
+        .unwrap();
+        let ids = [0, 1].map(|object| scene.objects[object].components[0].id.clone());
+        let rows = |overrides: &RuntimeVisualOverrides| {
+            let frame = plan
+                .build_frame_with_overrides(
+                    &scene,
+                    &hierarchy,
+                    &[glam::DMat4::IDENTITY; 2],
+                    &[glam::DQuat::IDENTITY; 2],
+                    overrides,
+                )
+                .unwrap();
+            let rows = frame.hierarchy().unwrap().shape_rows();
+            [0, 1].map(|row| rows.row(row).map(|weights| weights.get("Smile")))
+        };
+        let mut overrides = RuntimeVisualOverrides::default();
+        assert_eq!(rows(&overrides), [Some(0.5), None]);
+        let set = |weight| Arc::new(ShapeWeights::from_iter([("Smile", weight)]));
+        overrides.shapes.insert(ids[1].clone(), set(0.25));
+        assert_eq!(rows(&overrides), [Some(0.5), Some(0.25)]);
+        overrides.shapes.insert(ids[0].clone(), set(0.0));
+        assert_eq!(rows(&overrides), [None, Some(0.25)]);
+        // With the first object hidden its row goes and the other moves up.
+        overrides.meshes.insert(
+            ids[0].clone(),
+            crate::draw_frame::MeshRuntimeOverride {
+                enabled: Some(false),
+                ..Default::default()
+            },
+        );
+        assert_eq!(rows(&overrides), [Some(0.25), None]);
+    }
+
+    #[test]
+    fn a_held_weight_shows_beside_the_kept_ones() {
+        let mut rows = Vec::new();
+        ShapeRows::set_row(&mut rows, 1, &[("Smile", 0.5)].into_iter().collect());
+        let rows = ShapeRows::new(rows);
+        let held = rows.with_weight(1, "Blink", 1.0);
+        let row = held.row(1).unwrap();
+        assert_eq!((row.get("Smile"), row.get("Blink")), (0.5, 1.0));
+        assert!(rows.with_weight(1, "Smile", 0.0).is_empty());
+        assert_eq!(
+            ShapeRows::default()
+                .with_weight(2, "Blink", 1.0)
+                .row(2)
+                .unwrap()
+                .len(),
+            1
+        );
     }
 }

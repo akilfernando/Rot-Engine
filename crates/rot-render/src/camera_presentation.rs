@@ -371,6 +371,7 @@ pub(super) fn scene_packet(
         culled_objects,
         baked_starts,
         velocity,
+        shapes,
         ..
     } = build_draw_groups::<false>(
         &DrawScene {
@@ -403,7 +404,7 @@ pub(super) fn scene_packet(
         })),
         groups,
         particles,
-        skin_matrices: draw.skin_matrices.to_vec(),
+        skin_matrices: crate::shape_gpu::matrices(draw.skin_matrices, &shapes),
         camera: camera.to_cols_array(),
         inv_camera: camera.inverse().to_cols_array(),
         cluster_camera: ClusterCamera::from_matrices(view, projection),
@@ -936,6 +937,7 @@ mod tests {
                 material: None,
                 lod_levels: Vec::new(),
                 cross_fade: false,
+                shapes: Default::default(),
                 tint: [1.; 4],
                 cast_shadows: Default::default(),
                 is_static: false,
@@ -1039,6 +1041,7 @@ mod tests {
                     material: Some(id.into()),
                     lod_levels: Vec::new(),
                     cross_fade: false,
+                    shapes: Default::default(),
                     tint: [1.; 4],
                     cast_shadows: Default::default(),
                     is_static: false,

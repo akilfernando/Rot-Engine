@@ -125,6 +125,8 @@ pub(super) struct ViewResources {
     pub(super) capacity: usize,
     pub(super) skin_matrices: wgpu::Buffer,
     pub(super) skin_capacity: usize,
+    /// The blend shape buffer the bind groups hold.
+    shape_generation: u64,
     pub(super) camera: wgpu::Buffer,
     pub(super) camera_bind: wgpu::BindGroup,
     pub(super) target: Option<Target>,
@@ -187,9 +189,15 @@ impl ViewResources {
             &camera,
             &instances,
             &skin_matrices,
+            shared.shapes.buffer(),
         );
-        let instance_bind =
-            instance_bind_group(device, &shared.instance_layout, &instances, &skin_matrices);
+        let instance_bind = instance_bind_group(
+            device,
+            &shared.instance_layout,
+            &instances,
+            &skin_matrices,
+            shared.shapes.buffer(),
+        );
         let display_packet = [[0.; 4]; 5];
         let display_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fixed display packet"),
@@ -213,6 +221,7 @@ impl ViewResources {
             capacity: 1,
             skin_matrices,
             skin_capacity: 1,
+            shape_generation: shared.shapes.generation(),
             camera,
             camera_bind,
             target: None,
@@ -247,19 +256,7 @@ impl ViewResources {
         self.capacity = count.next_power_of_two();
         self.instances = instance_buffer(device, self.capacity);
         self.instance_uploads.clear();
-        self.camera_bind = camera_bind_group(
-            device,
-            &shared.camera_layout,
-            &self.camera,
-            &self.instances,
-            &self.skin_matrices,
-        );
-        self.instance_bind = instance_bind_group(
-            device,
-            &shared.instance_layout,
-            &self.instances,
-            &self.skin_matrices,
-        );
+        self.rebind(shared, device);
     }
     pub(super) fn ensure_skin_capacity(
         &mut self,
@@ -272,18 +269,30 @@ impl ViewResources {
         }
         self.skin_capacity = count.next_power_of_two();
         self.skin_matrices = skin_matrices_buffer(device, self.skin_capacity);
+        self.rebind(shared, device);
+    }
+    /// Bind the blend shapes again when their buffer was replaced.
+    pub(super) fn bind_shapes(&mut self, shared: &SharedResources, device: &wgpu::Device) {
+        if self.shape_generation != shared.shapes.generation() {
+            self.rebind(shared, device);
+        }
+    }
+    fn rebind(&mut self, shared: &SharedResources, device: &wgpu::Device) {
+        self.shape_generation = shared.shapes.generation();
         self.camera_bind = camera_bind_group(
             device,
             &shared.camera_layout,
             &self.camera,
             &self.instances,
             &self.skin_matrices,
+            shared.shapes.buffer(),
         );
         self.instance_bind = instance_bind_group(
             device,
             &shared.instance_layout,
             &self.instances,
             &self.skin_matrices,
+            shared.shapes.buffer(),
         );
     }
     pub(super) fn invalidate_image(&mut self) {

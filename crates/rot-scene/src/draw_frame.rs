@@ -199,6 +199,9 @@ pub struct RuntimeVisualOverrides {
     /// Transform cameras' clip planes and orthographic sizes.
     pub camera_lenses: BTreeMap<String, CameraLensOverride>,
     pub ui: Arc<BTreeMap<String, crate::game_ui::UiOverride>>,
+    /// Blend shape weights of Mesh Renderers whose shapes the game moved:
+    /// every weight of the renderer, in place of the scene's.
+    pub shapes: BTreeMap<String, Arc<crate::ShapeWeights>>,
 }
 
 impl RuntimeVisualOverrides {
@@ -209,6 +212,7 @@ impl RuntimeVisualOverrides {
             && self.camera_fovs.is_empty()
             && self.camera_lenses.is_empty()
             && self.ui.is_empty()
+            && self.shapes.is_empty()
     }
 }
 
@@ -967,6 +971,8 @@ pub struct HierarchyDraw {
     lod_rows: MeshLodRows,
     foliage_rows: FoliageRows,
     shadow_rows: crate::ShadowCastRows,
+    /// Rows that play a blend shape; empty while all rest.
+    shape_rows: crate::ShapeRows,
     /// Static Mesh Renderer rows and their baked light; empty without one.
     static_rows: crate::StaticRows,
 }
@@ -1047,6 +1053,7 @@ impl HierarchyDraw {
             lod_rows: MeshLodRows::default(),
             foliage_rows: FoliageRows::default(),
             shadow_rows: Default::default(),
+            shape_rows: Default::default(),
             static_rows: Default::default(),
         }
     }
@@ -1125,6 +1132,11 @@ impl HierarchyDraw {
         &self.shadow_rows
     }
 
+    /// The shape weights of rows that play one; empty while all rest.
+    pub fn shape_rows(&self) -> &crate::ShapeRows {
+        &self.shape_rows
+    }
+
     pub fn static_rows(&self) -> &crate::StaticRows {
         &self.static_rows
     }
@@ -1152,6 +1164,7 @@ impl HierarchyDraw {
             lod_rows: MeshLodRows::default(),
             foliage_rows: FoliageRows::default(),
             shadow_rows: Default::default(),
+            shape_rows: Default::default(),
             static_rows: Default::default(),
         }
     }
@@ -1183,6 +1196,7 @@ impl HierarchyDraw {
             lod_rows,
             foliage_rows,
             shadow_rows: Default::default(),
+            shape_rows: Default::default(),
             static_rows: Default::default(),
         }
     }
@@ -1190,6 +1204,12 @@ impl HierarchyDraw {
     /// Rows that do not cast, or cast without being drawn.
     pub fn with_shadow_rows(mut self, rows: crate::ShadowCastRows) -> Self {
         self.shadow_rows = rows;
+        self
+    }
+
+    /// Rows that play a blend shape.
+    pub fn with_shape_rows(mut self, rows: crate::ShapeRows) -> Self {
+        self.shape_rows = rows;
         self
     }
 
@@ -1389,6 +1409,8 @@ pub struct ComponentDrawPlan {
     foliage_rows: FoliageRows,
     /// Renderer rows that do not cast or are not drawn; empty at defaults.
     shadow_rows: crate::ShadowCastRows,
+    /// Renderer rows that play a blend shape; empty while all rest.
+    shape_rows: crate::ShapeRows,
     /// Static renderer rows; empty in a scene without one.
     static_rows: crate::StaticRows,
     skin_bindings: Vec<SkinBinding>,
@@ -1609,6 +1631,7 @@ impl ComponentDrawPlan {
         let mut draw_skins = Vec::new();
         let mut lod_rows = Vec::new();
         let mut shadow_rows = Vec::new();
+        let mut shape_rows = Vec::new();
         let mut static_rows = crate::StaticRowsBuilder::new(scene.baked_lighting.as_ref());
         let mut skin_bindings = Vec::new();
         let mut light_owners = Vec::new();
@@ -1779,6 +1802,7 @@ impl ComponentDrawPlan {
                         material,
                         lod_levels,
                         cross_fade,
+                        shapes,
                         cast_shadows,
                         is_static,
                     } => {
@@ -1798,6 +1822,7 @@ impl ComponentDrawPlan {
                             base.objects.len(),
                             *cast_shadows,
                         );
+                        crate::ShapeRows::set_row(&mut shape_rows, base.objects.len(), shapes);
                         draw.material.clone_from(material);
                         match geometry {
                             Geometry::Cube => {}
@@ -2066,6 +2091,7 @@ impl ComponentDrawPlan {
             lod_rows: MeshLodRows::new(lod_rows),
             foliage_rows: FoliageRows::new(foliage_rows),
             shadow_rows: crate::ShadowCastRows::new(shadow_rows),
+            shape_rows: crate::ShapeRows::new(shape_rows),
             static_rows: static_rows.finish(),
             skin_bindings,
             light_owners,
@@ -2492,6 +2518,7 @@ impl ComponentDrawPlan {
         } else {
             Vec::new()
         };
+        let mut kept = None;
         let (draw_scene, matrices, lod_rows, foliage_rows, shadow_rows, static_rows) =
             if needs_mesh_scene {
                 let mut custom_scene = (*self.base_scene).clone();
@@ -2574,13 +2601,15 @@ impl ComponentDrawPlan {
                     }
                 }
                 custom_scene.objects = kept_objects;
+                let static_rows = self.static_rows.kept(&kept_slots);
+                kept = Some(kept_slots);
                 (
                     Arc::new(custom_scene),
                     matrices,
                     MeshLodRows::new(lod_rows),
                     FoliageRows::new(foliage_rows),
                     crate::ShadowCastRows::new(shadow_rows),
-                    self.static_rows.kept(&kept_slots),
+                    static_rows,
                 )
             } else {
                 let mut matrices = Vec::with_capacity(self.draw_owners.len());
@@ -2671,6 +2700,11 @@ impl ComponentDrawPlan {
                             foliage_rows,
                         )
                         .with_shadow_rows(shadow_rows)
+                        .with_shape_rows(self.shape_rows.played(
+                            &self.draw_component_ids,
+                            &overrides.shapes,
+                            kept.as_deref(),
+                        ))
                         .with_static_rows(static_rows),
                         scene,
                         world,
@@ -2772,6 +2806,7 @@ impl ComponentDrawPlan {
                             self.foliage_rows.clone(),
                         )
                         .with_shadow_rows(self.shadow_rows.clone())
+                        .with_shape_rows(self.shape_rows.clone())
                         .with_static_rows(self.static_rows.clone()),
                         scene,
                         world,
@@ -2906,6 +2941,7 @@ mod tests {
                 material: None,
                 lod_levels: vec![lod.clone()],
                 cross_fade: true,
+                shapes: Default::default(),
                 cast_shadows: Default::default(),
                 is_static: false,
             },
@@ -3018,6 +3054,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -3345,6 +3382,7 @@ mod tests {
                             material: None,
                             lod_levels: Vec::new(),
                             cross_fade: false,
+                            shapes: Default::default(),
                             cast_shadows: Default::default(),
                             is_static: false,
                         },

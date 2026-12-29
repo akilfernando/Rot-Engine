@@ -32,6 +32,7 @@ fn renderer(id: &str, geometry: Geometry, cast_shadows: CastShadows) -> Componen
             material: None,
             lod_levels: Vec::new(),
             cross_fade: false,
+            shapes: Default::default(),
             cast_shadows,
             is_static: false,
         },

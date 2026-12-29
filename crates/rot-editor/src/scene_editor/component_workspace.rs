@@ -3558,6 +3558,7 @@ impl ComponentWorkspace {
                     material: None,
                     lod_levels: Vec::new(),
                     cross_fade: false,
+                    shapes: Default::default(),
                     cast_shadows: Default::default(),
                     is_static: false,
                 },
@@ -5466,6 +5467,7 @@ impl ComponentWorkspace {
             None
         };
         surface.set_preview_shader_values(self.shader_values.shown());
+        surface.set_preview_shape(super::component_shapes::held(ui.ctx()));
         surface.set_preview_particles(component_ribbons::with_lines(particles, lines));
         let preview = if frame.is_some() {
             None
@@ -8032,6 +8034,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },
@@ -10146,6 +10149,7 @@ mod tests {
                         material: Some("m1".into()),
                         lod_levels: Vec::new(),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },

@@ -155,6 +155,9 @@ pub use shader_variant::{
 };
 mod shadow_gpu;
 mod shadow_math;
+mod shape_gpu;
+#[cfg(test)]
+mod shape_probe;
 pub use shadow_gpu::ShadowStatus;
 #[cfg(test)]
 mod light_probe_tests;
@@ -384,9 +387,9 @@ fn with_baked_lighting(mut shader: String) -> String {
              \x20   let bottom = mix(baked_texel(row_b + u32(a.x)), baked_texel(row_b + u32(b.x)), f.x);\n\
              \x20   return mix(top, bottom, f.y);\n\
              }\n\
-             @vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32, @builtin(vertex_index) vertex_index: u32) -> Output {\n\
+             @vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32) -> Output {\n\
              \x20   var o = emit_vertex(v, instance_index, true);\n\
-             \x20   let baked = baked_vertex(instance_index, vertex_index);\n\
+             \x20   let baked = baked_vertex(instance_index, v.vertex);\n\
              \x20   o.baked = baked.baked;\n\
              \x20   o.lightmap = baked.lightmap;\n\
              \x20   o.lightmap_rect = baked.rect;\n\
@@ -394,10 +397,10 @@ fn with_baked_lighting(mut shader: String) -> String {
         ),
         (
             "@vertex fn vs_white(v: VertexWhite, @builtin(instance_index) instance_index: u32) -> Output {\n\
-             \x20   return emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0)), instance_index, false);\n}\n",
-            "@vertex fn vs_white(v: VertexWhite, @builtin(instance_index) instance_index: u32, @builtin(vertex_index) vertex_index: u32) -> Output {\n\
-             \x20   var o = emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0)), instance_index, false);\n\
-             \x20   let baked = baked_vertex(instance_index, vertex_index);\n\
+             \x20   return emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0), v.vertex), instance_index, false);\n}\n",
+            "@vertex fn vs_white(v: VertexWhite, @builtin(instance_index) instance_index: u32) -> Output {\n\
+             \x20   var o = emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0), v.vertex), instance_index, false);\n\
+             \x20   let baked = baked_vertex(instance_index, v.vertex);\n\
              \x20   o.baked = baked.baked;\n\
              \x20   o.lightmap = baked.lightmap;\n\
              \x20   o.lightmap_rect = baked.rect;\n\
@@ -490,6 +493,7 @@ pub fn refresh_shader(render: &egui_wgpu::RenderState, source: &str) -> Result<(
     };
     r.pipeline = candidate;
     r.builtin_appearance = builtin;
+    r.draws_shapes = source.contains("shape_deltas");
     Ok(())
 }
 
@@ -1955,6 +1959,8 @@ struct DrawScene<'a> {
     lod_rows: Option<&'a rot_scene::MeshLodRows>,
     /// Rows that do not cast a shadow or are not drawn; none at defaults.
     shadow_rows: Option<&'a rot_scene::ShadowCastRows>,
+    /// Rows that play a blend shape; none while every shape rests.
+    shape_rows: Option<&'a rot_scene::ShapeRows>,
     /// Static Mesh Renderers, when the scene has a bake to draw on them.
     static_rows: Option<&'a rot_scene::StaticRows>,
     foliage: &'a [rot_scene::foliage::FoliageRow],
@@ -2021,6 +2027,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             skin_ranges: &[],
             lod_rows: None,
             shadow_rows: None,
+            shape_rows: None,
             static_rows: None,
             foliage: &[],
             generated: &rot_scene::tilemap::GeneratedMeshes::NONE,
@@ -2078,6 +2085,9 @@ impl<'a> DrawScene<'a> {
             foliage: prepared.map_or(&[], rot_scene::HierarchyDraw::foliage_rows),
             shadow_rows: prepared
                 .map(rot_scene::HierarchyDraw::shadow_rows)
+                .filter(|rows| !rows.is_empty()),
+            shape_rows: prepared
+                .map(rot_scene::HierarchyDraw::shape_rows)
                 .filter(|rows| !rows.is_empty()),
             static_rows: prepared
                 .map(rot_scene::HierarchyDraw::static_rows)
@@ -2346,6 +2356,17 @@ impl<'a> DrawScene<'a> {
             })
     }
 
+    /// The shape weights a row plays, or none while every shape rests.
+    fn shape_weights(self, index: usize) -> Option<&'a rot_scene::ShapeWeights> {
+        self.shape_rows.and_then(|rows| rows.row(index))
+    }
+
+    /// A row's vertices with its blend shapes played, before skinning; none
+    /// while every shape of `mesh` rests.
+    fn posed(self, index: usize, mesh: &rot_assets::Mesh) -> Option<Vec<rot_assets::Vertex>> {
+        shape_gpu::posed(mesh, self.shape_weights(index))
+    }
+
     /// A row's own levels of detail. A skinned row has none: it keeps its
     /// original mesh and validated joint palette.
     fn lod_levels(self, index: usize) -> Option<&'a rot_scene::MeshLods> {
@@ -2607,6 +2628,7 @@ pub struct ViewportSurface {
     preview_particles: Option<Arc<rot_scene::particles::ParticleFrame>>,
     /// What an edited scene's materials read; a frame carries its own.
     preview_shader_values: Option<Arc<rot_scene::shader_values::ShaderValues>>,
+    preview_shape: Option<(String, String, f32)>,
     /// The selected sprite's previewed frame: its material ID and draw.
     preview_sprite: Option<(String, rot_scene::sprite::SpriteDraw)>,
     transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
@@ -3032,6 +3054,7 @@ pub fn allocate_viewport_with_menus(
         allow_solid_sdr: false,
         preview_particles: None,
         preview_shader_values: None,
+        preview_shape: None,
         preview_sprite: None,
         transform_camera: None,
         view_camera: None,
@@ -3326,9 +3349,11 @@ fn objects_in_rect(
             );
             let selected = match geometry.mesh {
                 Some(mesh) => {
+                    let posed = draw.posed(*index, mesh);
                     inside(matrix, Vec3::ZERO)
-                        || mesh
-                            .vertices
+                        || posed
+                            .as_ref()
+                            .unwrap_or(&mesh.vertices)
                             .iter()
                             .any(|vertex| inside(matrix, Vec3::from(vertex.position)))
                 }
@@ -3362,6 +3387,13 @@ impl ViewportSurface {
         frame: Option<Arc<rot_scene::particles::ParticleFrame>>,
     ) {
         self.preview_particles = frame;
+    }
+
+    /// Draw one blend shape at a weight the scene does not hold yet: a Mesh
+    /// Renderer's component ID, the shape and its weight. A slider held in
+    /// the Inspector shows here before it is let go.
+    pub fn set_preview_shape(&mut self, shape: Option<(String, String, f32)>) {
+        self.preview_shape = shape;
     }
 
     /// Draw an edited scene's materials with the project's Shader Values. A
@@ -3871,6 +3903,7 @@ fn render_draw_scene_to(
         debug_sources,
         baked_starts,
         velocity,
+        shapes,
     } = if navigation.frame_debugger.is_some() {
         build_draw_groups_for_capture(
             &remembering,
@@ -3971,7 +4004,7 @@ fn render_draw_scene_to(
             receipt: receipt.clone(),
             groups,
             particles,
-            skin_matrices: draw.skin_matrices.to_vec(),
+            skin_matrices: shape_gpu::matrices(draw.skin_matrices, &shapes),
             camera: view_projection.to_cols_array(),
             inv_camera,
             cluster_camera: ClusterCamera::from_matrices(view, projection),
@@ -4147,6 +4180,8 @@ struct PreparedDraws {
     baked_starts: (Vec<static_light::Row>, static_light::Lightmaps),
     /// Each row's key and pose, when the view may draw motion vectors.
     velocity: Option<Arc<post_velocity::Rows>>,
+    /// The rows of active blend shapes, which follow the joints.
+    shapes: Vec<Mat4>,
 }
 
 struct ParticleDraws {
@@ -4307,6 +4342,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     let mut lod_tracker = draw.lod_memory.map(lod_memory::View::tracker);
     type JointBoundsCache<'a> = BTreeMap<&'a str, Option<Vec<Option<(Vec3, Vec3)>>>>;
     let mut mesh_joint_bounds: JointBoundsCache<'_> = BTreeMap::new();
+    let mut shape_rows: Vec<Mat4> = Vec::new();
     let mut culled_objects = 0usize;
     let first_foliage = draw.first_foliage();
     // Baked lighting draws only with its texture loaded.
@@ -4606,6 +4642,11 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         } else {
             (0, 0)
         };
+        let weights = draw.shape_weights(order_idx);
+        let shaped = shape_gpu::Active::new(mesh, weights);
+        let shape_pad = shaped.as_ref().map_or(Vec3::ZERO, |shaped| shaped.pad());
+        let bones = draw.skin_matrices.len();
+        let shape_row = shaped.map(|shaped| shaped.push(bones, &mut shape_rows));
         let skinned_aabb = if skin_range.1 > 0 {
             if let (Some(id), Some(mesh)) = (key, mesh) {
                 let jb = mesh_joint_bounds
@@ -4614,6 +4655,8 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                     .as_deref();
                 let end = skin_range.0 as usize + skin_range.1 as usize;
                 jb.and_then(|jb| {
+                    let padded = shape_row.map(|_| shape_gpu::pad_joints(jb, shape_pad));
+                    let jb = padded.as_deref().unwrap_or(jb);
                     frustum::skinned_world_aabb(jb, &draw.skin_matrices[skin_range.0 as usize..end])
                 })
             } else {
@@ -4631,7 +4674,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             .filter(|response| *response > 0.0);
         let local_bounds =
             (skinned_aabb.is_none() && (frustum.is_some() || sway.is_some())).then(|| {
-                match (lod_bounds, key, mesh, primitive) {
+                let (center, extents) = match (lod_bounds, key, mesh, primitive) {
                     (Some([lo, hi]), _, _, _) => ((lo + hi) * 0.5, (hi - lo) * 0.5),
                     (_, Some(id), Some(mesh), _) => mesh_bounds
                         .entry(id)
@@ -4639,7 +4682,8 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                         .unwrap_or(primitives::CUBE_BOUNDS),
                     (_, _, _, Some(primitive)) => primitives::builtin_bounds(primitive),
                     _ => primitives::CUBE_BOUNDS,
-                }
+                };
+                (center, extents + shape_pad)
             });
         // A material that moves vertices may take them up to
         // MAX_VERTEX_OFFSET outside the rest shape on each axis; water up
@@ -4650,6 +4694,9 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         if let (Some(velocity), Some(occurrence)) = (velocity.as_mut(), occurrence) {
             if alpha_mode != rot_scene::AlphaMode::Blend && vertex_pad == 0.0 {
                 velocity.record(order_idx, &object.id, occurrence, matrix, skin_range);
+                if let (Some(row), Some(mesh)) = (shape_row, mesh) {
+                    velocity.record_shapes(row, mesh);
+                }
             }
         }
         let visible = frustum.as_ref().is_none_or(|frustum| {
@@ -4764,6 +4811,16 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             }
             if let Some(share) = share {
                 instance.normal[0][3] = share.lane();
+            }
+            // The level left behind has blocks of its own.
+            let shape_row = if is_leaving {
+                shape_gpu::Active::new(mesh, weights)
+                    .map(|shaped| shaped.push(bones, &mut shape_rows))
+            } else {
+                shape_row
+            };
+            if let Some(row) = shape_row {
+                shape_gpu::set_row(&mut instance, row);
             }
             if let Some(layers) = draw.object_layers {
                 let flag = &mut instance.normal[2][3];
@@ -5006,7 +5063,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     });
     let velocity = velocity.map(|velocity| {
         let order = source_order.as_deref().expect("armed draw order");
-        Arc::new(velocity.finish(order, draw.skin_matrices))
+        Arc::new(velocity.finish(order, draw.skin_matrices, &shape_rows))
     });
     let debug_sources = if CAPTURE {
         let order = source_order.expect("armed draw order");
@@ -5047,6 +5104,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         debug_sources,
         baked_starts: (baked_starts, lightmaps),
         velocity,
+        shapes: shape_rows,
     }
 }
 
@@ -5717,7 +5775,11 @@ struct SharedResources {
     materials: MaterialGpu,
     assets: asset_gpu::AssetGpu,
     builtin_appearance: bool,
+    /// The scene shader moves vertices by the blend shapes.
+    draws_shapes: bool,
     occlusion_enabled: bool,
+    /// The blend shapes of the meshes drawn with one.
+    shapes: shape_gpu::Buffer,
     instance_layout: wgpu::BindGroupLayout,
     camera_layout: wgpu::BindGroupLayout,
     editor_grid_sdr: Option<wgpu::RenderPipeline>,
@@ -5778,11 +5840,12 @@ impl SharedResources {
                 },
                 instance_entry(1),
                 skin_entry(2),
+                shape_gpu::layout_entry(3),
             ],
         });
         let instance_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shared storage instances"),
-            entries: &[instance_entry(0), skin_entry(1)],
+            entries: &[instance_entry(0), skin_entry(1), shape_gpu::layout_entry(2)],
         });
         let materials = MaterialGpu::new(device, queue);
         let ibl_shared = ibl_gpu::IblGpu::shared(device, queue);
@@ -5972,7 +6035,9 @@ impl SharedResources {
             materials,
             assets: Default::default(),
             builtin_appearance: true,
+            draws_shapes: true,
             occlusion_enabled: occlusion::enabled_from_env(),
+            shapes: shape_gpu::Buffer::new(device),
             instance_layout,
             camera_layout,
             editor_grid_sdr: None,
@@ -6130,6 +6195,7 @@ fn camera_bind_group(
     camera: &wgpu::Buffer,
     instances: &wgpu::Buffer,
     skin_matrices: &wgpu::Buffer,
+    shapes: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("camera"),
@@ -6147,6 +6213,10 @@ fn camera_bind_group(
                 binding: 2,
                 resource: skin_matrices.as_entire_binding(),
             },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: shapes.as_entire_binding(),
+            },
         ],
     })
 }
@@ -6155,6 +6225,7 @@ fn instance_bind_group(
     layout: &wgpu::BindGroupLayout,
     instances: &wgpu::Buffer,
     skin_matrices: &wgpu::Buffer,
+    shapes: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("shared storage instances"),
@@ -6167,6 +6238,10 @@ fn instance_bind_group(
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: skin_matrices.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: shapes.as_entire_binding(),
             },
         ],
     })
@@ -7150,16 +7225,40 @@ impl SceneCallback {
             occlusion::ColorRanges::default()
         };
         let total_instances = instance_count + color_ranges.appended.len();
+        r.shapes.hold(
+            device,
+            queue,
+            shape_gpu::shaped(&self.groups).map(|(_, mesh)| mesh),
+        );
+        view.bind_shapes(r, device);
         view.ensure_instance_capacity(r, device, total_instances);
         if !self.skin_matrices.is_empty() {
             view.ensure_skin_capacity(r, device, self.skin_matrices.len());
-            let raw: Vec<[f32; 16]> = self.skin_matrices.iter().map(Mat4::to_cols_array).collect();
+            let mut raw: Vec<[f32; 16]> =
+                self.skin_matrices.iter().map(Mat4::to_cols_array).collect();
+            for (row, mesh) in shape_gpu::shaped(&self.groups) {
+                r.shapes.place(&mut raw[row], mesh);
+            }
             queue.write_buffer(&view.skin_matrices, 0, bytemuck::cast_slice(&raw));
         }
+        // A custom scene shader without the shapes draws them at rest.
+        let resting: Vec<Vec<Instance>> =
+            if r.draws_shapes || shape_gpu::shaped(&self.groups).next().is_none() {
+                Vec::new()
+            } else {
+                self.groups
+                    .iter()
+                    .map(|group| shape_gpu::at_rest(&group.instances))
+                    .collect()
+            };
         let mut upload_refs: Vec<(&[Instance], u32)> = self
             .groups
             .iter()
-            .map(|group| (group.instances.as_slice(), group.range.start))
+            .enumerate()
+            .map(|(index, group)| {
+                let instances = resting.get(index).unwrap_or(&group.instances);
+                (instances.as_slice(), group.range.start)
+            })
             .collect();
         if !color_ranges.appended.is_empty() {
             upload_refs.push((&color_ranges.appended, instance_count as u32));
@@ -7333,6 +7432,7 @@ impl SceneCallback {
                     self.groups.iter().enumerate().map(|(index, group)| {
                         post_velocity::DrawnGroup {
                             blended: group.alpha_mode == rot_scene::AlphaMode::Blend,
+                            mesh: group.mesh.as_ref(),
                             range: color_ranges.range(index, group),
                         }
                     }),
@@ -7785,6 +7885,7 @@ impl SceneCallback {
                     instances: &view.instances,
                     instance_capacity: total_instances,
                     skin_matrices: &view.skin_matrices,
+                    shapes: &r.shapes,
                     depth: &target.depth,
                     samples: target.samples,
                 },

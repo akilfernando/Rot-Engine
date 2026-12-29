@@ -176,6 +176,7 @@ impl ComponentWorkspace {
                             &node.lod_mesh_ids,
                         ),
                         cross_fade: false,
+                        shapes: Default::default(),
                         cast_shadows: Default::default(),
                         is_static: false,
                     },

@@ -159,6 +159,11 @@ pub(super) fn list() -> [Value; 2] {
         "type":"boolean",
         "description":"Mesh Renderer. Fades between lod_levels in Play over 0.3 s. Omit when replacing to keep the current value."
     });
+    component["properties"]["shapes"] = json!({
+        "type":"object","maxProperties":rot_scene::shapes::MAX_SHAPES,
+        "additionalProperties":{"type":"number","minimum":0,"maximum":1},
+        "description":"Mesh Renderer. Blend shape weights by name. Omit when replacing to keep the current ones."
+    });
     component["properties"]["cast_shadows"] = json!({
         "enum":["on","off","shadows_only"],
         "description":"Mesh Renderer. off draws without a shadow; shadows_only casts one without drawing. Omit when replacing to keep the current value."
